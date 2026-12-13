@@ -179,7 +179,9 @@ pub fn sync_donor_source_mtimes(
         let t = a.modified().map_err(|e| WtError::io(&src, e))?;
         if t < b.modified().map_err(|e| WtError::io(&dst, e))? && files_equal_streaming(&src, &dst)?
         {
-            fs::File::open(&dst)
+            fs::File::options()
+                .write(true)
+                .open(&dst)
                 .and_then(|f| f.set_modified(t))
                 .map_err(|e| WtError::io(&dst, e))?;
             updated += 1;
