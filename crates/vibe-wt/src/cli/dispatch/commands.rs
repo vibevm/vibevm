@@ -122,7 +122,21 @@ pub(super) fn trash(cwd: &Path, c: &TrashSubcommand, p: DisplayPolicy) -> WtResu
 }
 pub(super) fn hooks(cwd: &Path, c: &HooksSubcommand, p: DisplayPolicy) -> WtResult<()> {
     use crate::hooks::*;
-    let common = RepoContext::discover(cwd)?.git_common_dir;
+    let repo = RepoContext::discover(cwd)?;
+    let common = repo.git_common_dir;
+    let resolved_id = match c {
+        HooksSubcommand::Logs { run_id, .. } | HooksSubcommand::Cancel { run_id } => match run_id {
+            Some(id) => id.clone(),
+            None => {
+                let wt = repo.worktree_root.as_deref().ok_or_else(|| {
+                    invalid("cannot infer hook run outside a checked-out worktree; pass <RUN_ID>")
+                })?;
+                resolve_worktree_run_id(&common, wt, matches!(c, HooksSubcommand::Cancel { .. }))?
+            }
+        },
+        HooksSubcommand::Status { .. } => String::new(),
+    };
+    let run_id = &resolved_id;
     match c {
         HooksSubcommand::Status { run_id, wait } => {
             if *wait {
@@ -133,7 +147,7 @@ pub(super) fn hooks(cwd: &Path, c: &HooksSubcommand, p: DisplayPolicy) -> WtResu
             }
             output(hook_status(&common, run_id.as_deref())?, p)
         }
-        HooksSubcommand::Logs { run_id, follow } => match p {
+        HooksSubcommand::Logs { follow, .. } => match p {
             DisplayPolicy::Json => {
                 let mut buf = Vec::new();
                 hook_logs(&common, run_id, *follow, &mut buf)?;
@@ -142,7 +156,7 @@ pub(super) fn hooks(cwd: &Path, c: &HooksSubcommand, p: DisplayPolicy) -> WtResu
             DisplayPolicy::Quiet => hook_logs(&common, run_id, *follow, io::sink()),
             _ => hook_logs(&common, run_id, *follow, io::stdout().lock()),
         },
-        HooksSubcommand::Cancel { run_id } => {
+        HooksSubcommand::Cancel { .. } => {
             cancel_hook(&common, run_id)?;
             output(json!({"run_id":run_id,"cancel_requested":true}), p)
         }

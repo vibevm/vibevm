@@ -41,16 +41,16 @@ pub enum HooksSubcommand {
     },
     /// Read captured hook output.
     Logs {
-        /// Run identifier.
-        run_id: String,
+        /// Run identifier (defaults to the current worktree).
+        run_id: Option<String>,
         /// Continue reading as output arrives.
         #[arg(long)]
         follow: bool,
     },
     /// Request cancellation of a specific run.
     Cancel {
-        /// Run identifier.
-        run_id: String,
+        /// Run identifier (defaults to the current worktree).
+        run_id: Option<String>,
     },
 }
 

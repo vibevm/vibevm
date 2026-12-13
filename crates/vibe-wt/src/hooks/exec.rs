@@ -23,6 +23,18 @@ pub(super) fn hook_command(rendered: &str, phase: HookPhase, ctx: &HookContext) 
     for var in INHERITED_GIT_PATH_VARS {
         cmd.env_remove(var);
     }
+    for var in [
+        "VWT_HOOK_PHASE",
+        "VWT_REPO",
+        "VWT_REPO_ROOT",
+        "VWT_WORKTREE",
+        "VWT_BRANCH",
+        "VWT_TARGET_BRANCH",
+        "VWT_SLOT",
+        "VWT_PORT_OFFSET",
+    ] {
+        cmd.env_remove(var);
+    }
     cmd.env("VWT_HOOK_PHASE", phase.as_str())
         .env("VWT_REPO", &ctx.repo)
         .env("VWT_REPO_ROOT", &ctx.repo_root)

@@ -6,10 +6,10 @@ use super::control_unix::Owned;
 #[cfg(windows)]
 use super::control_windows::Owned;
 use super::{
-    ApprovedHookPlan, HookContext, HookPhase, exec,
+    ApprovedHookPlan, HookContext, HookPhase, HookRunResult, exec,
     ledger::{self, Status},
     logs,
-    protocol::{Envelope, MAX, invalid},
+    protocol::{self, Envelope, MAX, invalid},
 };
 use crate::error::{WtError, WtResult};
 use std::{
@@ -39,12 +39,67 @@ impl ApprovedHookPlan {
         common: &Path,
         send: impl FnOnce(&str, &[u8]) -> WtResult<()>,
     ) -> WtResult<String> {
-        if !matches!(
-            phase,
-            HookPhase::PostInit | HookPhase::PostSwitch | HookPhase::PostMerge
-        ) {
-            return Err(invalid("pre/veto and removal phases must stay attached"));
+        self.dispatch_phases_pipeline(&[phase], ctx, common, send)
+    }
+
+    /// Run each requested post-phase once, in order, under the current scheduling policy.
+    /// ```
+    /// use vibe_wt::hooks::{ApprovedHookPlan, HookContext, HookPhase};
+    /// fn reject(ctx: &HookContext) {
+    ///     assert!(ApprovedHookPlan::empty().run_phases(&[HookPhase::PreInit], ctx).is_err());
+    /// }
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    )]
+    pub fn run_phases(
+        &self,
+        phases: &[HookPhase],
+        ctx: &HookContext,
+    ) -> WtResult<Vec<HookRunResult>> {
+        if phases.iter().any(|&p| !protocol::is_detachable_post(p)) {
+            return Err(invalid(
+                "run_phases accepts only post-init, post-switch and post-merge phases",
+            ));
         }
+        let active = self.active_phases(phases);
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(wait) = super::SCHEDULE.get().wait {
+            let common = self
+                .repo_key
+                .as_deref()
+                .ok_or_else(|| invalid("missing approved repository identity"))?;
+            let exe = std::env::current_exe().map_err(|e| WtError::io("vwt", e))?;
+            launch_phases_pipeline(self, &active, ctx, Path::new(common), &exe, wait)?;
+            return Ok(Vec::new());
+        }
+        let mut results = Vec::new();
+        for p in active {
+            results.extend(self.run_phase_foreground(p, ctx)?);
+        }
+        Ok(results)
+    }
+
+    /// Admit one ordered post-phase run and deliver it through the trusted transport.
+    /// ```
+    /// use vibe_wt::hooks::{ApprovedHookPlan, HookContext};
+    /// fn reject(plan: &ApprovedHookPlan, ctx: &HookContext, common: &std::path::Path) {
+    ///     assert!(plan.dispatch_phases_pipeline(&[], ctx, common, |_,_| Ok(())).is_err());
+    /// }
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    )]
+    pub fn dispatch_phases_pipeline(
+        &self,
+        phases: &[HookPhase],
+        ctx: &HookContext,
+        common: &Path,
+        send: impl FnOnce(&str, &[u8]) -> WtResult<()>,
+    ) -> WtResult<String> {
+        protocol::validate_post_phases(phases)?;
         let h = ledger::root(common)?;
         ledger::prune(&h)?;
         let tmp = ledger::allocate(&h)?;
@@ -54,7 +109,7 @@ impl ApprovedHookPlan {
             .and_then(|n| n.to_str())
             .ok_or_else(|| invalid("missing run id"))?
             .to_owned();
-        let env = Envelope::freeze(self, phase, ctx, common, id.clone())?;
+        let (env, label) = Envelope::freeze_phases(self, phases, ctx, common, id.clone())?;
         let digest = env.digest()?;
         let body = serde_json::to_vec(&env).map_err(|e| invalid(e.to_string()))?;
         if body.len() > MAX {
@@ -65,7 +120,7 @@ impl ApprovedHookPlan {
         let mut s = Status {
             schema: 1,
             run_id: id.clone(),
-            phase: phase.to_string(),
+            phase: label,
             worktree: ctx.worktree_path.to_string_lossy().into_owned(),
             digest: digest.clone(),
             state: String::new(),
@@ -106,11 +161,29 @@ pub fn launch_pipeline(
     exe: &Path,
     wait: bool,
 ) -> WtResult<String> {
+    launch_phases_pipeline(plan, &[phase], ctx, common, exe, wait)
+}
+
+/// Start one supervisor for all requested post-phases.
+/// ```
+/// let _launch = vibe_wt::hooks::launch_phases_pipeline;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn launch_phases_pipeline(
+    plan: &ApprovedHookPlan,
+    phases: &[HookPhase],
+    ctx: &HookContext,
+    common: &Path,
+    exe: &Path,
+    wait: bool,
+) -> WtResult<String> {
     if !exe.is_absolute() {
         return Err(invalid("expected absolute supervisor executable path"));
     }
     let h = ledger::root(common)?;
-    plan.dispatch_pipeline(phase, ctx, common, |digest, body| {
+    plan.dispatch_phases_pipeline(phases, ctx, common, |digest, body| {
         let env: Envelope = serde_json::from_slice(body).map_err(|e| invalid(e.to_string()))?;
         let mut cmd = Command::new(exe);
         if exe.file_stem().and_then(|n| n.to_str()) == Some("vibe") {
@@ -204,7 +277,8 @@ pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
             }
             s.command = ordinal;
             ledger::publish(&h, &mut s, "running")?;
-            let mut cmd = exec::hook_command(&step.command, env.phase, &env.ctx);
+            let step_phase = step.phase.unwrap_or(env.phase);
+            let mut cmd = exec::hook_command(&step.command, step_phase, &env.ctx);
             for var in [
                 "VWT_DIRECTIVE_CD_FILE",
                 "VWT_DIRECTIVE_EXEC_FILE",
@@ -330,4 +404,55 @@ pub fn hook_logs(common: &Path, id: &str, follow: bool, mut output: impl Write) 
         }
         thread::sleep(TICK);
     }
+}
+
+/// Select the current worktree's live run, or its latest run for log inspection.
+/// ```
+/// let _resolve = vibe_wt::hooks::resolve_worktree_run_id;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn resolve_worktree_run_id(
+    common: &Path,
+    worktree_root: &Path,
+    require_active: bool,
+) -> WtResult<String> {
+    let h = ledger::root(common)?;
+    let canon = crate::git::canonicalize_with_parents(worktree_root);
+    let key = canon.to_string_lossy().into_owned();
+    let snap = ledger::snapshot(&h)?;
+    let row = snap.get("worktrees").and_then(|w| w.get(&key));
+    let mut live = None;
+    if let Some(active) = row.and_then(|r| r.get("active")).and_then(|a| a.as_array()) {
+        for id in active.iter().filter_map(|v| v.as_str()) {
+            let st = observed(&h, id)?;
+            if !st.terminal() && st.worktree == key && live.replace(id).is_some() {
+                return Err(invalid(
+                    "multiple active hook runs for the current worktree; pass an explicit <RUN_ID>",
+                ));
+            }
+        }
+    }
+    if let Some(id) = live {
+        return Ok(id.to_owned());
+    }
+    if require_active {
+        return Err(invalid(
+            "no active hook run for the current worktree; pass an explicit <RUN_ID>",
+        ));
+    }
+    if let Some(latest) = row
+        .and_then(|r| r.get("latest"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        ledger::directory_for(&h, latest)?;
+        if observed(&h, latest)?.worktree == key {
+            return Ok(latest.to_owned());
+        }
+    }
+    Err(invalid(
+        "no recorded hook run for the current worktree; pass an explicit <RUN_ID>",
+    ))
 }

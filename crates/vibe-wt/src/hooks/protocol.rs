@@ -22,6 +22,8 @@ pub(super) struct Step {
     dialect: String,
     raw: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<HookPhase>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,7 +50,69 @@ fn dialect(raw: &str) -> &'static str {
         "legacy-ordered-v1"
     }
 }
+pub(super) fn is_detachable_post(p: HookPhase) -> bool {
+    matches!(
+        p,
+        HookPhase::PostInit | HookPhase::PostSwitch | HookPhase::PostMerge
+    )
+}
+
+pub(super) fn validate_post_phases(phases: &[HookPhase]) -> WtResult<()> {
+    if phases.is_empty() || phases.iter().any(|&p| !is_detachable_post(p)) {
+        return Err(invalid(
+            "only post-init, post-switch and post-merge may run as a multi-phase pipeline",
+        ));
+    }
+    Ok(())
+}
+
+impl ApprovedHookPlan {
+    pub(super) fn active_phases(&self, phases: &[HookPhase]) -> Vec<HookPhase> {
+        let mut active = Vec::new();
+        for &p in phases {
+            if !active.contains(&p) && !self.commands_for(p).is_empty() {
+                active.push(p);
+            }
+        }
+        active
+    }
+}
+
 impl Envelope {
+    pub(super) fn freeze_phases(
+        plan: &ApprovedHookPlan,
+        phases: &[HookPhase],
+        ctx: &HookContext,
+        common: &Path,
+        id: String,
+    ) -> WtResult<(Self, String)> {
+        validate_post_phases(phases)?;
+        let active = plan.active_phases(phases);
+        let Some((&first, rest)) = active.split_first() else {
+            return Err(invalid("no hook commands to dispatch"));
+        };
+        let mut env = Self::freeze(plan, first, ctx, common, id)?;
+        if rest.is_empty() {
+            return Ok((env, first.to_string()));
+        }
+        for step in &mut env.steps {
+            step.phase = Some(first);
+        }
+        for &p in rest {
+            let next = Self::freeze(plan, p, ctx, common, env.id.clone())?;
+            for mut step in next.steps {
+                step.phase = Some(p);
+                env.steps.push(step);
+            }
+        }
+        let label = active
+            .into_iter()
+            .map(HookPhase::as_str)
+            .collect::<Vec<_>>()
+            .join("+");
+        Ok((env, label))
+    }
+
     pub(super) fn freeze(
         plan: &ApprovedHookPlan,
         phase: HookPhase,
@@ -84,6 +148,7 @@ impl Envelope {
                 dialect: dialect(raw).into(),
                 raw: raw.into(),
                 command,
+                phase: None,
             });
         }
         let env = Self {
@@ -138,6 +203,9 @@ impl Envelope {
             ] {
                 frame(&mut h, bytes);
             }
+            if let Some(p) = step.phase {
+                frame(&mut h, p.as_str().as_bytes());
+            }
         }
         Ok(format!("{:x}", h.finalize()))
     }
@@ -154,10 +222,11 @@ impl Envelope {
         if env.schema != 1
             || env.shell != shell()
             || env.digest()? != expected
-            || !matches!(
-                env.phase,
-                HookPhase::PostInit | HookPhase::PostSwitch | HookPhase::PostMerge
-            )
+            || !is_detachable_post(env.phase)
+            || env
+                .steps
+                .iter()
+                .any(|s| s.phase.is_some_and(|p| !is_detachable_post(p)))
             || env.steps.iter().any(|s| s.dialect != dialect(&s.raw))
         {
             return Err(invalid(

@@ -19,7 +19,10 @@ mod ledger;
 mod logs;
 mod protocol;
 mod runner;
-pub use runner::{cancel_hook, hook_logs, hook_status, launch_pipeline, run_pipeline};
+pub use runner::{
+    cancel_hook, hook_logs, hook_status, launch_phases_pipeline, launch_pipeline,
+    resolve_worktree_run_id, run_pipeline,
+};
 
 // A synchronous dispatch may nest, and independent embedding threads can dispatch
 // concurrently. Restore the previous scheduling policy even on unwind.
@@ -548,6 +551,14 @@ impl ApprovedHookPlan {
             launch_pipeline(self, phase, ctx, std::path::Path::new(common), &exe, wait)?;
             return Ok(Vec::new());
         }
+        self.run_phase_foreground(phase, ctx)
+    }
+
+    pub(super) fn run_phase_foreground(
+        &self,
+        phase: HookPhase,
+        ctx: &HookContext,
+    ) -> WtResult<Vec<HookRunResult>> {
         let mut results = Vec::new();
         for entry in self.entries.iter().filter(|e| e.phase == phase) {
             let vars = crate::template::hook_vars(ctx, phase, self.repo_key.as_deref());
