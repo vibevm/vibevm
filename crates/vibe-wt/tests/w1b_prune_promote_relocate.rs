@@ -278,3 +278,41 @@ fn prune_skips_leased_and_symlink_borrowed_worktrees_and_honors_living_family_pa
     );
     assert!(parent.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn prune_catches_late_pre_remove_borrower_from_remove_exec_into_skipped() {
+    let t = tempfile::tempdir().unwrap();
+    let root = init(t.path());
+    let late_borrower = root.with_file_name("wt_late_borrower");
+    let hook = format!(
+        "ln -s ../wt_donor/node_modules '{}'",
+        late_borrower.join("node_modules").display()
+    );
+    let mut cfg = vibe_wt::config::WtConfigLayer::default();
+    cfg.hooks.pre_remove.push(hook);
+    commit(&root, ".vwt.toml", &toml::to_string(&cfg).unwrap());
+    let donor = linked(&root, "donor");
+    fs::create_dir_all(donor.join("node_modules/pkg")).unwrap();
+    let borrower = linked(&root, "late_borrower");
+    assert_eq!(borrower, late_borrower);
+    commit(&borrower, "wip.txt", "unmerged\n");
+    let report = run_prune(
+        &root,
+        &WtEnv::empty(),
+        &PruneOptions {
+            min_age_secs: 0,
+            foreground: true,
+            yes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(report.candidates.is_empty(), "{report:?}");
+    assert!(donor.exists() && borrower.join("node_modules/pkg").is_dir());
+    let why = reason(&report, &donor);
+    assert!(
+        why.contains("borrowed via symlink") && why.contains("late_borrower"),
+        "{why}"
+    );
+}

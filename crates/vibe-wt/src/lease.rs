@@ -46,6 +46,7 @@ impl Drop for ActiveAgentLease {
         if matches!(plain(&self.json_path, false), Ok(true)) {
             let _ = fs::remove_file(&self.json_path);
         }
+        let _ = self._lock.unlock();
     }
 }
 impl ActiveAgentLease {
@@ -70,6 +71,11 @@ impl ActiveAgentLease {
 )]
 pub struct MutationLeaseGuard {
     _lock: File,
+}
+impl Drop for MutationLeaseGuard {
+    fn drop(&mut self) {
+        let _ = self._lock.unlock();
+    }
 }
 fn invalid(reason: impl ToString) -> WtError {
     WtError::InvalidInput {
@@ -291,7 +297,10 @@ pub(crate) fn inspect_worktree_lock_state_readonly(
     }
     let file = open(&lock, false)?;
     match file.try_lock() {
-        Ok(()) => Ok((false, present)),
+        Ok(()) => {
+            let _ = file.unlock();
+            Ok((false, present))
+        }
         Err(TryLockError::WouldBlock) => Ok((true, present)),
         Err(TryLockError::Error(e)) => Err(WtError::io(&lock, e)),
     }
@@ -313,7 +322,10 @@ fn inspect(
     }
     let file = open(&lock, false)?;
     let held = match file.try_lock() {
-        Ok(()) => false,
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
         Err(TryLockError::WouldBlock) => true,
         Err(TryLockError::Error(e)) => return Err(WtError::io(&lock, e)),
     };
