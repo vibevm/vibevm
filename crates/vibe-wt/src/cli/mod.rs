@@ -365,7 +365,7 @@ pub struct RemoveArgs {
 
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
-    /// Allow removing a dirty worktree after recording `refs/vwt-backup/<branch>`.
+    /// Allow removing a dirty worktree after recording `refs/vwt-backup/<branch>`. Gitignored files are not backed up.
     #[arg(short = 'f', long = "force")]
     pub force: bool,
     /// Allow deleting unmerged branches or the default branch (`-D`/`--force-delete`).

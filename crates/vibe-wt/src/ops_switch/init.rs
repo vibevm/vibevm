@@ -14,7 +14,8 @@ use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
 use crate::hydrate::{
-    ProtectionManifest, discover_worktreeinclude_entries, hydrate_protected, resolve_rule_mode,
+    ProtectionManifest, filter::discover_hydration_candidates, hydrate_protected_with_force,
+    resolve_rule_mode,
 };
 use crate::ops_remove::gates::is_main_worktree;
 use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
@@ -152,6 +153,44 @@ pub fn run_init_with_display(
     opts: &InitOptions,
     display: crate::display::DisplayPolicy,
 ) -> WtResult<InitReport> {
+    opts.run_with_force(cwd, env, display, false)
+}
+impl InitOptions {
+    /// Initialize, replacing existing hydrated entries only when explicitly requested.
+    /// ```
+    /// let _run = vibe_wt::ops_switch::InitOptions::run_with_force;
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    )]
+    pub fn run_with_force(
+        &self,
+        cwd: &Path,
+        env: &WtEnv,
+        display: crate::display::DisplayPolicy,
+        force: bool,
+    ) -> WtResult<InitReport> {
+        init(cwd, env, self, display, force)
+    }
+    fn source(&self, target: &Path) -> WtResult<Option<PathBuf>> {
+        let Some(p) = &self.from else { return Ok(None) };
+        let src = canonicalize_with_parents(p);
+        if !p.is_dir() || src == target {
+            return Err(WtError::InvalidInput {
+                field: "from".into(),
+                reason: format!("invalid source directory: {}", p.display()),
+            });
+        }
+        Ok(Some(src))
+    }
+}
+fn init(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &InitOptions,
+    display: crate::display::DisplayPolicy,
+    force: bool,
+) -> WtResult<InitReport> {
     let repo = RepoContext::discover(cwd)?;
     let wt_root = repo
         .worktree_root
@@ -160,6 +199,7 @@ pub fn run_init_with_display(
             field: "cwd".to_owned(),
             reason: "cannot run `vwt init` outside a checked-out worktree".to_owned(),
         })?;
+    opts.source(&canonicalize_with_parents(&wt_root))?;
     let cli_ov = CliConfigOverrides {
         default_link_mode: opts.link_mode,
         ..CliConfigOverrides::default()
@@ -178,7 +218,7 @@ pub fn run_init_with_display(
         )?
         .approve(&store, opts.yes, opts.is_tty)?
     };
-    init_worktree_with_plan(
+    init_worktree_with_plan_and_force(
         &repo,
         &wt_root,
         env,
@@ -187,6 +227,7 @@ pub fn run_init_with_display(
         &approved,
         display,
         &ProtectionManifest::default(),
+        force,
     )
 }
 
@@ -201,6 +242,22 @@ pub(crate) fn init_worktree_with_plan(
     display: crate::display::DisplayPolicy,
     paths: &ProtectionManifest,
 ) -> WtResult<InitReport> {
+    init_worktree_with_plan_and_force(
+        repo, wt_root, env, cfg, opts, approved, display, paths, false,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn init_worktree_with_plan_and_force(
+    repo: &RepoContext,
+    wt_root: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    opts: &InitOptions,
+    approved: &ApprovedHookPlan,
+    display: crate::display::DisplayPolicy,
+    paths: &ProtectionManifest,
+    force: bool,
+) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let worktrees = repo.list_worktrees()?;
@@ -214,14 +271,15 @@ pub(crate) fn init_worktree_with_plan(
     let is_primary = is_main_worktree(repo, &canon_wt);
 
     let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
-    let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts);
+    let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts)?;
 
     if opts.dry_run {
         let slot = preview_slot(&allocator, &canon_wt, is_primary)?;
         let port_offset = slot.saturating_mul(u32::from(cfg.port_stride));
         let mut hydrated_entries = Vec::new();
         if let Some(src) = &source_wt {
-            let discovered = discover_worktreeinclude_entries(repo, src, &live_paths)?;
+            let (discovered, _) =
+                discover_hydration_candidates(repo, src, &canon_wt, cfg, &live_paths, paths)?;
             for rel in discovered {
                 let mode = resolve_rule_mode(&rel, &cfg.hydrate, cfg.default_link_mode);
                 hydrated_entries.push(InitHydratedEntry {
@@ -265,7 +323,7 @@ pub(crate) fn init_worktree_with_plan(
     let mut hydrated_entries = Vec::new();
     if let Some(src) = &source_wt {
         let cache = CapabilityCache::new();
-        let report = hydrate_protected(
+        let report = hydrate_protected_with_force(
             repo,
             src,
             &canon_wt,
@@ -274,6 +332,7 @@ pub(crate) fn init_worktree_with_plan(
             &cache,
             display,
             paths,
+            force,
         )?;
         crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
         for entry in report.entries {
@@ -346,26 +405,23 @@ fn choose_hydration_source(
     worktrees: &[WorktreeInfo],
     default_branch: &str,
     opts: &InitOptions,
-) -> Option<PathBuf> {
-    if let Some(explicit) = &opts.from {
-        let canon = canonicalize_with_parents(explicit);
-        if canon != target_wt && canon.is_dir() {
-            return Some(canon);
-        }
+) -> WtResult<Option<PathBuf>> {
+    if let Some(src) = opts.source(target_wt)? {
+        return Ok(Some(src));
     }
     if let Some(def_wt) = worktrees
         .iter()
         .find(|w| w.branch.as_deref() == Some(default_branch) && w.path != target_wt)
     {
-        return Some(def_wt.path.clone());
+        return Ok(Some(def_wt.path.clone()));
     }
     if !repo.is_bare && repo.repo_root != target_wt && repo.repo_root.is_dir() {
-        return Some(repo.repo_root.clone());
+        return Ok(Some(repo.repo_root.clone()));
     }
-    worktrees
+    Ok(worktrees
         .iter()
         .find(|w| w.path != target_wt && w.path.is_dir())
-        .map(|w| w.path.clone())
+        .map(|w| w.path.clone()))
 }
 
 fn current_branch_name(repo: &RepoContext, wt_path: &Path) -> Option<String> {
