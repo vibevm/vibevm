@@ -100,6 +100,11 @@ impl WorkspaceApp {
         }
         if let Some(command) = actions::WorktreeCommand::from_key(code) {
             if self.is_selector() {
+                if matches!(command, actions::WorktreeCommand::Create) {
+                    self.worktrees.selector_prompt = Some((String::new(), None));
+                    self.dismiss_toasts();
+                    return Control::Changed;
+                }
                 return self.inspection_only();
             }
             self.open_lifecycle(command);

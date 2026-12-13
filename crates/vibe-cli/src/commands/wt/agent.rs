@@ -254,16 +254,21 @@ pub(crate) fn launch_request(
                 io::stdout().is_terminal(),
                 "+wtui requires an interactive terminal on stdout"
             );
-            let Some(path) = workspace_tui::run_worktree_selector(
+            match workspace_tui::run_worktree_selector(
                 donor.to_owned(),
                 mode,
                 repo.git_common_dir.clone(),
                 env.offline,
-            )?
-            else {
-                return Ok(0);
-            };
-            Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+            )? {
+                Some(workspace_tui::SelectorChoice::Existing(path)) => {
+                    Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+                }
+                Some(workspace_tui::SelectorChoice::CreateAuto) => Target::CreateAuto,
+                Some(workspace_tui::SelectorChoice::CreateNamed(name)) => {
+                    Target::CreateOrOpenNamed(name)
+                }
+                None => return Ok(0),
+            }
         } else {
             ensure!(
                 io::stderr().is_terminal(),

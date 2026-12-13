@@ -66,7 +66,7 @@ mod worktrees;
 use super::tree::tui::settings::ui_prefs::{WorktreePrefs, read_ui_prefs};
 use foreground::ForegroundRequest;
 pub(crate) use screens::{LaunchEntry, NavIntent, Screen, ShellMode};
-pub(crate) use worktree_selector::{Purpose, run_worktree_selector};
+pub(crate) use worktree_selector::{Purpose, SelectorChoice, run_worktree_selector};
 enum PendingAction {
     Worktree(Box<worktrees::WorktreeJobRequest>),
     Copy(PathBuf, Box<repos::cherry_pick::CopyPlan>),
@@ -241,8 +241,9 @@ fn run_with_root(
     })
 }
 pub(super) fn run_files(output: Option<PathBuf>, entry: LaunchEntry) -> Result<()> {
-    let cwd = run_for_purpose(entry, Purpose::Browse)?;
-    if let (Some(path), Some(dir)) = (output, cwd) {
+    if let (Some(path), Some(SelectorChoice::Existing(dir))) =
+        (output, run_for_purpose(entry, Purpose::Browse)?)
+    {
         file_edit_session::write_printwd_file(&path, &dir)?;
     }
     Ok(())
@@ -250,7 +251,7 @@ pub(super) fn run_files(output: Option<PathBuf>, entry: LaunchEntry) -> Result<(
 pub(crate) fn run_with_entry(entry: LaunchEntry) -> Result<()> {
     run_for_purpose(entry, Purpose::Browse).map(drop)
 }
-fn run_for_purpose(entry: LaunchEntry, purpose: Purpose) -> Result<Option<PathBuf>> {
+fn run_for_purpose(entry: LaunchEntry, purpose: Purpose) -> Result<Option<SelectorChoice>> {
     let LaunchEntry {
         screen,
         mode,
@@ -303,7 +304,7 @@ impl From<TimeOut> for AppEvent {
 }
 type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
-fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
+fn launch(mut app: WorkspaceApp) -> Result<Option<SelectorChoice>> {
     let store = tui_store::TuiStoreLayout::discover();
     app.layout = store.clone();
     app.search_fts.worker = search_fts::Worker::start(
@@ -324,10 +325,20 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
     }
     result
 }
+pub(crate) fn take_selector_choice(app: &mut WorkspaceApp) -> Option<SelectorChoice> {
+    if let Purpose::SelectWorktree { selected, .. } = &mut app.purpose {
+        app.worktrees
+            .selector_create
+            .take()
+            .or_else(|| selected.take().map(SelectorChoice::Existing))
+    } else {
+        None
+    }
+}
 fn run_terminal(
     app: &mut WorkspaceApp,
     store: Option<&tui_store::TuiStoreLayout>,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<SelectorChoice>> {
     if app.active != Screen::Worktrees {
         app.refresh_worktrees(None);
     }
@@ -350,8 +361,8 @@ fn run_terminal(
         if let Some(err) = app.fatal.take() {
             return Err(err);
         }
-        if let Purpose::SelectWorktree { selected, .. } = &mut app.purpose {
-            return Ok(selected.take());
+        if matches!(app.purpose, Purpose::SelectWorktree { .. }) {
+            return Ok(take_selector_choice(app));
         }
         let Some(request) = app.foreground.take() else {
             break;
@@ -374,7 +385,7 @@ fn run_terminal(
     if let Some(layout) = store {
         app.save_ui(layout);
     }
-    Ok(Some(app.active_files_cwd()))
+    Ok(Some(SelectorChoice::Existing(app.active_files_cwd())))
 }
 /// This pause runs in canonical terminal mode, after any child has exited.
 fn return_to_browser(lang: UiLang) -> std::io::Result<bool> {

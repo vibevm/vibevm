@@ -5,16 +5,17 @@ use crate::commands::tree::tui::ui::{action_pill, active_selection};
 use ratatui_core::{style::Modifier, widgets::Widget};
 use ratatui_widgets::{block::Block, borders::BorderType};
 
-const ASCII_BORDER: ratatui_core::symbols::border::Set = ratatui_core::symbols::border::Set {
-    top_left: "+",
-    top_right: "+",
-    bottom_left: "+",
-    bottom_right: "+",
-    vertical_left: "|",
-    vertical_right: "|",
-    horizontal_top: "-",
-    horizontal_bottom: "-",
-};
+pub(super) const ASCII_BORDER: ratatui_core::symbols::border::Set =
+    ratatui_core::symbols::border::Set {
+        top_left: "+",
+        top_right: "+",
+        bottom_left: "+",
+        bottom_right: "+",
+        vertical_left: "|",
+        vertical_right: "|",
+        horizontal_top: "-",
+        horizontal_bottom: "-",
+    };
 
 fn metrics(bytes: Option<u64>, total: Option<u64>, descendants: usize, ascii: bool) -> String {
     let fam = 1 + descendants;
@@ -132,8 +133,10 @@ impl WorkspaceApp {
                 x,
                 bar.y,
                 if selector {
-                    self.lang
-                        .tr("p: Inspect · →: Drill", "p: Просмотр · →: Глубже")
+                    self.lang.tr(
+                        "n: New · p: Inspect · →: Drill",
+                        "n: Новое · p: Просмотр · →: Глубже",
+                    )
                 } else {
                     "n: New  m: Merge  d: Remove"
                 },

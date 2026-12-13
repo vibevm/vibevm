@@ -4,6 +4,13 @@ use super::*;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use search_everywhere::Action;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SelectorChoice {
+    Existing(PathBuf),
+    CreateAuto,
+    CreateNamed(String),
+}
+
 #[derive(Default)]
 pub(crate) enum Purpose {
     #[default]
@@ -19,7 +26,7 @@ pub(crate) fn run_worktree_selector(
     mode: ShellMode,
     originating_common: PathBuf,
     offline: bool,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<SelectorChoice>> {
     let entry = LaunchEntry {
         screen: Screen::Worktrees,
         mode,
@@ -61,6 +68,69 @@ mod tests {
         shell::handle(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), app)
     }
     #[test]
+    fn wtw5_selector_n_prompts_and_returns_create_choice() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        use super::super::take_selector_choice;
+        use crate::commands::tree::tui::theme::{PaletteName, Tier};
+        let _child = tempfile::Builder::new()
+            .prefix("child")
+            .rand_bytes(0)
+            .tempdir_in(root)?;
+        let mut app = selector(root);
+        app.worktrees.wtw5_seed_family(root)?;
+        app.worktree_prefs.family_mode = true;
+        app.worktree_prefs.default_view = WorktreeViewMode::Treemap;
+        for c in ['n', 'т'] {
+            if c == 'т' {
+                app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+            }
+            assert!(matches!(key(&mut app, KeyCode::Char(c))?, Control::Changed));
+            assert!(app.flash.is_none());
+            assert!(app.foreground.is_none() && !app.jobs_open());
+            assert!(app.worktrees.selector_prompt.is_some());
+            let snap = snapshot_headless(&mut app, 120, 30, &[])?;
+            assert!(snap.contains("New worktree for agent"));
+            if c == 'т' {
+                assert!(snap.contains("+ New worktree for agent ---"));
+            }
+            assert!(matches!(key(&mut app, KeyCode::Esc)?, Control::Changed));
+            assert!(app.worktrees.selector_prompt.is_none());
+            assert_eq!(take_selector_choice(&mut app), None);
+            assert_eq!(std::fs::read_dir(root)?.count(), 1);
+        }
+        let _ = key(&mut app, KeyCode::Char('n'))?;
+        assert!(matches!(key(&mut app, KeyCode::Enter)?, Control::Quit));
+        assert_eq!(
+            take_selector_choice(&mut app),
+            Some(SelectorChoice::CreateAuto)
+        );
+        let _ = key(&mut app, KeyCode::Char('n'))?;
+        for c in "bad..name".chars() {
+            let _ = key(&mut app, KeyCode::Char(c))?;
+        }
+        assert!(matches!(key(&mut app, KeyCode::Enter)?, Control::Changed));
+        assert!(matches!(app.worktrees.selector_prompt, Some((_, Some(_)))));
+        assert_eq!(take_selector_choice(&mut app), None);
+        for _ in "bad..name".chars() {
+            let _ = key(&mut app, KeyCode::Backspace)?;
+        }
+        let _ = shell::handle(&Event::Paste(" feat/agent-ui\n ".into()), &mut app)?;
+        assert!(matches!(key(&mut app, KeyCode::Enter)?, Control::Quit));
+        assert_eq!(
+            take_selector_choice(&mut app),
+            Some(SelectorChoice::CreateNamed("feat/agent-ui".into()))
+        );
+        assert!(app.foreground.is_none() && !app.jobs_open());
+        assert_eq!(std::fs::read_dir(root)?.count(), 1);
+        assert!(matches!(key(&mut app, KeyCode::Enter)?, Control::Quit));
+        assert_eq!(
+            take_selector_choice(&mut app),
+            Some(SelectorChoice::Existing(root.to_path_buf()))
+        );
+        Ok(())
+    }
+    #[test]
     fn wtw5_dispatch_refuses_side_effects() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
@@ -81,11 +151,21 @@ mod tests {
             assert!(matches!(app.request_foreground(req), Control::Changed));
             assert!(app.foreground.is_none());
         }
-        for cmd in ['n', 'm', 'd', 'a'] {
+        for cmd in ['m', 'd', 'a'] {
             app.flash = None;
             let _ = key(&mut app, KeyCode::Char(cmd))?;
             assert!(app.flash.is_some() && app.foreground.is_none());
         }
+        app.flash = None;
+        let _ = key(&mut app, KeyCode::Char('n'))?;
+        assert!(
+            app.flash.is_none()
+                && app.foreground.is_none()
+                && !app.jobs_open()
+                && app.worktrees.selector_prompt.is_some()
+        );
+        let _ = key(&mut app, KeyCode::Esc)?;
+        assert!(app.worktrees.selector_prompt.is_none());
         for action in [
             Action::WorktreeNewChild,
             Action::Login,
@@ -257,8 +337,8 @@ impl WorkspaceApp {
             return area;
         }
         let caption = self.lang.tr(
-            "Select for agent · Enter choose · Esc cancel",
-            "Выбор для агента · Enter выбрать · Esc отмена",
+            "Select for agent · Enter choose · n new · Esc cancel",
+            "Выбор для агента · Enter выбрать · n новое · Esc отмена",
         );
         for y in [area.y, area.bottom() - 1] {
             buf.set_stringn(area.x, y, caption, area.width.into(), self.theme.title());

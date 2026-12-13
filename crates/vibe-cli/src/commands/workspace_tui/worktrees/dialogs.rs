@@ -43,6 +43,50 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if let Some((mut branch, mut err)) = self.worktrees.selector_prompt.take() {
+            use super::super::SelectorChoice;
+            match event {
+                Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
+                    K::Esc => return Some(Control::Changed),
+                    K::Backspace => {
+                        branch.pop();
+                        err = None;
+                    }
+                    K::Char(c)
+                        if !c.is_control()
+                            && !k
+                                .modifiers
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                    {
+                        branch.push(c);
+                        err = None;
+                    }
+                    K::Enter => {
+                        let trimmed = branch.trim();
+                        if trimmed.is_empty() {
+                            self.worktrees.selector_create = Some(SelectorChoice::CreateAuto);
+                            return Some(Control::Quit);
+                        } else if vibe_wt::is_valid_literal_branch_name(trimmed) {
+                            self.worktrees.selector_create =
+                                Some(SelectorChoice::CreateNamed(trimmed.to_owned()));
+                            return Some(Control::Quit);
+                        }
+                        err = Some(
+                            "Enter a valid literal branch name or leave empty for auto petname"
+                                .into(),
+                        );
+                    }
+                    _ => {}
+                },
+                Event::Paste(text) => {
+                    branch.extend(text.chars().filter(|c| !c.is_control()));
+                    err = None;
+                }
+                _ => {}
+            }
+            self.worktrees.selector_prompt = Some((branch, err));
+            return Some(Control::Changed);
+        }
         let mut d = self.worktrees.dialog.take()?;
         let mut launch = false;
         if let Event::Key(k) = event
@@ -116,6 +160,24 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
+        if let Some((branch, err)) = &self.worktrees.selector_prompt {
+            let w = area.width.min(76);
+            let h = area.height.min(8);
+            let r = Rect::new(
+                area.x + (area.width - w) / 2,
+                area.y + (area.height - h) / 2,
+                w,
+                h,
+            );
+            let mut frame = Block::bordered().title(" New worktree for agent ");
+            if self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                frame = frame.border_set(super::render::ASCII_BORDER);
+            }
+            Clear.render(r, buf);
+            Paragraph::new(format!("Branch (empty = auto petname): {branch}_\nEnter: Create & launch   Esc: Cancel\n{}", err.as_deref().unwrap_or("")))
+                .wrap(Wrap { trim: false }).style(self.theme.panel()).block(frame).render(r,buf);
+            return;
+        }
         let Some(d) = &self.worktrees.dialog else {
             return;
         };

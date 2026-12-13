@@ -33,6 +33,8 @@ mod tests_views;
 mod treemap;
 #[derive(Default)]
 pub(super) struct Worktrees {
+    pub(crate) selector_prompt: Option<(String, Option<String>)>,
+    pub(crate) selector_create: Option<super::SelectorChoice>,
     dialog: Option<dialogs::Dialog>,
     model: WorktreeModel,
     selected: Option<SelectionKey>,
