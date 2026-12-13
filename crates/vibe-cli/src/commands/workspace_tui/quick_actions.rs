@@ -109,6 +109,11 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "Переключить цвета деревьев",
         ),
         (
+            ToggleWorktreeTreemapMetric,
+            "Toggle treemap area (Disk / Family)",
+            "Переключить площадь карты (Диск / Семья)",
+        ),
+        (
             WorktreeNewChild,
             "Create child worktree",
             "Создать дочернее дерево",
@@ -221,7 +226,11 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
                 );
             }
         }
-        SetWorktreeView(_) | ToggleWorktreeFamily | ToggleWorktreeColor | WorktreeNewChild => {
+        SetWorktreeView(_)
+        | ToggleWorktreeFamily
+        | ToggleWorktreeColor
+        | ToggleWorktreeTreemapMetric
+        | WorktreeNewChild => {
             if app.navigate(Screen::Worktrees, NavIntent::Plain) {
                 app.worktree_quick_action(action);
             }

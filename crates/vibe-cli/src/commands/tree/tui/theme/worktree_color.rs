@@ -20,7 +20,63 @@ impl From<WorktreePrefs> for WorktreeColorPolicy {
     }
 }
 
+fn projected_rgb(c: Color, fallback: Rgb) -> Rgb {
+    match c {
+        Color::Rgb(r, g, b) => Rgb(r, g, b),
+        Color::Indexed(i) if i >= 16 => super::tier::indexed_rgb(i),
+        _ => fallback,
+    }
+}
+
 impl Theme {
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+    )]
+    pub fn worktree_tile_fill(
+        &self,
+        slot: u64,
+        child_step: u8,
+        selected: bool,
+        policy: &WorktreeColorPolicy,
+    ) -> Option<Color> {
+        if matches!(self.tier, Tier::T0 | Tier::T1) {
+            return None;
+        }
+        let base = self.palette.role(Role::Base);
+        let raw_text = self.palette.role(Role::Text);
+        let proj_text = projected_rgb(self.color(Role::Text), raw_text);
+        let seed = if !policy.color_heuristic {
+            self.palette.role(policy.monochrome_role.into())
+        } else {
+            shade(
+                self.palette.rainbow()[(slot % 8) as usize],
+                base,
+                self.is_light(),
+                child_step,
+            )
+        };
+        let [lb, ab, bb] = oklab(base);
+        let [ls, as_, bs] = oklab(seed);
+        let max_t = if selected { 0.24 } else { 0.14 };
+        for step in 0..=100u8 {
+            let t = max_t * (1.0 - f64::from(step) / 100.0);
+            let candidate = in_gamut(
+                (lb + t * (ls - lb)).clamp(0.0, 1.0),
+                ab + t * (as_ - ab),
+                bb + t * (bs - bb),
+            );
+            let projected_color = if self.tier == Tier::T2 {
+                quantize_256(candidate)
+            } else {
+                Color::Rgb(candidate.0, candidate.1, candidate.2)
+            };
+            if contrast(projected_rgb(projected_color, candidate), proj_text) >= 4.5 {
+                return Some(projected_color);
+            }
+        }
+        Some(self.color(Role::Base))
+    }
+
     #[must_use]
     #[cfg_attr(
         not(test),

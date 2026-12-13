@@ -89,7 +89,7 @@ impl WorkspaceApp {
                 self.open_worktree_compare();
                 return Control::Changed;
             }
-            K::Char(c @ ('v' | 'h' | 'z' | 'c' | '[' | ']')) => {
+            K::Char(c @ ('v' | 'h' | 'z' | 'c' | 'w' | '[' | ']')) => {
                 self.toggle_worktree_pref(c);
                 return Control::Changed;
             }

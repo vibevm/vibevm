@@ -98,3 +98,35 @@ fn vfs2_monochrome_policy_uses_selected_semantic_role() {
         }
     }
 }
+
+#[test]
+fn tile_fill_meets_wcag_aa_across_all_palettes_and_tiers() {
+    for name in PALETTES {
+        for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+            let theme = Theme::new(name, tier);
+            let text = projected_rgb(theme.color(Role::Text), theme.palette.role(Role::Text));
+            for color_heuristic in [true, false] {
+                let policy = WorktreeColorPolicy {
+                    color_heuristic,
+                    monochrome_role: MonochromeRole::Accent,
+                };
+                for slot in 0..8 {
+                    for step in 0..=4 {
+                        for selected in [false, true] {
+                            let fill = theme.worktree_tile_fill(slot, step, selected, &policy);
+                            if matches!(tier, Tier::T0 | Tier::T1) {
+                                assert_eq!(fill, None);
+                            } else {
+                                let rgb = projected_rgb(fill.unwrap(), text);
+                                assert!(
+                                    contrast(rgb, text) >= 4.5,
+                                    "{name:?} {tier:?} {slot} {step} {selected} {color_heuristic}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

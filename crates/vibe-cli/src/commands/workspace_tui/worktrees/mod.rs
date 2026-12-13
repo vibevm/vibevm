@@ -56,6 +56,7 @@ struct Layout {
     pills: Vec<(Rect, char)>,
     page_size: usize,
     fallback: bool,
+    cluster_total_bytes: Option<u64>,
 }
 struct Tile {
     id: usize,
@@ -178,6 +179,7 @@ impl WorkspaceApp {
         use search_everywhere::{Action::*, WorktreeView};
         match action {
             ToggleWorktreeFamily => self.toggle_worktree_pref('h'),
+            ToggleWorktreeTreemapMetric => self.toggle_worktree_pref('w'),
             ToggleWorktreeColor => self.toggle_worktree_pref('c'),
             WorktreeNewChild => {
                 let _ = self.worktree_key(KeyEvent::new(K::Char('n'), KeyModifiers::NONE));

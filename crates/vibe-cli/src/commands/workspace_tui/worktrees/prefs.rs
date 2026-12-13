@@ -42,6 +42,13 @@ impl WorkspaceApp {
                 p.right_pane_visible = !p.right_pane_visible;
                 (ui_prefs::RIGHT_PANE_VISIBLE, p.right_pane_visible.into())
             }
+            'w' => {
+                p.treemap_metric = match p.treemap_metric {
+                    TreemapMetric::Descendants => TreemapMetric::DiskBytes,
+                    TreemapMetric::DiskBytes => TreemapMetric::Descendants,
+                };
+                (ui_prefs::TREEMAP_METRIC, p.treemap_metric.label().into())
+            }
             'c' => {
                 p.color_heuristic = !p.color_heuristic;
                 (ui_prefs::COLOR_HEURISTIC, p.color_heuristic.into())

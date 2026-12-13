@@ -125,7 +125,7 @@ mod tests {
             assert!(app.flash.is_some() && !root.join("probe-dir").exists());
         }
         let original = app.worktree_prefs;
-        for c in ['v', 'c', 'h', 'z', ']', '['] {
+        for c in ['v', 'c', 'h', 'z', 'w', ']', '['] {
             let before = app.worktree_prefs;
             let _ = key(&mut app, KeyCode::Char(c))?;
             assert_ne!(before, app.worktree_prefs);
@@ -225,6 +225,7 @@ impl WorkspaceApp {
                     | Action::Open(_)
                     | Action::SetWorktreeView(_)
                     | Action::ToggleWorktreeColor
+                    | Action::ToggleWorktreeTreemapMetric
                     | Action::ToggleWorktreeFamily
             )
     }
