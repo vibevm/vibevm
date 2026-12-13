@@ -116,7 +116,7 @@ pub struct WtCli {
     pub json: bool,
 
     /// Enable verbose diagnostics on stderr.
-    #[arg(short = 'v', long = "verbose", global = true)]
+    #[arg(short = 'v', long = "verbose", global = true, hide = true)]
     pub verbose: bool,
 
     /// Use deterministic text without prompts or animation.
@@ -361,12 +361,10 @@ pub struct RemoveArgs {
     /// Inspect all users instead of just this user on Linux.
     #[arg(long)]
     pub strict_locks: bool,
-    /// Detach eligible post hooks.
-    #[arg(long, conflicts_with = "foreground")]
-    pub background: bool,
-
-    /// Defer disposal to the trash reaper.
-    #[arg(long)]
+    /// Dispose of the worktree immediately rather than retaining it in trash.
+    #[arg(long, conflicts_with = "reap")]
+    pub purge_now: bool,
+    #[arg(long, hide = true)]
     pub reap: bool,
     /// Request separate confirmation before terminating verified holders.
     #[arg(long)]
@@ -408,13 +406,6 @@ pub struct RemoveArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct PruneArgs {
-    /// Detach eligible post hooks.
-    #[arg(long, conflicts_with = "foreground")]
-    pub background: bool,
-    /// Wait for detached hooks to finish.
-    #[arg(long)]
-    pub wait: bool,
-
     /// Preview integrated worktrees without deleting them.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
@@ -440,6 +431,9 @@ pub struct PruneArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeArgs {
+    /// Immediately purge a removed source worktree.
+    #[arg(long)]
+    pub purge_now: bool,
     /// Preview merge target, ancestry, and worktree disposition without modifying refs or trees.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
@@ -463,7 +457,7 @@ pub struct MergeArgs {
     #[arg(long = "squash")]
     pub squash: bool,
     /// Commit message used with `--squash`.
-    #[arg(short = 'm', long = "message")]
+    #[arg(short = 'm', long = "message", requires = "squash")]
     pub message: Option<String>,
     /// Preserve the source worktree after merging.
     #[arg(long = "keep", alias = "no-remove")]

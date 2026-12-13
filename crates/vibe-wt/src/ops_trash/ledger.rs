@@ -192,24 +192,6 @@ pub(super) fn load(p: &Path) -> WtResult<Record> {
     }
     Ok(r)
 }
-pub(crate) fn ready(common: &Path, payload: &Path) -> WtResult<()> {
-    let name = if payload.ends_with("payload") {
-        payload.parent().unwrap_or(payload)
-    } else {
-        payload
-    };
-    let p = record_path(common, id(name)?);
-    let _lease = stage_lease(&p.with_extension("stage.lock"), false)?
-        .ok_or_else(|| refused(&p, "stage lock held"))?;
-    let mut r = load(&p)?;
-    if r.phase != "staged" || validate_staged_payload(common, &r)? != payload {
-        return Err(refused(payload, "trash identity changed"));
-    }
-    r.phase = "ready".into();
-    r.awaiting_git_detach = false;
-    save_bounded_record(&p, &mut r)?;
-    unlink(&p.with_extension("stage.lock"))
-}
 fn records(common: &Path) -> WtResult<Vec<Record>> {
     let dir = trash_root(common).join("ledger");
     for ancestor in [common.join("vwt"), trash_root(common), dir.clone()] {

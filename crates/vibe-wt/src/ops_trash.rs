@@ -165,29 +165,6 @@ pub fn stage_to_trash(
         },
     )
 }
-// Compatibility for callers that still detach Git before calling ledger::ready.
-pub(crate) fn stage_pending(
-    common: &Path,
-    source: &Path,
-    reg: &str,
-    leave_placeholder: bool,
-    deferred: bool,
-) -> WtResult<StagedTrash> {
-    if !deferred {
-        return stage_to_trash(common, source, reg, leave_placeholder);
-    }
-    Ok(stage_worktree_deferred(
-        common,
-        source,
-        reg,
-        &TrashStageOptions {
-            retention: None,
-            leave_placeholder,
-            ..Default::default()
-        },
-    )?
-    .staged)
-}
 fn rename_payload(worktree_path: &Path, staged_path: &Path) -> io::Result<()> {
     let rename = || fs::rename(worktree_path, staged_path);
     let result = rename();

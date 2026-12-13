@@ -259,9 +259,10 @@ fn exercise(switch: bool) {
     );
     assert_eq!(a[verified], true);
     g("worktree add --force ../second feat/dirty-one");
-    assert_eq!(j("remove -D")["would_delete_branch"], false);
+    assert_eq!(j("remove --keep-branch")["would_delete_branch"], false);
+    bad("remove -D", "branch-delete");
     bad("remove", "branch-delete");
-    assert_eq!(j("remove --recursive")["would_delete_branch"], true);
+    bad("remove --recursive", "branch-delete");
     g("worktree remove ../second");
     put(&wt, "f", "B");
     bad("remove", "has uncommitted changes");

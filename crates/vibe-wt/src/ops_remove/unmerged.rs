@@ -1,0 +1,253 @@
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+);
+use super::*;
+use crate::{family::FamilyDocument, git::integration::IntegrationCheck, ops_trash::*};
+/// Local evidence and recovery commands for a retained branch.
+/// ```
+/// let _ = std::mem::size_of::<vibe_wt::ops_remove::UnmergedBranchNotice>();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct UnmergedBranchNotice {
+    pub branch: String,
+    pub target_branch: String,
+    pub unmerged_commits: u64,
+    pub remote_status: String,
+    pub reopen_command: String,
+    pub delete_command: String,
+}
+pub(crate) fn resolve_remove_integration_target(
+    repo: &RepoContext,
+    doc: &FamilyDocument,
+    path: &Path,
+    pin: Option<&str>,
+    default: &str,
+) -> String {
+    if let Some(b) = pin {
+        return b.into();
+    }
+    crate::family::merge_target::omitted_in_doc(repo, doc, path, default, true)
+        .unwrap_or_else(|_| default.into())
+}
+pub(crate) fn notice(
+    repo: &RepoContext,
+    proof: &IntegrationCheck,
+    target: &str,
+    force: bool,
+) -> WtResult<Option<UnmergedBranchNotice>> {
+    if force || proof.is_integrated() {
+        return Ok(None);
+    }
+    let branch = &proof.branch;
+    let tip = proof
+        .source_oid
+        .as_deref()
+        .ok_or_else(|| WtError::SafetyGate {
+            gate: "branch-delete".into(),
+            path: repo.git_common_dir.clone(),
+            reason: "missing proven tip".into(),
+        })?;
+    let c = &repo.git_common_dir;
+    let dir = &c.to_string_lossy();
+    let count = |base: &str| -> WtResult<u64> {
+        let range = format!("{base}..{tip}");
+        repo.git_checked(c, &["--git-dir", dir, "rev-list", "--count", &range])?
+            .parse()
+            .map_err(|_| WtError::InvalidInput {
+                field: "rev-list".into(),
+                reason: "invalid commit count".into(),
+            })
+    };
+    let name = format!("refs/heads/{branch}");
+    let fmt = "--format=%(upstream:short)";
+    let mut short = repo.git_checked(c, &["--git-dir", dir, "for-each-ref", fmt, &name])?;
+    if short.is_empty() {
+        short = format!("origin/{branch}")
+    }
+    let remote_status =
+        match crate::ops_merge::resolve_ref_commit(repo, &format!("refs/remotes/{short}"))? {
+            None => "remote push status unknown (no local tracking ref)".into(),
+            Some(remote) if remote == tip || crate::ops_merge::is_ancestor(repo, tip, &remote)? => {
+                format!("pushed to {short} (local tracking ref)")
+            }
+            Some(remote) => format!(
+                "{} commit(s) not pushed to {short} (local tracking ref)",
+                count(&remote)?
+            ),
+        };
+    Ok(Some(UnmergedBranchNotice {
+        branch: branch.clone(),
+        target_branch: target.into(),
+        unmerged_commits: count(&proof.target_oid)?.max(1),
+        remote_status,
+        reopen_command: format!("vwt switch {branch}"),
+        delete_command: format!("git branch -D {branch}"),
+    }))
+}
+pub(crate) fn read_bare_head_branch_ref(repo: &RepoContext) -> WtResult<Option<String>> {
+    if !repo.is_bare {
+        return Ok(None);
+    }
+    let c = &repo.git_common_dir;
+    let dir = &c.to_string_lossy();
+    let out = repo.git(c, &["--git-dir", dir, "symbolic-ref", "-q", "HEAD"])?;
+    if out.success {
+        Ok(Some(out.stdout_trimmed()))
+    } else if out.status_code == Some(1) {
+        Ok(None)
+    } else {
+        Err(WtError::Git {
+            args: "symbolic-ref -q HEAD".into(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().into(),
+            code: out.status_code,
+        })
+    }
+}
+pub(crate) fn collect_configured_hydrate_paths(cfg: &ResolvedConfig) -> Vec<String> {
+    cfg.hydrate
+        .iter()
+        .map(|r| r.path.clone())
+        .chain(cfg.hydrate_cache_paths.iter().cloned())
+        .collect()
+}
+pub(crate) fn resolve_slot_for_hooks(
+    repo: &RepoContext,
+    cfg: &ResolvedConfig,
+    path: &Path,
+) -> WtResult<(Option<u32>, Option<u32>)> {
+    let slot = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
+        .list_unlocked()?
+        .iter()
+        .find(|r| r.path == path)
+        .map(|r| r.slot)
+        .or_else(|| (!repo.is_bare && is_main_worktree(repo, path)).then_some(0));
+    Ok((
+        slot,
+        slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
+    ))
+}
+pub(super) fn drain_staged_trash(
+    common: &Path,
+    staged: &StagedTrash,
+    immediate: bool,
+    deferred: bool,
+    foreground: bool,
+) -> WtResult<bool> {
+    let placeholder = staged.placeholder_path.as_deref();
+    if deferred {
+        if !spawn_background_drain(common, placeholder)? {
+            eprintln!("Trash queued; run vwt trash empty to drain it.");
+        }
+        return Ok(false);
+    }
+    if immediate || foreground || !spawn_background_drain(common, placeholder)? {
+        drain_trash_with_placeholder(common, true, placeholder)?;
+        if immediate
+            && staged
+                .staged_path
+                .try_exists()
+                .map_err(|e| WtError::io(&staged.staged_path, e))?
+        {
+            return Err(WtError::SafetyGate {
+                gate: "trash-purge".into(),
+                path: staged.staged_path.clone(),
+                reason: "immediate purge could not delete staged trash payload".into(),
+            });
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn remove_worktree_from_merge(
+    repo: &RepoContext,
+    cwd: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    target_wt: &WorktreeInfo,
+    opts: &RemoveOptions,
+    approved: &ApprovedHookPlan,
+    purge_now: bool,
+    already_leased_path: &Path,
+) -> WtResult<RemoveReport> {
+    crate::family::remove_exec::run_with_options(
+        repo,
+        cwd,
+        env,
+        cfg,
+        target_wt,
+        opts,
+        approved,
+        None,
+        purge_now,
+        Some(already_leased_path),
+        None,
+    )
+}
+pub(super) fn stage_options(
+    repo: &RepoContext,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    canon_wt: &Path,
+    purge_now: bool,
+) -> WtResult<TrashStageOptions> {
+    let head_oid = Some(repo.git_checked(canon_wt, &["rev-parse", "--verify", "HEAD"])?);
+    let secs = crate::config::load_user_prefs(env)?.trash_retention_secs;
+    let immediate = purge_now || secs == 0;
+    let retention = (!immediate).then(|| std::time::Duration::from_secs(secs));
+    let plan = retention
+        .map(|_| inspect_worktree_before_trash(repo, canon_wt, &cfg.hydrate_cache_paths))
+        .transpose()?;
+    Ok(TrashStageOptions {
+        head_oid,
+        retention,
+        plan,
+        ..Default::default()
+    })
+}
+pub(crate) fn branch_proof(
+    repo: &RepoContext,
+    target_wt: &WorktreeInfo,
+    integration_branch: &str,
+    opts: &RemoveOptions,
+) -> WtResult<(Option<IntegrationCheck>, Option<UnmergedBranchNotice>)> {
+    let proof = target_wt
+        .branch
+        .as_deref()
+        .map(|b| crate::git::integration::check_branch_integration(repo, b, integration_branch))
+        .transpose()?;
+    let unmerged_branch = proof
+        .as_ref()
+        .map(|p| unmerged::notice(repo, p, integration_branch, opts.force_delete))
+        .transpose()?
+        .flatten();
+    Ok((proof, unmerged_branch))
+}
+pub(crate) fn fallback_cd_target(
+    repo: &RepoContext,
+    removed_wt: &Path,
+    default_branch: &str,
+) -> PathBuf {
+    if let Ok(wts) = repo.list_worktrees() {
+        if let Some(def_wt) = wts
+            .iter()
+            .find(|w| w.branch.as_deref() == Some(default_branch) && w.path != removed_wt)
+        {
+            return def_wt.path.clone();
+        }
+        if let Some(other) = wts.iter().find(|w| w.path != removed_wt) {
+            return other.path.clone();
+        }
+    }
+    repo.repo_root.clone()
+}
+
+pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
+    match env.approvals_path() {
+        Some(path) => ApprovalsStore::load(&path),
+        None => Ok(ApprovalsStore::default()),
+    }
+}

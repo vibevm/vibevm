@@ -1,49 +1,46 @@
 //! Ordinary deletion consumes the source tip from the integration proof, not a fresh tip.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-INTEGRATION");
-use crate::{
-    RepoContext, WtError, WtResult, git::integration::check_branch_integration,
-    validate_branch_name,
-};
-
+use super::*;
+use crate::git::integration::IntegrationCheck;
 pub(super) fn maybe_delete_branch(
     repo: &RepoContext,
-    branch: &str,
-    default_branch: &str,
-    force_delete: bool,
+    proof: &IntegrationCheck,
+    force: bool,
+    backup: &mut Option<String>,
 ) -> WtResult<bool> {
-    if branch == default_branch && !force_delete {
+    if !force && !proof.is_integrated() {
         return Ok(false);
     }
-    validate_branch_name(branch)?;
+    let branch = &proof.branch;
+    let tip = proof
+        .source_oid
+        .as_deref()
+        .ok_or_else(|| WtError::SafetyGate {
+            gate: "branch-delete".into(),
+            path: repo.git_common_dir.clone(),
+            reason: "missing proven tip".into(),
+        })?;
+    if force && !proof.is_integrated() && backup.is_none() {
+        let name = format!(
+            "refs/vwt-backup/{}",
+            crate::config::sanitize_branch_name(branch)
+        );
+        let c = &repo.git_common_dir;
+        repo.git_checked(
+            c,
+            &["--git-dir", &c.to_string_lossy(), "update-ref", &name, tip],
+        )?;
+        *backup = Some(name);
+    }
+    delete_proven(repo, branch, tip)
+}
+pub(crate) fn delete_proven(repo: &RepoContext, branch: &str, tip: &str) -> WtResult<bool> {
     let common = &repo.git_common_dir;
-    if force_delete {
-        return Ok(repo
-            .git(
-                common,
-                &[
-                    "--git-dir",
-                    &common.to_string_lossy(),
-                    "branch",
-                    "-D",
-                    "--end-of-options",
-                    branch,
-                ],
-            )?
-            .success);
-    }
-    let proof = check_branch_integration(repo, branch, default_branch)?;
-    if !proof.is_integrated() {
-        return Ok(false);
-    }
     let retained = |reason: &str| WtError::SafetyGate {
         gate: "branch-delete".into(),
         path: common.clone(),
         reason: format!("branch `{branch}` retained: {reason}"),
     };
-    let tip = proof
-        .source_oid
-        .as_deref()
-        .ok_or_else(|| retained("no proven source OID"))?;
     let listing = repo.git(common, &["worktree", "list", "--porcelain", "-z"])?;
     if !listing.success || !listing.stdout.ends_with(b"\0\0") {
         return Err(retained("could not verify checkout occupancy"));
@@ -56,6 +53,9 @@ pub(super) fn maybe_delete_branch(
         .any(|field| field == occupied.as_bytes())
     {
         return Err(retained("checked out in another worktree"));
+    }
+    if unmerged::read_bare_head_branch_ref(repo)?.as_deref() == Some(&reference) {
+        return Err(retained("bare repository HEAD points to it"));
     }
     let deletion = repo.git(common, &["update-ref", "--no-deref", "-d", &reference, tip])?;
     if !deletion.success {

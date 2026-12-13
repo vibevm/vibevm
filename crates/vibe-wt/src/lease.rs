@@ -280,6 +280,22 @@ pub fn inspect_worktree_lease_readonly(
 ) -> WtResult<Option<(AgentLeaseRecord, bool)>> {
     inspect(git_common_dir, worktree_path, || {})
 }
+pub(crate) fn inspect_worktree_lock_state_readonly(
+    common: &Path,
+    wt: &Path,
+) -> WtResult<(bool, bool)> {
+    let (lock, json) = paths(common, &canonicalize_with_parents(wt), false)?;
+    let present = plain(&json, false)?;
+    if !plain(&lock, false)? {
+        return Ok((false, present));
+    }
+    let file = open(&lock, false)?;
+    match file.try_lock() {
+        Ok(()) => Ok((false, present)),
+        Err(TryLockError::WouldBlock) => Ok((true, present)),
+        Err(TryLockError::Error(e)) => Err(WtError::io(&lock, e)),
+    }
+}
 fn inspect(
     common: &Path,
     wt: &Path,

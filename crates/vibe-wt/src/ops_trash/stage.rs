@@ -62,6 +62,7 @@ impl Default for TrashStageOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct DeferredStagedTrash {
+    preserved_outside_git: Vec<String>,
     /// Payload and optional placeholder.
     pub staged: StagedTrash,
     id: String,
@@ -69,6 +70,17 @@ pub struct DeferredStagedTrash {
     stage_lock: TrashLockGuard,
 }
 impl DeferredStagedTrash {
+    /// Complete post-eviction inventory, independent of bounded ledger storage.
+    /// ```
+    /// let _ = vibe_wt::ops_trash::DeferredStagedTrash::preserved_outside_git;
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub fn preserved_outside_git(&self) -> &[String] {
+        &self.preserved_outside_git
+    }
+
     /// Ledger key.
     /// ```
     /// let _key = vibe_wt::ops_trash::DeferredStagedTrash::id;
@@ -251,6 +263,7 @@ fn stage(
     };
     let placeholder_path =
         (opts.leave_placeholder && fs::create_dir(source).is_ok()).then(|| source.to_owned());
+    let mut preserved_outside_git = Vec::new();
     if r.retain_until_ms.is_some()
         && let Some(plan) = &opts.plan
     {
@@ -260,7 +273,8 @@ fn stage(
         r.evicted_symlinks = out.evicted_symlinks;
         r.evicted_symlinks_total = r.evicted_symlinks.len();
         r.evicted_cache_bytes = out.bytes;
-        r.preserved_outside_git = out.preserved_outside_git;
+        preserved_outside_git = out.preserved_outside_git;
+        r.preserved_outside_git = preserved_outside_git.clone();
         r.preserved_outside_git_total = r.preserved_outside_git.len();
         r.eviction_warning = out.eviction_warning;
         save_bounded_record(&p, &mut r)?;
@@ -275,6 +289,7 @@ fn stage(
         unlink(&lock)?;
     }
     Ok(Some(DeferredStagedTrash {
+        preserved_outside_git,
         id: key,
         lock_identity,
         stage_lock,

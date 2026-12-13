@@ -3,6 +3,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod commands;
+mod render_w1;
+use render_w1::*;
 mod selection;
 mod startup;
 use std::io::{self, IsTerminal};
@@ -16,10 +18,10 @@ use crate::display::{DisplayPolicy, State, safe_text};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
 use crate::ops_inspect::{ApprovalsAction, DfReport, ForEachReport, run_approvals, run_df};
-use crate::ops_merge::{MergeOptions, run_merge};
+use crate::ops_merge::{MergeOptions, run_merge_with_purge};
 use crate::ops_remove::{
     PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
-    run_remove_observed,
+    run_remove_observed, run_remove_observed_with_purge,
 };
 use crate::ops_switch::{InitOptions, SwitchOptions, run_switch_with_options};
 use crate::ops_trash::drain_trash_with_placeholder;
@@ -307,15 +309,18 @@ fn dispatch(
                     })
                 })
                 .transpose()?;
-            let report =
-                run_remove_observed(&cwd, effective_env, &opts, controls, host.on_removed)?;
+            let report = run_remove_observed_with_purge(
+                &cwd,
+                effective_env,
+                &opts,
+                controls,
+                cmd.purge_now,
+                host.on_removed,
+            )?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Removed worktree {}",
-                    safe_text(&report.worktree_path.to_string_lossy())
-                );
+                print_remove_human(&report);
             }
             Ok(())
         }
@@ -354,20 +359,11 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_merge(&cwd, effective_env, &opts)?;
+            let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Merged {} -> {} ({} -> {})",
-                    safe_text(&report.source_branch),
-                    safe_text(&report.target_branch),
-                    &report.old_target_oid[..report.old_target_oid.len().min(8)],
-                    &report.new_target_oid[..report.new_target_oid.len().min(8)]
-                );
-                if let Some(reason) = report.preserved_reason {
-                    println!("{}", safe_text(&reason));
-                }
+                print_merge_human(&report);
             }
             Ok(())
         }
@@ -478,62 +474,4 @@ fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
     })?;
     println!("{encoded}");
     Ok(())
-}
-
-fn bytes(n: u64) -> String {
-    let mut value = n as f64;
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
-        if value < 1024.0 || unit == "TiB" {
-            return if unit == "B" {
-                format!("{n} B")
-            } else {
-                format!("{value:.1} {unit}")
-            };
-        }
-        value /= 1024.0;
-    }
-    unreachable!()
-}
-fn print_df_table(report: &DfReport) {
-    for entry in &report.entries {
-        let branch = entry.branch.as_deref().unwrap_or("(detached)");
-        println!(
-            "{:<16} {:<18} apparent={} physical={} saved={} {}",
-            safe_text(&entry.repo_name),
-            safe_text(branch),
-            bytes(entry.apparent_bytes),
-            bytes(entry.physical_bytes),
-            bytes(entry.cow_saved_bytes),
-            safe_text(&entry.worktree_path.to_string_lossy())
-        );
-    }
-    if report.entries.len() > 1 {
-        let percent = if report.total_apparent_bytes > 0 {
-            format!(
-                " ({:.1}%)",
-                100.0 * report.total_cow_saved_bytes as f64 / report.total_apparent_bytes as f64
-            )
-        } else {
-            String::new()
-        };
-        println!(
-            "TOTAL apparent={} physical={} saved={}{}",
-            bytes(report.total_apparent_bytes),
-            bytes(report.total_physical_bytes),
-            bytes(report.total_cow_saved_bytes),
-            percent
-        );
-    }
-}
-
-fn print_for_each(report: &ForEachReport) {
-    for r in &report.results {
-        let branch = r.branch.as_deref().unwrap_or("(detached)");
-        println!(
-            "[{}] {} ({})",
-            r.exit_code.unwrap_or(-1),
-            safe_text(branch),
-            safe_text(&r.worktree_path.to_string_lossy())
-        );
-    }
 }

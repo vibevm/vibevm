@@ -1,5 +1,21 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
+use crate::ops_remove::unmerged::*;
+fn ensure_unleased(repo: &RepoContext, path: &Path) -> WtResult<()> {
+    if let Some((r, true)) =
+        crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, path)?
+    {
+        return Err(WtError::WorktreeLeased {
+            worktree: path.display().to_string(),
+            agent: r.agent,
+            pid: r.pid,
+            since: r.acquired_at_epoch_secs.to_string(),
+            remedy: "wait for the active agent to exit".into(),
+        });
+    }
+    Ok(())
+}
+
 use crate::{
     family::{self, transfer::isolated_git},
     lock_guard::*,
@@ -15,6 +31,12 @@ use crate::{
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveDryRunReport {
+    #[serde(default)]
+    pub preserved_outside_git: Vec<String>,
+    #[serde(default)]
+    pub would_purge_immediately: bool,
+    #[serde(default)]
+    pub unmerged_branch: Option<crate::ops_remove::UnmergedBranchNotice>,
     pub worktree_path: PathBuf,
     pub planned_worktrees: Vec<PathBuf>,
     pub branch: Option<String>,
@@ -37,6 +59,22 @@ pub fn preview_remove(
     env: &WtEnv,
     opts: &RemoveOptions,
     controls: Option<RemovalControls>,
+) -> WtResult<RemoveDryRunReport> {
+    preview_remove_with_purge(cwd, env, opts, controls, false)
+}
+/// Select immediate disposal instead of the configured retention period.
+/// ```
+/// let _ = vibe_wt::ops_dry_run::preview_remove_with_purge;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn preview_remove_with_purge(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+    purge_now: bool,
 ) -> WtResult<RemoveDryRunReport> {
     crate::git::audit::without_preview_writes(|| {
         let mut offline_env = env.clone();
@@ -65,6 +103,34 @@ pub fn preview_remove(
             item.verify(&repo, plan.pin.as_ref())?;
             gates(&item.wt)?;
             planned_worktrees.push(canonicalize_with_parents(&item.wt.path));
+        }
+        for p in &planned_worktrees {
+            ensure_unleased(&repo, p)?;
+        }
+        crate::borrow_guard::ensure_no_incoming_symlink_borrowers(
+            &repo,
+            target.branch.as_deref().unwrap_or("detached"),
+            &planned_worktrees,
+            &collect_configured_hydrate_paths(&cfg),
+        )?;
+        family::remove_exec::preflight(&repo, &doc, &plan, opts)?;
+        let mut preserved_outside_git = Vec::new();
+        if !purge_now && crate::config::load_user_prefs(env)?.trash_retention_secs > 0 {
+            for p in &planned_worktrees {
+                if !crate::git::worktree_has_active_clean_filter(p)? {
+                    let caches = &cfg.hydrate_cache_paths;
+                    let inventory =
+                        crate::ops_trash::inspect_worktree_before_trash(&repo, p, caches)?;
+                    let dir = p.file_name().unwrap_or_default().to_string_lossy();
+                    for entry in inventory.planned_preserved_outside_git() {
+                        preserved_outside_git.push(if planned_worktrees.len() > 1 {
+                            format!("{dir}:{entry}")
+                        } else {
+                            entry
+                        });
+                    }
+                }
+            }
         }
         let (admin, _) = gates(&target)?;
         let path = canonicalize_with_parents(&target.path);
@@ -95,46 +161,24 @@ pub fn preview_remove(
                 would_terminate_holders = r.holders.iter().map(|h| h.pid).collect();
             }
         }
+        let effective = resolve_remove_integration_target(
+            &repo,
+            &doc,
+            &path,
+            plan.pin.as_ref().map(|p| p.branch.as_str()),
+            &plan.default,
+        );
+        let (proof, unmerged_branch) = branch_proof(&repo, &target, &effective, opts)?;
         let branch = target.branch;
-        let would_create_backup_ref = ((!dirty.is_empty() || filtered) && opts.force)
-            .then(|| backup(branch.as_deref().unwrap_or("detached")));
-        let planned_set: std::collections::BTreeSet<_> = planned_worktrees.iter().collect();
-        let would_delete_branch = if let Some(b) = branch.as_deref().filter(|_| !opts.keep_branch) {
-            let occupied = repo.list_worktrees()?.iter().any(|w| {
-                !planned_set.contains(&canonicalize_with_parents(&w.path))
-                    && w.branch.as_deref() == Some(b)
-            });
-            if plan.pin.is_some() {
-                plan.items
-                    .last()
-                    .and_then(|i| i.oid.as_ref())
-                    .ok_or_else(|| invalid("missing pinned source OID"))?;
-                true
-            } else if opts.force_delete {
-                validate_branch_name(b)?;
-                !occupied && branch_exists(&repo, b)?
-            } else if b == plan.default {
-                false
-            } else {
-                validate_branch_name(b)?;
-                let proof = check_branch_integration(&repo, b, &plan.default)?;
-                if proof.is_integrated() && (proof.source_oid.is_none() || occupied) {
-                    let why = if proof.source_oid.is_none() {
-                        "no proven source OID"
-                    } else {
-                        "checked out in another worktree"
-                    };
-                    return Err(WtError::SafetyGate {
-                        gate: "branch-delete".into(),
-                        path: repo.git_common_dir.clone(),
-                        reason: format!("branch `{b}` retained: {why}"),
-                    });
-                }
-                proof.is_integrated()
-            }
-        } else {
-            false
-        };
+        let would_delete_branch = !opts.keep_branch
+            && proof
+                .as_ref()
+                .is_some_and(|p| plan.pin.is_some() || opts.force_delete || p.is_integrated());
+        let would_create_backup_ref = ((!dirty.is_empty() || filtered) && opts.force
+            || (!opts.keep_branch
+                && opts.force_delete
+                && proof.as_ref().is_some_and(|p| !p.is_integrated())))
+        .then(|| backup(branch.as_deref().unwrap_or("detached")));
         let reclaimed_slot =
             SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
                 .list_unlocked()?
@@ -153,6 +197,9 @@ pub fn preview_remove(
                 .unwrap_or(dir)
         });
         Ok(RemoveDryRunReport {
+            preserved_outside_git,
+            unmerged_branch,
+            would_purge_immediately: purge_now,
             worktree_path: path,
             planned_worktrees,
             branch,
@@ -182,6 +229,10 @@ fn pre(reason: impl Into<String>) -> WtError {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeDryRunReport {
+    #[serde(default)]
+    pub preserved_outside_git: Vec<String>,
+    #[serde(default)]
+    pub would_purge_immediately: bool,
     pub source_branch: String,
     pub target_branch: String,
     pub source_oid: String,
@@ -204,6 +255,22 @@ pub struct MergeDryRunReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn preview_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<MergeDryRunReport> {
+    preview_merge_with_purge(cwd, env, opts, false)
+}
+/// Select immediate disposal instead of the configured retention period.
+/// ```
+/// let _ = vibe_wt::ops_dry_run::preview_merge_with_purge;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn preview_merge_with_purge(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &MergeOptions,
+    purge_now: bool,
+) -> WtResult<MergeDryRunReport> {
+    validate_message(opts)?;
     crate::git::audit::without_preview_writes(|| {
         let mut offline_env = env.clone();
         offline_env.offline = true;
@@ -230,6 +297,14 @@ pub fn preview_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<M
             .find(|w| w.path == source)
             .and_then(|w| w.branch.clone())
             .ok_or_else(|| pre("cannot merge detached HEAD"))?;
+        ensure_unleased(&repo, source)?;
+        if let Some(t) = wts.iter().find(|w| {
+            source_branch != target_branch
+                && w.branch.as_ref() == Some(&target_branch)
+                && w.path != source
+        }) {
+            ensure_unleased(&repo, &t.path)?;
+        }
         let admin = resolve_worktree_git_dir(&repo, source)?;
         if let Some(op) = git_operation_in_progress(&admin) {
             return Err(pre(format!(
@@ -340,7 +415,7 @@ pub fn preview_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<M
                 }
             }
         }
-        let preserved_reason = if family::merge_target::nonleaf(&doc, source)? {
+        let mut preserved_reason = if family::merge_target::nonleaf(&doc, source)? {
             Some("merged; source worktree retained (has living children)".into())
         } else {
             check_preserve_conditions(
@@ -353,7 +428,26 @@ pub fn preview_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<M
                 opts.keep,
             )
         };
+        if preserved_reason.is_none() {
+            preserved_reason = borrower_reason(&repo, source, &_cfg)?;
+        }
+        let preserved_outside_git = if preserved_reason.is_none()
+            && !purge_now
+            && !active
+            && crate::config::load_user_prefs(env)?.trash_retention_secs > 0
+        {
+            crate::ops_trash::inspect_worktree_before_trash(
+                &repo,
+                source,
+                &_cfg.hydrate_cache_paths,
+            )?
+            .planned_preserved_outside_git()
+        } else {
+            vec![]
+        };
         Ok(MergeDryRunReport {
+            preserved_outside_git,
+            would_purge_immediately: purge_now && preserved_reason.is_none(),
             would_create_backup_ref: opts.squash.then(|| backup(&source_branch)),
             source_branch,
             target_branch,

@@ -117,7 +117,7 @@ pub enum StepSubcommand {
         #[arg(long)]
         wait: Option<String>,
         /// Request relocation even if ordinary checks warn.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         force: bool,
         /// Attest that the external owner released this unmanaged checkout.
         #[arg(long)]

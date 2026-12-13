@@ -323,6 +323,11 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         WtCommand::Merge(c) => c.dry_run,
         WtCommand::Switch(c) => c.dry_run,
         WtCommand::Remove(c) => c.dry_run,
+        WtCommand::Step(c) => matches!(
+            &c.action,
+            StepSubcommand::Promote { dry_run: true, .. }
+                | StepSubcommand::Relocate { dry_run: true, .. }
+        ),
         _ => false,
     }
 }
@@ -337,18 +342,21 @@ pub(super) fn dispatch_dry_run(
     fn show<T: Serialize>(
         policy: DisplayPolicy,
         r: T,
-        summary: impl FnOnce(T) -> String,
+        summary: impl FnOnce(T) -> Vec<String>,
     ) -> WtResult<()> {
         match policy {
             DisplayPolicy::Json => print_json(&r),
             DisplayPolicy::Quiet => Ok(()),
             _ => {
-                println!("{}", safe_text(&summary(r)));
+                for line in summary(r) {
+                    println!("{}", safe_text(&line));
+                }
                 Ok(())
             }
         }
     }
     match command {
+        WtCommand::Step(c) => step(cwd, env, &c.action, policy, true),
         WtCommand::Switch(c) => {
             let opts = SwitchOptions {
                 target: c.target.unwrap_or_default(),
@@ -373,7 +381,7 @@ pub(super) fn dispatch_dry_run(
                 "switch"
             };
             show(policy, r, |r| {
-                format!("Would {verb} to {}", r.target_path.display())
+                vec![format!("Would {verb} to {}", r.target_path.display())]
             })
         }
         WtCommand::Remove(c) => {
@@ -397,24 +405,21 @@ pub(super) fn dispatch_dry_run(
             };
             let controls = (c.reap || c.kill_holders || c.wait.is_some() || c.strict_locks)
                 .then_some(controls);
-            let r = preview_remove(cwd, env, &opts, controls)?;
-            show(policy, r, |r| {
-                format!("Would remove worktree {}", r.worktree_path.display())
-            })
+            let r = preview_remove_with_purge(cwd, env, &opts, controls, c.purge_now)?;
+            show(policy, r, |r| format_remove_dry_run_human(&r))
         }
         WtCommand::Merge(c) => {
             let opts = MergeOptions {
                 target: c.target.or(c.named_target),
                 rebase: c.rebase,
                 squash: c.squash,
+                message: c.message,
                 keep: c.keep,
                 yes,
                 ..Default::default()
             };
-            let r = preview_merge(cwd, env, &opts)?;
-            show(policy, r, |r| {
-                format!("Would merge {} into {}", r.source_branch, r.target_branch)
-            })
+            let r = preview_merge_with_purge(cwd, env, &opts, c.purge_now)?;
+            show(policy, r, |r| format_merge_dry_run_human(&r))
         }
         _ => unreachable!(),
     }

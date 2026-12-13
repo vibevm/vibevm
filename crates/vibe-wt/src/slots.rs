@@ -236,12 +236,19 @@ impl SlotAllocator {
             .map(|p| canonicalize_with_parents(p))
             .collect();
 
-        if !live_set.is_empty() {
-            state
-                .allocations
-                .retain(|rec| rec.path == canon_target || live_set.contains(&rec.path));
+        if self.lock_state(&canon_target)? == (true, false) {
+            return Err(WtError::SafetyGate{gate:"slot-releasing".into(),path:canon_target,reason:"worktree removal is still completing post-remove cleanup for this path; wait for removal to finish before reusing the path".into()});
         }
-
+        if !live_set.is_empty() {
+            for rec in std::mem::take(&mut state.allocations) {
+                if rec.path == canon_target
+                    || live_set.contains(&rec.path)
+                    || self.lock_state(&rec.path)?.0
+                {
+                    state.allocations.push(rec);
+                }
+            }
+        }
         if let Some(existing) = state
             .allocations
             .iter_mut()
@@ -333,6 +340,12 @@ impl SlotAllocator {
             .collect())
     }
 
+    fn lock_state(&self, path: &Path) -> WtResult<(bool, bool)> {
+        match self.state_path.parent().and_then(Path::parent) {
+            Some(c) => crate::lease::inspect_worktree_lock_state_readonly(c, path),
+            None => Ok((false, false)),
+        }
+    }
     pub(crate) fn reclaim_vanished_records(
         &self,
         live_worktrees: &[PathBuf],
@@ -344,17 +357,15 @@ impl SlotAllocator {
             .map(|p| canonicalize_with_parents(p))
             .collect();
         let mut reclaimed = Vec::new();
-        state.allocations.retain(|rec| {
-            let keep = if live_set.is_empty() {
-                rec.path.exists()
+        for rec in std::mem::take(&mut state.allocations) {
+            if ((live_set.is_empty() || live_set.contains(&rec.path)) && rec.path.exists())
+                || self.lock_state(&rec.path)?.0
+            {
+                state.allocations.push(rec)
             } else {
-                live_set.contains(&rec.path) && rec.path.exists()
-            };
-            if !keep {
-                reclaimed.push(rec.clone());
+                reclaimed.push(rec)
             }
-            keep
-        });
+        }
         if !reclaimed.is_empty() {
             self.save_unlocked(&state)?;
         }

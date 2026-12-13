@@ -31,8 +31,13 @@ use crate::ops_remove::gates::{
     create_backup_commit, dirty_files_porcelain_z, find_nested_worktree, git_operation_in_progress,
     is_locked_on_disk, is_main_worktree, resolve_worktree_git_dir, verify_ownership_backlink,
 };
-use crate::ops_remove::{RemoveOptions, remove_worktree_with_plan};
-
+use crate::ops_remove::{RemoveOptions, remove_worktree_from_merge};
+mod squash_rebase;
+pub(crate) use squash_rebase::{borrower_reason, validate_message};
+pub(crate) use squash_rebase::{
+    check_preserve_conditions, check_target_worktree_non_overlapping, is_ancestor,
+    resolve_ref_commit,
+};
 /// Options controlling [`run_merge`].
 ///
 /// ```
@@ -74,6 +79,8 @@ pub struct MergeOptions {
 /// use vibe_wt::ops_merge::MergeReport;
 ///
 /// let report = MergeReport {
+///     preserved_outside_git: vec![],
+///     purged_immediately: false,
 ///     source_branch: "feat".to_owned(),
 ///     target_branch: "main".to_owned(),
 ///     old_target_oid: "aaa".to_owned(),
@@ -92,6 +99,10 @@ pub struct MergeOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeReport {
+    #[serde(default)]
+    pub preserved_outside_git: Vec<String>,
+    #[serde(default)]
+    pub purged_immediately: bool,
     /// Source branch merged into target.
     pub source_branch: String,
     /// Target branch advanced by CAS `update-ref`.
@@ -135,6 +146,22 @@ pub struct MergeReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<MergeReport> {
+    run_merge_with_purge(cwd, env, opts, false)
+}
+/// Select immediate disposal instead of the configured retention period.
+/// ```
+/// let _ = vibe_wt::ops_merge::run_merge_with_purge;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_merge_with_purge(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &MergeOptions,
+    purge_now: bool,
+) -> WtResult<MergeReport> {
+    validate_message(opts)?;
     let repo = RepoContext::discover(cwd)?;
     let source_wt = repo
         .worktree_root
@@ -185,6 +212,18 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
             reason: "cannot merge from a detached HEAD worktree".to_owned(),
         })?;
 
+    let (_source_lease, target_lease, tp) = squash_rebase::lock_merge(
+        &repo,
+        &worktrees,
+        &canon_source,
+        &source_branch,
+        &target_branch,
+    )?;
+    let revalidate =
+        || squash_rebase::revalidate(&repo, &canon_source, &source_branch, &target_branch, &tp);
+    revalidate()?;
+    let (slot, port_offset) =
+        crate::ops_remove::unmerged::resolve_slot_for_hooks(&repo, &cfg, &canon_source)?;
     // Pre-flight 1: No git operation in progress
     let wt_git_dir = resolve_worktree_git_dir(&repo, &canon_source)?;
     if let Some(op) = git_operation_in_progress(&wt_git_dir) {
@@ -252,10 +291,11 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
         worktree_path: canon_source.clone(),
         branch: source_branch.clone(),
         target_branch: Some(target_branch.clone()),
-        slot: None,
-        port_offset: None,
+        slot,
+        port_offset,
     };
     approved.run_phase(HookPhase::PreMerge, &hook_ctx)?;
+    revalidate()?;
 
     crate::family::merge_target::verify_oid(
         &repo,
@@ -275,50 +315,14 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
         None
     };
 
-    if opts.rebase && source_branch != target_branch {
-        // Rebase requires a clean tree; if --squash with dirty files, stage+commit first into temp commit.
-        if opts.squash && !dirty.is_empty() {
-            repo.git_checked(&canon_source, &["add", "-A"])?;
-            repo.git_checked(
-                &canon_source,
-                &["commit", "-m", "vwt: pre-rebase squash snapshot"],
-            )?;
-        }
-        repo.git_checked(
-            &canon_source,
-            &[
-                "rebase",
-                "--no-update-refs",
-                "--end-of-options",
-                &target_branch,
-            ],
-        )?;
-    }
-
-    if opts.squash && source_branch != target_branch {
-        let head_oid = repo.git_checked(&canon_source, &["rev-parse", "HEAD"])?;
-        if !is_ancestor(&repo, &old_target_oid, &head_oid)? {
-            return Err(WtError::MergePrecondition {
-                reason: format!(
-                    "branch `{source_branch}` is not fast-forwardable onto `{target_branch}`; re-run with `--rebase`"
-                ),
-            });
-        }
-        if !dirty_files_porcelain_z(&repo, &canon_source)?.is_empty() {
-            repo.git_checked(&canon_source, &["add", "-A"])?;
-        }
-        let tree_oid = repo.git_checked(&canon_source, &["write-tree"])?;
-        let msg = opts
-            .message
-            .clone()
-            .unwrap_or_else(|| format!("squash: merge {source_branch} into {target_branch}"));
-        let squashed_oid = repo.git_checked(
-            &canon_source,
-            &["commit-tree", &tree_oid, "-p", &old_target_oid, "-m", &msg],
-        )?;
-        repo.git_checked(&canon_source, &["reset", "--hard", &squashed_oid])?;
-    }
-
+    squash_rebase::execute_squash_and_rebase(
+        &repo,
+        &canon_source,
+        &source_branch,
+        &target_branch,
+        &old_target_oid,
+        opts,
+    )?;
     let new_target_oid = repo.git_checked(&canon_source, &["rev-parse", "HEAD"])?;
     let mut target_worktree_synced = None;
 
@@ -397,11 +401,9 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
         }
     }
 
-    approved.run_phase(HookPhase::PostMerge, &hook_ctx)?;
-
     // Evaluate all 6 worktree preservation conditions.
     let family = crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
-    let preserved_reason = if crate::family::merge_target::nonleaf(&family, &canon_source)? {
+    let mut preserved_reason = if crate::family::merge_target::nonleaf(&family, &canon_source)? {
         Some("merged; source worktree retained (has living children)".to_owned())
     } else {
         check_preserve_conditions(
@@ -415,6 +417,18 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
         )
     };
 
+    if preserved_reason.is_none() {
+        preserved_reason = borrower_reason(&repo, &canon_source, &cfg)?;
+    }
+    let post = || approved.run_phase(HookPhase::PostMerge, &hook_ctx);
+    if preserved_reason.is_none() {
+        crate::hooks::with_scheduling(None, true, post)?;
+    } else {
+        post()?;
+    }
+    drop(target_lease);
+    let mut preserved_outside_git = Vec::new();
+    let mut purged_immediately = false;
     let worktree_removed = if preserved_reason.is_none() {
         let rm_opts = RemoveOptions {
             reparent: false,
@@ -428,13 +442,37 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
             yes: opts.yes,
             is_tty: opts.is_tty,
         };
-        remove_worktree_with_plan(&repo, cwd, env, &cfg, &source_info, &rm_opts, &approved)?;
-        true
+        match remove_worktree_from_merge(
+            &repo,
+            cwd,
+            env,
+            &cfg,
+            &source_info,
+            &rm_opts,
+            &approved,
+            purge_now,
+            &canon_source,
+        ) {
+            Ok(r) => {
+                preserved_outside_git = r.preserved_outside_git;
+                purged_immediately = r.purged_immediately;
+                true
+            }
+            Err(WtError::IncomingSymlinkBorrowers { borrowers, .. }) => {
+                preserved_reason = Some(format!(
+                    "merged; source worktree retained (borrowed via symlink: {borrowers})"
+                ));
+                false
+            }
+            Err(e) => return Err(e),
+        }
     } else {
         false
     };
 
     Ok(MergeReport {
+        preserved_outside_git,
+        purged_immediately,
         source_branch,
         target_branch,
         old_target_oid,
@@ -446,129 +484,6 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
         worktree_removed,
         preserved_reason,
     })
-}
-
-pub(crate) fn check_preserve_conditions(
-    repo: &RepoContext,
-    canon_source: &Path,
-    source_branch: &str,
-    target_branch: &str,
-    default_branch: &str,
-    worktrees: &[WorktreeInfo],
-    keep_flag: bool,
-) -> Option<String> {
-    if keep_flag {
-        return Some("preserved by --keep".to_owned());
-    }
-    if source_branch == target_branch {
-        return Some("already on target branch".to_owned());
-    }
-    if is_main_worktree(repo, canon_source) {
-        return Some("primary/main worktree".to_owned());
-    }
-    if let Ok(admin) = verify_ownership_backlink(repo, canon_source)
-        && is_locked_on_disk(&admin.wt_admin_dir)
-    {
-        return Some("worktree is locked on disk".to_owned());
-    }
-    if find_nested_worktree(canon_source, worktrees).is_some() {
-        return Some("contains nested worktree".to_owned());
-    }
-    if source_branch == default_branch {
-        return Some("holds default branch".to_owned());
-    }
-    None
-}
-
-pub(crate) fn check_target_worktree_non_overlapping(
-    repo: &RepoContext,
-    target_wt: &Path,
-    old_oid: &str,
-    new_oid: &str,
-) -> WtResult<()> {
-    let target_dirty = dirty_files_porcelain_z(repo, target_wt)?;
-    if target_dirty.is_empty() {
-        return Ok(());
-    }
-    let common = repo.git_common_dir.to_string_lossy().into_owned();
-    let diff_out = repo.git(
-        &repo.git_common_dir,
-        &[
-            "--git-dir",
-            &common,
-            "diff",
-            "--name-only",
-            "-z",
-            old_oid,
-            new_oid,
-        ],
-    )?;
-    if !diff_out.success {
-        return Err(WtError::Git {
-            args: format!("diff --name-only -z {old_oid} {new_oid}"),
-            stderr: String::from_utf8_lossy(&diff_out.stderr).trim().to_owned(),
-            code: diff_out.status_code,
-        });
-    }
-    let changed: BTreeSet<String> = diff_out
-        .stdout
-        .split(|&b| b == 0)
-        .filter(|s| !s.is_empty())
-        .map(|s| String::from_utf8_lossy(s).into_owned())
-        .collect();
-    let overlaps: Vec<String> = target_dirty
-        .into_iter()
-        .filter(|p| changed.contains(p))
-        .collect();
-    if !overlaps.is_empty() {
-        return Err(WtError::MergePrecondition {
-            reason: format!(
-                "target worktree `{}` has dirty files overlapping merge changes: {}",
-                target_wt.display(),
-                overlaps.join(", ")
-            ),
-        });
-    }
-    Ok(())
-}
-
-pub(crate) fn resolve_ref_commit(repo: &RepoContext, full_ref: &str) -> WtResult<Option<String>> {
-    let common = repo.git_common_dir.to_string_lossy().into_owned();
-    let spec = format!("{full_ref}^{{commit}}");
-    let out = repo.git(
-        &repo.git_common_dir,
-        &[
-            "--git-dir",
-            &common,
-            "rev-parse",
-            "--verify",
-            "--end-of-options",
-            &spec,
-        ],
-    )?;
-    if out.success {
-        let oid = out.stdout_trimmed();
-        if !oid.is_empty() {
-            return Ok(Some(oid));
-        }
-    }
-    Ok(None)
-}
-
-pub(crate) fn is_ancestor(repo: &RepoContext, ancestor: &str, descendant: &str) -> WtResult<bool> {
-    let common = repo.git_common_dir.to_string_lossy().into_owned();
-    let out = repo.git(
-        &repo.git_common_dir,
-        &[
-            "--git-dir",
-            &common,
-            "merge-base",
-            "--is-ancestor",
-            ancestor,
-            descendant,
-        ],
-    )?;
-    Ok(out.success)
 }
 
 fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {

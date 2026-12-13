@@ -478,7 +478,17 @@ fn e2e_remove_all_six_gates_backup_ref_and_nofollow_trash_drain() {
     let rm_def_blocked = run_vwt(&bare, &xdg, &["remove", "main", "--foreground"], &[]);
     assert!(!rm_def_blocked.status.success());
     assert!(String::from_utf8_lossy(&rm_def_blocked.stderr).contains("default-branch"));
-    let rm_def_ok = run_vwt(&bare, &xdg, &["remove", "main", "-D", "--foreground"], &[]);
+    let rm_force = run_vwt(&bare, &xdg, &["remove", "main", "-D", "--foreground"], &[]);
+    assert!(!rm_force.status.success());
+    let err = String::from_utf8_lossy(&rm_force.stderr);
+    assert!(err.contains("branch-delete"));
+    assert!(err.contains("bare repository HEAD points to it"));
+    let rm_def_ok = run_vwt(
+        &bare,
+        &xdg,
+        &["remove", "main", "--keep-branch", "--foreground"],
+        &[],
+    );
     assert!(rm_def_ok.status.success());
 
     // Direct test of single-drain serialization lock (`trash.lock`) and root symlink no-follow
