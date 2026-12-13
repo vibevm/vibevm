@@ -498,3 +498,22 @@ fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBu
     }
     Ok(payload)
 }
+
+mod restore;
+mod restore_tx;
+pub(crate) use ledger::read_verified_regular_nofollow;
+pub use restore::{
+    TrashRestoreFailpoint, TrashRestoreReport, trash_restore, trash_restore_with_failpoint,
+};
+pub(crate) type WrittenFileToken = Result<((u64, u64, u64), Vec<u8>), String>;
+pub(crate) fn open_regular_nofollow(p: &Path, write: bool, create: Option<bool>) -> WtResult<File> {
+    open_regular(p, write, create)
+}
+pub(crate) fn dir_identity_nofollow(p: &Path) -> WtResult<(u64, u64)> {
+    ledger::dir_identity(p)
+}
+pub(crate) fn handle_identity(f: &File, p: &Path) -> WtResult<(u64, u64, u64)> {
+    ledger::handle_identity(f, p)
+}
+pub(crate) use ledger::file_identity_nofollow;
+pub(crate) use restore::write_tracked_regular_file;

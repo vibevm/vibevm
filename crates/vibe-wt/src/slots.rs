@@ -7,7 +7,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub(crate) mod exact;
 mod registry;
+pub use exact::ExactSlotReservation;
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -438,10 +440,7 @@ impl SlotAllocator {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn write_env_file(&self, worktree_path: &Path, vars: &SlotEnvVars) -> WtResult<PathBuf> {
-        let env_path = worktree_path.join(".env.vwt");
-        fs::write(&env_path, vars.to_env_file_contents())
-            .map_err(|err| WtError::io(&env_path, err))?;
-        Ok(env_path)
+        exact::write_env_file_with_hook(worktree_path, vars, || {})
     }
 
     fn acquire_lock(&self) -> WtResult<LockGuard> {

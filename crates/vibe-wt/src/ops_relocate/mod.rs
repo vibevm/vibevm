@@ -455,7 +455,7 @@ fn warnings(m: &Move) -> Vec<PathBuf> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(from: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(from: &Path, to: &Path) -> WtResult<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let path =
         |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|e| refused(p, e.to_string()));
@@ -486,7 +486,7 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(from: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(from: &Path, to: &Path) -> WtResult<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     #[allow(unsafe_code, reason = "Win32 no-replace rename")]
@@ -512,7 +512,7 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(_: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(_: &Path, to: &Path) -> WtResult<()> {
     Err(refused(to, "no atomic no-replace rename on this platform"))
 }
 

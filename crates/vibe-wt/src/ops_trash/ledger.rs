@@ -62,7 +62,7 @@ pub(super) fn dir_identity(p: &Path) -> WtResult<(u64, u64)> {
         Err(refused(p, "directory identity unavailable"))
     }
 }
-pub(super) fn file_identity_nofollow(p: &Path) -> WtResult<(u64, u64, u64)> {
+pub(crate) fn file_identity_nofollow(p: &Path) -> WtResult<(u64, u64, u64)> {
     let m = fs::symlink_metadata(p).map_err(|e| WtError::io(p, e))?;
     if !m.is_file() || is_symlink_or_junction(&m) {
         return Err(refused(p, "not a regular file"));
@@ -81,27 +81,66 @@ pub(super) fn file_identity_nofollow(p: &Path) -> WtResult<(u64, u64, u64)> {
         Err(refused(p, "file identity unavailable"))
     }
 }
+pub(super) fn handle_identity(f: &File, p: &Path) -> WtResult<(u64, u64, u64)> {
+    let m = f.metadata().map_err(|e| WtError::io(p, e))?;
+    if !m.is_file() || is_symlink_or_junction(&m) {
+        return Err(refused(p, "not a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok((m.dev(), m.ino(), m.len()))
+    }
+    #[cfg(windows)]
+    {
+        windows_handle(f, p, Some(false))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(refused(p, "file identity unavailable"))
+    }
+}
+pub(crate) fn read_verified_regular_nofollow(
+    p: &Path,
+    expected_id: (u64, u64, u64),
+) -> WtResult<Vec<u8>> {
+    use std::io::Read;
+    let mut f = open_regular_nofollow(p, false, None)?;
+    if handle_identity(&f, p)? != expected_id {
+        return Err(refused(p, "file identity changed"));
+    }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).map_err(|e| WtError::io(p, e))?;
+    Ok(buf)
+}
 #[cfg(windows)]
-#[specmark::spec(
-    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "Windows file identity is read from an open no-follow handle via GetFileInformationByHandle."
-)]
 fn windows_identity(p: &Path, dir: bool) -> WtResult<(u64, u64, u64)> {
-    use std::{
-        mem::MaybeUninit,
-        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
-    };
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        GetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     };
     let f = OpenOptions::new()
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(p)
         .map_err(|e| WtError::io(p, e))?;
+    windows_handle(&f, p, Some(dir))
+}
+#[cfg(windows)]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "Windows file identity is read from an open no-follow handle via GetFileInformationByHandle."
+)]
+pub(super) fn windows_handle(f: &File, p: &Path, dir: Option<bool>) -> WtResult<(u64, u64, u64)> {
+    use std::{mem::MaybeUninit, os::windows::io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     let m = f.metadata().map_err(|e| WtError::io(p, e))?;
-    if m.is_dir() != dir || is_symlink_or_junction(&m) {
+    if match dir {
+        Some(d) => m.is_dir() != d || is_symlink_or_junction(&m),
+        None => !m.is_symlink(),
+    } {
         return Err(refused(p, "changed file type"));
     }
     let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
@@ -192,7 +231,7 @@ pub(super) fn load(p: &Path) -> WtResult<Record> {
     }
     Ok(r)
 }
-fn records(common: &Path) -> WtResult<Vec<Record>> {
+pub(super) fn records(common: &Path) -> WtResult<Vec<Record>> {
     let dir = trash_root(common).join("ledger");
     for ancestor in [common.join("vwt"), trash_root(common), dir.clone()] {
         match fs::symlink_metadata(&ancestor) {
