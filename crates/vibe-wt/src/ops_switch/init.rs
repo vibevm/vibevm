@@ -90,6 +90,7 @@ pub struct InitHydratedEntry {
 ///     env_file: PathBuf::from("/ws/demo.feat/.env.vwt"),
 ///     hydrated_from: None,
 ///     hydrated_entries: Vec::new(),
+///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
 ///     dry_run: false,
 /// };
 /// assert_eq!(report.slot, 1);
@@ -115,6 +116,12 @@ pub struct InitReport {
     pub hydrated_from: Option<PathBuf>,
     /// Entries hydrated (or previewed under `--dry-run`).
     pub hydrated_entries: Vec<InitHydratedEntry>,
+    /// Shared or unverifiable links not cloned.
+    #[serde(default)]
+    pub skipped_dir_symlinks: Vec<crate::hydrate::SkippedDirSymlink>,
+    /// Byte-verified sources backdated to match the donor.
+    #[serde(default)]
+    pub synced_source_mtimes: usize,
     /// True when `--dry-run` prevented filesystem mutations.
     pub dry_run: bool,
 }
@@ -229,6 +236,8 @@ fn init(
         &ProtectionManifest::default(),
         force,
         true,
+        false,
+        None,
     )
 }
 
@@ -245,7 +254,7 @@ pub(crate) fn init_worktree_with_plan(
     paths: &ProtectionManifest,
 ) -> WtResult<InitReport> {
     init_worktree_with_plan_and_force(
-        repo, wt_root, env, cfg, opts, approved, display, paths, false, true,
+        repo, wt_root, env, cfg, opts, approved, display, paths, false, true, false, None,
     )
 }
 #[allow(clippy::too_many_arguments)]
@@ -258,9 +267,22 @@ pub(crate) fn init_worktree_without_post_init(
     approved: &ApprovedHookPlan,
     display: crate::display::DisplayPolicy,
     paths: &ProtectionManifest,
+    is_newly_created: bool,
+    dirty_copied_files: Option<&BTreeSet<PathBuf>>,
 ) -> WtResult<InitReport> {
     init_worktree_with_plan_and_force(
-        repo, wt_root, env, cfg, opts, approved, display, paths, false, false,
+        repo,
+        wt_root,
+        env,
+        cfg,
+        opts,
+        approved,
+        display,
+        paths,
+        false,
+        false,
+        is_newly_created,
+        dirty_copied_files,
     )
 }
 #[allow(clippy::too_many_arguments)]
@@ -275,6 +297,8 @@ fn init_worktree_with_plan_and_force(
     paths: &ProtectionManifest,
     force: bool,
     run_post_init: bool,
+    is_newly_created: bool,
+    dirty_copied_files: Option<&BTreeSet<PathBuf>>,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
@@ -317,6 +341,8 @@ fn init_worktree_with_plan_and_force(
             env_file: canon_wt.join(".env.vwt"),
             hydrated_from: source_wt,
             hydrated_entries,
+            skipped_dir_symlinks: vec![],
+            synced_source_mtimes: 0,
             dry_run: true,
         });
     }
@@ -339,6 +365,8 @@ fn init_worktree_with_plan_and_force(
     let env_file = allocator.write_env_file(&canon_wt, &env_vars)?;
     let _ = ensure_env_vwt_excluded(&repo.git_common_dir);
     let mut hydrated_entries = Vec::new();
+    let mut skipped_dir_symlinks = Vec::new();
+    let mut synced_source_mtimes = 0;
     if let Some(src) = &source_wt {
         let cache = CapabilityCache::new();
         let report = hydrate_protected_with_force(
@@ -353,6 +381,23 @@ fn init_worktree_with_plan_and_force(
             force,
         )?;
         crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
+        skipped_dir_symlinks = report.skipped_dir_symlinks;
+        synced_source_mtimes = crate::hydrate::sync_donor_source_mtimes(
+            repo,
+            src,
+            &canon_wt,
+            cfg.sync_source_mtime,
+            is_newly_created,
+            dirty_copied_files,
+        )?;
+        use crate::display::DisplayPolicy;
+        if synced_source_mtimes > 0
+            && !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json)
+        {
+            eprintln!(
+                "Synced donor timestamps on {synced_source_mtimes} unchanged tracked source file(s)."
+            );
+        }
         for entry in report.entries {
             hydrated_entries.push(InitHydratedEntry {
                 rel_path: entry.rel_path,
@@ -376,6 +421,8 @@ fn init_worktree_with_plan_and_force(
         env_file,
         hydrated_from: source_wt,
         hydrated_entries,
+        skipped_dir_symlinks,
+        synced_source_mtimes,
         dry_run: false,
     })
 }

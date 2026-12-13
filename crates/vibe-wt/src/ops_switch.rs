@@ -136,6 +136,7 @@ pub struct SwitchOptions {
 ///     clobbered_backup: None,
 ///     slot: Some(1),
 ///     hydrated_count: 0,
+///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
 ///     executed_exit_code: None,
 ///     family_id:None,parent_family_id:None,parent_branch:None,parent_oid:None,
 ///     transfer_mode:None,pending_op_id:None,protected_paths:Default::default(),
@@ -164,6 +165,12 @@ pub struct SwitchReport {
     pub slot: Option<u32>,
     /// Number of hydrated entries copied/linked during init.
     pub hydrated_count: usize,
+    /// Shared or unverifiable links not cloned.
+    #[serde(default)]
+    pub skipped_dir_symlinks: Vec<crate::hydrate::SkippedDirSymlink>,
+    /// Byte-verified sources backdated to match the donor.
+    #[serde(default)]
+    pub synced_source_mtimes: usize,
     /// Exit code of `-x`/`--execute` command, if executed.
     pub executed_exit_code: Option<i32>,
     /// Reserved child identity.
@@ -378,6 +385,8 @@ pub fn run_switch_observed(
 
         let mut slot = None;
         let mut hydrated_count = 0usize;
+        let mut skipped_dir_symlinks = Vec::new();
+        let mut synced_source_mtimes = 0;
         if resolved.created && !opts.no_init {
             let init_opts = InitOptions {
                 link_mode: opts.link_mode,
@@ -395,8 +404,16 @@ pub fn run_switch_observed(
                 &approved,
                 runtime.display,
                 protected,
+                resolved.created,
+                if resolved.created {
+                    child.as_ref().and_then(child::Child::copied_dirty_paths)
+                } else {
+                    None
+                },
             )?;
             slot = Some(init_rep.slot);
+            skipped_dir_symlinks = init_rep.skipped_dir_symlinks;
+            synced_source_mtimes = init_rep.synced_source_mtimes;
             hydrated_count = init_rep.hydrated_entries.len();
         } else if let Ok(slots) =
             SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride).list()
@@ -464,6 +481,8 @@ pub fn run_switch_observed(
             clobbered_backup: resolved.clobbered_backup,
             slot,
             hydrated_count,
+            skipped_dir_symlinks,
+            synced_source_mtimes,
             executed_exit_code,
             family_id: None,
             parent_family_id: None,

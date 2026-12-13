@@ -101,7 +101,7 @@ fn writable(dst: &Path, existing: Option<&Metadata>, force: bool) -> WtResult<bo
 fn walk(
     root: &Path,
     nested: &[PathBuf],
-    mut visit: impl FnMut(&Path, bool, bool) -> WtResult<Option<bool>>,
+    mut visit: impl FnMut(&Path, bool, bool, &Metadata) -> WtResult<Option<bool>>,
 ) -> WtResult<bool> {
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -110,7 +110,7 @@ fn walk(
             let Some(m) = metadata(&p)? else { continue };
             let excluded = is_excluded_entry(&p, p.file_name().unwrap_or_default(), &m, nested);
             let real = m.is_dir() && !link(&m);
-            match visit(&p, real, excluded)? {
+            match visit(&p, real, excluded, &m)? {
                 None => return Ok(true),
                 Some(true) if real => stack.push(p),
                 _ => {}
@@ -120,7 +120,52 @@ fn walk(
     Ok(false)
 }
 pub(super) fn has_excluded_descendant(src: &Path, nested: &[PathBuf]) -> WtResult<bool> {
-    walk(src, nested, |_, _, bad| Ok((!bad).then_some(true)))
+    walk(src, nested, |_, _, bad, _| Ok((!bad).then_some(true)))
+}
+fn non_file_link(p: &Path, m: &Metadata) -> bool {
+    link(m) && (m.is_dir() || !fs::metadata(p).is_ok_and(|t| t.is_file()))
+}
+fn has_non_file_symlink_descendant(src: &Path, nested: &[PathBuf]) -> WtResult<bool> {
+    walk(src, nested, |p, _, _, m| {
+        Ok((!non_file_link(p, m)).then_some(true))
+    })
+}
+struct LinkSkips<'a> {
+    display: DisplayPolicy,
+    mode: LinkMode,
+    nested: &'a [PathBuf],
+    skipped: &'a mut Vec<SkippedDirSymlink>,
+}
+impl LinkSkips<'_> {
+    fn record(&mut self, p: &Path, rel: &Path, m: &Metadata) -> bool {
+        let mode = self.mode;
+        if mode == LinkMode::Symlink
+            || !non_file_link(p, m)
+            || p.file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|s| BUILTIN_EXCLUDES.contains(&s))
+            || self
+                .nested
+                .iter()
+                .any(|n| canonicalize_with_parents(p).starts_with(n))
+        {
+            return false;
+        }
+        let target = fs::read_link(p).unwrap_or_default();
+        if !matches!(self.display, DisplayPolicy::Quiet | DisplayPolicy::Json) {
+            eprintln!(
+                "vwt warning: skipped directory symlink '{}' -> '{}' in {mode} mode (shared or unverified symlink target is not cloned across worktrees)",
+                rel.display(),
+                target.display()
+            );
+        }
+        self.skipped.push(SkippedDirSymlink {
+            rel_path: rel.to_owned(),
+            target,
+            mode,
+        });
+        true
+    }
 }
 fn hydrate_filtered_dir(
     root: &Path,
@@ -129,6 +174,7 @@ fn hydrate_filtered_dir(
     opts: LinkOptions,
     nested: &[PathBuf],
     cache: &CapabilityCache,
+    skips: &mut LinkSkips<'_>,
 ) -> WtResult<CopyStats> {
     let mut stats = CopyStats::default();
     let force = opts.force_overwrite;
@@ -136,13 +182,13 @@ fn hydrate_filtered_dir(
         stats.skipped += 1;
         return Ok(stats);
     }
-    walk(src, nested, |p, dir, excluded| {
+    walk(src, nested, |p, dir, excluded, m| {
         let suffix = p.strip_prefix(src).map_err(|_| WtError::InvalidInput {
             field: "hydration".into(),
             reason: format!("entry outside source directory: {}", p.display()),
         })?;
         let child = rel.join(suffix);
-        if !excluded {
+        if !skips.record(p, &child, m) && !excluded {
             if dir {
                 return ensure_real_dest_dir_chain(root, &child, force).map(Some);
             }
@@ -168,6 +214,7 @@ pub(super) fn materialize_candidate(
     nested: &[PathBuf],
     cache: &CapabilityCache,
     display: DisplayPolicy,
+    skipped: &mut Vec<SkippedDirSymlink>,
 ) -> WtResult<(CopyStats, u64)> {
     let skip = Ok((
         CopyStats {
@@ -181,7 +228,15 @@ pub(super) fn materialize_candidate(
         return skip;
     }
     let src = source.join(rel);
-    if is_excluded_entry(&src, rel.file_name().unwrap_or_default(), m, nested) {
+    let mut skips = LinkSkips {
+        display,
+        mode,
+        nested,
+        skipped,
+    };
+    if skips.record(&src, rel, m)
+        || is_excluded_entry(&src, rel.file_name().unwrap_or_default(), m, nested)
+    {
         return skip;
     }
     let opts = LinkOptions::with_link_mode(mode)
@@ -191,8 +246,12 @@ pub(super) fn materialize_candidate(
     let existing = metadata(&dst)?;
     let dir = m.is_dir() && !link(m);
     let merge = mode != LinkMode::Symlink && existing.is_some();
-    if dir && (merge || has_excluded_descendant(&src, nested)?) {
-        let stats = hydrate_filtered_dir(root, rel, &src, opts, nested, cache)?;
+    if dir
+        && (merge
+            || has_excluded_descendant(&src, nested)?
+            || (mode != LinkMode::Symlink && has_non_file_symlink_descendant(&src, nested)?))
+    {
+        let stats = hydrate_filtered_dir(root, rel, &src, opts, nested, cache, &mut skips)?;
         return Ok((stats, 0));
     }
     if !writable(&dst, existing.as_ref(), force)? {

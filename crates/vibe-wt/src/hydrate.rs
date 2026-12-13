@@ -7,6 +7,27 @@ pub(crate) mod filter;
 mod hints;
 mod protected;
 pub(crate) use hints::report_fallback;
+mod mtime_sync;
+pub use mtime_sync::sync_donor_source_mtimes;
+
+/// Shared or unverifiable directory link omitted during hydration.
+/// ```
+/// use vibe_wt::hydrate::SkippedDirSymlink;
+/// let skipped = SkippedDirSymlink { rel_path: "target".into(), target: "../cache".into(), mode: Default::default() };
+/// assert!(skipped.rel_path.is_relative());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct SkippedDirSymlink {
+    /// Path relative to the worktree.
+    pub rel_path: PathBuf,
+    /// Raw link target, if readable.
+    pub target: PathBuf,
+    /// Requested link strategy.
+    pub mode: LinkMode,
+}
 pub use protected::{ProtectionManifest, collides};
 
 use std::collections::BTreeSet;
@@ -70,6 +91,8 @@ pub struct HydrateEntryReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct HydrateReport {
+    /// Directory links intentionally omitted.
+    pub skipped_dir_symlinks: Vec<SkippedDirSymlink>,
     /// Individual hydrated entries in deterministic sorted order.
     pub entries: Vec<HydrateEntryReport>,
     /// Summed [`CopyStats`] across all hydrated entries.
@@ -358,6 +381,7 @@ pub(crate) fn hydrate_protected_with_force(
             &nested,
             cache,
             display,
+            &mut report.skipped_dir_symlinks,
         )?;
         report.cloned_trees += cloned;
         report.totals.merge(stats);

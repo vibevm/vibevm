@@ -69,6 +69,7 @@ pub(crate) struct Snapshot {
     real: PathBuf,
     hash: Option<[u8; 32]>,
     tree: String,
+    dirty_candidates: BTreeSet<PathBuf>,
     tracked: BTreeSet<PathBuf>,
     others: BTreeSet<PathBuf>,
     links: BTreeSet<PathBuf>,
@@ -104,6 +105,7 @@ impl Snapshot {
             ));
         }
         // Both staged and unstaged gitlink changes must fail, including a removed gitlink.
+        let mut dirty_candidates = BTreeSet::new();
         for args in [
             vec![
                 "diff",
@@ -118,12 +120,17 @@ impl Snapshot {
             vec![
                 "diff-files",
                 "--raw",
+                "--no-renames",
                 "--ignore-submodules=none",
                 "-z",
                 "--",
             ],
         ] {
-            for rec in records(&cmd(&args)?).step_by(2) {
+            let raw = cmd(&args)?;
+            let mut fields = records(&raw);
+            while let Some(rec) = fields.next() {
+                let name = fields.next().ok_or_else(|| invalid("missing diff path"))?;
+                dirty_candidates.insert(transfer_files::relative(text(name)?)?);
                 if rec.starts_with(b":160000 ") || rec.get(8..15) == Some(b"160000 ") {
                     return Err(invalid("changed gitlink; use --no-stash"));
                 }
@@ -163,6 +170,7 @@ impl Snapshot {
             hash,
             tree,
             tracked,
+            dirty_candidates,
             others,
             links,
         })
@@ -172,11 +180,19 @@ impl Snapshot {
         parent: &Path,
         child: &Path,
         manifest: &mut ProtectionManifest,
-    ) -> WtResult<()> {
+    ) -> WtResult<BTreeSet<PathBuf>> {
+        let mut copied_dirty = BTreeSet::new();
         git(child, None, &["read-tree", &self.tree])?;
         let cache = vibe_reflink::CapabilityCache::new();
         for path in self.tracked.union(&self.others) {
             transfer_files::copy(parent, child, path, self.tracked.contains(path), &cache)?;
+            if self.tracked.contains(path)
+                && self.dirty_candidates.contains(path)
+                && fs::symlink_metadata(child.join(path))
+                    .is_ok_and(|m| m.is_file() && !vibe_reflink::is_symlink_or_junction(&m))
+            {
+                copied_dirty.insert(path.clone());
+            }
             manifest.insert(path.clone());
         }
         for path in &self.links {
@@ -186,7 +202,7 @@ impl Snapshot {
         if line(&git(child, None, &["write-tree"])?)? != self.tree {
             return Err(invalid("child index differs from snapshot"));
         }
-        Ok(())
+        Ok(copied_dirty)
     }
     pub(crate) fn verify(&self) -> WtResult<()> {
         if digest(read_index(&self.real)?.as_deref()) != self.hash {

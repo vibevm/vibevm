@@ -5,6 +5,7 @@ use crate::{
     family::{self, FamilyNode, FamilyStore, PendingOp, PendingPhase, TransferMode, transfer},
     hydrate::ProtectionManifest,
 };
+use std::collections::BTreeSet;
 
 fn invalid(reason: &str) -> WtError {
     WtError::InvalidInput {
@@ -79,9 +80,13 @@ pub(super) struct Child {
     op: PendingOp,
     parent: Parent,
     mode: TransferMode,
+    copied_dirty: BTreeSet<PathBuf>,
     pub paths: ProtectionManifest,
 }
 impl Child {
+    pub(super) fn copied_dirty_paths(&self) -> Option<&BTreeSet<PathBuf>> {
+        (self.mode == TransferMode::DirtyCopy).then_some(&self.copied_dirty)
+    }
     pub(super) fn finish(
         self,
         repo: &RepoContext,
@@ -132,6 +137,7 @@ pub(super) fn create(
         .find(|n| Path::new(&n.path) == parent.path && n.branch.as_ref() == Some(&parent.branch))
         .ok_or_else(|| invalid("parent is not a live attached family node"))?;
     let op = family::reserve_create(&store, &parent_id.id, &opts.target, &dest, &parent.oid)?;
+    let mut copied_dirty = BTreeSet::new();
     let result = (|| {
         let backup = if fs::symlink_metadata(&dest).is_ok() {
             if !opts.clobber {
@@ -153,7 +159,7 @@ pub(super) fn create(
         family::mark_phase(&store, &op.op_id, PendingPhase::Added)?;
         if let Some(s) = &snapshot {
             family::mark_phase(&store, &op.op_id, PendingPhase::Transferring)?;
-            s.install(&parent.path, &dest, &mut paths)?;
+            copied_dirty = s.install(&parent.path, &dest, &mut paths)?;
         }
         before_verify();
         if transfer::head(&dest)? != parent.oid {
@@ -191,6 +197,7 @@ pub(super) fn create(
                     TransferMode::DirtyCopy
                 },
                 paths,
+                copied_dirty,
             },
         )),
         Err(e) => {
@@ -198,6 +205,80 @@ pub(super) fn create(
                 family::mark_partial(&store, &op.op_id)?;
             }
             Err(e)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::SyncSourceMtime::Enabled, hydrate::sync_donor_source_mtimes};
+    use std::time::{Duration, UNIX_EPOCH};
+    #[test]
+    fn copied_dirty_adapter_excludes_uncopied_protected_paths_in_both_modes() {
+        let time = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+        let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+        let lib = Path::new("src/lib.rs");
+        let dirty = Path::new("src/dirty.rs");
+        let deleted = Path::new("src/unstaged_deleted.rs");
+        for no_stash in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("main");
+            fs::create_dir_all(root.join("src")).unwrap();
+            let git = |args: &[&str]| transfer::git(&root, None, args).unwrap();
+            git(&["init", "-b", "main"]);
+            for p in [lib, dirty, deleted] {
+                fs::write(root.join(p), "base\n").unwrap();
+            }
+            git(&["add", "."]);
+            git(&["config", "user.name", "Tester"]);
+            git(&["config", "user.email", "t@example.org"]);
+            git(&["commit", "-m", "base"]);
+            let repo = RepoContext::discover(&root).unwrap();
+            family::ensure_initialized(&repo.git_common_dir).unwrap();
+            let backdate = |p: &Path, t| {
+                fs::File::open(root.join(p))
+                    .unwrap()
+                    .set_modified(time(t))
+                    .unwrap()
+            };
+            fs::write(root.join(dirty), "changed\n").unwrap();
+            backdate(dirty, 1_700_001_000);
+            fs::remove_file(root.join(deleted)).unwrap();
+            let opts = SwitchOptions {
+                target: "topic".into(),
+                child: true,
+                no_stash,
+                ..Default::default()
+            };
+            let parent = validate(&repo, &opts).unwrap().unwrap();
+            let cfg = ResolvedConfig::defaults_for(false);
+            let trees = repo.list_worktrees().unwrap();
+            let (res, state) = create(&repo, &root, &cfg, &trees, &opts, parent, &|| {}).unwrap();
+            for p in [lib, dirty, deleted] {
+                assert!(state.paths.contains(p));
+            }
+            let copied = state.copied_dirty_paths();
+            let expected = BTreeSet::from([dirty.to_owned()]);
+            assert_eq!(copied, (!no_stash).then_some(&expected));
+            let dst = res.target_path;
+            let path = dst.join(lib);
+            for p in [root.join(lib), path.clone()] {
+                fs::write(p, "post-install mutation\n").unwrap();
+            }
+            backdate(lib, 1_700_003_000);
+            let saved = modified(&path);
+            let sync =
+                |set| sync_donor_source_mtimes(&repo, &root, &dst, Enabled, true, set).unwrap();
+            sync(copied);
+            if !no_stash {
+                assert_eq!(modified(&dst.join(dirty)), time(1_700_001_000));
+            }
+            assert!(saved > time(1_700_003_000));
+            assert_eq!(modified(&path), saved);
+            // Negative control for both DirtyCopy and CommitsOnly.
+            sync(Some(&state.paths));
+            assert_eq!(modified(&path), time(1_700_003_000));
         }
     }
 }

@@ -8,6 +8,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+mod user_prefs;
+pub use user_prefs::{SyncSourceMtime, UserPrefs, load_user_prefs};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,8 +94,7 @@ pub struct HooksConfig {
 /// let layer: WtConfigLayer = toml::from_str("port_stride = 200\n").unwrap();
 /// assert_eq!(layer.port_stride, Some(200));
 /// ```
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -104,8 +105,12 @@ pub struct WtConfigLayer {
     pub default_link_mode: Option<LinkMode>,
     /// Port offset stride per slot (default 100).
     pub port_stride: Option<u16>,
+    /// Override donor timestamp synchronization.
+    pub sync_source_mtime: Option<SyncSourceMtime>,
     /// Per-rule hydration strategy overrides.
     pub hydrate: Vec<HydrateRule>,
+    /// Explicit or implicit cache flag for each declared rule.
+    pub hydrate_cache_overrides: Vec<(String, bool)>,
     /// Lifecycle hook templates.
     pub hooks: HooksConfig,
 }
@@ -133,6 +138,8 @@ pub struct CliConfigOverrides {
     pub default_link_mode: Option<LinkMode>,
     /// Explicit port stride from CLI.
     pub port_stride: Option<u16>,
+    /// Override donor timestamp synchronization.
+    pub sync_source_mtime: Option<SyncSourceMtime>,
 }
 
 /// Effective merged configuration produced from the 4-tier cascade.
@@ -156,6 +163,10 @@ pub struct ResolvedConfig {
     pub default_link_mode: LinkMode,
     /// Active port stride per slot.
     pub port_stride: u16,
+    /// Effective donor timestamp policy.
+    pub sync_source_mtime: SyncSourceMtime,
+    /// Paths explicitly designated as caches.
+    pub hydrate_cache_paths: Vec<String>,
     /// Effective per-rule hydration overrides.
     pub hydrate: Vec<HydrateRule>,
     /// Effective lifecycle hook templates.
@@ -185,6 +196,8 @@ impl ResolvedConfig {
             default_link_mode: LinkMode::Auto,
             port_stride: DEFAULT_PORT_STRIDE,
             hydrate: Vec::new(),
+            hydrate_cache_paths: Vec::new(),
+            sync_source_mtime: SyncSourceMtime::Auto,
             hooks: HooksConfig::default(),
         }
     }
@@ -242,6 +255,9 @@ impl ResolvedConfig {
             resolved.port_stride = stride;
         }
 
+        if let Some(policy) = cli.sync_source_mtime {
+            resolved.sync_source_mtime = policy;
+        }
         Ok(resolved)
     }
 
@@ -255,11 +271,21 @@ impl ResolvedConfig {
         if let Some(stride) = layer.port_stride {
             self.port_stride = stride;
         }
+        if let Some(policy) = layer.sync_source_mtime {
+            self.sync_source_mtime = policy;
+        }
         for rule in layer.hydrate {
             if let Some(existing) = self.hydrate.iter_mut().find(|r| r.path == rule.path) {
                 existing.mode = rule.mode;
             } else {
                 self.hydrate.push(rule);
+            }
+        }
+        for (path, cache) in layer.hydrate_cache_overrides {
+            if !cache {
+                self.hydrate_cache_paths.retain(|p| p != &path);
+            } else if !self.hydrate_cache_paths.contains(&path) {
+                self.hydrate_cache_paths.push(path);
             }
         }
         merge_hooks(&mut self.hooks, layer.hooks);
