@@ -183,6 +183,22 @@ fn exchange(
     wait: Duration,
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
+    let run = || exchange_inner(repo, primary, linked, dry_run, wait, require);
+    if dry_run {
+        crate::git::audit::without_preview_writes(run)
+    } else {
+        run()
+    }
+}
+
+fn exchange_inner(
+    repo: &RepoContext,
+    primary: &Path,
+    linked: &Path,
+    dry_run: bool,
+    wait: Duration,
+    require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
+) -> WtResult<serde_json::Value> {
     let roots = repo.list_worktrees()?;
     let a = crate::git::canonicalize_with_parents(primary);
     let b = crate::git::canonicalize_with_parents(linked);
@@ -191,6 +207,29 @@ fn exchange(
             primary,
             "select two distinct registered worktrees in this repository",
         ));
+    }
+    let remedy = "wait for the active agent to exit, or keep working in a sibling via `vibe agent <agent> +child`";
+    let common = &repo.git_common_dir;
+    let mut _endpoint_leases: Vec<crate::lease::MutationLeaseGuard> = Vec::new();
+    let mut endpoints = vec![&a, &b];
+    endpoints.sort_unstable();
+    endpoints.dedup();
+    for ep in endpoints {
+        if dry_run {
+            if let Some((rec, true)) = crate::lease::inspect_worktree_lease_readonly(common, ep)? {
+                return Err(WtError::WorktreeLeased {
+                    worktree: ep.display().to_string(),
+                    agent: rec.agent,
+                    pid: rec.pid,
+                    since: rec.acquired_at_epoch_secs.to_string(),
+                    remedy: remedy.into(),
+                });
+            }
+        } else {
+            _endpoint_leases.push(crate::lease::acquire_mutation_lease_guard(
+                common, ep, remedy,
+            )?);
+        }
     }
     let dir = repo.git_common_dir.join("vwt/journal");
     let p = dir.join("promote.json");
@@ -280,6 +319,57 @@ fn exchange(
         path: p,
         reason: "exchange did not converge".into(),
     })
+}
+
+#[cfg(test)]
+#[test]
+fn lease_guard_and_zero_write_preview_with_injected_probe() {
+    use std::{fs, process::Command};
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("main");
+    let linked = t.path().join("linked");
+    fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "test"]);
+    git(&["config", "user.email", "t@example.org"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    git(&["worktree", "add", "-b", "topic", linked.to_str().unwrap()]);
+    let repo = crate::git::audit::without_preview_writes(|| RepoContext::discover(&root)).unwrap();
+    let common = &repo.git_common_dir;
+    let vwt = common.join("vwt");
+    let run = |dry| exchange(&repo, &root, &linked, dry, Duration::ZERO, |_, _| Ok(()));
+    assert!(!vwt.exists());
+    run(true).unwrap();
+    assert!(!vwt.exists());
+    for ep in [&linked, &root] {
+        let _lease = crate::lease::acquire_agent_lease(common, ep, None, "agent").unwrap();
+        for dry in [true, false] {
+            assert!(matches!(run(dry), Err(WtError::WorktreeLeased { .. })));
+            assert_eq!(branch(&repo, &root).unwrap().as_deref(), Some("main"));
+            assert_eq!(branch(&repo, &linked).unwrap().as_deref(), Some("topic"));
+        }
+    }
+    let lease = crate::lease::acquire_agent_lease(common, &linked, None, "agent").unwrap();
+    let record = fs::read_dir(vwt.join("leases"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .unwrap();
+    let bytes = fs::read(&record).unwrap();
+    drop(lease);
+    fs::write(&record, bytes).unwrap();
+    run(false).unwrap();
+    assert!(!record.exists());
+    assert_eq!(branch(&repo, &root).unwrap().as_deref(), Some("topic"));
+    assert_eq!(branch(&repo, &linked).unwrap().as_deref(), Some("main"));
 }
 
 #[cfg(test)]

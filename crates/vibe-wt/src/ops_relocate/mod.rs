@@ -212,6 +212,13 @@ fn transaction(
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
     boundary: impl Fn(&str, &Move) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
+    if dry_run && !crate::git::audit::is_preview() {
+        return crate::git::audit::without_preview_writes(|| {
+            transaction(
+                repo, source, to, owner, dry_run, wait, progress, require, boundary,
+            )
+        });
+    }
     let old = crate::git::canonicalize_with_parents(source);
     let parent = to
         .parent()
@@ -226,6 +233,29 @@ fn transaction(
     ownership(&new, owner)?;
     if new.starts_with(&old) || old.starts_with(&new) || new.starts_with(&repo.git_common_dir) {
         return Err(refused(&new, "overlapping or internal destination"));
+    }
+    let remedy = "wait for the active agent to exit, or keep working in a sibling via `vibe agent <agent> +child`";
+    let common = &repo.git_common_dir;
+    let mut _endpoint_leases: Vec<crate::lease::MutationLeaseGuard> = Vec::new();
+    let mut endpoints = vec![&old, &new];
+    endpoints.sort_unstable();
+    endpoints.dedup();
+    for ep in endpoints {
+        if dry_run {
+            if let Some((rec, true)) = crate::lease::inspect_worktree_lease_readonly(common, ep)? {
+                return Err(WtError::WorktreeLeased {
+                    worktree: ep.display().to_string(),
+                    agent: rec.agent,
+                    pid: rec.pid,
+                    since: rec.acquired_at_epoch_secs.to_string(),
+                    remedy: remedy.into(),
+                });
+            }
+        } else {
+            _endpoint_leases.push(crate::lease::acquire_mutation_lease_guard(
+                common, ep, remedy,
+            )?);
+        }
     }
     let dir = repo.git_common_dir.join("vwt/journal");
     let p = dir.join("relocate.json");
@@ -484,6 +514,66 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
 )]
 fn publish(_: &Path, to: &Path) -> WtResult<()> {
     Err(refused(to, "no atomic no-replace rename on this platform"))
+}
+
+#[cfg(test)]
+#[test]
+fn lease_guard_and_zero_write_preview_with_injected_probe() {
+    use std::{fs, process::Command};
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("main");
+    let linked = t.path().join("linked");
+    fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "test"]);
+    git(&["config", "user.email", "t@example.org"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    git(&["worktree", "add", "-b", "topic", linked.to_str().unwrap()]);
+    let repo = crate::git::audit::without_preview_writes(|| RepoContext::discover(&root)).unwrap();
+    let common = &repo.git_common_dir;
+    let vwt = common.join("vwt");
+    let dest = t.path().join("dest");
+    let run = |dry| {
+        transaction(
+            &repo,
+            &linked,
+            &dest,
+            Ownership::AttestedRelease,
+            dry,
+            Duration::ZERO,
+            None,
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    };
+    assert!(!vwt.exists());
+    run(true).unwrap();
+    assert!(!vwt.exists());
+    assert!(!dest.exists());
+    let lease = crate::lease::acquire_agent_lease(common, &linked, None, "agent").unwrap();
+    for dry in [true, false] {
+        assert!(matches!(run(dry), Err(WtError::WorktreeLeased { .. })));
+        assert!(!dest.exists());
+    }
+    let record = fs::read_dir(vwt.join("leases"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .unwrap();
+    let bytes = fs::read(&record).unwrap();
+    drop(lease);
+    fs::write(&record, bytes).unwrap();
+    run(false).unwrap();
+    assert!(!record.exists());
+    assert!(!linked.exists() && dest.is_dir());
 }
 
 #[cfg(test)]

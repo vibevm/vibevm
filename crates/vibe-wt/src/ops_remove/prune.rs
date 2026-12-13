@@ -293,6 +293,13 @@ fn prune(
     } else {
         crate::family::reconcile(&store)?
     };
+    let mut configured_hydrate_paths: Vec<String> =
+        cfg.hydrate.iter().map(|r| r.path.clone()).collect();
+    for path in &cfg.hydrate_cache_paths {
+        if !configured_hydrate_paths.contains(path) {
+            configured_hydrate_paths.push(path.clone());
+        }
+    }
     for wt in &worktrees {
         if is_main_worktree(&repo, &wt.path) {
             continue;
@@ -364,12 +371,69 @@ fn prune(
             }
         }
 
-        let integration = check_branch_integration(&repo, branch, &default_branch)?;
+        let skipped = |reason| PruneSkipped {
+            worktree_path: wt.path.clone(),
+            branch: Some(branch.to_owned()),
+            reason,
+        };
+        if !vanished {
+            if let Some((rec, true)) =
+                crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, &wt.path)?
+            {
+                report.skipped.push(skipped(format!(
+                    "leased by agent `{}` (pid {})",
+                    rec.agent, rec.pid
+                )));
+                continue;
+            }
+            let hits = crate::borrow_guard::find_incoming_symlink_borrowers(
+                &repo,
+                std::slice::from_ref(&wt.path),
+                &configured_hydrate_paths,
+            )?;
+            if !hits.is_empty() {
+                let summary = hits
+                    .iter()
+                    .map(|h| {
+                        let label = h.borrower_branch.as_deref().unwrap_or_else(|| {
+                            h.borrower_worktree.to_str().unwrap_or("<worktree>")
+                        });
+                        let rel = h
+                            .resolved_target
+                            .strip_prefix(&h.donor_worktree)
+                            .unwrap_or(&h.resolved_target);
+                        format!(
+                            "{label}:{} -> {branch}:{}",
+                            h.borrower_rel_path.display(),
+                            rel.display()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                report
+                    .skipped
+                    .push(skipped(format!("borrowed via symlink ({summary})")));
+                continue;
+            }
+        }
+        let effective_target = crate::family::merge_target::omitted_in_doc(
+            &repo,
+            &family,
+            &wt.path,
+            &default_branch,
+            true,
+        )
+        .unwrap_or_else(|_| default_branch.clone());
+        let integration = check_branch_integration(&repo, branch, &effective_target)?;
         let Some(reason) = integration.reason else {
             report.skipped.push(PruneSkipped {
                 worktree_path: wt.path.clone(),
                 branch: Some(branch.to_owned()),
-                reason: "not integrated into default branch".to_owned(),
+                reason: if effective_target == default_branch {
+                    "not integrated into default branch".to_owned()
+                } else {
+                    format!("not integrated into parent branch `{effective_target}`")
+                },
             });
             continue;
         };
@@ -409,10 +473,24 @@ fn prune(
                 yes: opts.yes,
                 is_tty: opts.is_tty,
             };
-            let removed = crate::family::remove_exec::run(
+            match crate::family::remove_exec::run(
                 &repo, cwd, env, &cfg, wt, &rm_opts, &approved, None, on_removed,
-            )?;
-            removed.reclaimed_slot
+            ) {
+                Ok(removed) => removed.reclaimed_slot,
+                Err(WtError::WorktreeLeased { agent, pid, .. }) => {
+                    report
+                        .skipped
+                        .push(skipped(format!("leased by agent `{agent}` (pid {pid})")));
+                    continue;
+                }
+                Err(WtError::IncomingSymlinkBorrowers { borrowers, .. }) => {
+                    report
+                        .skipped
+                        .push(skipped(format!("borrowed via symlink ({borrowers})")));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
         };
         report.candidates.push(PruneCandidate {
             worktree_path: wt.path.clone(),
