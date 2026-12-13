@@ -1,0 +1,19 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+base = "sha256:e1c948c2cb31062499342cd31bdeb49272d93874bb89518ee12c9c78e9de72e4"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT"
+base = "sha256:28cbd1ecf2fde696664009b3eeb523b5af525d419160f1bdcad58a29ca579981"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+base = "sha256:2deaa98e81c5838b9c50479021bc15a7ea567f6676c2b448532addbaa4b10840"
+payload = "payload/op-003.xml"
