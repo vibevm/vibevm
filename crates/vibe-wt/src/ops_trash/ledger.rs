@@ -2,20 +2,48 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
 use crate::{lock_guard::refused, ops_promote::journal};
-#[derive(Serialize, Deserialize)]
-struct Record {
-    id: String,
-    source: PathBuf,
-    identity: (u64, u64),
-    phase: String,
-    logical: u64,
-    error: Option<String>,
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub(super) struct Record {
+    pub(super) id: String,
+    pub(super) source: PathBuf,
+    pub(super) identity: (u64, u64),
+    pub(super) phase: String,
+    pub(super) logical: u64,
+    pub(super) error: Option<String>,
+    #[serde(default)]
+    pub(super) record_schema: u8,
+    #[serde(default)]
+    pub(super) awaiting_git_detach: bool,
+    #[serde(default)]
+    pub(super) sibling_parent_trash: bool,
+    #[serde(default)]
+    pub(super) created_at_ms: u64,
+    #[serde(default)]
+    pub(super) retain_until_ms: Option<u64>,
+    #[serde(default)]
+    pub(super) branch: Option<String>,
+    #[serde(default)]
+    pub(super) head_oid: Option<String>,
+    #[serde(default)]
+    pub(super) slot: Option<u32>,
+    #[serde(default)]
+    pub(super) evicted_cache_dirs: Vec<String>,
+    #[serde(default)]
+    pub(super) evicted_cache_dirs_total: usize,
+    #[serde(default)]
+    pub(super) evicted_symlinks: Vec<EvictedSymlinkRecord>,
+    #[serde(default)]
+    pub(super) evicted_symlinks_total: usize,
+    #[serde(default)]
+    pub(super) evicted_cache_bytes: u64,
+    #[serde(default)]
+    pub(super) preserved_outside_git: Vec<String>,
+    #[serde(default)]
+    pub(super) preserved_outside_git_total: usize,
+    #[serde(default)]
+    pub(super) eviction_warning: Option<String>,
 }
-#[specmark::spec(
-    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "Windows directory identity is read from the same open no-follow handle."
-)]
-fn identity(p: &Path) -> WtResult<(u64, u64)> {
+pub(super) fn dir_identity(p: &Path) -> WtResult<(u64, u64)> {
     let m = fs::symlink_metadata(p).map_err(|e| WtError::io(p, e))?;
     if !m.is_dir() || is_symlink_or_junction(&m) {
         return Err(refused(p, "expected an ordinary payload directory"));
@@ -27,44 +55,76 @@ fn identity(p: &Path) -> WtResult<(u64, u64)> {
     }
     #[cfg(windows)]
     {
-        use std::{
-            mem::MaybeUninit,
-            os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
-        };
-        use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            GetFileInformationByHandle,
-        };
-        let f = OpenOptions::new()
-            .read(true)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
-            .open(p)
-            .map_err(|e| WtError::io(p, e))?;
-        let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-        #[allow(
-            unsafe_code,
-            reason = "kernel initializes the information buffer on success for this live handle"
-        )]
-        let i = unsafe {
-            if GetFileInformationByHandle(f.as_raw_handle(), info.as_mut_ptr()) == 0 {
-                return Err(WtError::io(p, io::Error::last_os_error()));
-            }
-            info.assume_init()
-        };
-        Ok((
-            i.dwVolumeSerialNumber.into(),
-            (u64::from(i.nFileIndexHigh) << 32) | u64::from(i.nFileIndexLow),
-        ))
+        windows_identity(p, true).map(|(a, b, _)| (a, b))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(refused(p, "directory identity unavailable"))
+    }
+}
+pub(super) fn file_identity_nofollow(p: &Path) -> WtResult<(u64, u64, u64)> {
+    let m = fs::symlink_metadata(p).map_err(|e| WtError::io(p, e))?;
+    if !m.is_file() || is_symlink_or_junction(&m) {
+        return Err(refused(p, "not a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok((m.dev(), m.ino(), m.len()))
+    }
+    #[cfg(windows)]
+    {
+        windows_identity(p, false)
     }
     #[cfg(not(any(unix, windows)))]
     {
         Err(refused(p, "file identity unavailable"))
     }
 }
-fn record_path(common: &Path, id: &str) -> PathBuf {
+#[cfg(windows)]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "Windows file identity is read from an open no-follow handle via GetFileInformationByHandle."
+)]
+fn windows_identity(p: &Path, dir: bool) -> WtResult<(u64, u64, u64)> {
+    use std::{
+        mem::MaybeUninit,
+        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    let f = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(p)
+        .map_err(|e| WtError::io(p, e))?;
+    let m = f.metadata().map_err(|e| WtError::io(p, e))?;
+    if m.is_dir() != dir || is_symlink_or_junction(&m) {
+        return Err(refused(p, "changed file type"));
+    }
+    let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    #[allow(
+        unsafe_code,
+        reason = "kernel initializes the information buffer on success for this live handle"
+    )]
+    let i = unsafe {
+        if GetFileInformationByHandle(f.as_raw_handle(), info.as_mut_ptr()) == 0 {
+            return Err(WtError::io(p, io::Error::last_os_error()));
+        }
+        info.assume_init()
+    };
+    Ok((
+        i.dwVolumeSerialNumber.into(),
+        (u64::from(i.nFileIndexHigh) << 32) | u64::from(i.nFileIndexLow),
+        (u64::from(i.nFileSizeHigh) << 32) | u64::from(i.nFileSizeLow),
+    ))
+}
+pub(super) fn record_path(common: &Path, id: &str) -> PathBuf {
     trash_root(common).join("ledger").join(format!("{id}.json"))
 }
-fn id(path: &Path) -> WtResult<&str> {
+pub(super) fn id(path: &Path) -> WtResult<&str> {
     path.file_name()
         .and_then(|s| s.to_str())
         .filter(|s| {
@@ -74,36 +134,81 @@ fn id(path: &Path) -> WtResult<&str> {
         })
         .ok_or_else(|| refused(path, "invalid payload identifier"))
 }
-pub(super) fn intent(common: &Path, source: &Path, payload: &Path) -> WtResult<()> {
-    let root = trash_root(common);
-    journal::dir(&common.join("vwt"))?;
-    journal::dir(&root)?;
-    journal::dir(&root.join("ledger"))?;
-    let id = id(payload)?;
-    let p = record_path(common, id);
-    if p.try_exists().map_err(|e| WtError::io(&p, e))? {
-        return Err(refused(&p, "trash identifier collision"));
+pub(super) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+pub(super) fn preflight_record_budget(p: &Path, r: &Record) -> WtResult<()> {
+    let mut worst = r.clone();
+    worst.error = Some("\0".repeat(1024));
+    worst.eviction_warning = Some("\0".repeat(256));
+    worst.phase = "draining".into();
+    worst.logical = u64::MAX;
+    worst.evicted_cache_bytes = u64::MAX;
+    worst.evicted_cache_dirs_total = usize::MAX;
+    worst.evicted_symlinks_total = usize::MAX;
+    worst.preserved_outside_git_total = usize::MAX;
+    if encode(p, &worst)?.len() >= 32768 {
+        return Err(refused(p, "ledger fixed fields too large"));
     }
-    journal::json(
-        &p,
-        &Record {
-            id: id.into(),
-            source: source.into(),
-            identity: identity(source)?,
-            phase: "staged".into(),
-            logical: 0,
-            error: None,
-        },
-    )
+    Ok(())
+}
+fn encode(p: &Path, r: &Record) -> WtResult<Vec<u8>> {
+    serde_json::to_vec_pretty(r).map_err(|e| refused(p, e.to_string()))
+}
+pub(super) fn save_bounded_record(p: &Path, r: &mut Record) -> WtResult<()> {
+    for (text, max) in [(&mut r.error, 1024), (&mut r.eviction_warning, 256)] {
+        if let Some(s) = text {
+            s.truncate(s.floor_char_boundary(max))
+        }
+    }
+    loop {
+        let data = encode(p, r)?;
+        if data.len() < 32768 {
+            return journal::save(p, &data);
+        }
+        if !r.preserved_outside_git.is_empty() {
+            r.preserved_outside_git
+                .truncate(r.preserved_outside_git.len() / 2)
+        } else if !r.evicted_cache_dirs.is_empty() {
+            r.evicted_cache_dirs
+                .truncate(r.evicted_cache_dirs.len() / 2)
+        } else if !r.evicted_symlinks.is_empty() {
+            r.evicted_symlinks.truncate(r.evicted_symlinks.len() / 2)
+        } else {
+            return Err(refused(p, "ledger record too large"));
+        }
+    }
+}
+pub(super) fn load(p: &Path) -> WtResult<Record> {
+    if file_identity_nofollow(p)?.2 > 65536 {
+        return Err(refused(p, "oversized record"));
+    }
+    let r: Record = journal::load(p)?.ok_or_else(|| refused(p, "missing record"))?;
+    if p.file_stem() != Some(r.id.as_ref()) || id(Path::new(&r.id))? != r.id {
+        return Err(refused(p, "id mismatch"));
+    }
+    Ok(r)
 }
 pub(crate) fn ready(common: &Path, payload: &Path) -> WtResult<()> {
-    let p = record_path(common, id(payload)?);
-    let mut r: Record = journal::load(&p)?.ok_or_else(|| refused(&p, "missing stage evidence"))?;
-    if identity(payload)? != r.identity {
+    let name = if payload.ends_with("payload") {
+        payload.parent().unwrap_or(payload)
+    } else {
+        payload
+    };
+    let p = record_path(common, id(name)?);
+    let _lease = stage_lease(&p.with_extension("stage.lock"), false)?
+        .ok_or_else(|| refused(&p, "stage lock held"))?;
+    let mut r = load(&p)?;
+    if r.phase != "staged" || validate_staged_payload(common, &r)? != payload {
         return Err(refused(payload, "trash identity changed"));
     }
     r.phase = "ready".into();
-    journal::json(&p, &r)
+    r.awaiting_git_detach = false;
+    save_bounded_record(&p, &mut r)?;
+    unlink(&p.with_extension("stage.lock"))
 }
 fn records(common: &Path) -> WtResult<Vec<Record>> {
     let dir = trash_root(common).join("ledger");
@@ -155,39 +260,145 @@ pub fn trash_status(common: &Path) -> WtResult<serde_json::Value> {
 /// ```
 pub fn trash_empty(common: &Path, wait: bool, dry_run: bool) -> WtResult<serde_json::Value> {
     if dry_run {
-        return Ok(serde_json::json!({"dry_run":true,"entries":trash_status(common)?}));
+        return Ok(
+            serde_json::json!({"dry_run":true,"entries":records(common)?.into_iter().filter(eligible).collect::<Vec<_>> ()}),
+        );
     }
     let Some(_lock) = acquire_trash_lock(&trash_lock_path(common), wait)? else {
         return Ok(serde_json::json!({"already_running":true}));
     };
-    drain(common, wait)
+    drain(common, wait, true)
 }
-pub(super) fn drain(common: &Path, wait: bool) -> WtResult<serde_json::Value> {
-    let Some(_volume) = super::volume::acquire(common, wait)? else {
-        return Ok(serde_json::json!({"already_running":true}));
+fn eligible(r: &Record) -> bool {
+    matches!(r.phase.as_str(), "ready" | "draining" | "blocked")
+}
+/// Recover interrupted non-deferred staging after a grace period.
+/// ```
+/// let _recover=vibe_wt::ops_trash::recover_crashed_staged_trash;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn recover_crashed_staged_trash(common: &Path, min_age_ms: u64) -> WtResult<usize> {
+    let _lock = acquire_trash_lock(&trash_lock_path(common), true)?;
+    recover_crashed_staged_locked(common, min_age_ms)
+}
+fn recoverable(r: &Record, age: u64) -> bool {
+    r.phase == "staged"
+        && r.record_schema == 1
+        && !r.awaiting_git_detach
+        && now_ms().saturating_sub(r.created_at_ms) >= age
+}
+fn recover_crashed_staged_locked(common: &Path, age: u64) -> WtResult<usize> {
+    let mut n = 0;
+    for r in records(common)? {
+        if recoverable(&r, age) && recover_one(common, &r.id, age)? {
+            n += 1
+        }
+    }
+    Ok(n)
+}
+pub(super) fn recover_one(common: &Path, key: &str, age: u64) -> WtResult<bool> {
+    let p = record_path(common, key);
+    let lock = p.with_extension("stage.lock");
+    let Some(_guard) = stage_lease(&lock, false)? else {
+        return Ok(false);
     };
+    let mut r = load(&p)?;
+    if !recoverable(&r, age) {
+        unlink(&lock)?;
+        return Ok(false);
+    }
+    let payload = derived_payload(common, &r)?;
+    match fs::symlink_metadata(&payload) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(WtError::io(&payload, e)),
+        Ok(_) => validate_staged_payload(common, &r)?,
+    };
+    let src = &r.source;
+    match fs::symlink_metadata(src) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(WtError::io(src, e)),
+        Ok(m) if m.is_dir() && !is_symlink_or_junction(&m) => {
+            if dir_identity(src)? == r.identity
+                || fs::read_dir(src)
+                    .map_err(|e| WtError::io(src, e))?
+                    .next()
+                    .is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(_) => return Ok(false),
+    }
+    r.phase = "ready".into();
+    save_bounded_record(&p, &mut r)?;
+    unlink(&lock)?;
+    Ok(true)
+}
+pub(super) fn drain(common: &Path, wait: bool, explicit: bool) -> WtResult<serde_json::Value> {
+    let due = |r: &Record| explicit || r.retain_until_ms.is_none_or(|t| now_ms() >= t);
+    let mut vol_paths = std::collections::BTreeMap::new();
+    let mut add = |path: PathBuf| -> WtResult<()> {
+        let v = vibe_reflink::volume_id(&path).map_err(|e| refused(&path, e.to_string()))?;
+        vol_paths.entry(v.raw()).or_insert(path);
+        Ok(())
+    };
+    add(common.into())?;
+    let rows = records(common)?;
+    for r in &rows {
+        if r.sibling_parent_trash && due(r) && (eligible(r) || (!explicit && recoverable(r, 5000)))
+        {
+            let root = sibling_root(&r.source)?;
+            dir_identity(&root)?;
+            add(root)?;
+        }
+    }
+    let mut guards = Vec::new();
+    for rep in vol_paths.values() {
+        let Some(g) = super::volume::acquire(rep, wait)? else {
+            return Ok(serde_json::json!({"already_running":true}));
+        };
+        guards.push(g)
+    }
+    if !explicit {
+        recover_crashed_staged_locked(common, 5000)?;
+    }
     let _priority = super::background::Priority::lower();
-    let before = free(common);
+    let mut delta = Some(0i128);
     let mut logical = 0u64;
     let mut done = 0usize;
     let mut blocked = 0;
+    let mut local = false;
     for mut r in records(common)? {
-        if !matches!(r.phase.as_str(), "ready" | "draining" | "blocked") {
+        if !eligible(&r) || !due(&r) || !vol_paths.contains_key(&r.identity.0) {
             continue;
         }
-        let payload = trash_root(common).join(&r.id);
         let p = record_path(common, &r.id);
         let result = (|| {
-            if identity(&payload)? != r.identity {
-                return Err(refused(&payload, "replaced trash entry; not removed"));
-            }
+            let payload = validate_staged_payload(common, &r)?;
+            let before = (!r.sibling_parent_trash).then(|| free(common)).flatten();
             r.phase = "draining".into();
-            journal::json(&p, &r)?;
+            save_bounded_record(&p, &mut r)?;
             let mut bytes = 0;
-            let res = dispose(&payload, r.identity.0, &mut bytes);
+            let res = dispose_subtree(&payload, r.identity.0, &mut bytes);
+            if !r.sibling_parent_trash {
+                local = true;
+                delta = delta
+                    .zip(before.zip(free(common)))
+                    .map(|(sum, (a, b))| sum + i128::from(b) - i128::from(a));
+            }
             logical = logical.saturating_add(bytes);
             r.logical = r.logical.saturating_add(bytes);
-            res
+            res?;
+            if r.sibling_parent_trash {
+                unlink(&payload.with_file_name("owner.json"))?;
+                let container = payload
+                    .parent()
+                    .ok_or_else(|| refused(&payload, "missing container"))?;
+                fs::remove_dir(container).map_err(|e| WtError::io(container, e))?;
+            }
+            Ok::<_, WtError>(())
         })();
         match result {
             Ok(()) => {
@@ -201,16 +412,14 @@ pub(super) fn drain(common: &Path, wait: bool) -> WtResult<serde_json::Value> {
                 blocked += 1
             }
         }
-        journal::json(&p, &r)?;
+        save_bounded_record(&p, &mut r)?;
     }
-    let delta = before
-        .zip(free(common))
-        .map(|(a, b)| i128::from(b) - i128::from(a));
+    let delta = delta.filter(|_| local);
     Ok(
         serde_json::json!({"removed_entries":done,"blocked_entries":blocked,"logical_deleted_bytes":logical,"observed_free_space_delta":delta.and_then(|n|i64::try_from(n).ok())}),
     )
 }
-fn dispose(p: &Path, volume: u64, bytes: &mut u64) -> WtResult<()> {
+pub(super) fn dispose_subtree(p: &Path, volume: u64, bytes: &mut u64) -> WtResult<()> {
     let m = fs::symlink_metadata(p).map_err(|e| WtError::io(p, e))?;
     if is_symlink_or_junction(&m) {
         return nofollow::unlink_symlink_or_junction(p);
@@ -224,18 +433,18 @@ fn dispose(p: &Path, volume: u64, bytes: &mut u64) -> WtResult<()> {
         *bytes = bytes.saturating_add(m.len());
         return Ok(());
     }
-    let expected = identity(p)?;
+    let expected = dir_identity(p)?;
     if expected.0 != volume {
         return Err(refused(p, "mounted subtree"));
     }
     for ent in fs::read_dir(p).map_err(|e| WtError::io(p, e))? {
-        if identity(p)? != expected {
+        if dir_identity(p)? != expected {
             return Err(refused(p, "directory identity changed"));
         }
-        dispose(&ent.map_err(|e| WtError::io(p, e))?.path(), volume, bytes)?;
+        dispose_subtree(&ent.map_err(|e| WtError::io(p, e))?.path(), volume, bytes)?;
         std::thread::yield_now();
     }
-    if identity(p)? != expected {
+    if dir_identity(p)? != expected {
         return Err(refused(p, "directory identity changed"));
     }
     fs::remove_dir(p).map_err(|e| WtError::io(p, e))
@@ -265,4 +474,28 @@ fn free(p: &Path) -> Option<u64> {
 )]
 fn free(_: &Path) -> Option<u64> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounded_fields() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("record.json");
+        let mut r = Record {
+            source: "a".repeat(35000).into(),
+            ..Default::default()
+        };
+        assert!(preflight_record_budget(&p, &r).is_err());
+        r.source = "short".into();
+        r.phase = "blocked".into();
+        r.error = Some("€".repeat(17000));
+        r.eviction_warning = r.error.clone();
+        r.preserved_outside_git = vec!["\0".repeat(100); 100];
+        save_bounded_record(&p, &mut r).unwrap();
+        assert!(fs::metadata(p).unwrap().len() < 32768);
+        assert!(r.error.unwrap().len() <= 1024);
+        assert!(r.eviction_warning.unwrap().len() <= 256);
+    }
 }
