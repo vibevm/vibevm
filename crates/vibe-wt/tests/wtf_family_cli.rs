@@ -143,9 +143,17 @@ fn wtf_family_tree_pairs_tsv_jsonl_percent_encoding_and_grep_invariants() {
     assert!(rows[0]["ahead"].is_null());
     for r in &rows {
         assert_eq!(r.as_object().unwrap().len(), 8);
-        assert!(r["depth"].is_u64() && r["slot"].is_u64());
+        assert!(r["depth"].is_u64());
         assert!(Path::new(r["path"].as_str().unwrap()).exists())
     }
+    assert_eq!(rows[0]["slot"], serde_json::json!(0));
+    assert!(rows[1..].iter().all(|r| r["slot"].is_null()));
+    let d1 = &rows[1]["path"];
+    f.at(Path::new(d1.as_str().unwrap()), &["init"]);
+    assert_eq!(
+        f.rows().iter().find(|r| r["path"] == *d1).unwrap()["slot"],
+        1
+    );
     assert_eq!(
         f.run(&["--json", "family"]),
         f.run(&["family", "tree", "--format", "json"])

@@ -65,10 +65,30 @@ fn branch(p: &Path) -> WtResult<String> {
 fn target(p: &Path, r: Option<&str>) -> WtResult<String> {
     if let Some(r) = r.filter(|r| *r != "^") {
         if r == "@" {
+            return branch(p);
+        }
+        if matches!(r, "@{u}" | "@{upstream}") {
             return git(p, &["rev-parse", "--abbrev-ref", "@{upstream}"]);
         }
         if r == "-" {
             return git(p, &["rev-parse", "--abbrev-ref", "@{-1}"]);
+        }
+        if let Some(b) = r.strip_prefix("branch:") {
+            if b.is_empty() {
+                return Err(error("empty branch selector"));
+            }
+            return Ok(b.into());
+        }
+        if r.starts_with("id:")
+            || r.starts_with("path:")
+            || crate::is_node_id_token(crate::selector::strip_trailing_seps(r))
+        {
+            return crate::git::audit::without_preview_writes(|| {
+                let repo = crate::RepoContext::discover(p)?;
+                crate::resolve_worktree_selector(&repo, p, Some(r))?
+                    .branch
+                    .ok_or_else(|| error("selected worktree has detached HEAD"))
+            });
         }
         return Ok(r.into());
     }

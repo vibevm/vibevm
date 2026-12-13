@@ -67,22 +67,27 @@ pub fn preview_switch(
         let protected = ops_switch::preview_child_protection(&repo, &opts)?;
         let current = repo.worktree_root.as_deref();
         let default = repo.default_branch_with_offline(true)?.branch;
-        let name = if raw == "^" { default.clone() } else { raw };
         let create = opts.create || opts.require_new_branch || opts.child;
-        let attached = wts.iter().find(|w| w.branch.as_deref() == Some(&name));
-        let candidate = canonicalize_with_parents(&cwd.join(&name));
-        let existing = match name.as_str() {
-            "@" => Some(
-                current
-                    .ok_or_else(|| invalid("missing current worktree"))?
-                    .to_owned(),
+        let (name, existing) = match raw.as_str() {
+            "@" => (
+                raw.clone(),
+                Some(
+                    current
+                        .ok_or_else(|| invalid("missing current worktree"))?
+                        .to_owned(),
+                ),
             ),
-            "-" => Some(read_previous_worktree(&repo.git_common_dir, current)?),
-            _ if !create => attached
-                .or_else(|| wts.iter().find(|w| w.path == candidate))
-                .map(|w| w.path.clone()),
-            _ => None,
+            "-" => (
+                raw.clone(),
+                Some(read_previous_worktree(&repo.git_common_dir, current)?),
+            ),
+            _ => {
+                let (name, hit) =
+                    crate::selector::switch_target(&repo, cwd, &wts, &raw, &default, create)?;
+                (name, hit.map(|w| w.path))
+            }
         };
+        let attached = wts.iter().find(|w| w.branch.as_deref() == Some(&name));
         let would_create_worktree = existing.is_none();
         let (target_path, branch, would_create_branch, would_clobber) = if let Some(path) = existing
         {
@@ -138,11 +143,13 @@ pub fn preview_switch(
             let primary = ops_remove::gates::is_main_worktree(&repo, dest);
             Some(preview_slot(&allocator, dest, primary, &live)?)
         } else {
-            allocator
+            let alloc_map = allocator
                 .list_unlocked()?
-                .iter()
-                .find(|r| r.path == target_path && live.contains(&r.path))
-                .map(|r| r.slot)
+                .into_iter()
+                .filter(|r| live.contains(&r.path))
+                .map(|r| (r.path, r.slot))
+                .collect();
+            crate::resolve_effective_port_slot(&repo, &alloc_map, &target_path)
         };
         Ok(SwitchDryRunReport {
             cd_path: compute_cd_path(env, cwd, current, &target_path, opts.no_cd),

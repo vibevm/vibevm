@@ -8,6 +8,7 @@ mod df;
 pub(crate) use df::file_identity;
 mod doctor;
 mod extra;
+mod for_each_io;
 pub(crate) use doctor::{run_doctor, storage_report};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +27,7 @@ use crate::slots::{RepoRegistry, SlotAllocator};
 
 pub use extra::{
     ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
-    run_approvals, run_df, run_for_each, run_for_each_with_output,
+    run_approvals, run_df, run_for_each, run_for_each_with_capture, run_for_each_with_output,
 };
 
 /// Three-state JSON value distinguishing omitted (`Absent`), explicit JSON
@@ -244,9 +245,7 @@ pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
         for wt in repo.list_worktrees()? {
             let is_primary = is_main_worktree(&repo, &wt.path);
             let is_current = canon_cwd == wt.path || canon_cwd.starts_with(&wt.path);
-            let slot = slot_map
-                .get(&wt.path)
-                .copied()
+            let slot = crate::resolve_effective_port_slot(&repo, &slot_map, &wt.path)
                 .map_or(Tri::Null, Tri::Known);
             let dirty = match dirty_files_porcelain_z(&repo, &wt.path) {
                 Ok(files) => Tri::Known(!files.is_empty()),

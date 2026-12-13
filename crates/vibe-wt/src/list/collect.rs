@@ -87,7 +87,8 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
                     is_current: cwd.starts_with(tree),
                     is_locked: wt.is_locked,
                     is_detached: wt.is_detached,
-                    slot: slots.get(tree).copied().map_or(Tri::Null, Tri::Known),
+                    slot: crate::resolve_effective_port_slot(&repo, &slots, tree)
+                        .map_or(Tri::Null, Tri::Known),
                     dirty: Tri::Absent,
                     ahead: Tri::Absent,
                     behind: Tri::Absent,

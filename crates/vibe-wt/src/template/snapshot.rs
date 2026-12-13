@@ -56,7 +56,11 @@ pub fn eval_repository_template(
         .map(|b| format!("refs/heads/{b}"))
         .unwrap_or_else(|| "HEAD".into());
     let trees = repo.list_worktrees()?;
-    if let Some(p) = trees.first().filter(|w| !w.is_bare) {
+    if !repo.is_bare
+        && let Some(p) = trees
+            .iter()
+            .find(|w| crate::ops_remove::gates::is_main_worktree(repo, &w.path))
+    {
         vars["primary_worktree_path"] = json!(p.path);
     }
     let worktree = if args.branch.is_some() {
@@ -76,7 +80,11 @@ pub fn eval_repository_template(
     if let Some(b) = &branch {
         vars["branch"] = json!(b);
     }
-    if let Some(slot) = args.slot {
+    if let Some(slot) = args.slot.or_else(|| {
+        worktree.and_then(|p| {
+            crate::resolve_effective_port_slot(repo, &crate::selector::unlocked_slot_map(repo), p)
+        })
+    }) {
         vars["slot"] = json!(slot);
         vars["port_offset"] = json!(slot.saturating_mul(config.port_stride.into()));
     }

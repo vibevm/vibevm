@@ -4,7 +4,6 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -93,6 +92,7 @@ pub struct DfReport {
 ///     branch: Some("main".into()),
 ///     exit_code: Some(0),
 ///     success: true,
+///     stdout: None, stderr: None, stdout_truncated: false, stderr_truncated: false,
 /// };
 /// assert!(res.success);
 /// ```
@@ -109,6 +109,14 @@ pub struct ForEachEntryResult {
     pub exit_code: Option<i32>,
     /// True if child exited with status 0.
     pub success: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stdout_truncated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stderr_truncated: bool,
 }
 
 /// Summary returned by [`run_for_each`].
@@ -289,6 +297,22 @@ pub fn run_for_each_with_output(
     argv: &[String],
     redirect_stdout_to_stderr: bool,
 ) -> WtResult<ForEachReport> {
+    run_for_each_with_capture(cwd, env, argv, redirect_stdout_to_stderr, false)
+}
+/// Optionally capture bounded stdout and stderr separately for every command.
+/// ```
+/// use vibe_wt::run_for_each_with_capture;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_for_each_with_capture(
+    cwd: &Path,
+    env: &WtEnv,
+    argv: &[String],
+    redirect_stdout_to_stderr: bool,
+    capture_output: bool,
+) -> WtResult<ForEachReport> {
     let Some((prog, rest)) = argv.split_first() else {
         return Err(WtError::InvalidInput {
             field: "argv".to_owned(),
@@ -313,7 +337,7 @@ pub fn run_for_each_with_output(
     let mut results = Vec::new();
     for wt in repo.list_worktrees()? {
         let is_primary = is_main_worktree(&repo, &wt.path);
-        let slot = slot_map.get(&wt.path).copied();
+        let slot = crate::resolve_effective_port_slot(&repo, &slot_map, &wt.path);
         let payload = serde_json::json!({
             "repo": repo.repo_name,
             "repo_root": repo.repo_root,
@@ -345,7 +369,7 @@ pub fn run_for_each_with_output(
         ] {
             cmd.env_remove(var);
         }
-        if redirect_stdout_to_stderr {
+        if !capture_output && redirect_stdout_to_stderr {
             cmd.stdout(Stdio::from(std::io::stderr()));
         }
         cmd.env("VWT_REPO", &repo.repo_name)
@@ -361,17 +385,12 @@ pub fn run_for_each_with_output(
             );
         }
 
-        let mut child = cmd.spawn().map_err(|err| WtError::io(&wt.path, err))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(&encoded);
-        }
-        let status = child.wait().map_err(|err| WtError::io(&wt.path, err))?;
-        results.push(ForEachEntryResult {
-            worktree_path: wt.path,
-            branch: wt.branch,
-            exit_code: status.code(),
-            success: status.success(),
-        });
+        results.push(super::for_each_io::execute(
+            cmd,
+            wt,
+            &encoded,
+            capture_output,
+        )?);
     }
 
     Ok(ForEachReport {

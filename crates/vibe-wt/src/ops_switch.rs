@@ -39,7 +39,6 @@ use crate::git::{
 };
 use crate::hooks::{HookContext, HookPhase, HookPlan};
 use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
-use crate::slots::SlotAllocator;
 
 pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
 
@@ -261,6 +260,14 @@ pub fn run_switch_observed(
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
+    let mut creation;
+    let opts = if opts.child || opts.require_new_branch || opts.create {
+        creation = opts.clone();
+        creation.target = crate::selector::switch_target_name(opts.target.trim())?.to_owned();
+        &creation
+    } else {
+        opts
+    };
     if !opts.child && opts.require_new_branch && !crate::is_valid_literal_branch_name(&opts.target)
     {
         return Err(WtError::InvalidBranchName {
@@ -318,6 +325,11 @@ pub fn run_switch_observed(
     let worktrees = repo.list_worktrees()?;
     let current_wt = repo.worktree_root.clone();
 
+    let (slot, port_offset) = current_wt
+        .as_deref()
+        .map(|p| crate::ops_remove::unmerged::resolve_slot_for_hooks(&repo, &cfg, p))
+        .transpose()?
+        .unwrap_or((None, None));
     let pre_ctx = HookContext {
         repo: repo.repo_name.clone(),
         repo_root: repo.repo_root.clone(),
@@ -332,8 +344,8 @@ pub fn run_switch_observed(
             })
             .unwrap_or_else(|| default_branch.clone()),
         target_branch: Some(default_branch.clone()),
-        slot: None,
-        port_offset: None,
+        slot,
+        port_offset,
     };
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
@@ -383,7 +395,7 @@ pub fn run_switch_observed(
             });
         }
 
-        let mut slot = None;
+        let slot;
         let mut hydrated_count = 0usize;
         let mut skipped_dir_symlinks = Vec::new();
         let mut synced_source_mtimes = 0;
@@ -415,13 +427,13 @@ pub fn run_switch_observed(
             skipped_dir_symlinks = init_rep.skipped_dir_symlinks;
             synced_source_mtimes = init_rep.synced_source_mtimes;
             hydrated_count = init_rep.hydrated_entries.len();
-        } else if let Ok(slots) =
-            SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride).list()
-        {
-            slot = slots
-                .iter()
-                .find(|r| r.path == resolved.target_path)
-                .map(|r| r.slot);
+        } else {
+            slot = crate::ops_remove::unmerged::resolve_slot_for_hooks(
+                &repo,
+                &cfg,
+                &resolved.target_path,
+            )?
+            .0;
         }
 
         if let Some(prev_wt) = current_wt.as_deref() {

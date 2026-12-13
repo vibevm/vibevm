@@ -508,57 +508,7 @@ pub(crate) fn resolve_remove_target(
     cwd: &Path,
     target: Option<&str>,
 ) -> WtResult<WorktreeInfo> {
-    let worktrees = repo.list_worktrees()?;
-    let trimmed = target
-        .map(|t| {
-            let s = t.trim();
-            if s.len() > 1 {
-                s.trim_end_matches(['/', '\\'])
-            } else {
-                s
-            }
-        })
-        .filter(|s| !s.is_empty());
-
-    match trimmed {
-        None | Some("@") => {
-            let cur = repo
-                .worktree_root
-                .as_deref()
-                .ok_or_else(|| WtError::WorktreeNotFound {
-                    query: "@".to_owned(),
-                })?;
-            let canon_cur = canonicalize_with_parents(cur);
-            worktrees
-                .into_iter()
-                .find(|w| w.path == canon_cur)
-                .ok_or_else(|| WtError::WorktreeNotFound {
-                    query: canon_cur.display().to_string(),
-                })
-        }
-        Some(query) => {
-            if let Some(found) = worktrees
-                .iter()
-                .find(|w| w.branch.as_deref() == Some(query))
-            {
-                return Ok(found.clone());
-            }
-            let as_path = {
-                let p = Path::new(query);
-                if p.is_absolute() {
-                    canonicalize_with_parents(p)
-                } else {
-                    canonicalize_with_parents(&cwd.join(p))
-                }
-            };
-            if let Some(found) = worktrees.into_iter().find(|w| w.path == as_path) {
-                return Ok(found);
-            }
-            Err(WtError::WorktreeNotFound {
-                query: query.to_owned(),
-            })
-        }
-    }
+    crate::resolve_worktree_selector(repo, cwd, target)
 }
 
 pub(crate) use unmerged::{fallback_cd_target, load_approvals};
