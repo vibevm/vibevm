@@ -332,7 +332,7 @@ pub fn run_switch_observed(
 
     let fetched;
     let (opts, raw_target) = if review_target {
-        fetched = review::resolve(&repo, opts, runtime)?;
+        fetched = review::resolve(&repo, env, opts, runtime)?;
         (&fetched, fetched.target.clone())
     } else {
         (opts, raw_target)

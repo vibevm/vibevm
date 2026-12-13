@@ -4,6 +4,25 @@ use super::{ForgeError, https};
 use crate::env::SecretToken;
 use url::Url;
 
+/// Credentials scoped to one request origin.
+/// ```
+/// let _: Option<vibe_wt::forge::ForgeAuth<'_>> = None;
+/// ```
+#[derive(Copy, Clone)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub enum ForgeAuth<'a> {
+    Bearer(&'a SecretToken),
+    BasicEmptyUser(&'a SecretToken),
+}
+impl<'a> ForgeAuth<'a> {
+    pub(super) fn secret(self) -> &'a str {
+        match self {
+            Self::Bearer(t) | Self::BasicEmptyUser(t) => t.expose(),
+        }
+    }
+}
 /// One GET response. The transport must disable automatic redirects and bound body size.
 /// ```
 /// let _ = vibe_wt::forge::Reply {status:404,location:None,body:vec![]};
@@ -13,6 +32,7 @@ pub struct Reply {
     pub location: Option<String>,
     pub body: Vec<u8>,
 }
+type GetResult = Result<Reply, ForgeError>;
 /// Host-injectable HTTP policy. Implementations must not log URLs, headers, bodies or credentials.
 /// ```
 /// use vibe_wt::forge::HttpTransport;
@@ -30,6 +50,17 @@ pub trait HttpTransport: Send + Sync {
         accept: &str,
         bearer: Option<&SecretToken>,
     ) -> Result<Reply, ForgeError>;
+    /// Legacy transports reject unsupported authentication schemes.
+    /// ```
+    /// fn check(t:&dyn vibe_wt::forge::HttpTransport,u:&url::Url){let _=t.get_with_auth(u,"application/json",None);}
+    /// ```
+    fn get_with_auth(&self, url: &Url, accept: &str, auth: Option<ForgeAuth<'_>>) -> GetResult {
+        match auth {
+            Some(ForgeAuth::BasicEmptyUser(_)) => Err(ForgeError::Unavailable),
+            Some(ForgeAuth::Bearer(t)) => self.get(url, accept, Some(t)),
+            None => self.get(url, accept, None),
+        }
+    }
 }
 /// Standalone native-root, environment-proxy HTTP adapter. Client construction is lazy.
 /// ```
@@ -45,6 +76,9 @@ impl HttpTransport for ReqwestTransport {
         accept: &str,
         bearer: Option<&SecretToken>,
     ) -> Result<Reply, ForgeError> {
+        self.get_with_auth(url, accept, bearer.map(ForgeAuth::Bearer))
+    }
+    fn get_with_auth(&self, url: &Url, accept: &str, auth: Option<ForgeAuth<'_>>) -> GetResult {
         use std::io::Read;
         let client = reqwest::blocking::Client::builder()
             .user_agent("vwt")
@@ -53,9 +87,11 @@ impl HttpTransport for ReqwestTransport {
             .build()
             .map_err(|_| ForgeError::Transport)?;
         let mut req = client.get(url.clone()).header("Accept", accept);
-        if let Some(t) = bearer {
-            req = req.bearer_auth(t.expose());
-        }
+        req = match auth {
+            Some(ForgeAuth::Bearer(t)) => req.bearer_auth(t.expose()),
+            Some(ForgeAuth::BasicEmptyUser(t)) => req.basic_auth("", Some(t.expose())),
+            None => req,
+        };
         let res = req.send().map_err(|_| ForgeError::Transport)?;
         let status = res.status().as_u16();
         let location = res
@@ -78,16 +114,27 @@ impl HttpTransport for ReqwestTransport {
 }
 pub(super) fn json(
     http: &dyn HttpTransport,
+    url: Url,
+    accept: &str,
+    bearer: Option<&SecretToken>,
+) -> Result<serde_json::Value, ForgeError> {
+    json_with_auth(http, url, accept, bearer.map(ForgeAuth::Bearer))
+}
+pub(super) fn json_with_auth(
+    http: &dyn HttpTransport,
     mut url: Url,
     accept: &str,
-    mut bearer: Option<&SecretToken>,
+    mut auth: Option<ForgeAuth<'_>>,
 ) -> Result<serde_json::Value, ForgeError> {
-    let secret = bearer.map(SecretToken::expose);
+    let initial_secret = auth.map(|a| a.secret().to_owned());
     for _ in 0..4 {
-        let r = http.get(&url, accept, bearer)?;
+        let r = http.get_with_auth(&url, accept, auth)?;
         match r.status {
             200..=299 if r.body.len() <= 1_048_576 => {
-                if secret.is_some_and(|t| r.body.windows(t.len()).any(|s| s == t.as_bytes())) {
+                if initial_secret
+                    .as_deref()
+                    .is_some_and(|t| r.body.windows(t.len()).any(|s| s == t.as_bytes()))
+                {
                     return Err(ForgeError::Invalid);
                 }
                 return serde_json::from_slice(&r.body).map_err(|_| ForgeError::Invalid);
@@ -98,7 +145,7 @@ pub(super) fn json(
                     .map_err(|_| ForgeError::Invalid)?;
                 https(&next)?;
                 if next.origin() != url.origin() {
-                    bearer = None;
+                    auth = None;
                 }
                 url = next;
             }

@@ -13,7 +13,7 @@ pub use cli::{CliTransport, ProcessCli};
 use serde_json::Value;
 #[cfg(feature = "forge-http")]
 pub use transport::ReqwestTransport;
-pub use transport::{HttpTransport, Reply};
+pub use transport::{ForgeAuth, HttpTransport, Reply};
 use url::Url;
 
 /// Errors contain no server-provided strings or credentials.
@@ -161,6 +161,9 @@ impl Review {
             remote.into(),
             format!("refs/{ns}/{}/head:{dst}", self.number),
         )];
+        if self.kind == Forge::Azure {
+            v.push((remote.into(), format!("refs/heads/{}:{dst}", self.branch)));
+        }
         if let Some(url) = &self.clone_url {
             v.push((url.clone(), format!("refs/heads/{}:{dst}", self.branch)));
         }
@@ -174,7 +177,14 @@ fn review(p: &Project, n: u32, v: &Value) -> Result<Review, ForgeError> {
     let (sha, branch, url) = match p.kind {
         Forge::GitLab => (v.get("sha"), v.get("source_branch"), None),
         Forge::Azure => {
-            if v.pointer("/repository/webUrl").and_then(Value::as_str) != Some(p.web.as_str()) {
+            fn canonical(s: &str) -> &str {
+                s.trim_end_matches('/').trim_end_matches(".git")
+            }
+            if v.pointer("/repository/webUrl")
+                .and_then(Value::as_str)
+                .map(canonical)
+                != Some(canonical(p.web.as_str()))
+            {
                 return Err(ForgeError::Invalid);
             }
             (
@@ -318,11 +328,12 @@ impl ForgeProvider for Project {
         {
             return Ok(r);
         }
-        if self.kind == Forge::Azure {
-            return Err(ForgeError::Unavailable);
-        }
         let h = http.ok_or(ForgeError::Unavailable)?;
-        let v = transport::json(h, self.endpoint(&path)?, accept, credential.as_ref())?;
+        let auth = credential.as_ref().map(|t| match self.kind {
+            Forge::Azure => ForgeAuth::BasicEmptyUser(t),
+            _ => ForgeAuth::Bearer(t),
+        });
+        let v = transport::json_with_auth(h, self.endpoint(&path)?, accept, auth)?;
         let r = review(self, n, &v)?;
         if credential
             .as_ref()

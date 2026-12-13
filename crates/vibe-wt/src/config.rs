@@ -322,9 +322,14 @@ fn load_project_layer(
 }
 
 fn read_optional_layer(path: &Path) -> WtResult<Option<WtConfigLayer>> {
+    read_optional(path)
+}
+fn read_optional<ConfigDocument: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> WtResult<Option<ConfigDocument>> {
     match fs::read_to_string(path) {
         Ok(raw) => {
-            let parsed: WtConfigLayer =
+            let parsed: ConfigDocument =
                 toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
                     path: path.to_path_buf(),
                     message: err.to_string(),
@@ -334,4 +339,70 @@ fn read_optional_layer(path: &Path) -> WtResult<Option<WtConfigLayer>> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(WtError::io(path, err)),
     }
+}
+
+/// Protocol chosen by the user, never by the checkout.
+/// ```
+/// let _ = vibe_wt::config::ForgeKindConfig::Azure.into_forge();
+/// ```
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub enum ForgeKindConfig {
+    Github,
+    Gitlab,
+    Gitverse,
+    Gitea,
+    Azure,
+}
+impl ForgeKindConfig {
+    /// ```
+    /// let _ = vibe_wt::config::ForgeKindConfig::Github.into_forge();
+    /// ```
+    pub fn into_forge(self) -> crate::forge::Forge {
+        use crate::forge::Forge;
+        match self {
+            Self::Github => Forge::GitHub,
+            Self::Gitlab => Forge::GitLab,
+            Self::Gitverse => Forge::GitVerse,
+            Self::Gitea => Forge::Gitea,
+            Self::Azure => Forge::Azure,
+        }
+    }
+}
+/// Exact HTTPS authority and optional trusted API prefix.
+/// ```
+/// let _: Option<vibe_wt::config::ForgeBindingConfig> = None;
+/// ```
+#[derive(Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub struct ForgeBindingConfig {
+    pub host: String,
+    pub kind: ForgeKindConfig,
+    #[serde(default)]
+    pub api_url: Option<String>,
+}
+#[derive(Deserialize, Default)]
+struct UserForgesDoc {
+    #[serde(default)]
+    forges: Vec<ForgeBindingConfig>,
+}
+/// Read bindings independently of the merged project configuration.
+/// ```
+/// assert!(vibe_wt::config::load_trusted_user_forges(&vibe_wt::WtEnv::empty()).unwrap().is_empty());
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn load_trusted_user_forges(env: &WtEnv) -> WtResult<Vec<ForgeBindingConfig>> {
+    let Some(path) = env.user_config_path() else {
+        return Ok(vec![]);
+    };
+    Ok(read_optional::<UserForgesDoc>(&path)?
+        .unwrap_or_default()
+        .forges)
 }

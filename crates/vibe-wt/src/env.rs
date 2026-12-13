@@ -287,15 +287,17 @@ impl SecretToken {
 /// assert!(vibe_wt::env::resolve_forge_token("PATH").is_none());
 /// ```
 pub fn resolve_forge_token(var_name: &str) -> Option<SecretToken> {
-    match var_name {
-        "GITHUB_TOKEN"
-        | "GITLAB_TOKEN"
-        | "GITVERSE_TOKEN"
-        | "GITEA_TOKEN"
-        | "AZURE_DEVOPS_EXT_PAT" => env::var(var_name)
+    fn read_token(k: &str) -> Option<SecretToken> {
+        env::var(k)
             .ok()
             .filter(|v| !v.is_empty() && !v.chars().any(char::is_control))
-            .map(SecretToken),
+            .map(SecretToken)
+    }
+    match var_name {
+        "GITHUB_TOKEN" => read_token("GITHUB_TOKEN").or_else(|| read_token("GH_TOKEN")),
+        "GH_TOKEN" | "GITLAB_TOKEN" | "GITVERSE_TOKEN" | "GITEA_TOKEN" | "AZURE_DEVOPS_EXT_PAT" => {
+            read_token(var_name)
+        }
         _ => None,
     }
 }
