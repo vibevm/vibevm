@@ -1,0 +1,8 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-074"
+payload = "payload/op-001.xml"
