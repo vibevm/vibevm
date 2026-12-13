@@ -179,6 +179,27 @@ fn switch(
     anyhow::bail!("petname creation raced repeatedly; retry the launch")
 }
 
+fn ensure_unleased_readonly(
+    git_common_dir: &Path,
+    worktree_path: &Path,
+    requesting_agent: &str,
+) -> Result<()> {
+    if let Some((rec, true)) =
+        vibe_wt::lease::inspect_worktree_lease_readonly(git_common_dir, worktree_path)?
+    {
+        return Err(anyhow::Error::new(WtError::WorktreeLeased {
+            worktree: rec.worktree_path.display().to_string(),
+            agent: rec.agent,
+            pid: rec.pid,
+            since: rec.acquired_at_epoch_secs.to_string(),
+            remedy: format!(
+                "run `vibe agent {requesting_agent} +child` from that worktree instead"
+            ),
+        }));
+    }
+    Ok(())
+}
+
 pub(crate) fn launch_request(
     ctx: &Context,
     cwd: &Path,
@@ -193,6 +214,7 @@ pub(crate) fn launch_request(
     let origin_cwd = cwd;
     let cwd = resolved_cwd.as_path();
     let mods = request.mods.clone();
+    let agent_hint = request.name.as_deref().unwrap_or("agent");
     if request.dry_run {
         // RepoContext::discover records an audit file; preview must not even create that.
         let donor = target_dir(cwd, None)?;
@@ -211,6 +233,24 @@ pub(crate) fn launch_request(
             _ => Some(donor.to_owned()),
         };
         return if let Some(target) = selected {
+            let out = run_git(
+                &target,
+                &[
+                    "--no-optional-locks",
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-common-dir",
+                ],
+                &[],
+                None,
+            )?;
+            ensure!(
+                out.success,
+                "cannot resolve Git common directory: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let common_line = std::str::from_utf8(&out.stdout)?.trim_end_matches(['\n', '\r']);
+            ensure_unleased_readonly(Path::new(common_line), &target, agent_hint)?;
             Ok(start(ctx, origin_cwd, &target, request)?.code)
         } else {
             let (source, kind) = launch::resolve_source_project(
@@ -296,6 +336,11 @@ pub(crate) fn launch_request(
     let (path, dir_created, branch_created, wanted) = match target {
         Target::CreateAuto | Target::CreateOrOpenNamed(_) => {
             let name = if let Target::CreateOrOpenNamed(s) = &target {
+                if let Some(existing) = repo.list_worktrees()?.into_iter().find(|w| {
+                    !w.is_bare && !w.is_prunable && w.branch.as_deref() == Some(s.as_str())
+                }) {
+                    ensure_unleased_readonly(&repo.git_common_dir, &existing.path, agent_hint)?;
+                }
                 Some(s.as_str())
             } else {
                 None
@@ -377,8 +422,15 @@ pub(crate) fn launch_request(
                 report.branch,
             )
         }
-        Target::Existing(s) => (target_dir(cwd, Some(&s))?, false, false, None),
-        _ => (donor.to_owned(), false, false, None),
+        Target::Existing(ref s) => {
+            let p = target_dir(cwd, Some(s))?;
+            ensure_unleased_readonly(&repo.git_common_dir, &p, agent_hint)?;
+            (p, false, false, None)
+        }
+        _ => {
+            ensure_unleased_readonly(&repo.git_common_dir, donor, agent_hint)?;
+            (donor.to_owned(), false, false, None)
+        }
     };
     let path = vibe_wt::strip_verbatim_prefix(&path);
     let worktrees = repo.list_worktrees()?;
@@ -412,10 +464,7 @@ pub(crate) fn launch_request(
         is_primary: index == 0,
     };
     lease.admit(&mods)?;
-    if lease.dir_created && lease.child_family_id.is_none() {
-        super::hydrate::hydrate(Some(donor), &lease.path, None)?;
-    }
-    lease.verify(&repo)?;
+    ensure_unleased_readonly(&repo.git_common_dir, &lease.path, agent_hint)?;
     if request.pick {
         let settings = crate::commands::app::global::settings_root()?;
         let config = vibe_app::AgentsConfig::load(&settings).map_err(vibe_app::AppError::from)?;
@@ -430,9 +479,21 @@ pub(crate) fn launch_request(
         };
         request.name = Some(names[i].clone());
     }
+    let active_agent_lease = vibe_wt::lease::acquire_agent_lease(
+        &repo.git_common_dir,
+        &lease.path,
+        Some(&lease.branch),
+        request.name.as_deref().unwrap_or("agent"),
+    )?;
+    if lease.dir_created && lease.child_family_id.is_none() {
+        super::hydrate::hydrate(Some(donor), &lease.path, None)?;
+    }
+    lease.verify(&repo)?;
     let terminal = TerminalState::capture()?;
     let outcome = start(ctx, origin_cwd, &lease.path, request);
-    terminal.restore()?;
+    let restore_res = terminal.restore();
+    active_agent_lease.release();
+    restore_res?;
     worktree_exit::finish(ctx, &repo, env, yes, &lease, &mods, outcome?)
 }
 
