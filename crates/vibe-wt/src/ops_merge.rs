@@ -194,7 +194,12 @@ pub fn run_merge_with_purge(
             validate_branch_name(t)?;
             t.to_owned()
         }
-        None => crate::family::merge_target::omitted(&repo, &canon_source, &default_branch)?,
+        None => {
+            // Do not reconcile family state while a sibling is removing its source.
+            use crate::family::{FamilyStore, merge_target, overlay_live_inventory};
+            let doc = overlay_live_inventory(&FamilyStore::new(&repo.git_common_dir))?;
+            merge_target::omitted_in_doc(&repo, &doc, &canon_source, &default_branch, true)?
+        }
     };
 
     let worktrees = repo.list_worktrees()?;
@@ -214,6 +219,7 @@ pub fn run_merge_with_purge(
 
     let (_source_lease, target_lease, tp) = squash_rebase::lock_merge(
         &repo,
+        env,
         &worktrees,
         &canon_source,
         &source_branch,
@@ -222,6 +228,14 @@ pub fn run_merge_with_purge(
     let revalidate =
         || squash_rebase::revalidate(&repo, &canon_source, &source_branch, &target_branch, &tp);
     revalidate()?;
+    if opts.target.is_none()
+        && crate::family::merge_target::omitted(&repo, &canon_source, &default_branch)?
+            != target_branch
+    {
+        return Err(WtError::MergePrecondition {
+            reason: "family target changed while acquiring lease; retry".into(),
+        });
+    }
     let (slot, port_offset) =
         crate::ops_remove::unmerged::resolve_slot_for_hooks(&repo, &cfg, &canon_source)?;
     // Pre-flight 1: No git operation in progress
@@ -426,7 +440,7 @@ pub fn run_merge_with_purge(
     } else {
         post()?;
     }
-    drop(target_lease);
+    // Keep sibling syncs serialized through the family revision update during cleanup.
     let mut preserved_outside_git = Vec::new();
     let mut purged_immediately = false;
     let worktree_removed = if preserved_reason.is_none() {
@@ -470,6 +484,7 @@ pub fn run_merge_with_purge(
         false
     };
 
+    drop(target_lease);
     Ok(MergeReport {
         preserved_outside_git,
         purged_immediately,

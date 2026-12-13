@@ -1,5 +1,10 @@
 //! Cooperative worktree exclusion. The lock inode outlives every holder.
 #![deny(unsafe_code)]
+mod owner;
+use crate::WtEnv;
+use std::time::Instant;
+/// Maximum wait for a cooperating sync operation.
+pub const OWNER_SYNC_WAIT: Duration = Duration::from_secs(15);
 use crate::{
     error::{WtError, WtResult},
     git::canonicalize_with_parents,
@@ -28,18 +33,28 @@ pub struct AgentLeaseRecord {
     pub worktree_path: PathBuf,
     pub branch: Option<String>,
     pub acquired_at_epoch_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ancestry_ticks: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid_ns_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_proof_sha256: Option<String>,
 }
 /// Drops the record while still holding the worktree lock.
 /// ```
 /// assert!(std::mem::needs_drop::<vibe_wt::lease::ActiveAgentLease>());
 /// ```
-#[derive(Debug)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct ActiveAgentLease {
     _lock: File,
     json_path: PathBuf,
+    owner_proof: String,
 }
 impl Drop for ActiveAgentLease {
     fn drop(&mut self) {
@@ -50,6 +65,17 @@ impl Drop for ActiveAgentLease {
     }
 }
 impl ActiveAgentLease {
+    /// Capability for trusted children only.
+    /// ```
+    /// let _ = vibe_wt::lease::ActiveAgentLease::owner_proof;
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub fn owner_proof(&self) -> &str {
+        &self.owner_proof
+    }
+
     /// Release early, exactly as on scope exit.
     /// ```
     /// let _ = vibe_wt::lease::ActiveAgentLease::release;
@@ -70,11 +96,15 @@ impl ActiveAgentLease {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct MutationLeaseGuard {
-    _lock: File,
+    _op_lock: File,
+    _lock: Option<File>,
 }
 impl Drop for MutationLeaseGuard {
     fn drop(&mut self) {
-        let _ = self._lock.unlock();
+        if let Some(lock) = &self._lock {
+            let _ = lock.unlock();
+        }
+        let _ = self._op_lock.unlock();
     }
 }
 fn invalid(reason: impl ToString) -> WtError {
@@ -107,8 +137,15 @@ fn plain(p: &Path, dir: bool) -> WtResult<bool> {
     }
 }
 fn paths(common: &Path, wt: &Path, create: bool) -> WtResult<(PathBuf, PathBuf)> {
+    let base = base_path(common, wt, create, "leases")?;
+    Ok((base.with_extension("lock"), base.with_extension("json")))
+}
+fn op_lock_path(common: &Path, wt: &Path, create: bool) -> WtResult<PathBuf> {
+    Ok(base_path(common, wt, create, "lease-ops")?.with_extension("lock"))
+}
+fn base_path(common: &Path, wt: &Path, create: bool, kind: &str) -> WtResult<PathBuf> {
     let mut dir = common.to_owned();
-    for name in ["vwt", "leases"] {
+    for name in ["vwt", kind] {
         dir.push(name);
         if create {
             match fs::create_dir(&dir) {
@@ -120,8 +157,7 @@ fn paths(common: &Path, wt: &Path, create: bool) -> WtResult<(PathBuf, PathBuf)>
         plain(&dir, true)?;
     }
     let hash = format!("{:x}", Sha256::digest(wt.as_os_str().as_encoded_bytes()));
-    let base = dir.join(&hash[..16]);
-    Ok((base.with_extension("lock"), base.with_extension("json")))
+    Ok(dir.join(&hash[..16]))
 }
 fn open(p: &Path, create: bool) -> WtResult<File> {
     let mut opts = OpenOptions::new();
@@ -155,13 +191,59 @@ fn record(p: &Path) -> WtResult<Option<AgentLeaseRecord>> {
         .map_err(|e| WtError::io(p, e))?;
     serde_json::from_slice(&bytes).map(Some).map_err(invalid)
 }
+fn read_record_on_block_with(json: &Path, mut on_sleep: impl FnMut()) -> Option<AgentLeaseRecord> {
+    let mut info = record(json).ok().flatten();
+    for _ in 0..3 {
+        if info.is_some() {
+            break;
+        }
+        on_sleep();
+        info = record(json).ok().flatten();
+    }
+    info
+}
+fn read_record_on_block(json: &Path) -> Option<AgentLeaseRecord> {
+    read_record_on_block_with(json, || std::thread::sleep(Duration::from_millis(10)))
+}
+fn leased_error(
+    canon: &Path,
+    info: Option<AgentLeaseRecord>,
+    fallback_agent: &str,
+    remedy: &str,
+) -> WtError {
+    WtError::WorktreeLeased {
+        worktree: canon.display().to_string(),
+        agent: info
+            .as_ref()
+            .map_or_else(|| fallback_agent.into(), |r| r.agent.clone()),
+        pid: info.as_ref().map_or(0, |r| r.pid),
+        since: info.map_or_else(
+            || "unknown".into(),
+            |r| r.acquired_at_epoch_secs.to_string(),
+        ),
+        remedy: remedy.into(),
+    }
+}
 fn acquire(
     common: &Path,
     wt: &Path,
     remedy: &str,
     agent: bool,
     after_pre_identity: impl FnOnce(),
-) -> WtResult<(File, PathBuf, PathBuf)> {
+) -> WtResult<(File, File, PathBuf, PathBuf)> {
+    let (guard, json, canon) = lock_endpoint(common, wt, remedy, agent, None, after_pre_identity)?;
+    let lock = guard.1.ok_or_else(|| invalid("missing exclusive lock"))?;
+    Ok((guard.0, lock, json, canon))
+}
+// All live paths take the operation lock first. Only sync may borrow a live holder's lease.
+fn lock_endpoint(
+    common: &Path,
+    wt: &Path,
+    remedy: &str,
+    agent: bool,
+    sync: Option<(&WtEnv, Duration)>,
+    after_pre_identity: impl FnOnce(),
+) -> WtResult<((File, Option<File>), PathBuf, PathBuf)> {
     let canon = canonicalize_with_parents(wt);
     let before = if agent {
         Some(required_dir_identity(wt)?)
@@ -169,36 +251,59 @@ fn acquire(
         optional_dir_identity(wt)?
     };
     after_pre_identity();
+    let op_path = op_lock_path(common, &canon, true)?;
+    plain(&op_path, false)?;
+    let (_, noncreating_json) = paths(common, &canon, false)?;
+    let op = open(&op_path, true)?;
+    let deadline = Instant::now()
+        .checked_add(sync.map_or(Duration::ZERO, |s| s.1))
+        .unwrap_or_else(Instant::now);
+    loop {
+        match op.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::Error(e)) => return Err(WtError::io(&op_path, e)),
+            Err(TryLockError::WouldBlock) => {
+                let info = record(&noncreating_json).ok().flatten();
+                if let (Some((env, _)), Some(r)) = (sync, &info)
+                    && !owner::caller_owns_lease(common, &canon, r, env)
+                {
+                    return Err(leased_error(&canon, info, "unknown", remedy));
+                }
+                if Instant::now() >= deadline {
+                    return Err(leased_error(&canon, info, "vwt-mutation", remedy));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
     let (lock, json) = paths(common, &canon, true)?;
     plain(&lock, false)?;
     plain(&json, false)?;
     let file = open(&lock, true)?;
-    match file.try_lock() {
+    let exclusive = match file.try_lock() {
+        Ok(()) => Some(file),
         Err(TryLockError::Error(e)) => return Err(WtError::io(&lock, e)),
         Err(TryLockError::WouldBlock) => {
-            let mut info = None;
-            for _ in 0..3 {
-                std::thread::sleep(Duration::from_millis(10));
-                info = record(&json).ok().flatten();
-                if info.is_some() {
-                    break;
+            let info = read_record_on_block(&json);
+            let Some((env, _)) = sync else {
+                return Err(leased_error(&canon, info, "unknown", remedy));
+            };
+            match file.try_lock() {
+                Ok(()) => Some(file),
+                Err(TryLockError::Error(e)) => return Err(WtError::io(&lock, e)),
+                Err(TryLockError::WouldBlock)
+                    if info
+                        .as_ref()
+                        .is_some_and(|r| owner::caller_owns_lease(common, &canon, r, env)) =>
+                {
+                    None
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(leased_error(&canon, info, "unknown", remedy));
                 }
             }
-            return Err(WtError::WorktreeLeased {
-                worktree: canon.display().to_string(),
-                agent: info
-                    .as_ref()
-                    .map_or_else(|| "unknown".into(), |r| r.agent.clone()),
-                pid: info.as_ref().map_or(0, |r| r.pid),
-                since: info.map_or_else(
-                    || "unknown".into(),
-                    |r| r.acquired_at_epoch_secs.to_string(),
-                ),
-                remedy: remedy.into(),
-            });
         }
-        Ok(()) => (),
-    }
+    };
     if canonicalize_with_parents(wt) != canon
         || (if agent {
             Some(required_dir_identity(wt)?)
@@ -208,14 +313,14 @@ fn acquire(
     {
         return Err(invalid("worktree changed while acquiring lease; retry"));
     }
-    if plain(&json, false)? && !agent {
+    if !agent && exclusive.is_some() && plain(&json, false)? {
         match fs::remove_file(&json) {
             Ok(()) => (),
             Err(e) if e.kind() == ErrorKind::NotFound => (),
             Err(e) => return Err(WtError::io(&json, e)),
         }
     }
-    Ok((file, json, canon))
+    Ok(((op, exclusive), json, canon))
 }
 /// Acquire a cooperative lease before launching the agent.
 /// ```
@@ -230,33 +335,34 @@ pub fn acquire_agent_lease(
     branch: Option<&str>,
     requesting_agent: &str,
 ) -> WtResult<ActiveAgentLease> {
-    let remedy = format!("run `vibe agent {requesting_agent} +child` from that worktree instead");
-    let (file, json_path, canon) = acquire(git_common_dir, worktree_path, &remedy, true, || {})?;
-    let r = AgentLeaseRecord {
-        pid: std::process::id(),
-        host: fs::read_to_string("/etc/hostname")
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "local".into()),
-        agent: requesting_agent.into(),
-        worktree_path: canon,
-        branch: branch.map(str::to_owned),
-        acquired_at_epoch_secs: chrono::Utc::now().timestamp().max(0) as u64,
-    };
-    let mut tmp = tempfile::NamedTempFile::new_in(
-        json_path
-            .parent()
-            .ok_or_else(|| invalid("missing lease directory"))?,
+    owner::publish(
+        git_common_dir,
+        worktree_path,
+        branch,
+        requesting_agent,
+        false,
     )
-    .map_err(|e| WtError::io(&json_path, e))?;
-    serde_json::to_writer(&mut tmp, &r).map_err(invalid)?;
-    tmp.persist(&json_path)
-        .map_err(|e| WtError::io(&json_path, e.error))?;
-    Ok(ActiveAgentLease {
-        _lock: file,
-        json_path,
-    })
+}
+/// Launch a session whose verified Linux descendants can also sync.
+/// ```
+/// let _ = vibe_wt::lease::acquire_agent_session_lease;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn acquire_agent_session_lease(
+    git_common_dir: &Path,
+    worktree_path: &Path,
+    branch: Option<&str>,
+    requesting_agent: &str,
+) -> WtResult<ActiveAgentLease> {
+    owner::publish(
+        git_common_dir,
+        worktree_path,
+        branch,
+        requesting_agent,
+        true,
+    )
 }
 /// Serialize destructive operations with agent launch.
 /// ```
@@ -270,8 +376,35 @@ pub fn acquire_mutation_lease_guard(
     worktree_path: &Path,
     remedy: &str,
 ) -> WtResult<MutationLeaseGuard> {
-    let (_lock, _, _) = acquire(git_common_dir, worktree_path, remedy, false, || {})?;
-    Ok(MutationLeaseGuard { _lock })
+    let (_op_lock, file, _, _) = acquire(git_common_dir, worktree_path, remedy, false, || {})?;
+    Ok(MutationLeaseGuard {
+        _op_lock,
+        _lock: Some(file),
+    })
+}
+/// Serialize sync operations, accepting a verified active agent only.
+/// ```
+/// let _ = vibe_wt::lease::acquire_owner_serialized_lease_guard;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn acquire_owner_serialized_lease_guard(
+    git_common_dir: &Path,
+    worktree_path: &Path,
+    env: &WtEnv,
+    wait: Duration,
+    remedy: &str,
+) -> WtResult<MutationLeaseGuard> {
+    let ((_op_lock, _lock), _, _) = lock_endpoint(
+        git_common_dir,
+        worktree_path,
+        remedy,
+        false,
+        Some((env, wait)),
+        || {},
+    )?;
+    Ok(MutationLeaseGuard { _op_lock, _lock })
 }
 /// Return the record and whether the lock is held, without creating or cleaning files.
 /// ```
@@ -286,54 +419,137 @@ pub fn inspect_worktree_lease_readonly(
 ) -> WtResult<Option<(AgentLeaseRecord, bool)>> {
     inspect(git_common_dir, worktree_path, || {})
 }
-pub(crate) fn inspect_worktree_lock_state_readonly(
+#[derive(Default)]
+struct ObservedLease {
+    record: Option<AgentLeaseRecord>,
+    lease_held: bool,
+    op_held: bool,
+    legacy_unupgraded: bool,
+}
+impl ObservedLease {
+    fn busy(&self) -> bool {
+        self.lease_held || self.op_held || self.legacy_unupgraded
+    }
+}
+fn observe_readonly(
     common: &Path,
     wt: &Path,
-) -> WtResult<(bool, bool)> {
-    let (lock, json) = paths(common, &canonicalize_with_parents(wt), false)?;
-    let present = plain(&json, false)?;
-    if !plain(&lock, false)? {
-        return Ok((false, present));
-    }
-    let file = open(&lock, false)?;
-    match file.try_lock() {
-        Ok(()) => {
-            let _ = file.unlock();
-            Ok((false, present))
+    after_initial_missing_lock: impl FnOnce(),
+) -> WtResult<ObservedLease> {
+    let canon = canonicalize_with_parents(wt);
+    let (lock, json) = paths(common, &canon, false)?;
+    let op = op_lock_path(common, &canon, false)?;
+    let probe_under_op = || {
+        let guard = open(&op, false)?;
+        match guard.try_lock() {
+            Err(TryLockError::Error(e)) => return Err(WtError::io(&op, e)),
+            Err(TryLockError::WouldBlock) => {
+                return Ok(ObservedLease {
+                    record: record(&json)?,
+                    op_held: true,
+                    ..Default::default()
+                });
+            }
+            Ok(()) => (),
         }
-        Err(TryLockError::WouldBlock) => Ok((true, present)),
-        Err(TryLockError::Error(e)) => Err(WtError::io(&lock, e)),
+        let lease_held = if plain(&lock, false)? {
+            let file = open(&lock, false)?;
+            match file.try_lock() {
+                Ok(()) => {
+                    let _ = file.unlock();
+                    false
+                }
+                Err(TryLockError::WouldBlock) => true,
+                Err(TryLockError::Error(e)) => return Err(WtError::io(&lock, e)),
+            }
+        } else {
+            false
+        };
+        let rec = record(&json)?;
+        let _ = guard.unlock();
+        Ok(ObservedLease {
+            record: rec,
+            lease_held,
+            ..Default::default()
+        })
+    };
+    if plain(&op, false)? {
+        return probe_under_op();
     }
+    let mut legacy_unupgraded = plain(&lock, false)?;
+    if !legacy_unupgraded {
+        after_initial_missing_lock();
+        if plain(&op, false)? {
+            return probe_under_op();
+        }
+        legacy_unupgraded = plain(&lock, false)?;
+    }
+    Ok(ObservedLease {
+        record: record(&json)?,
+        legacy_unupgraded,
+        ..Default::default()
+    })
+}
+pub(crate) fn ensure_op_lock_file_for_live(common: &Path, wt: &Path) -> WtResult<()> {
+    let canon = canonicalize_with_parents(wt);
+    if !plain(&op_lock_path(common, &canon, false)?, false)?
+        && plain(&paths(common, &canon, false)?.0, false)?
+    {
+        let op = op_lock_path(common, &canon, true)?;
+        plain(&op, false)?;
+        drop(open(&op, true)?);
+    }
+    Ok(())
 }
 fn inspect(
     common: &Path,
     wt: &Path,
     after_initial_missing_lock: impl FnOnce(),
 ) -> WtResult<Option<(AgentLeaseRecord, bool)>> {
-    let (lock, json) = paths(common, &canonicalize_with_parents(wt), false)?;
-    if !plain(&lock, false)? {
-        after_initial_missing_lock();
-        if !plain(&json, false)? {
-            return Ok(None);
-        }
-        if !plain(&lock, false)? {
-            return Ok(record(&json)?.map(|r| (r, false)));
-        }
-    }
-    let file = open(&lock, false)?;
-    let held = match file.try_lock() {
-        Ok(()) => {
-            let _ = file.unlock();
-            false
-        }
-        Err(TryLockError::WouldBlock) => true,
-        Err(TryLockError::Error(e)) => return Err(WtError::io(&lock, e)),
-    };
-    Ok(record(&json)?.map(|r| (r, held)))
+    let obs = observe_readonly(common, wt, after_initial_missing_lock)?;
+    let busy = obs.busy();
+    Ok(obs.record.map(|r| (r, busy)))
 }
+pub(crate) fn inspect_worktree_lock_state_readonly(
+    common: &Path,
+    wt: &Path,
+) -> WtResult<(bool, bool)> {
+    let obs = observe_readonly(common, wt, || {})?;
+    Ok((obs.busy(), obs.record.is_some()))
+}
+pub(crate) fn ensure_unleased_strict_readonly(
+    common: &Path,
+    wt: &Path,
+    remedy: &str,
+) -> WtResult<()> {
+    let obs = observe_readonly(common, wt, || {})?;
+    if obs.busy() {
+        return Err(leased_error(
+            &canonicalize_with_parents(wt),
+            obs.record,
+            "vwt-mutation",
+            remedy,
+        ));
+    }
+    Ok(())
+}
+pub(crate) use owner::{ensure_not_foreign_leased_readonly, ensure_unleased_or_owned_readonly};
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn published_record_skips_retry_sleeps() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path();
+        let lease = acquire_agent_lease(p, p, None, "test").unwrap();
+        let json = lease.json_path.clone();
+        let mut sleeps = 0;
+        assert!(read_record_on_block_with(&json, || sleeps += 1).is_some());
+        assert_eq!(sleeps, 0);
+        drop(lease);
+        assert!(read_record_on_block_with(&json, || sleeps += 1).is_none());
+        assert_eq!(sleeps, 3);
+    }
     #[test]
     fn observer_rechecks_lock() {
         let t = tempfile::tempdir().unwrap();

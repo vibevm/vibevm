@@ -72,11 +72,17 @@ pub struct WtEnv {
     pub all_proxy_var: Option<&'static str>,
     pub no_proxy: Option<String>,
     pub ssl_cert_file: Option<PathBuf>,
+    /// Inherited worktree lease capabilities; never log these.
+    pub lease_owners: Option<String>,
     pub git_ssl_cainfo: Option<PathBuf>,
 }
 impl std::fmt::Debug for WtEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WtEnv")
+            .field(
+                "lease_owners",
+                &self.lease_owners.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("jsonslug_mode", &self.jsonslug_mode)
             .field("jsonslug_runtime_dir", &self.jsonslug_runtime_dir)
             .field("path", &self.path)
@@ -120,6 +126,36 @@ impl std::fmt::Debug for WtEnv {
 }
 
 impl WtEnv {
+    /// Append the new capability while preserving recent distinct ancestors.
+    /// ```
+    /// assert_eq!(vibe_wt::WtEnv::empty().merged_lease_owners("proof"), "proof");
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub fn merged_lease_owners(&self, owner_proof: &str) -> String {
+        let mut entries = Vec::new();
+        let proof = owner_proof.trim();
+        for entry in self
+            .lease_owners
+            .as_deref()
+            .unwrap_or_default()
+            .rsplit(|c: char| c == ',' || c.is_whitespace())
+        {
+            if !entry.is_empty() && entry != proof && !entries.contains(&entry) {
+                entries.push(entry);
+                if entries.len() == 63 {
+                    break;
+                }
+            }
+        }
+        entries.reverse();
+        if !proof.is_empty() {
+            entries.push(proof);
+        }
+        entries.join(",")
+    }
+
     /// Capture [`WtEnv`] from the current process environment.
     ///
     /// ```
@@ -153,6 +189,10 @@ impl WtEnv {
             ssl_cert_file: non_empty_path("SSL_CERT_FILE"),
             git_ssl_cainfo: non_empty_path("GIT_SSL_CAINFO"),
             offline: false,
+            lease_owners: env::var("VWT_LEASE_OWNERS")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
             jsonslug_mode: env::var("JSONSLUG_MODE").ok().filter(|s| !s.is_empty()),
             jsonslug_runtime_dir: non_empty_path("JSONSLUG_RUNTIME_DIR"),
             path: env::var_os("PATH"),
@@ -196,6 +236,7 @@ impl WtEnv {
     pub const fn empty() -> Self {
         Self {
             offline: false,
+            lease_owners: None,
             jsonslug_mode: None,
             jsonslug_runtime_dir: None,
             path: None,

@@ -118,22 +118,7 @@ fn idle(repo: &RepoContext, p: &Path) -> WtResult<()> {
     Ok(())
 }
 const WAIT: &str = "wait for the active agent or operation to exit";
-fn check_lease(common: &Path, p: &Path) -> WtResult<()> {
-    let rec = lease::inspect_worktree_lease_readonly(common, p)?;
-    let (locked, _) = lease::inspect_worktree_lock_state_readonly(common, p)?;
-    let (agent, pid, since) = match rec {
-        Some((r, true)) => (r.agent, r.pid, r.acquired_at_epoch_secs.to_string()),
-        _ if locked => ("vwt-mutation".into(), 0, "unknown".into()),
-        _ => return Ok(()),
-    };
-    Err(WtError::WorktreeLeased {
-        worktree: p.display().to_string(),
-        agent,
-        pid,
-        since,
-        remedy: WAIT.into(),
-    })
-}
+
 /// Check a local advance offline without writing metadata or acquiring leases.
 /// ```
 /// use vibe_wt::preview_advance;
@@ -217,17 +202,32 @@ where
         dry_run,
     )?;
     let twt = checkout(&repo.list_worktrees()?, source, &target_branch)?;
-    let mut paths = vec![source];
-    paths.extend(twt.as_deref());
+    use crate::git::canonicalize_with_parents;
+    let mut paths = vec![canonicalize_with_parents(source)];
+    paths.extend(twt.as_deref().map(canonicalize_with_parents));
     paths.sort();
     paths.dedup();
     let common = &repo.git_common_dir;
     let mut guards = Vec::new();
-    for p in paths {
-        if dry_run {
-            check_lease(common, p)?
-        } else {
-            guards.push(lease::acquire_mutation_lease_guard(common, p, WAIT)?)
+    if dry_run {
+        for p in &paths {
+            lease::ensure_unleased_or_owned_readonly(common, p, env, WAIT)?;
+        }
+    } else {
+        for p in &paths {
+            lease::ensure_op_lock_file_for_live(common, p)?;
+        }
+        for p in &paths {
+            lease::ensure_not_foreign_leased_readonly(common, p, env, WAIT)?;
+        }
+        for p in &paths {
+            guards.push(lease::acquire_owner_serialized_lease_guard(
+                common,
+                p,
+                env,
+                lease::OWNER_SYNC_WAIT,
+                WAIT,
+            )?);
         }
     }
     let trees = repo.list_worktrees()?;

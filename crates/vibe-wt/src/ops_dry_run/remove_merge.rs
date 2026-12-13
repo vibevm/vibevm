@@ -2,18 +2,11 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 use super::*;
 use crate::ops_remove::unmerged::*;
 fn ensure_unleased(repo: &RepoContext, path: &Path) -> WtResult<()> {
-    if let Some((r, true)) =
-        crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, path)?
-    {
-        return Err(WtError::WorktreeLeased {
-            worktree: path.display().to_string(),
-            agent: r.agent,
-            pid: r.pid,
-            since: r.acquired_at_epoch_secs.to_string(),
-            remedy: "wait for the active agent to exit".into(),
-        });
-    }
-    Ok(())
+    crate::lease::ensure_unleased_strict_readonly(
+        &repo.git_common_dir,
+        path,
+        "wait for the active agent to exit",
+    )
 }
 
 use crate::{
@@ -324,7 +317,12 @@ pub fn preview_merge_with_purge(
                 && w.branch.as_ref() == Some(&target_branch)
                 && w.path != source
         }) {
-            ensure_unleased(&repo, &t.path)?;
+            crate::lease::ensure_unleased_or_owned_readonly(
+                &repo.git_common_dir,
+                &t.path,
+                env,
+                "wait for the active agent to exit",
+            )?;
         }
         let admin = resolve_worktree_git_dir(&repo, source)?;
         if let Some(op) = git_operation_in_progress(&admin) {

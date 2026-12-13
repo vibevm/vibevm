@@ -215,6 +215,7 @@ pub(crate) fn borrower_reason(
 
 pub(super) fn lock_merge(
     repo: &RepoContext,
+    env: &crate::WtEnv,
     worktrees: &[WorktreeInfo],
     canon_source: &Path,
     source_branch: &str,
@@ -225,19 +226,29 @@ pub(super) fn lock_merge(
     Option<PathBuf>,
 )> {
     let tp = target_path(worktrees, canon_source, source_branch, target_branch);
-    let lock = |path: &Path| {
-        crate::lease::acquire_mutation_lease_guard(
-            &repo.git_common_dir,
-            path,
-            "wait for the active agent to exit",
-        )
+    use crate::lease;
+    let common = &repo.git_common_dir;
+    let remedy = "wait for the active agent to exit";
+    let mut paths = vec![canon_source];
+    paths.extend(tp.as_deref());
+    paths.sort();
+    for path in paths {
+        lease::ensure_op_lock_file_for_live(common, path)?;
+    }
+    lease::ensure_unleased_strict_readonly(common, canon_source, remedy)?;
+    if let Some(t) = tp.as_deref() {
+        lease::ensure_not_foreign_leased_readonly(common, t, env, remedy)?;
+    }
+    let source = || lease::acquire_mutation_lease_guard(common, canon_source, remedy);
+    let target = |t: &Path| {
+        lease::acquire_owner_serialized_lease_guard(common, t, env, lease::OWNER_SYNC_WAIT, remedy)
     };
-    let (_source_lease, target_lease) = match tp.as_ref() {
-        Some(t) if t.as_path() < canon_source => {
-            let first = lock(t)?;
-            (lock(canon_source)?, Some(first))
+    let (_source_lease, target_lease) = match tp.as_deref() {
+        Some(t) if t < canon_source => {
+            let first = target(t)?;
+            (source()?, Some(first))
         }
-        _ => (lock(canon_source)?, tp.as_deref().map(lock).transpose()?),
+        t => (source()?, t.map(target).transpose()?),
     };
     Ok((_source_lease, target_lease, tp))
 }
