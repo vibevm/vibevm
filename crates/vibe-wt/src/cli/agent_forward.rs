@@ -5,6 +5,7 @@ use super::WtCli;
 use crate::{WtEnv, WtError, WtResult};
 use std::{
     ffi::OsString,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -117,40 +118,85 @@ fn same_file(a: &Path, b: &Path) -> WtResult<bool> {
     Ok(id(a)? == id(b)?)
 }
 
-fn executable(p: &Path) -> bool {
-    let Ok(meta) = p.metadata() else { return false };
+fn executable(p: &Path) -> WtResult<bool> {
+    let meta = match p.metadata() {
+        Ok(m) => m,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(false);
+        }
+        Err(e) => return Err(WtError::io(p, e)),
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if meta.permissions().mode() & 0o111 == 0 {
-            return false;
+            return Ok(false);
         }
     }
-    meta.is_file()
+    Ok(meta.is_file())
 }
 
-fn sibling(env: &WtEnv) -> WtResult<PathBuf> {
+fn find_sibling(env: &WtEnv) -> WtResult<Option<PathBuf>> {
     let this = std::env::current_exe().map_err(|e| WtError::io("vwt", e))?;
     let name = if cfg!(windows) { "vibe.exe" } else { "vibe" };
-    let cwd = std::env::current_dir().and_then(|p| p.canonicalize()).ok();
-    let dirs = env
+    let adj = this.with_file_name(name);
+    if executable(&adj)? && !same_file(&this, &adj)? {
+        return Ok(Some(adj));
+    }
+    let abs_dirs: Vec<PathBuf> = env
         .path
         .iter()
         .flat_map(std::env::split_paths)
         .filter(|p| p.is_absolute())
-        .filter_map(|p| p.canonicalize().ok())
-        .filter(|p| Some(p) != cwd.as_ref());
-    for candidate in std::iter::once(this.with_file_name(name)).chain(dirs.map(|p| p.join(name))) {
-        if executable(&candidate) && !same_file(&this, &candidate)? {
-            return Ok(candidate);
+        .collect();
+    if abs_dirs.is_empty() {
+        return Ok(None);
+    }
+    let cwd = std::env::current_dir()
+        .and_then(|p| p.canonicalize())
+        .map_err(|e| WtError::io("cwd", e))?;
+    for raw_dir in abs_dirs {
+        let canon_dir = match raw_dir.canonicalize() {
+            Ok(dir) if dir == cwd => continue,
+            Ok(dir) => dir,
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue;
+            }
+            Err(e) => return Err(WtError::io(&raw_dir, e)),
+        };
+        let candidate = canon_dir.join(name);
+        if executable(&candidate)? && !same_file(&this, &candidate)? {
+            return Ok(Some(candidate));
         }
     }
-    Err(invalid(
+    Ok(None)
+}
+
+fn sibling(env: &WtEnv) -> WtResult<PathBuf> {
+    find_sibling(env)?.ok_or_else(|| invalid(
         "no distinct executable vibe sibling found; install vibe beside vwt or on an absolute PATH entry",
     ))
 }
 
-/// Forward both argument slices verbatim, inherit the terminal, and relay child failures.
+fn requests_agent_help(args: &[OsString]) -> bool {
+    args.iter()
+        .take_while(|a| a.as_encoded_bytes() != b"--")
+        .any(|a| matches!(a.as_encoded_bytes(), b"-h" | b"--help"))
+}
+
+fn rewrite_agent_help_bytes(mut bytes: &[u8]) -> Vec<u8> {
+    const FROM: &[u8] = b"vibe wt agent";
+    let mut rewritten = Vec::with_capacity(bytes.len());
+    while let Some(i) = bytes.windows(FROM.len()).position(|w| w == FROM) {
+        rewritten.extend_from_slice(&bytes[..i]);
+        rewritten.extend_from_slice(b"vwt agent");
+        bytes = &bytes[i + FROM.len()..];
+    }
+    rewritten.extend_from_slice(bytes);
+    rewritten
+}
+
+/// Forward arguments verbatim, adapting help to the standalone command name.
 /// ```
 /// use vibe_wt::{cli::agent_forward::forward, WtEnv};
 /// let mut env = WtEnv::empty();
@@ -158,6 +204,44 @@ fn sibling(env: &WtEnv) -> WtResult<PathBuf> {
 /// assert!(forward(&[], &[], &env).is_err());
 /// ```
 pub fn forward(globals: &[OsString], args: &[OsString], env: &WtEnv) -> WtResult<()> {
+    if env.vwt_delegated {
+        return Err(invalid("refusing recursive vwt delegation"));
+    }
+    if requests_agent_help(args) {
+        let Some(program) = find_sibling(env)? else {
+            let usage = concat!(
+                "Usage: vwt agent <LAUNCHER> [+wt[=<BRANCH>] | +child[=<BRANCH>] | +wtui] ",
+                "[+keep | +merge | +remove | +ask] [-- <ARGS>...]\n\n",
+                "Launch an AI coding agent inside a dedicated or selected worktree ",
+                "(requires the sibling `vibe` binary installed alongside `vwt` or on PATH).\n",
+            );
+            return std::io::stdout()
+                .write_all(usage.as_bytes())
+                .map_err(|e| WtError::io("stdout", e));
+        };
+        let out = Command::new(&program)
+            .arg("wt")
+            .args(globals)
+            .arg("agent")
+            .args(args)
+            .env("VIBE_VWT_DELEGATED", "1")
+            .output()
+            .map_err(|e| WtError::io(&program, e))?;
+        std::io::stdout()
+            .write_all(&rewrite_agent_help_bytes(&out.stdout))
+            .map_err(|e| WtError::io("stdout", e))?;
+        std::io::stderr()
+            .write_all(&rewrite_agent_help_bytes(&out.stderr))
+            .map_err(|e| WtError::io("stderr", e))?;
+        return if out.status.success() {
+            Ok(())
+        } else {
+            Err(WtError::CommandExit {
+                command: "vibe wt agent".into(),
+                code: out.status.code(),
+            })
+        };
+    }
     let args = globals
         .iter()
         .map(OsString::as_os_str)
