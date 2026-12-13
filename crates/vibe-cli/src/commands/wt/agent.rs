@@ -318,12 +318,14 @@ pub(crate) fn launch_request(
                 io::stderr().is_terminal(),
                 "+wtui requires an interactive terminal on stderr"
             );
-            use vibe_wt::picker::{PickerOutcome, run_picker};
-            match run_picker(
+            use vibe_wt::picker::{
+                PickerCapabilities, PickerOutcome, run_picker_with_capabilities,
+            };
+            match run_picker_with_capabilities(
                 cwd,
                 env,
                 vibe_wt::display::DisplayPolicy::Rich,
-                false,
+                PickerCapabilities::selector_only(),
                 &|_| Default::default(),
             )? {
                 PickerOutcome::Switch(path) => {

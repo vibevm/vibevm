@@ -105,7 +105,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         {
             if !ctx.is_quiet() {
                 eprintln!(
-                    "Usage: vibe wt <command>\n\nWorktrees: switch, remove\nChanges & Integration: merge, step squash\nInspection & Recovery: list, trash\nAgents & Maintenance: agent, prune\n\nRun `vibe wt --help` for all commands and options."
+                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, move, swap\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: list, family, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, shell\n\nRun `vibe wt --help` for all commands and options."
                 );
             }
             return Ok(2);
