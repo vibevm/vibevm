@@ -7,7 +7,18 @@ use crate::{
     ops_merge::MergeReport,
     ops_remove::{RemoveReport, UnmergedBranchNotice},
 };
+fn deadline(ts: Option<u64>) -> String {
+    ts.and_then(|ts| chrono::DateTime::from_timestamp(ts as i64, 0))
+        .map(|d| {
+            format!(
+                "kept until {}; restore with: vwt undo or vwt trash restore",
+                d.format("%Y-%m-%d %H:%M UTC")
+            )
+        })
+        .unwrap_or_default()
+}
 fn extras(
+    ts: Option<u64>,
     lines: &mut Vec<String>,
     paths: &[String],
     notice: Option<&UnmergedBranchNotice>,
@@ -15,9 +26,11 @@ fn extras(
 ) {
     if !paths.is_empty() {
         lines.push(format!(
-            "Preserved in trash outside Git ({}): {}",
+            "Preserved in trash outside Git ({}): {}{}",
             paths.len(),
-            paths[..paths.len().min(5)].join(", ")
+            paths[..paths.len().min(5)].join(", "),
+            ts.map(|_| format!(" ({})", deadline(ts)))
+                .unwrap_or_default()
         ))
     }
     if let Some(u) = notice {
@@ -51,12 +64,40 @@ pub(super) fn print_remove_human(r: &RemoveReport) {
             r.cancelled_hook_runs.join(", ")
         ))
     }
-    extras(
-        &mut lines,
-        &r.preserved_outside_git,
-        r.unmerged_branch.as_ref(),
-        r.backup_ref.as_deref(),
-    );
+    let mut deleted = 0;
+    let mut kept = 0;
+    for n in &r.removed_nodes {
+        if n.branch_deleted {
+            deleted += 1
+        } else if n.branch.is_some() {
+            kept += 1
+        }
+        if r.removed_nodes.len() > 1 {
+            lines.push(format!(
+                "{}: {}",
+                n.worktree_path.display(),
+                if n.branch_deleted {
+                    "branch deleted"
+                } else {
+                    "checkout removed"
+                }
+            ))
+        }
+        extras(
+            n.retain_until_epoch_secs,
+            &mut lines,
+            &n.preserved_outside_git,
+            n.unmerged_branch.as_ref(),
+            n.backup_ref.as_deref(),
+        );
+    }
+    for m in &r.reparent_missing {
+        lines.push(format!("{}: {}; {}", m.rel_path, m.reason, m.remedy))
+    }
+    lines.push(format!(
+        "Removed {} worktree(s), preserved {kept} branch(es), deleted {deleted} branch(es).",
+        r.removed_nodes.len()
+    ));
     for l in lines {
         println!("{}", safe_text(&l))
     }
@@ -67,25 +108,69 @@ pub(super) fn print_merge_human(r: &MergeReport) {
         r.source_branch, r.target_branch, r.old_target_oid, r.new_target_oid
     )];
     lines.extend(r.preserved_reason.clone());
-    extras(&mut lines, &r.preserved_outside_git, None, None);
+    extras(
+        r.retain_until_epoch_secs,
+        &mut lines,
+        &r.preserved_outside_git,
+        None,
+        None,
+    );
     for l in lines {
         println!("{}", safe_text(&l))
     }
 }
 pub(super) fn format_remove_dry_run_human(r: &RemoveDryRunReport) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Would remove worktree {}",
-        r.worktree_path.display()
-    )];
-    if r.would_purge_immediately {
-        lines.push("Would purge immediately".into())
+    let mut lines = vec![];
+    let mut kept = 0;
+    let mut deleted = 0;
+    for n in r.nodes.iter().rev() {
+        let indent = "  ".repeat(n.depth);
+        let action = if n.would_delete_branch {
+            deleted += 1;
+            if n.force_delete {
+                "force-delete"
+            } else {
+                "delete"
+            }
+        } else if n.branch.is_some() {
+            kept += 1;
+            "keep"
+        } else {
+            "detached"
+        };
+        let retention = if n.would_purge_immediately {
+            "purge immediately".into()
+        } else {
+            format!("trash ({})", deadline(n.retain_until_epoch_secs))
+        };
+        lines.push(format!(
+            "{indent}Would remove worktree {}: {retention}; {action} branch {}",
+            n.worktree_path.display(),
+            n.branch.as_deref().unwrap_or("-")
+        ));
+        if let Some(slot) = n.reclaimed_slot {
+            lines.push(format!("{indent}  release slot {slot}"))
+        }
+        let mut details = vec![];
+        extras(
+            n.retain_until_epoch_secs,
+            &mut details,
+            &n.preserved_outside_git,
+            n.unmerged_branch.as_ref(),
+            n.would_create_backup_ref.as_deref(),
+        );
+        lines.extend(details.into_iter().map(|d| format!("{indent}  {d}")));
     }
-    extras(
-        &mut lines,
-        &r.preserved_outside_git,
-        r.unmerged_branch.as_ref(),
-        r.would_create_backup_ref.as_deref(),
-    );
+    for m in &r.reparent_missing {
+        lines.push(format!("{}: {}; {}", m.rel_path, m.reason, m.remedy))
+    }
+    for p in &r.reparent_rehydrated {
+        lines.push(format!("Would rehydrate {p}"))
+    }
+    lines.push(format!(
+        "Would remove {} worktree(s), preserve {kept} branch(es), delete {deleted} branch(es).",
+        r.nodes.len()
+    ));
     lines
 }
 pub(super) fn format_merge_dry_run_human(r: &MergeDryRunReport) -> Vec<String> {
@@ -98,6 +183,7 @@ pub(super) fn format_merge_dry_run_human(r: &MergeDryRunReport) -> Vec<String> {
         lines.push("Would purge immediately".into())
     }
     extras(
+        None,
         &mut lines,
         &r.preserved_outside_git,
         None,

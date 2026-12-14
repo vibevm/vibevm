@@ -387,8 +387,8 @@ pub struct RemoveArgs {
     /// Promote direct children to their surviving ancestor.
     #[arg(long, conflicts_with = "recursive")]
     pub reparent: bool,
-    /// Remove the entire integrated subtree, leaves first.
-    #[arg(long, conflicts_with_all = ["force", "force_delete", "kill_holders", "reap"])]
+    /// Remove the entire worktree subtree, leaves first.
+    #[arg(long)]
     pub recursive: bool,
     /// Inspect all users instead of just this user on Linux.
     #[arg(long)]

@@ -1,4 +1,4 @@
-//! Unconditional removal safety gates, dirty-tree inspection, and `refs/vwt-backup`
+//! Unconditional removal safety gates, dirty-tree inspection, and `refs/vwt/backup`
 //! temporary-index commit helpers shared by `ops_remove` and `ops_merge`.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
@@ -9,7 +9,6 @@ use std::fs;
 use std::ops::Bound;
 use std::path::{Component, Path, PathBuf};
 
-use crate::config::sanitize_branch_name;
 use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents, run_git};
 
@@ -197,7 +196,7 @@ fn parse_porcelain_z_paths(raw: &[u8]) -> Vec<String> {
 
 /// Snapshot the entire working tree (staged + unstaged + untracked) using an
 /// isolated temporary `GIT_INDEX_FILE` and record the resulting commit at
-/// `refs/vwt-backup/<sanitized_branch>`.
+/// `refs/vwt/backup/<sanitized_branch>`.
 pub(crate) fn create_backup_commit(
     repo: &RepoContext,
     wt_path: &Path,
@@ -273,12 +272,19 @@ pub(crate) fn create_backup_commit(
     }
     let commit_oid = commit_out.stdout_trimmed();
 
-    let safe_label = sanitize_branch_name(branch_label);
-    let backup_ref = format!("refs/vwt-backup/{safe_label}");
+    let backup_ref = super::unmerged::format_unified_backup_ref(branch_label);
     let common = repo.git_common_dir.to_string_lossy().into_owned();
     let update = repo.git(
         &repo.git_common_dir,
-        &["--git-dir", &common, "update-ref", &backup_ref, &commit_oid],
+        &[
+            "--git-dir",
+            &common,
+            "update-ref",
+            "--no-deref",
+            &backup_ref,
+            &commit_oid,
+            "",
+        ],
     )?;
     if !update.success {
         return Err(WtError::Git {

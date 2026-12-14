@@ -252,10 +252,7 @@ fn exercise(switch: bool) {
     assert!(a[sync].is_string());
     assert_eq!(
         a["would_create_backup_ref"],
-        format!(
-            "refs/vwt-backup/{}",
-            vibe_wt::sanitize_branch_name("feat/dirty-one")
-        )
+        "refs/vwt/backup/feat%2Fdirty-one/dry-run"
     );
     assert_eq!(a[verified], true);
     g("worktree add --force ../second feat/dirty-one");
@@ -268,10 +265,7 @@ fn exercise(switch: bool) {
     bad("remove", "has uncommitted changes");
     assert_eq!(
         j("remove --force")["would_create_backup_ref"],
-        format!(
-            "refs/vwt-backup/{}",
-            vibe_wt::sanitize_branch_name("feat/dirty-one")
-        )
+        "refs/vwt/backup/feat%2Fdirty-one/dry-run"
     );
     w("restore f");
     put(&repo, "other", "t");

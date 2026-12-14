@@ -21,14 +21,19 @@ pub(super) fn maybe_delete_branch(
             reason: "missing proven tip".into(),
         })?;
     if force && !proof.is_integrated() && backup.is_none() {
-        let name = format!(
-            "refs/vwt-backup/{}",
-            crate::config::sanitize_branch_name(branch)
-        );
+        let name = unmerged::format_unified_backup_ref(branch);
         let c = &repo.git_common_dir;
         repo.git_checked(
             c,
-            &["--git-dir", &c.to_string_lossy(), "update-ref", &name, tip],
+            &[
+                "--git-dir",
+                &c.to_string_lossy(),
+                "update-ref",
+                "--no-deref",
+                &name,
+                tip,
+                "",
+            ],
         )?;
         *backup = Some(name);
     }

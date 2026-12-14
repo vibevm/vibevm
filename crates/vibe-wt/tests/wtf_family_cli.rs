@@ -313,7 +313,7 @@ fn wtf_recursive_preflight_execution_and_drift() {
     f.edge("sub", "parent");
     f.edge("alpha", "sub");
     f.edge("beta", "sub");
-    for flag in ["-f", "-D", "--kill-holders", "--reap", "--reparent"] {
+    for flag in ["--reparent"] {
         fail(f.cmd(&p, &["remove", "sub", "--recursive", flag]));
     }
     let aid = f.id("alpha");

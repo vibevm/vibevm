@@ -3,7 +3,7 @@
 //! Pre-flight checks:
 //! - No git operation in progress (`MERGE_HEAD`, rebase, cherry-pick, revert, bisect).
 //! - No unmerged index entries (`git diff-files --name-only --diff-filter=U -z`).
-//! - Clean working tree (or `--squash` which first records `refs/vwt-backup/<branch>`).
+//! - Clean working tree (or `--squash` which first records `refs/vwt/backup/<branch>`).
 //! - Local target branch is not stale behind its upstream tracking ref.
 //!
 //! Target advance:
@@ -59,7 +59,7 @@ pub struct MergeOptions {
     pub target: Option<String>,
     /// Rebase the source branch onto target (`--no-update-refs`) before advancing.
     pub rebase: bool,
-    /// Squash branch commits (and any dirty changes after recording `refs/vwt-backup/<branch>`).
+    /// Squash branch commits (and any dirty changes after recording `refs/vwt/backup/<branch>`).
     pub squash: bool,
     /// Commit message used when `--squash` creates a squashed commit.
     pub message: Option<String>,
@@ -79,6 +79,7 @@ pub struct MergeOptions {
 /// use vibe_wt::ops_merge::MergeReport;
 ///
 /// let report = MergeReport {
+///     removed_trash_id: None, retain_until_epoch_secs: None,
 ///     preserved_outside_git: vec![],
 ///     purged_immediately: false,
 ///     source_branch: "feat".to_owned(),
@@ -100,6 +101,10 @@ pub struct MergeOptions {
 )]
 pub struct MergeReport {
     #[serde(default)]
+    pub removed_trash_id: Option<String>,
+    #[serde(default)]
+    pub retain_until_epoch_secs: Option<u64>,
+    #[serde(default)]
     pub preserved_outside_git: Vec<String>,
     #[serde(default)]
     pub purged_immediately: bool,
@@ -115,7 +120,7 @@ pub struct MergeReport {
     pub rebased: bool,
     /// True if `--squash` ran.
     pub squashed: bool,
-    /// `refs/vwt-backup/<branch>` created prior to `--squash`, if any.
+    /// `refs/vwt/backup/<branch>` created prior to `--squash`, if any.
     pub backup_ref: Option<String>,
     /// Path of the target worktree synced via `read-tree -m -u`, if checked out.
     pub target_worktree_synced: Option<PathBuf>,
@@ -441,6 +446,7 @@ pub fn run_merge_with_purge(
         post()?;
     }
     // Keep sibling syncs serialized through the family revision update during cleanup.
+    let (mut removed_trash_id, mut retain_until_epoch_secs) = (None, None);
     let mut preserved_outside_git = Vec::new();
     let mut purged_immediately = false;
     let worktree_removed = if preserved_reason.is_none() {
@@ -468,6 +474,8 @@ pub fn run_merge_with_purge(
             &canon_source,
         ) {
             Ok(r) => {
+                removed_trash_id = r.trash_id;
+                retain_until_epoch_secs = r.retain_until_epoch_secs;
                 preserved_outside_git = r.preserved_outside_git;
                 purged_immediately = r.purged_immediately;
                 true
@@ -486,6 +494,8 @@ pub fn run_merge_with_purge(
 
     drop(target_lease);
     Ok(MergeReport {
+        removed_trash_id,
+        retain_until_epoch_secs,
         preserved_outside_git,
         purged_immediately,
         source_branch,

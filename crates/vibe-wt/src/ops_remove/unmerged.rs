@@ -69,7 +69,7 @@ pub(crate) fn notice(
     }
     let remote_status =
         match crate::ops_merge::resolve_ref_commit(repo, &format!("refs/remotes/{short}"))? {
-            None => "remote push status unknown (no local tracking ref)".into(),
+            None => "no local tracking ref; push status unknown".into(),
             Some(remote) if remote == tip || crate::ops_merge::is_ancestor(repo, tip, &remote)? => {
                 format!("pushed to {short} (local tracking ref)")
             }
@@ -208,24 +208,6 @@ pub(super) fn stage_options(
         ..Default::default()
     })
 }
-pub(crate) fn branch_proof(
-    repo: &RepoContext,
-    target_wt: &WorktreeInfo,
-    integration_branch: &str,
-    opts: &RemoveOptions,
-) -> WtResult<(Option<IntegrationCheck>, Option<UnmergedBranchNotice>)> {
-    let proof = target_wt
-        .branch
-        .as_deref()
-        .map(|b| crate::git::integration::check_branch_integration(repo, b, integration_branch))
-        .transpose()?;
-    let unmerged_branch = proof
-        .as_ref()
-        .map(|p| unmerged::notice(repo, p, integration_branch, opts.force_delete))
-        .transpose()?
-        .flatten();
-    Ok((proof, unmerged_branch))
-}
 pub(crate) fn fallback_cd_target(
     repo: &RepoContext,
     removed_wt: &Path,
@@ -250,4 +232,84 @@ pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
         Some(path) => ApprovalsStore::load(&path),
         None => Ok(ApprovalsStore::default()),
     }
+}
+
+pub(crate) fn encode_backup_branch(branch: &str) -> String {
+    if branch == "promote" {
+        return "%70romote".into();
+    }
+    let mut out = String::new();
+    for b in branch.bytes() {
+        if b.is_ascii_alphanumeric() || b"_-".contains(&b) {
+            out.push(b as char)
+        } else {
+            out.push_str(&format!("%{b:02X}"))
+        }
+    }
+    out
+}
+pub(crate) fn format_unified_backup_ref(branch: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "refs/vwt/backup/{}/{}-{}-{}",
+        encode_backup_branch(branch),
+        chrono::Utc::now().format("%Y%m%dT%H%M%S.%9fZ"),
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    )
+}
+pub(crate) fn preview_unified_backup_ref_name(branch: &str) -> String {
+    format!("refs/vwt/backup/{}/dry-run", encode_backup_branch(branch))
+}
+/// A link with no eligible replacement in the surviving parent.
+/// ```
+/// let _ = std::mem::size_of::<vibe_wt::ops_remove::ReparentMissingNotice>();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct ReparentMissingNotice {
+    pub child_worktree_path: PathBuf,
+    pub child_branch: Option<String>,
+    pub rel_path: String,
+    pub reason: String,
+    pub remedy: String,
+}
+/// Recovery information for one removed checkout.
+/// ```
+/// let _ = std::mem::size_of::<vibe_wt::ops_remove::RemovedNodeSummary>();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct RemovedNodeSummary {
+    #[serde(default)]
+    pub node_id: Option<String>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub reparented_children: Vec<(String, Option<String>)>,
+    pub worktree_path: PathBuf,
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub head_oid: Option<String>,
+    pub branch_deleted: bool,
+    pub backup_ref: Option<String>,
+    #[serde(default)]
+    pub unmerged_branch: Option<UnmergedBranchNotice>,
+    pub reclaimed_slot: Option<u32>,
+    #[serde(default)]
+    pub trash_id: Option<String>,
+    pub purged_immediately: bool,
+    #[serde(default)]
+    pub retain_until_epoch_secs: Option<u64>,
+    #[serde(default)]
+    pub preserved_outside_git: Vec<String>,
+    #[serde(default)]
+    pub created_from_oid: Option<String>,
+    #[serde(default)]
+    pub transfer_mode: Option<crate::family::TransferMode>,
 }

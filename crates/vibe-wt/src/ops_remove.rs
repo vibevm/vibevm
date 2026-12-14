@@ -14,7 +14,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 pub(crate) mod branch_delete;
 pub(crate) mod unmerged;
 use branch_delete::maybe_delete_branch;
-pub use unmerged::UnmergedBranchNotice;
+pub use unmerged::{RemovedNodeSummary, ReparentMissingNotice, UnmergedBranchNotice};
 pub(crate) mod gates;
 mod prune;
 
@@ -91,6 +91,8 @@ pub struct RemoveOptions {
 /// use vibe_wt::ops_remove::RemoveReport;
 ///
 /// let report = RemoveReport {
+///     trash_id:None, retain_until_epoch_secs:None, removed_nodes:vec![],
+///     reparent_rehydrated:vec![], reparent_missing:vec![],
 ///     preserved_outside_git: vec![],
 ///     purged_immediately: false,
 ///     unmerged_branch: None,
@@ -110,6 +112,16 @@ pub struct RemoveOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveReport {
+    #[serde(default)]
+    pub trash_id: Option<String>,
+    #[serde(default)]
+    pub retain_until_epoch_secs: Option<u64>,
+    #[serde(default)]
+    pub removed_nodes: Vec<RemovedNodeSummary>,
+    #[serde(default)]
+    pub reparent_rehydrated: Vec<String>,
+    #[serde(default)]
+    pub reparent_missing: Vec<ReparentMissingNotice>,
     #[serde(default)]
     pub preserved_outside_git: Vec<String>,
     #[serde(default)]
@@ -223,22 +235,25 @@ pub fn run_remove_with_controls(
     confirm_kill: bool,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
-    let mut repo = RepoContext::discover(cwd)?;
-    repo.lock_scope =
-        crate::lock_guard::ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
-    let cli_ov = CliConfigOverrides::default();
-    let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
-    let store = load_approvals(env)?;
-    let approved = HookPlan::collect(
-        &repo,
-        repo.worktree_root.as_deref(),
-        env,
-        &cli_ov,
-        &[HookPhase::PreRemove, HookPhase::PostRemove],
-    )?
-    .approve(&store, opts.yes, opts.is_tty)?;
+    let (repo, cfg, approved, target_wt) = crate::git::audit::without_preview_writes(|| {
+        let mut repo = RepoContext::discover(cwd)?;
+        repo.lock_scope =
+            crate::lock_guard::ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
+        let cli_ov = CliConfigOverrides::default();
+        let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
+        let store = load_approvals(env)?;
+        let approved = HookPlan::collect(
+            &repo,
+            repo.worktree_root.as_deref(),
+            env,
+            &cli_ov,
+            &[HookPhase::PreRemove, HookPhase::PostRemove],
+        )?
+        .approve(&store, opts.yes, opts.is_tty)?;
 
-    let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
+        let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
+        Ok((repo, cfg, approved, target_wt))
+    })?;
     crate::family::remove_exec::run_with_options(
         &repo,
         cwd,
@@ -299,8 +314,7 @@ pub(crate) fn remove_impl(
         false,
     )?;
 
-    let (proof, unmerged_branch) =
-        unmerged::branch_proof(repo, target_wt, integration_branch, opts)?;
+    let unmerged_branch = guard.item.notice(repo, opts)?;
     let cancelled_hook_runs = crate::hooks::cancel_worktree_hooks(
         &repo.git_common_dir,
         &canon_wt,
@@ -375,25 +389,30 @@ pub(crate) fn remove_impl(
     }
 
     let leave_placeholder = removing_current && !opts.foreground;
-    if controls.is_some() || guard.pin.is_some() {
-        crate::lock_guard::require(
-            &[(&canon_wt, &admin.wt_admin_dir)],
-            std::time::Duration::ZERO,
-            repo.lock_scope,
-        )?;
-    }
-    guard.check(repo, &branch_label)?;
-    let trash = stage_worktree_deferred(
-        &repo.git_common_dir,
-        &canon_wt,
-        &admin.reg_id,
-        &TrashStageOptions {
-            leave_placeholder,
-            branch: target_wt.branch.clone(),
-            slot,
-            ..stage
-        },
-    )?;
+    let trash = crate::family::reparent_hydrate::with_staging(repo, &canon_wt, guard.plan, || {
+        if controls.is_some() || opts.recursive {
+            crate::lock_guard::require(
+                &[(&canon_wt, &admin.wt_admin_dir)],
+                std::time::Duration::ZERO,
+                repo.lock_scope,
+            )?;
+        }
+        guard.check(repo, &branch_label)?;
+        guard.reserve(opts.reparent)?;
+        stage_worktree_deferred(
+            &repo.git_common_dir,
+            &canon_wt,
+            &admin.reg_id,
+            &TrashStageOptions {
+                leave_placeholder,
+                branch: target_wt.branch.clone(),
+                slot,
+                ..stage
+            },
+        )
+    })?;
+    let trash_id = Some(trash.id().to_owned());
+    let retain_until_epoch_secs = trash.retain_until_epoch_secs();
     let preserved_outside_git = trash.preserved_outside_git().to_vec();
     remove_tree_nofollow(&admin.wt_admin_dir)?;
     let staged = publish_staged_trash_ready(&repo.git_common_dir, trash)?;
@@ -410,10 +429,7 @@ pub(crate) fn remove_impl(
             deferred,
             opts.foreground,
         )?;
-        let deleted = match proof.as_ref() {
-            Some(p) if !opts.keep_branch && guard.pin.is_some() => {
-                guard.delete_integrated_ref(repo, &p.branch)?
-            }
+        let deleted = match guard.item.integration_check.as_ref() {
             Some(p) if !opts.keep_branch => {
                 maybe_delete_branch(repo, p, opts.force_delete, &mut backup_ref)?
             }
@@ -432,10 +448,15 @@ pub(crate) fn remove_impl(
     let (branch_deleted, foreground_drained) = post_res?;
     let reclaimed_slot = release?;
     Ok(RemoveReport {
+        trash_id,
+        retain_until_epoch_secs,
+        removed_nodes: vec![],
+        reparent_rehydrated: vec![],
+        reparent_missing: vec![],
         preserved_outside_git,
         unmerged_branch,
         cancelled_hook_runs,
-        purged_immediately: purge_now,
+        purged_immediately: immediate,
         worktree_path: canon_wt,
         branch: target_wt.branch.clone(),
         branch_deleted,
@@ -507,7 +528,13 @@ pub(crate) fn check_all_six_gates(
                reason: "worktree contains files governed by external git clean/process filters; remove --dry-run refuses to treat an unfiltered comparison as clean (pass --force to preview forced removal)".to_owned(),
            });
     }
-    let dirty = dirty_files_porcelain_z(repo, canon_wt)?;
+    let dirty = if crate::git::audit::is_preview()
+        && crate::git::worktree_has_active_clean_filter(canon_wt)?
+    {
+        vec![]
+    } else {
+        dirty_files_porcelain_z(repo, canon_wt)?
+    };
     let backup_ref = if !dirty.is_empty() {
         if !opts.force {
             let preview: String = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");

@@ -176,10 +176,7 @@ fn same_size_tracked_edit_never_executes_filters() {
             }
             assert_eq!(
                 check("remove --force", "")["would_create_backup_ref"],
-                format!(
-                    "refs/vwt-backup/{}",
-                    vibe_wt::sanitize_branch_name("feat/parent")
-                )
+                "refs/vwt/backup/feat%2Fparent/dry-run"
             );
             check("switch --child child-flt", "external filters");
             assert_eq!(
@@ -192,10 +189,7 @@ fn same_size_tracked_edit_never_executes_filters() {
         assert_eq!(report["target_sync_overlap_verified"], false);
         assert_eq!(
             report["would_create_backup_ref"],
-            format!(
-                "refs/vwt-backup/{}",
-                vibe_wt::sanitize_branch_name("feat/parent")
-            )
+            "refs/vwt/backup/feat%2Fparent/dry-run"
         );
     }
 }

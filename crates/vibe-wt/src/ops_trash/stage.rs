@@ -66,10 +66,14 @@ pub struct DeferredStagedTrash {
     /// Payload and optional placeholder.
     pub staged: StagedTrash,
     id: String,
+    pub(crate) retain_until_ms: Option<u64>,
     lock_identity: (u64, u64, u64),
     stage_lock: TrashLockGuard,
 }
 impl DeferredStagedTrash {
+    pub(crate) fn retain_until_epoch_secs(&self) -> Option<u64> {
+        self.retain_until_ms.map(|ms| ms / 1000)
+    }
     /// Complete post-eviction inventory, independent of bounded ledger storage.
     /// ```
     /// let _ = vibe_wt::ops_trash::DeferredStagedTrash::preserved_outside_git;
@@ -216,6 +220,7 @@ fn stage(
         }),
         ..Default::default()
     };
+    let retain_until_ms = r.retain_until_ms;
     let stage_lock = stage_lease(&lock, true)?.ok_or_else(|| refused(&lock, "busy stage"))?;
     let mut intent = false;
     let moved = (|| {
@@ -291,6 +296,7 @@ fn stage(
     Ok(Some(DeferredStagedTrash {
         preserved_outside_git,
         id: key,
+        retain_until_ms,
         lock_identity,
         stage_lock,
         staged: StagedTrash {
@@ -399,4 +405,9 @@ mod tests {
         assert!(!recover_one(c, &r.id, 0).unwrap());
         assert_eq!(load(&p).unwrap().evicted_cache_dirs_total, 43);
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn link_identity(f: &std::fs::File, p: &Path) -> WtResult<(u64, u64, u64)> {
+    super::ledger::windows_handle(f, p, None)
 }

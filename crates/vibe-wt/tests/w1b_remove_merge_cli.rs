@@ -94,7 +94,7 @@ fn d1_and_d10_remove_and_merge_stage_24h_cache_free_trash_report_env_local_and_p
                         assert_eq!(u["unmerged_commits"], 2);
                         assert_eq!(
                             u["remote_status"],
-                            "remote push status unknown (no local tracking ref)"
+                            "no local tracking ref; push status unknown"
                         );
                         assert_eq!(u["reopen_command"], "vwt switch feat-wip");
                         assert_eq!(u["delete_command"], "git branch -D feat-wip");
@@ -134,7 +134,11 @@ fn d1_and_d10_remove_and_merge_stage_24h_cache_free_trash_report_env_local_and_p
                 assert_eq!(r["foreground_drained"], true);
                 assert_eq!(r["branch_deleted"], true);
                 assert_eq!(
-                    git(&p, &["rev-parse", "refs/vwt-backup/feat-force-del"]),
+                    {
+                        let name = r["backup_ref"].as_str().unwrap();
+                        assert!(name.starts_with("refs/vwt/backup/feat-force-del/"));
+                        git(&p, &["rev-parse", name])
+                    },
                     tip
                 );
                 assert_eq!(payloads(&p), [staged]);

@@ -1,6 +1,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
+#[path = "subtree.rs"]
+mod subtree;
 use crate::ops_remove::unmerged::*;
+pub use subtree::RemoveDryRunNode;
 fn ensure_unleased(repo: &RepoContext, path: &Path) -> WtResult<()> {
     crate::lease::ensure_unleased_strict_readonly(
         &repo.git_common_dir,
@@ -24,6 +27,18 @@ use crate::{
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveDryRunReport {
+    #[serde(default)]
+    pub recursive: bool,
+    #[serde(default)]
+    pub reparent: bool,
+    #[serde(default)]
+    pub nodes: Vec<RemoveDryRunNode>,
+    #[serde(default)]
+    pub reparent_rehydrated: Vec<String>,
+    #[serde(default)]
+    pub reparent_missing: Vec<ReparentMissingNotice>,
+    #[serde(default)]
+    pub retain_until_epoch_secs: Option<u64>,
     #[serde(default)]
     pub preserved_outside_git: Vec<String>,
     #[serde(default)]
@@ -95,110 +110,51 @@ pub fn preview_remove_with_controls(
 
         repo.lock_scope = ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
         let target = ops_remove::resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
-        let default = repo.default_branch_with_offline(true)?.branch;
+
         let doc = family::overlay_live_inventory(&family::FamilyStore::new(&repo.git_common_dir))?;
-        let plan = family::remove_plan::Plan::build(&repo, &doc, &target, opts, controls, default)?;
-        let gates = |wt: &WorktreeInfo| {
-            ops_remove::check_all_six_gates(
-                &repo,
-                &canonicalize_with_parents(&wt.path),
-                wt.branch.as_deref(),
-                &plan.default,
-                opts,
-                false,
-            )
-        };
-        let mut planned_worktrees = vec![];
-        for item in &plan.items {
-            item.verify(&repo, plan.pin.as_ref())?;
-            gates(&item.wt)?;
-            planned_worktrees.push(canonicalize_with_parents(&item.wt.path));
-        }
-        for p in &planned_worktrees {
-            ensure_unleased(&repo, p)?;
-        }
-        crate::borrow_guard::ensure_no_incoming_symlink_borrowers(
-            &repo,
-            target.branch.as_deref().unwrap_or("detached"),
-            &planned_worktrees,
-            &collect_configured_hydrate_paths(&cfg),
-        )?;
-        family::remove_exec::preflight(&repo, &doc, &plan, opts)?;
-        let mut preserved_outside_git = Vec::new();
-        if !purge_now && crate::config::load_user_prefs(env)?.trash_retention_secs > 0 {
-            for p in &planned_worktrees {
-                if !crate::git::worktree_has_active_clean_filter(p)? {
-                    let caches = &cfg.hydrate_cache_paths;
-                    let inventory =
-                        crate::ops_trash::inspect_worktree_before_trash(&repo, p, caches)?;
-                    let dir = p.file_name().unwrap_or_default().to_string_lossy();
-                    for entry in inventory.planned_preserved_outside_git() {
-                        preserved_outside_git.push(if planned_worktrees.len() > 1 {
-                            format!("{dir}:{entry}")
-                        } else {
-                            entry
-                        });
-                    }
-                }
-            }
-        }
-        let (admin, _) = gates(&target)?;
-        let path = canonicalize_with_parents(&target.path);
-        let filtered = crate::git::worktree_has_active_clean_filter(&path)?;
-        let dirty = dirty_files_porcelain_z(&repo, &path)?;
-        let mut would_terminate_holders = vec![];
-        if !opts.recursive
-            && let Some(c) = controls
-        {
-            let ends = &[(path.as_path(), admin.wt_admin_dir.as_path())];
-            if !c.kill_holders {
-                require(ends, c.wait, repo.lock_scope)?;
-            } else {
-                use std::io::IsTerminal;
-                let interactive_tty = opts.is_tty
-                    && std::io::stdin().is_terminal()
-                    && std::io::stderr().is_terminal();
-                if !confirm_kill && !interactive_tty {
-                    return Err(refused(
-                        &path,
-                        "--kill-holders requires --confirm-kill in non-interactive mode (--yes never authorizes killing external processes)",
-                    ));
-                }
-                let r = inspect_scoped(ends, c.wait, repo.lock_scope)?;
-                if !r.clear()
-                    && (r.coverage != Coverage::CompleteForProbe
-                        || !r.hard_blockers.is_empty()
-                        || r.holders.iter().any(|h| h.protected))
-                {
-                    return Err(refused(&path, "cannot safely clear holders"));
-                }
-                would_terminate_holders = r.holders.iter().map(|h| h.pid).collect();
-            }
-        }
-        let effective = resolve_remove_integration_target(
+        let plan = family::remove_plan::Plan::build_readonly(
             &repo,
             &doc,
-            &path,
-            plan.pin.as_ref().map(|p| p.branch.as_str()),
-            &plan.default,
-        );
-        let (proof, unmerged_branch) = branch_proof(&repo, &target, &effective, opts)?;
-        let branch = target.branch;
-        let would_delete_branch = !opts.keep_branch
-            && proof
-                .as_ref()
-                .is_some_and(|p| plan.pin.is_some() || opts.force_delete || p.is_integrated());
-        let would_create_backup_ref = ((!dirty.is_empty() || filtered) && opts.force
-            || (!opts.keep_branch
-                && opts.force_delete
-                && proof.as_ref().is_some_and(|p| !p.is_integrated())))
-        .then(|| backup(branch.as_deref().unwrap_or("detached")));
-        let reclaimed_slot =
-            SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
-                .list_unlocked()?
-                .iter()
-                .find(|r| r.path == path)
-                .map(|r| r.slot);
+            &target,
+            opts,
+            controls,
+            confirm_kill,
+            env,
+            &cfg,
+            &Default::default(),
+            true,
+        )?;
+        let secs = crate::config::load_user_prefs(env)?.trash_retention_secs;
+        let retain_until_epoch_secs = (!purge_now && secs > 0)
+            .then(|| (chrono::Utc::now().timestamp() as u64).saturating_add(secs));
+        let nodes = subtree::nodes(&repo, &plan, &cfg, opts, retain_until_epoch_secs)?;
+        let root = nodes.last().ok_or_else(|| invalid("empty removal plan"))?;
+        let path = root.worktree_path.clone();
+        let branch = root.branch.clone();
+        let would_delete_branch = root.would_delete_branch;
+        let unmerged_branch = root.unmerged_branch.clone();
+        let would_create_backup_ref = root.would_create_backup_ref.clone();
+        let reclaimed_slot = root.reclaimed_slot;
+        let (reparent_rehydrated, reparent_missing) =
+            family::reparent_hydrate::notices(&plan.reparent_pins);
+        let mut preserved_outside_git = vec![];
+        for n in &nodes {
+            for file in &n.preserved_outside_git {
+                preserved_outside_git.push(if nodes.len() > 1 {
+                    format!(
+                        "{}:{file}",
+                        n.worktree_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    )
+                } else {
+                    file.clone()
+                })
+            }
+        }
+        let planned_worktrees = plan.removing_paths;
+        let would_terminate_holders = plan.holders;
         let cd_path = (!opts.no_cd
             && repo
                 .worktree_root
@@ -211,9 +167,15 @@ pub fn preview_remove_with_controls(
                 .unwrap_or(dir)
         });
         Ok(RemoveDryRunReport {
+            nodes,
+            recursive: opts.recursive,
+            reparent: opts.reparent,
+            reparent_missing,
+            reparent_rehydrated,
+            retain_until_epoch_secs,
             preserved_outside_git,
             unmerged_branch,
-            would_purge_immediately: purge_now,
+            would_purge_immediately: retain_until_epoch_secs.is_none(),
             worktree_path: path,
             planned_worktrees,
             branch,
@@ -227,7 +189,7 @@ pub fn preview_remove_with_controls(
     })
 }
 fn backup(branch: &str) -> String {
-    format!("refs/vwt-backup/{}", sanitize_branch_name(branch))
+    preview_unified_backup_ref_name(branch)
 }
 fn pre(reason: impl Into<String>) -> WtError {
     WtError::MergePrecondition {

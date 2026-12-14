@@ -19,6 +19,7 @@ mod reconcile;
 pub(crate) mod remove_exec;
 pub(crate) mod remove_plan;
 pub(crate) mod render;
+pub(crate) mod reparent_hydrate;
 mod shadow;
 mod store;
 #[cfg(test)]
@@ -71,9 +72,9 @@ fn living_children_error(
 }
 
 fn invalid(message: impl Into<String>) -> crate::WtError {
-    crate::WtError::ConfigParse {
-        path: "vwt/family.json".into(),
-        message: message.into(),
+    crate::WtError::InvalidInput {
+        field: "worktree family".into(),
+        reason: message.into(),
     }
 }
 

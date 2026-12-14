@@ -53,7 +53,8 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         WtCommand::Move(c) => !c.dry_run,
         WtCommand::Prune(c) => !c.dry_run,
         WtCommand::Merge(c) => !c.dry_run,
-        WtCommand::Remove(c) => !c.dry_run,
+        // Removal must complete read-only preflight before initializing the store.
+        WtCommand::Remove(_) => false,
         WtCommand::Hooks(c) => matches!(
             c.action,
             HooksSubcommand::Status { .. }
