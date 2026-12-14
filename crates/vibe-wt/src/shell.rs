@@ -329,14 +329,29 @@ pub fn preserve_subdir(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn shell_init(shell: ShellKind, cmd_name: &str) -> WtResult<String> {
+    shell_init_with_bin(shell, cmd_name, "vwt")
+}
+
+/// Bind a shell function and its completions to an executable by name.
+///
+/// ```
+/// use vibe_wt::shell::{ShellKind, shell_init_with_bin};
+/// let script = shell_init_with_bin(ShellKind::Bash, "wt", "vwt-custom").unwrap();
+/// assert!(script.contains("command vwt-custom internal complete"));
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn shell_init_with_bin(shell: ShellKind, cmd_name: &str, bin_name: &str) -> WtResult<String> {
     validate_cmd_name(cmd_name)?;
+    validate_cmd_name(bin_name)?;
     let wrapper = match shell {
-        ShellKind::Bash => render_bash(cmd_name),
-        ShellKind::Zsh => render_zsh(cmd_name),
-        ShellKind::Fish => render_fish(cmd_name),
-        ShellKind::Pwsh => render_pwsh(cmd_name),
+        ShellKind::Bash => render_bash_with_bin(cmd_name, bin_name),
+        ShellKind::Zsh => render_zsh_with_bin(cmd_name, bin_name),
+        ShellKind::Fish => render_fish_with_bin(cmd_name, bin_name),
+        ShellKind::Pwsh => render_pwsh_with_bin(cmd_name, bin_name),
     };
-    Ok(wrapper + &registration(shell, cmd_name))
+    Ok(wrapper + &registration_with_bin(shell, cmd_name, bin_name))
 }
 
 fn validate_cmd_name(cmd_name: &str) -> WtResult<()> {

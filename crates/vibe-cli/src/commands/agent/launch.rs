@@ -118,6 +118,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, offline: bool) -> Re
         None,
         request,
         LaunchDisposition::Replace,
+        None,
     )?
     .code)
 }
@@ -130,6 +131,7 @@ pub(crate) fn launch_at(
     pending_donor: Option<&Path>,
     request: Request,
     disposition: LaunchDisposition,
+    lease_owners: Option<&str>,
 ) -> Result<ChildOutcome> {
     let Request {
         name,
@@ -152,9 +154,10 @@ pub(crate) fn launch_at(
     let child_env = process::ChildEnv {
         cwd: target_dir,
         store: store.value.as_deref(),
+        lease_owners,
     };
     let exec = |kind, command: &[String], env: &[_], scrub: &[&str]| {
-        process::execute(disposition, target_dir, &store, kind, command, env, scrub)
+        process::execute(disposition, &child_env, kind, command, env, scrub)
     };
     let mut native_arguments = launcher.command[1..].to_vec();
     native_arguments.extend_from_slice(&native);

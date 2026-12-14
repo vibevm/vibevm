@@ -9,6 +9,7 @@ pub(super) fn resolve_or_create_target(
     default_branch: &str,
     raw_target: &str,
     opts: &SwitchOptions,
+    pinned: Option<&str>,
 ) -> WtResult<SwitchResolution> {
     if raw_target == "@" {
         let cur = repo
@@ -45,45 +46,18 @@ pub(super) fn resolve_or_create_target(
         });
     }
 
-    let resolved_name = if raw_target == "^" {
-        default_branch.to_owned()
-    } else {
-        raw_target.to_owned()
-    };
-
     let create = opts.create || opts.require_new_branch;
-    if !create {
-        if let Some(existing) = worktrees
-            .iter()
-            .find(|w| w.branch.as_deref() == Some(resolved_name.as_str()))
-        {
-            return Ok(SwitchResolution {
-                target_path: existing.path.clone(),
-                branch: existing.branch.clone(),
-                created: false,
-                branch_created: false,
-                clobbered_backup: None,
-            });
-        }
-        let path_candidate = {
-            let p = Path::new(&resolved_name);
-            if p.is_absolute() {
-                canonicalize_with_parents(p)
-            } else {
-                canonicalize_with_parents(&cwd.join(p))
-            }
-        };
-        if let Some(existing) = worktrees.iter().find(|w| w.path == path_candidate) {
-            return Ok(SwitchResolution {
-                target_path: existing.path.clone(),
-                branch: existing.branch.clone(),
-                created: false,
-                branch_created: false,
-                clobbered_backup: None,
-            });
-        }
+    let (resolved_name, existing) =
+        crate::selector::switch_target(repo, cwd, worktrees, raw_target, default_branch, create)?;
+    if let Some(w) = existing {
+        return Ok(SwitchResolution {
+            target_path: w.path,
+            branch: w.branch,
+            created: false,
+            branch_created: false,
+            clobbered_backup: None,
+        });
     }
-
     validate_branch_name(&resolved_name)?;
     let local_branch_exists = branch_exists(repo, &resolved_name)?;
     if opts.require_new_branch && local_branch_exists {
@@ -99,7 +73,12 @@ pub(super) fn resolve_or_create_target(
     }
 
     let dest = compute_destination_path(repo, cwd, cfg, &resolved_name, opts)?;
-    validate_candidate_worktree_path(repo, worktrees, &dest)?;
+    crate::ops_switch::history::validate_candidate_worktree_path_for_branch(
+        repo,
+        worktrees,
+        &dest,
+        Some(&resolved_name),
+    )?;
 
     let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
         if !opts.clobber {
@@ -119,7 +98,7 @@ pub(super) fn resolve_or_create_target(
 
     let create_flag = create && !local_branch_exists;
     let base_ref = if create_flag {
-        opts.base.as_deref()
+        pinned.or(opts.base.as_deref())
     } else {
         None
     };

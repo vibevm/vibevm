@@ -31,6 +31,21 @@ pub(super) fn reveal(w: &mut Worktrees, p: WorktreePrefs) {
         }
     }
 }
+pub(super) fn complete_cluster_bytes(
+    w: &Worktrees,
+    order: &[usize],
+    cache: &DirMetaCache,
+) -> Option<u64> {
+    if order.is_empty() {
+        return None;
+    }
+    let mut total = 0u128;
+    for &i in order {
+        total += u128::from(cache.peek(&w.model.nodes[i].key.path)?.disk_bytes?);
+    }
+    Some(total.min(u128::from(u64::MAX)) as u64)
+}
+
 pub(super) fn layout(w: &Worktrees, l: &mut Layout, p: WorktreePrefs, cache: &DirMetaCache) {
     let parent = w.zoom.last().and_then(|z| w.model.resolve(&z.0));
     l.order = if !p.family_mode {
@@ -46,6 +61,7 @@ pub(super) fn layout(w: &Worktrees, l: &mut Layout, p: WorktreePrefs, cache: &Di
             .peek(&w.model.nodes[i].key.path)
             .and_then(|m| m.disk_bytes)
     };
+    l.cluster_total_bytes = complete_cluster_bytes(w, &l.order, cache);
     let disk = p.treemap_metric == TreemapMetric::DiskBytes;
     l.fallback = disk && l.order.iter().any(|&i| bytes(i).is_none());
     let cells = usize::from(l.area.width) * usize::from(l.area.height);

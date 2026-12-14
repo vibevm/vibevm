@@ -1,9 +1,6 @@
 //! Process boundary shared by native, opted-out, soft and prefix-bearing launches.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
-use super::{
-    route::route_child,
-    store_access::{KEY, StoreAccess},
-};
+use super::{route::route_child, store_access::KEY};
 use anyhow::{Context, Result};
 use std::{
     path::Path,
@@ -45,6 +42,7 @@ impl ChildOutcome {
 pub(crate) struct ChildEnv<'a> {
     pub cwd: &'a Path,
     pub store: Option<&'a str>,
+    pub lease_owners: Option<&'a str>,
 }
 impl ChildEnv<'_> {
     pub(crate) fn apply(&self, c: &mut Command) {
@@ -57,13 +55,15 @@ impl ChildEnv<'_> {
         if let Some(value) = self.store {
             c.env(KEY, value);
         }
+        if let Some(owners) = self.lease_owners.filter(|s| !s.is_empty()) {
+            c.env("VWT_LEASE_OWNERS", owners);
+        }
     }
 }
 
 pub(super) fn execute(
     disposition: LaunchDisposition,
-    target: &Path,
-    store: &StoreAccess,
+    child_env: &ChildEnv,
     kind: HarnessKind,
     command: &[String],
     env: &[EnvAssignment],
@@ -73,11 +73,7 @@ pub(super) fn execute(
     #[cfg(not(unix))]
     let program = crate::commands::agent::program::resolve(program)?;
     let mut spawn = Command::new(program);
-    ChildEnv {
-        cwd: target,
-        store: store.value.as_deref(),
-    }
-    .apply(&mut spawn);
+    child_env.apply(&mut spawn);
     spawn.args(arguments);
     for key in scrub {
         spawn.env_remove(key);

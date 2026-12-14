@@ -8,6 +8,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub mod borrow_guard;
 pub mod cache;
 pub mod cli;
 pub mod config;
@@ -19,18 +20,25 @@ pub mod forge;
 pub mod git;
 pub mod hooks;
 pub mod hydrate;
+pub mod lease;
+pub mod lifetime;
 pub mod list;
 pub mod lock_guard;
+pub mod ops_advance;
+pub mod ops_dry_run;
 pub mod ops_inspect;
+pub mod ops_journal;
 pub mod ops_merge;
 pub mod ops_promote;
 pub mod ops_relocate;
 pub mod ops_remove;
+pub mod ops_sleep;
 pub mod ops_switch;
 pub mod ops_trash;
 pub mod petname;
 pub mod picker;
 pub mod recover;
+pub mod selector;
 pub mod shell;
 pub mod slots;
 pub mod step;
@@ -63,9 +71,11 @@ pub use hydrate::{
     hydrate_worktree, resolve_rule_mode,
 };
 pub use lock_guard::clear_with_consent;
+pub use ops_advance::{AdvanceOptions, AdvanceReport, preview_advance, run_advance};
 pub use ops_inspect::{
     ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
-    ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each, run_list,
+    ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each,
+    run_for_each_with_capture, run_list,
 };
 pub use ops_merge::{MergeOptions, MergeReport, run_merge};
 pub use ops_remove::{
@@ -81,6 +91,7 @@ pub use ops_trash::{
     spawn_background_drain, stage_to_trash, trash_lock_path, trash_root,
 };
 pub use petname::{allocate_unique_petname, generate_petname, is_valid_literal_branch_name};
+pub use selector::{is_node_id_token, resolve_effective_port_slot, resolve_worktree_selector};
 pub use shell::{
     ShellKind, SymlinkMapping, preserve_subdir, shell_init, withdraw_missing_cd_target,
     write_cd_directive,
@@ -89,3 +100,7 @@ pub use slots::{
     DEFAULT_PORT_STRIDE, RegisteredRepo, RepoRegistry, SlotAllocator, SlotEnvVars, SlotRecord,
     SlotState,
 };
+
+mod ops_undo;
+pub use ops_inspect::{StatusReport, run_status};
+pub use ops_undo::*;

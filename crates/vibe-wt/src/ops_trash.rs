@@ -13,10 +13,16 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod background;
+mod cache_evict;
+mod stage;
+use crate::{lock_guard::refused, ops_promote::journal};
+pub use cache_evict::*;
+pub(crate) use cache_evict::{ActualEvictionOutcome, evict_confirmed_caches_in_staged_dir};
+pub use stage::*;
 pub(crate) mod ledger;
 mod nofollow;
 mod volume;
-pub use ledger::{trash_empty, trash_status};
+pub use ledger::{recover_crashed_staged_trash, trash_empty, trash_status};
 
 use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -149,32 +155,19 @@ pub fn stage_to_trash(
     reg_id: &str,
     leave_placeholder: bool,
 ) -> WtResult<StagedTrash> {
-    let staged = stage_pending(
+    stage_worktree_with_options(
         git_common_dir,
         worktree_path,
         reg_id,
-        leave_placeholder,
-        false,
-    )?;
-    if !staged.removed_in_place {
-        ledger::ready(git_common_dir, &staged.staged_path)?;
-    }
-    Ok(staged)
+        &TrashStageOptions {
+            retention: None,
+            leave_placeholder,
+            ..Default::default()
+        },
+    )
 }
-pub(crate) fn stage_pending(
-    git_common_dir: &Path,
-    worktree_path: &Path,
-    reg_id: &str,
-    leave_placeholder: bool,
-    deferred: bool,
-) -> WtResult<StagedTrash> {
-    let root = trash_root(git_common_dir);
-    crate::ops_promote::journal::dir(&git_common_dir.join("vwt"))?;
-    crate::ops_promote::journal::dir(&root)?;
-
-    let staged_path = allocate_unique_trash_path(&root, reg_id);
-    ledger::intent(git_common_dir, worktree_path, &staged_path)?;
-    let rename = || fs::rename(worktree_path, &staged_path);
+fn rename_payload(worktree_path: &Path, staged_path: &Path) -> io::Result<()> {
+    let rename = || fs::rename(worktree_path, staged_path);
     let result = rename();
     // Scanners may briefly hold a handle without FILE_SHARE_DELETE. Never
     // fall back to deletion for these errors; return the last rename error.
@@ -192,36 +185,7 @@ pub(crate) fn stage_pending(
         }
         result
     };
-    match result {
-        Ok(()) => {
-            let placeholder_path = if leave_placeholder {
-                if fs::create_dir(worktree_path).is_ok() {
-                    Some(worktree_path.to_path_buf())
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            Ok(StagedTrash {
-                staged_path,
-                placeholder_path,
-                removed_in_place: false,
-            })
-        }
-        Err(err) if !deferred && is_cross_device_error(&err) => {
-            remove_tree_nofollow(worktree_path)?;
-            Ok(StagedTrash {
-                staged_path: worktree_path.to_path_buf(),
-                placeholder_path: None,
-                removed_in_place: true,
-            })
-        }
-        Err(err) => Err(crate::lock_guard::mutation_error(
-            worktree_path,
-            WtError::io(worktree_path, err),
-        )),
-    }
+    result
 }
 
 /// Drain `<git_common_dir>/vwt/trash/` under exclusive single-drainer lock
@@ -279,7 +243,7 @@ pub fn drain_trash_with_placeholder(
         }
     };
 
-    let summary = ledger::drain(git_common_dir, blocking)?;
+    let summary = ledger::drain(git_common_dir, blocking, false)?;
     let removed_entries = summary["removed_entries"].as_u64().unwrap_or(0) as usize;
     let placeholder_removed = try_remove_empty_placeholder(placeholder);
 
@@ -377,7 +341,7 @@ fn try_remove_empty_placeholder(placeholder: Option<&Path>) -> bool {
     false
 }
 
-fn allocate_unique_trash_path(root: &Path, reg_id: &str) -> PathBuf {
+fn allocate_unique_trash_id(root: &Path, reg_id: &str) -> String {
     let safe_id: String = reg_id
         .chars()
         .map(|c| {
@@ -404,12 +368,12 @@ fn allocate_unique_trash_path(root: &Path, reg_id: &str) -> PathBuf {
         } else {
             format!("{prefix}-{epoch}-{pid}-{seq}")
         };
-        let candidate = root.join(name);
+        let candidate = root.join(&name);
         if fs::symlink_metadata(&candidate).is_err() {
-            return candidate;
+            return name;
         }
     }
-    root.join(format!("{prefix}-{epoch}-{pid}-fallback"))
+    format!("{prefix}-{epoch}-{pid}-fallback")
 }
 
 fn acquire_trash_lock(lock_path: &Path, blocking: bool) -> WtResult<Option<TrashLockGuard>> {
@@ -444,6 +408,7 @@ fn acquire_trash_lock(lock_path: &Path, blocking: bool) -> WtResult<Option<Trash
     }
 }
 
+#[derive(Debug)]
 struct TrashLockGuard(File);
 
 impl Drop for TrashLockGuard {
@@ -468,4 +433,148 @@ fn is_cross_device_error(err: &io::Error) -> bool {
     {
         false
     }
+}
+
+use nofollow::open_regular;
+fn sibling_root(source: &Path) -> WtResult<PathBuf> {
+    if !source.is_absolute()
+        || source
+            .to_string_lossy()
+            .split(std::path::is_separator)
+            .any(|s| matches!(s, "." | ".."))
+    {
+        return Err(refused(source, "unsafe sibling path"));
+    }
+    let parent = source
+        .parent()
+        .ok_or_else(|| refused(source, "missing parent"))?;
+    for a in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        ledger::dir_identity(a)?;
+    }
+    Ok(parent.join(".vwt-trash"))
+}
+fn owner_stamp(common: &Path, r: &ledger::Record) -> WtResult<serde_json::Value> {
+    Ok(
+        serde_json::json!({"common_identity":ledger::dir_identity(common)?,"id":r.id,"source_identity":r.identity}),
+    )
+}
+fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+    let key = ledger::id(Path::new(&r.id))?;
+    if !r.sibling_parent_trash {
+        return Ok(trash_root(common).join(key));
+    }
+    let root = sibling_root(&r.source)?;
+    ledger::dir_identity(&root)?;
+    let container = root.join(key);
+    ledger::dir_identity(&container)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::symlink_metadata(&container)
+            .map_err(|e| WtError::io(&container, e))?
+            .permissions()
+            .mode()
+            & 0o7777
+            != 0o700
+        {
+            return Err(refused(&container, "invalid container mode"));
+        }
+    }
+    Ok(container.join("payload"))
+}
+fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+    let payload = derived_payload(common, r)?;
+    if r.sibling_parent_trash {
+        let owner = payload.with_file_name("owner.json");
+        if ledger::file_identity_nofollow(&owner)?.2 > 4096
+            || serde_json::from_reader::<_, serde_json::Value>(open_regular(&owner, false, None)?)
+                .map_err(|e| refused(&owner, e.to_string()))?
+                != owner_stamp(common, r)?
+        {
+            return Err(refused(&owner, "invalid owner"));
+        }
+    }
+    if ledger::dir_identity(&payload)? != r.identity {
+        return Err(refused(&payload, "replaced trash entry; not removed"));
+    }
+    Ok(payload)
+}
+
+mod restore;
+mod restore_tx;
+pub(crate) use ledger::read_verified_regular_nofollow;
+pub use restore::{
+    TrashRestoreFailpoint, TrashRestoreReport, trash_restore, trash_restore_with_failpoint,
+};
+pub(crate) type WrittenFileToken = Result<((u64, u64, u64), Vec<u8>), String>;
+pub(crate) fn open_regular_nofollow(p: &Path, write: bool, create: Option<bool>) -> WtResult<File> {
+    open_regular(p, write, create)
+}
+pub(crate) fn dir_identity_nofollow(p: &Path) -> WtResult<(u64, u64)> {
+    ledger::dir_identity(p)
+}
+pub(crate) fn handle_identity(f: &File, p: &Path) -> WtResult<(u64, u64, u64)> {
+    ledger::handle_identity(f, p)
+}
+pub(crate) use ledger::file_identity_nofollow;
+pub(crate) use restore::write_tracked_regular_file;
+
+pub(crate) use restore::{
+    TrashNodeDisposition, UndoTrashLockProbe, ValidatedUndoTrashToken,
+    classify_undo_trash_id_readonly, inspect_or_reconcile_undo_trash_under_lock,
+    preflight_undo_trash_token_readonly, trash_restore_with_held_leases,
+};
+fn verify_staging_payload_absent_nofollow(common: &Path, r: &ledger::Record) -> WtResult<bool> {
+    let key = ledger::id(Path::new(&r.id))?;
+    let dirs = if r.sibling_parent_trash {
+        let root = sibling_root(&r.source)?;
+        [root.clone(), root.join(key)]
+    } else {
+        [common.join("vwt"), trash_root(common)]
+    };
+    for d in dirs {
+        if restore::absent(&d) {
+            return Ok(true);
+        }
+        ledger::dir_identity(&d)?;
+    }
+    let p = derived_payload(common, r)?;
+    match fs::symlink_metadata(&p) {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(WtError::io(p, e)),
+    }
+}
+
+fn undo_volumes(c: &Path, r: &ledger::Record, missing: bool) -> WtResult<impl Drop> {
+    let mut paths = vec![
+        c.to_owned(),
+        r.source
+            .parent()
+            .ok_or_else(|| refused(c, "missing parent"))?
+            .to_owned(),
+    ];
+    if !missing {
+        paths.push(derived_payload(c, r)?)
+    } else if r.sibling_parent_trash {
+        paths.push(sibling_root(&r.source)?)
+    }
+    if !restore::absent(&r.source) {
+        ledger::dir_identity(&r.source)?;
+        paths.push(r.source.clone());
+    }
+    let mut reps = std::collections::BTreeMap::new();
+    for p in paths {
+        reps.insert(
+            vibe_reflink::volume_id(&p)
+                .map_err(|e| refused(&p, e.to_string()))?
+                .raw(),
+            p,
+        );
+    }
+    let mut guards = Vec::new();
+    for p in reps.values() {
+        guards.push(volume::acquire(p, true)?.ok_or_else(|| refused(p, "volume locked"))?)
+    }
+    Ok(guards)
 }

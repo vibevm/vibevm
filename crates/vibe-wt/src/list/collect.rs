@@ -25,6 +25,10 @@ use std::{
 };
 #[derive(Clone, Serialize)]
 pub(super) struct Row {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sleep_reclaimed_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sleep_reclaimable_bytes: Option<u64>,
     #[serde(flatten)]
     pub(super) base: WorktreeListEntry,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,75 +47,116 @@ struct Job {
 }
 fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
     let cwd = canonicalize_with_parents(cwd);
+    let repos =
+        crate::git::audit::without_preview_writes(|| resolve_target_repos(&cwd, env, args.all))?;
     let mut jobs = Vec::new();
-    for repo in resolve_target_repos(&cwd, env, args.all)? {
+    for repo in repos {
+        let vwt_ready = repo.git_common_dir.join("vwt").is_dir();
         let repo = Arc::new(repo);
-        let base = repo.default_branch_with_offline(env.offline)?.branch;
-        let cfg = ResolvedConfig::load(
-            &repo,
-            repo.worktree_root.as_deref(),
-            env,
-            &CliConfigOverrides::default(),
-        )?;
-        let slots: BTreeMap<_, _> =
-            SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
-                .list()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| (r.path, r.slot))
-                .collect();
-        let hooks = HookIndex::load(&repo.git_common_dir);
-        let base_oid = repo
-            .git_checked(
-                &repo.git_common_dir,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--end-of-options",
-                    &format!("refs/heads/{base}^{{commit}}"),
-                ],
-            )
-            .ok()
-            .map(Arc::from);
-        for wt in repo.list_worktrees()? {
-            let tree = &wt.path;
-            let mut row = Row {
-                base: WorktreeListEntry {
-                    repo_name: repo.repo_name.clone(),
-                    repo_root: repo.repo_root.clone(),
-                    path: tree.clone(),
-                    branch: wt.branch,
-                    head: wt.head,
-                    base_branch: base.clone(),
-                    is_primary: is_main_worktree(&repo, tree),
-                    is_current: cwd.starts_with(tree),
-                    is_locked: wt.is_locked,
-                    is_detached: wt.is_detached,
-                    slot: slots.get(tree).copied().map_or(Tri::Null, Tri::Known),
-                    dirty: Tri::Absent,
-                    ahead: Tri::Absent,
-                    behind: Tri::Absent,
-                    integration: Tri::Absent,
-                    link_mode: cfg.default_link_mode,
-                },
-                disk: None,
-                ci: None,
-                hook: hooks.badge(tree).map(str::to_owned),
-                recent: None,
-            };
-            row.recent = std::fs::metadata(tree)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|t| t.as_secs());
-            jobs.push(Job {
-                repo: repo.clone(),
-                base_oid: base_oid.clone(),
-                row,
-            });
+        if vwt_ready {
+            inventory_repo(repo, &cwd, env, args, &mut jobs)?;
+        } else {
+            crate::git::audit::without_preview_writes(|| {
+                inventory_repo(repo, &cwd, env, args, &mut jobs)
+            })?;
         }
     }
     Ok(jobs)
+}
+fn inventory_repo(
+    repo: Arc<RepoContext>,
+    cwd: &Path,
+    env: &WtEnv,
+    args: &ListArgs,
+    jobs: &mut Vec<Job>,
+) -> WtResult<()> {
+    let base = repo.default_branch_with_offline(env.offline)?.branch;
+    let cfg = ResolvedConfig::load(
+        &repo,
+        repo.worktree_root.as_deref(),
+        env,
+        &CliConfigOverrides::default(),
+    )?;
+    let slots: BTreeMap<_, _> =
+        SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
+            .list_unlocked()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| (r.path, r.slot))
+            .collect();
+    let hooks = HookIndex::load(&repo.git_common_dir);
+    let base_oid = repo
+        .git_checked(
+            &repo.git_common_dir,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("refs/heads/{base}^{{commit}}"),
+            ],
+        )
+        .ok()
+        .map(Arc::from);
+    let mut lifecycle = crate::ops_inspect::RepoLifecycleSnapshot::new(env);
+    for wt in repo.list_worktrees()? {
+        let tree = &wt.path;
+        let (sleep, s) =
+            crate::git::audit::without_preview_writes(|| lifecycle.inspect(&repo, &wt, &base))?;
+        let mut row = Row {
+            sleep_reclaimed_bytes: args
+                .disk
+                .then(|| sleep.as_ref().map_or(0, |r| r.reclaimed_bytes)),
+            sleep_reclaimable_bytes: args.disk.then(|| {
+                if sleep.is_some() {
+                    0
+                } else {
+                    crate::ops_sleep::estimate_awake_sleep_reclaimable_bytes_readonly(
+                        &repo,
+                        tree,
+                        &cfg.hydrate_cache_paths,
+                    )
+                    .unwrap_or_default()
+                }
+            }),
+            base: WorktreeListEntry {
+                sleeping: sleep.is_some(),
+                lifetime_policy: s.policy,
+                lifetime_expired: s.state == "expired",
+                repo_name: repo.repo_name.clone(),
+                repo_root: repo.repo_root.clone(),
+                path: tree.clone(),
+                branch: wt.branch,
+                head: wt.head,
+                base_branch: base.clone(),
+                is_primary: is_main_worktree(&repo, tree),
+                is_current: cwd.starts_with(tree),
+                is_locked: wt.is_locked,
+                is_detached: wt.is_detached,
+                slot: crate::resolve_effective_port_slot(&repo, &slots, tree)
+                    .map_or(Tri::Null, Tri::Known),
+                dirty: Tri::Absent,
+                ahead: Tri::Absent,
+                behind: Tri::Absent,
+                integration: Tri::Absent,
+                link_mode: cfg.default_link_mode,
+            },
+            disk: None,
+            ci: None,
+            hook: hooks.badge(tree).map(str::to_owned),
+            recent: None,
+        };
+        row.recent = std::fs::metadata(tree)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|t| t.as_secs());
+        jobs.push(Job {
+            repo: repo.clone(),
+            base_oid: base_oid.clone(),
+            row,
+        });
+    }
+    Ok(())
 }
 fn probe(job: &Job) -> (WorktreeListEntry, bool) {
     let mut r = job.row.base.clone();
@@ -149,7 +194,9 @@ fn probe(job: &Job) -> (WorktreeListEntry, bool) {
                     Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
                 });
             if let Some(counts) = counts {
-                c.put(Family::AheadBehind, &key, cache::now(), &counts);
+                if job.repo.git_common_dir.join("vwt").is_dir() {
+                    c.put(Family::AheadBehind, &key, cache::now(), &counts);
+                }
             }
             counts
         };
@@ -222,7 +269,16 @@ pub(super) fn collect(
                     if tx.send(Event::Start(worker, "git status", i)).is_err() {
                         break;
                     }
-                    let (r, h) = probe(&jobs[i]);
+                    let (r, h) = if jobs[i].repo.git_common_dir.join("vwt").is_dir() {
+                        probe(&jobs[i])
+                    } else {
+                        let Ok(res) =
+                            crate::git::audit::without_preview_writes(|| Ok(probe(&jobs[i])))
+                        else {
+                            continue;
+                        };
+                        res
+                    };
                     if tx.send(Event::Git(i, r, h)).is_err() {
                         break;
                     }
@@ -248,7 +304,9 @@ pub(super) fn collect(
                     let v = if hit {
                         cached.map(|(v, _, _)| v)
                     } else if let Some(v) = disk::walk(&j.row.base.path, stop) {
-                        c.put(Family::DiskUsage, &key, cache::now(), &v);
+                        if j.repo.git_common_dir.join("vwt").is_dir() {
+                            c.put(Family::DiskUsage, &key, cache::now(), &v);
+                        }
                         Some(v)
                     } else {
                         cached.map(|(mut v, _, _)| {
@@ -284,7 +342,9 @@ pub(super) fn collect(
                                 return Some(v.clone());
                             }
                             if let Some(v) = src.status(&j.repo.git_common_dir, head) {
-                                c.put(Family::CiStatus, &key, cache::now(), &v);
+                                if j.repo.git_common_dir.join("vwt").is_dir() {
+                                    c.put(Family::CiStatus, &key, cache::now(), &v);
+                                }
                                 Some(v)
                             } else {
                                 cached.map(|(v, age, _)| format!("stale ({age}s): {v}"))
@@ -371,16 +431,18 @@ pub(super) fn collect(
             continue;
         }
         let b = &r.base;
-        Snapshot {
-            branch: b.branch.clone(),
-            dirty: b.dirty.as_known().copied(),
-            ahead: b.ahead.as_known().copied(),
-            behind: b.behind.as_known().copied(),
-            slot: b.slot.as_known().copied(),
-            hook: r.hook.clone(),
-            ci: r.ci.clone(),
+        if jobs[i].repo.git_common_dir.join("vwt").is_dir() {
+            Snapshot {
+                branch: b.branch.clone(),
+                dirty: b.dirty.as_known().copied(),
+                ahead: b.ahead.as_known().copied(),
+                behind: b.behind.as_known().copied(),
+                slot: b.slot.as_known().copied(),
+                hook: r.hook.clone(),
+                ci: r.ci.clone(),
+            }
+            .save(&jobs[i].repo.git_common_dir, &b.path, cache::now());
         }
-        .save(&jobs[i].repo.git_common_dir, &b.path, cache::now());
         finished.push(r);
     }
     Ok((finished, cancelled))

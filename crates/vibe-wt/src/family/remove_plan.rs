@@ -1,45 +1,42 @@
 //! Immutable removal snapshots and preflight checks shared by every caller.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
-use super::*;
+use super::{reparent_hydrate::PinnedBorrowerLink, *};
 use crate::{
-    RemoveOptions, RepoContext, WorktreeInfo, WtResult, branch_oid, lock_guard,
-    ops_remove::{RemovalControls, check_all_six_gates},
+    RemoveOptions, RepoContext, ResolvedConfig, WorktreeInfo, WtEnv, WtError, WtResult,
+    borrow_guard::{SymlinkBorrower, find_incoming_symlink_borrowers},
+    branch_oid,
+    git::{canonicalize_with_parents as canon, integration::*},
+    lock_guard::*,
+    ops_remove::{RemovalControls, gates::*, unmerged::*},
 };
-use std::{path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    io::IsTerminal,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 pub(crate) struct Item {
     pub(crate) node: FamilyNode,
     pub(crate) wt: WorktreeInfo,
     pub(crate) oid: Option<String>,
-}
-pub(crate) struct Pin {
-    pub(crate) branch: String,
-    pub(crate) oid: String,
-    parent: Option<FamilyNode>,
+    pub(crate) depth: usize,
+    pub(crate) effective_target: String,
+    pub(crate) integration_check: Option<IntegrationCheck>,
+    pub(crate) backup: bool,
+    pub(crate) filtered: bool,
 }
 pub(crate) struct Plan {
     pub(crate) items: Vec<Item>,
-    pub(crate) pin: Option<Pin>,
     pub(crate) default: String,
     pub(crate) revision: u64,
-}
-impl Pin {
-    fn verify(&self, repo: &RepoContext, inv: &inventory::Inventory) -> WtResult<()> {
-        if let Some(n) = &self.parent
-            && !inv.get(&n.git_id).is_some_and(|w| {
-                w.path == n.path && w.branch == n.branch && w.oid.as_ref() == Some(&self.oid)
-            })
-        {
-            return Err(invalid("surviving parent checkout changed"));
-        }
-        if branch_oid(repo, &self.branch)? != self.oid {
-            return Err(invalid("surviving integration target changed"));
-        }
-        Ok(())
-    }
+    pub(crate) removing_paths: Vec<PathBuf>,
+    pub(crate) reparent_pins: Vec<PinnedBorrowerLink>,
+    pub(crate) holders: Vec<u32>,
+    pub(crate) configured: Vec<String>,
 }
 impl Item {
-    pub(crate) fn verify(&self, repo: &RepoContext, pin: Option<&Pin>) -> WtResult<()> {
+    pub(crate) fn verify(&self, repo: &RepoContext, default: &str) -> WtResult<()> {
         let inv = inventory::read(&repo.git_common_dir)?;
         if !inv.get(&self.node.git_id).is_some_and(|w| {
             w.path == self.node.path && w.branch == self.node.branch && w.oid == self.oid
@@ -49,149 +46,418 @@ impl Item {
                 self.node.id
             )));
         }
-        if let Some(pin) = pin {
-            pin.verify(repo, &inv)?;
-            let oid = self.oid.as_ref().ok_or_else(|| invalid("unborn source"))?;
-            let out = repo.git(
-                &repo.git_common_dir,
-                &["merge-base", "--is-ancestor", oid, &pin.oid],
-            )?;
-            if !out.success {
-                return Err(invalid(format!(
-                    "source not integrated into pinned {} at {}",
-                    pin.branch, pin.oid
-                )));
+        if let Some(p) = &self.integration_check {
+            let same = if p.branch == default {
+                Some(branch_oid(repo, default)?) == p.source_oid
+            } else {
+                let live = check_branch_integration(repo, &p.branch, &self.effective_target)?;
+                live.source_oid == p.source_oid
+                    && live.target_ref == p.target_ref
+                    && live.target_oid == p.target_oid
+                    && live.is_integrated() == p.is_integrated()
+            };
+            if !same {
+                return Err(invalid(
+                    "source or integration target changed during removal",
+                ));
             }
         }
         Ok(())
     }
+    pub(crate) fn notice(
+        &self,
+        repo: &RepoContext,
+        opts: &RemoveOptions,
+    ) -> WtResult<Option<UnmergedBranchNotice>> {
+        match &self.integration_check {
+            Some(p) if !opts.keep_branch => {
+                notice(repo, p, &self.effective_target, opts.force_delete)
+            }
+            _ => Ok(None),
+        }
+    }
+}
+fn pairs(hits: &[SymlinkBorrower], target: &str) -> String {
+    hits.iter()
+        .map(|h| {
+            format!(
+                "{}:{} -> {target}:{}",
+                h.borrower_branch
+                    .clone()
+                    .unwrap_or_else(|| h.borrower_worktree.display().to_string()),
+                h.borrower_rel_path.display(),
+                h.resolved_target
+                    .strip_prefix(&h.donor_worktree)
+                    .unwrap_or(&h.resolved_target)
+                    .display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+fn holders(
+    repo: &RepoContext,
+    path: &Path,
+    admin: &Path,
+    c: Option<RemovalControls>,
+    confirm: bool,
+    tty: bool,
+) -> WtResult<Vec<u32>> {
+    let ends = &[(path, admin)];
+    let wait = c.map_or(Duration::ZERO, |c| c.wait);
+    if !c.is_some_and(|c| c.kill_holders) {
+        require(ends, wait, repo.lock_scope)?;
+        return Ok(vec![]);
+    }
+    if !(confirm || tty && std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
+        return Err(refused(
+            path,
+            "--kill-holders requires --confirm-kill in non-interactive mode (--yes never authorizes killing external processes)",
+        ));
+    }
+    let r = inspect_scoped(ends, wait, repo.lock_scope)?;
+    if !r.clear()
+        && (r.coverage != Coverage::CompleteForProbe
+            || !r.hard_blockers.is_empty()
+            || r.holders.iter().any(|h| h.protected))
+    {
+        let detail = if !r.hard_blockers.is_empty() {
+            r.hard_blockers.join("; ")
+        } else if r.holders.iter().any(|h| h.protected) {
+            "protected holder process present".to_owned()
+        } else {
+            format!("probe coverage {:?}", r.coverage)
+        };
+        return Err(refused(
+            path,
+            format!("cannot safely clear holders (manual release required: {detail})"),
+        ));
+    }
+    Ok(r.holders.iter().map(|h| h.pid).collect())
 }
 impl Plan {
-    pub(crate) fn build(
+    pub(super) fn paths(&self) -> BTreeSet<PathBuf> {
+        self.removing_paths
+            .iter()
+            .chain(self.reparent_pins.iter().map(|p| &p.borrower_worktree))
+            .cloned()
+            .collect()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_readonly(
         repo: &RepoContext,
         doc: &FamilyDocument,
-        wt: &WorktreeInfo,
+        target: &WorktreeInfo,
         opts: &RemoveOptions,
         controls: Option<RemovalControls>,
-        default: String,
+        confirm_kill: bool,
+        env: &WtEnv,
+        cfg: &ResolvedConfig,
+        held: &BTreeSet<PathBuf>,
+        preview: bool,
     ) -> WtResult<Self> {
-        if opts.recursive
-            && (opts.reparent
-                || opts.force
-                || opts.force_delete
-                || controls.is_some_and(|c| c.reap || c.kill_holders))
-        {
-            return Err(invalid(
-                "--recursive conflicts with --reparent, --force, --force-delete, --kill-holders and --reap",
-            ));
+        debug_assert_eq!(preview, crate::git::audit::is_preview());
+        if opts.recursive && opts.reparent {
+            return Err(invalid("--recursive cannot be combined with --reparent"));
         }
-        let root = merge_target::at_path(doc, &wt.path)?;
-        let descendants = render::children(doc, Some(&root.id));
-        if root.git_id == "primary" {
-            return Err(crate::WtError::SafetyGate {
+        let default = repo.default_branch_with_offline(true)?.branch;
+        let configured = collect_configured_hydrate_paths(cfg);
+        let root = merge_target::at_path(doc, &target.path)?;
+        let path = canon(&target.path);
+        if root.git_id == "primary" || is_main_worktree(repo, &path) {
+            return Err(WtError::SafetyGate {
                 gate: "main-worktree".into(),
-                path: wt.path.clone(),
+                path: target.path.clone(),
                 reason: "cannot remove the primary/main repository worktree".into(),
             });
         }
-        if !opts.recursive && !opts.reparent && !descendants.is_empty() {
-            return Err(living_children_error(doc, root, &descendants, &default));
-        }
+        let children = render::children(doc, Some(&root.id));
         let mut order = vec![];
-        let mut stack = vec![(root, false)];
-        while let Some((n, visited)) = stack.pop() {
-            if visited || !opts.recursive {
-                order.push(n)
+        let mut stack = vec![(root, 0, false)];
+        while let Some((n, d, seen)) = stack.pop() {
+            if seen {
+                order.push((n, d, canon(Path::new(&n.path))))
             } else {
-                stack.push((n, true));
+                stack.push((n, d, true));
                 stack.extend(
                     render::children(doc, Some(&n.id))
                         .into_iter()
                         .rev()
-                        .map(|c| (c, false)),
+                        .map(|c| (c, d + 1, false)),
                 )
             }
         }
-        let pin = if opts.recursive {
-            let parent = render::lineage(doc, root)
-                .into_iter()
-                .rev()
-                .skip(1)
-                .find(|p| p.branch.is_some())
-                .cloned();
-            let branch = parent
-                .as_ref()
-                .and_then(|p| p.branch.clone())
-                .unwrap_or_else(|| default.clone());
-            if order.iter().any(|n| n.branch.as_ref() == Some(&branch)) {
-                return Err(invalid("no integration target outside deletion set"));
+        let lease = |p: &Path| {
+            if held.contains(p) {
+                Ok(())
+            } else {
+                crate::lease::ensure_unleased_strict_readonly(
+                    &repo.git_common_dir,
+                    p,
+                    "wait for the active agent to exit, or keep working in a sibling via `vibe agent <agent> +child`",
+                )
             }
-            Some(Pin {
-                oid: branch_oid(repo, &branch)?,
-                branch,
-                parent,
-            })
-        } else {
-            None
         };
+        let mut reparent_pins = vec![];
+        if !opts.recursive {
+            let descendants: BTreeSet<_> = order
+                .iter()
+                .filter(|(_, d, _)| *d > 0)
+                .map(|(_, _, p)| p)
+                .collect();
+            let (inside, outside): (Vec<_>, Vec<_>) =
+                find_incoming_symlink_borrowers(repo, std::slice::from_ref(&path), &configured)?
+                    .into_iter()
+                    .partition(|h| descendants.contains(&h.borrower_worktree));
+            let label = node_label(root);
+            if !opts.reparent && !children.is_empty() {
+                if let Some(h) = outside.first() {
+                    let names = children
+                        .iter()
+                        .map(|c| node_label(c))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(invalid(format!(
+                        "cannot remove `{label}`: it has living children ({names}) — pass `--reparent` or `--recursive` — AND external symlink borrowing blocks removal ({}); run `vwt -C {} init --force` in the external borrower first",
+                        pairs(&outside, label),
+                        h.borrower_worktree.display()
+                    )));
+                }
+                return Err(living_children_error(doc, root, &children, &default));
+            }
+            if let Some(h) = outside.first() {
+                return Err(WtError::IncomingSymlinkBorrowers {
+                    target: label.into(),
+                    borrowers: pairs(&outside, label),
+                    remedy: format!(
+                        "run `vwt -C {} init --force` in the external borrower worktree to materialize its own copy",
+                        h.borrower_worktree.display()
+                    ),
+                });
+            }
+            if opts.reparent {
+                for bw in inside
+                    .iter()
+                    .map(|h| &h.borrower_worktree)
+                    .collect::<BTreeSet<_>>()
+                {
+                    lease(bw)?
+                }
+                reparent_pins = reparent_hydrate::plan(repo, doc, root, inside, env)?;
+            }
+            order.retain(|(_, d, _)| *d == 0);
+        }
+        let removing_paths: Vec<_> = order.iter().map(|(_, _, p)| p.clone()).collect();
+        let removing: BTreeSet<_> = removing_paths.iter().collect();
         let inv = inventory::read(&repo.git_common_dir)?;
         let wts = repo.list_worktrees()?;
+        let bare = read_bare_head_branch_ref(repo)?;
         let mut blockers = vec![];
         let mut items = vec![];
-        for n in order {
-            let check = || {
-                let wt = wts
-                    .iter()
-                    .find(|w| w.path == Path::new(&n.path) && w.branch == n.branch)
-                    .ok_or_else(|| invalid("checkout disappeared or changed"))?
-                    .clone();
-                let item = Item {
-                    oid: inv.get(&n.git_id).and_then(|w| w.oid.clone()),
-                    node: n.clone(),
-                    wt,
-                };
-                if doc
-                    .pending
-                    .values()
-                    .any(|p| p.node_id == n.id || p.parent_id.as_ref() == Some(&n.id))
-                {
-                    return Err(invalid("pending family operation"));
-                }
-                let (admin, _) = check_all_six_gates(
-                    repo,
-                    &item.wt.path,
-                    n.branch.as_deref(),
-                    &default,
-                    opts,
-                    false,
-                )?;
-                if opts.recursive {
-                    item.verify(repo, pin.as_ref())?;
-                    lock_guard::require(
-                        &[(&item.wt.path, &admin.wt_admin_dir)],
-                        controls.map_or(Duration::ZERO, |c| c.wait),
-                        repo.lock_scope,
-                    )?
-                }
-                Ok(item)
+        let mut pids = vec![];
+        for &(n, depth, ref path) in &order {
+            let gate = |name: &str, reason: String| WtError::SafetyGate {
+                gate: name.into(),
+                path: path.clone(),
+                reason,
             };
-            match check() {
-                Ok(i) => items.push(i),
-                Err(e) if opts.recursive => blockers.push(format!("{}: {e}", n.id)),
-                Err(e) => return Err(e),
+            let mut block = |e: WtError| -> WtResult<()> {
+                if !opts.recursive {
+                    return Err(e);
+                }
+                blockers.push(format!("{} ({}): {e}", n.id, node_label(n)));
+                Ok(())
+            };
+            let wt = wts
+                .iter()
+                .find(|w| w.path == Path::new(&n.path) && w.branch == n.branch);
+            if wt.is_none() {
+                block(invalid("checkout disappeared or changed"))?
+            }
+            if doc
+                .pending
+                .values()
+                .any(|p| p.node_id == n.id || p.parent_id.as_ref() == Some(&n.id))
+            {
+                block(invalid("pending family operation"))?
+            }
+            if is_main_worktree(repo, path) {
+                block(gate(
+                    "main-worktree",
+                    "cannot remove the primary/main repository worktree".into(),
+                ))?
+            }
+            let admin = match verify_ownership_backlink(repo, path) {
+                Ok(a) => {
+                    if is_locked_on_disk(&a.wt_admin_dir) {
+                        block(gate(
+                            "locked",
+                            "worktree is locked on disk; run `git worktree unlock` first".into(),
+                        ))?
+                    }
+                    Some(a)
+                }
+                Err(e) => {
+                    block(e)?;
+                    None
+                }
+            };
+            if let Some(nested) = find_nested_worktree(path, &wts) {
+                block(gate(
+                    "nested-worktree",
+                    format!(
+                        "worktree contains nested worktree `{}`; remove nested worktrees first",
+                        nested.display()
+                    ),
+                ))?
+            }
+            let branch = n.branch.as_deref();
+            if branch == Some(&default) && !opts.force_delete && !opts.keep_branch {
+                block(gate(
+                    "default-branch",
+                    format!(
+                        "worktree holds default branch `{default}`; pass `--keep-branch` or `-D`/`--force-delete`"
+                    ),
+                ))?
+            }
+            let mut backup = false;
+            let filtered = match crate::git::worktree_has_active_clean_filter(path) {
+                Ok(f) => f,
+                Err(e) => {
+                    block(e)?;
+                    true
+                }
+            };
+            if preview && filtered {
+                if !opts.force {
+                    block(gate("external-filter","external git clean/process filters; pass --force to preview forced removal".into()))?
+                }
+                backup = true
+            } else {
+                match dirty_files_porcelain_z(repo, path) {
+                    Err(e) => block(e)?,
+                    Ok(d) if !d.is_empty() => {
+                        if !opts.force {
+                            block(WtError::DirtyWorktree {
+                                path: path.clone(),
+                                detail: d.into_iter().take(5).collect::<Vec<_>>().join(", "),
+                            })?
+                        }
+                        backup = true
+                    }
+                    _ => (),
+                }
+            }
+            if let Err(e) = lease(path) {
+                block(e)?
+            }
+            if let Some(a) = admin.filter(|_| opts.recursive || controls.is_some()) {
+                match holders(
+                    repo,
+                    path,
+                    &a.wt_admin_dir,
+                    controls,
+                    confirm_kill,
+                    opts.is_tty,
+                ) {
+                    Ok(v) => pids.extend(v),
+                    Err(e) => block(e)?,
+                }
+            }
+            let effective_target =
+                resolve_remove_integration_target(repo, doc, path, None, &default);
+            let proof = |b: &str| -> WtResult<Option<IntegrationCheck>> {
+                crate::git::validate_branch_name(b)?;
+                if b != default {
+                    return check_branch_integration(repo, b, &effective_target).map(Some);
+                }
+                if opts.keep_branch || !opts.force_delete {
+                    return Ok(None);
+                }
+                let tip = branch_oid(repo, b)?;
+                Ok(Some(IntegrationCheck {
+                    branch: b.into(),
+                    source_oid: Some(tip.clone()),
+                    target_ref: format!("refs/heads/{b}"),
+                    target_oid: tip,
+                    reason: None,
+                }))
+            };
+            let integration_check = match branch.map(proof).transpose() {
+                Ok(p) => p.flatten(),
+                Err(e) => {
+                    block(e)?;
+                    None
+                }
+            };
+            if let Some(p) = integration_check
+                .as_ref()
+                .filter(|p| !opts.keep_branch && (opts.force_delete || p.is_integrated()))
+            {
+                let b = &p.branch;
+                backup |= !p.is_integrated();
+                if wts
+                    .iter()
+                    .any(|w| w.branch.as_ref() == Some(b) && !removing.contains(&canon(&w.path)))
+                    || order
+                        .iter()
+                        .any(|(other, _, _)| other.id != n.id && other.branch.as_ref() == Some(b))
+                {
+                    block(gate(
+                        "branch-delete",
+                        format!(
+                            "cannot delete branch `{b}`: checked out in another worktree; pass `--keep-branch`"
+                        ),
+                    ))?
+                }
+                if bare.as_deref() == Some(&format!("refs/heads/{b}")) {
+                    block(gate(
+                        "branch-delete",
+                        format!(
+                            "cannot delete branch `{b}`: bare repository HEAD points to it; pass `--keep-branch` or repoint bare HEAD first"
+                        ),
+                    ))?
+                }
+            }
+            if let Some(wt) = wt {
+                items.push(Item {
+                    wt: wt.clone(),
+                    node: n.clone(),
+                    depth,
+                    oid: inv.get(&n.git_id).and_then(|w| w.oid.clone()),
+                    effective_target,
+                    integration_check,
+                    filtered,
+                    backup,
+                })
+            }
+        }
+        if opts.recursive {
+            for h in find_incoming_symlink_borrowers(repo, &removing_paths, &configured)? {
+                if !removing.contains(&h.borrower_worktree) {
+                    blockers.push(format!(
+                        "external symlink borrower {}: run `vwt -C {} init --force` first",
+                        pairs(std::slice::from_ref(&h), node_label(root)),
+                        h.borrower_worktree.display()
+                    ))
+                }
             }
         }
         if !blockers.is_empty() {
             return Err(invalid(format!(
-                "recursive preflight blocked: {}",
-                blockers.join("; ")
+                "recursive preflight blocked ({}):\n  - {}",
+                crate::display::count_noun(blockers.len(), "issue", "issues"),
+                blockers.join("\n  - ")
             )));
         }
         Ok(Self {
             items,
-            pin,
             default,
             revision: doc.revision,
+            removing_paths,
+            reparent_pins,
+            holders: pids,
+            configured,
         })
     }
 }

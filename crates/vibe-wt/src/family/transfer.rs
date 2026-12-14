@@ -13,7 +13,10 @@ pub(crate) fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> WtResult<
     let mut argv = vec!["--no-optional-locks", "-c", "core.fsmonitor=false"];
     argv.extend_from_slice(args);
     let env = index.map(|p| [("GIT_INDEX_FILE", p.as_os_str())]);
-    let out = run_git(root, &argv, env.as_ref().map_or(&[], |e| &e[..]), None)?;
+    checked(root, &argv, env.as_ref().map_or(&[], |e| &e[..]))
+}
+fn checked(root: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)]) -> WtResult<Vec<u8>> {
+    let out = run_git(root, args, env, None)?;
     if !out.success {
         return Err(WtError::Git {
             args: args.join(" "),
@@ -66,12 +69,16 @@ pub(crate) struct Snapshot {
     real: PathBuf,
     hash: Option<[u8; 32]>,
     tree: String,
+    dirty_candidates: BTreeSet<PathBuf>,
     tracked: BTreeSet<PathBuf>,
     others: BTreeSet<PathBuf>,
     links: BTreeSet<PathBuf>,
 }
 impl Snapshot {
     pub(crate) fn capture(root: &Path, oid: &str) -> WtResult<Self> {
+        Self::capture_in(root, oid, None)
+    }
+    fn capture_in(root: &Path, oid: &str, common: Option<&Path>) -> WtResult<Self> {
         let real = PathBuf::from(line(&git(
             root,
             None,
@@ -98,6 +105,7 @@ impl Snapshot {
             ));
         }
         // Both staged and unstaged gitlink changes must fail, including a removed gitlink.
+        let mut dirty_candidates = BTreeSet::new();
         for args in [
             vec![
                 "diff",
@@ -112,12 +120,17 @@ impl Snapshot {
             vec![
                 "diff-files",
                 "--raw",
+                "--no-renames",
                 "--ignore-submodules=none",
                 "-z",
                 "--",
             ],
         ] {
-            for rec in records(&cmd(&args)?).step_by(2) {
+            let raw = cmd(&args)?;
+            let mut fields = records(&raw);
+            while let Some(rec) = fields.next() {
+                let name = fields.next().ok_or_else(|| invalid("missing diff path"))?;
+                dirty_candidates.insert(transfer_files::relative(text(name)?)?);
                 if rec.starts_with(b":160000 ") || rec.get(8..15) == Some(b"160000 ") {
                     return Err(invalid("changed gitlink; use --no-stash"));
                 }
@@ -141,6 +154,10 @@ impl Snapshot {
             others.insert(transfer_files::relative(text(name)?)?);
         }
         transfer_files::check_unlisted(root, &index, &links)?;
+        let cmd = |args: &[&str]| match common {
+            None => cmd(args),
+            Some(dir) => isolated_git(root, dir, &index, args),
+        };
         let tree = line(&cmd(&["write-tree"])?)?.to_owned();
         let count = records(&cmd(&["ls-tree", "-rz", "--name-only", &tree])?).count();
         if count != tracked.len() + links.len() {
@@ -153,6 +170,7 @@ impl Snapshot {
             hash,
             tree,
             tracked,
+            dirty_candidates,
             others,
             links,
         })
@@ -162,11 +180,19 @@ impl Snapshot {
         parent: &Path,
         child: &Path,
         manifest: &mut ProtectionManifest,
-    ) -> WtResult<()> {
+    ) -> WtResult<BTreeSet<PathBuf>> {
+        let mut copied_dirty = BTreeSet::new();
         git(child, None, &["read-tree", &self.tree])?;
         let cache = vibe_reflink::CapabilityCache::new();
         for path in self.tracked.union(&self.others) {
             transfer_files::copy(parent, child, path, self.tracked.contains(path), &cache)?;
+            if self.tracked.contains(path)
+                && self.dirty_candidates.contains(path)
+                && fs::symlink_metadata(child.join(path))
+                    .is_ok_and(|m| m.is_file() && !vibe_reflink::is_symlink_or_junction(&m))
+            {
+                copied_dirty.insert(path.clone());
+            }
             manifest.insert(path.clone());
         }
         for path in &self.links {
@@ -176,7 +202,7 @@ impl Snapshot {
         if line(&git(child, None, &["write-tree"])?)? != self.tree {
             return Err(invalid("child index differs from snapshot"));
         }
-        Ok(())
+        Ok(copied_dirty)
     }
     pub(crate) fn verify(&self) -> WtResult<()> {
         if digest(read_index(&self.real)?.as_deref()) != self.hash {
@@ -186,4 +212,33 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+
+pub(crate) fn isolated_git(
+    root: &Path,
+    common: &Path,
+    index: &Path,
+    args: &[&str],
+) -> WtResult<Vec<u8>> {
+    let objects = index.with_file_name("objects");
+    fs::create_dir_all(&objects).map_err(|e| WtError::io(&objects, e))?;
+    let alt = common.join("objects");
+    let env = [
+        ("GIT_OBJECT_DIRECTORY", objects.as_os_str()),
+        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", alt.as_os_str()),
+        ("GIT_INDEX_FILE", index.as_os_str()),
+    ];
+    checked(root, args, if root == common { &env[..2] } else { &env })
+}
+pub(crate) fn capture_readonly_manifest(
+    common: &Path,
+    root: &Path,
+    oid: &str,
+) -> WtResult<ProtectionManifest> {
+    let snap = Snapshot::capture_in(root, oid, Some(common))?;
+    let mut m = base_manifest(root, oid)?;
+    m.extend(snap.tracked);
+    m.extend(snap.others);
+    m.extend(snap.links);
+    Ok(m)
 }

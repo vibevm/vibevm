@@ -5,6 +5,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 pub mod audit;
 mod default_branch;
 mod exec;
+pub(crate) use exec::worktree_has_active_clean_filter;
 pub mod integration;
 
 use std::path::{Path, PathBuf};

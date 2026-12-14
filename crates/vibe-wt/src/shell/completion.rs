@@ -12,8 +12,11 @@ use std::{
 /// Produce literal newline-delimited records for the matching wrapper (argv excludes argv[0]).
 /// ```
 /// use vibe_wt::shell::{complete,ShellKind};
-/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell","shell-init"]);
+/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell"]);
 /// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
 pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[String]) -> String {
     if index > argv.len() {
         return String::new();
@@ -61,6 +64,11 @@ pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[Str
             | "rebase"
             | "squash"
             | "promote"
+            | "advance"
+            | "swap"
+            | "sleep"
+            | "wake"
+            | "status"
             | "relocate"
     ) {
         values.extend(["^", "@", "-", "pr:", "mr:"].map(str::to_owned));

@@ -4,25 +4,6 @@ use super::*;
 use crate::{RepoContext, lock_guard, ops_switch::SwitchRuntime, picker};
 use std::time::Duration;
 
-pub(super) fn runtime<'a>(
-    display: DisplayPolicy,
-    offline: bool,
-    host: &HostHooks<'a>,
-) -> SwitchRuntime<'a> {
-    let http = host.transport;
-    #[cfg(feature = "forge-http")]
-    let http = http.or(Some(&crate::forge::ReqwestTransport));
-    SwitchRuntime {
-        display,
-        offline,
-        http,
-        cli: host
-            .transport
-            .is_none()
-            .then_some(&crate::forge::ProcessCli),
-        provider: None,
-    }
-}
 fn locks(path: &Path) -> picker::LocksPreviewSummary {
     let probe = || {
         let repo = RepoContext::discover(path)?;
@@ -116,4 +97,56 @@ pub(super) fn pick(
         Cancelled => return Ok(false),
     }
     Ok(true)
+}
+
+pub(super) struct OwnedRuntime {
+    offline: bool,
+    #[cfg(feature = "forge-http")]
+    transport: Option<crate::forge::ConfiguredReqwestTransport>,
+}
+pub(super) fn build_runtime(
+    offline: bool,
+    env: &WtEnv,
+    has_host_transport: bool,
+) -> crate::WtResult<OwnedRuntime> {
+    let prefs = crate::config::load_user_prefs(env)?;
+    let effective_offline = offline || env.offline;
+    #[cfg(not(feature = "forge-http"))]
+    let _ = (&prefs, has_host_transport);
+    Ok(OwnedRuntime {
+        offline: effective_offline,
+        #[cfg(feature = "forge-http")]
+        transport: (!has_host_transport).then(|| {
+            crate::forge::ConfiguredReqwestTransport::from_env_and_prefs(
+                env,
+                &prefs,
+                effective_offline,
+            )
+        }),
+    })
+}
+impl OwnedRuntime {
+    pub(super) fn as_switch_runtime<'a>(
+        &'a self,
+        display: DisplayPolicy,
+        host: &'a HostHooks<'a>,
+    ) -> SwitchRuntime<'a> {
+        let http = host.transport;
+        #[cfg(feature = "forge-http")]
+        let http = http.or_else(|| {
+            self.transport
+                .as_ref()
+                .map(|t| t as &dyn crate::forge::HttpTransport)
+        });
+        SwitchRuntime {
+            display,
+            offline: self.offline || host.offline,
+            http,
+            cli: host
+                .transport
+                .is_none()
+                .then_some(&crate::forge::ProcessCli),
+            provider: None,
+        }
+    }
 }

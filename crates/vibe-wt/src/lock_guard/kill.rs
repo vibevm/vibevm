@@ -13,7 +13,7 @@ pub fn clear_with_consent(
     root: &Path,
     wait: Duration,
     kill_holders: bool,
-    yes: bool,
+    confirm_kill: bool,
     interactive: bool,
 ) -> WtResult<()> {
     let admin = verify_ownership_backlink(repo, root)?.wt_admin_dir;
@@ -21,10 +21,11 @@ pub fn clear_with_consent(
     if !kill_holders {
         return require(&ends, wait, repo.lock_scope);
     }
-    if !yes && !(interactive && io::stdin().is_terminal() && io::stderr().is_terminal()) {
+    let interactive_tty = interactive && io::stdin().is_terminal() && io::stderr().is_terminal();
+    if !confirm_kill && !interactive_tty {
         return Err(refused(
             root,
-            "--kill-holders requires --yes in plain/non-interactive mode",
+            "--kill-holders requires --confirm-kill in non-interactive mode (--yes never authorizes killing external processes)",
         ));
     }
     let r = inspect_scoped(&ends, wait, repo.lock_scope)?;
@@ -40,7 +41,7 @@ pub fn clear_with_consent(
     for h in &r.holders {
         eprintln!("Terminate PID {} ({})", h.pid, h.comm.escape_default());
     }
-    if !yes {
+    if !confirm_kill {
         eprint!("Terminate these exact worktree holders? [y/N] ");
         io::stderr().flush().map_err(|e| WtError::io(root, e))?;
         let mut s = String::new();

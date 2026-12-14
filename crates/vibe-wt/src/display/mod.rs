@@ -240,3 +240,21 @@ pub(crate) fn safe_text(text: &str) -> String {
     }
     result
 }
+
+mod errors;
+pub use errors::*;
+
+/// Format an English count, including zero and irregular plurals.
+/// ```
+/// use vibe_wt::display::count_noun;
+/// assert_eq!(count_noun(0,"child","children"),"0 children");
+/// assert_eq!(count_noun(1,"branch","branches"),"1 branch");
+/// assert_eq!(count_noun(2,"entry","entries"),"2 entries");
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn count_noun(n: usize, singular: &str, plural: &str) -> String {
+    let noun = if n == 1 { singular } else { plural };
+    format!("{n} {noun}")
+}

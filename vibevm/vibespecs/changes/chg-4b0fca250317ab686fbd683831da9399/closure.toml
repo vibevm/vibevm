@@ -1,0 +1,21 @@
+schema = 1
+change = "chg-4b0fca250317ab686fbd683831da9399"
+delta_identity = "sha256:39823818ea14b8e04507c279f6c44da562924601cece7ed37903d4814c1a8d42"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+base = "sha256:e1c948c2cb31062499342cd31bdeb49272d93874bb89518ee12c9c78e9de72e4"
+result = "sha256:5b9761bf4e42a571e1f0b37a99f505fa5c7371c2debb868cb8ff56d0c28b168c"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT"
+base = "sha256:28cbd1ecf2fde696664009b3eeb523b5af525d419160f1bdcad58a29ca579981"
+result = "sha256:a19bdda8fd5689a82a1de0c1580d97852bc971ae6181cf57c476a3e78f911203"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+base = "sha256:2deaa98e81c5838b9c50479021bc15a7ea567f6676c2b448532addbaa4b10840"
+result = "sha256:5672e244cc1264d361650e1ab27d10e6130df53f8e12a1d104e765ca6818bea9"

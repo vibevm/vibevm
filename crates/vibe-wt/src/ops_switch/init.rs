@@ -14,7 +14,8 @@ use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
 use crate::hydrate::{
-    ProtectionManifest, discover_worktreeinclude_entries, hydrate_protected, resolve_rule_mode,
+    ProtectionManifest, filter::discover_hydration_candidates, hydrate_protected_with_force,
+    resolve_rule_mode,
 };
 use crate::ops_remove::gates::is_main_worktree;
 use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
@@ -89,15 +90,17 @@ pub struct InitHydratedEntry {
 ///     env_file: PathBuf::from("/ws/demo.feat/.env.vwt"),
 ///     hydrated_from: None,
 ///     hydrated_entries: Vec::new(),
-///     dry_run: false,
+///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
+///     dry_run: false, planned_resources:vec![],
 /// };
 /// assert_eq!(report.slot, 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct InitReport {
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     /// Canonical worktree directory initialized.
     pub worktree_path: PathBuf,
     /// Checked-out branch name (or `"HEAD"` if detached).
@@ -114,6 +117,12 @@ pub struct InitReport {
     pub hydrated_from: Option<PathBuf>,
     /// Entries hydrated (or previewed under `--dry-run`).
     pub hydrated_entries: Vec<InitHydratedEntry>,
+    /// Shared or unverifiable links not cloned.
+    #[serde(default)]
+    pub skipped_dir_symlinks: Vec<crate::hydrate::SkippedDirSymlink>,
+    /// Byte-verified sources backdated to match the donor.
+    #[serde(default)]
+    pub synced_source_mtimes: usize,
     /// True when `--dry-run` prevented filesystem mutations.
     pub dry_run: bool,
 }
@@ -152,6 +161,44 @@ pub fn run_init_with_display(
     opts: &InitOptions,
     display: crate::display::DisplayPolicy,
 ) -> WtResult<InitReport> {
+    opts.run_with_force(cwd, env, display, false)
+}
+impl InitOptions {
+    /// Initialize, replacing existing hydrated entries only when explicitly requested.
+    /// ```
+    /// let _run = vibe_wt::ops_switch::InitOptions::run_with_force;
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    )]
+    pub fn run_with_force(
+        &self,
+        cwd: &Path,
+        env: &WtEnv,
+        display: crate::display::DisplayPolicy,
+        force: bool,
+    ) -> WtResult<InitReport> {
+        init(cwd, env, self, display, force)
+    }
+    fn source(&self, target: &Path) -> WtResult<Option<PathBuf>> {
+        let Some(p) = &self.from else { return Ok(None) };
+        let src = canonicalize_with_parents(p);
+        if !p.is_dir() || src == target {
+            return Err(WtError::InvalidInput {
+                field: "from".into(),
+                reason: format!("invalid source directory: {}", p.display()),
+            });
+        }
+        Ok(Some(src))
+    }
+}
+fn init(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &InitOptions,
+    display: crate::display::DisplayPolicy,
+    force: bool,
+) -> WtResult<InitReport> {
     let repo = RepoContext::discover(cwd)?;
     let wt_root = repo
         .worktree_root
@@ -160,6 +207,7 @@ pub fn run_init_with_display(
             field: "cwd".to_owned(),
             reason: "cannot run `vwt init` outside a checked-out worktree".to_owned(),
         })?;
+    opts.source(&canonicalize_with_parents(&wt_root))?;
     let cli_ov = CliConfigOverrides {
         default_link_mode: opts.link_mode,
         ..CliConfigOverrides::default()
@@ -178,7 +226,7 @@ pub fn run_init_with_display(
         )?
         .approve(&store, opts.yes, opts.is_tty)?
     };
-    init_worktree_with_plan(
+    init_worktree_with_plan_and_force(
         &repo,
         &wt_root,
         env,
@@ -187,9 +235,14 @@ pub fn run_init_with_display(
         &approved,
         display,
         &ProtectionManifest::default(),
+        force,
+        true,
+        false,
+        None,
     )
 }
 
+#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn init_worktree_with_plan(
     repo: &RepoContext,
@@ -200,6 +253,53 @@ pub(crate) fn init_worktree_with_plan(
     approved: &ApprovedHookPlan,
     display: crate::display::DisplayPolicy,
     paths: &ProtectionManifest,
+) -> WtResult<InitReport> {
+    init_worktree_with_plan_and_force(
+        repo, wt_root, env, cfg, opts, approved, display, paths, false, true, false, None,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn init_worktree_without_post_init(
+    repo: &RepoContext,
+    wt_root: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    opts: &InitOptions,
+    approved: &ApprovedHookPlan,
+    display: crate::display::DisplayPolicy,
+    paths: &ProtectionManifest,
+    is_newly_created: bool,
+    dirty_copied_files: Option<&BTreeSet<PathBuf>>,
+) -> WtResult<InitReport> {
+    init_worktree_with_plan_and_force(
+        repo,
+        wt_root,
+        env,
+        cfg,
+        opts,
+        approved,
+        display,
+        paths,
+        false,
+        false,
+        is_newly_created,
+        dirty_copied_files,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn init_worktree_with_plan_and_force(
+    repo: &RepoContext,
+    wt_root: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    opts: &InitOptions,
+    approved: &ApprovedHookPlan,
+    display: crate::display::DisplayPolicy,
+    paths: &ProtectionManifest,
+    force: bool,
+    run_post_init: bool,
+    is_newly_created: bool,
+    dirty_copied_files: Option<&BTreeSet<PathBuf>>,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
@@ -214,14 +314,15 @@ pub(crate) fn init_worktree_with_plan(
     let is_primary = is_main_worktree(repo, &canon_wt);
 
     let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
-    let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts);
+    let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts)?;
 
     if opts.dry_run {
-        let slot = preview_slot(&allocator, &canon_wt, is_primary)?;
+        let slot = preview_slot(&allocator, &canon_wt, is_primary, &live_paths)?;
         let port_offset = slot.saturating_mul(u32::from(cfg.port_stride));
         let mut hydrated_entries = Vec::new();
         if let Some(src) = &source_wt {
-            let discovered = discover_worktreeinclude_entries(repo, src, &live_paths)?;
+            let (discovered, _) =
+                discover_hydration_candidates(repo, src, &canon_wt, cfg, &live_paths, paths)?;
             for rel in discovered {
                 let mode = resolve_rule_mode(&rel, &cfg.hydrate, cfg.default_link_mode);
                 hydrated_entries.push(InitHydratedEntry {
@@ -233,6 +334,15 @@ pub(crate) fn init_worktree_with_plan(
             }
         }
         return Ok(InitReport {
+            planned_resources: super::resources::preview(
+                repo,
+                cfg,
+                &canon_wt,
+                &branch,
+                &default_branch,
+                Some(slot),
+                false,
+            )?,
             worktree_path: canon_wt.clone(),
             branch,
             base_branch: default_branch,
@@ -241,10 +351,25 @@ pub(crate) fn init_worktree_with_plan(
             env_file: canon_wt.join(".env.vwt"),
             hydrated_from: source_wt,
             hydrated_entries,
+            skipped_dir_symlinks: vec![],
+            synced_source_mtimes: 0,
             dry_run: true,
         });
     }
 
+    let plan = if run_post_init && !cfg.resources.is_empty() {
+        Some(crate::hooks::resources::collect_approved_resources(
+            repo,
+            &cfg.resources,
+            &load_approvals(env)?,
+            opts.yes,
+            opts.is_tty,
+            true,
+            false,
+        )?)
+    } else {
+        None
+    };
     register_repo_in_env(repo, env)?;
     let record = allocator.allocate(&canon_wt, &branch, is_primary, &live_paths)?;
     let env_vars = allocator.env_vars_for(&record, &default_branch);
@@ -263,9 +388,11 @@ pub(crate) fn init_worktree_with_plan(
     let env_file = allocator.write_env_file(&canon_wt, &env_vars)?;
     let _ = ensure_env_vwt_excluded(&repo.git_common_dir);
     let mut hydrated_entries = Vec::new();
+    let mut skipped_dir_symlinks = Vec::new();
+    let mut synced_source_mtimes = 0;
     if let Some(src) = &source_wt {
         let cache = CapabilityCache::new();
-        let report = hydrate_protected(
+        let report = hydrate_protected_with_force(
             repo,
             src,
             &canon_wt,
@@ -274,8 +401,27 @@ pub(crate) fn init_worktree_with_plan(
             &cache,
             display,
             paths,
+            force,
         )?;
         crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
+        skipped_dir_symlinks = report.skipped_dir_symlinks;
+        synced_source_mtimes = crate::hydrate::sync_donor_source_mtimes(
+            repo,
+            src,
+            &canon_wt,
+            cfg.sync_source_mtime,
+            is_newly_created,
+            dirty_copied_files,
+        )?;
+        use crate::display::DisplayPolicy;
+        if synced_source_mtimes > 0
+            && !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json)
+        {
+            eprintln!(
+                "Preserved build timestamps on {synced_source_mtimes} unchanged source file{} so incremental builds stay warm.",
+                if synced_source_mtimes == 1 { "" } else { "s" }
+            );
+        }
         for entry in report.entries {
             hydrated_entries.push(InitHydratedEntry {
                 rel_path: entry.rel_path,
@@ -286,9 +432,25 @@ pub(crate) fn init_worktree_with_plan(
         }
     }
 
-    approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
+    let mut planned_resources = vec![];
+    if let Some(plan) = plan {
+        let machine = matches!(
+            display,
+            crate::display::DisplayPolicy::Json | crate::display::DisplayPolicy::Quiet
+        );
+        crate::hooks::with_scheduling(None, machine, || {
+            approved.run_phase(HookPhase::PostInit, &hook_ctx)
+        })?;
+        planned_resources = plan.run_up(&hook_ctx, machine)?;
+    } else if run_post_init {
+        approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
+    }
 
+    if !opts.dry_run && !is_newly_created {
+        crate::lifetime::ensure_manual_if_absent(&repo.git_common_dir, &canon_wt)?;
+    }
     Ok(InitReport {
+        planned_resources,
         worktree_path: canon_wt,
         branch,
         base_branch: default_branch,
@@ -297,6 +459,8 @@ pub(crate) fn init_worktree_with_plan(
         env_file,
         hydrated_from: source_wt,
         hydrated_entries,
+        skipped_dir_symlinks,
+        synced_source_mtimes,
         dry_run: false,
     })
 }
@@ -305,8 +469,27 @@ pub(crate) fn preview_slot(
     allocator: &SlotAllocator,
     wt_path: &Path,
     is_primary: bool,
+    live_worktrees: &[PathBuf],
 ) -> WtResult<u32> {
-    let existing = allocator.list()?;
+    let live_set: BTreeSet<_> = live_worktrees
+        .iter()
+        .map(|p| canonicalize_with_parents(p))
+        .collect();
+    let canon = canonicalize_with_parents(wt_path);
+    let mut existing = allocator.list_unlocked()?;
+    let quarantine = allocator
+        .state_path()
+        .parent()
+        .and_then(Path::parent)
+        .map(crate::hooks::unreleased::quarantined_slots)
+        .transpose()?
+        .unwrap_or_default();
+    existing.retain(|r| !quarantine.contains(&r.slot));
+    existing.retain(|r| {
+        live_set.is_empty()
+            || (!wt_path.as_os_str().is_empty() && r.path == canon)
+            || live_set.contains(&r.path)
+    });
     if !wt_path.as_os_str().is_empty() {
         let canon = canonicalize_with_parents(wt_path);
         if let Some(rec) = existing.iter().find(|r| r.path == canon) {
@@ -316,7 +499,7 @@ pub(crate) fn preview_slot(
     if is_primary {
         return Ok(0);
     }
-    let used: BTreeSet<u32> = existing.iter().map(|r| r.slot).collect();
+    let used: BTreeSet<u32> = existing.iter().map(|r| r.slot).chain(quarantine).collect();
     Ok((1u32..).find(|c| !used.contains(c)).unwrap_or(1))
 }
 
@@ -340,32 +523,29 @@ pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
     }
 }
 
-fn choose_hydration_source(
+pub(crate) fn choose_hydration_source(
     repo: &RepoContext,
     target_wt: &Path,
     worktrees: &[WorktreeInfo],
     default_branch: &str,
     opts: &InitOptions,
-) -> Option<PathBuf> {
-    if let Some(explicit) = &opts.from {
-        let canon = canonicalize_with_parents(explicit);
-        if canon != target_wt && canon.is_dir() {
-            return Some(canon);
-        }
+) -> WtResult<Option<PathBuf>> {
+    if let Some(src) = opts.source(target_wt)? {
+        return Ok(Some(src));
     }
     if let Some(def_wt) = worktrees
         .iter()
         .find(|w| w.branch.as_deref() == Some(default_branch) && w.path != target_wt)
     {
-        return Some(def_wt.path.clone());
+        return Ok(Some(def_wt.path.clone()));
     }
     if !repo.is_bare && repo.repo_root != target_wt && repo.repo_root.is_dir() {
-        return Some(repo.repo_root.clone());
+        return Ok(Some(repo.repo_root.clone()));
     }
-    worktrees
+    Ok(worktrees
         .iter()
         .find(|w| w.path != target_wt && w.path.is_dir())
-        .map(|w| w.path.clone())
+        .map(|w| w.path.clone()))
 }
 
 fn current_branch_name(repo: &RepoContext, wt_path: &Path) -> Option<String> {

@@ -149,7 +149,7 @@ fn marker(path: &Path, r: &mut Inspection) -> bool {
 pub fn inspect(endpoints: &[(&Path, &Path)], wait: Duration) -> WtResult<Inspection> {
     inspect_scoped(endpoints, wait, ScanScope::CurrentUser)
 }
-fn inspect_scoped(
+pub(crate) fn inspect_scoped(
     endpoints: &[(&Path, &Path)],
     wait: Duration,
     scope: ScanScope,

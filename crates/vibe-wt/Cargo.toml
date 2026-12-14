@@ -21,6 +21,7 @@ forge-http = ["dep:reqwest"]
 
 [dependencies]
 jsonslug.workspace = true
+getrandom = { workspace = true }
 clap = { workspace = true }
 dirs = { workspace = true }
 glob = { workspace = true }

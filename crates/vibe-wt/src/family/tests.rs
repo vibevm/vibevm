@@ -145,3 +145,59 @@ fn wtf_lock_and_directory_refuse_symlinks() {
     assert!(s.change(|d| d.allocate()).is_err());
     assert!(!outside.path().join("absent").exists());
 }
+
+#[test]
+fn wtf_offline_inventory_backlink_index_preserves_missing_ambiguous_and_io_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let common = base.join("common");
+    fs::create_dir(&common).unwrap();
+    let common = common.canonicalize().unwrap();
+    let backlink = |id: &str, name: &str| {
+        let admin = common.join("worktrees").join(id);
+        fs::create_dir_all(&admin).unwrap();
+        fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", base.join(name).join(".git").display()),
+        )
+        .unwrap();
+    };
+    backlink("1", "missing-1");
+    backlink("2", "missing-2");
+    let porcelain = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| {
+                format!(
+                    "worktree {}\0HEAD abc\0detached\0\0",
+                    base.join(name).display()
+                )
+            })
+            .collect::<String>()
+            .into_bytes()
+    };
+    let bytes = porcelain(&["main", "missing-1", "missing-2"]);
+    let inv = inventory::parse(&common, &bytes).unwrap();
+    assert!(inv["worktrees/1"].path.ends_with("missing-1"));
+    assert!(inv["worktrees/2"].path.ends_with("missing-2"));
+    assert!(
+        inventory::parse(&common, &porcelain(&["main", "unbacked"]))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("cannot confirm offline worktree identity")
+    );
+    backlink("dup_b", "missing-1");
+    assert!(
+        inventory::parse(&common, &bytes)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("ambiguous offline worktree identity")
+    );
+    fs::create_dir(common.join("worktrees/broken")).unwrap();
+    assert!(matches!(
+        inventory::parse(&common, &bytes),
+        Err(crate::WtError::Io { .. })
+    ));
+}

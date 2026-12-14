@@ -31,6 +31,27 @@ pub type WtResult<T> = Result<T, WtError>;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtError {
+    /// A cooperating process holds the permanent worktree lock.
+    #[error(
+        "cannot use or modify worktree `{worktree}`: currently leased by agent `{agent}` (pid {pid}, since {since}); {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
+    )]
+    WorktreeLeased {
+        worktree: String,
+        agent: String,
+        pid: u32,
+        since: String,
+        remedy: String,
+    },
+    /// Removing the donor would break links in surviving checkouts.
+    #[error(
+        "cannot remove worktree `{target}`: surviving worktrees hold symlinks into it ({borrowers}); re-hydrate the borrowers first: {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
+    )]
+    IncomingSymlinkBorrowers {
+        target: String,
+        borrowers: String,
+        remedy: String,
+    },
+
     /// A requested capability was not included in this build.
     #[error(
         "{action} unavailable: {feature}; fix: {hint} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
@@ -185,7 +206,7 @@ pub enum WtError {
 
     /// One or more repository-defined hooks have not been approved.
     #[error(
-        "unapproved {phase} hook(s) for `{repo_key}` ({commands:?}); approve via `vwt approvals add` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
+        "unapproved {phase} hook configuration for `{repo_key}` ({commands:?}); approve via `vwt hooks approve` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     HookApprovalRequired {
         /// Exact repository key (`git-common-dir`).
@@ -224,7 +245,7 @@ pub enum WtError {
 
     /// Worktree contains uncommitted modifications or untracked files.
     #[error(
-        "worktree `{path}` has uncommitted changes ({detail}); commit or stash changes, or pass `--force` to record a `refs/vwt-backup/<branch>` safety commit (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
+        "worktree `{path}` has uncommitted changes ({detail}); commit or stash changes, or pass `--force` to record a `refs/vwt/backup/<branch>` safety commit (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     DirtyWorktree {
         /// Path of the dirty worktree.
@@ -259,11 +280,23 @@ pub enum WtError {
 
     /// Requested worktree or branch target could not be resolved.
     #[error(
-        "no matching worktree or branch found for `{query}`; run `vwt list` or pass `--create` to create a new branch worktree (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
+        "no open worktree or local branch matches `{query}`; run `vwt list` to inspect open worktrees, or `vwt switch -c <branch>` to create a new branch worktree (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     WorktreeNotFound {
         /// User-supplied branch or path query.
         query: String,
+    },
+    /// A branch exists but has no checkout.
+    #[error(
+        "branch `{branch}` exists locally, but has no open worktree folder; run `vwt switch {branch}` to open a folder for it, `git branch -d {branch}` (or `git branch -D {branch}`) to delete the branch, or `vwt list` to inspect open worktrees (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
+    )]
+    BranchNotCheckedOut { branch: String },
+    /// An existing checkout occupies the computed destination.
+    #[error("cannot open `{requested_branch}` at `{path}` because that folder overlaps an active worktree currently on `{}`; run `vwt switch {requested_branch} --path <dir>` to open `{requested_branch}` elsewhere, or `vwt relocate {path} --reapply-template` to relocate the existing folder (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)", occupant_branch.as_deref().unwrap_or("detached HEAD"))]
+    WorktreePathOccupied {
+        requested_branch: String,
+        path: PathBuf,
+        occupant_branch: Option<String>,
     },
 
     /// Requested `-` shorthand without any recorded previous worktree.

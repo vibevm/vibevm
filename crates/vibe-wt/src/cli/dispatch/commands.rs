@@ -21,7 +21,6 @@ fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
 
 pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResult<()> {
     let all = match command {
-        WtCommand::Df(c) => Some(c.all),
         WtCommand::List(c) => Some(c.all),
         _ => None,
     };
@@ -40,14 +39,34 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
             | StepSubcommand::Relocate { dry_run, .. } => *dry_run,
             StepSubcommand::Push(c) | StepSubcommand::Publish(c) => c.dry_run,
         },
-        WtCommand::Trash(c) => !matches!(c.action, TrashSubcommand::Empty { dry_run: true, .. }),
+        WtCommand::Trash(c) => !matches!(
+            c.action,
+            TrashSubcommand::Empty { dry_run: true, .. }
+                | TrashSubcommand::Restore { dry_run: true, .. }
+        ),
+        WtCommand::Squash(c) => !c.dry_run,
+        WtCommand::Rebase(c) => !c.dry_run,
+        WtCommand::Advance(c) => !c.dry_run,
+        WtCommand::Publish(c) => !c.dry_run,
+        WtCommand::Swap(c) => !c.dry_run,
+        WtCommand::Relocate(c) => !c.dry_run,
+        WtCommand::Status(_)
+        | WtCommand::Undo(_)
+        | WtCommand::Resources(_)
+        | WtCommand::Sleep(_)
+        | WtCommand::Wake(_)
+        | WtCommand::Switch(_) => false,
         WtCommand::Prune(c) => !c.dry_run,
-        WtCommand::Doctor(_)
-        | WtCommand::Eval(_)
-        | WtCommand::Hooks(_)
-        | WtCommand::Merge(_)
-        | WtCommand::Remove(_)
-        | WtCommand::ForEach(_) => true,
+        WtCommand::Merge(c) => !c.dry_run,
+        // Removal must complete read-only preflight before initializing the store.
+        WtCommand::Remove(_) => false,
+        WtCommand::Hooks(c) => matches!(
+            c.action,
+            HooksSubcommand::Status { .. }
+                | HooksSubcommand::Logs { .. }
+                | HooksSubcommand::Cancel { .. }
+        ),
+        WtCommand::Eval(_) | WtCommand::ForEach(_) => true,
         // Switch, family and syncdb initialize inside their validated handlers.
         _ => false,
     };
@@ -82,7 +101,7 @@ pub(super) fn output_path(p: &Path, policy: DisplayPolicy) -> WtResult<()> {
     };
     Ok(())
 }
-fn config(repo: &RepoContext, env: &WtEnv) -> WtResult<ResolvedConfig> {
+pub(super) fn config(repo: &RepoContext, env: &WtEnv) -> WtResult<ResolvedConfig> {
     ResolvedConfig::load(
         repo,
         repo.worktree_root.as_deref(),
@@ -108,46 +127,108 @@ pub(super) fn eval(cwd: &Path, env: &WtEnv, c: &EvalArgs, p: DisplayPolicy) -> W
         }
     }
 }
-pub(super) fn trash(cwd: &Path, c: &TrashSubcommand, p: DisplayPolicy) -> WtResult<()> {
-    let common = RepoContext::discover(cwd)?.git_common_dir;
-    output(
-        match c {
-            TrashSubcommand::Status => crate::ops_trash::trash_status(&common)?,
-            TrashSubcommand::Empty { wait, dry_run } => {
-                crate::ops_trash::trash_empty(&common, *wait, *dry_run)?
-            }
-        },
-        p,
-    )
-}
-pub(super) fn hooks(cwd: &Path, c: &HooksSubcommand, p: DisplayPolicy) -> WtResult<()> {
-    use crate::hooks::*;
+pub(super) fn trash(
+    cwd: &Path,
+    env: &WtEnv,
+    c: &TrashSubcommand,
+    p: DisplayPolicy,
+) -> WtResult<()> {
+    use crate::ops_trash::*;
+    use render_w2::*;
     let common = RepoContext::discover(cwd)?.git_common_dir;
     match c {
-        HooksSubcommand::Status { run_id, wait } => {
-            if *wait {
-                let id = run_id
-                    .as_deref()
-                    .ok_or_else(|| invalid("supply a run id with hooks status --wait"))?;
-                hook_logs(&common, id, true, io::sink())?;
-            }
-            output(hook_status(&common, run_id.as_deref())?, p)
+        TrashSubcommand::Status => show(&trash_status(&common)?, p, print_trash_status_human),
+        TrashSubcommand::Empty { wait, dry_run } => show(
+            &trash_empty(&common, *wait, *dry_run)?,
+            p,
+            print_trash_empty_human,
+        ),
+        TrashSubcommand::Restore { id, dry_run } => show(
+            &trash_restore(cwd, env, id.as_deref(), *dry_run)?,
+            p,
+            print_trash_restore_human,
+        ),
+    }
+}
+pub(super) fn hooks(
+    cwd: &Path,
+    env: &WtEnv,
+    c: &HooksSubcommand,
+    yes: bool,
+    is_tty: bool,
+    p: DisplayPolicy,
+) -> WtResult<()> {
+    use crate::hooks::*;
+    use crate::ops_inspect::{run_approvals_with_consent, run_revoke_approvals};
+    use render_w2::*;
+    let resolve = |repo: &RepoContext, id: &Option<String>, cancel| match id {
+        Some(id) => Ok(id.clone()),
+        None => resolve_worktree_run_id(
+            &repo.git_common_dir,
+            repo.worktree_root.as_deref().ok_or_else(|| {
+                invalid("cannot infer hook run outside a checked-out worktree; pass <RUN_ID>")
+            })?,
+            cancel,
+        ),
+    };
+    match c {
+        HooksSubcommand::Approved { all } => print_approvals_report(
+            &run_approvals(cwd, env, &ApprovalsAction::List { all: *all })?,
+            p,
+        ),
+        HooksSubcommand::Approve { commands } => print_approvals_report(
+            &run_approvals_with_consent(
+                cwd,
+                env,
+                &ApprovalsAction::Add {
+                    commands: commands.clone(),
+                },
+                yes,
+                is_tty,
+                true,
+            )?,
+            p,
+        ),
+        HooksSubcommand::Revoke { commands, all } => {
+            print_approvals_report(&run_revoke_approvals(cwd, env, commands, *all)?, p)
         }
-        HooksSubcommand::Logs { run_id, follow } => match p {
-            DisplayPolicy::Json => {
-                let mut buf = Vec::new();
-                hook_logs(&common, run_id, *follow, &mut buf)?;
-                print_json(&json!({"run_id":run_id,"logs":String::from_utf8_lossy(&buf)}))
+        HooksSubcommand::Status { run_id, wait } => {
+            let repo = RepoContext::discover(cwd)?;
+            let common = &repo.git_common_dir;
+            let status = if *wait {
+                let id = resolve(&repo, run_id, false)?;
+                hook_logs(common, &id, true, io::sink())?;
+                hook_status(common, Some(&id))?
+            } else {
+                hook_status(common, run_id.as_deref())?
+            };
+            show(&status, p, print_hooks_status_human)
+        }
+        HooksSubcommand::Logs { run_id, follow } => {
+            let repo = RepoContext::discover(cwd)?;
+            let common = &repo.git_common_dir;
+            let run_id = &resolve(&repo, run_id, false)?;
+            match p {
+                DisplayPolicy::Json => {
+                    let mut buf = Vec::new();
+                    hook_logs(&common, run_id, *follow, &mut buf)?;
+                    print_json(&json!({"run_id":run_id,"logs":String::from_utf8_lossy(&buf)}))
+                }
+                DisplayPolicy::Quiet => hook_logs(&common, run_id, *follow, io::sink()),
+                _ => hook_logs(&common, run_id, *follow, io::stdout().lock()),
             }
-            DisplayPolicy::Quiet => hook_logs(&common, run_id, *follow, io::sink()),
-            _ => hook_logs(&common, run_id, *follow, io::stdout().lock()),
-        },
+        }
         HooksSubcommand::Cancel { run_id } => {
-            cancel_hook(&common, run_id)?;
-            output(json!({"run_id":run_id,"cancel_requested":true}), p)
+            let repo = RepoContext::discover(cwd)?;
+            let id = resolve(&repo, run_id, true)?;
+            cancel_hook(&repo.git_common_dir, &id)?;
+            show(&json!({"run_id":id,"cancel_requested":true}), p, |_| {
+                println!("Cancellation requested for {}", safe_text(&id))
+            })
         }
     }
 }
+
 fn selected(repo: &RepoContext, cwd: &Path, target: Option<&str>) -> WtResult<PathBuf> {
     let Some(t) = target else {
         return repo
@@ -162,7 +243,7 @@ fn selected(repo: &RepoContext, cwd: &Path, target: Option<&str>) -> WtResult<Pa
         .map(|r| r.path)
         .ok_or_else(|| invalid("select a registered worktree branch or path"))
 }
-struct CopyProgress(crate::display::ProgressRow);
+pub(super) struct CopyProgress(pub(super) crate::display::ProgressRow);
 impl vibe_reflink::ProgressSink for CopyProgress {
     fn update(&self, p: vibe_reflink::CopyProgress) {
         self.0.set_position(p.copied_bytes_written);
@@ -245,16 +326,7 @@ pub(super) fn step(
         }
         _ => crate::step::run(cwd, c, p)?,
     };
-    if let Some(text) = value["diff"].as_str()
-        && !matches!(p, DisplayPolicy::Quiet | DisplayPolicy::Json)
-    {
-        for line in text.lines() {
-            println!("{}", safe_text(line));
-        }
-        Ok(())
-    } else {
-        output(value, p)
-    }
+    output(value, p)
 }
 pub(super) fn doctor(cwd: &Path, env: &WtEnv, policy: DisplayPolicy) -> WtResult<()> {
     let report = crate::ops_inspect::run_doctor(cwd, env)?;
@@ -285,7 +357,21 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
                     Some(false) => "clean",
                     None => "unknown",
                 },
-                text("path"),
+                format!(
+                    "{} lifetime={}{}{}",
+                    text("path"),
+                    text("lifetime_policy"),
+                    if row["lifetime_expired"] == true {
+                        " [expired]"
+                    } else {
+                        ""
+                    },
+                    if row["sleeping"] == true {
+                        " [sleeping]"
+                    } else {
+                        ""
+                    }
+                ),
                 row["hook"]
                     .as_str()
                     .map(|s| format!(" hook={}", safe_text(s)))
@@ -303,4 +389,179 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
         print_json(&report)?
     }
     Ok(())
+}
+
+pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
+    match cmd {
+        WtCommand::Trash(c) => matches!(
+            c.action,
+            TrashSubcommand::Empty { dry_run: true, .. }
+                | TrashSubcommand::Restore { dry_run: true, .. }
+        ),
+        WtCommand::Diff(c) => c.dry_run,
+        WtCommand::Squash(c) => c.dry_run,
+        WtCommand::Rebase(c) => c.dry_run,
+        WtCommand::Advance(c) => c.dry_run,
+        WtCommand::Publish(c) => c.dry_run,
+        WtCommand::Swap(c) => c.dry_run,
+        WtCommand::Relocate(c) => c.dry_run,
+        WtCommand::Df(_) | WtCommand::Doctor(_) => true,
+        WtCommand::Status(c) => c.until.is_none(),
+        WtCommand::Init(c) => c.dry_run,
+        WtCommand::Sleep(c) => c.dry_run,
+        WtCommand::Prune(c) => c.dry_run,
+        WtCommand::Resources(c) => {
+            matches!(c.action, crate::cli::ResourcesSubcommand::Status { .. })
+        }
+        WtCommand::Undo(c) => c.dry_run || c.list,
+        WtCommand::Merge(c) => c.dry_run,
+        WtCommand::Switch(c) => c.dry_run,
+        WtCommand::Remove(c) => c.dry_run,
+        WtCommand::Step(c) => matches!(
+            &c.action,
+            StepSubcommand::Promote { dry_run: true, .. }
+                | StepSubcommand::Relocate { dry_run: true, .. }
+        ),
+        _ => false,
+    }
+}
+pub(super) fn dispatch_dry_run(
+    command: WtCommand,
+    yes: bool,
+    verbose: bool,
+    cwd: &Path,
+    env: &WtEnv,
+    policy: DisplayPolicy,
+    ready: Option<&ReadyCallback<'_>>,
+) -> WtResult<()> {
+    use crate::ops_dry_run::*;
+    fn show<T: Serialize>(
+        policy: DisplayPolicy,
+        r: T,
+        summary: impl FnOnce(T) -> Vec<String>,
+    ) -> WtResult<()> {
+        match policy {
+            DisplayPolicy::Json => print_json(&r),
+            DisplayPolicy::Quiet => Ok(()),
+            _ => {
+                for line in summary(r) {
+                    println!("{}", safe_text(&line));
+                }
+                Ok(())
+            }
+        }
+    }
+    match command {
+        WtCommand::Init(c) => render_w4::init_preview(cwd, env, c, yes, policy, ready),
+        WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
+        WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
+        WtCommand::Prune(c) => {
+            let r = run_prune_observed(
+                cwd,
+                env,
+                &PruneOptions {
+                    dry_run: true,
+                    min_age_secs: parse_duration_secs(&c.min_age)?,
+                    foreground: c.foreground,
+                    yes,
+                    is_tty: false,
+                },
+                None,
+            )?;
+            render_w4::prune(&r, env, policy, false)
+        }
+        WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
+        WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),
+        WtCommand::Rebase(c) => verbs::rebase(cwd, env, c, policy, false),
+        WtCommand::Advance(c) => verbs::advance(cwd, env, c, policy, false),
+        WtCommand::Publish(c) => verbs::publish(cwd, env, c, policy, true),
+        WtCommand::Swap(c) => verbs::swap(cwd, env, c, policy, false),
+        WtCommand::Doctor(_) => doctor(cwd, env, policy),
+        WtCommand::Df(c) => render_w1::run_and_render_df(cwd, env, c.all, policy),
+        WtCommand::Status(c) => verbs::status(cwd, env, c, policy),
+        WtCommand::Undo(c) => verbs::undo(cwd, env, c, (yes, false), policy),
+        WtCommand::Relocate(c) => verbs::relocate(cwd, env, c, policy),
+        WtCommand::Trash(c) => trash(cwd, env, &c.action, policy),
+        WtCommand::Step(c) => step(cwd, env, &c.action, policy, true),
+        WtCommand::Switch(c) => {
+            let opts = SwitchOptions {
+                target: c.target.unwrap_or_default(),
+                until: c.until,
+                create: c.create || c.child,
+                require_new_branch: c.child,
+                child: c.child,
+                no_stash: c.no_stash,
+                base: c.base,
+                path: c.path,
+                clobber: c.clobber,
+                link_mode: c.link_mode.map(Into::into),
+                no_init: c.no_init,
+                execute: c.execute.into_iter().chain(c.execute_args).collect(),
+                no_cd: c.no_cd,
+                yes,
+                ..Default::default()
+            };
+            let r = preview_switch(cwd, env, &opts)?;
+            let verb = if r.would_create_worktree {
+                "create and switch"
+            } else {
+                "switch"
+            };
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                vec![format!("Would {verb} to {}", r.target_path.display())]
+            })
+        }
+        WtCommand::Remove(c) => {
+            let opts = RemoveOptions {
+                reparent: c.reparent,
+                recursive: c.recursive,
+                target: c.target,
+                force: c.force,
+                force_delete: c.force_delete,
+                keep_branch: c.keep_branch,
+                foreground: c.foreground,
+                no_cd: c.no_cd,
+                yes,
+                is_tty: false,
+            };
+            let controls = RemovalControls {
+                strict_locks: c.strict_locks,
+                reap: c.reap,
+                kill_holders: c.kill_holders,
+                wait: wait(c.wait.as_deref())?,
+            };
+            let controls = (c.reap || c.kill_holders || c.wait.is_some() || c.strict_locks)
+                .then_some(controls);
+            let r = preview_remove_with_controls(
+                cwd,
+                env,
+                &opts,
+                controls,
+                c.purge_now,
+                c.confirm_kill,
+            )?;
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                format_remove_dry_run_human(&r)
+            })
+        }
+        WtCommand::Merge(c) => {
+            let opts = MergeOptions {
+                target: c.target.or(c.named_target),
+                rebase: c.rebase,
+                squash: c.squash,
+                message: c.message,
+                keep: c.keep,
+                yes,
+                ..Default::default()
+            };
+            let r = preview_merge_with_purge(cwd, env, &opts, c.purge_now)?;
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                format_merge_dry_run_human(&r)
+            })
+        }
+        _ => unreachable!(),
+    }
 }

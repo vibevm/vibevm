@@ -7,7 +7,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub(crate) mod exact;
 mod registry;
+pub use exact::ExactSlotReservation;
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -236,12 +238,26 @@ impl SlotAllocator {
             .map(|p| canonicalize_with_parents(p))
             .collect();
 
-        if !live_set.is_empty() {
-            state
-                .allocations
-                .retain(|rec| rec.path == canon_target || live_set.contains(&rec.path));
+        if self.lock_state(&canon_target)? == (true, false) {
+            return Err(WtError::SafetyGate{gate:"slot-releasing".into(),path:canon_target,reason:"worktree removal is still completing post-remove cleanup for this path; wait for removal to finish before reusing the path".into()});
         }
-
+        if !live_set.is_empty() {
+            for rec in std::mem::take(&mut state.allocations) {
+                if rec.path == canon_target
+                    || live_set.contains(&rec.path)
+                    || self.lock_state(&rec.path)?.0
+                {
+                    state.allocations.push(rec);
+                }
+            }
+        }
+        let quarantined = match self.state_path.parent().and_then(Path::parent) {
+            Some(c) => crate::hooks::unreleased::quarantined_slots(c)?,
+            None => BTreeSet::new(),
+        };
+        state
+            .allocations
+            .retain(|r| r.path != canon_target || !quarantined.contains(&r.slot));
         if let Some(existing) = state
             .allocations
             .iter_mut()
@@ -254,7 +270,8 @@ impl SlotAllocator {
             return Ok(result);
         }
 
-        let used: BTreeSet<u32> = state.allocations.iter().map(|r| r.slot).collect();
+        let mut used: BTreeSet<u32> = state.allocations.iter().map(|r| r.slot).collect();
+        used.extend(quarantined);
         let slot = if is_primary {
             0
         } else {
@@ -333,6 +350,12 @@ impl SlotAllocator {
             .collect())
     }
 
+    fn lock_state(&self, path: &Path) -> WtResult<(bool, bool)> {
+        match self.state_path.parent().and_then(Path::parent) {
+            Some(c) => crate::lease::inspect_worktree_lock_state_readonly(c, path),
+            None => Ok((false, false)),
+        }
+    }
     pub(crate) fn reclaim_vanished_records(
         &self,
         live_worktrees: &[PathBuf],
@@ -344,17 +367,15 @@ impl SlotAllocator {
             .map(|p| canonicalize_with_parents(p))
             .collect();
         let mut reclaimed = Vec::new();
-        state.allocations.retain(|rec| {
-            let keep = if live_set.is_empty() {
-                rec.path.exists()
+        for rec in std::mem::take(&mut state.allocations) {
+            if ((live_set.is_empty() || live_set.contains(&rec.path)) && rec.path.exists())
+                || self.lock_state(&rec.path)?.0
+            {
+                state.allocations.push(rec)
             } else {
-                live_set.contains(&rec.path) && rec.path.exists()
-            };
-            if !keep {
-                reclaimed.push(rec.clone());
+                reclaimed.push(rec)
             }
-            keep
-        });
+        }
         if !reclaimed.is_empty() {
             self.save_unlocked(&state)?;
         }
@@ -427,10 +448,7 @@ impl SlotAllocator {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn write_env_file(&self, worktree_path: &Path, vars: &SlotEnvVars) -> WtResult<PathBuf> {
-        let env_path = worktree_path.join(".env.vwt");
-        fs::write(&env_path, vars.to_env_file_contents())
-            .map_err(|err| WtError::io(&env_path, err))?;
-        Ok(env_path)
+        exact::write_env_file_with_hook(worktree_path, vars, || {})
     }
 
     fn acquire_lock(&self) -> WtResult<LockGuard> {
@@ -454,6 +472,9 @@ impl SlotAllocator {
         Ok(LockGuard(file))
     }
 
+    pub(crate) fn list_unlocked(&self) -> WtResult<Vec<SlotRecord>> {
+        Ok(self.load_unlocked()?.allocations)
+    }
     fn load_unlocked(&self) -> WtResult<SlotState> {
         match fs::read_to_string(&self.state_path) {
             Ok(raw) => toml::from_str(&raw).map_err(|err| WtError::ConfigParse {

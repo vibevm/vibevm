@@ -1,33 +1,31 @@
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
-
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
-
 mod commands;
+mod render_w1;
+use render_w1::*;
+mod render_w2;
+mod render_w3;
+mod render_w4;
 mod selection;
 mod startup;
-use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
-
-use serde::Serialize;
-use vibe_reflink::LinkMode;
-
+mod verbs;
 use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
 use crate::display::{DisplayPolicy, State, safe_text};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
-use crate::ops_inspect::{
-    ApprovalsAction, DfReport, ForEachReport, run_approvals, run_df, run_for_each,
-};
-use crate::ops_merge::{MergeOptions, run_merge};
+use crate::ops_inspect::{ApprovalsAction, DfReport, ForEachReport, run_approvals, run_df};
+use crate::ops_merge::{MergeOptions, run_merge_with_purge};
 use crate::ops_remove::{
     PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
-    run_remove_observed,
+    run_remove_observed, run_remove_with_controls,
 };
-use crate::ops_switch::{
-    InitOptions, SwitchOptions, run_init_with_display, run_switch_with_options,
-};
+use crate::ops_switch::{InitOptions, SwitchOptions, run_switch_with_options};
 use crate::ops_trash::drain_trash_with_placeholder;
-use crate::shell::shell_init;
+use serde::Serialize;
+pub use startup::print_bare_tty_summary;
+use std::io::{self, IsTerminal};
+use std::path::{Path, PathBuf};
+use vibe_reflink::LinkMode;
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
@@ -129,23 +127,39 @@ fn run(
     args.json = policy == DisplayPolicy::Json;
     args.offline |= host.offline || env.offline;
     effective_env.offline = args.offline;
+    let schedule = match &args.command {
+        WtCommand::Init(c) => c.hooks.schedule(),
+        WtCommand::Switch(c) => c.hooks.schedule(),
+        WtCommand::Merge(c) => c.hooks.schedule(),
+        _ => None,
+    };
+    let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
+    if commands::is_preview_command(&args.command) {
+        if !matches!(args.command, WtCommand::Doctor(_)) {
+            args.offline = true;
+            effective_env.offline = true;
+        }
+        return crate::hooks::with_scheduling(schedule, quiet_hooks, || {
+            crate::git::audit::without_preview_writes(|| {
+                let cwd = startup::resolve_readonly_cwd(&args)?;
+                commands::dispatch_dry_run(
+                    args.command,
+                    args.yes,
+                    args.verbose,
+                    &cwd,
+                    &effective_env,
+                    policy,
+                    ready,
+                )
+            })
+        });
+    }
     let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
         return Ok(());
     };
-    let schedule =
-        match &args.command {
-            WtCommand::Init(c) => (!c.hooks.foreground && (c.hooks.background || c.hooks.wait))
-                .then_some(c.hooks.wait),
-            WtCommand::Switch(c) => (!c.hooks.foreground && (c.hooks.background || c.hooks.wait))
-                .then_some(c.hooks.wait),
-            WtCommand::Merge(c) => (!c.foreground && (c.background || c.wait)).then_some(c.wait),
-            _ => None,
-        };
-    crate::hooks::with_scheduling(
-        schedule,
-        matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet),
-        || dispatch(args, &effective_env, host, policy, cwd, ready),
-    )
+    crate::hooks::with_scheduling(schedule, quiet_hooks, || {
+        dispatch(args, &effective_env, host, policy, cwd, ready)
+    })
 }
 fn dispatch(
     args: WtCli,
@@ -156,8 +170,20 @@ fn dispatch(
     ready: Option<&ReadyCallback<'_>>,
 ) -> WtResult<()> {
     let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
+    let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Sleep(c) => render_w4::sleep(&cwd, effective_env, c, policy),
+        WtCommand::Wake(c) => render_w4::wake(&cwd, effective_env, c, policy),
+        WtCommand::Resources(c) => render_w4::resources(
+            &cwd,
+            effective_env,
+            c,
+            args.yes,
+            is_tty,
+            args.verbose,
+            policy,
+        ),
         WtCommand::Syncdb(_) => super::syncdb::run(&cwd, policy),
         WtCommand::Agent(ref cmd) => super::agent_forward::forward(
             &super::agent_forward::global_flags(&args),
@@ -176,7 +202,7 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_init_with_display(&cwd, effective_env, &opts, policy)?;
+            let report = opts.run_with_force(&cwd, effective_env, policy, cmd.force)?;
             if let Some(f) = ready {
                 f(
                     report.hydrated_from.as_deref(),
@@ -188,11 +214,11 @@ fn dispatch(
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
                 println!(
-                    "Initialized {} (branch {}, slot {}, hydrated {} entries{})",
+                    "Initialized {} (branch {}, slot {}, hydrated {}{})",
                     safe_text(&report.worktree_path.to_string_lossy()),
                     safe_text(&report.branch),
                     report.slot,
-                    report.hydrated_entries.len(),
+                    crate::display::count_noun(report.hydrated_entries.len(), "entry", "entries"),
                     if report.dry_run { ", dry-run" } else { "" }
                 );
             }
@@ -222,6 +248,7 @@ fn dispatch(
             }
             let opts = SwitchOptions {
                 target: SwitchOptions::require_target(cmd.target)?,
+                until: cmd.until,
                 create: cmd.create,
                 require_new_branch: cmd.child,
                 child: cmd.child,
@@ -237,11 +264,13 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
+            let owned_runtime =
+                selection::build_runtime(args.offline, effective_env, host.transport.is_some())?;
             let report = run_switch_with_options(
                 &cwd,
                 effective_env,
                 &opts,
-                &selection::runtime(policy, args.offline, host),
+                &owned_runtime.as_switch_runtime(policy, host),
             )?;
             if let Some(f) = ready.filter(|_| cmd.create && !cmd.no_init) {
                 let source = if report.created {
@@ -268,6 +297,15 @@ fn dispatch(
                     safe_text(&report.target_path.to_string_lossy())
                 );
             }
+            if policy != DisplayPolicy::Quiet {
+                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
+                    &cwd,
+                    effective_env,
+                    policy,
+                    Some(&report.target_path),
+                    &[],
+                )
+            }
             if let Some(code) = report.executed_exit_code
                 && code != 0
             {
@@ -278,7 +316,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, args.json, args.plain),
+        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, policy, args.plain),
         WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
@@ -304,15 +342,19 @@ fn dispatch(
                     })
                 })
                 .transpose()?;
-            let report =
-                run_remove_observed(&cwd, effective_env, &opts, controls, host.on_removed)?;
+            let report = run_remove_with_controls(
+                &cwd,
+                effective_env,
+                &opts,
+                controls,
+                cmd.purge_now,
+                cmd.confirm_kill,
+                host.on_removed,
+            )?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Removed worktree {}",
-                    safe_text(&report.worktree_path.to_string_lossy())
-                );
+                print_remove_human(&report, footer);
             }
             Ok(())
         }
@@ -326,18 +368,7 @@ fn dispatch(
                 is_tty,
             };
             let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
-            if args.json {
-                print_json(&report)?;
-            } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Prune ({}): {} candidate(s), {} skipped, {} orphan slot(s) reclaimed",
-                    if report.dry_run { "dry-run" } else { "applied" },
-                    report.candidates.len(),
-                    report.skipped.len(),
-                    report.reclaimed_orphan_slots.len()
-                );
-            }
-            Ok(())
+            render_w4::prune(&report, effective_env, policy, footer)
         }
         WtCommand::Merge(cmd) => {
             let opts = MergeOptions {
@@ -347,24 +378,24 @@ fn dispatch(
                 squash: cmd.squash,
                 message: cmd.message,
                 keep: cmd.keep,
-                foreground: cmd.foreground,
+                foreground: cmd.hooks.is_foreground(),
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_merge(&cwd, effective_env, &opts)?;
+            let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
+            if policy != DisplayPolicy::Quiet {
+                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
+                    &cwd,
+                    effective_env,
+                    policy,
+                    report.target_worktree_synced.as_deref(),
+                    &[&report.target_branch, &report.source_branch],
+                )
+            }
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Merged {} -> {} ({} -> {})",
-                    safe_text(&report.source_branch),
-                    safe_text(&report.target_branch),
-                    &report.old_target_oid[..report.old_target_oid.len().min(8)],
-                    &report.new_target_oid[..report.new_target_oid.len().min(8)]
-                );
-                if let Some(reason) = report.preserved_reason {
-                    println!("{}", safe_text(&reason));
-                }
+                print_merge_human(&report, footer);
             }
             Ok(())
         }
@@ -385,11 +416,17 @@ fn dispatch(
             Ok(())
         }
         WtCommand::ForEach(cmd) => {
-            let report = run_for_each(&cwd, effective_env, &cmd.argv)?;
+            let report = crate::ops_inspect::run_for_each_with_capture(
+                &cwd,
+                effective_env,
+                &cmd.argv,
+                args.json,
+                cmd.capture_output,
+            )?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_for_each(&report);
+                render_w2::print_for_each_human(&report, cmd.capture_output);
             }
             if let Some(failed) = report.results.iter().find(|r| !r.success) {
                 return Err(WtError::CommandExit {
@@ -406,25 +443,27 @@ fn dispatch(
                 ApprovalsSubcommand::Clear { all } => ApprovalsAction::Clear { all },
             };
             let report = run_approvals(&cwd, effective_env, &action)?;
-            if args.json {
-                print_json(&report)?;
-            } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Approvals ({}): {} project(s)",
-                    report.action,
-                    report.projects.len()
-                );
-            }
-            Ok(())
+            render_w2::print_approvals_report(&report, policy)
         }
         WtCommand::Shell(_) | WtCommand::ShellInit(_) | WtCommand::Statusline(_) => {
             unreachable!("handled before recovery")
         }
         WtCommand::Recover => commands::output_path(&cwd, policy),
-        WtCommand::Hooks(c) => commands::hooks(&cwd, &c.action, policy),
+        WtCommand::Hooks(c) => {
+            commands::hooks(&cwd, effective_env, &c.action, args.yes, is_tty, policy)
+        }
         WtCommand::Eval(c) => commands::eval(&cwd, effective_env, &c, policy),
         WtCommand::Step(c) => commands::step(&cwd, effective_env, &c.action, policy, args.offline),
-        WtCommand::Trash(c) => commands::trash(&cwd, &c.action, policy),
+        WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
+        WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy, footer),
+        WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy, footer),
+        WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy, footer),
+        WtCommand::Publish(c) => verbs::publish(&cwd, effective_env, c, policy, args.offline),
+        WtCommand::Swap(c) => verbs::swap(&cwd, effective_env, c, policy, footer),
+        WtCommand::Status(c) => verbs::status(&cwd, effective_env, c, policy),
+        WtCommand::Undo(c) => verbs::undo(&cwd, effective_env, c, (args.yes, is_tty), policy),
+        WtCommand::Relocate(c) => verbs::relocate(&cwd, effective_env, c, policy),
+        WtCommand::Trash(c) => commands::trash(&cwd, effective_env, &c.action, policy),
         WtCommand::Internal(cmd) => match cmd.action {
             InternalSubcommand::Complete { .. } | InternalSubcommand::RunPipeline { .. } => {
                 unreachable!("handled before recovery")
@@ -462,62 +501,4 @@ fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
     })?;
     println!("{encoded}");
     Ok(())
-}
-
-fn bytes(n: u64) -> String {
-    let mut value = n as f64;
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
-        if value < 1024.0 || unit == "TiB" {
-            return if unit == "B" {
-                format!("{n} B")
-            } else {
-                format!("{value:.1} {unit}")
-            };
-        }
-        value /= 1024.0;
-    }
-    unreachable!()
-}
-fn print_df_table(report: &DfReport) {
-    for entry in &report.entries {
-        let branch = entry.branch.as_deref().unwrap_or("(detached)");
-        println!(
-            "{:<16} {:<18} apparent={} physical={} saved={} {}",
-            safe_text(&entry.repo_name),
-            safe_text(branch),
-            bytes(entry.apparent_bytes),
-            bytes(entry.physical_bytes),
-            bytes(entry.cow_saved_bytes),
-            safe_text(&entry.worktree_path.to_string_lossy())
-        );
-    }
-    if report.entries.len() > 1 {
-        let percent = if report.total_apparent_bytes > 0 {
-            format!(
-                " ({:.1}%)",
-                100.0 * report.total_cow_saved_bytes as f64 / report.total_apparent_bytes as f64
-            )
-        } else {
-            String::new()
-        };
-        println!(
-            "TOTAL apparent={} physical={} saved={}{}",
-            bytes(report.total_apparent_bytes),
-            bytes(report.total_physical_bytes),
-            bytes(report.total_cow_saved_bytes),
-            percent
-        );
-    }
-}
-
-fn print_for_each(report: &ForEachReport) {
-    for r in &report.results {
-        let branch = r.branch.as_deref().unwrap_or("(detached)");
-        println!(
-            "[{}] {} ({})",
-            r.exit_code.unwrap_or(-1),
-            safe_text(branch),
-            safe_text(&r.worktree_path.to_string_lossy())
-        );
-    }
 }

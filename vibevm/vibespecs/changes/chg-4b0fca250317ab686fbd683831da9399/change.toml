@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-4b0fca250317ab686fbd683831da9399"
+selected_node = "."
+slug = "vwt-factcheck-polish-and-treemap-ux"
+title = "vwt factcheck fixes, forge REST/self-hosted bindings, read-only dry-run, and tinted switchable Treemap UX"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

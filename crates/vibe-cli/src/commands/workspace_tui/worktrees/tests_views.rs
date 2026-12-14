@@ -175,3 +175,120 @@ fn wtw2_ascii_connectors_and_wide_label_clipping() {
     let row = (0..40).map(|x| buf[(x, 2)].symbol()).collect::<String>();
     assert!(!row.chars().any(char::is_control));
 }
+
+fn measured_pair() -> WorkspaceApp {
+    let mut a = app(2, false);
+    a.purpose = Purpose::SelectWorktree {
+        originating_common: PathBuf::from("repo/.git"),
+        selected: None,
+    };
+    a.worktree_prefs.treemap_metric = TreemapMetric::Descendants;
+    a.color_policy = a.worktree_prefs.into();
+    for (node, mib) in a.worktrees.model.nodes.iter().zip([90, 10]) {
+        a.dir_cache.insert(DirMeta {
+            path: node.key.path.clone(),
+            disk_bytes: Some(mib << 20),
+            ..Default::default()
+        });
+    }
+    a
+}
+
+fn primary_rect(a: &WorkspaceApp) -> Rect {
+    a.worktrees
+        .layout
+        .tiles
+        .iter()
+        .find(|t| t.id == 0)
+        .unwrap()
+        .rect
+}
+
+#[test]
+fn wtw_treemap_metric_hotkey_pill_and_quick_action() {
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use search_everywhere::Action;
+    let mut a = measured_pair();
+    let area = |a: &WorkspaceApp| {
+        let r = primary_rect(a);
+        r.width * r.height
+    };
+    draw(&mut a, 120, 30);
+    let family = area(&a);
+    key(&mut a, K::Char('w'));
+    draw(&mut a, 120, 30);
+    assert_eq!(a.worktree_prefs.treemap_metric, TreemapMetric::DiskBytes);
+    let disk = area(&a);
+    assert!(disk > family);
+    key(&mut a, K::Char('ц'));
+    draw(&mut a, 120, 30);
+    assert_eq!(a.worktree_prefs.treemap_metric, TreemapMetric::Descendants);
+    assert_eq!(area(&a), family);
+    let &(pill, _) = a
+        .worktrees
+        .layout
+        .pills
+        .iter()
+        .find(|(_, c)| *c == 'w')
+        .unwrap();
+    let _ = a.worktree_mouse(&Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: pill.x,
+        row: pill.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    draw(&mut a, 120, 30);
+    assert_eq!(a.worktree_prefs.treemap_metric, TreemapMetric::DiskBytes);
+    assert_eq!(area(&a), disk);
+    let action = Action::ToggleWorktreeTreemapMetric;
+    assert!(a.allow_action(&action));
+    let _ = quick_actions::run(&mut a, action).unwrap();
+    draw(&mut a, 120, 30);
+    assert_eq!(a.worktree_prefs.treemap_metric, TreemapMetric::Descendants);
+    assert_eq!(area(&a), family);
+    a.dir_cache.insert(DirMeta {
+        path: a.worktrees.model.nodes[1].key.path.clone(),
+        disk_bytes: None,
+        ..Default::default()
+    });
+    for disk_mode in [true, false] {
+        key(&mut a, K::Char('w'));
+        let buf = draw(&mut a, 120, 30);
+        assert_eq!(a.worktrees.layout.fallback, disk_mode);
+        assert_eq!(a.worktrees.layout.cluster_total_bytes, None);
+        assert_eq!(area(&a), family);
+        assert!(buf.content.iter().all(|cell| cell.symbol() != "%"));
+    }
+}
+
+#[test]
+fn wtw_treemap_and_bricks_tinted_tiles_and_t0_ascii() {
+    use crate::commands::tree::tui::theme::{PaletteName, Role, Tier};
+    let mut a = measured_pair();
+    for view in [View::Treemap, View::Bricks] {
+        a.worktree_prefs.default_view = view;
+        for tier in [Tier::T3, Tier::T2, Tier::T0] {
+            a.theme = Theme::new(PaletteName::RosePine, tier);
+            let buf = draw(&mut a, 120, 30);
+            let r = primary_rect(&a);
+            if view == View::Bricks {
+                assert_eq!(r.height, 5);
+            }
+            if tier == Tier::T0 {
+                assert_eq!(buf[(r.x, r.y)].symbol(), "+");
+                assert_eq!(buf[(r.x + 1, r.y)].symbol(), "-");
+                assert_eq!(buf[(r.x, r.y + 1)].symbol(), "|");
+                continue;
+            }
+            let row = |dy: u16| {
+                (r.x + 1..r.right() - 1)
+                    .map(|x| buf[(x, r.y + dy)].symbol())
+                    .collect::<String>()
+            };
+            assert_ne!(buf[(r.x + 1, r.y + 2)].bg, a.theme.color(Role::Base));
+            assert!(row(1).contains("#7"));
+            assert!(row(2).contains("90.0 MiB (90%)"));
+            assert!(row(3).contains("[primary]"));
+        }
+    }
+}

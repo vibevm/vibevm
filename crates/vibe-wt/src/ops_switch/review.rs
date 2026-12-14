@@ -2,6 +2,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 use super::{SwitchOptions, branch_exists};
 use crate::{
+    WtEnv,
     display::DisplayPolicy,
     error::{WtError, WtResult},
     forge::{CliTransport, Forge, ForgeProvider, HttpTransport, Project},
@@ -39,7 +40,7 @@ fn invalid(reason: &str) -> WtError {
         reason: reason.into(),
     }
 }
-fn public_project(repo: &RepoContext) -> WtResult<Project> {
+pub(crate) fn bound_project(repo: &RepoContext, env: &WtEnv) -> WtResult<Project> {
     let raw = repo
         .git_checked(&repo.git_common_dir, &["remote", "get-url", "origin"])
         .map_err(|_| invalid("configure a trusted forge origin first"))?;
@@ -50,28 +51,83 @@ fn public_project(repo: &RepoContext) -> WtResult<Project> {
         web.to_owned()
     };
     let url = url::Url::parse(&web).map_err(|_| invalid("bind this forge instance explicitly"))?;
+    let web = if url.scheme() == "ssh" && url.username() == "git" && url.password().is_none() {
+        format!(
+            "https://{}{}",
+            url.host_str().ok_or_else(|| invalid("missing host"))?,
+            &url[url::Position::BeforePath..]
+        )
+    } else {
+        web
+    };
+    let url = url::Url::parse(&web).map_err(|_| invalid("invalid forge origin"))?;
+    let authority = &url[url::Position::BeforeHost..url::Position::AfterPort];
+    for binding in crate::config::load_trusted_user_forges(env)? {
+        let host = binding.host.to_ascii_lowercase();
+        let b_auth = host.strip_suffix(":443").unwrap_or(&host);
+        if b_auth == authority {
+            let kind = binding.kind.into_forge();
+            let suffix = match kind {
+                Forge::GitHub => "/api/v3",
+                Forge::GitLab => "/api/v4",
+                Forge::Gitea => "/api/v1",
+                _ => "",
+            };
+            let api = binding
+                .api_url
+                .unwrap_or_else(|| format!("https://{b_auth}{suffix}"));
+            return Project::new(kind, &web, &api).map_err(|_| invalid("invalid forge binding"));
+        }
+    }
     let (kind, api) = match (url.host_str(), url.port()) {
         (Some("github.com"), None) => (Forge::GitHub, "https://api.github.com"),
         (Some("gitlab.com"), None) => (Forge::GitLab, "https://gitlab.com/api/v4"),
         (Some("gitverse.ru"), None) => (Forge::GitVerse, "https://api.gitverse.ru"),
         (Some("codeberg.org"), None) => (Forge::Gitea, "https://codeberg.org/api/v1"),
         (Some("dev.azure.com"), None) => (Forge::Azure, "https://dev.azure.com"),
-        _ => return Err(invalid("bind this forge instance explicitly")),
+        _ => {
+            return Err(invalid(&format!(
+                "unsupported or unbound forge host `{authority}`; add a trusted [[forges]] entry in ~/.config/vwt/config.toml"
+            )));
+        }
     };
     Project::new(kind, &web, api).map_err(|_| invalid("invalid forge origin"))
 }
 
-pub(super) fn is_review(s: &str) -> bool {
+pub(crate) fn is_review(s: &str) -> bool {
     ["pr:", "mr:", "https://", "http://"]
         .iter()
         .any(|prefix| s.starts_with(prefix))
 }
 
-pub(super) fn resolve(
-    repo: &RepoContext,
+struct TempRefGuard<'a>(&'a RepoContext, String);
+impl Drop for TempRefGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self
+            .0
+            .git_checked(&self.0.git_common_dir, &["update-ref", "-d", &self.1]);
+    }
+}
+pub(super) struct VerifiedReview<'a> {
+    pub options: SwitchOptions,
+    pub number: u32,
+    pub oid: String,
+    dst: String,
+    guard: TempRefGuard<'a>,
+}
+impl VerifiedReview<'_> {
+    pub(super) fn publish_tracking_ref(&self) -> WtResult<()> {
+        let repo = self.guard.0;
+        repo.git_checked(&repo.git_common_dir, &["update-ref", &self.dst, &self.oid])?;
+        Ok(())
+    }
+}
+pub(super) fn fetch_verified_review<'a>(
+    repo: &'a RepoContext,
+    env: &WtEnv,
     opts: &SwitchOptions,
     rt: &SwitchRuntime<'_>,
-) -> WtResult<SwitchOptions> {
+) -> WtResult<VerifiedReview<'a>> {
     if rt.offline {
         return Err(invalid(
             "review lookup requires network; omit --offline or switch to an existing local branch",
@@ -86,7 +142,7 @@ pub(super) fn resolve(
     let provider = if let Some(p) = rt.provider {
         p
     } else {
-        owned = public_project(repo)?;
+        owned = bound_project(repo, env)?;
         &owned
     };
     let n = provider.parse(opts.target.trim()).ok_or_else(|| {
@@ -112,6 +168,7 @@ pub(super) fn resolve(
         .and_then(|s| s.to_str())
         .ok_or_else(|| invalid("cannot allocate temporary ref"))?;
     let tmp = format!("refs/vwt/fetch/{id}");
+    let guard = TempRefGuard(repo, tmp.clone());
     let mut verified = None;
     let result = (|| {
         for (src, spec) in plan {
@@ -154,16 +211,17 @@ pub(super) fn resolve(
             if !review.matches_oid(&oid) {
                 return Err(invalid("review head changed; retry before checkout"));
             }
-            repo.git_checked(&repo.git_common_dir, &["update-ref", dst, &oid])?;
-            verified = Some(oid);
+
+            verified = Some((oid, dst.to_owned()));
             break;
         }
         Ok(())
     })();
-    let cleanup = repo.git_checked(&repo.git_common_dir, &["update-ref", "-d", &tmp]);
+
     result?;
-    cleanup?;
-    let oid = verified.ok_or_else(|| invalid("no advertised review ref could be fetched"))?;
+
+    let (oid, dst) =
+        verified.ok_or_else(|| invalid("no advertised review ref could be fetched"))?;
     let target = format!("pr/{n}");
     let exists = branch_exists(repo, &target)?;
     if exists
@@ -176,10 +234,103 @@ pub(super) fn resolve(
             "local review branch differs from verified head; rename it before retrying",
         ));
     }
-    Ok(SwitchOptions {
+    let out = SwitchOptions {
         target,
         create: !exists,
-        base: Some(oid),
+        base: Some(oid.clone()),
         ..opts.clone()
+    };
+    Ok(VerifiedReview {
+        options: out,
+        number: n,
+        oid,
+        dst,
+        guard,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ResolvedConfig;
+    use crate::env::SecretToken;
+    use crate::forge::{ForgeError, Reply};
+    use std::{fs, process::Command};
+    const BIND: &str = r#"[[forges]]
+host = "git.corp.example"
+kind = "gitlab""#;
+    const HTTPS: &str = "https://git.corp.example/platform/core.git";
+    fn fixture(origin: &str) -> (tempfile::TempDir, RepoContext, WtEnv) {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("repo");
+        let mut git = Command::new("git");
+        assert!(
+            git.args(["init", "-q"])
+                .arg(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let repo = RepoContext::discover(&root).unwrap();
+        repo.git_checked(&root, &["remote", "add", "origin", origin])
+            .unwrap();
+        let mut env = WtEnv::empty();
+        let path = d.path().join("config.toml");
+        fs::write(&path, BIND).unwrap();
+        env.config_path = Some(path);
+        (d, repo, env)
+    }
+    struct GitLab;
+    impl HttpTransport for GitLab {
+        fn get(&self, u: &url::Url, _: &str, t: Option<&SecretToken>) -> Result<Reply, ForgeError> {
+            assert_eq!(
+                u.as_str(),
+                "https://git.corp.example/api/v4/projects/platform%2Fcore/merge_requests/9"
+            );
+            assert!(t.unwrap().expose() == "SYNTH_GL_TOKEN_9");
+            let body =
+                br#"{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","source_branch":"main"}"#;
+            Ok(Reply {
+                status: 200,
+                location: None,
+                body: body.to_vec(),
+            })
+        }
+    }
+    #[test]
+    fn bound_project_resolves_trusted_user_gitlab_and_strips_ssh_port() {
+        if std::env::var_os("VWT_TEST_GL_CHILD").is_none() {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact","ops_switch::review::tests::bound_project_resolves_trusted_user_gitlab_and_strips_ssh_port"]);
+            cmd.env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("VWT_TEST_GL_CHILD", "1")
+                .env("GITLAB_TOKEN", "SYNTH_GL_TOKEN_9");
+            assert!(cmd.status().unwrap().success());
+            return;
+        }
+        for origin in [HTTPS, "ssh://git@git.corp.example:2222/platform/core.git"] {
+            let (_d, r, e) = fixture(origin);
+            let p = bound_project(&r, &e).unwrap();
+            p.resolve(p.parse("mr:9").unwrap(), false, None, Some(&GitLab))
+                .unwrap();
+        }
+    }
+    #[test]
+    fn bound_project_ignores_repo_forges_and_malformed_repo_layers_load() {
+        let (_d, r, _) = fixture(HTTPS);
+        let root = &r.repo_root;
+        fs::write(root.join(".vwt.toml"), BIND).unwrap();
+        fs::write(root.join(".vwt.local.toml"), "forges = 123").unwrap();
+        let e = WtEnv::empty();
+        ResolvedConfig::load(&r, Some(root), &e, &Default::default()).unwrap();
+        let error = bound_project(&r, &e).err().unwrap().to_string();
+        assert!(error.contains("unbound forge host `git.corp.example`"));
+    }
+    #[test]
+    fn bound_project_rejects_unmatched_https_port() {
+        let (_d, r, e) = fixture("https://git.corp.example:8443/platform/core.git");
+        let error = bound_project(&r, &e).err().unwrap().to_string();
+        assert!(error.contains("unsupported or unbound forge host `git.corp.example:8443`"));
+    }
 }

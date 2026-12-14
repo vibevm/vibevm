@@ -19,6 +19,15 @@ fn ok(o: Output) -> Output {
     );
     o
 }
+fn latest_backup_ref(repo: &Path, branch: &str) -> String {
+    let prefix = format!("refs/vwt/backup/{branch}/");
+    git(repo, &["for-each-ref", "--format=%(refname)", &prefix])
+        .lines()
+        .rfind(|line| line.starts_with(&prefix))
+        .expect("missing backup ref")
+        .to_owned()
+}
+
 fn git(dir: &Path, args: &[&str]) -> String {
     text(
         &ok(Command::new("git")
@@ -171,7 +180,13 @@ fn uwt_plain_remove_keeps_unmerged_and_dirty_while_force_remove_retains_branch_a
     let oid = git(&f.repo, &["rev-parse", "refs/heads/forced"]);
     assert!(text(&out.stderr).contains(&oid));
     assert_eq!(
-        git(&f.repo, &["show", "refs/vwt-backup/forced:extra"]),
+        git(
+            &f.repo,
+            &[
+                "show",
+                &format!("{}:extra", latest_backup_ref(&f.repo, "forced"))
+            ]
+        ),
         "untracked"
     );
     ok(f.launch(&["+wt=clean", "+remove"], "", 0));
@@ -188,7 +203,13 @@ fn uwt_plain_merge_fast_forwards_and_force_merge_squashes_diverged_with_backup()
     assert!(!f.launched().exists());
     assert_eq!(git(&f.repo, &["show", "HEAD:extra"]), "untracked");
     assert_eq!(
-        git(&f.repo, &["show", "refs/vwt-backup/force:extra"]),
+        git(
+            &f.repo,
+            &[
+                "show",
+                &format!("{}:extra", latest_backup_ref(&f.repo, "force"))
+            ]
+        ),
         "untracked"
     );
     assert_eq!(

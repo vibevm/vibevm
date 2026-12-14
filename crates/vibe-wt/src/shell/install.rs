@@ -306,6 +306,10 @@ fn replace(p: &Path, from: &Option<Vec<u8>>, to: &Option<Vec<u8>>) -> WtResult<(
 /// ```
 pub fn configure(action: &ShellSubcommand, env: &WtEnv, policy: DisplayPolicy) -> WtResult<()> {
     let (a, install) = match action {
+        ShellSubcommand::Init(c) => {
+            print!("{}", super::shell_init_with_bin(c.shell, &c.cmd, &c.bin)?);
+            return Ok(());
+        }
         ShellSubcommand::Install(a) => (a, true),
         ShellSubcommand::Uninstall(a) => (a, false),
     };

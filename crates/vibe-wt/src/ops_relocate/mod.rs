@@ -33,6 +33,8 @@ pub enum Ownership {
 }
 #[derive(Serialize, Deserialize)]
 struct Move {
+    #[serde(default)]
+    id: String,
     old: PathBuf,
     new: PathBuf,
     admin: PathBuf,
@@ -187,18 +189,8 @@ pub fn relocate(
     wait: Duration,
     progress: Option<&dyn ProgressSink>,
 ) -> WtResult<serde_json::Value> {
-    transaction(
-        repo,
-        source,
-        to,
-        owner,
-        dry_run,
-        wait,
-        progress,
-        |ends, wait| require(ends, wait, repo.lock_scope),
-        |_, _| Ok(()),
-    )
-    .map_err(|err| crate::lock_guard::mutation_error(source, err))
+    relocate_with_before_done(repo, source, to, owner, dry_run, wait, progress, || Ok(()))
+        .map_err(|err| crate::lock_guard::mutation_error(source, err))
 }
 #[allow(clippy::too_many_arguments)]
 fn transaction(
@@ -212,6 +204,13 @@ fn transaction(
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
     boundary: impl Fn(&str, &Move) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
+    if dry_run && !crate::git::audit::is_preview() {
+        return crate::git::audit::without_preview_writes(|| {
+            transaction(
+                repo, source, to, owner, dry_run, wait, progress, require, boundary,
+            )
+        });
+    }
     let old = crate::git::canonicalize_with_parents(source);
     let parent = to
         .parent()
@@ -226,6 +225,21 @@ fn transaction(
     ownership(&new, owner)?;
     if new.starts_with(&old) || old.starts_with(&new) || new.starts_with(&repo.git_common_dir) {
         return Err(refused(&new, "overlapping or internal destination"));
+    }
+    let remedy = "wait for the active agent to exit, or keep working in a sibling via `vibe agent <agent> +child`";
+    let common = &repo.git_common_dir;
+    let mut _endpoint_leases: Vec<crate::lease::MutationLeaseGuard> = Vec::new();
+    let mut endpoints = vec![&old, &new];
+    endpoints.sort_unstable();
+    endpoints.dedup();
+    for ep in endpoints {
+        if dry_run {
+            crate::lease::ensure_unleased_strict_readonly(common, ep, remedy)?;
+        } else {
+            _endpoint_leases.push(crate::lease::acquire_mutation_lease_guard(
+                common, ep, remedy,
+            )?);
+        }
     }
     let dir = repo.git_common_dir.join("vwt/journal");
     let p = dir.join("relocate.json");
@@ -284,10 +298,13 @@ fn transaction(
             cross,
             stage: parent.join(format!(".vwt-stage-{id}")),
             trash,
+            id,
             manifest: String::new(),
             phase: "planned".into(),
         }
     };
+    let reloc_id =
+        crate::ops_journal::writers::relocate_journal_id(&m.stage, &m.trash, &m.new, &m.id)?;
     if dry_run {
         return serde_json::to_value(&m).map_err(|e| refused(&p, e.to_string()));
     }
@@ -370,6 +387,12 @@ fn transaction(
         healthy(repo, &m, &m.new)?;
         slots(repo, &m)?;
         let next = if m.cross { "quarantine" } else { "done" };
+        if next == "done" {
+            crate::ops_journal::writers::record_relocate_journal(
+                common, &reloc_id, &m.old, &m.new,
+            )?;
+            boundary("before-done", &m)?;
+        }
         phase(&p, &mut m, next)?;
     }
     if m.phase == "quarantine" {
@@ -385,6 +408,8 @@ fn transaction(
             )?;
         }
         verify::matches(&m.trash, &m.manifest, false)?;
+        crate::ops_journal::writers::record_relocate_journal(common, &reloc_id, &m.old, &m.new)?;
+        boundary("before-done", &m)?;
         phase(&p, &mut m, "done")?;
     }
     let mut report = serde_json::to_value(&m).map_err(|e| refused(&p, e.to_string()))?;
@@ -425,7 +450,7 @@ fn warnings(m: &Move) -> Vec<PathBuf> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(from: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(from: &Path, to: &Path) -> WtResult<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let path =
         |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|e| refused(p, e.to_string()));
@@ -456,7 +481,7 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(from: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(from: &Path, to: &Path) -> WtResult<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     #[allow(unsafe_code, reason = "Win32 no-replace rename")]
@@ -482,9 +507,88 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "The platform no-replace rename API publishes only into a vacant destination."
 )]
-fn publish(_: &Path, to: &Path) -> WtResult<()> {
+pub(crate) fn publish(_: &Path, to: &Path) -> WtResult<()> {
     Err(refused(to, "no atomic no-replace rename on this platform"))
 }
 
 #[cfg(test)]
+#[test]
+fn lease_guard_and_zero_write_preview_with_injected_probe() {
+    use std::fs;
+    let (t, repo, linked) = crate::ops_journal::writers::linked_fixture();
+    let common = &repo.git_common_dir;
+    let vwt = common.join("vwt");
+    let dest = t.path().join("dest");
+    let run = |dry| {
+        transaction(
+            &repo,
+            &linked,
+            &dest,
+            Ownership::AttestedRelease,
+            dry,
+            Duration::ZERO,
+            None,
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    };
+    assert!(!vwt.exists());
+    run(true).unwrap();
+    assert!(!vwt.exists());
+    assert!(!dest.exists());
+    let lease = crate::lease::acquire_agent_lease(common, &linked, None, "agent").unwrap();
+    for dry in [true, false] {
+        assert!(matches!(run(dry), Err(WtError::WorktreeLeased { .. })));
+        assert!(!dest.exists());
+    }
+    let record = fs::read_dir(vwt.join("leases"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .unwrap();
+    let bytes = fs::read(&record).unwrap();
+    drop(lease);
+    fs::write(&record, bytes).unwrap();
+    run(false).unwrap();
+    assert!(!record.exists());
+    assert!(!linked.exists() && dest.is_dir());
+}
+
+#[cfg(test)]
 mod tests;
+
+/// ```
+/// let _ = vibe_wt::ops_relocate::relocate_with_before_done;
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn relocate_with_before_done(
+    repo: &RepoContext,
+    source: &Path,
+    to: &Path,
+    owner: Ownership,
+    dry_run: bool,
+    wait: Duration,
+    progress: Option<&dyn ProgressSink>,
+    hook: fn() -> WtResult<()>,
+) -> WtResult<serde_json::Value> {
+    transaction(
+        repo,
+        source,
+        to,
+        owner,
+        dry_run,
+        wait,
+        progress,
+        |ends, w| require(ends, w, repo.lock_scope),
+        |phase, _| {
+            if phase == "before-done" {
+                hook()
+            } else {
+                Ok(())
+            }
+        },
+    )
+}

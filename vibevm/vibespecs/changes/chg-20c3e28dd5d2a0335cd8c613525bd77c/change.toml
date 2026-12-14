@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-20c3e28dd5d2a0335cd8c613525bd77c"
+selected_node = "."
+slug = "vwt-ux-2026-12"
+title = "Unified vwt UX, orthogonal CLI grammar, 24h cache-free trash & 6-verb undo, status/errors, and Rule 8 resource ownership & lifetimes"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

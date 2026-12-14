@@ -83,7 +83,7 @@ pub enum StepSubcommand {
     Push(PushArgs),
     /// Publish a branch to a remote.
     Publish(PushArgs),
-    /// Exchange branches between worktrees.
+    /// Exchange branches between worktrees. Resume an interrupted exchange by worktree path.
     Promote {
         /// Branch to promote.
         branch: Option<String>,
@@ -117,7 +117,7 @@ pub enum StepSubcommand {
         #[arg(long)]
         wait: Option<String>,
         /// Request relocation even if ordinary checks warn.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         force: bool,
         /// Attest that the external owner released this unmanaged checkout.
         #[arg(long)]
@@ -145,7 +145,7 @@ pub struct PushArgs {
     /// Destination branch.
     #[arg(long)]
     pub to: Option<String>,
-    /// Require a lease when replacing a remote ref.
+    /// Guard only the remote destination ref with a lease; local refs are not protected.
     #[arg(long)]
     pub force_with_lease: bool,
     /// Allow publishing from a dirty working tree.

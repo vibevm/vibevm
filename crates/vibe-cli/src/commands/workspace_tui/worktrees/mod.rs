@@ -16,7 +16,7 @@ mod executor;
 mod recovery;
 #[cfg(test)]
 mod tests_actions;
-pub(super) use actions::WorktreeJobRequest;
+pub(super) use actions::{WorktreeJobRequest, format_keybar};
 mod bricks;
 mod embedded;
 mod input;
@@ -33,6 +33,8 @@ mod tests_views;
 mod treemap;
 #[derive(Default)]
 pub(super) struct Worktrees {
+    pub(crate) selector_prompt: Option<(String, Option<String>)>,
+    pub(crate) selector_create: Option<super::SelectorChoice>,
     dialog: Option<dialogs::Dialog>,
     model: WorktreeModel,
     selected: Option<SelectionKey>,
@@ -56,6 +58,7 @@ struct Layout {
     pills: Vec<(Rect, char)>,
     page_size: usize,
     fallback: bool,
+    cluster_total_bytes: Option<u64>,
 }
 struct Tile {
     id: usize,
@@ -178,6 +181,7 @@ impl WorkspaceApp {
         use search_everywhere::{Action::*, WorktreeView};
         match action {
             ToggleWorktreeFamily => self.toggle_worktree_pref('h'),
+            ToggleWorktreeTreemapMetric => self.toggle_worktree_pref('w'),
             ToggleWorktreeColor => self.toggle_worktree_pref('c'),
             WorktreeNewChild => {
                 let _ = self.worktree_key(KeyEvent::new(K::Char('n'), KeyModifiers::NONE));

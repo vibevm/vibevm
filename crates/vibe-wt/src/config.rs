@@ -8,6 +8,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+mod user_prefs;
+pub use user_prefs::{SyncSourceMtime, UserPrefs, load_user_prefs};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -84,6 +86,44 @@ pub struct HooksConfig {
     pub post_remove: Vec<String>,
 }
 
+/// Named lifecycle commands, before template expansion.
+/// ```
+/// let _: Option<vibe_wt::config::ResourceSpec> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct ResourceSpec {
+    pub name: String,
+    pub up: String,
+    pub down: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+}
+impl ResourceSpec {
+    /// Exact approval keys, including significant surrounding whitespace.
+    /// ```
+    /// use vibe_wt::config::ResourceSpec;
+    /// let r=ResourceSpec{name:"db".into(),up:" up ".into(),down:"stop".into(),check:None};
+    /// assert_eq!(r.approval_commands(), [" up ","stop"]);
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub fn approval_commands(&self) -> Vec<&str> {
+        [
+            Some(self.up.as_str()),
+            Some(self.down.as_str()),
+            self.check.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .collect()
+    }
+}
+
 /// Partial TOML configuration layer representing a single precedence tier.
 ///
 /// ```
@@ -92,8 +132,7 @@ pub struct HooksConfig {
 /// let layer: WtConfigLayer = toml::from_str("port_stride = 200\n").unwrap();
 /// assert_eq!(layer.port_stride, Some(200));
 /// ```
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -104,10 +143,16 @@ pub struct WtConfigLayer {
     pub default_link_mode: Option<LinkMode>,
     /// Port offset stride per slot (default 100).
     pub port_stride: Option<u16>,
+    /// Override donor timestamp synchronization.
+    pub sync_source_mtime: Option<SyncSourceMtime>,
     /// Per-rule hydration strategy overrides.
     pub hydrate: Vec<HydrateRule>,
+    /// Explicit or implicit cache flag for each declared rule.
+    pub hydrate_cache_overrides: Vec<(String, bool)>,
     /// Lifecycle hook templates.
     pub hooks: HooksConfig,
+    /// Resources in declaration order.
+    pub resources: Vec<ResourceSpec>,
 }
 
 /// Highest-precedence CLI flag overrides.
@@ -133,6 +178,8 @@ pub struct CliConfigOverrides {
     pub default_link_mode: Option<LinkMode>,
     /// Explicit port stride from CLI.
     pub port_stride: Option<u16>,
+    /// Override donor timestamp synchronization.
+    pub sync_source_mtime: Option<SyncSourceMtime>,
 }
 
 /// Effective merged configuration produced from the 4-tier cascade.
@@ -156,10 +203,16 @@ pub struct ResolvedConfig {
     pub default_link_mode: LinkMode,
     /// Active port stride per slot.
     pub port_stride: u16,
+    /// Effective donor timestamp policy.
+    pub sync_source_mtime: SyncSourceMtime,
+    /// Paths explicitly designated as caches.
+    pub hydrate_cache_paths: Vec<String>,
     /// Effective per-rule hydration overrides.
     pub hydrate: Vec<HydrateRule>,
     /// Effective lifecycle hook templates.
     pub hooks: HooksConfig,
+    /// Resources in declaration order.
+    pub resources: Vec<ResourceSpec>,
 }
 
 impl ResolvedConfig {
@@ -185,7 +238,10 @@ impl ResolvedConfig {
             default_link_mode: LinkMode::Auto,
             port_stride: DEFAULT_PORT_STRIDE,
             hydrate: Vec::new(),
+            hydrate_cache_paths: Vec::new(),
+            sync_source_mtime: SyncSourceMtime::Auto,
             hooks: HooksConfig::default(),
+            resources: Vec::new(),
         }
     }
 
@@ -204,7 +260,7 @@ impl ResolvedConfig {
     /// assert_eq!(cfg.port_stride, 100);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
     )]
     pub fn load(
         repo: &RepoContext,
@@ -232,17 +288,81 @@ impl ResolvedConfig {
             }
         }
 
+        Ok(resolved.overrides(cli))
+    }
+    fn overrides(mut self, cli: &CliConfigOverrides) -> Self {
         if let Some(tpl) = &cli.worktree_path_template {
-            resolved.worktree_path_template = tpl.clone();
+            self.worktree_path_template = tpl.clone();
         }
         if let Some(mode) = cli.default_link_mode {
-            resolved.default_link_mode = mode;
+            self.default_link_mode = mode;
         }
         if let Some(stride) = cli.port_stride {
-            resolved.port_stride = stride;
+            self.port_stride = stride;
         }
 
-        Ok(resolved)
+        if let Some(policy) = cli.sync_source_mtime {
+            self.sync_source_mtime = policy;
+        }
+        self
+    }
+    pub(crate) fn load_for_planned_destination(
+        repo: &RepoContext,
+        commit_oid: &str,
+        dirty_parent_overlay: Option<&Path>,
+        env: &WtEnv,
+        cli: &CliConfigOverrides,
+    ) -> WtResult<Self> {
+        let inspect = |rel: &str| -> WtResult<Option<WtConfigLayer>> {
+            if let Some(p) = dirty_parent_overlay
+                && !crate::family::transfer::git(
+                    p,
+                    None,
+                    &[
+                        "status",
+                        "--porcelain=v1",
+                        "-z",
+                        "--untracked-files=all",
+                        "--",
+                        rel,
+                    ],
+                )?
+                .is_empty()
+            {
+                let path = p.join(rel);
+                match fs::symlink_metadata(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(WtError::io(&path, e)),
+                    Ok(m) if m.is_file() => {
+                        let raw = fs::read_to_string(&path).map_err(|e| WtError::io(&path, e))?;
+                        return parse_planned(&raw, path).map(Some);
+                    }
+                    _ => {
+                        return Err(WtError::ConfigParse {
+                            path,
+                            message: "expected regular file".into(),
+                        });
+                    }
+                }
+            }
+            read_checked_blob_at_commit(repo, commit_oid, rel)?
+                .map(|s| parse_planned(&s, rel.into()))
+                .transpose()
+        };
+        let mut cfg = Self::defaults_for(repo.is_hidden_bare);
+        if let Some(path) = env.user_config_path()
+            && let Some(l) = read_optional_layer(&path)?
+        {
+            cfg.apply_layer(l)
+        }
+        let project = match inspect(".vwt.toml")? {
+            Some(l) => Some(l),
+            None => load_project_layer(repo, None, env.offline)?,
+        };
+        for layer in [project, inspect(".vwt.local.toml")?].into_iter().flatten() {
+            cfg.apply_layer(layer)
+        }
+        Ok(cfg.overrides(cli))
     }
 
     fn apply_layer(&mut self, layer: WtConfigLayer) {
@@ -255,6 +375,9 @@ impl ResolvedConfig {
         if let Some(stride) = layer.port_stride {
             self.port_stride = stride;
         }
+        if let Some(policy) = layer.sync_source_mtime {
+            self.sync_source_mtime = policy;
+        }
         for rule in layer.hydrate {
             if let Some(existing) = self.hydrate.iter_mut().find(|r| r.path == rule.path) {
                 existing.mode = rule.mode;
@@ -262,7 +385,21 @@ impl ResolvedConfig {
                 self.hydrate.push(rule);
             }
         }
+        for (path, cache) in layer.hydrate_cache_overrides {
+            if !cache {
+                self.hydrate_cache_paths.retain(|p| p != &path);
+            } else if !self.hydrate_cache_paths.contains(&path) {
+                self.hydrate_cache_paths.push(path);
+            }
+        }
         merge_hooks(&mut self.hooks, layer.hooks);
+        for resource in layer.resources {
+            if let Some(old) = self.resources.iter_mut().find(|r| r.name == resource.name) {
+                *old = resource;
+            } else {
+                self.resources.push(resource);
+            }
+        }
     }
 }
 
@@ -308,7 +445,16 @@ fn load_project_layer(
     }
     if repo.is_bare {
         let default_branch = repo.default_branch_with_offline(offline)?.branch;
-        if let Some(raw) = repo.show_file_at_ref(&default_branch, ".vwt.toml")? {
+        let oid = repo.git_checked(
+            &repo.git_common_dir,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("refs/heads/{default_branch}^{{commit}}"),
+            ],
+        )?;
+        if let Some(raw) = read_checked_blob_at_commit(repo, &oid, ".vwt.toml")? {
             let virtual_path = PathBuf::from(format!("{default_branch}:.vwt.toml"));
             let parsed: WtConfigLayer =
                 toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
@@ -322,9 +468,14 @@ fn load_project_layer(
 }
 
 fn read_optional_layer(path: &Path) -> WtResult<Option<WtConfigLayer>> {
+    read_optional(path)
+}
+fn read_optional<ConfigDocument: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> WtResult<Option<ConfigDocument>> {
     match fs::read_to_string(path) {
         Ok(raw) => {
-            let parsed: WtConfigLayer =
+            let parsed: ConfigDocument =
                 toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
                     path: path.to_path_buf(),
                     message: err.to_string(),
@@ -335,3 +486,77 @@ fn read_optional_layer(path: &Path) -> WtResult<Option<WtConfigLayer>> {
         Err(err) => Err(WtError::io(path, err)),
     }
 }
+
+/// Protocol chosen by the user, never by the checkout.
+/// ```
+/// let _ = vibe_wt::config::ForgeKindConfig::Azure.into_forge();
+/// ```
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub enum ForgeKindConfig {
+    Github,
+    Gitlab,
+    Gitverse,
+    Gitea,
+    Azure,
+}
+impl ForgeKindConfig {
+    /// ```
+    /// let _ = vibe_wt::config::ForgeKindConfig::Github.into_forge();
+    /// ```
+    pub fn into_forge(self) -> crate::forge::Forge {
+        use crate::forge::Forge;
+        match self {
+            Self::Github => Forge::GitHub,
+            Self::Gitlab => Forge::GitLab,
+            Self::Gitverse => Forge::GitVerse,
+            Self::Gitea => Forge::Gitea,
+            Self::Azure => Forge::Azure,
+        }
+    }
+}
+/// Exact HTTPS authority and optional trusted API prefix.
+/// ```
+/// let _: Option<vibe_wt::config::ForgeBindingConfig> = None;
+/// ```
+#[derive(Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub struct ForgeBindingConfig {
+    pub host: String,
+    pub kind: ForgeKindConfig,
+    #[serde(default)]
+    pub api_url: Option<String>,
+}
+#[derive(Deserialize, Default)]
+struct UserForgesDoc {
+    #[serde(default)]
+    forges: Vec<ForgeBindingConfig>,
+}
+/// Read bindings independently of the merged project configuration.
+/// ```
+/// assert!(vibe_wt::config::load_trusted_user_forges(&vibe_wt::WtEnv::empty()).unwrap().is_empty());
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn load_trusted_user_forges(env: &WtEnv) -> WtResult<Vec<ForgeBindingConfig>> {
+    let Some(path) = env.user_config_path() else {
+        return Ok(vec![]);
+    };
+    Ok(read_optional::<UserForgesDoc>(&path)?
+        .unwrap_or_default()
+        .forges)
+}
+
+fn parse_planned(raw: &str, path: PathBuf) -> WtResult<WtConfigLayer> {
+    toml::from_str(raw).map_err(|e| WtError::ConfigParse {
+        path,
+        message: e.to_string(),
+    })
+}
+use crate::ops_switch::resources::read_checked_blob_at_commit;

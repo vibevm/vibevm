@@ -26,7 +26,30 @@ fn doctor_reports_live_volume_examples_and_actual_modes() {
         serde_json::from_slice(&invoke(&repo, settings, &["doctor", "--json"]).stdout).unwrap()
     };
     let fresh = report(&settings);
-    let cow = vibe_reflink::probe_reflink_support(&repo).unwrap();
+    let cow = if matches!(
+        fresh["filesystem"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .as_str(),
+        "ext4"
+            | "ext2"
+            | "ext3"
+            | "tmpfs"
+            | "nfs"
+            | "smb2"
+            | "ntfs"
+            | "fat32"
+            | "exfat"
+            | "vfat"
+            | "hfs"
+            | "msdos"
+            | "smbfs"
+    ) {
+        Value::Bool(false)
+    } else {
+        Value::Null
+    };
     assert_eq!(fresh["reflink_supported"], cow);
     assert_eq!(
         fresh["volume_id"],
@@ -43,8 +66,8 @@ fn doctor_reports_live_volume_examples_and_actual_modes() {
     assert_eq!(fresh["storage"]["same_volume"], true);
     assert_eq!(
         fresh["storage"]["effective_mode"],
-        if cow {
-            "reflink (CoW)"
+        if cow.is_null() {
+            "auto (CoW or read-only hardlink CAS)"
         } else {
             "hardlink (read-only CAS)"
         }

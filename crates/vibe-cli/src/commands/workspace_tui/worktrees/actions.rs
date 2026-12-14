@@ -242,3 +242,75 @@ impl WorkspaceApp {
         Ok(req)
     }
 }
+
+struct WorktreeKeyHint {
+    keys: &'static str,
+    en: &'static str,
+    ru: &'static str,
+}
+const BROWSE_KEYBAR: &[WorktreeKeyHint] = &[
+    WorktreeKeyHint {
+        keys: "^N/n",
+        en: "New",
+        ru: "Новое",
+    },
+    WorktreeKeyHint {
+        keys: "m",
+        en: "Merge",
+        ru: "Слить",
+    },
+    WorktreeKeyHint {
+        keys: "d",
+        en: "Remove",
+        ru: "Удалить",
+    },
+    WorktreeKeyHint {
+        keys: "a",
+        en: "Agent",
+        ru: "Агент",
+    },
+    WorktreeKeyHint {
+        keys: "p",
+        en: "Inspect",
+        ru: "Просмотр",
+    },
+];
+const SELECTOR_KEYBAR: &[WorktreeKeyHint] = &[
+    WorktreeKeyHint {
+        keys: "Enter",
+        en: "Choose",
+        ru: "Выбрать",
+    },
+    WorktreeKeyHint {
+        keys: "^N/n",
+        en: "New",
+        ru: "Новое",
+    },
+    WorktreeKeyHint {
+        keys: "p",
+        en: "Inspect",
+        ru: "Просмотр",
+    },
+    WorktreeKeyHint {
+        keys: "→",
+        en: "Drill",
+        ru: "Глубже",
+    },
+];
+pub(in crate::commands::workspace_tui) fn format_keybar(
+    selector: bool,
+    lang: UiLang,
+    ascii: bool,
+) -> String {
+    let sep = if ascii { " | " } else { " · " };
+    let items = if selector {
+        SELECTOR_KEYBAR
+    } else {
+        BROWSE_KEYBAR
+    };
+    items
+        .iter()
+        .map(|h| format!("{}: {}", h.keys, lang.tr(h.en, h.ru)))
+        .collect::<Vec<_>>()
+        .join(sep)
+}

@@ -30,6 +30,7 @@ pub(crate) enum Action {
     SetWorktreeView(WorktreeView),
     ToggleWorktreeFamily,
     ToggleWorktreeColor,
+    ToggleWorktreeTreemapMetric,
     WorktreeNewChild,
     Sort,
     Shape,

@@ -116,7 +116,7 @@ pub(crate) struct Row<'a> {
     id: &'a str,
     parent: Option<&'a str>,
     depth: usize,
-    slot: u64,
+    slot: Option<u32>,
     state: &'static str,
     ahead: Option<u32>,
     locks: Option<usize>,
@@ -182,19 +182,46 @@ impl<'a> Row<'a> {
             id: &n.id,
             parent: n.parent_id.as_deref(),
             depth,
-            slot: n.rainbow_slot,
+            slot: crate::resolve_effective_port_slot(
+                repo,
+                &crate::selector::unlocked_slot_map(repo),
+                path,
+            ),
             state,
             ahead,
             locks,
             path: &n.path,
         }
     }
+    pub(crate) fn human(&self, branch: Option<&str>, is_primary: bool) -> String {
+        let mut details = Vec::new();
+        if is_primary {
+            details.push("primary".to_owned());
+        }
+        if let Some(slot) = self.slot {
+            details.push(format!("slot {slot}"));
+        }
+        details.push(self.state.to_owned());
+        if let Some(ahead) = self.ahead.filter(|n| *n > 0) {
+            details.push(format!("+{ahead} ahead"));
+        }
+        if let Some(locks) = self.locks.filter(|n| *n > 0) {
+            details.push(crate::display::count_noun(locks, "lock", "locks"));
+        }
+        crate::display::safe_text(&format!(
+            "{}  {} ({})  {}",
+            self.id,
+            branch.unwrap_or("detached"),
+            details.join(", "),
+            self.path
+        ))
+    }
     pub(crate) fn text(&self, tsv: bool) -> String {
         let vals = [
             self.id.into(),
             self.parent.unwrap_or("-").into(),
             self.depth.to_string(),
-            self.slot.to_string(),
+            self.slot.map_or_else(|| "-".into(), |s| s.to_string()),
             self.state.into(),
             self.ahead.map_or_else(|| "-".into(), |x| x.to_string()),
             self.locks.map_or_else(|| "-".into(), |x| x.to_string()),

@@ -29,6 +29,9 @@ use crate::error::{WtError, WtResult};
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
+    remove_on_volume(path, None)
+}
+fn remove_on_volume(path: &Path, root: Option<vibe_reflink::VolumeId>) -> WtResult<()> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -43,6 +46,11 @@ pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
         return remove_file_clearing_readonly(path);
     }
 
+    let volume = vibe_reflink::volume_id(path)
+        .map_err(|e| crate::lock_guard::refused(path, e.to_string()))?;
+    if root.is_some_and(|id| id != volume) {
+        return Err(crate::lock_guard::refused(path, "mounted subtree"));
+    }
     ensure_dir_writable(path, &meta)?;
 
     let entries = match fs::read_dir(path) {
@@ -57,7 +65,7 @@ pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
             Err(err) => return Err(WtError::io(path, err)),
         };
-        remove_tree_nofollow(&entry.path())?;
+        remove_on_volume(&entry.path(), Some(volume))?;
     }
 
     match fs::remove_dir(path) {
@@ -148,4 +156,29 @@ fn ensure_dir_writable(path: &Path, meta: &Metadata) -> WtResult<()> {
         }
     }
     Ok(())
+}
+
+use super::{File, OpenOptions, is_symlink_or_junction, refused};
+pub(super) fn open_regular(p: &Path, write: bool, create: Option<bool>) -> WtResult<File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true)
+        .write(write)
+        .create(create.is_some())
+        .create_new(create == Some(true));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let f = opts.open(p).map_err(|e| WtError::io(p, e))?;
+    let m = f.metadata().map_err(|e| WtError::io(p, e))?;
+    if !m.is_file() || is_symlink_or_junction(&m) {
+        return Err(refused(p, "not regular file"));
+    }
+    Ok(f)
 }

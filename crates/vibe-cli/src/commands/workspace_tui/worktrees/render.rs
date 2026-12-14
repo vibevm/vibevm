@@ -1,9 +1,44 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
-use crate::commands::tree::tui::theme::Tier;
+use crate::commands::tree::tui::theme::{Role, Tier};
 use crate::commands::tree::tui::ui::{action_pill, active_selection};
 use ratatui_core::{style::Modifier, widgets::Widget};
-use ratatui_widgets::block::Block;
+use ratatui_widgets::{block::Block, borders::BorderType};
+
+pub(super) const ASCII_BORDER: ratatui_core::symbols::border::Set =
+    ratatui_core::symbols::border::Set {
+        top_left: "+",
+        top_right: "+",
+        bottom_left: "+",
+        bottom_right: "+",
+        vertical_left: "|",
+        vertical_right: "|",
+        horizontal_top: "-",
+        horizontal_bottom: "-",
+    };
+
+fn metrics(bytes: Option<u64>, total: Option<u64>, descendants: usize, ascii: bool) -> String {
+    let fam = 1 + descendants;
+    let Some(b) = bytes else {
+        return format!(" fam {fam}");
+    };
+    let mut text = match b {
+        0..1024 => format!(" {b} B"),
+        1024..1048576 => format!(" {:.1} KiB", b as f64 / 1024.),
+        1048576..1073741824 => format!(" {:.1} MiB", b as f64 / 1048576.),
+        _ => format!(" {:.1} GiB", b as f64 / 1073741824.),
+    };
+    if let Some(tot) = total.filter(|&t| t > 0) {
+        let pct = ((u128::from(b) * 100) / u128::from(tot)).min(100);
+        text.push_str(&format!(" ({pct}%)"));
+    }
+    if descendants > 0 {
+        let sep = if ascii { " | " } else { " · " };
+        text.push_str(&format!("{sep}fam {fam}"));
+    }
+    text
+}
+
 fn line(a: &mut Rect) -> Rect {
     let r = Rect::new(a.x, a.y, a.width, a.height.min(1));
     a.y += r.height;
@@ -58,6 +93,17 @@ impl WorkspaceApp {
                     if p.color_heuristic { "Rainbow" } else { "Mono" }
                 ),
             ),
+            (
+                'w',
+                format!(
+                    "Area: {}",
+                    if p.treemap_metric == TreemapMetric::DiskBytes {
+                        "Disk"
+                    } else {
+                        "Family"
+                    }
+                ),
+            ),
             ('z', format!("Files: {}", on(p.right_pane_visible))),
         ] {
             if x >= bar.right() {
@@ -86,12 +132,7 @@ impl WorkspaceApp {
             buf.set_stringn(
                 x,
                 bar.y,
-                if selector {
-                    self.lang
-                        .tr("p: Inspect · →: Drill", "p: Просмотр · →: Глубже")
-                } else {
-                    "n: New  m: Merge  d: Remove"
-                },
+                actions::format_keybar(selector, self.lang, self.theme.tier() == Tier::T0),
                 usize::from(bar.right() - x),
                 self.theme.dim(),
             );
@@ -133,7 +174,7 @@ impl WorkspaceApp {
         }
         l.area = a;
         match l.view {
-            View::Bricks => bricks::layout(w, &mut l, p),
+            View::Bricks => bricks::layout(w, &mut l, p, &self.dir_cache),
             View::Treemap => treemap::layout(w, &mut l, p, &self.dir_cache),
             _ => list::layout(w, &mut l, p, ascii),
         }
@@ -163,7 +204,7 @@ impl WorkspaceApp {
         }
         let selected = w.cursor();
         for tile in &l.tiles {
-            let mut r = tile.rect;
+            let r = tile.rect;
             if r.is_empty() {
                 continue;
             }
@@ -180,10 +221,82 @@ impl WorkspaceApp {
                 buf.set_style(r, style);
             }
             if r.height >= 3 && r.width >= 4 {
-                let block = Block::bordered().style(style);
+                let base = self.theme.color(Role::Base);
+                let active = current && !w.files_focus;
+                let block = if ascii {
+                    Block::bordered().border_set(ASCII_BORDER)
+                } else if active {
+                    Block::bordered().border_type(BorderType::Double)
+                } else {
+                    Block::bordered().border_type(BorderType::Rounded)
+                }
+                .style(style.bg(base));
                 let inner = block.inner(r);
                 block.render(r, buf);
-                r = inner;
+                if inner.is_empty() {
+                    continue;
+                }
+                let fill = self.theme.worktree_tile_fill(
+                    tile.token.slot,
+                    tile.token.step,
+                    current,
+                    &self.color_policy,
+                );
+                let body = self.theme.text().bg(fill.unwrap_or(base));
+                buf.set_style(inner, body);
+                let header = if active {
+                    active_selection(&self.theme)
+                } else if current {
+                    self.theme.row_selection()
+                } else {
+                    body.add_modifier(Modifier::BOLD)
+                };
+                let node = &w.model.nodes[tile.id];
+                let title_name = node
+                    .branch
+                    .as_deref()
+                    .map(repos::safe_text)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| node.label.clone());
+                let marker = if active { ">" } else { " " };
+                let title = format!("{marker}{}#{} {title_name}", tile.prefix, node.slot);
+                let Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = inner;
+                buf.set_style(Rect::new(x, y, width, 1), header);
+                buf.set_stringn(x, y, title, width.into(), header);
+                let path = &node.key.path;
+                if height >= 2 {
+                    let bytes = self.dir_cache.peek(path).and_then(|m| m.disk_bytes);
+                    let text = metrics(
+                        bytes,
+                        l.cluster_total_bytes,
+                        node.live_descendant_count,
+                        ascii,
+                    );
+                    buf.set_stringn(x, y + 1, text, width.into(), body);
+                }
+                if height >= 3 {
+                    let detail = if p.family_mode && !node.children.is_empty() {
+                        format!(
+                            " {} {} children",
+                            if ascii { ">" } else { "▸" },
+                            node.children.len()
+                        )
+                    } else {
+                        let name = path
+                            .file_name()
+                            .unwrap_or(path.as_os_str())
+                            .to_string_lossy();
+                        let primary = if node.primary { " [primary]" } else { "" };
+                        format!(" {}{primary}", repos::safe_text(&name))
+                    };
+                    buf.set_stringn(x, y + 2, detail, width.into(), body);
+                }
+                continue;
             } else if l.view == View::Treemap {
                 buf.set_style(r, style.add_modifier(Modifier::UNDERLINED));
             }

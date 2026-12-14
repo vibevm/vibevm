@@ -84,7 +84,7 @@ fn deferred_removal_and_trash_commands() {
     assert!(r.json(&["trash", "status"]).is_array());
     let err = r.out(&["remove", "topic", "--kill-holders", "--reap"]);
     assert!(!err.status.success());
-    assert!(String::from_utf8_lossy(&err.stderr).contains("--yes"));
+    assert!(String::from_utf8_lossy(&err.stderr).contains("--confirm-kill"));
     if let Some(row) = guarded(&r, &["remove", "topic", "--reap", "--keep-branch"], &tree) {
         assert_eq!(row["foreground_drained"], false);
         assert!(!tree.join(".git").exists());
@@ -179,21 +179,12 @@ fn reap_does_not_signal_holder() {
         "--kill-holders",
         "--yes",
     ]);
-    let stopped = child.try_wait().unwrap().is_some();
-    if !stopped {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    if opt_in.status.success() {
-        assert!(stopped && !tree.join(".git").exists());
-    } else {
-        let err = String::from_utf8_lossy(&opt_in.stderr);
-        assert!(
-            err.contains("manual release required") || err.contains("inspection blocked"),
-            "{err}"
-        );
-        assert!(tree.join(".git").exists());
-    }
+    let alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    child.wait().unwrap();
+    assert!(!opt_in.status.success());
+    assert!(String::from_utf8_lossy(&opt_in.stderr).contains("--confirm-kill"));
+    assert!(alive && tree.join(".git").exists());
 }
 #[cfg(unix)]
 #[test]

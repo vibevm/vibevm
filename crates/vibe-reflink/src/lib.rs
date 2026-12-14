@@ -30,7 +30,7 @@ pub use path_guard::ensure_path_within_root;
 pub use probe::{filesystem_name, probe_reflink_support};
 pub use run::{CopyProgress, ProgressSink, TreeCoverage, TreeRun, TreeSummary};
 pub use tree::{link_tree, link_tree_with};
-pub use volume::{VolumeId, same_volume, volume_id};
+pub use volume::{VolumeId, dir_identity, same_volume, volume_id};
 
 /// Classify no-follow metadata: `true` means opaque; do not traverse the entry.
 /// On Windows this includes *all* reparse points, not just known junctions.

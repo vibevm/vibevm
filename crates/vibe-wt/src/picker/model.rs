@@ -98,11 +98,24 @@ impl Model {
             .get(self.top..self.top.saturating_add(self.height).min(self.order.len()))
             .unwrap_or_default()
     }
+    #[cfg(test)]
     pub(super) fn key(&mut self, k: KeyEvent, host_exec: bool) -> Option<PickerOutcome> {
+        self.key_with_capabilities(k, super::PickerCapabilities::standard(host_exec))
+    }
+    pub(super) fn key_with_capabilities(
+        &mut self,
+        k: KeyEvent,
+        caps: super::PickerCapabilities,
+    ) -> Option<PickerOutcome> {
         if k.kind != ratatui_crossterm::crossterm::event::KeyEventKind::Press {
             return None;
         }
         if matches!(self.focus, Focus::Nav) && opens_full(k) {
+            if !caps.allow_open_full {
+                self.message =
+                    "Selection mode: full overview unavailable during agent selection".into();
+                return None;
+            }
             if let Some(i) = self.current() {
                 return Some(PickerOutcome::OpenFull(self.rows[i].path.clone()));
             }
@@ -143,13 +156,23 @@ impl Model {
             match k.code {
                 K::Char('n') => self.focus = Focus::Name(self.query.clone()),
                 K::Char('x') => {
+                    if !caps.allow_remove {
+                        self.message =
+                            "Selection mode: remove disabled; choose a worktree or press Esc"
+                                .into();
+                        return None;
+                    }
                     if let Some(t) = target {
                         self.focus = Focus::Confirm(PickerOutcome::Remove(t));
                     }
                 }
                 K::Char('e') => {
-                    if host_exec {
+                    if caps.allow_exec_agent {
                         return target.map(PickerOutcome::ExecAgent);
+                    } else if !caps.allow_remove && !caps.allow_open_full {
+                        self.message =
+                            "Selection mode: press Enter to launch in the highlighted worktree"
+                                .into();
                     } else {
                         self.message = "Host action unavailable. Run: vibe wt agent --help".into();
                     }

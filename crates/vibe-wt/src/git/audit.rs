@@ -14,16 +14,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{WtError, WtResult};
 
+pub(crate) fn is_preview() -> bool {
+    PREVIEW.get()
+}
+pub(crate) fn preview_hooks_dir() -> Option<PathBuf> {
+    PREVIEW_HOOKS_DIR.with(|p| p.borrow().clone())
+}
 thread_local! {
+static PREVIEW_HOOKS_DIR:std::cell::RefCell<Option<PathBuf>>=const{std::cell::RefCell::new(None)};
     static PREVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A prune preview must not create repository state, even during discovery.
 /// Restore the caller's policy for nested calls and on unwind.
-pub(crate) fn without_preview_writes<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn without_preview_writes<T>(f: impl FnOnce() -> WtResult<T>) -> WtResult<T> {
+    if is_preview() {
+        return f();
+    }
+    let guard_dir = tempfile::tempdir().map_err(|e| WtError::io(std::env::temp_dir(), e))?;
+    PREVIEW_HOOKS_DIR.set(Some(guard_dir.path().to_owned()));
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
+            PREVIEW_HOOKS_DIR.set(None);
             PREVIEW.set(self.0);
         }
     }

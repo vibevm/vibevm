@@ -217,7 +217,8 @@ pub fn run_git(
     audit: Option<&CommandAuditLog>,
 ) -> WtResult<GitCommandOutput> {
     let start = Instant::now();
-    let mut cmd = build_git_command(cwd, args, extra_env);
+    let filters = preview_filter_overrides(cwd, args, extra_env)?;
+    let mut cmd = build_git_command(cwd, args, extra_env, &filters);
     let output = cmd.output().map_err(|err| WtError::io(cwd, err))?;
     let res = GitCommandOutput {
         status_code: output.status.code(),
@@ -259,7 +260,8 @@ pub fn run_git_with_timeout(
     audit: Option<&CommandAuditLog>,
 ) -> WtResult<GitCommandOutput> {
     let start = Instant::now();
-    let mut cmd = build_git_command(cwd, args, extra_env);
+    let filters = preview_filter_overrides(cwd, args, extra_env)?;
+    let mut cmd = build_git_command(cwd, args, extra_env, &filters);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|err| WtError::io(cwd, err))?;
 
@@ -337,7 +339,12 @@ pub fn run_git_with_timeout(
     Ok(res)
 }
 
-fn build_git_command(cwd: &Path, args: &[&str], extra_env: &[(&str, &OsStr)]) -> Command {
+fn build_git_command(
+    cwd: &Path,
+    args: &[&str],
+    extra_env: &[(&str, &OsStr)],
+    filters: &[String],
+) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(cwd);
     for var in INHERITED_GIT_PATH_VARS {
@@ -350,6 +357,20 @@ fn build_git_command(cwd: &Path, args: &[&str], extra_env: &[(&str, &OsStr)]) ->
     #[cfg(windows)]
     {
         cmd.args(["-c", "core.longpaths=true"]);
+    }
+    if crate::git::audit::is_preview() {
+        cmd.env("GIT_OPTIONAL_LOCKS", "0").args([
+            "--no-lazy-fetch",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "core.fsmonitor=false",
+        ]);
+        if let Some(dir) = crate::git::audit::preview_hooks_dir() {
+            cmd.arg("-c")
+                .arg(format!("core.hooksPath={}", dir.display()));
+        }
+        cmd.args(filters);
     }
     cmd.args(args);
     cmd
@@ -399,4 +420,154 @@ pub fn worktree_add_args(
         args.push(branch.to_owned());
     }
     Ok(args)
+}
+
+use std::{collections::BTreeSet, io::Write};
+fn invalid_filter() -> WtError {
+    WtError::Git {
+        args: "config --null --get-regexp filter".into(),
+        stderr: "cannot verify external Git filters".into(),
+        code: None,
+    }
+}
+fn drivers(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+    pattern: &str,
+) -> WtResult<BTreeSet<String>> {
+    let prefix = match args {
+        ["--git-dir", _, ..] => &args[..2],
+        [a, ..] if a.starts_with("--git-dir=") => &args[..1],
+        _ => &[],
+    };
+    let out = build_git_command(cwd, prefix, env, &[])
+        .args(["config", "--null", "--get-regexp", pattern])
+        .output()
+        .map_err(|e| WtError::io(cwd, e))?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err(invalid_filter());
+    }
+    let mut set = BTreeSet::new();
+    for rec in out.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let n = rec
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or_else(invalid_filter)?;
+        let key = std::str::from_utf8(&rec[..n]).map_err(|_| invalid_filter())?;
+        let (name, _) = key
+            .strip_prefix("filter.")
+            .and_then(|k| k.rsplit_once('.'))
+            .ok_or_else(invalid_filter)?;
+        if name.contains('=') || name.chars().any(char::is_control) {
+            return Err(invalid_filter());
+        }
+        if n + 1 < rec.len() {
+            set.insert(name.to_owned());
+        }
+    }
+    Ok(set)
+}
+fn preview_filter_overrides(
+    cwd: &Path,
+    args: &[&str],
+    extra_env: &[(&str, &OsStr)],
+) -> WtResult<Vec<String>> {
+    if !crate::git::audit::is_preview() {
+        return Ok(vec![]);
+    }
+    let mut v = vec![];
+    for d in drivers(
+        cwd,
+        args,
+        extra_env,
+        r"^filter\..*\.(clean|process|smudge)$",
+    )? {
+        for k in ["clean=", "process=", "smudge=", "required=false"] {
+            v.extend(["-c".into(), format!("filter.{d}.{k}")]);
+        }
+    }
+    Ok(v)
+}
+pub(crate) fn worktree_has_active_clean_filter(root: &Path) -> WtResult<bool> {
+    let set = drivers(root, &[], &[], r"^filter\..*\.(clean|process)$")?;
+    if set.is_empty() {
+        return Ok(false);
+    }
+    let ls = run_git(
+        root,
+        &[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+        &[],
+        None,
+    )?;
+    if !ls.success {
+        return Err(invalid_filter());
+    }
+    if ls.stdout.is_empty() {
+        return Ok(false);
+    }
+    let inputs: Vec<_> = nul_fields(&ls.stdout)?.collect();
+    let mut child = build_git_command(root, &["check-attr", "--stdin", "-z", "filter"], &[], &[])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| WtError::io(root, e))?;
+    let mut stdin = child.stdin.take().ok_or_else(invalid_filter)?;
+    let out = thread::scope(|scope| {
+        let bytes = &ls.stdout;
+        let writer = scope.spawn(move || stdin.write_all(bytes));
+        let out = child.wait_with_output();
+        writer
+            .join()
+            .map_err(|_| std::io::Error::other("check-attr writer panicked"))??;
+        out
+    })
+    .map_err(|e| WtError::io(root, e))?;
+    if !out.status.success() {
+        return Err(invalid_filter());
+    }
+    parse_check_attr_filter_triplets(&inputs, &out.stdout, &set)
+}
+fn nul_fields(raw: &[u8]) -> WtResult<impl Iterator<Item = &[u8]>> {
+    Ok(raw
+        .strip_suffix(&[0])
+        .ok_or_else(invalid_filter)?
+        .split(|b| *b == 0))
+}
+fn parse_check_attr_filter_triplets(
+    inputs: &[&[u8]],
+    raw: &[u8],
+    drivers: &BTreeSet<String>,
+) -> WtResult<bool> {
+    let fields: Vec<_> = nul_fields(raw)?.collect();
+    if fields.len() != 3 * inputs.len() {
+        return Err(invalid_filter());
+    }
+    let mut active = false;
+    for (i, c) in fields.chunks_exact(3).enumerate() {
+        if c[0] != inputs[i] || c[1] != b"filter" {
+            return Err(invalid_filter());
+        }
+        let val = std::str::from_utf8(c[2]).map_err(|_| invalid_filter())?;
+        active |= drivers.contains(val) || val == "set";
+    }
+    Ok(active)
+}
+#[test]
+fn malformed_filter_records() {
+    for stream in [
+        &b"x\0filter\0a"[..],
+        b"x\0filter\0",
+        b"x\0filter\0a\0y\0filter\0a\0",
+        b"y\0filter\0a\0",
+        b"x\0other\0a\0",
+    ] {
+        assert!(parse_check_attr_filter_triplets(&[b"x"], stream, &BTreeSet::new()).is_err());
+    }
 }

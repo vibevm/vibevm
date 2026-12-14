@@ -15,6 +15,7 @@ use clap::Args;
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
+#[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -25,6 +26,9 @@ pub struct ShellInitArgs {
     /// Command wrapper function name (default: `vwt`).
     #[arg(long = "cmd", default_value = "vwt")]
     pub cmd: String,
+    /// Executable invoked by the wrapper and completion helper (default: `vwt`).
+    #[arg(long = "bin", default_value = "vwt")]
+    pub bin: String,
 }
 
 /// Select a shell operation.
@@ -35,6 +39,7 @@ pub struct ShellInitArgs {
 /// assert!(WtCli::try_parse_from(["vwt", "shell", "install", "bash"]).is_ok());
 /// ```
 #[derive(Debug, Clone, clap::Args)]
+#[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -52,10 +57,13 @@ pub struct ShellArgs {
 /// assert!(WtCli::try_parse_from(["vwt", "shell", "install", "bash"]).is_ok());
 /// ```
 #[derive(Debug, Clone, clap::Subcommand)]
+#[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum ShellSubcommand {
+    /// Print shell integration code.
+    Init(ShellInitArgs),
     /// Install the managed shell integration.
     Install(ProfileArgs),
     /// Remove the managed shell integration.
@@ -70,6 +78,7 @@ pub enum ShellSubcommand {
 /// assert!(WtCli::try_parse_from(["vwt", "shell", "install", "powershell", "--dry-run"]).is_ok());
 /// ```
 #[derive(Debug, Clone, clap::Args)]
+#[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]

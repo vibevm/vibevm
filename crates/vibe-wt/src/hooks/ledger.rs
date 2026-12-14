@@ -4,7 +4,7 @@ use crate::error::{WtError, WtResult};
 use chrono::Utc;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -22,6 +22,17 @@ pub(super) struct Status {
     pub exit_code: Option<i32>,
     pub lost_bytes: u64,
     pub reason: Option<String>,
+    #[serde(default)]
+    pub reaped: Option<bool>,
+    #[serde(default)]
+    pub no_child_spawned: bool,
+}
+pub(super) fn is_verified_reaped_terminal(st: &Status) -> bool {
+    match st.reaped {
+        Some(true) => matches!(st.state.as_str(), "succeeded" | "failed" | "cancelled"),
+        Some(false) => false,
+        None => matches!(st.state.as_str(), "succeeded" | "cancelled"),
+    }
 }
 impl Status {
     pub(super) fn terminal(&self) -> bool {
@@ -188,6 +199,11 @@ pub(super) fn publish(h: &Path, s: &mut Status, state: &str) -> WtResult<()> {
         if !row.active.is_empty() {
             return Err(invalid("another pipeline is active for this worktree"));
         }
+        if !row.latest.is_empty() && !is_verified_reaped_terminal(&status(h, &row.latest)?) {
+            return Err(invalid(
+                "verify previous hook processes exited and clear via clear_unverified_hook_run",
+            ));
+        }
         row.latest = s.run_id.clone();
         row.active.push(s.run_id.clone());
     } else if !row.active.contains(&s.run_id) {
@@ -217,11 +233,21 @@ pub(super) fn prune(h: &Path) -> WtResult<()> {
     let guard = open(&h.join("index.lock"), true)?;
     guard.lock().map_err(|e| WtError::io(h, e))?;
     let mut idx = index(h)?;
+    let protected_latest: BTreeSet<String> = idx
+        .worktrees
+        .values()
+        .filter(|r| {
+            !r.latest.is_empty()
+                && (!r.active.is_empty()
+                    || status(h, &r.latest).map_or(true, |st| !is_verified_reaped_terminal(&st)))
+        })
+        .map(|r| r.latest.clone())
+        .collect();
     let mut done = Vec::new();
     for entry in fs::read_dir(h.join("runs")).map_err(|e| WtError::io(h, e))? {
         let e = entry.map_err(|e| WtError::io(h, e))?;
         let id = e.file_name().to_string_lossy().into_owned();
-        if !valid(&id) || !e.path().join("status.json").exists() {
+        if protected_latest.contains(&id) || !valid(&id) || !e.path().join("status.json").exists() {
             continue;
         }
         let s = status(h, &id)?;
@@ -251,4 +277,62 @@ pub(super) fn prune(h: &Path) -> WtResult<()> {
         }
     }
     write(&h.join("index.json"), &idx)
+}
+
+pub(super) fn acknowledge_unverified_run(h: &Path, id: &str) -> WtResult<()> {
+    let guard = open(&h.join("index.lock"), true)?;
+    guard.lock().map_err(|e| WtError::io(h, e))?;
+    let mut idx = index(h)?;
+    let mut st = status(h, id)?;
+    if idx
+        .worktrees
+        .values()
+        .any(|r| r.active.iter().any(|a| a == id))
+        || !matches!(st.state.as_str(), "orphaned" | "failed")
+        || is_verified_reaped_terminal(&st)
+    {
+        return Err(invalid(
+            "only inactive orphaned or unverified failed runs may be acknowledged",
+        ));
+    }
+    let prior_reason = st.reason.take().unwrap_or_else(|| "unknown".into());
+    st.reason = Some(format!(
+        "operator acknowledged former {} run ({prior_reason})",
+        st.state
+    ));
+    st.state = "failed".into();
+    st.reaped = Some(true);
+    st.updated = Utc::now().timestamp();
+    for row in idx.worktrees.values_mut().filter(|r| r.latest == id) {
+        row.state = "failed".into();
+    }
+    write(&directory_for(h, id)?.join("status.json"), &st)?;
+    write(&h.join("index.json"), &idx)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prune_protects_orphan_until_acknowledged() {
+        let t = tempfile::tempdir().unwrap();
+        let h = root(&crate::git::canonicalize_with_parents(t.path())).unwrap();
+        let d = allocate(&h).unwrap().keep();
+        let id = d.file_name().unwrap().to_str().unwrap();
+        let mut s:Status=serde_json::from_value(serde_json::json!({"schema":1,"run_id":id,"worktree":"wt","phase":"test","digest":"test","state":"queued","updated":0,"command":0,"lost_bytes":0})).unwrap();
+        publish(&h, &mut s, "queued").unwrap();
+        publish(&h, &mut s, "orphaned").unwrap();
+        let age = || {
+            let mut st = status(&h, id).unwrap();
+            st.updated = Utc::now().timestamp() - 30 * 86400;
+            write(&d.join("status.json"), &st).unwrap();
+            prune(&h).unwrap();
+        };
+        age();
+        assert!(d.exists());
+        assert_eq!(index(&h).unwrap().worktrees["wt"].latest, id);
+        acknowledge_unverified_run(&h, id).unwrap();
+        age();
+        assert!(!d.exists());
+        assert!(index(&h).unwrap().worktrees.is_empty());
+    }
 }

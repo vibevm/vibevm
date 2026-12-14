@@ -19,7 +19,7 @@ use crate::ops_remove::gates::{
     dirty_files_porcelain_z, find_nested_worktree, is_locked_on_disk, is_main_worktree,
     verify_ownership_backlink,
 };
-use crate::ops_remove::{OnRemoved, RemoveOptions, load_approvals};
+use crate::ops_remove::{OnRemoved, load_approvals};
 use crate::slots::SlotAllocator;
 
 /// Default minimum worktree age for `vwt prune` (1 day = 86,400 seconds).
@@ -74,15 +74,18 @@ impl Default for PruneOptions {
 ///     branch: "old".to_owned(),
 ///     integration: IntegrationReason::SameCommit,
 ///     removed: false,
-///     reclaimed_slot: None,
+///     reclaimed_slot: None,planned_resources:vec![],undo_id:None,
 /// };
 /// assert_eq!(cand.branch, "old");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct PruneCandidate {
+    #[serde(default)]
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
+    pub undo_id: Option<String>,
     /// Worktree directory path.
     pub worktree_path: PathBuf,
     /// Integrated branch name.
@@ -104,15 +107,17 @@ pub struct PruneCandidate {
 /// let skip = PruneSkipped {
 ///     worktree_path: PathBuf::from("/ws/demo.wip"),
 ///     branch: Some("wip".to_owned()),
-///     reason: "younger than min-age".to_owned(),
+///     expired_reason:None,remedy:None,reason: "younger than min-age".to_owned(),
 /// };
 /// assert_eq!(skip.reason, "younger than min-age");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct PruneSkipped {
+    pub expired_reason: Option<String>,
+    pub remedy: Option<String>,
     /// Worktree directory path.
     pub worktree_path: PathBuf,
     /// Branch name if attached.
@@ -131,9 +136,21 @@ pub struct PruneSkipped {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct PruneReport {
+    #[serde(default)]
+    pub dead_agent_leases_reaped: usize,
+    #[serde(default)]
+    pub slept: Vec<PathBuf>,
+    #[serde(default)]
+    pub expired_backup_refs_pruned: usize,
+    #[serde(default)]
+    pub expired_journal_entries_pruned: usize,
+    #[serde(default)]
+    pub preserved_unknown_age_backup_refs: usize,
+    #[serde(default)]
+    pub failed_backup_ref_deletions: Vec<String>,
     /// Whether `--dry-run` was enabled.
     pub dry_run: bool,
     /// Minimum age threshold in seconds.
@@ -220,19 +237,22 @@ pub(crate) fn run_prune_observed(
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<PruneReport> {
     if opts.dry_run {
-        crate::git::audit::without_preview_writes(|| prune(cwd, env, opts, None))
+        crate::git::audit::without_preview_writes(|| prune(cwd, env, opts, None, &[]))
     } else {
-        prune(cwd, env, opts, on_removed)
+        prune(cwd, env, opts, on_removed, &[])
     }
 }
 
-fn prune(
+pub(crate) fn prune(
     cwd: &Path,
     env: &WtEnv,
     opts: &PruneOptions,
     on_removed: Option<&OnRemoved>,
+    excluded: &[PathBuf],
 ) -> WtResult<PruneReport> {
     let repo = RepoContext::discover(cwd)?;
+    let prefs = crate::config::load_user_prefs(env)?;
+    let hgc = crate::ops_journal::gc_expired_history(&repo, prefs.undo_history_secs, opts.dry_run)?;
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
     let store = load_approvals(env)?;
@@ -275,11 +295,16 @@ fn prune(
     };
 
     let mut report = PruneReport {
+        expired_backup_refs_pruned: hgc.expired_backup_refs.len(),
+        expired_journal_entries_pruned: hgc.expired_journal_entries,
+        preserved_unknown_age_backup_refs: hgc.preserved_unknown_age_refs,
+        failed_backup_ref_deletions: hgc.failed_backup_refs,
         dry_run: opts.dry_run,
         min_age_secs: opts.min_age_secs,
         candidates: Vec::new(),
         skipped: Vec::new(),
         reclaimed_orphan_slots,
+        ..Default::default()
     };
 
     let now_secs = SystemTime::now()
@@ -293,87 +318,181 @@ fn prune(
     } else {
         crate::family::reconcile(&store)?
     };
+    let mut configured_hydrate_paths: Vec<String> =
+        cfg.hydrate.iter().map(|r| r.path.clone()).collect();
+    for path in &cfg.hydrate_cache_paths {
+        if !configured_hydrate_paths.contains(path) {
+            configured_hydrate_paths.push(path.clone());
+        }
+    }
     for wt in &worktrees {
         if is_main_worktree(&repo, &wt.path) {
             continue;
         }
-        if crate::family::merge_target::nonleaf(&family, &wt.path)? {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: wt.branch.clone(),
-                reason: "has living children".into(),
-            });
+        use super::prune_lifecycle as life;
+        if excluded.contains(&wt.path) {
             continue;
         }
-        let Some(branch) = wt.branch.as_deref() else {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: None,
-                reason: "detached HEAD".to_owned(),
-            });
-            continue;
-        };
-        if branch == default_branch {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: Some(branch.to_owned()),
-                reason: "default branch".to_owned(),
-            });
-            continue;
-        }
-        if let Ok(admin) = verify_ownership_backlink(&repo, &wt.path)
-            && is_locked_on_disk(&admin.wt_admin_dir)
+        let identity = crate::ops_trash::dir_identity_nofollow(&wt.path).ok();
+        if !opts.dry_run
+            && matches!(
+                crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, &wt.path)?,
+                Some((_, false))
+            )
+            && crate::lease::reap_dead_lease_if_unlocked(&repo.git_common_dir, &wt.path)?
         {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: Some(branch.to_owned()),
-                reason: "locked on disk".to_owned(),
-            });
-            continue;
+            report.dead_agent_leases_reaped += 1;
         }
-        if find_nested_worktree(&wt.path, &worktrees).is_some() {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: Some(branch.to_owned()),
-                reason: "contains nested worktree".to_owned(),
-            });
-            continue;
-        }
-        // Only a genuinely missing, prunable registration lacks a checkout to inspect.
         let vanished = wt.is_prunable
             && !wt.is_locked
             && fs::symlink_metadata(&wt.path)
                 .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-        if !vanished && !dirty_files_porcelain_z(&repo, &wt.path)?.is_empty() {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: Some(branch.to_owned()),
-                reason: "dirty working tree".to_owned(),
-            });
+        let effective_target = crate::family::merge_target::omitted_in_doc(
+            &repo,
+            &family,
+            &wt.path,
+            &default_branch,
+            true,
+        )
+        .unwrap_or_else(|_| default_branch.clone());
+        let eval = life::evaluate(&repo, env, wt, &effective_target, now_secs)?;
+        let skipped = |reason: String| life::skip(&repo, wt, &eval, reason, None);
+        if crate::family::merge_target::nonleaf(&family, &wt.path)? {
+            report.skipped.push(skipped("has living children".into()));
             continue;
         }
-        if opts.min_age_secs > 0 {
-            let age = worktree_age_secs(&repo, &wt.path, branch, now_secs);
-            if age < opts.min_age_secs {
-                report.skipped.push(PruneSkipped {
-                    worktree_path: wt.path.clone(),
-                    branch: Some(branch.to_owned()),
-                    reason: format!("younger than min-age ({age}s < {}s)", opts.min_age_secs),
-                });
+        let Some(branch) = wt.branch.as_deref() else {
+            report.skipped.push(skipped("detached HEAD".into()));
+            continue;
+        };
+        if branch == default_branch {
+            report.skipped.push(skipped("default branch".into()));
+            continue;
+        }
+        if wt.is_locked
+            || verify_ownership_backlink(&repo, &wt.path)
+                .is_ok_and(|a| is_locked_on_disk(&a.wt_admin_dir))
+        {
+            report.skipped.push(skipped("locked on disk".into()));
+            continue;
+        }
+        if let Some(nested) = find_nested_worktree(&wt.path, &worktrees) {
+            report.skipped.push(life::skip(
+                &repo,
+                wt,
+                &eval,
+                "contains nested worktree".into(),
+                Some(&nested),
+            ));
+            continue;
+        }
+        if !vanished {
+            match dirty_files_porcelain_z(&repo, &wt.path) {
+                Ok(v) if v.is_empty() => {}
+                r => {
+                    report.skipped.push(skipped(
+                        if r.is_err() {
+                            "cannot inspect working tree status"
+                        } else {
+                            "dirty working tree"
+                        }
+                        .into(),
+                    ));
+                    continue;
+                }
+            }
+            if identity.is_none() {
+                report
+                    .skipped
+                    .push(skipped("cannot verify worktree identity".into()));
+                continue;
+            }
+            if let Some((rec, true)) =
+                crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, &wt.path)?
+            {
+                report.skipped.push(skipped(format!(
+                    "leased by agent `{}` (pid {})",
+                    rec.agent, rec.pid
+                )));
+                continue;
+            }
+            if (!life::eligible(&eval)
+                || opts.min_age_secs > 0
+                    && life::age_applies(&eval)
+                    && life::worktree_age_secs(&repo, &wt.path, branch, now_secs)
+                        < opts.min_age_secs)
+                && let Some(threshold) = prefs.lifetime_sleep_after_secs
+                && life::sleep(&repo, cwd, env, wt, opts, threshold, now_secs)
+            {
+                report.slept.push(wt.path.clone())
+            }
+            if !life::eligible(&eval) {
+                report.skipped.push(skipped("lifetime not expired".into()));
                 continue;
             }
         }
-
-        let integration = check_branch_integration(&repo, branch, &default_branch)?;
+        if life::age_applies(&eval) && opts.min_age_secs > 0 {
+            let age = life::worktree_age_secs(&repo, &wt.path, branch, now_secs);
+            if age < opts.min_age_secs {
+                report.skipped.push(skipped(format!(
+                    "younger than min-age ({age}s < {}s)",
+                    opts.min_age_secs
+                )));
+                continue;
+            }
+        }
+        if !vanished {
+            let hits = crate::borrow_guard::find_incoming_symlink_borrowers(
+                &repo,
+                std::slice::from_ref(&wt.path),
+                &configured_hydrate_paths,
+            )?;
+            if !hits.is_empty() {
+                let summary = hits
+                    .iter()
+                    .map(|h| {
+                        let label = h.borrower_branch.as_deref().unwrap_or_else(|| {
+                            h.borrower_worktree.to_str().unwrap_or("<worktree>")
+                        });
+                        let rel = h
+                            .resolved_target
+                            .strip_prefix(&h.donor_worktree)
+                            .unwrap_or(&h.resolved_target);
+                        format!(
+                            "{label}:{} -> {branch}:{}",
+                            h.borrower_rel_path.display(),
+                            rel.display()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                report.skipped.push(life::skip(
+                    &repo,
+                    wt,
+                    &eval,
+                    format!("borrowed via symlink ({summary})"),
+                    Some(&hits[0].borrower_worktree),
+                ));
+                continue;
+            }
+        }
+        let integration = check_branch_integration(&repo, branch, &effective_target)?;
         let Some(reason) = integration.reason else {
-            report.skipped.push(PruneSkipped {
-                worktree_path: wt.path.clone(),
-                branch: Some(branch.to_owned()),
-                reason: "not integrated into default branch".to_owned(),
-            });
+            report
+                .skipped
+                .push(skipped(if effective_target == default_branch {
+                    "not integrated into default branch".to_owned()
+                } else {
+                    format!("not integrated into parent branch `{effective_target}`")
+                }));
             continue;
         };
-
+        let mut undo_id = None;
+        let planned_resources = if vanished {
+            vec![]
+        } else {
+            life::preview_down(&repo, env, &wt.path, branch, &effective_target)?
+        };
         let reclaimed_slot = if opts.dry_run {
             None
         } else if vanished {
@@ -397,24 +516,71 @@ fn prune(
             }
             None
         } else {
-            let rm_opts = RemoveOptions {
-                reparent: false,
-                recursive: false,
-                target: Some(branch.to_owned()),
-                force: false,
-                force_delete: false,
-                keep_branch: false,
-                foreground: opts.foreground,
-                no_cd: false,
-                yes: opts.yes,
-                is_tty: opts.is_tty,
+            let rm_opts = life::remove_options(opts, branch);
+            let _lease = match crate::lease::acquire_mutation_lease_guard(
+                &repo.git_common_dir,
+                &wt.path,
+                "retry prune",
+            ) {
+                Ok(l) => l,
+                Err(WtError::WorktreeLeased { agent, pid, .. }) => {
+                    report
+                        .skipped
+                        .push(skipped(format!("leased by agent `{agent}` (pid {pid})")));
+                    continue;
+                }
+                Err(e) => {
+                    report.skipped.push(skipped(e.to_string()));
+                    continue;
+                }
             };
-            let removed = crate::family::remove_exec::run(
-                &repo, cwd, env, &cfg, wt, &rm_opts, &approved, None, on_removed,
-            )?;
-            removed.reclaimed_slot
+            if !life::still_eligible(
+                &repo,
+                env,
+                wt,
+                identity,
+                &effective_target,
+                &default_branch,
+                opts.min_age_secs,
+            )? {
+                report
+                    .skipped
+                    .push(skipped("worktree or lifetime changed".into()));
+                continue;
+            }
+            match crate::family::remove_exec::run(
+                &repo, cwd, env, &cfg, wt, &rm_opts, &approved, None, &wt.path, on_removed,
+            ) {
+                Ok(removed) => {
+                    undo_id = removed.undo_id;
+                    removed.reclaimed_slot
+                }
+                Err(WtError::WorktreeLeased { agent, pid, .. }) => {
+                    report
+                        .skipped
+                        .push(skipped(format!("leased by agent `{agent}` (pid {pid})")));
+                    continue;
+                }
+                Err(WtError::IncomingSymlinkBorrowers { borrowers, .. }) => {
+                    report
+                        .skipped
+                        .push(skipped(format!("borrowed via symlink ({borrowers})")));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
         };
+        if !excluded.is_empty()
+            && let Some(id) = &undo_id
+        {
+            eprintln!(
+                "Pruned {branch} at {}; undo: vwt undo {id}",
+                wt.path.display()
+            )
+        }
         report.candidates.push(PruneCandidate {
+            planned_resources,
+            undo_id,
             worktree_path: wt.path.clone(),
             branch: branch.to_owned(),
             integration: reason,
@@ -424,32 +590,4 @@ fn prune(
     }
 
     Ok(report)
-}
-
-fn worktree_age_secs(repo: &RepoContext, wt_path: &Path, branch: &str, now_secs: u64) -> u64 {
-    let mut newest_ts = 0u64;
-    if let Ok(meta) = fs::metadata(wt_path.join(".git"))
-        && let Ok(mtime) = meta.modified()
-        && let Ok(dur) = mtime.duration_since(UNIX_EPOCH)
-    {
-        newest_ts = newest_ts.max(dur.as_secs());
-    }
-    let common = repo.git_common_dir.to_string_lossy().into_owned();
-    if let Ok(out) = repo.git(
-        &repo.git_common_dir,
-        &[
-            "--git-dir",
-            &common,
-            "log",
-            "-1",
-            "--format=%ct",
-            "--end-of-options",
-            branch,
-        ],
-    ) && out.success
-        && let Ok(ts) = out.stdout_trimmed().parse::<u64>()
-    {
-        newest_ts = newest_ts.max(ts);
-    }
-    now_secs.saturating_sub(newest_ts)
 }

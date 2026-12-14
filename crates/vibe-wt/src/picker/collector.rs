@@ -62,16 +62,20 @@ fn inventory(cwd: &Path, env: &WtEnv) -> WtResult<Vec<Row>> {
     Ok(trees
         .into_iter()
         .map(|w| {
-            let slot = slots.get(&w.path);
+            let slot: Option<u32> = slots.get(&w.path).copied().or_else(|| {
+                (!repo.is_bare && crate::ops_remove::gates::is_main_worktree(&repo, &w.path))
+                    .then_some(0)
+            });
             let mut r = Row {
                 common: repo.git_common_dir.clone(),
                 base: base.clone(),
                 branch: w.branch.unwrap_or_else(|| "(detached)".into()),
-                slot: slot.map_or_else(|| "unknown".into(), u32::to_string),
-                port: slot.zip(cfg.as_ref()).map_or_else(
-                    || "unknown".into(),
-                    |(s, c)| s.saturating_mul(u32::from(c.port_stride)).to_string(),
-                ),
+                slot: slot.map_or_else(|| "unknown".into(), |s| s.to_string()),
+                port: match (slot, cfg.as_ref()) {
+                    (Some(0), None) => "0".into(),
+                    (Some(s), Some(c)) => s.saturating_mul(u32::from(c.port_stride)).to_string(),
+                    _ => "unknown".into(),
+                },
                 link: cfg
                     .as_ref()
                     .map_or("unknown", |c| c.default_link_mode.as_str())
@@ -293,5 +297,56 @@ impl Drop for Collector {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.preview_stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn primary_non_bare_worktree_defaults_to_virtual_slot_zero() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    git(&["init", "-q", "-b", "main", "primary"]);
+    git(&[
+        "-C",
+        "primary",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "initial",
+        "--allow-empty",
+    ]);
+    git(&[
+        "-C",
+        "primary",
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "linked",
+        "../linked",
+    ]);
+    git(&["clone", "-q", "--bare", "primary", ".bare"]);
+    git(&["-C", ".bare", "worktree", "add", "-q", "../first", "main"]);
+    for (repo, path, expected) in [
+        ("primary", "primary", "0"),
+        ("primary", "linked", "unknown"),
+        (".bare", "first", "unknown"),
+    ] {
+        let rows = inventory(&root.join(repo), &WtEnv::empty()).unwrap();
+        let row = rows.iter().find(|r| r.path.ends_with(path)).unwrap();
+        assert_eq!(row.slot, expected);
+        assert_eq!(row.port, expected);
     }
 }

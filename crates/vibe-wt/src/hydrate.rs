@@ -3,9 +3,31 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub(crate) mod filter;
 mod hints;
 mod protected;
 pub(crate) use hints::report_fallback;
+mod mtime_sync;
+pub use mtime_sync::sync_donor_source_mtimes;
+
+/// Shared or unverifiable directory link omitted during hydration.
+/// ```
+/// use vibe_wt::hydrate::SkippedDirSymlink;
+/// let skipped = SkippedDirSymlink { rel_path: "target".into(), target: "../cache".into(), mode: Default::default() };
+/// assert!(skipped.rel_path.is_relative());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct SkippedDirSymlink {
+    /// Path relative to the worktree.
+    pub rel_path: PathBuf,
+    /// Raw link target, if readable.
+    pub target: PathBuf,
+    /// Requested link strategy.
+    pub mode: LinkMode,
+}
 pub use protected::{ProtectionManifest, collides};
 
 use std::collections::BTreeSet;
@@ -17,7 +39,7 @@ use crate::display::{DisplayPolicy, State};
 use glob::Pattern;
 use vibe_reflink::{
     CapabilityCache, CopyProgress, CopyStats, LinkMode, LinkOptions, ProgressSink, TreeRun,
-    link_file, link_tree_with,
+    link_tree_with,
 };
 
 use crate::config::{HydrateRule, ResolvedConfig};
@@ -69,6 +91,8 @@ pub struct HydrateEntryReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct HydrateReport {
+    /// Directory links intentionally omitted.
+    pub skipped_dir_symlinks: Vec<SkippedDirSymlink>,
     /// Individual hydrated entries in deterministic sorted order.
     pub entries: Vec<HydrateEntryReport>,
     /// Summed [`CopyStats`] across all hydrated entries.
@@ -312,70 +336,54 @@ pub(crate) fn hydrate_protected(
     display: DisplayPolicy,
     paths: &ProtectionManifest,
 ) -> WtResult<HydrateReport> {
-    let mut candidates: BTreeSet<PathBuf> =
-        discover_worktreeinclude_entries(repo, source_root, nested_worktrees)?
-            .into_iter()
-            .collect();
-
-    let canon_source = canonicalize_with_parents(source_root);
-    let canon_nested: Vec<PathBuf> = nested_worktrees
-        .iter()
-        .map(|p| canonicalize_with_parents(p))
-        .filter(|p| p != &canon_source && p.starts_with(&canon_source))
-        .collect();
-
-    // Explicit non-glob `[[hydrate]]` paths that exist on disk are also hydrated.
-    for rule in &config.hydrate {
-        if !contains_glob_meta(&rule.path) {
-            let rel = PathBuf::from(rule.path.trim_end_matches('/'));
-            if !rel.as_os_str().is_empty()
-                && source_root.join(&rel).exists()
-                && !is_excluded_rel_path(&rel, &canon_source, &canon_nested)
-            {
-                candidates.insert(rel);
-            }
-        }
-    }
-
-    let mut report = HydrateReport::default();
-    for rel in protected::candidates(
+    hydrate_protected_with_force(
         repo,
         source_root,
         dest_root,
-        candidates,
+        config,
+        nested_worktrees,
+        cache,
+        display,
         paths,
-        &canon_nested,
-    )? {
+        true,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hydrate_protected_with_force(
+    repo: &RepoContext,
+    source_root: &Path,
+    dst: &Path,
+    config: &ResolvedConfig,
+    trees: &[PathBuf],
+    cache: &CapabilityCache,
+    display: DisplayPolicy,
+    paths: &ProtectionManifest,
+    force: bool,
+) -> WtResult<HydrateReport> {
+    let (candidates, nested) =
+        filter::discover_hydration_candidates(repo, source_root, dst, config, trees, paths)?;
+    let mut report = HydrateReport::default();
+    for rel in candidates {
         let src = source_root.join(&rel);
-        let dst = dest_root.join(&rel);
         let meta = match fs::symlink_metadata(&src) {
             Ok(m) => m,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
             Err(err) => return Err(WtError::io(&src, err)),
         };
-
         let mode = resolve_rule_mode(&rel, &config.hydrate, config.default_link_mode);
-        let opts = LinkOptions::with_link_mode(mode)
-            .with_force_overwrite(true)
-            .with_tolerate_vanished(true);
-
-        let stats = if meta.is_dir() {
-            let sink = LiveCopy::new(display);
-            let run = TreeRun {
-                progress: Some(&sink),
-                ..TreeRun::default()
-            };
-            let summary = link_tree_with(&src, &dst, opts, cache, &run)?;
-            drop(sink);
-            report.cloned_trees += summary.cloned_trees;
-            if !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json) {
-                let k = summary.known;
-                display.progress(&format!("{}: reflink {}, hardlink {}, copied {}, {} known logical bytes, {:?} ({} opaque trees)", rel.display(), k.reflinked_files, k.hardlinked_files, k.copied_files, k.bytes, summary.coverage, summary.cloned_trees), None).finish(State::Done);
-            }
-            summary.known
-        } else {
-            link_file(&src, &dst, opts, cache)?
-        };
+        let (stats, cloned) = filter::materialize_candidate(
+            source_root,
+            dst,
+            &rel,
+            &meta,
+            mode,
+            force,
+            &nested,
+            cache,
+            display,
+            &mut report.skipped_dir_symlinks,
+        )?;
+        report.cloned_trees += cloned;
         report.totals.merge(stats);
         report.entries.push(HydrateEntryReport {
             rel_path: rel,

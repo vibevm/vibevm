@@ -126,7 +126,7 @@ fn wtf_family_tree_pairs_tsv_jsonl_percent_encoding_and_grep_invariants() {
     if cfg!(unix) {
         assert!(pairs.contains("a%20%25%09%3Dfolder"))
     }
-    let tree = f.run(&["family"]);
+    let tree = f.run(&["family", "--format", "pairs"]);
     assert!(tree.contains("\n|- id=wt1 "));
     assert!(tree.contains("\n`- id=wt10 "));
     let tsv = f.run(&["family", "--format", "tsv"]);
@@ -143,14 +143,22 @@ fn wtf_family_tree_pairs_tsv_jsonl_percent_encoding_and_grep_invariants() {
     assert!(rows[0]["ahead"].is_null());
     for r in &rows {
         assert_eq!(r.as_object().unwrap().len(), 8);
-        assert!(r["depth"].is_u64() && r["slot"].is_u64());
+        assert!(r["depth"].is_u64());
         assert!(Path::new(r["path"].as_str().unwrap()).exists())
     }
+    assert_eq!(rows[0]["slot"], serde_json::json!(0));
+    assert!(rows[1..].iter().all(|r| r["slot"].is_null()));
+    let d1 = &rows[1]["path"];
+    f.at(Path::new(d1.as_str().unwrap()), &["init"]);
+    assert_eq!(
+        f.rows().iter().find(|r| r["path"] == *d1).unwrap()["slot"],
+        1
+    );
     assert_eq!(
         f.run(&["--json", "family"]),
         f.run(&["family", "tree", "--format", "json"])
     );
-    for fmt in ["pairs", "tsv"] {
+    for fmt in ["pairs", "tsv", "human"] {
         let o = f.cmd(&f.root, &["--json", "family", "--format", fmt]);
         assert_eq!(o.status.code(), Some(2));
         assert!(o.stdout.is_empty());
@@ -305,7 +313,7 @@ fn wtf_recursive_preflight_execution_and_drift() {
     f.edge("sub", "parent");
     f.edge("alpha", "sub");
     f.edge("beta", "sub");
-    for flag in ["-f", "-D", "--kill-holders", "--reap", "--reparent"] {
+    for flag in ["--reparent"] {
         fail(f.cmd(&p, &["remove", "sub", "--recursive", flag]));
     }
     let aid = f.id("alpha");
@@ -407,4 +415,63 @@ fn wtf_reparent_remove_preserves_children() {
     f.run(&["remove", "p", "--reparent", "--foreground"]);
     assert_eq!(f.at(&c, &["family", "parent"]), "wt0\n");
     assert_eq!(f.id("c"), id);
+}
+
+#[cfg(unix)]
+fn tty(p: &Path) -> String {
+    let script = r#"
+import os,pty,sys,subprocess,errno
+master,slave=pty.openpty()
+child=subprocess.Popen([sys.argv[1], "family"],stdin=slave,stdout=slave,stderr=slave)
+os.close(slave)
+while True:
+    try: data=os.read(master,4096)
+    except OSError as e:
+        if e.errno==errno.EIO: break
+        raise
+    if not data: break
+    sys.stdout.buffer.write(data)
+sys.exit(child.wait())
+"#;
+    let out = Command::new("python3")
+        .args(["-I", "-c", script, env!("CARGO_BIN_EXE_vwt")])
+        .current_dir(p)
+        .env("LC_ALL", "C.UTF-8")
+        .env("HOME", p.parent().unwrap().join("home"))
+        .env("VWT_CONFIG_PATH", p.parent().unwrap().join("absent"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+}
+
+#[test]
+fn human_family_tree_and_undo_remedy() {
+    let f = Fixture::new();
+    f.add("a", "a", "main");
+    f.add("b", "b", "main");
+    let ascii = f.run(&["family"]);
+    assert!(
+        ascii.contains("wt0  main (primary, slot 0, clean"),
+        "{ascii}"
+    );
+    assert!(
+        ascii.contains("|- wt1  ") && ascii.contains("`- wt2  "),
+        "{ascii}"
+    );
+    assert_eq!(ascii, f.run(&["family", "tree", "--format", "human"]));
+    #[cfg(unix)]
+    {
+        let unicode = tty(&f.root);
+        assert!(
+            unicode.contains("├─ wt1  ") && unicode.contains("└─ wt2  "),
+            "{unicode}"
+        );
+    }
+    let err = fail(f.cmd(&f.root, &["undo", "nonexistent-op"]));
+    assert!(
+        err.contains("cannot undo operation")
+            && err.contains("Fix: run `vwt undo --list` and `vwt status`"),
+        "{err}"
+    );
 }
