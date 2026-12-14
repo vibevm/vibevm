@@ -432,6 +432,7 @@ pub(super) fn dispatch_dry_run(
     cwd: &Path,
     env: &WtEnv,
     policy: DisplayPolicy,
+    ready: Option<&ReadyCallback<'_>>,
 ) -> WtResult<()> {
     use crate::ops_dry_run::*;
     fn show<T: Serialize>(
@@ -451,24 +452,7 @@ pub(super) fn dispatch_dry_run(
         }
     }
     match command {
-        WtCommand::Init(c) => {
-            let r = InitOptions {
-                dry_run: true,
-                link_mode: c.link_mode.map(Into::into),
-                from: c.from,
-                yes,
-                is_tty: false,
-            }
-            .run_with_force(cwd, env, policy, c.force)?;
-            show(policy, r, |r| {
-                render_w4::planned(&r.planned_resources);
-                vec![format!(
-                    "Would initialize {} (slot {})",
-                    r.worktree_path.display(),
-                    r.slot
-                )]
-            })
-        }
+        WtCommand::Init(c) => render_w4::init_preview(cwd, env, c, yes, policy, ready),
         WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
         WtCommand::Prune(c) => {

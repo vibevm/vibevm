@@ -57,7 +57,7 @@ fn vfs4_wt_worktree_and_tree_mode_precedence_chdir_and_conflict_rejection() {
         );
     }
     for cmd in ["wt", "worktree"] {
-        assert!(error(run(p, &[cmd])).contains("terminal"));
+        assert!(error(run(p, &[cmd])).contains("Usage: vibe wt <command>"));
         for mode in ["+simple", "+full", "+zen"] {
             assert!(error(run(p, &[cmd, "-C", ".", mode])).contains("terminal"));
         }

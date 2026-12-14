@@ -45,7 +45,7 @@ pub struct ResourcesArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum ResourcesSubcommand {
-    /// Show declarations and unreleased resources.
+    /// Show declarations and unreleased resources (pass -v/--verbose for raw commands and IDs).
     Status { target: Option<String> },
     /// Retry release by record ID or slot.
     Down { selector: String },

@@ -127,35 +127,39 @@ fn run(
     args.json = policy == DisplayPolicy::Json;
     args.offline |= host.offline || env.offline;
     effective_env.offline = args.offline;
-    if commands::is_preview_command(&args.command) {
-        args.offline = true;
-        effective_env.offline = true;
-        return crate::git::audit::without_preview_writes(|| {
-            let cwd = startup::resolve_readonly_cwd(&args)?;
-            commands::dispatch_dry_run(
-                args.command,
-                args.yes,
-                args.verbose,
-                &cwd,
-                &effective_env,
-                policy,
-            )
-        });
-    }
-    let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
-        return Ok(());
-    };
     let schedule = match &args.command {
         WtCommand::Init(c) => c.hooks.schedule(),
         WtCommand::Switch(c) => c.hooks.schedule(),
         WtCommand::Merge(c) => c.hooks.schedule(),
         _ => None,
     };
-    crate::hooks::with_scheduling(
-        schedule,
-        matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet),
-        || dispatch(args, &effective_env, host, policy, cwd, ready),
-    )
+    let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
+    if commands::is_preview_command(&args.command) {
+        if !matches!(args.command, WtCommand::Doctor(_)) {
+            args.offline = true;
+            effective_env.offline = true;
+        }
+        return crate::hooks::with_scheduling(schedule, quiet_hooks, || {
+            crate::git::audit::without_preview_writes(|| {
+                let cwd = startup::resolve_readonly_cwd(&args)?;
+                commands::dispatch_dry_run(
+                    args.command,
+                    args.yes,
+                    args.verbose,
+                    &cwd,
+                    &effective_env,
+                    policy,
+                    ready,
+                )
+            })
+        });
+    }
+    let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
+        return Ok(());
+    };
+    crate::hooks::with_scheduling(schedule, quiet_hooks, || {
+        dispatch(args, &effective_env, host, policy, cwd, ready)
+    })
 }
 fn dispatch(
     args: WtCli,

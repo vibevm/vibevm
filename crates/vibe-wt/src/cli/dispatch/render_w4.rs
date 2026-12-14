@@ -293,3 +293,52 @@ pub(super) fn resources(
         }
     }
 }
+
+pub(super) fn init_preview(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::InitArgs,
+    yes: bool,
+    policy: DisplayPolicy,
+    ready: Option<&ReadyCallback<'_>>,
+) -> WtResult<()> {
+    let r = InitOptions {
+        dry_run: true,
+        link_mode: c.link_mode.map(Into::into),
+        from: if ready.is_some() {
+            c.from.map(|p| cwd.join(p))
+        } else {
+            c.from
+        },
+        yes,
+        is_tty: false,
+    }
+    .run_with_force(cwd, env, policy, c.force)?;
+    if let Some(f) = ready {
+        if !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet) {
+            planned(&r.planned_resources);
+        }
+        return f(
+            r.hydrated_from.as_deref(),
+            None,
+            c.link_mode,
+            &report_value(&r)?,
+        );
+    }
+    match policy {
+        DisplayPolicy::Json => print_json(&r),
+        DisplayPolicy::Quiet => Ok(()),
+        _ => {
+            planned(&r.planned_resources);
+            println!(
+                "{}",
+                safe_text(&format!(
+                    "Would initialize {} (slot {})",
+                    r.worktree_path.display(),
+                    r.slot
+                ))
+            );
+            Ok(())
+        }
+    }
+}

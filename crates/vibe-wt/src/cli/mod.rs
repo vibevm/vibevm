@@ -128,7 +128,7 @@ pub struct WtCli {
     pub json: bool,
 
     /// Enable verbose diagnostics on stderr.
-    #[arg(short = 'v', long = "verbose", global = true)]
+    #[arg(short = 'v', long = "verbose", global = true, hide = true)]
     pub verbose: bool,
 
     /// Use deterministic text without prompts or animation.

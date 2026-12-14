@@ -114,7 +114,7 @@ pub(super) fn scan(
         };
         match observed() {
             Ok(Some(h)) => r.holders.push(h),
-            Err(e) if e.kind() != io::ErrorKind::NotFound => r.problem(format!(
+            Err(e) if !is_vanished_proc(&e) => r.problem(format!(
                 "PID {pid}: {e}; close other sessions or verify access"
             )),
             _ => {}
@@ -127,7 +127,7 @@ pub(super) fn scan(
 fn readable_evidence<T>(scope: ScanScope, observation: io::Result<T>) -> io::Result<Option<T>> {
     match observation {
         Ok(value) => Ok(Some(value)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) if is_vanished_proc(&e) => Ok(None),
         Err(e)
             if scope == ScanScope::CurrentUser && e.kind() == io::ErrorKind::PermissionDenied =>
         {
@@ -292,4 +292,25 @@ pub(super) fn mac_identity(pid: u32) -> io::Result<(u64, u32, u32)> {
         b.pbi_ppid,
         b.e_tdev,
     ))
+}
+
+#[cfg(target_os = "linux")]
+fn is_vanished_proc(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn vanished_proc_esrch_and_enoent_do_not_mark_probe_partial() {
+    assert!(is_vanished_proc(&io::Error::from(io::ErrorKind::NotFound)));
+    assert!(is_vanished_proc(&io::Error::from_raw_os_error(libc::ESRCH)));
+    assert!(!is_vanished_proc(&io::Error::from_raw_os_error(
+        libc::EACCES
+    )));
+    assert!(matches!(
+        readable_evidence::<()>(
+            ScanScope::AllUsers,
+            Err(io::Error::from_raw_os_error(libc::ESRCH))
+        ),
+        Ok(None)
+    ));
 }
