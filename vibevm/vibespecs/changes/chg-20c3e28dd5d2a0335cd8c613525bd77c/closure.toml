@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-20c3e28dd5d2a0335cd8c613525bd77c"
+delta_identity = "sha256:7ede4bb6e8ec6fb7ae4b21f1381c5094a616b3ed6ca028209242436d4a42b81c"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+base = "absent"
+result = "sha256:51611ad008c2e8d6ae7b7d805f6badd019fecff99c1e5fcbd7cec12c465df5ce"
