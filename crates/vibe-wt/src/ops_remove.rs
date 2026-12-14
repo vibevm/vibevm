@@ -17,6 +17,7 @@ use branch_delete::maybe_delete_branch;
 pub use unmerged::{RemovedNodeSummary, ReparentMissingNotice, UnmergedBranchNotice};
 pub(crate) mod gates;
 mod prune;
+pub(crate) mod prune_lifecycle;
 
 use std::path::{Path, PathBuf};
 
@@ -270,6 +271,7 @@ pub fn run_remove_with_controls(
             confirm_kill,
         },
         None,
+        None,
         on_removed,
     )
 }
@@ -290,6 +292,7 @@ pub(crate) fn remove_impl(
     purge_now: bool,
     confirm_kill: bool,
     guard: &crate::family::remove_exec::Guard,
+    resources: Option<&crate::hooks::resources::ApprovedResourcePlan>,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
     let removed_key_path = on_removed
@@ -345,6 +348,7 @@ pub(crate) fn remove_impl(
         port_offset,
     };
     approved.run_phase(HookPhase::PreRemove, &hook_ctx)?;
+    prune_lifecycle::run_remove_resource_down(repo, resources, &hook_ctx)?;
 
     // Re-check ALL 6 unconditional gates immediately before rename.
     let (admin, mut backup_ref) = check_all_six_gates(
@@ -418,6 +422,7 @@ pub(crate) fn remove_impl(
     let preserved_outside_git = trash.preserved_outside_git().to_vec();
     remove_tree_nofollow(&admin.wt_admin_dir)?;
     let staged = publish_staged_trash_ready(&repo.git_common_dir, trash)?;
+    prune_lifecycle::clear_removed_worktree_lifecycle(&repo.git_common_dir, &canon_wt)?;
     if let (Some(notify), Some(path)) = (on_removed, removed_key_path) {
         notify(&repo.git_common_dir, std::slice::from_ref(&path));
     }
@@ -543,7 +548,11 @@ pub(crate) fn check_all_six_gates(
             let preview: String = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
             return Err(WtError::DirtyWorktree {
                 path: canon_wt.to_path_buf(),
-                detail: format!("{} path(s): {preview}", dirty.len()),
+                detail: format!(
+                    "{} path{}: {preview}",
+                    dirty.len(),
+                    if dirty.len() == 1 { "" } else { "s" }
+                ),
             });
         }
         if create_backup {

@@ -251,6 +251,9 @@ pub struct RelocateArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct StatusArgs {
+    /// Set the selected checkout lifetime.
+    #[arg(long)]
+    pub until: Option<String>,
     pub target: Option<String>,
 }
 
@@ -263,6 +266,7 @@ pub struct StatusArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct UndoArgs {
+    #[arg(value_name = "N|#N|OP_ID")]
     pub id: Option<String>,
     #[arg(long, conflicts_with = "id")]
     pub list: bool,

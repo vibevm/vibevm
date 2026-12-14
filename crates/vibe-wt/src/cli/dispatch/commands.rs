@@ -50,7 +50,12 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         WtCommand::Publish(c) => !c.dry_run,
         WtCommand::Swap(c) => !c.dry_run,
         WtCommand::Relocate(c) => !c.dry_run,
-        WtCommand::Status(_) | WtCommand::Undo(_) => false,
+        WtCommand::Status(_)
+        | WtCommand::Undo(_)
+        | WtCommand::Resources(_)
+        | WtCommand::Sleep(_)
+        | WtCommand::Wake(_)
+        | WtCommand::Switch(_) => false,
         WtCommand::Prune(c) => !c.dry_run,
         WtCommand::Merge(c) => !c.dry_run,
         // Removal must complete read-only preflight before initializing the store.
@@ -352,7 +357,21 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
                     Some(false) => "clean",
                     None => "unknown",
                 },
-                text("path"),
+                format!(
+                    "{} lifetime={}{}{}",
+                    text("path"),
+                    text("lifetime_policy"),
+                    if row["lifetime_expired"] == true {
+                        " [expired]"
+                    } else {
+                        ""
+                    },
+                    if row["sleeping"] == true {
+                        " [sleeping]"
+                    } else {
+                        ""
+                    }
+                ),
                 row["hook"]
                     .as_str()
                     .map(|s| format!(" hook={}", safe_text(s)))
@@ -386,7 +405,14 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         WtCommand::Publish(c) => c.dry_run,
         WtCommand::Swap(c) => c.dry_run,
         WtCommand::Relocate(c) => c.dry_run,
-        WtCommand::Df(_) | WtCommand::Doctor(_) | WtCommand::Status(_) => true,
+        WtCommand::Df(_) | WtCommand::Doctor(_) => true,
+        WtCommand::Status(c) => c.until.is_none(),
+        WtCommand::Init(c) => c.dry_run,
+        WtCommand::Sleep(c) => c.dry_run,
+        WtCommand::Prune(c) => c.dry_run,
+        WtCommand::Resources(c) => {
+            matches!(c.action, crate::cli::ResourcesSubcommand::Status { .. })
+        }
         WtCommand::Undo(c) => c.dry_run || c.list,
         WtCommand::Merge(c) => c.dry_run,
         WtCommand::Switch(c) => c.dry_run,
@@ -424,6 +450,41 @@ pub(super) fn dispatch_dry_run(
         }
     }
     match command {
+        WtCommand::Init(c) => {
+            let r = InitOptions {
+                dry_run: true,
+                link_mode: c.link_mode.map(Into::into),
+                from: c.from,
+                yes,
+                is_tty: false,
+            }
+            .run_with_force(cwd, env, policy, c.force)?;
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                vec![format!(
+                    "Would initialize {} (slot {})",
+                    r.worktree_path.display(),
+                    r.slot
+                )]
+            })
+        }
+        WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
+        WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, policy),
+        WtCommand::Prune(c) => {
+            let r = run_prune_observed(
+                cwd,
+                env,
+                &PruneOptions {
+                    dry_run: true,
+                    min_age_secs: parse_duration_secs(&c.min_age)?,
+                    foreground: c.foreground,
+                    yes,
+                    is_tty: false,
+                },
+                None,
+            )?;
+            render_w4::prune(&r, policy)
+        }
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
         WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),
         WtCommand::Rebase(c) => verbs::rebase(cwd, env, c, policy, false),
@@ -433,13 +494,14 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Doctor(_) => doctor(cwd, env, policy),
         WtCommand::Df(c) => render_w1::run_and_render_df(cwd, env, c.all, policy),
         WtCommand::Status(c) => verbs::status(cwd, env, c, policy),
-        WtCommand::Undo(c) => verbs::undo(cwd, env, c, policy),
+        WtCommand::Undo(c) => verbs::undo(cwd, env, c, (yes, false), policy),
         WtCommand::Relocate(c) => verbs::relocate(cwd, env, c, policy),
         WtCommand::Trash(c) => trash(cwd, env, &c.action, policy),
         WtCommand::Step(c) => step(cwd, env, &c.action, policy, true),
         WtCommand::Switch(c) => {
             let opts = SwitchOptions {
                 target: c.target.unwrap_or_default(),
+                until: c.until,
                 create: c.create || c.child,
                 require_new_branch: c.child,
                 child: c.child,
@@ -461,6 +523,7 @@ pub(super) fn dispatch_dry_run(
                 "switch"
             };
             show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
                 vec![format!("Would {verb} to {}", r.target_path.display())]
             })
         }
@@ -493,7 +556,10 @@ pub(super) fn dispatch_dry_run(
                 c.purge_now,
                 c.confirm_kill,
             )?;
-            show(policy, r, |r| format_remove_dry_run_human(&r))
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                format_remove_dry_run_human(&r)
+            })
         }
         WtCommand::Merge(c) => {
             let opts = MergeOptions {
@@ -506,7 +572,10 @@ pub(super) fn dispatch_dry_run(
                 ..Default::default()
             };
             let r = preview_merge_with_purge(cwd, env, &opts, c.purge_now)?;
-            show(policy, r, |r| format_merge_dry_run_human(&r))
+            show(policy, r, |r| {
+                render_w4::planned(&r.planned_resources);
+                format_merge_dry_run_human(&r)
+            })
         }
         _ => unreachable!(),
     }

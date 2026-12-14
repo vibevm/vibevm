@@ -52,6 +52,7 @@ pub(crate) fn run(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
     controls: Option<RemovalControls>,
+    held: &Path,
     on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
     run_with_options(
@@ -67,6 +68,7 @@ pub(crate) fn run(
             purge_now: false,
             confirm_kill: false,
         },
+        Some(held),
         None,
         on_removed,
     )
@@ -96,6 +98,7 @@ pub(crate) fn run_with_options(
     controls: Option<RemovalControls>,
     policy: impl Into<RemovalPolicy>,
     already_leased_path: Option<&Path>,
+    preapproved: Option<&[crate::hooks::resources::ApprovedResourcePlan]>,
     on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
     let RemovalPolicy {
@@ -110,7 +113,7 @@ pub(crate) fn run_with_options(
         .map(canonicalize_with_parents)
         .into_iter()
         .collect();
-    let pre = crate::git::audit::without_preview_writes(|| {
+    let preliminary = crate::git::audit::without_preview_writes(|| {
         Plan::build_readonly(
             repo,
             &overlay_live_inventory(&store)?,
@@ -123,7 +126,15 @@ pub(crate) fn run_with_options(
             &guarded,
             true,
         )
-    })?;
+    });
+    use crate::ops_remove::prune_lifecycle as life;
+    let pre = match preliminary {
+        Ok(p) => p,
+        Err(e) if opts.recursive => {
+            return Err(life::combine_obstacles(repo, env, opts, &store, target, e));
+        }
+        Err(e) => return Err(e),
+    };
     if let Some(h) = guarded.first()
         && pre.removing_paths.as_slice() != std::slice::from_ref(h)
     {
@@ -171,6 +182,14 @@ pub(crate) fn run_with_options(
             "subtree membership or symlink borrowers changed during removal preflight; retry the command",
         ));
     }
+    let owned;
+    let plans = if let Some(p) = preapproved {
+        p
+    } else {
+        owned = life::collect_subtree_resource_plans(repo, env, opts, &plan)?;
+        &owned
+    };
+    let configs = life::validate_plans(repo, env, &plan, plans)?;
     let _backup_gc_guard =
         crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
     let paths = &plan.removing_paths;
@@ -199,7 +218,7 @@ pub(crate) fn run_with_options(
                 repo,
                 cwd,
                 env,
-                cfg,
+                &configs[i],
                 &item.wt,
                 opts,
                 approved,
@@ -209,6 +228,7 @@ pub(crate) fn run_with_options(
                 purge_now,
                 confirm_kill,
                 &guard,
+                Some(&plans[i]),
                 on_removed,
             );
             let Some(op) = guard.op.into_inner() else {
@@ -294,7 +314,7 @@ pub(crate) fn run_with_options(
     report.removed_nodes = summaries;
     (report.reparent_rehydrated, report.reparent_missing) =
         reparent_hydrate::notices(&plan.reparent_pins);
-    if already_leased_path.is_none() {
+    if preapproved.is_none() {
         report.undo_id =
             crate::ops_journal::writers::record_remove_journal(&repo.git_common_dir, &report)?;
     }

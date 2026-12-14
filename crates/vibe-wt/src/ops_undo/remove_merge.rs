@@ -81,6 +81,8 @@ pub(super) fn restore(
     lock: Option<&JournalLockGuard>,
     fps: UndoMergeFailpoints,
     r: &mut UndoReport,
+    consent: (bool, bool),
+    ups: &mut Vec<(HookContext, hooks::resources::ApprovedResourcePlan)>,
 ) -> WtResult<()> {
     let c = &repo.git_common_dir;
     let cfg = ResolvedConfig::load(
@@ -90,6 +92,44 @@ pub(super) fn restore(
         &Default::default(),
     )?;
     let a = SlotAllocator::new(c, &repo.repo_name, cfg.port_stride);
+    let prepare = |n: &RemovedNodeRecord,
+                   path: &Path,
+                   r: &mut UndoReport,
+                   ups: &mut Vec<_>|
+     -> WtResult<()> {
+        let cfg = ResolvedConfig::load(repo, Some(path), env, &Default::default())?;
+        if cfg.resources.is_empty() {
+            return Ok(());
+        }
+        let ctx = ops_switch::resources::context(
+            repo,
+            &cfg,
+            &n.worktree_path,
+            n.branch.as_deref().unwrap_or("detached"),
+            &repo.default_branch_with_offline(true)?.branch,
+            n.reclaimed_slot,
+        );
+        r.planned_resources
+            .extend(hooks::resources::preview_resources(
+                &cfg.resources,
+                &ctx,
+                Some(&c.to_string_lossy()),
+                false,
+            )?);
+        if !r.dry_run {
+            let p = hooks::resources::collect_approved_resources(
+                repo,
+                &cfg.resources,
+                &ops_switch::init::load_approvals(env)?,
+                consent.0,
+                consent.1,
+                true,
+                false,
+            )?;
+            ups.push((ctx, p))
+        }
+        Ok(())
+    };
     let mut doc = family::FamilyStore::new(c).read()?;
     if e.verb == Remove {
         let mut seen = Paths::new();
@@ -117,7 +157,9 @@ pub(super) fn restore(
                     return Err(err("duplicate or primary slot"));
                 }
                 family::plan_removed_family_node(&mut doc, n, None)?;
-                Some(token(repo, &a, n, None, !r.dry_run)?)
+                let tok = token(repo, &a, n, None, !r.dry_run)?;
+                prepare(n, &tok.payload_path, r, ups)?;
+                Some(tok)
             } else {
                 need(n.branch.as_ref())?;
                 r.expired_trash_paths.push(n.worktree_path.clone());
@@ -148,6 +190,9 @@ pub(super) fn restore(
     let marker = c.join("vwt/journal/undo-merge.json");
     let old: Option<UndoMergeMarker> = journal::load(&marker)?;
     let mut m = old.filter(|m| m.phase != "done").unwrap_or_default();
+    if rec.is_none() && (m.trash_id.is_some() || m.trash_payload_identity.is_some()) {
+        return Err(err("unexpected trash marker without removed node"));
+    }
     let resume = !m.phase.is_empty();
     if resume
         && (m.op_id != e.op_id
@@ -174,6 +219,11 @@ pub(super) fn restore(
         {
             return Err(err("merge source mismatch"));
         }
+        if let Some(tid) = &m.trash_id
+            && n.trash_id.as_ref() != Some(tid)
+        {
+            return Err(err("trash id changed"));
+        }
         if !resume && ready(c, n)? {
             family::plan_removed_family_node(&mut doc, n, None)?;
             let t = token(repo, &a, n, rewind, !r.dry_run)?;
@@ -193,6 +243,49 @@ pub(super) fn restore(
         r.restored_branches.push(src.b.into());
     } else if rewind.is_some() && !resume {
         m.kept_source_checkout = src.preflight(repo, paths, !r.dry_run)?;
+    }
+    let probe = |n: &RemovedNodeRecord, tid: &str, id, proof, save| {
+        trash::inspect_or_reconcile_undo_trash_under_lock(
+            repo,
+            &a,
+            tid,
+            id,
+            m.pre_restore_old_git_sha256.as_deref(),
+            m.pre_restore_source_branch_oid.as_deref(),
+            &n.worktree_path,
+            Some(src.b),
+            Some(src.from),
+            src.to,
+            n.reclaimed_slot,
+            proof,
+            save,
+        )
+    };
+    if let (Some(n), Some(tid), Some(id)) = (rec, &m.trash_id, m.trash_payload_identity) {
+        let payload = if let Some(t) = fresh.as_ref() {
+            t.payload_path.clone()
+        } else if r.dry_run {
+            trash::ledger::inspect_pending_merge_payload_readonly(
+                repo,
+                &a,
+                tid,
+                id,
+                m.pre_restore_old_git_sha256.as_deref(),
+                m.pre_restore_source_branch_oid.as_deref(),
+                &n.worktree_path,
+                Some(src.b),
+                src.from,
+                src.to,
+                n.reclaimed_slot,
+            )?
+        } else {
+            match probe(n, tid, id, None, false)? {
+                CommittedSource => n.worktree_path.clone(),
+                ProvenRolledBackReady => token(repo, &a, n, rewind, true)?.payload_path,
+                HaltedOrForeign(why) => return Err(err(why)),
+            }
+        };
+        prepare(n, &payload, r, ups)?;
     }
     let Some(l) = lock else { return Ok(()) };
     if !resume {
@@ -243,25 +336,7 @@ pub(super) fn restore(
     };
     if let Some(n) = rec {
         if let (Some(tid), Some(id)) = (&m.trash_id, m.trash_payload_identity) {
-            if n.trash_id.as_ref() != Some(tid) {
-                return Err(err("trash id changed"));
-            }
-            let probe = |proof, save| {
-                trash::inspect_or_reconcile_undo_trash_under_lock(
-                    repo,
-                    &a,
-                    tid,
-                    id,
-                    m.pre_restore_old_git_sha256.as_deref(),
-                    m.pre_restore_source_branch_oid.as_deref(),
-                    &n.worktree_path,
-                    Some(src.b),
-                    src.to,
-                    n.reclaimed_slot,
-                    proof,
-                    save,
-                )
-            };
+            let probe = |proof, save| probe(n, tid, id, proof, save);
             let committed = if resume {
                 match probe(None, true)? {
                     CommittedSource => true,

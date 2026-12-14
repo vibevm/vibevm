@@ -101,6 +101,18 @@ pub struct StatusTrashSummary {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct StatusReport {
+    #[serde(default)]
+    pub lifetime: Option<StatusLifetimeSummary>,
+    #[serde(default)]
+    pub sleeping: bool,
+    #[serde(default)]
+    pub sleep_reclaimed_bytes: u64,
+    #[serde(default)]
+    pub sleep_reclaimable_bytes: u64,
+    #[serde(default)]
+    pub build_owner: Option<super::BuildOwnerSummary>,
+    #[serde(default)]
+    pub unreleased_resources_count: usize,
     pub in_repository: bool,
     pub repo_name: Option<String>,
     pub caller_worktree_path: Option<PathBuf>,
@@ -201,7 +213,27 @@ fn inspect(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<StatusRepo
             }
         }
     };
-    family_target(&repo, &path, default, &mut s)?;
+    family_target(&repo, &path, default.clone(), &mut s)?;
+    s.lifetime = Some(summary(
+        &repo,
+        env,
+        &wt,
+        s.effective_target.as_deref().unwrap_or(&default),
+    )?);
+    if let Some(r) = crate::ops_sleep::inspect_sleep_readonly(common, &path)? {
+        s.sleeping = true;
+        s.sleep_reclaimed_bytes = r.reclaimed_bytes;
+    } else {
+        s.sleep_reclaimable_bytes = crate::ops_sleep::estimate_sleep_reclaimable_bytes_readonly(
+            &repo,
+            &path,
+            &cfg.hydrate_cache_paths,
+        )
+        .unwrap_or_default();
+    }
+    s.build_owner = Some(super::detect_build_owner_readonly(&path, env));
+    s.unreleased_resources_count =
+        crate::hooks::unreleased::list_unreleased_readonly(common)?.len();
     if let Some((r, true)) = crate::lease::inspect_worktree_lease_readonly(common, &path)? {
         s.active_lease = Some(StatusLeaseSummary {
             agent: r.agent,
@@ -413,4 +445,82 @@ fn read_worktree_hooks_readonly(common: &Path, path: &Path) -> WtResult<StatusHo
         latest_run_id: Some(run.run_id),
         latest_state: Some(run.state),
     })
+}
+
+/// Policy and offline evaluation for a checkout.
+/// ```
+/// let _:Option<vibe_wt::ops_inspect::StatusLifetimeSummary>=None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct StatusLifetimeSummary {
+    pub policy: String,
+    pub state: String,
+    pub detail: String,
+}
+pub(crate) fn summary(
+    repo: &RepoContext,
+    env: &WtEnv,
+    wt: &crate::git::WorktreeInfo,
+    target: &str,
+) -> WtResult<StatusLifetimeSummary> {
+    use crate::lifetime::*;
+    let (policy, state, detail) =
+        match evaluate_worktree_lifetime(repo, env, wt, target, now_epoch_secs())? {
+            LifetimeEvalStatus::Expired { policy, reason } => (policy, "expired", reason),
+            LifetimeEvalStatus::Active { policy, summary } => (policy, "active", summary),
+            LifetimeEvalStatus::UnknownOffline { policy, summary } => (policy, "offline", summary),
+        };
+    Ok(StatusLifetimeSummary {
+        policy: policy.to_string(),
+        state: state.into(),
+        detail,
+    })
+}
+/// Change one policy under endpoint serialization.
+/// ```
+/// let _=vibe_wt::ops_inspect::run_status_set_until;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_status_set_until(
+    cwd: &Path,
+    env: &WtEnv,
+    target: Option<&str>,
+    until: &str,
+) -> WtResult<StatusReport> {
+    use crate::{lease::*, lifetime::*};
+    let policy = LifetimePolicy::parse(until)?;
+    let repo = RepoContext::discover(cwd)?;
+    let wt = crate::resolve_worktree_selector(&repo, cwd, target)?;
+    if gates::is_main_worktree(&repo, &wt.path) && policy != LifetimePolicy::Manual {
+        return Err(invalid("primary worktree lifetime must be manual"));
+    }
+    let common = &repo.git_common_dir;
+    let _guard = acquire_owner_serialized_lease_guard(
+        common,
+        &wt.path,
+        env,
+        OWNER_SYNC_WAIT,
+        "retry after agent exits",
+    )?;
+    let current = crate::resolve_worktree_selector(&repo, cwd, target)?;
+    if current.path != wt.path || current.branch != wt.branch {
+        return Err(invalid("checkout changed while setting lifetime"));
+    }
+    let number = wt
+        .branch
+        .as_deref()
+        .and_then(|b| b.strip_prefix("pr/"))
+        .and_then(|n| n.parse().ok());
+    set_worktree_lifetime(
+        common,
+        &wt.path,
+        policy.with_review_number(number),
+        now_epoch_secs(),
+    )?;
+    run_status(cwd, env, target)
 }

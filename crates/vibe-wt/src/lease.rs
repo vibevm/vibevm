@@ -231,7 +231,8 @@ fn acquire(
     agent: bool,
     after_pre_identity: impl FnOnce(),
 ) -> WtResult<(File, File, PathBuf, PathBuf)> {
-    let (guard, json, canon) = lock_endpoint(common, wt, remedy, agent, None, after_pre_identity)?;
+    let (guard, json, canon, _) =
+        lock_endpoint(common, wt, remedy, agent, None, after_pre_identity)?;
     let lock = guard.1.ok_or_else(|| invalid("missing exclusive lock"))?;
     Ok((guard.0, lock, json, canon))
 }
@@ -243,7 +244,7 @@ fn lock_endpoint(
     agent: bool,
     sync: Option<(&WtEnv, Duration)>,
     after_pre_identity: impl FnOnce(),
-) -> WtResult<((File, Option<File>), PathBuf, PathBuf)> {
+) -> WtResult<((File, Option<File>), PathBuf, PathBuf, bool)> {
     let canon = canonicalize_with_parents(wt);
     let before = if agent {
         Some(required_dir_identity(wt)?)
@@ -313,14 +314,15 @@ fn lock_endpoint(
     {
         return Err(invalid("worktree changed while acquiring lease; retry"));
     }
+    let mut unlinked = false;
     if !agent && exclusive.is_some() && plain(&json, false)? {
         match fs::remove_file(&json) {
-            Ok(()) => (),
+            Ok(()) => unlinked = true,
             Err(e) if e.kind() == ErrorKind::NotFound => (),
             Err(e) => return Err(WtError::io(&json, e)),
         }
     }
-    Ok(((op, exclusive), json, canon))
+    Ok(((op, exclusive), json, canon, unlinked))
 }
 /// Acquire a cooperative lease before launching the agent.
 /// ```
@@ -396,7 +398,7 @@ pub fn acquire_owner_serialized_lease_guard(
     wait: Duration,
     remedy: &str,
 ) -> WtResult<MutationLeaseGuard> {
-    let ((_op_lock, _lock), _, _) = lock_endpoint(
+    let ((_op_lock, _lock), _, _, _) = lock_endpoint(
         git_common_dir,
         worktree_path,
         remedy,
@@ -584,5 +586,13 @@ mod tests {
         let p = t.path();
         let wt = p.join("wt");
         assert!(acquire(p, &wt, "retry", false, || fs::create_dir(&wt).unwrap()).is_err());
+    }
+}
+
+pub(crate) fn reap_dead_lease_if_unlocked(common: &Path, wt: &Path) -> WtResult<bool> {
+    match lock_endpoint(common, wt, "retry prune", false, None, || {}) {
+        Ok(t) => Ok(t.3),
+        Err(WtError::WorktreeLeased { .. }) => Ok(false),
+        Err(e) => Err(e),
     }
 }

@@ -178,6 +178,8 @@ pub struct SleepReport {
     pub branch: Option<String>,
     pub dry_run: bool,
     pub already_sleeping: bool,
+    #[serde(default)]
+    pub skipped_not_idle: bool,
     pub evicted_dirs: Vec<String>,
     pub evicted_symlinks: Vec<EvictedSymlinkRecord>,
     pub reclaimed_bytes: u64,
@@ -206,8 +208,9 @@ fn reconcile_sleep_eviction(
         .collect();
     if !skipped.is_empty() {
         warnings.push(format!(
-            "skipped {} cache path(s) due to concurrent modification or removal failure: {}",
+            "skipped {} cache path{} due to concurrent modification or removal failure: {}",
             skipped.len(),
+            plural(skipped.len()),
             skipped.join(", ")
         ));
     }
@@ -324,6 +327,15 @@ fn check_busy(repo: &RepoContext, path: &Path) -> WtResult<()> {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub fn run_sleep(cwd: &Path, env: &WtEnv, opts: &SleepOptions) -> WtResult<SleepReport> {
+    run_sleep_with_min_idle(cwd, env, opts, None)
+}
+pub(crate) use crate::ops_remove::prune_lifecycle::worktree_idle_age_secs;
+pub(crate) fn run_sleep_with_min_idle(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &SleepOptions,
+    min_idle: Option<(u64, u64)>,
+) -> WtResult<SleepReport> {
     let (repo, path, branch) = preview(|| {
         let repo = RepoContext::discover(cwd)?;
         let wt = resolve_worktree_selector(&repo, cwd, opts.target.as_deref())?;
@@ -344,6 +356,16 @@ pub fn run_sleep(cwd: &Path, env: &WtEnv, opts: &SleepOptions) -> WtResult<Sleep
     let _lease = (!opts.dry_run)
         .then(|| lease::acquire_mutation_lease_guard(common, &path, WAIT))
         .transpose()?;
+    if let Some((threshold, time)) = min_idle
+        && worktree_idle_age_secs(&path, time).is_none_or(|a| a < threshold)
+    {
+        return Ok(SleepReport {
+            worktree_path: path,
+            branch,
+            skipped_not_idle: true,
+            ..Default::default()
+        });
+    }
     let (plan, existing) = preview(|| {
         check_busy(&repo, &path)?;
         let cfg = ResolvedConfig::load(&repo, Some(&path), env, &CliConfigOverrides::default())?;
@@ -372,6 +394,7 @@ pub fn run_sleep(cwd: &Path, env: &WtEnv, opts: &SleepOptions) -> WtResult<Sleep
             branch,
             dry_run: opts.dry_run,
             already_sleeping,
+            skipped_not_idle: false,
             evicted_dirs: dirs.into_iter().collect(),
             evicted_symlinks: plan.planned_evictable_symlinks(),
             preserved_outside_git: plan.planned_preserved_outside_git(),
@@ -515,7 +538,8 @@ pub fn run_wake(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<WakeR
             path,
             "wake-incomplete",
             format!(
-                "could not restore usable cache path(s) from donor {}: {}",
+                "could not restore usable cache path{} from donor {}: {}",
+                plural(unresolved.len()),
                 src.display(),
                 unresolved.join(", ")
             ),
@@ -539,9 +563,10 @@ pub(crate) fn auto_wake_on_switch_if_sleeping(
         Ok(rep) => {
             if show && rep.was_sleeping {
                 eprintln!(
-                    "Woke sleeping worktree {} (re-hydrated {} cache path(s); branch changes rebuild on next compile).",
+                    "Woke sleeping worktree {} (re-hydrated {} cache path{}; branch changes rebuild on next compile).",
                     path.display(),
-                    rep.hydrated_entries.len()
+                    rep.hydrated_entries.len(),
+                    plural(rep.hydrated_entries.len())
                 )
             }
             Ok(Some(rep))
@@ -557,4 +582,7 @@ pub(crate) fn auto_wake_on_switch_if_sleeping(
             Ok(None)
         }
     }
+}
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }

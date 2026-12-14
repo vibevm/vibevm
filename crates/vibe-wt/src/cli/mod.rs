@@ -20,19 +20,21 @@ mod shell;
 mod step;
 mod syncdb;
 pub use syncdb::SyncDbArgs;
+mod lifecycle;
 #[cfg(test)]
 mod tests;
 mod trash;
+pub use lifecycle::{ResourcesArgs, ResourcesSubcommand, SleepArgs, WakeArgs};
 mod verbs;
 pub use verbs::{
     AdvanceArgs, ApprovalsArgs, ApprovalsSubcommand, DiffArgs, PublishArgs, RebaseArgs,
     RelocateArgs, SquashArgs, StatusArgs, SwapArgs, UndoArgs,
 };
 const TASK_GROUPED_AFTER_HELP: &str = "Task Groups:
-  Worktrees: switch, init, remove, relocate, swap
+  Worktrees:             switch, init, remove, relocate, swap, sleep, wake
   Changes & Integration: diff, squash, rebase, advance, merge, publish
   Inspection & Recovery: status, list, family, undo, trash, df, doctor
-  Agents & Maintenance: agent, prune, hooks, shell, for-each";
+  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each";
 
 pub use hooks::{HookMode, HookRunArgs, HooksArgs, HooksSubcommand};
 pub use inspect::{EvalArgs, EvalContext, ListSort, StatuslineArgs, StatuslineFormat};
@@ -155,7 +157,7 @@ pub struct WtCli {
 #[derive(Debug, Clone, Subcommand)]
 #[command(long_about = None)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum WtCommand {
     /// Reconcile the family database with Git and publish its JSON shadow.
@@ -185,6 +187,12 @@ pub enum WtCommand {
     Relocate(RelocateArgs),
     /// Inspect a checkout and suggested actions.
     Status(StatusArgs),
+    /// Evict regenerable worktree caches.
+    Sleep(SleepArgs),
+    /// Rehydrate a sleeping worktree.
+    Wake(WakeArgs),
+    /// Inspect resources and retry failed releases.
+    Resources(ResourcesArgs),
     /// Undo a local operation or list history.
     Undo(UndoArgs),
     /// Check your Git and worktree configuration.
@@ -280,9 +288,12 @@ pub struct InitArgs {
 #[derive(Debug, Clone, Args)]
 #[command(long_about = None)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct SwitchArgs {
+    /// Lifetime for a new checkout: merged, agent-exit, pr-closed, manual or duration.
+    #[arg(long)]
+    pub until: Option<String>,
     /// Preview target worktree resolution, slot, and hydration without modifying disk or refs.
     #[arg(long = "dry-run")]
     pub dry_run: bool,

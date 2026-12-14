@@ -178,7 +178,11 @@ pub(super) fn status(
     p: DisplayPolicy,
 ) -> WtResult<()> {
     show(
-        &crate::run_status(cwd, env, c.target.as_deref())?,
+        &if let Some(u) = c.until {
+            crate::ops_inspect::run_status_set_until(cwd, env, c.target.as_deref(), &u)?
+        } else {
+            crate::run_status(cwd, env, c.target.as_deref())?
+        },
         p,
         render_w3::print_status_human,
     )
@@ -187,10 +191,11 @@ pub(super) fn undo(
     cwd: &Path,
     env: &WtEnv,
     c: crate::cli::UndoArgs,
+    consent: (bool, bool),
     p: DisplayPolicy,
 ) -> WtResult<()> {
     show(
-        &crate::run_undo(
+        &crate::ops_undo::cli_undo(
             cwd,
             env,
             &crate::UndoOptions {
@@ -198,6 +203,7 @@ pub(super) fn undo(
                 list: c.list,
                 dry_run: c.dry_run,
             },
+            consent,
         )?,
         p,
         render_w3::print_undo_human,

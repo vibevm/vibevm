@@ -13,6 +13,8 @@ use super::*;
 )]
 pub struct RemoveDryRunNode {
     #[serde(default)]
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
+    #[serde(default)]
     pub node_id: Option<String>,
     #[serde(default)]
     pub parent_id: Option<String>,
@@ -35,6 +37,7 @@ pub struct RemoveDryRunNode {
 }
 pub(super) fn nodes(
     repo: &RepoContext,
+    env: &WtEnv,
     plan: &family::remove_plan::Plan,
     cfg: &ResolvedConfig,
     opts: &RemoveOptions,
@@ -46,6 +49,7 @@ pub(super) fn nodes(
         .iter()
         .zip(&plan.removing_paths)
         .map(|(item, path)| {
+            let cfg = ResolvedConfig::load(repo, Some(path), env, &CliConfigOverrides::default())?;
             let preserved_outside_git = if deadline.is_some() && !item.filtered {
                 crate::ops_trash::inspect_worktree_before_trash(
                     repo,
@@ -62,6 +66,15 @@ pub(super) fn nodes(
                 .backup
                 .then(|| preview_unified_backup_ref_name(branch.as_deref().unwrap_or("detached")));
             Ok(RemoveDryRunNode {
+                planned_resources: crate::ops_switch::resources::preview(
+                    repo,
+                    &cfg,
+                    path,
+                    branch.as_deref().unwrap_or("detached"),
+                    &item.effective_target,
+                    slots.iter().find(|r| r.path == *path).map(|r| r.slot),
+                    true,
+                )?,
                 node_id: Some(item.node.id.clone()),
                 parent_id: item.node.parent_id.clone(),
                 depth: item.depth,

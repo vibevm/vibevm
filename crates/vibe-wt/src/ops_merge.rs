@@ -277,7 +277,11 @@ pub fn run_merge_with_purge(
         let preview: String = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
         return Err(WtError::DirtyWorktree {
             path: canon_source,
-            detail: format!("{} path(s): {preview}", dirty.len()),
+            detail: format!(
+                "{} path{}: {preview}",
+                dirty.len(),
+                if dirty.len() == 1 { "" } else { "s" }
+            ),
         });
     }
 
@@ -314,6 +318,42 @@ pub fn run_merge_with_purge(
         target_branch: Some(target_branch.clone()),
         slot,
         port_offset,
+    };
+    let preservation = || -> WtResult<Option<String>> {
+        let family =
+            crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
+        let mut preserved_reason = if crate::family::merge_target::nonleaf(&family, &canon_source)?
+        {
+            Some("merged; source worktree retained (has living children)".to_owned())
+        } else {
+            check_preserve_conditions(
+                &repo,
+                &canon_source,
+                &source_branch,
+                &target_branch,
+                &default_branch,
+                &worktrees,
+                opts.keep,
+            )
+        };
+
+        if preserved_reason.is_none() {
+            preserved_reason = borrower_reason(&repo, &canon_source, &cfg)?;
+        }
+        Ok(preserved_reason)
+    };
+    let latched_preserved_reason = preservation()?;
+    let merge_down_plan = if latched_preserved_reason.is_none() {
+        Some(crate::ops_remove::prune_lifecycle::approve_down(
+            &repo,
+            env,
+            &cfg,
+            &hook_ctx,
+            opts.yes,
+            opts.is_tty,
+        )?)
+    } else {
+        None
     };
     approved.run_phase(HookPhase::PreMerge, &hook_ctx)?;
     revalidate()?;
@@ -443,24 +483,10 @@ pub fn run_merge_with_purge(
     }
 
     // Evaluate all 6 worktree preservation conditions.
-    let family = crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
-    let mut preserved_reason = if crate::family::merge_target::nonleaf(&family, &canon_source)? {
-        Some("merged; source worktree retained (has living children)".to_owned())
-    } else {
-        check_preserve_conditions(
-            &repo,
-            &canon_source,
-            &source_branch,
-            &target_branch,
-            &default_branch,
-            &worktrees,
-            opts.keep,
-        )
+    let mut preserved_reason = match latched_preserved_reason {
+        Some(reason) => Some(reason),
+        None => preservation()?,
     };
-
-    if preserved_reason.is_none() {
-        preserved_reason = borrower_reason(&repo, &canon_source, &cfg)?;
-    }
     let post = || approved.run_phase(HookPhase::PostMerge, &hook_ctx);
     if preserved_reason.is_none() {
         crate::hooks::with_scheduling(None, true, post)?;
@@ -494,6 +520,7 @@ pub fn run_merge_with_purge(
             &approved,
             purge_now,
             &canon_source,
+            merge_down_plan.as_slice(),
         ) {
             Ok(r) => {
                 removed = r.removed_nodes;

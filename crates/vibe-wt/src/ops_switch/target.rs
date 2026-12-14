@@ -9,6 +9,7 @@ pub(super) fn resolve_or_create_target(
     default_branch: &str,
     raw_target: &str,
     opts: &SwitchOptions,
+    pinned: Option<&str>,
 ) -> WtResult<SwitchResolution> {
     if raw_target == "@" {
         let cur = repo
@@ -97,7 +98,7 @@ pub(super) fn resolve_or_create_target(
 
     let create_flag = create && !local_branch_exists;
     let base_ref = if create_flag {
-        opts.base.as_deref()
+        pinned.or(opts.base.as_deref())
     } else {
         None
     };

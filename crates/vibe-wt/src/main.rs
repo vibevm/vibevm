@@ -60,10 +60,10 @@ fn run(mut argv: Vec<OsString>, env: &WtEnv, json_err: &mut bool) -> WtResult<i3
                 } else if !parsed.quiet {
                     eprintln!(
                         "Usage: vwt [OPTIONS] <COMMAND>\nTask Groups:
-  Worktrees: switch, init, remove, relocate, swap
+  Worktrees:             switch, init, remove, relocate, swap, sleep, wake
   Changes & Integration: diff, squash, rebase, advance, merge, publish
   Inspection & Recovery: status, list, family, undo, trash, df, doctor
-  Agents & Maintenance: agent, prune, hooks, shell, for-each"
+  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each"
                     );
                 }
                 return Ok(2);

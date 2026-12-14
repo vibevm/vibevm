@@ -145,16 +145,22 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Tri<T> {
 ///     ahead: Tri::Absent,
 ///     behind: Tri::Absent,
 ///     integration: Tri::Absent,
-///     link_mode: LinkMode::Auto,
+///     link_mode: LinkMode::Auto,sleeping:false,lifetime_policy:"manual".into(),lifetime_expired:false,
 /// };
 /// let json = serde_json::to_string(&row).unwrap();
 /// assert!(!json.contains("\"ahead\""));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct WorktreeListEntry {
+    #[serde(default)]
+    pub sleeping: bool,
+    #[serde(default)]
+    pub lifetime_policy: String,
+    #[serde(default)]
+    pub lifetime_expired: bool,
     /// Repository short name.
     pub repo_name: String,
     /// Repository root directory.
@@ -230,9 +236,12 @@ pub struct ListReport {
 /// assert_eq!(report.worktrees[0].branch.as_deref(), Some("main"));
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
+    crate::git::audit::without_preview_writes(|| run_list_inner(cwd, env, all))
+}
+fn run_list_inner(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
     let repos = resolve_target_repos(cwd, env, all)?;
     let mut rows = Vec::new();
     let canon_cwd = canonicalize_with_parents(cwd);
@@ -247,7 +256,7 @@ pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
         )?;
         let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
         let slot_map: BTreeMap<PathBuf, u32> = allocator
-            .list()
+            .list_unlocked()
             .unwrap_or_default()
             .into_iter()
             .map(|r| (r.path, r.slot))
@@ -278,7 +287,11 @@ pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
                 _ => (Tri::Absent, Tri::Absent, Tri::Absent),
             };
 
+            let (sleep, s) = list_lifecycle(&repo, env, &wt, &default_branch)?;
             rows.push(WorktreeListEntry {
+                sleeping: sleep.is_some(),
+                lifetime_policy: s.policy,
+                lifetime_expired: s.state == "expired",
                 repo_name: repo.repo_name.clone(),
                 repo_root: repo.repo_root.clone(),
                 path: wt.path,
@@ -393,3 +406,22 @@ mod status;
 pub use hints::next_step_hint;
 pub(crate) use hints::quote_arg_str;
 pub use status::*;
+
+pub(crate) fn list_lifecycle(
+    repo: &RepoContext,
+    env: &WtEnv,
+    wt: &crate::git::WorktreeInfo,
+    base: &str,
+) -> WtResult<(Option<crate::ops_sleep::SleepRecord>, StatusLifetimeSummary)> {
+    let mut offline = env.clone();
+    offline.offline = true;
+    let target = crate::family::overlay_live_inventory(&crate::family::FamilyStore::new(
+        &repo.git_common_dir,
+    ))
+    .and_then(|doc| crate::family::merge_target::omitted_in_doc(repo, &doc, &wt.path, base, true))
+    .unwrap_or_else(|_| base.into());
+    Ok((
+        crate::ops_sleep::inspect_sleep_readonly(&repo.git_common_dir, &wt.path)?,
+        status::summary(repo, &offline, wt, &target)?,
+    ))
+}

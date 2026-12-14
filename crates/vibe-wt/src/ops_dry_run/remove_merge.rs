@@ -24,9 +24,11 @@ use crate::{
 /// ```
 #[derive(Debug, serde::Serialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct RemoveDryRunReport {
+    #[serde(default)]
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     #[serde(default)]
     pub recursive: bool,
     #[serde(default)]
@@ -127,7 +129,7 @@ pub fn preview_remove_with_controls(
         let secs = crate::config::load_user_prefs(env)?.trash_retention_secs;
         let retain_until_epoch_secs = (!purge_now && secs > 0)
             .then(|| (chrono::Utc::now().timestamp() as u64).saturating_add(secs));
-        let nodes = subtree::nodes(&repo, &plan, &cfg, opts, retain_until_epoch_secs)?;
+        let nodes = subtree::nodes(&repo, env, &plan, &cfg, opts, retain_until_epoch_secs)?;
         let root = nodes.last().ok_or_else(|| invalid("empty removal plan"))?;
         let path = root.worktree_path.clone();
         let branch = root.branch.clone();
@@ -167,6 +169,10 @@ pub fn preview_remove_with_controls(
                 .unwrap_or(dir)
         });
         Ok(RemoveDryRunReport {
+            planned_resources: nodes
+                .iter()
+                .flat_map(|n| n.planned_resources.clone())
+                .collect(),
             nodes,
             recursive: opts.recursive,
             reparent: opts.reparent,
@@ -202,9 +208,11 @@ fn pre(reason: impl Into<String>) -> WtError {
 /// ```
 #[derive(Debug, serde::Serialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct MergeDryRunReport {
+    #[serde(default)]
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     #[serde(default)]
     pub preserved_outside_git: Vec<String>,
     #[serde(default)]
@@ -427,6 +435,19 @@ pub fn preview_merge_with_purge(
             vec![]
         };
         Ok(MergeDryRunReport {
+            planned_resources: if preserved_reason.is_none() {
+                crate::ops_switch::resources::preview(
+                    &repo,
+                    &_cfg,
+                    source,
+                    &source_branch,
+                    &target_branch,
+                    ops_remove::unmerged::resolve_slot_for_hooks(&repo, &_cfg, source)?.0,
+                    true,
+                )?
+            } else {
+                vec![]
+            },
             preserved_outside_git,
             would_purge_immediately: purge_now && preserved_reason.is_none(),
             would_create_backup_ref: opts.squash.then(|| backup(&source_branch)),

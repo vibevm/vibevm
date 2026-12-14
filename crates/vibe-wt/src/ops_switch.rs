@@ -84,11 +84,12 @@ impl SwitchOptions {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct SwitchOptions {
     /// Target branch, worktree path, or shorthand (`^`, `@`, `-`).
     pub target: String,
+    pub until: Option<String>,
     /// Create a new branch and worktree (`-c` / `--create`).
     pub create: bool,
     /// Create a child of the calling checkout.
@@ -249,6 +250,9 @@ pub fn run_switch_with_options(
 /// let _switch=vibe_wt::ops_switch::run_switch_observed;
 /// ```
 #[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
 pub fn run_switch_observed(
     cwd: &Path,
     env: &WtEnv,
@@ -256,6 +260,7 @@ pub fn run_switch_observed(
     runtime: &SwitchRuntime,
     before_verify: &dyn Fn(),
 ) -> WtResult<SwitchReport> {
+    resources::validate_until(opts)?;
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
@@ -281,7 +286,8 @@ pub fn run_switch_observed(
             reason: "offline: use an existing local branch or enable forge resolution".into(),
         });
     }
-    let repo = RepoContext::discover(cwd)?;
+    use crate::git::audit::without_preview_writes as preview;
+    let repo = preview(|| RepoContext::discover(cwd))?;
     let mut named;
     let opts = if opts.child && opts.target.is_empty() {
         named = opts.clone();
@@ -290,7 +296,7 @@ pub fn run_switch_observed(
     } else {
         opts
     };
-    let parent = child::validate(&repo, opts)?;
+    let parent = preview(|| child::validate(&repo, opts))?;
     let raw_target = strip_trailing_slash(opts.target.trim());
     if raw_target.is_empty() {
         return Err(WtError::InvalidInput {
@@ -299,7 +305,6 @@ pub fn run_switch_observed(
         });
     }
 
-    crate::family::ensure_initialized(&repo.git_common_dir)?;
     let cli_ov = CliConfigOverrides {
         default_link_mode: opts.link_mode,
         ..CliConfigOverrides::default()
@@ -319,9 +324,39 @@ pub fn run_switch_observed(
     let approved = HookPlan::collect(&repo, repo.worktree_root.as_deref(), env, &cli_ov, &phases)?
         .approve(&store, opts.yes, opts.is_tty)?;
 
+    let default_branch = preview(|| repo.default_branch_with_offline(env.offline))?.branch;
+    let worktrees = preview(|| repo.list_worktrees())?;
+    let verified = if review_target {
+        Some(review::fetch_verified_review(&repo, env, opts, runtime)?)
+    } else {
+        None
+    };
+    let review_number = verified.as_ref().map(|r| r.number);
+    let opts = verified.as_ref().map_or(opts, |r| &r.options);
+    let raw_target = if review_target {
+        opts.target.clone()
+    } else {
+        raw_target
+    };
+    let plan = preview(|| {
+        resources::prepare(
+            &repo,
+            cwd,
+            env,
+            opts,
+            &cfg,
+            &worktrees,
+            &default_branch,
+            &raw_target,
+            parent.as_ref(),
+            review_target,
+        )
+    })?;
+    if let Some(r) = &verified {
+        r.publish_tracking_ref()?;
+    }
+    crate::family::ensure_initialized(&repo.git_common_dir)?;
     register_repo_in_env(&repo, env)?;
-    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
-    let worktrees = repo.list_worktrees()?;
     let current_wt = repo.worktree_root.clone();
 
     let (slot, port_offset) = current_wt
@@ -348,16 +383,6 @@ pub fn run_switch_observed(
     };
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
-    let fetched;
-    let mut review_number = None;
-    let (opts, raw_target) = if review_target {
-        let (options, n) = review::resolve(&repo, env, opts, runtime)?;
-        fetched = options;
-        review_number = Some(n);
-        (&fetched, fetched.target.clone())
-    } else {
-        (opts, raw_target)
-    };
     let (resolved, child) = if let Some(parent) = parent {
         let (res, ch) = child::create(&repo, cwd, &cfg, &worktrees, opts, parent, before_verify)?;
         (res, Some(ch))
@@ -371,6 +396,7 @@ pub fn run_switch_observed(
                 &default_branch,
                 &raw_target,
                 opts,
+                plan.as_ref().map(|v| v.oid.as_str()),
             )?,
             None,
         )
@@ -397,6 +423,14 @@ pub fn run_switch_observed(
             });
         }
 
+        let target_cfg;
+        let cfg = if resolved.created && !opts.no_init {
+            target_cfg = ResolvedConfig::load(&repo, Some(&resolved.target_path), env, &cli_ov)?;
+            resources::check(&target_cfg, plan.as_ref())?;
+            &target_cfg
+        } else {
+            &cfg
+        };
         let slot;
         let mut hydrated_count = 0usize;
         let mut skipped_dir_symlinks = Vec::new();
@@ -459,13 +493,14 @@ pub fn run_switch_observed(
             slot,
             port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
         };
-        let post_phases: &[HookPhase] = if resolved.created && !opts.no_init {
-            &[HookPhase::PostInit, HookPhase::PostSwitch]
-        } else {
-            &[HookPhase::PostSwitch]
-        };
-        approved.run_phases(post_phases, &post_ctx)?;
-
+        resources::finish(
+            &repo,
+            &approved,
+            &post_ctx,
+            plan.as_ref().filter(|_| resolved.created),
+            cfg,
+            runtime.display,
+        )?;
         let cd_path = compute_cd_path(
             env,
             cwd,
@@ -528,9 +563,11 @@ pub fn run_switch_observed(
         c.finish(&repo, opts.defer_family_publish, &mut report)?;
     }
     if report.created {
-        crate::lifetime::record_default_on_create(
+        crate::lifetime::record_policy_on_create(
             &repo.git_common_dir,
             &report.target_path,
+            env,
+            opts.until.as_deref(),
             review_number,
         )?;
         crate::ops_sleep::clear_sleep_record(&repo.git_common_dir, &report.target_path)?;
@@ -546,35 +583,5 @@ struct SwitchResolution {
     clobbered_backup: Option<PathBuf>,
 }
 
-pub(crate) fn preview_child_protection(
-    repo: &RepoContext,
-    opts: &SwitchOptions,
-) -> WtResult<ProtectionManifest> {
-    let Some(parent) = child::validate(repo, opts)? else {
-        return Ok(ProtectionManifest::default());
-    };
-    let doc = crate::family::overlay_live_inventory(&crate::family::FamilyStore::new(
-        &repo.git_common_dir,
-    ))?;
-    if !doc
-        .nodes
-        .values()
-        .any(|n| Path::new(&n.path) == parent.path && n.branch.as_ref() == Some(&parent.branch))
-    {
-        return Err(WtError::InvalidInput {
-            field: "child".into(),
-            reason: "parent is not a live attached family node".into(),
-        });
-    }
-    if opts.no_stash {
-        return crate::family::transfer::base_manifest(&parent.path, &parent.oid);
-    }
-    if crate::git::worktree_has_active_clean_filter(&parent.path)? {
-        return Err(WtError::InvalidInput { field: "child".into(), reason: "parent worktree contains files governed by external git clean/process filters; switch --child --dry-run refuses to execute external filters (pass --no-stash to preview committed files only)".into() });
-    }
-    crate::family::transfer::capture_readonly_manifest(
-        &repo.git_common_dir,
-        &parent.path,
-        &parent.oid,
-    )
-}
+pub(crate) mod resources;
+pub(crate) use resources::preview_child_protection;

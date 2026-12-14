@@ -214,12 +214,18 @@ fn bare_vwt_tty_summary_renders_family_lease_hooks_trash_recent_undo_and_leaves_
         primary.contains("main, slot 0, primary, clean"),
         "{primary}"
     );
+    for label in ["Lifetime:", "Sleep:      awake (0 B reclaimable)", "Build:"] {
+        assert!(primary.contains(label), "{primary}")
+    }
     assert_eq!(before, snapshot(&p));
     assert!(!common.join("vwt").exists());
     switch(&p, &["sibling"]);
     ok(&p, &["--yes", "remove", "sibling", "--foreground"]);
     let child = switch(&p, &["--child", "feat/child"]);
     commit(&child, "ahead");
+    let sleep = serde_json::json!({"schema":1,"entries":[{"worktree_path":child,"branch":"feat/child","slept_at_epoch_secs":1,"reclaimed_bytes":42,"evicted_dirs":["target"],"evicted_symlinks":[]}]});
+    fs::write(common.join("vwt/sleep.json"), sleep.to_string()).unwrap();
+    vibe_wt::hooks::unreleased::record_unreleased(&common,serde_json::from_value(serde_json::json!({"id":"db","name":"db","revision_nonce":1,"repo_name":"repo","repo_root":p,"worktree_path":child,"branch":"feat/child","slot":1,"raw_down_template":"false","failed_at_epoch_secs":1,"error_detail":"failed"})).unwrap()).unwrap();
     let _holder = vibe_wt::lease::acquire_agent_lease(&common, &child, None, "tester").unwrap();
     hooks(&common, &child);
     let entry = JournalEntry::new(JournalVerb::Squash, true, "squash child");
@@ -232,13 +238,15 @@ fn bare_vwt_tty_summary_renders_family_lease_hooks_trash_recent_undo_and_leaves_
     let s = run_status(&child, &env(), None).unwrap();
     let text = tty(&child);
     for expected in [
+        "Sleep:      sleeping (",
+        "Resources:  1 unreleased resource (run `vwt resources status`)",
         "Family:     node ",
-        ", parent main, 0 child(ren)",
+        ", parent main, 0 children",
         "Target:     +1 / -0",
         "Lease:      tester (pid ",
         "UTC",
         "Hooks:      1 running",
-        "Trash:      1 recoverable folder(s)",
+        "Trash:      1 recoverable folder",
         &format!("Recent undo: squash child ({id})"),
         &format!("Next: {}", s.next_step_hint),
         "Tip:  run `vwt switch` to pick a branch, or `vwt --help` for commands.",

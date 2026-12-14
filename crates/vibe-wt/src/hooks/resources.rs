@@ -132,7 +132,7 @@ fn execute(
     Ok(())
 }
 /// A rendered command, not itself permission to execute.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 /// ```
 /// let _: Option<vibe_wt::hooks::resources::PlannedResourceCommand> = None;
 /// ```
@@ -191,7 +191,7 @@ pub fn preview_resources(
 )]
 pub struct ApprovedResourcePlan {
     repo_key: String,
-    specs: Vec<ResourceSpec>,
+    pub(crate) specs: Vec<ResourceSpec>,
     allow_up: bool,
     allow_down: bool,
 }

@@ -53,6 +53,9 @@ pub struct UndoMergeFailpoints {
 )]
 #[derive(Debug, Serialize)]
 pub struct UndoListItem {
+    pub number: usize,
+    pub age_secs: u64,
+    pub age_human: String,
     pub op_id: String,
     pub verb: JournalVerb,
     pub summary: String,
@@ -68,6 +71,8 @@ pub struct UndoListItem {
 )]
 #[derive(Debug, Default, Serialize)]
 pub struct UndoReport {
+    #[serde(default)]
+    pub planned_resources: Vec<hooks::resources::PlannedResourceCommand>,
     pub list_mode: bool,
     pub dry_run: bool,
     pub op_id: Option<String>,
@@ -121,7 +126,7 @@ pub fn run_undo_with_merge_failpoints(
     opts: &UndoOptions,
     fps: UndoMergeFailpoints,
 ) -> WtResult<UndoReport> {
-    run(cwd, env, opts, fps, |_| Ok(()))
+    run(cwd, env, opts, fps, |_| Ok(()), (false, false))
 }
 /// ```
 /// let _=vibe_wt::run_undo_with_swap_phase_hook::<fn(&str)->vibe_wt::WtResult<()>>;
@@ -136,7 +141,7 @@ pub fn run_undo_with_swap_phase_hook<F: FnMut(&str) -> WtResult<()>>(
     opts: &UndoOptions,
     on_phase: F,
 ) -> WtResult<UndoReport> {
-    run(cwd, env, opts, Default::default(), on_phase)
+    run(cwd, env, opts, Default::default(), on_phase, (false, false))
 }
 fn err(reason: impl ToString) -> WtError {
     WtError::InvalidInput {
@@ -153,13 +158,28 @@ fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
     if swap.is_some() && merge.is_some() {
         return Err(err("conflicting recovery markers"));
     }
+    let rows = list_entries(c)?;
+    let id = match id {
+        Some(raw) if raw.starts_with('#') || raw.bytes().all(|c| c.is_ascii_digit()) => {
+            let i = raw
+                .strip_prefix('#')
+                .unwrap_or(raw)
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| rows.len().checked_sub(n))
+                .and_then(|i| rows.get(i))
+                .ok_or_else(|| err("invalid undo number"))?;
+            Some(i.op_id.as_str())
+        }
+        v => v,
+    };
     let pending = swap.or(merge);
     if let Some(p) = &pending
         && id.is_some_and(|id| id != p)
     {
         return Err(err(format!("finish vwt undo {p} first")));
     }
-    let rows = list_entries(c)?;
+
     let e = rows
         .iter()
         .rev()
@@ -214,6 +234,7 @@ fn run(
     o: &UndoOptions,
     fps: UndoMergeFailpoints,
     hook: impl FnMut(&str) -> WtResult<()>,
+    consent: (bool, bool),
 ) -> WtResult<UndoReport> {
     let mut env = env.clone();
     env.offline = true;
@@ -226,16 +247,27 @@ fn run(
             ..Default::default()
         };
         if o.list {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
             r.entries = list_entries(c)?
                 .into_iter()
                 .rev()
-                .map(|e| UndoListItem {
-                    op_id: e.op_id,
-                    verb: e.verb,
-                    summary: e.summary,
-                    undoable: e.undoable,
-                    undone_at_ms: e.undone_at_ms,
-                    non_undoable_reason: e.non_undoable_reason,
+                .enumerate()
+                .map(|(i, e)| {
+                    let age_secs = now.saturating_sub(e.created_at_ms) / 1000;
+                    UndoListItem {
+                        number: i + 1,
+                        age_secs,
+                        age_human: age(age_secs),
+                        op_id: e.op_id,
+                        verb: e.verb,
+                        summary: e.summary,
+                        undoable: e.undoable,
+                        undone_at_ms: e.undone_at_ms,
+                        non_undoable_reason: e.non_undoable_reason,
+                    }
                 })
                 .collect();
             return Ok(r);
@@ -265,8 +297,19 @@ fn run(
         if select()? != e || lock_paths(&repo, &e)? != paths {
             return Err(err("operation changed during lock acquisition"));
         }
+        let mut ups = vec![];
         if matches!(e.verb, Remove | Merge) {
-            remove_merge::restore(&repo, &env, &e, &paths, lock.as_ref(), fps, &mut r)?;
+            remove_merge::restore(
+                &repo,
+                &env,
+                &e,
+                &paths,
+                lock.as_ref(),
+                fps,
+                &mut r,
+                consent,
+                &mut ups,
+            )?;
         } else {
             checkouts::rewind(&repo, &paths, &e, o.dry_run)?;
         }
@@ -274,6 +317,21 @@ fn run(
             && let Some(l) = &lock
         {
             stamp(c, l, &e)?
+        }
+        drop(lock);
+        drop(_exchange);
+        let mut failures = vec![];
+        for (ctx, plan) in ups {
+            if let Err(e) = plan.run_up(&ctx, true) {
+                failures.push(format!(
+                    "{e}; run vwt -C {} init",
+                    crate::ops_inspect::quote_arg_str(&ctx.worktree_path.to_string_lossy())
+                ))
+            }
+        }
+        drop(leases);
+        if !failures.is_empty() {
+            return Err(err(failures.join("\n")));
         }
         Ok(r)
     };
@@ -331,4 +389,22 @@ pub(crate) fn rolled_back(
                 None => true,
             },
     )
+}
+
+pub(crate) fn cli_undo(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &UndoOptions,
+    consent: (bool, bool),
+) -> WtResult<UndoReport> {
+    run(cwd, env, opts, Default::default(), |_| Ok(()), consent)
+}
+fn age(n: u64) -> String {
+    match n {
+        0..=4 => "just now".into(),
+        5..=59 => format!("{n}s ago"),
+        60..=3599 => format!("{}m ago", n / 60),
+        3600..=86399 => format!("{}h ago", n / 3600),
+        _ => format!("{}d ago", n / 86400),
+    }
 }

@@ -344,3 +344,43 @@ pub fn remove_worktree_lifetime(common: &Path, path: &Path) -> WtResult<bool> {
         },
     )
 }
+
+/// Unix time used by the policy evaluator.
+/// ```
+/// let _ = vibe_wt::lifetime::now_epoch_secs();
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn now_epoch_secs() -> u64 {
+    now()
+}
+/// Start a fresh policy rather than inheriting the last occupant's choice.
+/// ```
+/// let _ = vibe_wt::lifetime::record_policy_on_create;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn record_policy_on_create(
+    common: &Path,
+    path: &Path,
+    env: &crate::WtEnv,
+    explicit_until: Option<&str>,
+    review_number: Option<u32>,
+) -> WtResult<WorktreeLifetimeRecord> {
+    let policy = match explicit_until {
+        Some(s) => LifetimePolicy::parse(s)?,
+        None if review_number.is_some() => LifetimePolicy::PrClosed {
+            number: review_number,
+        },
+        None => LifetimePolicy::parse(&crate::config::load_user_prefs(env)?.lifetime_default)?,
+    };
+    write(
+        common,
+        path,
+        policy.with_review_number(review_number),
+        now(),
+        WriteMode::Create,
+    )
+}

@@ -7,6 +7,7 @@ mod render_w1;
 use render_w1::*;
 mod render_w2;
 mod render_w3;
+mod render_w4;
 mod selection;
 mod startup;
 mod verbs;
@@ -165,6 +166,11 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Sleep(c) => render_w4::sleep(&cwd, effective_env, c, policy),
+        WtCommand::Wake(c) => render_w4::wake(&cwd, effective_env, c, policy),
+        WtCommand::Resources(c) => {
+            render_w4::resources(&cwd, effective_env, c, args.yes, is_tty, policy)
+        }
         WtCommand::Syncdb(_) => super::syncdb::run(&cwd, policy),
         WtCommand::Agent(ref cmd) => super::agent_forward::forward(
             &super::agent_forward::global_flags(&args),
@@ -229,6 +235,7 @@ fn dispatch(
             }
             let opts = SwitchOptions {
                 target: SwitchOptions::require_target(cmd.target)?,
+                until: cmd.until,
                 create: cmd.create,
                 require_new_branch: cmd.child,
                 child: cmd.child,
@@ -252,6 +259,15 @@ fn dispatch(
                 &opts,
                 &owned_runtime.as_switch_runtime(policy, host),
             )?;
+            if ready.is_none() && policy != DisplayPolicy::Quiet {
+                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
+                    &cwd,
+                    effective_env,
+                    policy,
+                    Some(&report.target_path),
+                    &[],
+                )
+            }
             if let Some(f) = ready.filter(|_| cmd.create && !cmd.no_init) {
                 let source = if report.created {
                     crate::RepoContext::discover(&cwd)?.worktree_root
@@ -339,18 +355,7 @@ fn dispatch(
                 is_tty,
             };
             let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
-            if args.json {
-                print_json(&report)?;
-            } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Prune ({}): {} candidate(s), {} skipped, {} orphan slot(s) reclaimed",
-                    if report.dry_run { "dry-run" } else { "applied" },
-                    report.candidates.len(),
-                    report.skipped.len(),
-                    report.reclaimed_orphan_slots.len()
-                );
-            }
-            Ok(())
+            render_w4::prune(&report, policy)
         }
         WtCommand::Merge(cmd) => {
             let opts = MergeOptions {
@@ -365,6 +370,15 @@ fn dispatch(
                 is_tty,
             };
             let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
+            if ready.is_none() && policy != DisplayPolicy::Quiet {
+                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
+                    &cwd,
+                    effective_env,
+                    policy,
+                    report.target_worktree_synced.as_deref(),
+                    &[&report.target_branch, &report.source_branch],
+                )
+            }
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
@@ -434,7 +448,7 @@ fn dispatch(
         WtCommand::Publish(c) => verbs::publish(&cwd, effective_env, c, policy, args.offline),
         WtCommand::Swap(c) => verbs::swap(&cwd, effective_env, c, policy, footer),
         WtCommand::Status(c) => verbs::status(&cwd, effective_env, c, policy),
-        WtCommand::Undo(c) => verbs::undo(&cwd, effective_env, c, policy),
+        WtCommand::Undo(c) => verbs::undo(&cwd, effective_env, c, (args.yes, is_tty), policy),
         WtCommand::Relocate(c) => verbs::relocate(&cwd, effective_env, c, policy),
         WtCommand::Trash(c) => commands::trash(&cwd, effective_env, &c.action, policy),
         WtCommand::Internal(cmd) => match cmd.action {

@@ -91,15 +91,16 @@ pub struct InitHydratedEntry {
 ///     hydrated_from: None,
 ///     hydrated_entries: Vec::new(),
 ///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
-///     dry_run: false,
+///     dry_run: false, planned_resources:vec![],
 /// };
 /// assert_eq!(report.slot, 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct InitReport {
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     /// Canonical worktree directory initialized.
     pub worktree_path: PathBuf,
     /// Checked-out branch name (or `"HEAD"` if detached).
@@ -333,6 +334,15 @@ fn init_worktree_with_plan_and_force(
             }
         }
         return Ok(InitReport {
+            planned_resources: super::resources::preview(
+                repo,
+                cfg,
+                &canon_wt,
+                &branch,
+                &default_branch,
+                Some(slot),
+                false,
+            )?,
             worktree_path: canon_wt.clone(),
             branch,
             base_branch: default_branch,
@@ -347,6 +357,19 @@ fn init_worktree_with_plan_and_force(
         });
     }
 
+    let plan = if run_post_init && !cfg.resources.is_empty() {
+        Some(crate::hooks::resources::collect_approved_resources(
+            repo,
+            &cfg.resources,
+            &load_approvals(env)?,
+            opts.yes,
+            opts.is_tty,
+            true,
+            false,
+        )?)
+    } else {
+        None
+    };
     register_repo_in_env(repo, env)?;
     let record = allocator.allocate(&canon_wt, &branch, is_primary, &live_paths)?;
     let env_vars = allocator.env_vars_for(&record, &default_branch);
@@ -395,7 +418,8 @@ fn init_worktree_with_plan_and_force(
             && !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json)
         {
             eprintln!(
-                "Preserved build timestamps on {synced_source_mtimes} unchanged source file(s) so incremental builds stay warm."
+                "Preserved build timestamps on {synced_source_mtimes} unchanged source file{} so incremental builds stay warm.",
+                if synced_source_mtimes == 1 { "" } else { "s" }
             );
         }
         for entry in report.entries {
@@ -408,7 +432,17 @@ fn init_worktree_with_plan_and_force(
         }
     }
 
-    if run_post_init {
+    let mut planned_resources = vec![];
+    if let Some(plan) = plan {
+        let machine = matches!(
+            display,
+            crate::display::DisplayPolicy::Json | crate::display::DisplayPolicy::Quiet
+        );
+        crate::hooks::with_scheduling(None, machine, || {
+            approved.run_phase(HookPhase::PostInit, &hook_ctx)
+        })?;
+        planned_resources = plan.run_up(&hook_ctx, machine)?;
+    } else if run_post_init {
         approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
     }
 
@@ -416,6 +450,7 @@ fn init_worktree_with_plan_and_force(
         crate::lifetime::ensure_manual_if_absent(&repo.git_common_dir, &canon_wt)?;
     }
     Ok(InitReport {
+        planned_resources,
         worktree_path: canon_wt,
         branch,
         base_branch: default_branch,
@@ -442,6 +477,14 @@ pub(crate) fn preview_slot(
         .collect();
     let canon = canonicalize_with_parents(wt_path);
     let mut existing = allocator.list_unlocked()?;
+    let quarantine = allocator
+        .state_path()
+        .parent()
+        .and_then(Path::parent)
+        .map(crate::hooks::unreleased::quarantined_slots)
+        .transpose()?
+        .unwrap_or_default();
+    existing.retain(|r| !quarantine.contains(&r.slot));
     existing.retain(|r| {
         live_set.is_empty()
             || (!wt_path.as_os_str().is_empty() && r.path == canon)
@@ -456,7 +499,7 @@ pub(crate) fn preview_slot(
     if is_primary {
         return Ok(0);
     }
-    let used: BTreeSet<u32> = existing.iter().map(|r| r.slot).collect();
+    let used: BTreeSet<u32> = existing.iter().map(|r| r.slot).chain(quarantine).collect();
     Ok((1u32..).find(|c| !used.contains(c)).unwrap_or(1))
 }
 

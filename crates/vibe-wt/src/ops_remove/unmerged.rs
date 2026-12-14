@@ -73,10 +73,14 @@ pub(crate) fn notice(
             Some(remote) if remote == tip || crate::ops_merge::is_ancestor(repo, tip, &remote)? => {
                 format!("pushed to {short} (local tracking ref)")
             }
-            Some(remote) => format!(
-                "{} commit(s) not pushed to {short} (local tracking ref)",
-                count(&remote)?
-            ),
+            Some(remote) => {
+                let n = count(&remote)?;
+                format!(
+                    "{} {} not pushed to {short} (local tracking ref)",
+                    n,
+                    if n == 1 { "commit" } else { "commits" }
+                )
+            }
         };
     Ok(Some(UnmergedBranchNotice {
         branch: branch.clone(),
@@ -172,6 +176,7 @@ pub(crate) fn remove_worktree_from_merge(
     approved: &ApprovedHookPlan,
     purge_now: bool,
     already_leased_path: &Path,
+    preapproved_resources: &[crate::hooks::resources::ApprovedResourcePlan],
 ) -> WtResult<RemoveReport> {
     crate::family::remove_exec::run_with_options(
         repo,
@@ -184,6 +189,7 @@ pub(crate) fn remove_worktree_from_merge(
         None,
         purge_now,
         Some(already_leased_path),
+        Some(preapproved_resources),
         None,
     )
 }

@@ -260,7 +260,7 @@ impl ResolvedConfig {
     /// assert_eq!(cfg.port_stride, 100);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
     )]
     pub fn load(
         repo: &RepoContext,
@@ -288,20 +288,81 @@ impl ResolvedConfig {
             }
         }
 
+        Ok(resolved.overrides(cli))
+    }
+    fn overrides(mut self, cli: &CliConfigOverrides) -> Self {
         if let Some(tpl) = &cli.worktree_path_template {
-            resolved.worktree_path_template = tpl.clone();
+            self.worktree_path_template = tpl.clone();
         }
         if let Some(mode) = cli.default_link_mode {
-            resolved.default_link_mode = mode;
+            self.default_link_mode = mode;
         }
         if let Some(stride) = cli.port_stride {
-            resolved.port_stride = stride;
+            self.port_stride = stride;
         }
 
         if let Some(policy) = cli.sync_source_mtime {
-            resolved.sync_source_mtime = policy;
+            self.sync_source_mtime = policy;
         }
-        Ok(resolved)
+        self
+    }
+    pub(crate) fn load_for_planned_destination(
+        repo: &RepoContext,
+        commit_oid: &str,
+        dirty_parent_overlay: Option<&Path>,
+        env: &WtEnv,
+        cli: &CliConfigOverrides,
+    ) -> WtResult<Self> {
+        let inspect = |rel: &str| -> WtResult<Option<WtConfigLayer>> {
+            if let Some(p) = dirty_parent_overlay
+                && !crate::family::transfer::git(
+                    p,
+                    None,
+                    &[
+                        "status",
+                        "--porcelain=v1",
+                        "-z",
+                        "--untracked-files=all",
+                        "--",
+                        rel,
+                    ],
+                )?
+                .is_empty()
+            {
+                let path = p.join(rel);
+                match fs::symlink_metadata(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(WtError::io(&path, e)),
+                    Ok(m) if m.is_file() => {
+                        let raw = fs::read_to_string(&path).map_err(|e| WtError::io(&path, e))?;
+                        return parse_planned(&raw, path).map(Some);
+                    }
+                    _ => {
+                        return Err(WtError::ConfigParse {
+                            path,
+                            message: "expected regular file".into(),
+                        });
+                    }
+                }
+            }
+            read_checked_blob_at_commit(repo, commit_oid, rel)?
+                .map(|s| parse_planned(&s, rel.into()))
+                .transpose()
+        };
+        let mut cfg = Self::defaults_for(repo.is_hidden_bare);
+        if let Some(path) = env.user_config_path()
+            && let Some(l) = read_optional_layer(&path)?
+        {
+            cfg.apply_layer(l)
+        }
+        let project = match inspect(".vwt.toml")? {
+            Some(l) => Some(l),
+            None => load_project_layer(repo, None, env.offline)?,
+        };
+        for layer in [project, inspect(".vwt.local.toml")?].into_iter().flatten() {
+            cfg.apply_layer(layer)
+        }
+        Ok(cfg.overrides(cli))
     }
 
     fn apply_layer(&mut self, layer: WtConfigLayer) {
@@ -384,7 +445,16 @@ fn load_project_layer(
     }
     if repo.is_bare {
         let default_branch = repo.default_branch_with_offline(offline)?.branch;
-        if let Some(raw) = repo.show_file_at_ref(&default_branch, ".vwt.toml")? {
+        let oid = repo.git_checked(
+            &repo.git_common_dir,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("refs/heads/{default_branch}^{{commit}}"),
+            ],
+        )?;
+        if let Some(raw) = read_checked_blob_at_commit(repo, &oid, ".vwt.toml")? {
             let virtual_path = PathBuf::from(format!("{default_branch}:.vwt.toml"));
             let parsed: WtConfigLayer =
                 toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
@@ -482,3 +552,11 @@ pub fn load_trusted_user_forges(env: &WtEnv) -> WtResult<Vec<ForgeBindingConfig>
         .unwrap_or_default()
         .forges)
 }
+
+fn parse_planned(raw: &str, path: PathBuf) -> WtResult<WtConfigLayer> {
+    toml::from_str(raw).map_err(|e| WtError::ConfigParse {
+        path,
+        message: e.to_string(),
+    })
+}
+use crate::ops_switch::resources::read_checked_blob_at_commit;

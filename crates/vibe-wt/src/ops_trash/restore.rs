@@ -223,7 +223,7 @@ pub(super) fn select(common: &Path, id: Option<&str>) -> WtResult<Record> {
         .ok_or_else(|| refused(common, "no matching ready trash record"))
 }
 pub(super) type Snapshot = Option<(Vec<u8>, (u64, u64, u64))>;
-fn snapshot(p: &Path) -> WtResult<Snapshot> {
+pub(super) fn snapshot(p: &Path) -> WtResult<Snapshot> {
     use io::Read;
     if absent(p) {
         return Ok(None);
@@ -347,6 +347,7 @@ pub(super) fn preflight(repo: &RepoContext, r: &Record) -> WtResult<Plan> {
 }
 
 pub(crate) struct ValidatedUndoTrashToken {
+    pub(crate) payload_path: PathBuf,
     record: Record,
     old_git_sha256: Option<String>,
     rewind_to_oid: Option<String>,
@@ -418,7 +419,7 @@ pub(crate) fn classify_undo_trash_id_readonly(
         _ => Err(refused(&p, "unexpected trash phase")),
     }
 }
-fn ledger_path(c: &Path, id: &str) -> WtResult<PathBuf> {
+pub(super) fn ledger_path(c: &Path, id: &str) -> WtResult<PathBuf> {
     if ledger::id(Path::new(id))? != id {
         return Err(refused(c, "invalid trash id"));
     }
@@ -449,6 +450,7 @@ pub(crate) fn preflight_undo_trash_token_readonly(
             alloc.can_claim_exact_slot_with_lease_ownership(repo, src, s, owns)?;
         }
         Ok(ValidatedUndoTrashToken {
+            payload_path: plan.payload,
             record,
             old_git_sha256: plan.old_git.map(|(b, _)| sha256_hex(&b)),
             rewind_to_oid: rewind.map(str::to_owned),
@@ -495,6 +497,7 @@ pub(crate) fn inspect_or_reconcile_undo_trash_under_lock(
     pre: Option<&str>,
     src: &Path,
     b: Option<&str>,
+    expected_head_oid: Option<&str>,
     final_oid: &str,
     slot: Option<u32>,
     proof: Option<bool>,
@@ -507,7 +510,7 @@ pub(crate) fn inspect_or_reconcile_undo_trash_under_lock(
     let _lock =
         acquire_trash_lock(&trash_lock_path(c), true)?.ok_or_else(|| refused(c, "trash locked"))?;
     let before = ledger::load(&p)?;
-    matches_record(&before, src, b, before.head_oid.as_deref(), slot)?;
+    matches_record(&before, src, b, expected_head_oid, slot)?;
     if before.identity != identity || !matches!(before.phase.as_str(), "ready" | "restored") {
         return Err(refused(src, "trash identity changed"));
     }

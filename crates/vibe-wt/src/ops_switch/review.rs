@@ -100,12 +100,34 @@ pub(crate) fn is_review(s: &str) -> bool {
         .any(|prefix| s.starts_with(prefix))
 }
 
-pub(super) fn resolve(
-    repo: &RepoContext,
+struct TempRefGuard<'a>(&'a RepoContext, String);
+impl Drop for TempRefGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self
+            .0
+            .git_checked(&self.0.git_common_dir, &["update-ref", "-d", &self.1]);
+    }
+}
+pub(super) struct VerifiedReview<'a> {
+    pub options: SwitchOptions,
+    pub number: u32,
+    pub oid: String,
+    dst: String,
+    guard: TempRefGuard<'a>,
+}
+impl VerifiedReview<'_> {
+    pub(super) fn publish_tracking_ref(&self) -> WtResult<()> {
+        let repo = self.guard.0;
+        repo.git_checked(&repo.git_common_dir, &["update-ref", &self.dst, &self.oid])?;
+        Ok(())
+    }
+}
+pub(super) fn fetch_verified_review<'a>(
+    repo: &'a RepoContext,
     env: &WtEnv,
     opts: &SwitchOptions,
     rt: &SwitchRuntime<'_>,
-) -> WtResult<(SwitchOptions, u32)> {
+) -> WtResult<VerifiedReview<'a>> {
     if rt.offline {
         return Err(invalid(
             "review lookup requires network; omit --offline or switch to an existing local branch",
@@ -146,6 +168,7 @@ pub(super) fn resolve(
         .and_then(|s| s.to_str())
         .ok_or_else(|| invalid("cannot allocate temporary ref"))?;
     let tmp = format!("refs/vwt/fetch/{id}");
+    let guard = TempRefGuard(repo, tmp.clone());
     let mut verified = None;
     let result = (|| {
         for (src, spec) in plan {
@@ -188,16 +211,17 @@ pub(super) fn resolve(
             if !review.matches_oid(&oid) {
                 return Err(invalid("review head changed; retry before checkout"));
             }
-            repo.git_checked(&repo.git_common_dir, &["update-ref", dst, &oid])?;
-            verified = Some(oid);
+
+            verified = Some((oid, dst.to_owned()));
             break;
         }
         Ok(())
     })();
-    let cleanup = repo.git_checked(&repo.git_common_dir, &["update-ref", "-d", &tmp]);
+
     result?;
-    cleanup?;
-    let oid = verified.ok_or_else(|| invalid("no advertised review ref could be fetched"))?;
+
+    let (oid, dst) =
+        verified.ok_or_else(|| invalid("no advertised review ref could be fetched"))?;
     let target = format!("pr/{n}");
     let exists = branch_exists(repo, &target)?;
     if exists
@@ -213,10 +237,16 @@ pub(super) fn resolve(
     let out = SwitchOptions {
         target,
         create: !exists,
-        base: Some(oid),
+        base: Some(oid.clone()),
         ..opts.clone()
     };
-    Ok((out, n))
+    Ok(VerifiedReview {
+        options: out,
+        number: n,
+        oid,
+        dst,
+        guard,
+    })
 }
 
 #[cfg(test)]

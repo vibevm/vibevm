@@ -138,9 +138,12 @@ pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()>
             };
             let slot = s.slot.map_or_else(|| "-".into(), |n| n.to_string());
             let primary = if s.is_primary { ", primary" } else { "" };
-            let dirty = match s.dirty_state {
+            let dirty = match &s.dirty_state {
                 Dirty::Clean => "clean".into(),
-                Dirty::Dirty { count, .. } => format!("{count} uncommitted change(s)"),
+                Dirty::Dirty { count, .. } => format!(
+                    "{count} uncommitted change{}",
+                    if *count == 1 { "" } else { "s" }
+                ),
                 Dirty::Unknown { .. } => "external filter configured".into(),
             };
             println!("Repository: {name}");
@@ -159,11 +162,17 @@ pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()>
                     .map(|p| format!(", parent {}", safe_text(p)))
                     .unwrap_or_default();
                 println!(
-                    "Family:     node {}{parent}, {} child(ren)",
+                    "Family:     node {}{parent}, {} {}",
                     safe_text(s.family_node_id.as_deref().unwrap_or("-")),
-                    s.family_children_count
+                    s.family_children_count,
+                    if s.family_children_count == 1 {
+                        "child"
+                    } else {
+                        "children"
+                    }
                 );
             }
+            super::render_w4::lifecycle(&s);
             if let Some(target) = &s.effective_target {
                 let target = safe_text(target);
                 if s.integrated_into_target {
@@ -195,8 +204,9 @@ pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()>
         }
         if s.trash.ready_entries > 0 {
             println!(
-                "Trash:      {} recoverable folder(s)",
-                s.trash.ready_entries
+                "Trash:      {} recoverable folder{}",
+                s.trash.ready_entries,
+                if s.trash.ready_entries == 1 { "" } else { "s" }
             );
         }
         if let Some(u) = &s.recent_undo {

@@ -16,9 +16,10 @@ use std::{
 /// ```
 #[derive(Debug, serde::Serialize)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct SwitchDryRunReport {
+    pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     pub target_path: PathBuf,
     pub cd_path: Option<PathBuf>,
     pub branch: Option<String>,
@@ -37,7 +38,7 @@ pub struct SwitchDryRunReport {
 /// use vibe_wt::ops_dry_run::preview_switch;
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub fn preview_switch(
     cwd: &Path,
@@ -60,6 +61,7 @@ pub fn preview_switch(
             opts.create = true;
             opts.require_new_branch = true;
         }
+        ops_switch::resources::validate_until(&opts)?;
         let raw = strip_trailing_slash(opts.target.trim());
         if ops_switch::review::is_review(&raw) {
             return Err(invalid("review targets require network access"));
@@ -89,6 +91,9 @@ pub fn preview_switch(
         };
         let attached = wts.iter().find(|w| w.branch.as_deref() == Some(&name));
         let would_create_worktree = existing.is_none();
+        if !would_create_worktree {
+            ops_switch::resources::reject_existing(&opts)?;
+        }
         let (target_path, branch, would_create_branch, would_clobber) = if let Some(path) = existing
         {
             let branch = wts
@@ -129,6 +134,17 @@ pub fn preview_switch(
             }
             (dest, Some(name), !exists, clobber)
         };
+        let cfg = if would_create_worktree && !opts.no_init {
+            ops_switch::resources::preview_destination(
+                &repo,
+                env,
+                &opts,
+                branch.as_deref().unwrap_or("HEAD"),
+                would_create_branch,
+            )?
+        } else {
+            cfg
+        };
         let live: Vec<_> = wts.iter().map(|w| w.path.clone()).collect();
         let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
         let mut hydrated_from = None;
@@ -157,6 +173,19 @@ pub fn preview_switch(
             crate::resolve_effective_port_slot(&repo, &alloc_map, &target_path)
         };
         Ok(SwitchDryRunReport {
+            planned_resources: if would_create_worktree && !opts.no_init {
+                ops_switch::resources::preview(
+                    &repo,
+                    &cfg,
+                    &target_path,
+                    branch.as_deref().unwrap_or("HEAD"),
+                    &default,
+                    slot,
+                    false,
+                )?
+            } else {
+                vec![]
+            },
             cd_path: compute_cd_path(env, cwd, current, &target_path, opts.no_cd),
             target_path,
             branch,

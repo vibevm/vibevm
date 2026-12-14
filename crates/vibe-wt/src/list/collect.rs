@@ -25,6 +25,10 @@ use std::{
 };
 #[derive(Clone, Serialize)]
 pub(super) struct Row {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sleep_reclaimed_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sleep_reclaimable_bytes: Option<u64>,
     #[serde(flatten)]
     pub(super) base: WorktreeListEntry,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -55,7 +59,7 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
         )?;
         let slots: BTreeMap<_, _> =
             SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride)
-                .list()
+                .list_unlocked()
                 .unwrap_or_default()
                 .into_iter()
                 .map(|r| (r.path, r.slot))
@@ -75,8 +79,27 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
             .map(Arc::from);
         for wt in repo.list_worktrees()? {
             let tree = &wt.path;
+            let (sleep, s) = crate::ops_inspect::list_lifecycle(&repo, env, &wt, &base)?;
             let mut row = Row {
+                sleep_reclaimed_bytes: args
+                    .disk
+                    .then(|| sleep.as_ref().map_or(0, |r| r.reclaimed_bytes)),
+                sleep_reclaimable_bytes: args.disk.then(|| {
+                    if sleep.is_some() {
+                        0
+                    } else {
+                        crate::ops_sleep::estimate_sleep_reclaimable_bytes_readonly(
+                            &repo,
+                            tree,
+                            &cfg.hydrate_cache_paths,
+                        )
+                        .unwrap_or_default()
+                    }
+                }),
                 base: WorktreeListEntry {
+                    sleeping: sleep.is_some(),
+                    lifetime_policy: s.policy,
+                    lifetime_expired: s.state == "expired",
                     repo_name: repo.repo_name.clone(),
                     repo_root: repo.repo_root.clone(),
                     path: tree.clone(),
@@ -150,7 +173,9 @@ fn probe(job: &Job) -> (WorktreeListEntry, bool) {
                     Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
                 });
             if let Some(counts) = counts {
-                c.put(Family::AheadBehind, &key, cache::now(), &counts);
+                if job.repo.git_common_dir.join("vwt").is_dir() {
+                    c.put(Family::AheadBehind, &key, cache::now(), &counts);
+                }
             }
             counts
         };
@@ -194,7 +219,7 @@ pub(super) fn collect(
     screen: &mut Screen,
     ci: Option<&dyn CiSource>,
 ) -> WtResult<(Vec<Row>, bool)> {
-    let jobs = inventory(cwd, env, args)?;
+    let jobs = crate::git::audit::without_preview_writes(|| inventory(cwd, env, args))?;
     let mut rows: Vec<_> = jobs.iter().map(|j| j.row.clone()).collect();
     let mut order: Vec<_> = (0..jobs.len()).collect();
     order.sort_by_key(|i| !rows[*i].base.is_current);
@@ -223,7 +248,11 @@ pub(super) fn collect(
                     if tx.send(Event::Start(worker, "git status", i)).is_err() {
                         break;
                     }
-                    let (r, h) = probe(&jobs[i]);
+                    let Ok((r, h)) =
+                        crate::git::audit::without_preview_writes(|| Ok(probe(&jobs[i])))
+                    else {
+                        continue;
+                    };
                     if tx.send(Event::Git(i, r, h)).is_err() {
                         break;
                     }
@@ -249,7 +278,9 @@ pub(super) fn collect(
                     let v = if hit {
                         cached.map(|(v, _, _)| v)
                     } else if let Some(v) = disk::walk(&j.row.base.path, stop) {
-                        c.put(Family::DiskUsage, &key, cache::now(), &v);
+                        if j.repo.git_common_dir.join("vwt").is_dir() {
+                            c.put(Family::DiskUsage, &key, cache::now(), &v);
+                        }
                         Some(v)
                     } else {
                         cached.map(|(mut v, _, _)| {
@@ -285,7 +316,9 @@ pub(super) fn collect(
                                 return Some(v.clone());
                             }
                             if let Some(v) = src.status(&j.repo.git_common_dir, head) {
-                                c.put(Family::CiStatus, &key, cache::now(), &v);
+                                if j.repo.git_common_dir.join("vwt").is_dir() {
+                                    c.put(Family::CiStatus, &key, cache::now(), &v);
+                                }
                                 Some(v)
                             } else {
                                 cached.map(|(v, age, _)| format!("stale ({age}s): {v}"))
@@ -372,16 +405,18 @@ pub(super) fn collect(
             continue;
         }
         let b = &r.base;
-        Snapshot {
-            branch: b.branch.clone(),
-            dirty: b.dirty.as_known().copied(),
-            ahead: b.ahead.as_known().copied(),
-            behind: b.behind.as_known().copied(),
-            slot: b.slot.as_known().copied(),
-            hook: r.hook.clone(),
-            ci: r.ci.clone(),
+        if jobs[i].repo.git_common_dir.join("vwt").is_dir() {
+            Snapshot {
+                branch: b.branch.clone(),
+                dirty: b.dirty.as_known().copied(),
+                ahead: b.ahead.as_known().copied(),
+                behind: b.behind.as_known().copied(),
+                slot: b.slot.as_known().copied(),
+                hook: r.hook.clone(),
+                ci: r.ci.clone(),
+            }
+            .save(&jobs[i].repo.git_common_dir, &b.path, cache::now());
         }
-        .save(&jobs[i].repo.git_common_dir, &b.path, cache::now());
         finished.push(r);
     }
     Ok((finished, cancelled))

@@ -14,6 +14,9 @@ use std::{
 /// use vibe_wt::shell::{complete,ShellKind};
 /// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell"]);
 /// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
 pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[String]) -> String {
     if index > argv.len() {
         return String::new();
@@ -63,6 +66,8 @@ pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[Str
             | "promote"
             | "advance"
             | "swap"
+            | "sleep"
+            | "wake"
             | "status"
             | "relocate"
     ) {

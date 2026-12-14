@@ -520,3 +520,63 @@ mod tests {
         assert!(r.eviction_warning.unwrap().len() <= 256);
     }
 }
+
+pub(crate) fn inspect_pending_merge_payload_readonly(
+    repo: &crate::RepoContext,
+    alloc: &crate::SlotAllocator,
+    id: &str,
+    identity: (u64, u64),
+    digest: Option<&str>,
+    pre: Option<&str>,
+    src: &Path,
+    b: Option<&str>,
+    expected: &str,
+    final_oid: &str,
+    slot: Option<u32>,
+) -> WtResult<PathBuf> {
+    use crate::git::canonicalize_with_parents as canon;
+    crate::git::audit::without_preview_writes(|| {
+        let c = &repo.git_common_dir;
+        restore::parents(src)?;
+        let r = load(&restore::ledger_path(c, id)?)?;
+        let bad = || refused(src, "cannot prove pending merge payload identity");
+        if r.id != id
+            || canon(&r.source) != canon(src)
+            || r.identity != identity
+            || !matches!(r.phase.as_str(), "ready" | "restored")
+            || r.branch.as_deref() != b
+            || r.head_oid.as_deref() != Some(expected)
+            || r.slot != slot
+        {
+            return Err(bad());
+        }
+        if verify_staging_payload_absent_nofollow(c, &r)? {
+            if !restore::absent(src)
+                && dir_identity(src)? == identity
+                && crate::ops_remove::gates::verify_ownership_backlink(repo, src).is_ok()
+                && repo.git_checked(src, &["rev-parse", "HEAD"])? == final_oid
+                && b.is_some_and(|b| {
+                    repo.git_checked(src, &["symbolic-ref", "-q", "HEAD"]).ok()
+                        == Some(format!("refs/heads/{b}"))
+                })
+            {
+                return Ok(src.into());
+            }
+            return Err(bad());
+        }
+        let payload = validate_staged_payload(c, &r)?;
+        if r.phase != "ready"
+            || restore::snapshot(&payload.join(".git"))?
+                .map(|(x, _)| restore::sha256_hex(&x))
+                .as_deref()
+                != digest
+            || !crate::ops_undo::rolled_back(repo, alloc, src, slot, b, pre)?
+        {
+            return Err(bad());
+        }
+        if let Some(s) = slot {
+            alloc.can_claim_exact_slot_unlocked(repo, src, s)?;
+        }
+        Ok(payload)
+    })
+}
