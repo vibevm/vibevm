@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:68238632770747f51ee8bdbc7df372ac65ae7d25c678c6ec6a5ea845d3b88cac"
+source_hash = "sha256:320a035189209b244b284c4cb8338e675002ac1c3004dd5476cd582af1684205"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:30a238b7083bdd1ed6dad6bf4a2dcc5ad7e81f13e7c5fc540e8c4c9f65fa6ced"
+derived_hash = "sha256:ea12e7ce00242b8e1a38e928e36395320a5966f9607b9003a0f6edb8b4ea0e55"
 
 [[file]]
 path = ".gitignore"
@@ -747,6 +747,24 @@ path = "site/public/manifest.json"
 sha256 = "5958ea325c3ecedaddae074fa0f16c0b4b7b292fb958390894e46b4b1bb3c455"
 disposition = "copied"
 source = "site/public/manifest.json"
+
+[[file]]
+path = "site/public/runpm/og-en.png"
+sha256 = "346d0fd51a7f9135d1c53389b467741b0e16edf89ca60a3be5e56b7bee05991e"
+disposition = "copied"
+source = "site/public/runpm/og-en.png"
+
+[[file]]
+path = "site/public/runpm/og-ru.png"
+sha256 = "d55ffecbf52fdad853d49d9769be504f2299ff852f9d8744c12867181391b6e0"
+disposition = "copied"
+source = "site/public/runpm/og-ru.png"
+
+[[file]]
+path = "site/public/runpm/og-ua.png"
+sha256 = "7d15b396539e6c6e5ff4205353a04397a13dcbd0afe40ce3335bc642cd44dd94"
+disposition = "copied"
+source = "site/public/runpm/og-ua.png"
 
 [[file]]
 path = "site/src/components/catalogue/index.tsx"
@@ -1776,7 +1794,7 @@ source = "site/src/runpm/art.tsx"
 
 [[file]]
 path = "site/src/runpm/head.ts"
-sha256 = "545296e4cb455c765042112d1ca8a214c978417c38e92b8b51f0ddde84549baa"
+sha256 = "4df083fb412bb23903072b53952b4736dea8704759a0f92b3e13c2c17e6192ab"
 disposition = "copied"
 source = "site/src/runpm/head.ts"
 

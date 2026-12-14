@@ -91,7 +91,10 @@ function pageGraph(locale: RunpmLocale): string {
 export function runpmHead(locale: RunpmLocale): DocumentHeadValue {
   const meta = RUNPM_META[locale];
   const canonical = absolute(locale);
-  const image = `${SITE.origin}${href("og.png")}`;
+  // One card per language, drawn from this page's own header: the mark,
+  // the word, the tag line in the reader's language and the install line.
+  // The domain's `og.png` is the dark VibeVM card and says nothing of runpm.
+  const image = `${SITE.origin}${href(`runpm/og-${locale}.png`)}`;
   const title = meta.title;
 
   return {
@@ -105,10 +108,15 @@ export function runpmHead(locale: RunpmLocale): DocumentHeadValue {
       { property: "og:title", content: title },
       { property: "og:description", content: meta.description },
       { property: "og:image", content: image },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: `runpm — ${meta.description}` },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: title },
       { name: "twitter:description", content: meta.description },
       { name: "twitter:image", content: image },
+      { name: "twitter:image:alt", content: `runpm — ${meta.description}` },
     ],
     links: [
       { rel: "canonical", href: canonical },
