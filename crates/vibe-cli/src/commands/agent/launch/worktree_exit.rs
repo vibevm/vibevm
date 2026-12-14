@@ -92,6 +92,7 @@ fn bare_linked_worktree_at_index_zero_is_not_primary() -> Result<()> {
 }
 
 pub(crate) struct WorktreeLease {
+    pub root_pin: vibe_safefs::Project,
     pub path: PathBuf,
     pub child_family_id: Option<String>,
     pub parent_family_id: Option<String>,
@@ -104,7 +105,7 @@ pub(crate) struct WorktreeLease {
     pub is_primary: bool,
 }
 impl WorktreeLease {
-    fn owned(&self) -> bool {
+    pub(crate) fn owned(&self) -> bool {
         self.dir_created && self.branch_created && !self.is_primary
     }
     pub(crate) fn admit(&self, mods: &WorktreeMods, interactive: bool) -> Result<()> {
@@ -114,6 +115,11 @@ impl WorktreeLease {
         crate::commands::wt::agent::admit_existing(&self.path, self.is_primary, mods, interactive)
     }
     pub(crate) fn verify(&self, repo: &RepoContext) -> Result<()> {
+        ensure!(
+            vibe_safefs::Project::open(&self.path)?.root_identity()?
+                == self.root_pin.root_identity()?,
+            "worktree directory identity changed during launch"
+        );
         let current = RepoContext::discover(&self.path)?;
         ensure!(
             current.git_common_dir == repo.git_common_dir
@@ -337,17 +343,20 @@ pub(crate) fn finish(
     lease: &WorktreeLease,
     mods: &WorktreeMods,
     child: ChildOutcome,
+    active_agent_lease: vibe_wt::lease::ActiveAgentLease,
 ) -> Result<i32> {
     let interactive = is_interactive_session(ctx);
     let mut strategy = mods.strategy;
+    let mut effective_choice_made = mods.explicit_strategy && strategy != Strategy::Ask;
     if child.interrupted || (child.code != 0 && !mods.force_remove) {
         strategy = Strategy::Keep;
     }
-    if strategy != Strategy::Keep
-        && let Err(e) = lease.verify(repo)
-    {
-        let clean = crate::commands::wt::sanitize_wt_anyhow(e);
-        eprintln!("Worktree retained: {clean}");
+    if let Err(e) = lease.verify(repo) {
+        effective_choice_made = false;
+        if strategy != Strategy::Keep {
+            let clean = crate::commands::wt::sanitize_wt_anyhow(e);
+            eprintln!("Worktree retained: {clean}");
+        }
         strategy = Strategy::Keep;
     }
     if strategy == Strategy::Ask {
@@ -376,11 +385,17 @@ pub(crate) fn finish(
                     .items(&names)
                     .default(0)
                     .interact_opt()?
+                && lease.verify(repo).is_ok()
             {
+                effective_choice_made = true;
                 strategy = options[i].1;
             }
         }
     }
+    if lease.owned() && effective_choice_made && lease.verify(repo).is_ok() {
+        vibe_wt::lifetime::mark_agent_exit_choice_recorded(&repo.git_common_dir, &lease.path)?;
+    }
+    active_agent_lease.release();
     match strategy {
         Strategy::Ask | Strategy::Keep => {
             if mods.strategy != Strategy::Keep || child.interrupted {
@@ -405,4 +420,33 @@ pub(crate) fn finish(
         }
     }
     Ok(child.code)
+}
+
+// A child which exits abnormally can leave the controlling terminal in raw mode.
+pub(crate) struct TerminalState(Option<String>);
+impl TerminalState {
+    pub(crate) fn capture() -> Result<Self> {
+        #[cfg(unix)]
+        if io::stdin().is_terminal() {
+            let o = std::process::Command::new("stty")
+                .arg("-g")
+                .stdin(std::process::Stdio::inherit())
+                .output()?;
+            ensure!(o.status.success(), "cannot capture terminal state");
+            return Ok(Self(Some(String::from_utf8(o.stdout)?.trim().to_owned())));
+        }
+        Ok(Self(None))
+    }
+    pub(crate) fn restore(self) -> Result<()> {
+        if let Some(mode) = self.0 {
+            ensure!(
+                std::process::Command::new("stty")
+                    .arg(mode)
+                    .status()?
+                    .success(),
+                "cannot restore terminal state"
+            );
+        }
+        Ok(())
+    }
 }

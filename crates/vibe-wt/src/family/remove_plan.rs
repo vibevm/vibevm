@@ -218,7 +218,7 @@ impl Plan {
                         .collect::<Vec<_>>()
                         .join(", ");
                     return Err(invalid(format!(
-                        "cannot remove `{label}`: it has living children ({names}) — pass `--reparent` or `--recursive` — AND external worktree(s) outside its subtree hold symlinks into it ({}); run `vwt -C {} init --force` in the external borrower first",
+                        "cannot remove `{label}`: it has living children ({names}) — pass `--reparent` or `--recursive` — AND external symlink borrowing blocks removal ({}); run `vwt -C {} init --force` in the external borrower first",
                         pairs(&outside, label),
                         h.borrower_worktree.display()
                     )));
@@ -445,8 +445,8 @@ impl Plan {
         }
         if !blockers.is_empty() {
             return Err(invalid(format!(
-                "recursive preflight blocked ({} issue(s)):\n  - {}",
-                blockers.len(),
+                "recursive preflight blocked ({}):\n  - {}",
+                crate::display::count_noun(blockers.len(), "issue", "issues"),
                 blockers.join("\n  - ")
             )));
         }

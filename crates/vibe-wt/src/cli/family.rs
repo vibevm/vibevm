@@ -28,6 +28,7 @@ impl FamilyArgs {
 }
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 enum Format {
+    Human,
     Pairs,
     Tsv,
     Json,
@@ -135,7 +136,7 @@ pub(super) fn run(
         && l.format.is_some_and(|f| f != Format::Json)
     {
         return Err(conflict(
-            "--json conflicts with --format pairs or tsv",
+            "--json conflicts with --format human, pairs or tsv",
             global_json,
         ));
     }
@@ -161,8 +162,10 @@ pub(super) fn run(
             }
             let format = l.format.unwrap_or(if global_json {
                 Format::Json
-            } else {
+            } else if l.flat {
                 Format::Pairs
+            } else {
+                Format::Human
             });
             let plain = plain || !std::io::stdout().is_terminal();
             for (n, legs) in preorder(&doc, root) {
@@ -175,7 +178,12 @@ pub(super) fn run(
                     } else {
                         prefix(&legs, plain)
                     };
-                    println!("{p}{}", row.text(format == Format::Tsv));
+                    let line = if format == Format::Human {
+                        row.human(n.branch.as_deref(), n.git_id == "primary")
+                    } else {
+                        row.text(format == Format::Tsv)
+                    };
+                    println!("{p}{line}");
                 }
             }
             return Ok(());

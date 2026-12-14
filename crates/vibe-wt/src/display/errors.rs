@@ -208,6 +208,11 @@ pub fn format_user_error(err: &WtError) -> String {
             &source.to_string(),
             "check directory permissions and wait for other slot operations to finish",
         ),
+        InvalidInput { field, reason } if field == "undo" => message(
+            "cannot undo operation",
+            reason,
+            "run `vwt undo --list` and `vwt status` to inspect conflicting changes",
+        ),
         InvalidInput { field, reason } => message(
             &format!("invalid `{field}`"),
             reason,

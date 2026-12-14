@@ -144,8 +144,12 @@ pub(super) fn print_trash_status_human(v: &Value) {
 pub(super) fn print_trash_empty_human(v: &Value) {
     if v["dry_run"] == true {
         println!(
-            "Would empty {} trash entr(ies)",
-            v["entries"].as_array().map_or(0, Vec::len)
+            "Would empty {}",
+            crate::display::count_noun(
+                v["entries"].as_array().map_or(0, Vec::len),
+                "trash entry",
+                "trash entries"
+            )
         )
     } else if v["already_running"] == true {
         println!("Trash cleanup is already running in another process.")
@@ -194,7 +198,11 @@ pub(super) fn print_approvals_report(
     p: DisplayPolicy,
 ) -> WtResult<()> {
     show(r, p, |r| {
-        println!("Approvals ({}): {} project(s)", r.action, r.projects.len());
+        println!(
+            "Approvals ({}): {}",
+            r.action,
+            crate::display::count_noun(r.projects.len(), "project", "projects")
+        );
         if r.action == "list" {
             for (project, cmds) in &r.projects {
                 println!("{}:", safe_text(project));

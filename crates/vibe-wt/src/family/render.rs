@@ -193,6 +193,29 @@ impl<'a> Row<'a> {
             path: &n.path,
         }
     }
+    pub(crate) fn human(&self, branch: Option<&str>, is_primary: bool) -> String {
+        let mut details = Vec::new();
+        if is_primary {
+            details.push("primary".to_owned());
+        }
+        if let Some(slot) = self.slot {
+            details.push(format!("slot {slot}"));
+        }
+        details.push(self.state.to_owned());
+        if let Some(ahead) = self.ahead.filter(|n| *n > 0) {
+            details.push(format!("+{ahead} ahead"));
+        }
+        if let Some(locks) = self.locks.filter(|n| *n > 0) {
+            details.push(crate::display::count_noun(locks, "lock", "locks"));
+        }
+        crate::display::safe_text(&format!(
+            "{}  {} ({})  {}",
+            self.id,
+            branch.unwrap_or("detached"),
+            details.join(", "),
+            self.path
+        ))
+    }
     pub(crate) fn text(&self, tsv: bool) -> String {
         let vals = [
             self.id.into(),

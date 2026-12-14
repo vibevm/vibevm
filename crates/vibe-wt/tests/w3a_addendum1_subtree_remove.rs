@@ -166,7 +166,7 @@ fn recursive_remove_handles_unmerged_subtree_per_d10_intra_subtree_symlinks_and_
             ".env.local",
             "keep branch",
             "delete branch",
-            "Would remove 3 worktree(s), preserve 2 branch(es), delete 1 branch(es).",
+            "Would remove 3 worktrees, preserve 2 branches, delete 1 branch.",
         ],
     );
     has(
@@ -194,7 +194,7 @@ fn recursive_remove_handles_unmerged_subtree_per_d10_intra_subtree_symlinks_and_
             &ts,
             "restore with: vwt undo or vwt trash restore",
             "no local tracking ref; push status unknown",
-            "Removed 3 worktree(s), preserved 2 branch(es), deleted 1 branch(es).",
+            "Removed 3 worktrees, preserved 2 branches, deleted 1 branch.",
         ],
     );
     assert!(!a.exists() && !kid.exists() && !b.exists());
@@ -217,7 +217,7 @@ fn recursive_remove_handles_unmerged_subtree_per_d10_intra_subtree_symlinks_and_
     add(&k, "same");
     let args = "remove feat/keep --recursive --keep-branch";
     let dry = format!("{args} --dry-run");
-    has(&vwt(&p, &dry, true), &["delete 0 branch(es)"]);
+    has(&vwt(&p, &dry, true), &["delete 0 branches"]);
     for (cmd, key, field) in [
         (&dry[..], "nodes", "would_delete_branch"),
         (args, "removed_nodes", "branch_deleted"),

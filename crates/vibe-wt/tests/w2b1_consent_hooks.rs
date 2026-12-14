@@ -179,7 +179,7 @@ fn empty_hooks_approve_requires_consent_while_explicit_approve_and_revoke_work()
         );
         assert_eq!(
             String::from_utf8(output).unwrap(),
-            "Unapproved hook command(s) in .vwt.toml:\n  echo two\nApprove 1 hook command(s) for this repository? [y/N] "
+            "Unapproved hook command in .vwt.toml:\n  echo two\nApprove 1 hook command for this repository? [y/N] "
         );
         result
     };

@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub(crate) mod agent;
+mod agent_switch;
 mod hydrate;
 mod net;
 use crate::{cli::wt::WtArgs, output::Context};
@@ -137,7 +138,7 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         {
             if !ctx.is_quiet() {
                 eprintln!(
-                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, shell\n\nRun `vibe wt --help` for all commands and options."
+                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap, sleep, wake\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each\n\nRun `vibe wt --help` for all commands and options."
                 );
             }
             return Ok(2);

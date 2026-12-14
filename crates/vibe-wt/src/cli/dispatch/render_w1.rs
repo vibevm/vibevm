@@ -35,9 +35,13 @@ fn extras(
     }
     if let Some(u) = notice {
         lines.push(format!(
-            "Branch `{}` kept ({} unmerged commit(s) vs `{}`, {}); reopen: `{}` | delete: `{}`",
+            "Branch `{}` kept ({} vs `{}`, {}); reopen: `{}` | delete: `{}`",
             u.branch,
-            u.unmerged_commits,
+            crate::display::count_noun(
+                u.unmerged_commits as usize,
+                "unmerged commit",
+                "unmerged commits"
+            ),
             u.target_branch,
             u.remote_status,
             u.reopen_command,
@@ -60,7 +64,12 @@ pub(super) fn print_remove_human(r: &RemoveReport, footer: bool) {
     )];
     if !r.cancelled_hook_runs.is_empty() {
         lines.push(format!(
-            "Cancelled active background hook run(s): {}",
+            "Cancelled {}: {}",
+            crate::display::count_noun(
+                r.cancelled_hook_runs.len(),
+                "active background hook run",
+                "active background hook runs"
+            ),
             r.cancelled_hook_runs.join(", ")
         ))
     }
@@ -95,8 +104,10 @@ pub(super) fn print_remove_human(r: &RemoveReport, footer: bool) {
         lines.push(format!("{}: {}; {}", m.rel_path, m.reason, m.remedy))
     }
     lines.push(format!(
-        "Removed {} worktree(s), preserved {kept} branch(es), deleted {deleted} branch(es).",
-        r.removed_nodes.len()
+        "Removed {}, preserved {}, deleted {}.",
+        crate::display::count_noun(r.removed_nodes.len(), "worktree", "worktrees"),
+        crate::display::count_noun(kept, "branch", "branches"),
+        crate::display::count_noun(deleted, "branch", "branches")
     ));
     for l in lines {
         println!("{}", safe_text(&l))
@@ -174,8 +185,10 @@ pub(super) fn format_remove_dry_run_human(r: &RemoveDryRunReport) -> Vec<String>
         lines.push(format!("Would rehydrate {p}"))
     }
     lines.push(format!(
-        "Would remove {} worktree(s), preserve {kept} branch(es), delete {deleted} branch(es).",
-        r.nodes.len()
+        "Would remove {}, preserve {}, delete {}.",
+        crate::display::count_noun(r.nodes.len(), "worktree", "worktrees"),
+        crate::display::count_noun(kept, "branch", "branches"),
+        crate::display::count_noun(deleted, "branch", "branches")
     ));
     lines
 }

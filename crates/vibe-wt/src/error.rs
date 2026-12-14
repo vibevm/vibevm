@@ -206,7 +206,7 @@ pub enum WtError {
 
     /// One or more repository-defined hooks have not been approved.
     #[error(
-        "unapproved {phase} hook(s) for `{repo_key}` ({commands:?}); approve via `vwt hooks approve` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
+        "unapproved {phase} hook configuration for `{repo_key}` ({commands:?}); approve via `vwt hooks approve` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     HookApprovalRequired {
         /// Exact repository key (`git-common-dir`).

@@ -182,16 +182,28 @@ pub fn run_approvals_with_io(
                     let mut line = String::new();
                     if interactive_tty {
                         let io = |e| WtError::io(&approvals_path, e);
-                        writeln!(err_out, "Unapproved hook command(s) in .vwt.toml:")
-                            .map_err(io)?;
+                        writeln!(
+                            err_out,
+                            "Unapproved {} in .vwt.toml:",
+                            if unapproved.len() == 1 {
+                                "hook command"
+                            } else {
+                                "hook commands"
+                            }
+                        )
+                        .map_err(io)?;
                         for cmd in &unapproved {
                             writeln!(err_out, "  {}", crate::display::safe_text(cmd))
                                 .map_err(io)?;
                         }
                         write!(
                             err_out,
-                            "Approve {} hook command(s) for this repository? [y/N] ",
-                            unapproved.len()
+                            "Approve {} for this repository? [y/N] ",
+                            crate::display::count_noun(
+                                unapproved.len(),
+                                "hook command",
+                                "hook commands"
+                            )
                         )
                         .map_err(io)?;
                         err_out.flush().map_err(io)?;

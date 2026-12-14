@@ -81,7 +81,12 @@ pub fn next_step_hint(s: &StatusReport) -> String {
     match &s.dirty_state {
         StatusDirtyState::Dirty { count, .. } => {
             return format!(
-                "{count} uncommitted change(s); run `{vwt} diff` to review uncommitted changes or commit before integrating"
+                "{}; run `{vwt} diff` to review uncommitted changes or commit before integrating",
+                crate::display::count_noun(
+                    *count as usize,
+                    "uncommitted change",
+                    "uncommitted changes"
+                )
             );
         }
         StatusDirtyState::Unknown { .. } => {
@@ -143,15 +148,16 @@ pub fn next_step_hint(s: &StatusReport) -> String {
             )
         };
     }
+    let commits = crate::display::count_noun(ahead as usize, "commit", "commits");
     if local {
         format!(
-            "{ahead} commit(s) ahead of `{display}`; run `{vwt} merge --target {}` to integrate or `{vwt} diff {}` to review",
+            "{commits} ahead of `{display}`; run `{vwt} merge --target {}` to integrate or `{vwt} diff {}` to review",
             merge_target_arg(branch),
             step_branch_arg(branch)
         )
     } else {
         format!(
-            "{ahead} commit(s) ahead of `{display}`; run `{vwt} diff --base {}` to review or fast-forward local `{branch}` before merging",
+            "{commits} ahead of `{display}`; run `{vwt} diff --base {}` to review or fast-forward local `{branch}` before merging",
             quote_arg_str(full)
         )
     }
