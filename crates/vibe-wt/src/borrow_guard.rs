@@ -258,7 +258,14 @@ pub fn ensure_no_incoming_symlink_borrowers(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    Err(WtError::IncomingSymlinkBorrowers{target:target_label.into(),borrowers,remedy:"re-hydrate or unlink those symlinks in the borrowing worktree(s), or remove the borrowing worktree(s) first".into()})
+    Err(WtError::IncomingSymlinkBorrowers {
+        target: target_label.into(),
+        borrowers,
+        remedy: format!(
+            "run `vwt -C {} init --force` in the borrowing worktree to materialize its own copy (or `vwt remove {target_label} --reparent` / `vwt remove {target_label} --recursive` when borrowers are child worktrees)",
+            hits[0].borrower_worktree.display()
+        ),
+    })
 }
 #[cfg(test)]
 mod tests {

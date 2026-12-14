@@ -242,15 +242,7 @@ fn transaction(
     endpoints.dedup();
     for ep in endpoints {
         if dry_run {
-            if let Some((rec, true)) = crate::lease::inspect_worktree_lease_readonly(common, ep)? {
-                return Err(WtError::WorktreeLeased {
-                    worktree: ep.display().to_string(),
-                    agent: rec.agent,
-                    pid: rec.pid,
-                    since: rec.acquired_at_epoch_secs.to_string(),
-                    remedy: remedy.into(),
-                });
-            }
+            crate::lease::ensure_unleased_strict_readonly(common, ep, remedy)?;
         } else {
             _endpoint_leases.push(crate::lease::acquire_mutation_lease_guard(
                 common, ep, remedy,

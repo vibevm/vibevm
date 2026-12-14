@@ -114,7 +114,10 @@ impl ProgressSink for LiveCopy {
         let _ = p;
         #[cfg(feature = "tui")]
         if let Some(b) = &self.bar {
-            b.set_message(format!("reflink {} · hardlink {} · copied {} ({} bytes written) · {} known logical bytes · {} opaque trees", p.reflinked_files, p.hardlinked_files, p.copied_files, p.copied_bytes_written, p.logical_bytes_done, p.cloned_trees));
+            b.set_message(format!(
+                "cloned {} · hardlinked {} · copied {} ({} B written)",
+                p.reflinked_files, p.hardlinked_files, p.copied_files, p.copied_bytes_written
+            ));
             b.tick();
         }
     }

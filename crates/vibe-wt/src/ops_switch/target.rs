@@ -72,7 +72,12 @@ pub(super) fn resolve_or_create_target(
     }
 
     let dest = compute_destination_path(repo, cwd, cfg, &resolved_name, opts)?;
-    validate_candidate_worktree_path(repo, worktrees, &dest)?;
+    crate::ops_switch::history::validate_candidate_worktree_path_for_branch(
+        repo,
+        worktrees,
+        &dest,
+        Some(&resolved_name),
+    )?;
 
     let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
         if !opts.clobber {

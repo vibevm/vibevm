@@ -154,9 +154,10 @@ impl LinkSkips<'_> {
         let target = fs::read_link(p).unwrap_or_default();
         if !matches!(self.display, DisplayPolicy::Quiet | DisplayPolicy::Json) {
             eprintln!(
-                "vwt warning: skipped directory symlink '{}' -> '{}' in {mode} mode (shared or unverified symlink target is not cloned across worktrees)",
+                "vwt warning: skipped directory symlink '{}' -> '{}' in {mode} mode so builds here cannot overwrite a shared target; your build system will create a fresh '{}' directory automatically (to share via symlink deliberately, set `mode = \"symlink\"` in `.vwt.toml` or run `vwt init --link-mode symlink --force`)",
                 rel.display(),
-                target.display()
+                target.display(),
+                rel.display()
             );
         }
         self.skipped.push(SkippedDirSymlink {
@@ -267,7 +268,19 @@ pub(super) fn materialize_candidate(
     drop(sink);
     let k = summary.known;
     if mode != LinkMode::Symlink && !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json) {
-        display.progress(&format!("{}: reflink {}, hardlink {}, copied {}, {} known logical bytes, {:?} ({} opaque trees)", rel.display(), k.reflinked_files, k.hardlinked_files, k.copied_files, k.bytes, summary.coverage, summary.cloned_trees), None).finish(State::Done);
+        display
+            .progress(
+                &format!(
+                    "{}: cloned {}, hardlinked {}, copied {} ({} B)",
+                    rel.display(),
+                    k.reflinked_files,
+                    k.hardlinked_files,
+                    k.copied_files,
+                    k.bytes
+                ),
+                None,
+            )
+            .finish(State::Done);
     }
     Ok((k, summary.cloned_trees))
 }

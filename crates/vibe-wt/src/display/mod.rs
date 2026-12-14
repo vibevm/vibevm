@@ -240,3 +240,6 @@ pub(crate) fn safe_text(text: &str) -> String {
     }
     result
 }
+
+mod errors;
+pub use errors::*;

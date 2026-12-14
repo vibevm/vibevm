@@ -114,7 +114,12 @@ pub fn preview_switch(
                 }
             }
             let dest = compute_destination_path(&repo, cwd, &cfg, &name, &opts)?;
-            validate_candidate_worktree_path(&repo, &wts, &dest)?;
+            crate::ops_switch::history::validate_candidate_worktree_path_for_branch(
+                &repo,
+                &wts,
+                &dest,
+                Some(&name),
+            )?;
             let clobber = fs::symlink_metadata(&dest).is_ok();
             if clobber && !opts.clobber {
                 return Err(WtError::PathOverlap {

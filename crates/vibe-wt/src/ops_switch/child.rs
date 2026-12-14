@@ -121,7 +121,12 @@ pub(super) fn create(
     before_verify: &dyn Fn(),
 ) -> WtResult<(SwitchResolution, Child)> {
     let dest = compute_destination_path(repo, cwd, cfg, &opts.target, opts)?;
-    validate_candidate_worktree_path(repo, worktrees, &dest)?;
+    crate::ops_switch::history::validate_candidate_worktree_path_for_branch(
+        repo,
+        worktrees,
+        &dest,
+        Some(&opts.target),
+    )?;
     let dest_str = dest
         .to_str()
         .ok_or_else(|| invalid("non-UTF-8 worktree path"))?;

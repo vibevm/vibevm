@@ -84,6 +84,14 @@ pub(crate) fn validate_candidate_worktree_path(
     worktrees: &[WorktreeInfo],
     candidate: &Path,
 ) -> WtResult<()> {
+    validate_candidate_worktree_path_for_branch(repo, worktrees, candidate, None)
+}
+pub(crate) fn validate_candidate_worktree_path_for_branch(
+    repo: &RepoContext,
+    worktrees: &[WorktreeInfo],
+    candidate: &Path,
+    requested_branch: Option<&str>,
+) -> WtResult<()> {
     let canon = canonicalize_with_parents(candidate);
     if paths_overlap(&canon, &repo.git_common_dir) {
         return Err(WtError::PathOverlap {
@@ -93,6 +101,15 @@ pub(crate) fn validate_candidate_worktree_path(
     }
     for wt in worktrees {
         let existing = canonicalize_with_parents(&wt.path);
+        if canon == existing
+            && let Some(branch) = requested_branch
+        {
+            return Err(WtError::WorktreePathOccupied {
+                requested_branch: branch.into(),
+                path: canon,
+                occupant_branch: wt.branch.clone(),
+            });
+        }
         if paths_overlap(&canon, &existing) {
             return Err(WtError::PathOverlap {
                 candidate: canon,

@@ -219,7 +219,7 @@ fn leased_error(
         pid: info.as_ref().map_or(0, |r| r.pid),
         since: info.map_or_else(
             || "unknown".into(),
-            |r| r.acquired_at_epoch_secs.to_string(),
+            |r| crate::display::format_lease_since(r.acquired_at_epoch_secs),
         ),
         remedy: remedy.into(),
     }

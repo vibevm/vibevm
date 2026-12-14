@@ -121,7 +121,14 @@ pub fn resolve_worktree_selector(
         return node(id)?.ok_or_else(missing);
     }
     if let Some(b) = s.strip_prefix("branch:") {
-        return branch(branch_name(b)?).ok_or_else(missing);
+        let b = branch_name(b)?;
+        if let Some(wt) = branch(b) {
+            return Ok(wt);
+        }
+        if crate::git::validate_branch_name(b).is_ok() && local_branch_exists_strict(repo, b)? {
+            return Err(WtError::BranchNotCheckedOut { branch: b.into() });
+        }
+        return Err(missing());
     }
     if let Some(p) = s.strip_prefix("path:") {
         if p.is_empty() {
@@ -159,8 +166,13 @@ pub fn resolve_worktree_selector(
             "ambiguous selector `{q}` matches multiple worktrees; disambiguate with `branch:{q}` or `path:{q}`"
         )));
     }
-    b.or(p)
-        .ok_or_else(|| WtError::WorktreeNotFound { query: q.into() })
+    if let Some(wt) = b.or(p) {
+        return Ok(wt);
+    }
+    if crate::git::validate_branch_name(q).is_ok() && local_branch_exists_strict(repo, q)? {
+        return Err(WtError::BranchNotCheckedOut { branch: q.into() });
+    }
+    Err(WtError::WorktreeNotFound { query: q.into() })
 }
 
 pub(crate) fn switch_target_name(raw: &str) -> WtResult<&str> {
@@ -198,7 +210,8 @@ pub(crate) fn switch_target(
     if !create {
         match resolve_worktree_selector(repo, cwd, Some(raw)) {
             Ok(w) => return Ok((name.into(), Some(w))),
-            Err(WtError::WorktreeNotFound { .. }) if !explicit => {}
+            Err(WtError::WorktreeNotFound { .. } | WtError::BranchNotCheckedOut { .. })
+                if !explicit => {}
             Err(e) => return Err(e),
         }
     }
