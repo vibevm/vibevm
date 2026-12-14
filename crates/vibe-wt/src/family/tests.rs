@@ -7,6 +7,98 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn d2_fam_v1_two_collection_upgrade_cas_conflict_no_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = FamilyStore::new(dir.path());
+    let specs: Vec<_> = backend::family_specs()
+        .into_iter()
+        .filter(|s| matches!(s.name.as_str(), "nodes" | "pending"))
+        .collect();
+    let mut raw = serde_json::to_value(FamilyDocument {
+        schema: 1,
+        revision: 41,
+        prev_sha256: Some("a".repeat(64)),
+        ..Default::default()
+    })
+    .unwrap();
+    raw.as_object_mut().unwrap().remove("places");
+    raw.as_object_mut().unwrap().remove("branches");
+    let mut db = s.writer().unwrap();
+    db.initialize_once(
+        &serde_json::to_vec(&raw).unwrap(),
+        &specs,
+        backend::FAMILY_INIT_MARKER,
+    )
+    .unwrap();
+    db.project(1, "family.json", false);
+    let mut calls = 0;
+    let error = s
+        .change(|d| {
+            calls += 1;
+            raw["next_id"] = 99.into();
+            let mut external = s.writer().unwrap();
+            external
+                .write_json(&serde_json::to_vec(&raw).unwrap(), &specs, Some(1))
+                .unwrap();
+            external.project(2, "family.json", false);
+            d.allocate()
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("revision conflict"));
+    assert_eq!(calls, 1);
+    assert_eq!(db.snapshot().unwrap(), (2, raw.clone()));
+    let (_, prev_doc) = backend::snapshot(&db).unwrap();
+    let shadow: serde_json::Value =
+        serde_json::from_slice(&fs::read(s.shadow_path()).unwrap()).unwrap();
+    assert_eq!(shadow["schema"], 1);
+    assert_eq!(shadow["next_id"], 99);
+    let (_, after) = s.change(|d| d.allocate()).unwrap();
+    assert_eq!(db.revision().unwrap(), 3);
+    assert_eq!(after.revision, 42);
+    assert_eq!(after.schema, 2);
+    assert_eq!(
+        after.prev_sha256,
+        Some(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&prev_doc).unwrap())
+        ))
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(dir.path().join("vwt/family.v1.bak.json")).unwrap()
+        )
+        .unwrap()["next_id"],
+        99
+    );
+    assert!(db.search("places", "x", 1).unwrap().is_empty());
+    assert!(db.search("branches", "x", 1).unwrap().is_empty());
+}
+
+#[test]
+fn p1a_rejects_noncanonical_oids() {
+    let tmp = tempfile::tempdir().unwrap();
+    for oid in ["abc".into(), "A".repeat(40), "0".repeat(40)] {
+        let raw = format!(
+            "worktree {}\0HEAD {oid}\0detached\0\0",
+            tmp.path().display()
+        );
+        assert!(inventory::parse(tmp.path(), raw.as_bytes()).is_err());
+        let mut d = FamilyDocument {
+            next_id: 2,
+            ..Default::default()
+        };
+        let mut n = node(1, "wt0");
+        n.parent_id = None;
+        d.places.insert(
+            "wt1".into(),
+            PlaceRecord::from_node(&n, PlaceAttachment::Detached { oid: Some(oid) }, None),
+        );
+        d.sync_legacy_nodes();
+        assert!(d.validate().is_err());
+    }
+}
+
 fn node(i: u64, parent: &str) -> FamilyNode {
     FamilyNode {
         id: format!("wt{i}"),
@@ -52,7 +144,7 @@ fn wtf_corrupt_legacy_json_never_reset() {
         revision: 1,
         ..Default::default()
     };
-    let unknown = serde_json::to_string(&FamilyDocument { schema: 2, ..doc }).unwrap();
+    let unknown = serde_json::to_string(&FamilyDocument { schema: 3, ..doc }).unwrap();
     for bad in [
         "{",
         &unknown,
@@ -121,11 +213,14 @@ fn wtf_lock_timeout_reports_contention_without_mutation() {
 fn wtf_refuse_invalid_utf8_and_truncated_inventory() {
     let dir = tempfile::tempdir().unwrap();
     assert!(
-        inventory::parse(dir.path(), b"worktree /bad\xff\0HEAD abc\0detached\0\0")
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("non-UTF-8")
+        inventory::parse(
+            dir.path(),
+            b"worktree /bad\xff\0HEAD 1111111111111111111111111111111111111111\0detached\0\0"
+        )
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("non-UTF-8")
     );
     assert!(inventory::parse(dir.path(), b"worktree /truncated\0").is_err());
 }
@@ -169,7 +264,7 @@ fn wtf_offline_inventory_backlink_index_preserves_missing_ambiguous_and_io_error
             .iter()
             .map(|name| {
                 format!(
-                    "worktree {}\0HEAD abc\0detached\0\0",
+                    "worktree {}\0HEAD 1111111111111111111111111111111111111111\0detached\0\0",
                     base.join(name).display()
                 )
             })

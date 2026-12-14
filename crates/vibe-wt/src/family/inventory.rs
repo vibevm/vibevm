@@ -12,6 +12,55 @@ pub(super) struct Checkout {
     pub path: String,
     pub branch: Option<String>,
     pub oid: Option<String>,
+    pub unborn: bool,
+    pub prunable: bool,
+}
+pub(super) const READONLY_NO_NET_GIT_PREFIX: &[&str] = &[
+    "--no-lazy-fetch",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "core.fsmonitor=false",
+    "--no-optional-locks",
+];
+pub(super) fn read_readonly(common: &Path) -> WtResult<Inventory> {
+    let common = fs::canonicalize(common).map_err(|e| WtError::io(common, e))?;
+    let mut args = READONLY_NO_NET_GIT_PREFIX.to_vec();
+    args.extend(["--git-dir=.", "worktree", "list", "--porcelain", "-z"]);
+    let output = run_git(
+        &common,
+        &args,
+        &[("GIT_OPTIONAL_LOCKS", std::ffi::OsStr::new("0"))],
+        None,
+    )?;
+    if !output.success {
+        return Err(invalid("git worktree list failed"));
+    }
+    parse(&common, &output.stdout)
+}
+pub(super) fn observed(w: &Checkout) -> (super::PlaceAttachment, Option<super::HeadCursor>) {
+    use super::{HeadCursor, PlaceAttachment as A};
+    let a = if w.prunable || !Path::new(&w.path).exists() {
+        A::Missing
+    } else if w.unborn {
+        A::Unborn {
+            branch: w.branch.clone().unwrap_or_default(),
+        }
+    } else if let Some(branch) = &w.branch {
+        A::Attached {
+            branch: branch.clone(),
+        }
+    } else {
+        A::Detached { oid: w.oid.clone() }
+    };
+    (
+        a,
+        Some(HeadCursor {
+            head_oid: w.oid.clone(),
+            attached_branch: w.branch.clone(),
+            reflog_tip_entry: None,
+        }),
+    )
 }
 pub(super) type Inventory = BTreeMap<String, Checkout>;
 pub(super) fn path_text(path: &Path) -> WtResult<String> {
@@ -129,6 +178,8 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
         let mut oid = None;
         let mut branch = None;
         let mut detached = false;
+        let mut prunable = false;
+        let mut unborn = false;
         for field in fields.by_ref() {
             if field.is_empty() {
                 break;
@@ -142,8 +193,10 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
                 _ if field.starts_with(b"branch refs/heads/") && branch.is_none() => {
                     branch = Some(utf8(&field[18..])?.to_owned())
                 }
-                b"locked" | b"prunable" => (),
-                _ if field.starts_with(b"locked ") || field.starts_with(b"prunable ") => (),
+                b"prunable" => prunable = true,
+                _ if field.starts_with(b"prunable ") => prunable = true,
+                b"locked" => (),
+                _ if field.starts_with(b"locked ") => (),
                 _ => return Err(invalid("unknown or duplicate worktree record field")),
             }
         }
@@ -152,7 +205,17 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
                 return Err(invalid("invalid bare worktree record"));
             }
         } else {
-            if oid.as_ref().is_none_or(String::is_empty) || branch.is_some() == detached {
+            if branch.is_some()
+                && !detached
+                && oid
+                    .as_deref()
+                    .is_none_or(|h| matches!(h.len(), 40 | 64) && h.bytes().all(|b| b == b'0'))
+            {
+                oid = None;
+                unborn = true;
+            } else if !oid.as_deref().is_some_and(super::is_valid_hex_oid)
+                || branch.is_some() == detached
+            {
                 return Err(invalid("incomplete worktree record"));
             }
             let id = if first {
@@ -167,6 +230,8 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
                         path: path_text(&path)?,
                         branch,
                         oid,
+                        unborn,
+                        prunable,
                     },
                 )
                 .is_some()

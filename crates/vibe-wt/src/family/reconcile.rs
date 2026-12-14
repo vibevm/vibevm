@@ -8,6 +8,51 @@ use super::{
 use crate::WtResult;
 use std::{collections::BTreeSet, path::Path};
 
+pub(super) fn sync_node_edits(d: &mut FamilyDocument) {
+    d.places.retain(|id, _| d.nodes.contains_key(id));
+    for (id, n) in &d.nodes {
+        let p = d.places.entry(id.clone()).or_insert_with(|| {
+            PlaceRecord::from_node(
+                n,
+                n.branch
+                    .as_ref()
+                    .map_or(PlaceAttachment::Detached { oid: None }, |b| {
+                        PlaceAttachment::Attached { branch: b.clone() }
+                    }),
+                None,
+            )
+        });
+        p.path.clone_from(&n.path);
+        p.parent_place.clone_from(&n.parent_id);
+        p.reparented_from.clone_from(&n.reparented_from);
+        if let Some(b) = p.attachment.attached_branch() {
+            let key = local_branch_ref(b);
+            d.branches
+                .entry(key.clone())
+                .or_insert_with(|| {
+                    BranchRecord::observed(
+                        key,
+                        p.head_cursor.as_ref().and_then(|c| c.head_oid.clone()),
+                        BranchHome::Active {
+                            place_id: id.clone(),
+                        },
+                        p.created_at_ms,
+                    )
+                })
+                .home = BranchHome::Active {
+                place_id: id.clone(),
+            };
+        }
+    }
+    for b in d.branches.values_mut() {
+        if matches!(&b.home, BranchHome::Active { place_id } | BranchHome::Deferred { place_id } if !d.places.contains_key(place_id))
+        {
+            b.home = BranchHome::Shelved;
+        }
+    }
+    d.sync_legacy_nodes();
+}
+
 fn discover(d: &mut FamilyDocument, git_id: String, w: Checkout) -> WtResult<()> {
     if d.pending.values().any(|op| matches_create(op, &w)) {
         return Ok(());
@@ -23,64 +68,92 @@ fn discover(d: &mut FamilyDocument, git_id: String, w: Checkout) -> WtResult<()>
             d.nodes.get("wt0").map(|n| n.id.clone()),
         )
     };
-    d.nodes.insert(
-        id.clone(),
-        FamilyNode {
-            id,
-            parent_id: parent,
-            git_id,
-            path: w.path,
-            branch: w.branch,
-            created_from_oid: w.oid,
-            transfer_mode: mode,
-            rainbow_slot: slot,
-            reparented_from: None,
-            created_at_ms: now_ms(),
-        },
-    );
+    let (attachment, cursor) = inventory::observed(&w);
+    let n = FamilyNode {
+        id: id.clone(),
+        parent_id: parent,
+        git_id,
+        path: w.path,
+        branch: w.branch,
+        created_from_oid: w.oid,
+        transfer_mode: mode,
+        rainbow_slot: slot,
+        reparented_from: None,
+        created_at_ms: now_ms(),
+    };
+    d.places
+        .insert(id, PlaceRecord::from_node(&n, attachment, cursor));
+    d.sync_legacy_nodes();
     Ok(())
 }
 
-pub(super) fn overlay(d: &mut FamilyDocument, mut inv: Inventory) -> WtResult<()> {
-    let old = d.nodes.clone();
-    d.nodes.retain(|_, n| {
-        if let Some(w) = inv.remove(&n.git_id) {
-            n.path = w.path;
-            n.branch = w.branch;
+pub(super) fn overlay(d: &mut FamilyDocument, mut inv: Inventory, common: &Path) -> WtResult<()> {
+    let old = d.places.clone();
+    d.places.retain(|_, p| {
+        if let Some(w) = inv.remove(&p.git_id) {
+            let (attachment, mut cursor) = inventory::observed(&w);
+            if let (Some(c), Some(previous)) = (&mut cursor, &p.head_cursor) {
+                if c.head_oid == previous.head_oid && c.attached_branch == previous.attached_branch
+                {
+                    c.reflog_tip_entry.clone_from(&previous.reflog_tip_entry);
+                }
+            }
+            p.path = w.path;
+            p.attachment = attachment;
+            p.head_cursor = cursor;
             true
         } else {
             false
         }
     });
-    let living: BTreeSet<_> = d.nodes.keys().cloned().collect();
-    for n in d.nodes.values_mut() {
-        let mut parent = n.parent_id.as_ref();
+    let living: BTreeSet<_> = d.places.keys().cloned().collect();
+    for p in d.places.values_mut() {
+        let mut parent = p.parent_place.as_ref();
         while let Some(id) = parent {
             if living.contains(id) {
                 break;
             }
-            parent = old[id].parent_id.as_ref();
+            parent = old.get(id).and_then(|n| n.parent_place.as_ref());
         }
-        if parent != n.parent_id.as_ref() {
+        if parent != p.parent_place.as_ref() {
             let nearest = parent.cloned();
-            n.reparented_from = n.parent_id.take();
-            n.parent_id = nearest;
+            p.reparented_from = p.parent_place.take();
+            p.parent_place = nearest;
         }
     }
-    // Admin IDs are lexically ordered, not necessarily primary-first.
+    d.sync_legacy_nodes();
     if let Some(w) = inv.remove("primary") {
         discover(d, "primary".into(), w)?;
     }
     for (git_id, w) in inv {
         discover(d, git_id, w)?;
     }
+    for (id, p) in &mut d.places {
+        let prior = old.get(id).and_then(|p| p.head_cursor.as_ref());
+        if let Some(c) = &mut p.head_cursor
+            && !matches!(p.attachment, PlaceAttachment::Missing)
+            && c.head_oid.is_some()
+            && prior.is_some_and(|prev| {
+                prev.head_oid != c.head_oid || prev.attached_branch != c.attached_branch
+            })
+        {
+            let out = super::reconcile_branches::git(
+                Path::new(&p.path),
+                &["log", "-g", "--format=%H%x09%gs", "-n", "1", "HEAD"],
+                false,
+            )?;
+            c.reflog_tip_entry = (!out.trim().is_empty()).then(|| out.trim().to_owned());
+        }
+    }
+    super::reconcile_branches::refresh(d, common)?;
+    d.sync_legacy_nodes();
     Ok(())
 }
 
 /// Observe a live family without locking, publishing, or recovering pending operations.
 pub fn overlay_live_inventory(s: &FamilyStore) -> WtResult<FamilyDocument> {
     let mut doc = s.read()?;
-    overlay(&mut doc, inventory::read(&s.common)?)?;
+    overlay(&mut doc, inventory::read(&s.common)?, &s.common)?;
     Ok(doc)
 }
 
@@ -94,6 +167,8 @@ pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<F
             .ok_or_else(|| invalid("added worktree not found in Git inventory"))?;
         if !d.nodes.values().any(|n| n.git_id == id) {
             discover(d, id, w)?;
+            super::reconcile_branches::refresh(d, &s.common)?;
+            d.sync_legacy_nodes();
         }
         Ok(())
     })
@@ -105,12 +180,12 @@ pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<F
 /// use vibe_wt::family::{FamilyStore,reconcile};
 /// let store=FamilyStore::new(std::path::Path::new("/repo/.git"));
 /// let family=reconcile(&store)?;
-/// assert_eq!(family.schema,1);
+/// assert_eq!(family.schema,2);
 /// # Ok::<(), vibe_wt::WtError>(())
 /// ```
 pub fn reconcile(s: &FamilyStore) -> WtResult<FamilyDocument> {
     s.change(|d| {
-        overlay(d, inventory::read(&s.common)?)?;
+        overlay(d, inventory::read(&s.common)?, &s.common)?;
         d.pending.retain(|_, p| {
             p.phase = PendingPhase::Partial;
             p.kind == PendingKind::Create || d.nodes.contains_key(&p.node_id)
@@ -118,4 +193,36 @@ pub fn reconcile(s: &FamilyStore) -> WtResult<FamilyDocument> {
         Ok(())
     })
     .map(|(_, d)| d)
+}
+
+/// Change a physical label without renaming its directory.
+/// ```no_run
+/// use vibe_wt::family::{FamilyStore, set_place_label};
+/// let s = FamilyStore::new(std::path::Path::new("/repo/.git"));
+/// set_place_label(&s, "wt0", "work")?;
+/// # Ok::<(), vibe_wt::WtError>(())
+/// ```
+pub fn set_place_label(
+    store: &FamilyStore,
+    place_id: &str,
+    new_label: &str,
+) -> WtResult<PlaceRecord> {
+    let trimmed = new_label.trim();
+    if trimmed.is_empty() || trimmed.contains(['\0', '\n', '\r']) {
+        return Err(invalid(
+            "place label cannot be empty or contain control characters",
+        ));
+    }
+    store
+        .change(|doc| {
+            let p = doc
+                .places
+                .get_mut(place_id)
+                .ok_or_else(|| invalid(format!("unknown place {place_id}")))?;
+            p.label = trimmed.to_owned();
+            let result = p.clone();
+            doc.sync_legacy_nodes();
+            Ok(result)
+        })
+        .map(|(p, _)| p)
 }

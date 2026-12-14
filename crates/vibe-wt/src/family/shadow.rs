@@ -55,7 +55,7 @@ impl FamilyStore {
         }
         // Pretty printing can expand the bounded compact family document.
         let bytes = migration::read_snapshot(&self.shadow_path(), 16 * migration::MAX_BYTES)?;
-        let shadow: Shadow = serde_json::from_slice(&bytes)
+        let mut shadow: Shadow = serde_json::from_slice(&bytes)
             .map_err(|e| invalid(format!("invalid family shadow: {e}")))?;
         let Envelope {
             engine,
@@ -67,6 +67,7 @@ impl FamilyStore {
             return Err(invalid("invalid family projection envelope"));
         }
         migration::validate_persisted(&shadow.doc)?;
+        migration::upgrade_v1_to_v2(&mut shadow.doc, Some(&self.common))?;
         Ok(shadow.doc)
     }
 

@@ -34,20 +34,43 @@ pub fn ensure_initialized(common_dir: &Path) -> WtResult<InitReport> {
         })
     };
     if store.is_initialized()? {
+        if backend::snapshot(
+            &store
+                .existing()?
+                .ok_or_else(|| invalid("family disappeared"))?,
+        )?
+        .1
+        .schema
+            == 1
+        {
+            let (_, doc) = store.change(|_| Ok(()))?;
+            return Ok(InitReport {
+                initialized: false,
+                migrated: true,
+                revision: doc.revision,
+            });
+        }
         return existing();
     }
     let _guard = lock::acquire(common_dir, Instant::now() + Duration::from_secs(2))?;
     if store.is_initialized()? {
         return existing();
     }
-    let (revision, bytes, migrated) = if let Some((doc, bytes)) = store.legacy()? {
-        (doc.revision, bytes, true)
+    let (revision, bytes, migrated) = if let Some((mut doc, bytes)) = store.legacy()? {
+        if migration::upgrade_v1_to_v2(&mut doc, Some(common_dir))? {
+            migration::write_v1_backup_once(common_dir, &bytes)?;
+        }
+        (
+            doc.revision,
+            serde_json::to_vec(&doc).map_err(|e| invalid(e.to_string()))?,
+            true,
+        )
     } else {
         let mut doc = FamilyDocument {
             revision: 1,
             ..Default::default()
         };
-        reconcile::overlay(&mut doc, inventory::read(common_dir)?)?;
+        reconcile::overlay(&mut doc, inventory::read(common_dir)?, common_dir)?;
         doc.validate()?;
         let bytes = serde_json::to_vec(&doc).map_err(|e| invalid(e.to_string()))?;
         migration::check_size(bytes.len())?;

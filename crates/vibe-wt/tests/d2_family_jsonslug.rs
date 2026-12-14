@@ -10,6 +10,7 @@ struct Legacy {
     family: FamilyStore,
     doc: FamilyDocument,
     bytes: Vec<u8>,
+    expected_v2: FamilyDocument,
 }
 impl Legacy {
     fn new() -> Self {
@@ -39,6 +40,8 @@ impl Legacy {
         };
         let doc = FamilyDocument {
             schema: 1,
+            places: Default::default(),
+            branches: Default::default(),
             revision: 731,
             prev_sha256: Some("ab".repeat(32)),
             next_id: 213,
@@ -46,7 +49,52 @@ impl Legacy {
             pending: [(pending.op_id.clone(), pending)].into(),
         };
         doc.validate().unwrap();
-        let bytes = serde_json::to_vec_pretty(&doc).unwrap();
+        let mut raw = serde_json::to_value(&doc).unwrap();
+        raw.as_object_mut().unwrap().remove("places");
+        raw.as_object_mut().unwrap().remove("branches");
+        let bytes = serde_json::to_vec_pretty(&raw).unwrap();
+        let n = &doc.nodes["wt1"];
+        let place = PlaceRecord {
+            id: n.id.clone(),
+            reg_generation: 1,
+            git_id: n.git_id.clone(),
+            path: n.path.clone(),
+            label: "feat/a-b".into(),
+            parent_place: None,
+            created_from_oid: None,
+            transfer_mode: n.transfer_mode,
+            rainbow_slot: n.rainbow_slot,
+            reparented_from: None,
+            attachment: PlaceAttachment::Attached {
+                branch: "feat/a-b".into(),
+            },
+            head_cursor: Some(HeadCursor {
+                head_oid: None,
+                attached_branch: n.branch.clone(),
+                reflog_tip_entry: None,
+            }),
+            created_at_ms: n.created_at_ms,
+        };
+        let branch = BranchRecord {
+            full_ref: "refs/heads/feat/a-b".into(),
+            name: "feat/a-b".into(),
+            last_tip: None,
+            logical_parent: None,
+            merge_target: None,
+            fork_frontier: vec![],
+            fork_confidence: ForkConfidence::Unknown,
+            home: BranchHome::Active {
+                place_id: "wt1".into(),
+            },
+            shelf_id: None,
+            remote_cache: None,
+            updated_at_ms: 381,
+        };
+        let mut expected_v2 = doc.clone();
+        expected_v2.schema = 2;
+        expected_v2.places.insert("wt1".into(), place);
+        expected_v2.branches.insert(branch.full_ref.clone(), branch);
+        expected_v2.sync_legacy_nodes();
         fs::create_dir(root.path().join("vwt")).unwrap();
         fs::write(root.path().join("vwt/family.json"), &bytes).unwrap();
         let family = FamilyStore::new(root.path());
@@ -55,6 +103,7 @@ impl Legacy {
             family,
             doc,
             bytes,
+            expected_v2,
         }
     }
     fn migrate(&self) {
@@ -77,7 +126,7 @@ fn d2_fam_legacy_migration_race_and_crash_gap() {
             drop(Store::open(&f.family.db_path()).unwrap());
         }
         assert!(!f.family.is_initialized().unwrap());
-        assert_eq!(f.family.read().unwrap(), f.doc);
+        assert_eq!(f.family.read().unwrap(), f.expected_v2);
         let barrier = Barrier::new(4);
         std::thread::scope(|scope| {
             for _ in 0..4 {
@@ -89,7 +138,7 @@ fn d2_fam_legacy_migration_race_and_crash_gap() {
         });
         assert_eq!(f.engine(), 1);
         assert!(f.family.is_initialized().unwrap());
-        assert_eq!(f.family.read().unwrap(), f.doc);
+        assert_eq!(f.family.read().unwrap(), f.expected_v2);
         assert_eq!(
             fs::read(f.root.path().join("vwt/family.json")).unwrap(),
             f.bytes
@@ -158,7 +207,7 @@ fn d2_fam_read_noncreating_and_readonly() {
         let dir = db.parent().unwrap();
         fs::set_permissions(&db, fs::Permissions::from_mode(0o400)).unwrap();
         fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
-        assert_eq!(f.family.read().unwrap(), f.doc);
+        assert_eq!(f.family.read().unwrap(), f.expected_v2);
         assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }

@@ -9,13 +9,16 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 mod backend;
 mod init;
+mod invariants;
 mod inventory;
 mod journal;
 mod lock;
 pub(crate) mod merge_target;
 mod migration;
 mod model;
+mod places_branches;
 mod reconcile;
+mod reconcile_branches;
 pub(crate) mod remove_exec;
 pub(crate) mod remove_plan;
 pub(crate) mod render;
@@ -29,15 +32,20 @@ mod transfer_files;
 mod validate;
 
 pub use init::{InitReport, ensure_initialized, is_readonly_fs_error};
+pub use invariants::{InvariantReport, verify_family_invariants};
 pub use journal::{
     cancel_pending, commit_create, commit_remove, mark_partial, mark_phase, reparent_node,
     reserve_create, reserve_remove,
 };
 pub use jsonslug::ProjectionStatus;
+pub use migration::reject_v1_writer_on_snapshot;
 pub use model::{
     FamilyDocument, FamilyNode, FamilySelector, PendingKind, PendingOp, PendingPhase, TransferMode,
 };
+pub use places_branches::*;
+pub use reconcile::set_place_label;
 pub use reconcile::{overlay_live_inventory, reconcile, register_added_worktree};
+pub use reconcile_branches::{record_cached_pr_observation, set_branch_shelf_id};
 pub use shadow::ShadowFlushReport;
 pub use store::FamilyStore;
 
@@ -142,6 +150,7 @@ pub(crate) fn plan_removed_family_node(
             created_at_ms: now_ms(),
         },
     );
+    reconcile::sync_node_edits(doc);
     doc.validate()
 }
 pub(crate) fn restore_removed_family_node(

@@ -155,6 +155,38 @@ pub fn commit_create(s: &FamilyStore, id: &str, mode: TransferMode) -> WtResult<
         };
         d.pending.remove(id);
         d.nodes.insert(node.id.clone(), node.clone());
+        super::reconcile::sync_node_edits(d);
+        if let Some(place) = d.places.get_mut(&node.id) {
+            place.head_cursor = Some(HeadCursor {
+                head_oid: node.created_from_oid.clone(),
+                attached_branch: node.branch.clone(),
+                reflog_tip_entry: None,
+            });
+        }
+        if let Some(name) = &node.branch {
+            let key = local_branch_ref(name);
+            let parent = node
+                .parent_id
+                .as_ref()
+                .and_then(|id| d.places.get(id))
+                .and_then(|p| p.attachment.attached_branch())
+                .map(local_branch_ref)
+                .filter(|k| d.branches.contains_key(k));
+            let branch = d
+                .branches
+                .get_mut(&key)
+                .ok_or_else(|| invalid("missing created branch"))?;
+            branch.logical_parent = parent.clone();
+            branch.merge_target = parent;
+            branch.last_tip = node.created_from_oid.clone();
+            branch.fork_frontier = node
+                .created_from_oid
+                .clone()
+                .filter(|o| is_valid_hex_oid(o))
+                .into_iter()
+                .collect();
+            branch.fork_confidence = ForkConfidence::Recorded;
+        }
         Ok(node)
     })
     .map(|(n, _)| n)
@@ -252,6 +284,7 @@ pub fn commit_remove(s: &FamilyStore, id: &str) -> WtResult<()> {
         }
         d.nodes.remove(&p.node_id);
         d.pending.remove(id);
+        super::reconcile::sync_node_edits(d);
         Ok(())
     })
     .map(|_| ())
@@ -307,6 +340,7 @@ pub fn reparent_node(s: &FamilyStore, node: &str, onto: &str) -> WtResult<()> {
         if n.parent_id.as_deref() != Some(onto) {
             n.reparented_from = n.parent_id.replace(onto.into())
         }
+        super::reconcile::sync_node_edits(d);
         Ok(())
     })
     .map(|_| ())
