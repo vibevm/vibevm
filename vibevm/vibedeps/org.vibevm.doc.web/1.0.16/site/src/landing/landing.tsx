@@ -94,7 +94,7 @@ function manualInstallHref(locale: Locale): string {
       lang: locale === "en" ? null : locale,
       group: "org.vibevm.core",
       name: "vibevm-docs",
-      version: "1.0.0",
+      version: "latest",
       document: "start/install-vibe",
     }) + "#p09"
   );

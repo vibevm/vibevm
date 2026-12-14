@@ -29,7 +29,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
@@ -78,7 +78,7 @@ function fixture(name: string): DocManifest {
 
 /** The libraries of the trees a deployment would name. */
 function fromTrees(...trees: string[]): readonly Library[] {
-  return parseLibraries(buildLibrary({ VIBE_DOC_OUT: trees.join(";") }));
+  return parseLibraries(buildLibrary({ VIBE_DOC_OUT: trees.join(delimiter) }));
 }
 
 /** The library of the fixture tree alone: one edition, no adaptation. */

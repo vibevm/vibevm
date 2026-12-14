@@ -17,6 +17,7 @@ import {
 
 import { localeFromPath } from "./landing/i18n.ts";
 import Root from "./root.tsx";
+import { RUNPM_LANGUAGE, runpmLocaleOf } from "./runpm/paths.ts";
 
 /**
  * The document's language, read off the address being rendered.
@@ -35,11 +36,23 @@ import Root from "./root.tsx";
  * A missing or unparsable URL answers English rather than throwing: a
  * page that renders in the wrong language is a defect, and a page that
  * does not render is an outage.
+ *
+ * One page of the domain is in three languages rather than two, and this
+ * is the one place outside its own directory that has to know. The site
+ * has two languages and `localeFromPath` is a statement about those two;
+ * `/ua/runpm/` is Ukrainian and would answer English here, which is the
+ * single defect a route cannot repair for itself — `<html lang>` is
+ * written before any route runs. So the address is asked of the module
+ * that has the third language, and the rest of the site keeps its own
+ * `Locale` intact (`runpm/paths.ts`).
  */
 function documentLanguage(url: unknown): string {
   if (typeof url !== "string") return "en";
   try {
-    return localeFromPath(new URL(url).pathname);
+    const pathname = new URL(url).pathname;
+    const runpm = runpmLocaleOf(pathname);
+    if (runpm !== null) return RUNPM_LANGUAGE[runpm];
+    return localeFromPath(pathname);
   } catch {
     return "en";
   }

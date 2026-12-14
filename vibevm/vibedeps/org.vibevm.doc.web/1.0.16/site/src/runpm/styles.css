@@ -1,0 +1,549 @@
+/* The runpm landing — one page of the domain drawn in a room of its own.
+   ---------------------------------------------------------------------
+   Every other address on this site wears the design system: the two
+   themes, the semantic tokens, the shell header and the shell footer.
+   This one does not, and that is the design rather than an accident of
+   the port — runpm is a product with its own voice, a white light-only
+   page with its own display face, and a page that borrowed the manual's
+   furniture would be saying it is part of the manual.
+
+   So the whole sheet hangs off one class. `useStyles$` injects plain
+   global CSS (the site has no scoped-style convention — `why/*` and
+   `roadmap` namespace their selectors by hand for the same reason), and
+   a rule here that was not under `.runpm` would reach every page of the
+   domain. The custom properties are prefixed `--rp-` for the same
+   reason: the design system's `--text` and `--accent` live on `:root`
+   and must not be redefined from under the rest of the site.
+
+   Three rules stand outside `.runpm` and have to: the document's own
+   ground, which belongs to `html` and `body`, and the attribute the
+   offer bar's head script stamps on the root element (`offer.ts`). They
+   are written with `:has()` so that they apply to this page and to no
+   other — the site serves one document shell for every address, and a
+   bare `body { background: #fff }` would whiten the manual. */
+
+/* ---- The document, for this page only ----------------------------- */
+
+html:has(.runpm) {
+  /* Light only. The page is drawn on paper; a dark `color-scheme` would
+     repaint the scrollbars and every form control around it. */
+  color-scheme: light;
+}
+
+body:has(.runpm) {
+  /* The page's own ground, over whichever theme the reader carries. The
+     four tokens are redefined rather than fought: `base.css` paints the
+     body and the selection out of them, and a page that overrode the
+     paint but not the tokens would have a white page with the dark
+     theme's selection on it — white text on a pale highlight. */
+  --bg: #ffffff;
+  --text: #1d1d1f;
+  --selection: #d7efe5;
+  --accent: #0e8f63;
+  background: #ffffff;
+  color: #1d1d1f;
+}
+
+/* ---- The room ----------------------------------------------------- */
+
+.runpm {
+  --rp-paper: #ffffff;
+  --rp-ground: #f5f5f7;
+  --rp-text: #1d1d1f;
+  --rp-soft: #6e6e73;
+  --rp-hair: #d2d2d7;
+  --rp-accent: #0e8f63;
+  --rp-accent-ink: #0a6f4d;
+  /* The five packages that run, in the order they stand on the track.
+     `art.tsx` names them; the two greys of the standing field are in
+     `track.ts`, because the field is drawn and not styled. */
+  --rp-run-0: #0e8f63;
+  --rp-run-1: #e8c9b4;
+  --rp-run-2: #d9d2a6;
+  --rp-run-3: #cbcadb;
+  --rp-run-4: #bcd1ca;
+  --rp-display: "Geologica", "Inter", system-ui, sans-serif;
+  --rp-serif: "Spectral", Georgia, serif;
+  --rp-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --rp-wrap: 1180px;
+  /* A clean slate over the design system's body type: the shorthand
+     resets the size, the weight and the line box this page was drawn
+     with, and the features `base.css` turns on for Inter are not this
+     page's. */
+  font:
+    400 16px/normal "Inter",
+    system-ui,
+    sans-serif;
+  font-feature-settings: normal;
+  background: var(--rp-paper);
+  color: var(--rp-text);
+}
+
+.runpm a {
+  color: var(--rp-accent-ink);
+  /* `base.css` takes every underline off; here a link in prose has one,
+     which is the browser's own default and the page's design. */
+  text-decoration: underline;
+}
+
+.runpm .rp-wrap {
+  max-width: var(--rp-wrap);
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+/* ---- The quiet strip, and the switch in the corner ---------------- */
+
+.runpm .rp-nav {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 34px;
+  font-size: 12.5px;
+  letter-spacing: -0.005em;
+  z-index: 3;
+}
+.runpm .rp-nav a {
+  color: inherit;
+  text-decoration: none;
+  opacity: 0.78;
+}
+.runpm .rp-nav a:hover {
+  opacity: 1;
+}
+.runpm .rp-nav .rp-mark {
+  font-weight: 650;
+  opacity: 1;
+  letter-spacing: -0.02em;
+}
+
+.runpm .rp-lang {
+  position: absolute;
+  right: 22px;
+  top: 9px;
+  display: flex;
+  border-radius: 99px;
+  background: var(--rp-ground);
+  padding: 3px;
+  font:
+    600 12px/1 "Inter",
+    sans-serif;
+}
+.runpm .rp-lang a,
+.runpm .rp-lang span {
+  padding: 8px 12px;
+  border-radius: 99px;
+  color: var(--rp-soft);
+  text-decoration: none;
+  opacity: 1;
+}
+.runpm .rp-lang span {
+  background: var(--rp-text);
+  color: #fff;
+}
+.runpm .rp-lang a:hover {
+  color: var(--rp-text);
+}
+
+/* ---- The language bar: one quiet strip, always there -------------- */
+
+.runpm .rp-bar {
+  position: relative;
+  z-index: 4;
+  text-align: center;
+  background: var(--rp-ground);
+  color: var(--rp-soft);
+  font:
+    500 12.5px/1.3 "Inter",
+    sans-serif;
+  padding: 9px 20px;
+}
+.runpm .rp-bar a {
+  color: var(--rp-text);
+  text-underline-offset: 3px;
+}
+/* The strip takes a row the hero's absolute chrome does not know about,
+   so the two things pinned to the hero's own top edge move down with it. */
+.runpm .rp-bar ~ .rp-hero .rp-nav {
+  top: 34px;
+}
+.runpm .rp-bar ~ .rp-hero .rp-lang {
+  top: 43px;
+}
+
+/* ---- The hero ----------------------------------------------------- */
+
+.runpm .rp-hero {
+  position: relative;
+  min-height: min(100vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--rp-paper);
+}
+.runpm .rp-sky {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 96px 24px 40px;
+}
+.runpm .rp-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 30px);
+  margin: 0;
+  line-height: 1;
+}
+.runpm .rp-logo svg {
+  height: clamp(50px, 9vw, 146px);
+  width: auto;
+  flex: none;
+  margin-top: 0.04em;
+}
+.runpm .rp-word {
+  font-family: var(--rp-display);
+  font-weight: 800;
+  font-variation-settings: "slnt" -12;
+  font-style: oblique 12deg;
+  font-size: clamp(76px, 14.6vw, 236px);
+  letter-spacing: -0.055em;
+  line-height: 0.86;
+  padding-right: 0.06em;
+}
+.runpm .rp-word b {
+  font-weight: 800;
+  color: var(--rp-accent);
+}
+.runpm .rp-sub {
+  font: 500 clamp(13px, 1.1vw, 16px) / 1 var(--rp-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--rp-soft);
+  margin: clamp(20px, 2.2vw, 34px) 0 0;
+}
+.runpm .rp-tag {
+  font:
+    600 clamp(21px, 2.3vw, 34px) / 1.18 "Inter",
+    sans-serif;
+  letter-spacing: -0.025em;
+  margin: 16px 0 0;
+  max-width: 22em;
+  text-wrap: balance;
+}
+.runpm .rp-steps {
+  margin-top: clamp(22px, 2.4vw, 36px);
+  display: grid;
+  gap: 10px;
+  justify-items: stretch;
+}
+
+/* ---- The two install lines, each its own copy ---------------------- */
+
+.runpm .rp-install {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  background: var(--rp-text);
+  color: #fff;
+  border: 0;
+  border-radius: 16px;
+  padding: 16px 18px 16px 22px;
+  font: 500 clamp(15px, 1.3vw, 19px) / 1 var(--rp-mono);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.runpm .rp-install:hover {
+  background: #000;
+}
+.runpm .rp-install i {
+  font-style: normal;
+  color: #7fd8b4;
+}
+.runpm .rp-install.rp-was {
+  background: var(--rp-ground);
+  color: var(--rp-text);
+}
+.runpm .rp-install.rp-was:hover {
+  background: #ebebef;
+}
+.runpm .rp-install.rp-was i {
+  color: var(--rp-soft);
+}
+.runpm .rp-install.rp-was em {
+  background: rgb(0 0 0 / 7%);
+  color: var(--rp-soft);
+}
+.runpm .rp-install.rp-was.rp-done em {
+  background: var(--rp-accent);
+  color: #fff;
+}
+.runpm .rp-install em {
+  font:
+    600 11.5px/1 "Inter",
+    sans-serif;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  background: rgb(255 255 255 / 14%);
+  border-radius: 99px;
+  padding: 7px 11px;
+  min-width: 6.6em;
+}
+.runpm .rp-install.rp-done em {
+  background: var(--rp-accent);
+}
+
+.runpm .rp-links {
+  margin-top: 18px;
+  display: flex;
+  gap: 30px;
+  justify-content: center;
+  font-size: clamp(15px, 1.15vw, 18px);
+}
+.runpm .rp-links a {
+  color: var(--rp-accent-ink);
+  text-decoration: none;
+}
+.runpm .rp-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.runpm .rp-links a::after {
+  content: " ›";
+  font-weight: 400;
+}
+
+.runpm .rp-track {
+  display: block;
+  width: 100%;
+  height: clamp(120px, 17vw, 250px);
+  flex: none;
+}
+
+/* The hero arrives rather than appears. Everything below it is still. */
+.runpm .rp-hero .rp-logo,
+.runpm .rp-hero .rp-sub,
+.runpm .rp-hero .rp-tag,
+.runpm .rp-hero .rp-steps,
+.runpm .rp-hero .rp-links {
+  opacity: 0;
+  animation: rp-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+.runpm .rp-hero .rp-logo {
+  animation: rp-dash 1s cubic-bezier(0.16, 0.84, 0.3, 1) forwards;
+}
+.runpm .rp-hero .rp-sub {
+  animation-delay: 0.35s;
+}
+.runpm .rp-hero .rp-tag {
+  animation-delay: 0.45s;
+}
+.runpm .rp-hero .rp-steps {
+  animation-delay: 0.6s;
+}
+.runpm .rp-hero .rp-links {
+  animation-delay: 0.7s;
+}
+@keyframes rp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes rp-dash {
+  from {
+    opacity: 0;
+    transform: translateX(-9vw) skewX(-8deg);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- What it is --------------------------------------------------- */
+
+.runpm .rp-what {
+  background: var(--rp-ground);
+  padding: clamp(64px, 8vw, 120px) 0;
+}
+.runpm .rp-eyebrow {
+  font: 500 12px/1 var(--rp-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rp-accent-ink);
+  margin: 0;
+}
+.runpm .rp-h2 {
+  font: 800 clamp(34px, 4.4vw, 62px) / 1.03 var(--rp-display);
+  font-variation-settings: "slnt" -8;
+  letter-spacing: -0.04em;
+  margin: 14px 0 0;
+  text-wrap: balance;
+}
+.runpm .rp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: clamp(30px, 4vw, 56px);
+}
+.runpm .rp-card {
+  background: var(--rp-paper);
+  border-radius: 28px;
+  padding: clamp(26px, 3vw, 44px);
+}
+.runpm .rp-card h3 {
+  font: 700 clamp(21px, 1.9vw, 28px) / 1.15 var(--rp-display);
+  letter-spacing: -0.03em;
+  margin: 0 0 14px;
+}
+.runpm .rp-card p {
+  font-size: clamp(16px, 1.25vw, 18.5px);
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  color: #424245;
+  margin: 0;
+  text-wrap: pretty;
+}
+.runpm .rp-card .rp-n {
+  font: 500 12px/1 var(--rp-mono);
+  letter-spacing: 0.1em;
+  color: var(--rp-accent-ink);
+  display: block;
+  margin-bottom: 18px;
+}
+
+/* ---- The manifesto ------------------------------------------------ */
+
+.runpm .rp-manifest {
+  background: var(--rp-paper);
+  padding: clamp(70px, 9vw, 140px) 0 clamp(60px, 7vw, 110px);
+}
+.runpm .rp-manifest .rp-inner {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+.runpm .rp-manifest h2 {
+  font: 300 italic clamp(40px, 5.6vw, 80px) / 1.03 var(--rp-serif);
+  letter-spacing: -0.03em;
+  margin: 16px 0 clamp(34px, 5vw, 64px);
+  text-wrap: balance;
+}
+.runpm .rp-manifest section {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 0 44px;
+  padding: clamp(26px, 3.4vw, 44px) 0;
+  border-top: 1px solid var(--rp-hair);
+}
+.runpm .rp-manifest h3 {
+  font: 500 11.5px/1.5 var(--rp-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rp-soft);
+  margin: 7px 0 0;
+  position: sticky;
+  top: 24px;
+  align-self: start;
+}
+.runpm .rp-manifest p {
+  font: 400 clamp(18px, 1.45vw, 21px) / 1.62 var(--rp-serif);
+  margin: 0 0 1em;
+  max-width: 33em;
+  text-wrap: pretty;
+}
+.runpm .rp-manifest p:last-child {
+  margin-bottom: 0;
+}
+.runpm .rp-manifest p.rp-eyebrow {
+  font: 500 12px/1 var(--rp-mono);
+  letter-spacing: 0.14em;
+  margin: 0;
+  max-width: none;
+}
+.runpm .rp-manifest p.rp-pull {
+  font: 300 italic clamp(26px, 2.9vw, 40px) / 1.2 var(--rp-serif);
+  letter-spacing: -0.02em;
+  color: var(--rp-accent-ink);
+  margin: 1.1em 0 0;
+  max-width: 17em;
+  text-wrap: balance;
+}
+.runpm .rp-manifest p.rp-pull + p {
+  margin-top: 1.5em;
+}
+.runpm .rp-manifest a {
+  text-underline-offset: 3px;
+}
+
+/* ---- The signature ------------------------------------------------ */
+
+.runpm .rp-foot {
+  background: var(--rp-ground);
+  padding: 34px 0;
+  font-size: 13px;
+  color: var(--rp-soft);
+}
+.runpm .rp-foot .rp-wrap {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.runpm .rp-foot a {
+  color: inherit;
+}
+
+@media (width <= 760px) {
+  .runpm .rp-nav {
+    justify-content: flex-start;
+    padding-left: 20px;
+    gap: 18px;
+  }
+  .runpm .rp-nav a:not(.rp-mark) {
+    display: none;
+  }
+  .runpm .rp-grid {
+    grid-template-columns: 1fr;
+  }
+  .runpm .rp-manifest section {
+    grid-template-columns: 1fr;
+  }
+  .runpm .rp-manifest h3 {
+    position: static;
+    margin: 0 0 14px;
+  }
+  .runpm .rp-install {
+    font-size: 14px;
+    padding: 14px 14px 14px 16px;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runpm .rp-hero .rp-logo,
+  .runpm .rp-hero .rp-sub,
+  .runpm .rp-hero .rp-tag,
+  .runpm .rp-hero .rp-steps,
+  .runpm .rp-hero .rp-links {
+    animation: none;
+    opacity: 1;
+  }
+  html:has(.runpm) {
+    scroll-behavior: auto;
+  }
+}

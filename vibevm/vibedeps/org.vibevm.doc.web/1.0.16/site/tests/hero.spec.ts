@@ -34,7 +34,7 @@ const PAGES = [
     roadmap: "/roadmap/",
     label: "What is VibeVM?",
     href: "/doc/org.vibevm.core/vibevm-docs/latest/start/what-vibevm-is/",
-    manual: "/doc/org.vibevm.core/vibevm-docs/1.0.0/start/install-vibe/#p09",
+    manual: "/doc/org.vibevm.core/vibevm-docs/latest/start/install-vibe/#p09",
   },
   {
     route: "/ru/",
@@ -43,7 +43,8 @@ const PAGES = [
     roadmap: "/ru/roadmap/",
     label: "Что такое VibeVM?",
     href: "/doc/ru/org.vibevm.core/vibevm-docs/latest/start/what-vibevm-is/",
-    manual: "/doc/ru/org.vibevm.core/vibevm-docs/1.0.0/start/install-vibe/#p09",
+    manual:
+      "/doc/ru/org.vibevm.core/vibevm-docs/latest/start/install-vibe/#p09",
   },
 ] as const;
 

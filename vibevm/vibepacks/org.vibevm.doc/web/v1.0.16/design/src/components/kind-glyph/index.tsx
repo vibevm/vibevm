@@ -4,23 +4,32 @@ import { component$, useStyles$, type JSXOutput } from "@qwik.dev/core";
 import styles from "./styles.css?inline";
 
 /**
- * One of the eight installable package kinds (VIBEVM-SPEC §4.1).
+ * One of the ten installable package kinds (VIBEVM-SPEC §4.1).
  *
  * The vocabulary is closed and this list is the whole of it, spelled the
- * way a package manifest spells it. A ninth word is an amendment to the
+ * way a package manifest spells it. An eleventh word is an amendment to the
  * specification rather than a value a card may invent, which is why the
  * type is a union and not a string: a caller that cannot name the kind
  * of the thing it is drawing passes none, and the card falls back to the
  * placeholder it drew before.
  */
 export type PackageKind =
-  "flow" | "feat" | "stack" | "tool" | "mcp" | "lang" | "doc" | "app";
+  | "flow"
+  | "feat"
+  | "stack"
+  | "tool"
+  | "mcp"
+  | "lang"
+  | "doc"
+  | "app"
+  | "remap"
+  | "repo";
 
-/** The grid the eight marks are cut on, and therefore what a stroke is in. */
+/** The grid the ten marks are cut on, and therefore what a stroke is in. */
 const GRID = "0 0 24 24";
 
 /**
- * The eight marks, as contours.
+ * The ten marks, as contours.
  *
  * Each one is the plainest available picture of what the kind IS, and
  * none of them is a letter: a card in a row of cards is scanned rather
@@ -29,12 +38,13 @@ const GRID = "0 0 24 24";
  * spark, the one thing a product does; a stack is layers; a tool is a
  * wrench; an mcp is a plug an agent connects to; a lang is braces, the
  * shape of written code; a doc is a page with lines on it; an app is a
- * window with a frame of its own.
+ * window with a frame of its own; a remap is two paths crossing; a repo
+ * is a branch joining a trunk.
  *
  * They are geometry and nothing else — no weight, no colour, no size.
- * All three belong to the stylesheet beside this file, so that eight
+ * All three belong to the stylesheet beside this file, so that ten
  * marks drawn at three sizes in two themes are one hand rather than
- * eight, and so that changing the weight is one edit rather than eight.
+ * ten, and so that changing the weight is one edit rather than ten.
  *
  * `satisfies` is the whole exhaustiveness check: a kind admitted to the
  * union above and not drawn here fails the build, which is the only
@@ -88,6 +98,23 @@ const CONTOURS = {
       <path d="M6.25 7.25h.01M9.25 7.25h.01" />
     </>
   ),
+  remap: () => (
+    <>
+      <path d="M4 7h5l6 10h5" />
+      <path d="M17 14l3 3-3 3" />
+      <path d="M4 17h5l6-10h5" />
+      <path d="M17 4l3 3-3 3" />
+    </>
+  ),
+  repo: () => (
+    <>
+      <circle cx="7" cy="6" r="2" />
+      <circle cx="7" cy="18" r="2" />
+      <circle cx="17" cy="10" r="2" />
+      <path d="M7 8v8" />
+      <path d="M17 12c0 3-2 4-5 4H7" />
+    </>
+  ),
 } as const satisfies Record<PackageKind, () => JSXOutput>;
 
 /**
@@ -118,7 +145,7 @@ export type KindGlyphProps = {
  * pulled from someone else's host would tell that host who is reading
  * the documentation (D-20, R-09). It is drawn rather than typed for a
  * second reason — a character out of a font is that font's opinion about
- * a wrench, and eight kinds picked out of whatever a reader's system
+ * a wrench, and ten kinds picked out of whatever a reader's system
  * happens to ship would not be a set.
  *
  * The element carries no accessible name and is `aria-hidden`. The name

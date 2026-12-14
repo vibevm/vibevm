@@ -95,6 +95,46 @@
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
+/* ---- Geologica — the runpm landing's display voice --------------- */
+/* One page of the domain is drawn in a face none of the three above can
+   stand in for: `/runpm/` and its two translations, which wear their own
+   light-only skin instead of the site's themes and tokens. The face is
+   declared HERE all the same, because this file is where the site's
+   self-hosted faces are declared and a second `@font-face` table beside
+   it would be a second opinion about which bytes the domain serves — and
+   `tools/root-files.mjs` publishes whatever stands in `design/fonts/`, so
+   a face declared anywhere else would be published without being
+   described.
+
+   A declaration downloads nothing: only a page that names the family in a
+   `font-family` pays for it, and only for the script it actually sets.
+   The two ranges are Geologica's own upstream subsets, quoted as the
+   three families above quote theirs.
+
+   No `font-style` range, deliberately. The variable face carries a slant
+   axis, and the runpm page drives it through `font-variation-settings`
+   rather than through `font-style` — which is what the prototype this
+   page was ported from does, and declaring an oblique range here would
+   change how the headline is drawn. */
+@font-face {
+  font-family: "Geologica";
+  src: url("./fonts/Geologica-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geologica";
+  src: url("./fonts/Geologica-cyrillic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
 /* The families every component names, with a real fallback stack behind
    each: the page is readable before a single woff2 arrives. */
 :root {

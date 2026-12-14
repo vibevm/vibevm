@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:835a9d439a81c2664cc8956e4d04adee58e20ea0b9f528884453e61ead7239b7"
+source_hash = "sha256:01e943103335e88c73bcaf3dc33e1fd105358aec3e2e3fc57f81987f649a5f74"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:a24f29c359dd7e297f20df3b63d1fe0a30f272b70292804c405470a633d7f6e9"
+derived_hash = "sha256:93147825476c2901cc19a50f3581a69b0e66ed64714c03a0c5ff46fff3a73f3f"
 
 [[file]]
 path = ".gitignore"
@@ -54,9 +54,21 @@ source = "design/base.css"
 
 [[file]]
 path = "design/fonts.css"
-sha256 = "64a6dc21785fec59eae6cec6583366936fd44db743a06bde6a8d72ee7709dda6"
+sha256 = "58f0b269eadd1bb136b8251aa0738818b27e070b397ab50c1e7bbc7c2904faf1"
 disposition = "copied"
 source = "design/fonts.css"
+
+[[file]]
+path = "design/fonts/Geologica-cyrillic.woff2"
+sha256 = "370ccec1e44667e07c5f28ba5a43d5b5d6ae6597d9c7bf75ab60be6cad2f5318"
+disposition = "copied"
+source = "design/fonts/Geologica-cyrillic.woff2"
+
+[[file]]
+path = "design/fonts/Geologica-latin.woff2"
+sha256 = "744f86c5025915585118f00571c60e27b005012e8d0b854ca9356e8326e2fcbb"
+disposition = "copied"
+source = "design/fonts/Geologica-latin.woff2"
 
 [[file]]
 path = "design/fonts/Inter-cyrillic.woff2"
@@ -84,7 +96,7 @@ source = "design/fonts/JetBrainsMono-latin.woff2"
 
 [[file]]
 path = "design/fonts/README.md"
-sha256 = "fdc6f13f955c6af2e98d98a86997d728a21dfcc368d37edb8f6fe4af21a64af0"
+sha256 = "aa8622b91941cf9af87e88868736149a7673e467979c18424c394e8e7315edf1"
 disposition = "copied"
 source = "design/fonts/README.md"
 
@@ -354,7 +366,7 @@ source = "design/src/components/hero/styles.css"
 
 [[file]]
 path = "design/src/components/kind-glyph/index.tsx"
-sha256 = "62232ce14b1baed0e5301eeb05c86a882cb8edc699ba38b622d0096ba101d3c9"
+sha256 = "b37700a9058c93ef6300941b1ef4f7c1f598645522536be0846052de46245aa1"
 disposition = "copied"
 source = "design/src/components/kind-glyph/index.tsx"
 
@@ -786,7 +798,7 @@ source = "site/src/config.ts"
 
 [[file]]
 path = "site/src/entry.ssr.tsx"
-sha256 = "4d73e7b3869baaaffc28b25c8cec3c338ee2c6606c0cb6c82c93ab83bdd0e6eb"
+sha256 = "5743593896ab78094da2022d832eb9edc8583d3f0f37417090246eaf02dbf4fe"
 disposition = "copied"
 source = "site/src/entry.ssr.tsx"
 
@@ -1116,7 +1128,7 @@ source = "site/src/landing/identity.ts"
 
 [[file]]
 path = "site/src/landing/landing.tsx"
-sha256 = "2459ad6bbdf65ab55a0147da3de0efeb9ca9a5295be279f73a716d4df2ebda0d"
+sha256 = "200756e2f5b8695b18562b26da7a61b6438644704fff0fe3383325330e8ed516"
 disposition = "copied"
 source = "site/src/landing/landing.tsx"
 
@@ -1242,7 +1254,7 @@ source = "site/src/lib/library-source.ts"
 
 [[file]]
 path = "site/src/lib/library.test.ts"
-sha256 = "47deaf5e877b1a0398f4932a74753476ef07664bd9683a9f31d823964c4977ca"
+sha256 = "19e3bc302d1aa3d30c5fdbe7acc07e23a97748651e6c8e2296ecec7a77ee0f57"
 disposition = "copied"
 source = "site/src/lib/library.test.ts"
 
@@ -1649,6 +1661,12 @@ disposition = "copied"
 source = "site/src/routes/layout-landing!.tsx"
 
 [[file]]
+path = "site/src/routes/layout-runpm!.tsx"
+sha256 = "0112be7069867a9cd67f84785dde742b19ff992d4d847f97722fc89eb5db1f67"
+disposition = "copied"
+source = "site/src/routes/layout-runpm!.tsx"
+
+[[file]]
 path = "site/src/routes/layout.tsx"
 sha256 = "dd5fe8887952d62b6d7a6e800e694d9b0ee4f3b6b7134b92f7f7ff4e8af57338"
 disposition = "copied"
@@ -1685,6 +1703,12 @@ disposition = "copied"
 source = "site/src/routes/ru/roadmap/index@landing.tsx"
 
 [[file]]
+path = "site/src/routes/ru/runpm/index@runpm.tsx"
+sha256 = "8f577fbf440d0ba3840767da5382315aced006c59e24418e0a26ce13bbba9a17"
+disposition = "copied"
+source = "site/src/routes/ru/runpm/index@runpm.tsx"
+
+[[file]]
 path = "site/src/routes/ru/vision/index@landing.tsx"
 sha256 = "f0f9bfb97eee42a61130e3e3066a18f1eba2f6d6b8e5c9a4a90ab7cb11c28f4c"
 disposition = "copied"
@@ -1709,6 +1733,18 @@ disposition = "copied"
 source = "site/src/routes/ru/why/zap/index@landing.tsx"
 
 [[file]]
+path = "site/src/routes/runpm/index@runpm.tsx"
+sha256 = "0105228bf2e0ad9dcd88ac303c68615b6cf2c65e83699d391abd5c0b200d84f1"
+disposition = "copied"
+source = "site/src/routes/runpm/index@runpm.tsx"
+
+[[file]]
+path = "site/src/routes/ua/runpm/index@runpm.tsx"
+sha256 = "88f10cbadba0ba258b1b51cbc560e075033d62af8efe4919e2b3ad23f9f93243"
+disposition = "copied"
+source = "site/src/routes/ua/runpm/index@runpm.tsx"
+
+[[file]]
 path = "site/src/routes/vision/index@landing.tsx"
 sha256 = "1ea98e1db1c8253448307a9ba4b800cb6d66c07cbc664be166dfd90b58f8d17c"
 disposition = "copied"
@@ -1731,6 +1767,60 @@ path = "site/src/routes/why/zap/index@landing.tsx"
 sha256 = "e9c38dfe1890ead22eea7e7a3565fba1250e041f7358de3ff956a4aa1837167b"
 disposition = "copied"
 source = "site/src/routes/why/zap/index@landing.tsx"
+
+[[file]]
+path = "site/src/runpm/art.tsx"
+sha256 = "d292efadf6efd5b86c942ea96f2642ff9f785e613025fef4b8fccc2ed0ca4832"
+disposition = "copied"
+source = "site/src/runpm/art.tsx"
+
+[[file]]
+path = "site/src/runpm/head.ts"
+sha256 = "545296e4cb455c765042112d1ca8a214c978417c38e92b8b51f0ddde84549baa"
+disposition = "copied"
+source = "site/src/runpm/head.ts"
+
+[[file]]
+path = "site/src/runpm/i18n.ts"
+sha256 = "ed8cef5ac4fa1383ba2a80e4aaed8a9e31543140918b2e52fac400429fcd8232"
+disposition = "copied"
+source = "site/src/runpm/i18n.ts"
+
+[[file]]
+path = "site/src/runpm/index.tsx"
+sha256 = "aab286fad52682d52a2248347664857f429c90ea36a1b29ce5700b23da6e6453"
+disposition = "copied"
+source = "site/src/runpm/index.tsx"
+
+[[file]]
+path = "site/src/runpm/meta.ts"
+sha256 = "f08da3c09412e76da372c7b65d7252493e90d05dcb41e827115bbdc858048bc8"
+disposition = "copied"
+source = "site/src/runpm/meta.ts"
+
+[[file]]
+path = "site/src/runpm/paths.ts"
+sha256 = "69f2202610244c7f1aabdebde4cb775e229e779177f4b98c461646ab4c168b81"
+disposition = "copied"
+source = "site/src/runpm/paths.ts"
+
+[[file]]
+path = "site/src/runpm/runpm.test.ts"
+sha256 = "b9df692cd3570cd71ee45407f7ffa408c39601f10d78b7f3f3cc41861ae6cabc"
+disposition = "copied"
+source = "site/src/runpm/runpm.test.ts"
+
+[[file]]
+path = "site/src/runpm/styles.css"
+sha256 = "1fda007c6fc9cb7f6f373530e139b5b957a00a5e768e2c48de7f8f37f56d8390"
+disposition = "copied"
+source = "site/src/runpm/styles.css"
+
+[[file]]
+path = "site/src/runpm/track.ts"
+sha256 = "a0a69ed9d8c9a2528573c46960b4faf691516050187e716333c22c0030bbbcf2"
+disposition = "copied"
+source = "site/src/runpm/track.ts"
 
 [[file]]
 path = "site/src/seo/addresses.ts"
@@ -2046,7 +2136,7 @@ source = "site/tests/glossary-card.spec.ts"
 
 [[file]]
 path = "site/tests/hero.spec.ts"
-sha256 = "cf59f37dd11ae5a281021da18063aff41ae74cf8942cfb62142fce39f8728138"
+sha256 = "b3b78cae1a1ab1933f7e6539226e1573030e3063942a55b52608830c28883715"
 disposition = "copied"
 source = "site/tests/hero.spec.ts"
 
