@@ -247,20 +247,30 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
                     format!("{label} ({id})")
                 };
                 println!(
-                    "{} place {} to branch {} at {}",
+                    "{} place {} to branch {}\n  path: {}",
                     if dry { "Would switch" } else { "Switched" },
                     place_ref,
                     text("branch"),
                     text("target_path")
                 );
-                if report["resource_state_warning"].is_string() {
-                    eprintln!(
-                        "Warning: {}",
-                        text("resource_state_warning").replace(
-                            "recreate with: vwt resources recreate ",
-                            "recreate with: vibe wt resources recreate "
-                        )
-                    );
+                if let Some(warning) = report["resource_state_warning"].as_str() {
+                    for (i, line) in warning.lines().enumerate() {
+                        let line: String = line
+                            .chars()
+                            .flat_map(|ch| {
+                                if ch.is_control() {
+                                    ch.escape_default().collect::<Vec<_>>()
+                                } else {
+                                    vec![ch]
+                                }
+                            })
+                            .collect();
+                        eprintln!(
+                            "{}{}",
+                            if i == 0 { "Warning: " } else { "" },
+                            line.replace("vwt resources recreate ", "vibe wt resources recreate ")
+                        );
+                    }
                 }
             } else if report.get("worktree_path").is_some() {
                 println!(

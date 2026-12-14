@@ -291,9 +291,12 @@ fn warning(p: &Plan, names: &[String], previous: Option<&str>, dry: bool) -> Str
         .slot
         .map(|s| format!("slot {s}"))
         .unwrap_or_else(|| "unassigned slot".into());
-    let command = crate::ops_inspect::quote_arg_str(&format!("path:{}", p.path.display()));
+    let command = match p.place.id.as_str() {
+        "" => crate::ops_inspect::quote_arg_str(&format!("path:{}", p.path.display())),
+        id => crate::ops_inspect::quote_arg_str(id),
+    };
     format!(
-        "resources of {slot} ({}) in place `{}` {} in `{}` state (in-place switch {} resource up/down); recreate with: vwt resources recreate {command}",
+        "resources of {slot} ({}) in place `{}` {} in `{}` state (in-place switch {} resource up/down)\n  recreate with: vwt resources recreate {command}",
         names.join(", "),
         p.place.label,
         if dry { "remain" } else { "remained" },

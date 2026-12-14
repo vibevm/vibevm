@@ -186,10 +186,17 @@ pub(crate) fn run(cwd: &Path, env: &WtEnv, a: BranchArgs, p: DisplayPolicy) -> W
                 ))
             ),
             "adopt" if r.logical_parent.is_some() => format!(
-                "{short} under {}",
+                "{short}, parent {}{}",
                 safe_text(crate::family::display_branch_name(
                     r.logical_parent.as_deref().unwrap_or("")
-                ))
+                )),
+                r.merge_target
+                    .as_deref()
+                    .map(|t| format!(
+                        ", target {}",
+                        safe_text(crate::family::display_branch_name(t))
+                    ))
+                    .unwrap_or_default()
             ),
             _ => short,
         };
@@ -219,7 +226,7 @@ pub(super) fn print_switch(r: &InPlaceSwitchReport, p: DisplayPolicy) -> WtResul
     }
     if p != DisplayPolicy::Quiet {
         println!(
-            "Switched place {} to branch {} at {}",
+            "Switched place {} to branch {}\n  path: {}",
             format_place_ref(&r.place_label, &r.place_id),
             safe_text(&r.branch),
             safe_text(&r.target_path.display().to_string())
@@ -234,7 +241,7 @@ pub(super) fn print_preview(r: &InPlaceSwitchDryRunReport, p: DisplayPolicy) -> 
     }
     if p != DisplayPolicy::Quiet {
         println!(
-            "Would switch place {} to branch {} at {}",
+            "Would switch place {} to branch {}\n  path: {}",
             format_place_ref(&r.place_label, &r.place_id),
             safe_text(&r.branch),
             safe_text(&r.target_path.display().to_string())
@@ -245,7 +252,13 @@ pub(super) fn print_preview(r: &InPlaceSwitchDryRunReport, p: DisplayPolicy) -> 
 }
 fn warn(w: &Option<String>) {
     if let Some(w) = w {
-        eprintln!("Warning: {}", safe_text(w));
+        for (i, line) in w.lines().enumerate() {
+            eprintln!(
+                "{}{}",
+                if i == 0 { "Warning: " } else { "" },
+                safe_text(line)
+            );
+        }
     }
 }
 
@@ -295,15 +308,19 @@ fn print_table(r: &BranchListReport) {
                 .unwrap_or_else(|| "no-ref".into()),
             if b.full_ref == local_branch_ref(&r.default_branch) {
                 "default"
-            } else if b.integrated {
+            } else if !b.has_own_commits {
+                "no commits"
+            } else if b.integrated && b.has_own_commits {
                 "merged"
             } else {
                 "unmerged"
             }
             .into(),
         ];
-        if b.shelf_id.is_some() {
-            state.push("shelf".into());
+        if !b.shelf_layers.is_empty() {
+            state.push(format!("shelf: {}", b.shelf_layers.join(" + ")));
+        } else if b.shelf_id.is_some() {
+            state.push("has shelf".into());
         }
         if let Some(pr) = b
             .remote_cache

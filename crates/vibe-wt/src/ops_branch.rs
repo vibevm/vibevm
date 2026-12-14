@@ -24,6 +24,10 @@ pub struct BranchListEntry {
     pub fork_frontier: Vec<String>,
     pub fork_confidence: ForkConfidence,
     pub shelf_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shelf_layers: Vec<String>,
+    #[serde(default)]
+    pub has_own_commits: bool,
     pub integrated: bool,
     pub remote_cache: Option<RemoteObservation>,
 }
@@ -78,6 +82,15 @@ pub(crate) fn resolve_known_branch_key(d: &FamilyDocument, input: &str) -> WtRes
     .find(|k| d.branches.contains_key(k))
     .ok_or_else(|| invalid(format!("unknown branch `{input}`")))
 }
+fn effective_target(d: &FamilyDocument, b: &BranchRecord, default: &str) -> String {
+    b.merge_target.clone().unwrap_or_else(|| {
+        if d.branches.contains_key(&local_branch_ref(default)) {
+            local_branch_ref(default)
+        } else {
+            format!("refs/remotes/origin/{default}")
+        }
+    })
+}
 fn integrated(
     repo: &RepoContext,
     d: &FamilyDocument,
@@ -87,16 +100,11 @@ fn integrated(
     let Some(tip) = &b.last_tip else {
         return Ok(false);
     };
-    let fallback = if d.branches.contains_key(&local_branch_ref(default)) {
-        local_branch_ref(default)
-    } else {
-        format!("refs/remotes/origin/{default}")
-    };
-    let target = b.merge_target.as_deref().unwrap_or(&fallback);
+    let target = effective_target(d, b, default);
     if b.full_ref == target {
         return Ok(true);
     }
-    let Some(target_oid) = resolve_ref_commit(repo, target)? else {
+    let Some(target_oid) = resolve_ref_commit(repo, &target)? else {
         return Ok(false);
     };
     if b.full_ref.starts_with("refs/heads/")
@@ -104,7 +112,7 @@ fn integrated(
         && resolve_ref_commit(repo, &b.full_ref)?.is_some()
     {
         return Ok(
-            check_branch_integration(repo, &b.name, display_branch_name(target))?.is_integrated(),
+            check_branch_integration(repo, &b.name, display_branch_name(&target))?.is_integrated(),
         );
     }
     let out = repo.git(
@@ -157,6 +165,24 @@ pub fn run_branch_list(
                 }
                 _ => None,
             };
+            let target_oid = resolve_ref_commit(&repo, &effective_target(&d, b, &default))?;
+            let has_own_commits = b.last_tip.as_ref().is_some_and(|tip| {
+                !(Some(tip) == target_oid.as_ref()
+                    && (b.fork_frontier.is_empty() || b.fork_frontier.contains(tip)))
+            });
+            let mut shelf_layers = vec![];
+            if let Some(id) = &b.shelf_id {
+                let m = ShelfStore::new(&repo.git_common_dir).read_manifest(id)?;
+                for (name, entries) in [
+                    ("staged", &m.staged_entries),
+                    ("working", &m.working_entries),
+                    ("untracked", &m.untracked_entries),
+                ] {
+                    if !entries.is_empty() {
+                        shelf_layers.push(name.into());
+                    }
+                }
+            }
             branches.push(BranchListEntry {
                 full_ref: b.full_ref.clone(),
                 name: b.name.clone(),
@@ -168,6 +194,8 @@ pub fn run_branch_list(
                 fork_frontier: b.fork_frontier.clone(),
                 fork_confidence: b.fork_confidence.clone(),
                 shelf_id: b.shelf_id.clone(),
+                shelf_layers,
+                has_own_commits,
                 integrated,
                 remote_cache: b.remote_cache.clone(),
             });

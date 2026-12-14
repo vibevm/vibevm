@@ -53,10 +53,27 @@ fn p1b_hosted_vibe_wt_branch_and_switch_here_parity_json_and_human() {
     assert_eq!(report["branch_created"], true);
     assert!(report["project"].is_null());
     let switch = host(&root, &["switch", "main", "--in", "wt0"], &home);
-    assert!(String::from_utf8_lossy(&switch.stdout).contains("Switched place"));
+    assert!(
+        String::from_utf8_lossy(&switch.stdout).starts_with(&format!(
+            "Switched place main (wt0) to branch main\n  path: {}\n",
+            root.display()
+        ))
+    );
     let warning = String::from_utf8_lossy(&switch.stderr);
-    let expected = format!("vibe wt resources recreate path:{}", root.display());
-    assert!(warning.contains(&expected), "{warning}");
+    assert_eq!(warning.lines().count(), 2, "{warning}");
+    assert!(
+        warning.starts_with("Warning: resources of slot 0 (db)"),
+        "{warning}"
+    );
+    assert!(
+        warning.ends_with("\n  recreate with: vibe wt resources recreate wt0\n"),
+        "{warning}"
+    );
+    let status = host(&root, &["status"], &home);
+    assert!(
+        String::from_utf8_lossy(&status.stdout)
+            .contains("Hooks:      0 active\nTrash:      0 ready\n")
+    );
     assert!(!root.join("target/resources").exists());
     host(&root, &["resources", "recreate", "wt0", "--dry-run"], &home);
     assert!(!root.join("target/resources").exists());

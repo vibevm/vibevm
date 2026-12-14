@@ -481,7 +481,12 @@ pub(crate) fn finish(
             Strategy::Ask | Strategy::Keep => {
                 if mods.strategy != Strategy::Keep || child.interrupted {
                     eprintln!(
-                        "Worktree retained: {} (review with vwt merge or vwt remove)",
+                        "Worktree retained{}: {} (review with vwt merge or vwt remove)",
+                        if child.interrupted {
+                            " (run interrupted)"
+                        } else {
+                            ""
+                        },
                         lease.path.display()
                     );
                 }

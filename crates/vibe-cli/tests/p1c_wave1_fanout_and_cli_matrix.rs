@@ -307,10 +307,28 @@ fn p1c_hosted_fanout_cleanup_hydrated_secret_dirty_sigkill_reaping_and_branch_sw
         .unwrap());
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
-        text.starts_with("Switched place main (wt0) to branch other at "),
+        text.starts_with("Switched place main (wt0) to branch other\n  path: "),
         "{text}"
     );
     verify(&f, true);
+}
+#[test]
+fn p1d_sigkill_child_reports_interrupted_retention() {
+    let f = F::new();
+    fs::write(f.home.join("probe.sh"), "kill -KILL $$\n").unwrap();
+    let out = f.launch("interrupted", None, "");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Worktree retained (run interrupted):"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("(review with vwt merge or vwt remove)"),
+        "{stderr}"
+    );
+    assert!(f.path("interrupted").exists());
+    f.counts((0, 0, 0, 1));
 }
 #[test]
 fn p1c_orchestrator_in_leased_parent_merges_finished_child_into_own_leased_place() {
