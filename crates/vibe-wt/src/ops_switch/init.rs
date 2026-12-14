@@ -412,6 +412,9 @@ fn init_worktree_with_plan_and_force(
         approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
     }
 
+    if !opts.dry_run && !is_newly_created {
+        crate::lifetime::ensure_manual_if_absent(&repo.git_common_dir, &canon_wt)?;
+    }
     Ok(InitReport {
         worktree_path: canon_wt,
         branch,

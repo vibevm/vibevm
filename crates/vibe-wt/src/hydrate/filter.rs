@@ -31,6 +31,238 @@ pub(crate) fn discover_hydration_candidates(
     let filtered = protected::candidates(repo, src, dst, items, paths, &nested)?;
     Ok((filtered.into_iter().collect(), nested))
 }
+pub(crate) enum WakePathCheck {
+    Safe,
+    Unsafe(WtError),
+}
+pub(crate) fn check_wake_rel_path(
+    src: &Path,
+    dst: &Path,
+    rel: &Path,
+    nested: &[PathBuf],
+) -> WtResult<WakePathCheck> {
+    check_wake_rel_path_with(src, dst, rel, nested, &mut |p| fs::symlink_metadata(p))
+}
+fn check_wake_rel_path_with(
+    src: &Path,
+    dst: &Path,
+    rel: &Path,
+    nested: &[PathBuf],
+    probe: &mut impl FnMut(&Path) -> std::io::Result<Metadata>,
+) -> WtResult<WakePathCheck> {
+    let reject = |reason| {
+        Ok(WakePathCheck::Unsafe(WtError::InvalidInput {
+            field: "wake".into(),
+            reason,
+        }))
+    };
+    let comps: Vec<_> = rel.components().collect();
+    if comps.is_empty()
+        || rel.is_absolute()
+        || comps.iter().any(|c| {
+            !matches!(c, Component::Normal(_))
+                || c.as_os_str()
+                    .to_str()
+                    .is_some_and(|s| BUILTIN_EXCLUDES.contains(&s))
+        })
+        || crate::ops_trash::is_protected_secret_or_config_path(rel)
+        || [src, dst].iter().any(|r| {
+            let path = canonicalize_with_parents(r).join(rel);
+            nested.iter().any(|n| path.starts_with(n))
+        })
+    {
+        return reject(format!("unsafe wake path `{}`", rel.display()));
+    }
+    for root in [src, dst] {
+        let mut prefix = PathBuf::new();
+        for comp in &comps[..comps.len() - 1] {
+            prefix.push(comp);
+            let abs = root.join(&prefix);
+            match probe(&abs) {
+                Err(e) if e.kind() == ErrorKind::NotFound => break,
+                Err(e) => return Err(WtError::io(abs, e)),
+                Ok(m) if link(&m) || !m.is_dir() => {
+                    return reject(format!(
+                        "refusing non-directory or symlinked ancestor `{}` during wake hydration",
+                        prefix.display()
+                    ));
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+    Ok(WakePathCheck::Safe)
+}
+pub(crate) fn validate_wake_rel_path(
+    src: &Path,
+    dst: &Path,
+    rel: &Path,
+    nested: &[PathBuf],
+) -> WtResult<()> {
+    match check_wake_rel_path(src, dst, rel, nested)? {
+        WakePathCheck::Safe => Ok(()),
+        WakePathCheck::Unsafe(e) => Err(e),
+    }
+}
+#[cfg(unix)]
+#[test]
+fn wake_stops_at_linked_parent() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir_all(src.join("sub/inner")).unwrap();
+    fs::create_dir(&dst).unwrap();
+    std::os::unix::fs::symlink(&src, dst.join("sub")).unwrap();
+    let mut seen = vec![];
+    let check = check_wake_rel_path_with(
+        &src,
+        &dst,
+        Path::new("sub/inner/cache_blob"),
+        &[],
+        &mut |p| {
+            seen.push(p.to_owned());
+            fs::symlink_metadata(p)
+        },
+    )
+    .unwrap();
+    assert!(matches!(check, WakePathCheck::Unsafe(_)));
+    assert_eq!(seen.last(), Some(&dst.join("sub")));
+    assert!(!seen.contains(&dst.join("sub/inner")));
+}
+
+pub(crate) fn is_usable_restored_cache_entry(
+    dst: &Path,
+    rel: &Path,
+    expect_dir: bool,
+    mode: LinkMode,
+) -> WtResult<bool> {
+    let p = dst.join(rel);
+    let Some(sm) = metadata(&p)? else {
+        return Ok(false);
+    };
+    if expect_dir {
+        Ok((sm.is_dir() && !link(&sm))
+            || (link(&sm)
+                && mode == LinkMode::Symlink
+                && fs::metadata(&p).is_ok_and(|m| m.is_dir())))
+    } else {
+        Ok(fs::metadata(p).is_ok())
+    }
+}
+
+pub(crate) fn wake_nested(src: &Path, dst: &Path, trees: &[PathBuf]) -> Vec<PathBuf> {
+    let roots = [
+        canonicalize_with_parents(src),
+        canonicalize_with_parents(dst),
+    ];
+    trees
+        .iter()
+        .map(|t| canonicalize_with_parents(t))
+        .filter(|t| roots.iter().any(|r| t != r && t.starts_with(r)))
+        .collect()
+}
+
+// Validate every required path before examining optional donor tags.
+pub(crate) fn wake_candidates(
+    src: &Path,
+    dst: &Path,
+    nested: &[PathBuf],
+    cfg: &ResolvedConfig,
+    mut paths: BTreeSet<PathBuf>,
+) -> WtResult<Vec<PathBuf>> {
+    for rel in &paths {
+        validate_wake_rel_path(src, dst, rel, nested)?;
+    }
+    let mut consider = |rel: PathBuf, explicit: bool| -> WtResult<()> {
+        if matches!(
+            check_wake_rel_path(src, dst, &rel, nested)?,
+            WakePathCheck::Safe
+        ) && (explicit || crate::ops_trash::has_valid_cachedir_tag(&src.join(&rel)))
+        {
+            paths.insert(rel);
+        }
+        Ok(())
+    };
+    for p in &cfg.hydrate_cache_paths {
+        consider(p.into(), true)?;
+    }
+    for p in crate::ops_trash::STRICT_DEP_CACHE_DIRS {
+        consider(PathBuf::from(*p), true)?;
+    }
+    for r in &cfg.hydrate {
+        consider(r.path.trim_end_matches('/').into(), false)?;
+    }
+    for e in fs::read_dir(src).map_err(|e| WtError::io(src, e))? {
+        let e = e.map_err(|e| WtError::io(src, e))?;
+        if e.file_type()
+            .map_err(|err| WtError::io(e.path(), err))?
+            .is_dir()
+        {
+            consider(e.file_name().into(), false)?;
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
+pub(crate) fn materialize_wake_cache_candidates(
+    src: &Path,
+    dst: &Path,
+    candidates: &[PathBuf],
+    cfg: &ResolvedConfig,
+    trees: &[PathBuf],
+    cache: &CapabilityCache,
+) -> WtResult<Vec<String>> {
+    let nested = wake_nested(src, dst, trees);
+    let mut hydrated = vec![];
+    let mut skipped = vec![];
+    'candidate: for rel in candidates {
+        validate_wake_rel_path(src, dst, rel, &nested)?;
+        if metadata(&dst.join(rel))?.is_some() {
+            continue;
+        }
+        let source = src.join(rel);
+        let Some(m) = metadata(&source)? else {
+            continue;
+        };
+        if link(&m) && fs::metadata(&source).is_err() {
+            continue;
+        }
+        let dir = m.is_dir() && !link(&m);
+        if dir {
+            for entry in walkdir::WalkDir::new(&source)
+                .follow_links(false)
+                .follow_root_links(false)
+            {
+                let entry = entry.map_err(|e| WtError::io(&source, e.into()))?;
+                if crate::ops_trash::is_protected_secret_or_config_path(
+                    entry.path().strip_prefix(src).unwrap_or(entry.path()),
+                ) || nested.iter().any(|n| entry.path() == n)
+                {
+                    continue 'candidate;
+                }
+            }
+        }
+        let mode = resolve_rule_mode(rel, &cfg.hydrate, cfg.default_link_mode);
+        materialize_candidate(
+            src,
+            dst,
+            rel,
+            &m,
+            mode,
+            false,
+            &nested,
+            cache,
+            DisplayPolicy::Quiet,
+            &mut skipped,
+        )?;
+        validate_wake_rel_path(src, dst, rel, &nested)?;
+        if is_usable_restored_cache_entry(dst, rel, dir, mode)? {
+            hydrated.push(rel.display().to_string());
+        }
+    }
+    Ok(hydrated)
+}
+
 fn metadata(p: &Path) -> WtResult<Option<Metadata>> {
     match fs::symlink_metadata(p) {
         Ok(m) => Ok(Some(m)),

@@ -244,7 +244,24 @@ fn review(p: &Project, n: u32, v: &Value) -> Result<Review, ForgeError> {
 /// use vibe_wt::forge::{ForgeProvider,Project};
 /// fn provider(p:&Project)->&dyn ForgeProvider { p }
 /// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
 pub trait ForgeProvider {
+    /// Probe state without fetching a review head.
+    /// ```
+    /// fn probe(p:&dyn vibe_wt::forge::ForgeProvider){let _=p.review_state(1,true,None,None);}
+    /// ```
+    fn review_state(
+        &self,
+        n: u32,
+        offline: bool,
+        cli: Option<&dyn CliTransport>,
+        http: Option<&dyn HttpTransport>,
+    ) -> Result<ReviewState, ForgeError> {
+        let _ = (n, offline, cli, http);
+        Err(ForgeError::Unavailable)
+    }
     /// Parse a shortcut or an exact project-bound HTTPS URL.
     /// ```
     /// use vibe_wt::forge::{Forge,ForgeProvider,Project};
@@ -297,6 +314,43 @@ impl ForgeProvider for Project {
             return None;
         }
         n.parse().ok().filter(|n| *n > 0)
+    }
+    fn review_state(
+        &self,
+        n: u32,
+        offline: bool,
+        cli: Option<&dyn CliTransport>,
+        http: Option<&dyn HttpTransport>,
+    ) -> Result<ReviewState, ForgeError> {
+        if offline {
+            return Err(ForgeError::Offline);
+        }
+        if n == 0 {
+            return Err(ForgeError::Invalid);
+        }
+        let (program, args, path, token, accept) = match self.kind {
+            Forge::GitHub => github::route(self, n),
+            Forge::GitLab => gitlab::route(self, n),
+            Forge::Gitea => gitea::route(self, n),
+            Forge::Azure => azure::route(self, n),
+            Forge::GitVerse => gitverse::route(self, n),
+        };
+        let credential = resolve_forge_token(token);
+        if let (Some(prog), Some(c)) = (program, cli)
+            && let Ok(bytes) = c.run(prog, &args)
+            && bytes.len() <= 1_048_576
+            && let Ok(v) = serde_json::from_slice(&bytes)
+            && let Ok(state) = parse_review_state(self.kind, &v)
+        {
+            return Ok(state);
+        }
+        let h = http.ok_or(ForgeError::Unavailable)?;
+        let auth = credential.as_ref().map(|t| match self.kind {
+            Forge::Azure => ForgeAuth::BasicEmptyUser(t),
+            _ => ForgeAuth::Bearer(t),
+        });
+        let v = transport::json_with_auth(h, self.endpoint(&path)?, accept, auth)?;
+        parse_review_state(self.kind, &v)
     }
     fn resolve(
         &self,
@@ -353,3 +407,43 @@ type Route = (
     &'static str,
     &'static str,
 );
+
+/// Lifecycle state independent of the review head.
+/// ```
+/// use vibe_wt::forge::ReviewState;
+/// assert_ne!(ReviewState::Open,ReviewState::ClosedOrMerged);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub enum ReviewState {
+    Open,
+    ClosedOrMerged,
+}
+fn parse_review_state(kind: Forge, v: &Value) -> Result<ReviewState, ForgeError> {
+    use ReviewState::*;
+    let state = v.get("state").and_then(Value::as_str);
+    match kind {
+        Forge::GitLab => match state {
+            Some("merged" | "closed") => Ok(ClosedOrMerged),
+            Some("opened" | "locked") => Ok(Open),
+            _ => Err(ForgeError::Invalid),
+        },
+        Forge::Azure => match v.get("status").and_then(Value::as_str) {
+            Some("completed" | "abandoned") => Ok(ClosedOrMerged),
+            Some("active") => Ok(Open),
+            _ => Err(ForgeError::Invalid),
+        },
+        _ if v.get("merged").and_then(Value::as_bool) == Some(true)
+            || v.get("merged_at").is_some_and(|m| !m.is_null()) =>
+        {
+            Ok(ClosedOrMerged)
+        }
+        _ => match state {
+            Some("closed" | "merged") => Ok(ClosedOrMerged),
+            Some("open" | "opened") => Ok(Open),
+            _ => Err(ForgeError::Invalid),
+        },
+    }
+}

@@ -17,6 +17,7 @@ mod cache_evict;
 mod stage;
 use crate::{lock_guard::refused, ops_promote::journal};
 pub use cache_evict::*;
+pub(crate) use cache_evict::{ActualEvictionOutcome, evict_confirmed_caches_in_staged_dir};
 pub use stage::*;
 pub(crate) mod ledger;
 mod nofollow;

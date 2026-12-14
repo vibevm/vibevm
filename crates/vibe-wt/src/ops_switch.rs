@@ -349,8 +349,11 @@ pub fn run_switch_observed(
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
     let fetched;
+    let mut review_number = None;
     let (opts, raw_target) = if review_target {
-        fetched = review::resolve(&repo, env, opts, runtime)?;
+        let (options, n) = review::resolve(&repo, env, opts, runtime)?;
+        fetched = options;
+        review_number = Some(n);
         (&fetched, fetched.target.clone())
     } else {
         (opts, raw_target)
@@ -439,6 +442,14 @@ pub fn run_switch_observed(
             record_switch_history(&repo.git_common_dir, prev_wt, &resolved.target_path)?;
         }
 
+        if !resolved.created {
+            let _ = crate::ops_sleep::auto_wake_on_switch_if_sleeping(
+                &repo,
+                env,
+                &resolved.target_path,
+                runtime.display,
+            )?;
+        }
         let post_ctx = HookContext {
             repo: repo.repo_name.clone(),
             repo_root: repo.repo_root.clone(),
@@ -515,6 +526,14 @@ pub fn run_switch_observed(
     };
     if let Some(c) = child {
         c.finish(&repo, opts.defer_family_publish, &mut report)?;
+    }
+    if report.created {
+        crate::lifetime::record_default_on_create(
+            &repo.git_common_dir,
+            &report.target_path,
+            review_number,
+        )?;
+        crate::ops_sleep::clear_sleep_record(&repo.git_common_dir, &report.target_path)?;
     }
     Ok(report)
 }

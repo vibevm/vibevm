@@ -40,7 +40,7 @@ fn invalid(reason: &str) -> WtError {
         reason: reason.into(),
     }
 }
-fn bound_project(repo: &RepoContext, env: &WtEnv) -> WtResult<Project> {
+pub(crate) fn bound_project(repo: &RepoContext, env: &WtEnv) -> WtResult<Project> {
     let raw = repo
         .git_checked(&repo.git_common_dir, &["remote", "get-url", "origin"])
         .map_err(|_| invalid("configure a trusted forge origin first"))?;
@@ -105,7 +105,7 @@ pub(super) fn resolve(
     env: &WtEnv,
     opts: &SwitchOptions,
     rt: &SwitchRuntime<'_>,
-) -> WtResult<SwitchOptions> {
+) -> WtResult<(SwitchOptions, u32)> {
     if rt.offline {
         return Err(invalid(
             "review lookup requires network; omit --offline or switch to an existing local branch",
@@ -210,12 +210,13 @@ pub(super) fn resolve(
             "local review branch differs from verified head; rename it before retrying",
         ));
     }
-    Ok(SwitchOptions {
+    let out = SwitchOptions {
         target,
         create: !exists,
         base: Some(oid),
         ..opts.clone()
-    })
+    };
+    Ok((out, n))
 }
 
 #[cfg(test)]

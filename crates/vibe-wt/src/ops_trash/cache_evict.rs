@@ -156,6 +156,9 @@ pub struct PreTrashPlan {
     outside: BTreeSet<String>,
 }
 impl PreTrashPlan {
+    pub(crate) fn retain_links(&mut self, mut keep: impl FnMut(&str) -> bool) {
+        self.links.retain(|l| keep(&l.record.rel_path));
+    }
     /// Predicted surviving files outside Git.
     /// ```
     /// let _preview=vibe_wt::ops_trash::PreTrashPlan::planned_preserved_outside_git;
@@ -206,9 +209,10 @@ fn capture_git_inventories_raw(repo: &RepoContext, root: &Path) -> WtResult<[Vec
         }
         Ok(out.stdout)
     };
+    const READ_ONLY: &str = "--no-optional-locks";
     Ok([
         run(&["ls-files", "-z"])?,
-        run(&["status", "--porcelain", "-z", "-uall"])?,
+        run(&[READ_ONLY, "status", "--porcelain", "-z", "-uall"])?,
         run(&[
             "ls-files",
             "--others",
@@ -457,14 +461,14 @@ pub(super) fn inspect_worktree_before_trash_with_hook(
     })
 }
 #[derive(Default)]
-pub(super) struct ActualEvictionOutcome {
-    pub(super) evicted_dirs: Vec<String>,
-    pub(super) evicted_symlinks: Vec<EvictedSymlinkRecord>,
-    pub(super) bytes: u64,
-    pub(super) preserved_outside_git: Vec<String>,
-    pub(super) eviction_warning: Option<String>,
+pub(crate) struct ActualEvictionOutcome {
+    pub(crate) evicted_dirs: Vec<String>,
+    pub(crate) evicted_symlinks: Vec<EvictedSymlinkRecord>,
+    pub(crate) bytes: u64,
+    pub(crate) preserved_outside_git: Vec<String>,
+    pub(crate) eviction_warning: Option<String>,
 }
-pub(super) fn evict_confirmed_caches_in_staged_dir(
+pub(crate) fn evict_confirmed_caches_in_staged_dir(
     root: &Path,
     plan: &PreTrashPlan,
 ) -> ActualEvictionOutcome {
