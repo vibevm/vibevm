@@ -547,7 +547,7 @@ fn human_summary(action: &PendingBranchOpAction) -> String {
             parent_key,
             ..
         } => format!(
-            "adopted branch {} under {}",
+            "adopted branch {}, parent {}",
             display_branch_name(branch_key),
             display_branch_name(parent_key)
         ),

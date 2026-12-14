@@ -296,9 +296,8 @@ fn warning(p: &Plan, names: &[String], previous: Option<&str>, dry: bool) -> Str
         id => crate::ops_inspect::quote_arg_str(id),
     };
     format!(
-        "resources of {slot} ({}) in place `{}` {} in `{}` state (in-place switch {} resource up/down)\n  recreate with: vwt resources recreate {command}",
+        "{slot} resources ({}) {} in `{}` state (--here {} resource up/down)\n  recreate with: vwt resources recreate {command}",
         names.join(", "),
-        p.place.label,
         if dry { "remain" } else { "remained" },
         previous.unwrap_or("HEAD"),
         if dry { "does not run" } else { "did not run" }

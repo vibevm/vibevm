@@ -353,14 +353,7 @@ fn launch_inner(ctx: &Context, cwd: &Path, env: &WtEnv, yes: bool, req: Request)
     let mut owned_env = env.clone();
     owned_env.lease_owners = Some(lease_owners.clone());
     let agent_label = request.name.as_deref().unwrap_or("agent").to_owned();
-    let fanout = agent_fanout::register_post_hydration_launch(
-        &repo,
-        donor,
-        &owned_env,
-        &agent_label,
-        &lease,
-        &active_agent_lease,
-    )?;
+    let mut fanout = None;
     let terminal = match worktree_exit::TerminalState::capture() {
         Ok(t) => t,
         Err(e) => {
@@ -372,7 +365,24 @@ fn launch_inner(ctx: &Context, cwd: &Path, env: &WtEnv, yes: bool, req: Request)
             return Err(e);
         }
     };
-    let outcome = start(ctx, origin_cwd, &lease.path, request, Some(&lease_owners));
+    let outcome = start_with_hook(
+        ctx,
+        origin_cwd,
+        &lease.path,
+        request,
+        Some(&lease_owners),
+        Some(&mut || {
+            fanout = agent_fanout::register_post_hydration_launch(
+                &repo,
+                donor,
+                &owned_env,
+                &agent_label,
+                &lease,
+                &active_agent_lease,
+            )?;
+            Ok(())
+        }),
+    );
     if let Err(e) = terminal.restore() {
         agent_fanout::mark_fanout_interrupted_if_some(
             &repo,
@@ -491,9 +501,19 @@ fn start(
     request: Request,
     lease_owners: Option<&str>,
 ) -> Result<launch::ChildOutcome> {
+    start_with_hook(ctx, origin_cwd, target, request, lease_owners, None)
+}
+fn start_with_hook(
+    ctx: &Context,
+    origin_cwd: &Path,
+    target: &Path,
+    request: Request,
+    lease_owners: Option<&str>,
+    before_exec: Option<&mut dyn FnMut() -> Result<()>>,
+) -> Result<launch::ChildOutcome> {
     let (source, kind) =
         launch::resolve_source_project(origin_cwd, target, request.vibe_dir.as_deref(), "none")?;
-    launch::launch_at(
+    launch::launch_at_with_hook(
         ctx,
         target,
         &source,
@@ -502,6 +522,7 @@ fn start(
         request,
         LaunchDisposition::Wait,
         lease_owners,
+        before_exec,
     )
 }
 

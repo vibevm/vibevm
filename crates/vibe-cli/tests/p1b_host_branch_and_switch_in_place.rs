@@ -62,7 +62,7 @@ fn p1b_hosted_vibe_wt_branch_and_switch_here_parity_json_and_human() {
     let warning = String::from_utf8_lossy(&switch.stderr);
     assert_eq!(warning.lines().count(), 2, "{warning}");
     assert!(
-        warning.starts_with("Warning: resources of slot 0 (db)"),
+        warning.starts_with("Warning: slot 0 resources (db)"),
         "{warning}"
     );
     assert!(

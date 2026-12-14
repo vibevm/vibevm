@@ -246,7 +246,7 @@ fn p1d_switch_two_lines_resource_short_selector_and_status_rows() {
         assert_eq!(warning.lines().count(), 2, "{warning}");
         assert!(
             warning.starts_with(&format!(
-                "Warning: resources of slot 1 (db) in place `topic` {tense} in `topic` state"
+                "Warning: slot 1 resources (db) {tense} in `topic` state (--here"
             )),
             "{warning}"
         );

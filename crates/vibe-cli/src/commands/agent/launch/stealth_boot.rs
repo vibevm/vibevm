@@ -79,6 +79,15 @@ fn write_lane(source_root: &Path, target_dir: &Path) -> Result<(PathBuf, String)
     Ok((lane_path, body))
 }
 
+fn launch_native_selection<T>(
+    lane_path: &Path,
+    before_launch: impl FnOnce() -> Result<()>,
+    launch: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
+    before_launch()?;
+    launch(lane_path)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn deliver(
     launcher: &super::launchers::Launcher,
@@ -89,6 +98,7 @@ pub(super) fn deliver(
     carrier: AgyCarrierMode,
     settings: &Path,
     rest: &[String],
+    before_native_launch: impl FnOnce() -> Result<()>,
     exec: impl FnOnce(
         HarnessKind,
         &[String],
@@ -98,7 +108,9 @@ pub(super) fn deliver(
 ) -> Result<super::ChildOutcome> {
     let (lane_path, lane_bytes) = write_lane(source_root, target_dir)?;
     if let Some(selection) = native_selection {
-        return selection.launch(Some(&lane_path));
+        return launch_native_selection(&lane_path, before_native_launch, |p| {
+            selection.launch(Some(p))
+        });
     }
     if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
         let (program, standing) = launcher
@@ -189,4 +201,105 @@ pub(super) fn compose_flags(
     );
     let agy_out = agy_plan.map(|plan| (plan, lane_bytes.to_owned()));
     Ok((flags, agy_out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, fs};
+
+    #[test]
+    fn native_hook_follows_lane_publication_and_precedes_launch() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("target");
+        fs::create_dir(&source)?;
+        fs::create_dir(&target)?;
+        let (lane, _) = write_lane(&source, &target)?;
+        let calls = Cell::new(0);
+        launch_native_selection(
+            &lane,
+            || {
+                assert!(lane.is_file());
+                assert!(
+                    lane.file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .starts_with("STEALTH-BOOT-")
+                );
+                calls.set(calls.get() + 1);
+                Ok(())
+            },
+            |p| {
+                assert_eq!(calls.get(), 1);
+                assert_eq!(p, lane);
+                calls.set(2);
+                Ok(())
+            },
+        )?;
+        assert_eq!(calls.get(), 2);
+        let launched = Cell::new(false);
+        let result = launch_native_selection(
+            &lane,
+            || anyhow::bail!("baseline refused"),
+            |_| {
+                launched.set(true);
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert!(!launched.get());
+        Ok(())
+    }
+
+    #[test]
+    fn non_native_delivery_executes_once_after_lane_publication() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("target");
+        fs::create_dir(&source)?;
+        fs::create_dir(&target)?;
+        fs::write(
+            source.join("vibe.toml"),
+            "[project]\nname=\"test\"\nversion=\"0.1.0\"\n",
+        )?;
+        let selected = super::super::prompt::select(&source, None)?;
+        let launcher = super::super::launchers::Launcher {
+            name: "probe".into(),
+            kind: HarnessKind::Claude,
+            command: vec!["probe".into()],
+            config_dir: Default::default(),
+            harness_version: Default::default(),
+            source: Default::default(),
+        };
+        let calls = Cell::new(0);
+        let out = deliver(
+            &launcher,
+            &source,
+            &target,
+            None,
+            &selected,
+            AgyCarrierMode::default(),
+            tmp.path(),
+            &[],
+            || panic!("native hook on exec route"),
+            |_, _, _, _| {
+                let local = source
+                    .join(vibe_core::layout::current_boot_dir())
+                    .join("local");
+                assert!(fs::read_dir(local)?.any(|e| {
+                    e.unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("STEALTH-BOOT-")
+                }));
+                calls.set(calls.get() + 1);
+                Ok(super::super::ChildOutcome::from_code(0))
+            },
+        )?;
+        assert_eq!(out.code, 0);
+        assert_eq!(calls.get(), 1);
+        Ok(())
+    }
 }
