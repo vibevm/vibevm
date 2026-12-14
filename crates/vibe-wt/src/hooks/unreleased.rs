@@ -218,6 +218,17 @@ pub(super) fn failure(
         (u128::from(std::process::id()) << 64) | u128::from(IDS.fetch_add(1, Ordering::Relaxed));
     let slot = ctx.slot.map_or_else(|| "none".into(), |n| n.to_string());
     let name = s.name.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+    let error_detail = match &error {
+        WtError::HookFailed {
+            phase,
+            command,
+            code,
+        } => format!(
+            "{phase} hook `{command}` failed ({})",
+            crate::display::format_exit_code(*code)
+        ),
+        other => crate::display::sanitize_legacy_exit_text(&other.to_string()),
+    };
     UnreleasedResourceRecord {
         id: format!("res-{slot}-{name}-{}-{nonce}", now.as_nanos()),
         revision_nonce: 0,
@@ -236,6 +247,6 @@ pub(super) fn failure(
             WtError::HookFailed { code, .. } => *code,
             _ => None,
         },
-        error_detail: error.to_string(),
+        error_detail,
     }
 }

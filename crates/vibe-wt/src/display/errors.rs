@@ -3,6 +3,38 @@ use super::safe_text;
 use crate::{WtError, ops_inspect::quote_arg_str};
 use std::path::Path;
 
+pub(crate) fn format_exit_code(code: Option<i32>) -> String {
+    code.map_or_else(|| "terminated by signal".into(), |c| format!("exit {c}"))
+}
+fn is_json_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+}
+pub(crate) fn sanitize_legacy_exit_text(text: &str) -> String {
+    let mut s = strip_spec_uris(text);
+    s = s.replace("(exit None)", "(terminated by signal)");
+    let mut offset = 0;
+    while let Some(start) = s[offset..].find("(exit Some(").map(|i| offset + i) {
+        let digits = start + "(exit Some(".len();
+        let number = &s[digits..];
+        let sign = usize::from(number.starts_with('-'));
+        let count = number[sign..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let end = digits + sign + count;
+        if count > 0 && s[end..].starts_with("))") {
+            let replacement = format!("(exit {})", &s[digits..end]);
+            s.replace_range(start..end + 2, &replacement);
+            offset = start + replacement.len();
+        } else {
+            offset = digits;
+        }
+    }
+    s
+}
+
 /// Remove internal requirement links without flattening diagnostics.
 /// ```
 /// assert_eq!(vibe_wt::display::strip_spec_uris("wt1 (spec://x)"),"wt1");
@@ -145,7 +177,7 @@ pub fn format_user_error(err: &WtError) -> String {
             "check permissions, path and free disk space",
         ),
         Git { args, stderr, code } => message(
-            &format!("`git {args}` failed (exit {code:?})"),
+            &format!("`git {args}` failed ({})", format_exit_code(*code)),
             stderr,
             "inspect `git status` and retry the Git command",
         ),
@@ -178,12 +210,20 @@ pub fn format_user_error(err: &WtError) -> String {
         ConfigParse { path, message: m } => message(
             &format!("cannot parse `{}`", path.display()),
             m,
-            "correct the TOML syntax",
+            if is_json_path(path) {
+                "inspect or repair the JSON state file, or run `vwt doctor`"
+            } else {
+                "correct the TOML syntax"
+            },
         ),
         ConfigSerialize { path, message: m } => message(
             &format!("cannot serialize `{}`", path.display()),
             m,
-            "check that all values are valid TOML",
+            if is_json_path(path) {
+                "check that all values are valid JSON"
+            } else {
+                "check that all values are valid TOML"
+            },
         ),
         ApprovalWildcardRejected { repo_key } => message(
             &format!("cannot approve `{repo_key}`"),
@@ -233,7 +273,7 @@ pub fn format_user_error(err: &WtError) -> String {
             code,
         } => message(
             &format!("{phase} hook `{command}` failed"),
-            &format!("exit status {code:?}"),
+            &format_exit_code(*code),
             "inspect hook output and `.vwt.toml`",
         ),
         SafetyGate { gate, path, reason } => message(
@@ -293,7 +333,7 @@ pub fn format_user_error(err: &WtError) -> String {
         ),
         CommandExit { command, code } => message(
             &format!("`{command}` failed"),
-            &format!("exit status {code:?}"),
+            &format_exit_code(*code),
             "inspect the command output before retrying",
         ),
         BranchNotCheckedOut { branch } => {

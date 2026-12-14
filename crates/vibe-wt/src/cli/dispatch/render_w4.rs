@@ -168,7 +168,7 @@ pub(super) fn resources(
                     println!(
                         "{}: {} (vwt resources down {})",
                         safe_text(&u.name),
-                        safe_text(&u.error_detail),
+                        safe_text(&crate::display::sanitize_legacy_exit_text(&u.error_detail)),
                         safe_text(&u.id)
                     )
                 }

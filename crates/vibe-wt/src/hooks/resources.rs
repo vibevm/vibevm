@@ -400,21 +400,17 @@ fn health(
     let eval = |phase, raw: &str| render(ctx, Some(key), &s.name, phase, raw);
     let up = eval(UP, &s.up);
     let down = eval(DOWN, &s.down);
-    let mut render_error = up
-        .as_ref()
-        .err()
-        .or(down.as_ref().err())
-        .map(ToString::to_string);
+    let clean_err = |e: &WtError| crate::display::strip_spec_uris(&e.to_string());
+    let mut render_error = up.as_ref().err().or(down.as_ref().err()).map(clean_err);
     let mut rendered_check = None;
     let state = match s.check.as_deref() {
         None => Unchecked,
         Some(raw) if !store.is_approved(key, raw) => Unapproved,
         Some(raw) => match eval(CHECK, raw) {
             Err(e) => {
-                render_error.get_or_insert_with(|| e.to_string());
-                RenderError {
-                    detail: e.to_string(),
-                }
+                let detail = clean_err(&e);
+                render_error.get_or_insert_with(|| detail.clone());
+                RenderError { detail }
             }
             Ok(cmd) => {
                 let result = command(ctx, &s.name, CHECK, &cmd).output();
