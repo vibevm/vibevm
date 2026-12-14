@@ -48,7 +48,7 @@ fn extras(
         lines.push(format!("Backup ref: {b}"))
     }
 }
-pub(super) fn print_remove_human(r: &RemoveReport) {
+pub(super) fn print_remove_human(r: &RemoveReport, footer: bool) {
     let mut lines = vec![format!(
         "Removed worktree {}{}",
         r.worktree_path.display(),
@@ -101,8 +101,11 @@ pub(super) fn print_remove_human(r: &RemoveReport) {
     for l in lines {
         println!("{}", safe_text(&l))
     }
+    if footer && r.undo_id.is_some() {
+        println!("Undo: vwt undo")
+    }
 }
-pub(super) fn print_merge_human(r: &MergeReport) {
+pub(super) fn print_merge_human(r: &MergeReport, footer: bool) {
     let mut lines = vec![format!(
         "Merged {} -> {} ({:.8} -> {:.8})",
         r.source_branch, r.target_branch, r.old_target_oid, r.new_target_oid
@@ -117,6 +120,9 @@ pub(super) fn print_merge_human(r: &MergeReport) {
     );
     for l in lines {
         println!("{}", safe_text(&l))
+    }
+    if footer && r.undo_id.is_some() {
+        println!("Undo: vwt undo")
     }
 }
 pub(super) fn format_remove_dry_run_human(r: &RemoveDryRunReport) -> Vec<String> {

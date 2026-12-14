@@ -457,7 +457,7 @@ fn owner_stamp(common: &Path, r: &ledger::Record) -> WtResult<serde_json::Value>
         serde_json::json!({"common_identity":ledger::dir_identity(common)?,"id":r.id,"source_identity":r.identity}),
     )
 }
-fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+pub(super) fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
     let key = ledger::id(Path::new(&r.id))?;
     if !r.sibling_parent_trash {
         return Ok(trash_root(common).join(key));
@@ -481,7 +481,7 @@ fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
     }
     Ok(container.join("payload"))
 }
-fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+pub(super) fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
     let payload = derived_payload(common, r)?;
     if r.sibling_parent_trash {
         let owner = payload.with_file_name("owner.json");
@@ -517,3 +517,63 @@ pub(crate) fn handle_identity(f: &File, p: &Path) -> WtResult<(u64, u64, u64)> {
 }
 pub(crate) use ledger::file_identity_nofollow;
 pub(crate) use restore::write_tracked_regular_file;
+
+pub(crate) use restore::{
+    TrashNodeDisposition, UndoTrashLockProbe, ValidatedUndoTrashToken,
+    classify_undo_trash_id_readonly, inspect_or_reconcile_undo_trash_under_lock,
+    preflight_undo_trash_token_readonly, trash_restore_with_held_leases,
+};
+fn verify_staging_payload_absent_nofollow(common: &Path, r: &ledger::Record) -> WtResult<bool> {
+    let key = ledger::id(Path::new(&r.id))?;
+    let dirs = if r.sibling_parent_trash {
+        let root = sibling_root(&r.source)?;
+        [root.clone(), root.join(key)]
+    } else {
+        [common.join("vwt"), trash_root(common)]
+    };
+    for d in dirs {
+        if restore::absent(&d) {
+            return Ok(true);
+        }
+        ledger::dir_identity(&d)?;
+    }
+    let p = derived_payload(common, r)?;
+    match fs::symlink_metadata(&p) {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(WtError::io(p, e)),
+    }
+}
+
+fn undo_volumes(c: &Path, r: &ledger::Record, missing: bool) -> WtResult<impl Drop> {
+    let mut paths = vec![
+        c.to_owned(),
+        r.source
+            .parent()
+            .ok_or_else(|| refused(c, "missing parent"))?
+            .to_owned(),
+    ];
+    if !missing {
+        paths.push(derived_payload(c, r)?)
+    } else if r.sibling_parent_trash {
+        paths.push(sibling_root(&r.source)?)
+    }
+    if !restore::absent(&r.source) {
+        ledger::dir_identity(&r.source)?;
+        paths.push(r.source.clone());
+    }
+    let mut reps = std::collections::BTreeMap::new();
+    for p in paths {
+        reps.insert(
+            vibe_reflink::volume_id(&p)
+                .map_err(|e| refused(&p, e.to_string()))?
+                .raw(),
+            p,
+        );
+    }
+    let mut guards = Vec::new();
+    for p in reps.values() {
+        guards.push(volume::acquire(p, true)?.ok_or_else(|| refused(p, "volume locked"))?)
+    }
+    Ok(guards)
+}

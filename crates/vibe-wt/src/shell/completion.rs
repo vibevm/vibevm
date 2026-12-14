@@ -63,7 +63,7 @@ pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[Str
             | "promote"
             | "advance"
             | "swap"
-            | "move"
+            | "status"
             | "relocate"
     ) {
         values.extend(["^", "@", "-", "pr:", "mr:"].map(str::to_owned));

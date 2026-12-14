@@ -171,6 +171,8 @@ pub(crate) fn run_with_options(
             "subtree membership or symlink borrowers changed during removal preflight; retry the command",
         ));
     }
+    let _backup_gc_guard =
+        crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
     let paths = &plan.removing_paths;
     let mut summaries = vec![];
     let mut cancelled = Vec::new();
@@ -292,6 +294,10 @@ pub(crate) fn run_with_options(
     report.removed_nodes = summaries;
     (report.reparent_rehydrated, report.reparent_missing) =
         reparent_hydrate::notices(&plan.reparent_pins);
+    if already_leased_path.is_none() {
+        report.undo_id =
+            crate::ops_journal::writers::record_remove_journal(&repo.git_common_dir, &report)?;
+    }
     Ok(report)
 }
 

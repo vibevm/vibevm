@@ -97,8 +97,10 @@ pub(crate) fn write_tracked_regular_file(
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrashRestoreFailpoint {
+    ReplaceAdminAfterPublishBeforeRollback,
+    #[default]
     None,
     InjectPreAddForeignGitDir,
     SimulateMissingAdminProofAfterAdd,
@@ -342,4 +344,249 @@ pub(super) fn preflight(repo: &RepoContext, r: &Record) -> WtResult<Plan> {
         head,
         create,
     })
+}
+
+pub(crate) struct ValidatedUndoTrashToken {
+    record: Record,
+    old_git_sha256: Option<String>,
+    rewind_to_oid: Option<String>,
+}
+impl ValidatedUndoTrashToken {
+    pub(crate) fn trash_id(&self) -> &str {
+        &self.record.id
+    }
+    pub(crate) fn payload_identity(&self) -> (u64, u64) {
+        self.record.identity
+    }
+    pub(crate) fn old_git_sha256(&self) -> Option<&str> {
+        self.old_git_sha256.as_deref()
+    }
+}
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+pub(crate) enum TrashNodeDisposition {
+    ReadyExists,
+    VerifiedDrainedOrAbsent,
+}
+fn matches_record(
+    r: &Record,
+    src: &Path,
+    b: Option<&str>,
+    oid: Option<&str>,
+    slot: Option<u32>,
+) -> WtResult<()> {
+    if canonicalize_with_parents(&r.source) != canonicalize_with_parents(src)
+        || r.branch.as_deref() != b
+        || r.head_oid.as_deref() != oid
+        || r.slot != slot
+    {
+        return Err(refused(src, "trash metadata mismatch"));
+    }
+    Ok(())
+}
+pub(crate) fn classify_undo_trash_id_readonly(
+    common: &Path,
+    id: Option<&str>,
+    purged: bool,
+    src: &Path,
+    b: Option<&str>,
+    oid: Option<&str>,
+    slot: Option<u32>,
+) -> WtResult<TrashNodeDisposition> {
+    use TrashNodeDisposition::*;
+    let Some(tid) = id else {
+        return if purged {
+            Ok(VerifiedDrainedOrAbsent)
+        } else {
+            Err(refused(src, "missing trash_id on non-purged removal"))
+        };
+    };
+    let p = ledger_path(common, tid)?;
+    if absent(&p) {
+        return Ok(VerifiedDrainedOrAbsent);
+    }
+    let r = ledger::load(&p)?;
+    matches_record(&r, src, b, oid, slot)?;
+    match r.phase.as_str() {
+        "ready" => Ok(ReadyExists),
+        "done" if verify_staging_payload_absent_nofollow(common, &r)? => {
+            Ok(VerifiedDrainedOrAbsent)
+        }
+        "done" => Err(refused(&p, "drained record still has staged payload")),
+        _ => Err(refused(&p, "unexpected trash phase")),
+    }
+}
+fn ledger_path(c: &Path, id: &str) -> WtResult<PathBuf> {
+    if ledger::id(Path::new(id))? != id {
+        return Err(refused(c, "invalid trash id"));
+    }
+    for d in [c.join("vwt"), trash_root(c), trash_root(c).join("ledger")] {
+        if absent(&d) {
+            break;
+        }
+        ledger::dir_identity(&d)?;
+    }
+    Ok(ledger::record_path(c, id))
+}
+pub(crate) fn preflight_undo_trash_token_readonly(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    id: &str,
+    src: &Path,
+    b: Option<&str>,
+    oid: Option<&str>,
+    slot: Option<u32>,
+    rewind: Option<&str>,
+    owns: bool,
+) -> WtResult<ValidatedUndoTrashToken> {
+    crate::git::audit::without_preview_writes(|| {
+        let record = select(&repo.git_common_dir, Some(id))?;
+        matches_record(&record, src, b, oid, slot)?;
+        let plan = preflight_with_rewind(repo, &record, rewind)?;
+        if let Some(s) = slot {
+            alloc.can_claim_exact_slot_with_lease_ownership(repo, src, s, owns)?;
+        }
+        Ok(ValidatedUndoTrashToken {
+            record,
+            old_git_sha256: plan.old_git.map(|(b, _)| sha256_hex(&b)),
+            rewind_to_oid: rewind.map(str::to_owned),
+        })
+    })
+}
+pub(super) fn preflight_with_rewind(
+    repo: &RepoContext,
+    r: &Record,
+    rewind: Option<&str>,
+) -> WtResult<Plan> {
+    let plan = preflight(repo, r)?;
+    if let Some(to) = rewind.filter(|to| *to != plan.head) {
+        crate::ops_undo::verify_payload(repo, &plan.payload, &plan.head, to)?;
+    }
+    Ok(plan)
+}
+pub(crate) fn trash_restore_with_held_leases(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    t: &ValidatedUndoTrashToken,
+    fp: TrashRestoreFailpoint,
+) -> Result<usize, (WtError, bool)> {
+    restore_tx::execute_with_held_leases(
+        repo,
+        alloc,
+        &t.record,
+        t.rewind_to_oid.as_deref(),
+        Some(t.old_git_sha256()),
+        fp,
+    )
+}
+pub(crate) enum UndoTrashLockProbe {
+    CommittedSource,
+    ProvenRolledBackReady,
+    HaltedOrForeign(String),
+}
+pub(crate) fn inspect_or_reconcile_undo_trash_under_lock(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    id: &str,
+    identity: (u64, u64),
+    digest: Option<&str>,
+    pre: Option<&str>,
+    src: &Path,
+    b: Option<&str>,
+    final_oid: &str,
+    slot: Option<u32>,
+    proof: Option<bool>,
+    commit: bool,
+) -> WtResult<UndoTrashLockProbe> {
+    use UndoTrashLockProbe::*;
+    let c = &repo.git_common_dir;
+    parents(src)?;
+    let p = ledger_path(c, id)?;
+    let _lock =
+        acquire_trash_lock(&trash_lock_path(c), true)?.ok_or_else(|| refused(c, "trash locked"))?;
+    let before = ledger::load(&p)?;
+    matches_record(&before, src, b, before.head_oid.as_deref(), slot)?;
+    if before.identity != identity || !matches!(before.phase.as_str(), "ready" | "restored") {
+        return Err(refused(src, "trash identity changed"));
+    }
+    let missing = verify_staging_payload_absent_nofollow(c, &before)?;
+    let _guards = undo_volumes(c, &before, missing)?;
+    let mut r = ledger::load(&p)?;
+    if !restore_tx::same(&before, &r) || missing != verify_staging_payload_absent_nofollow(c, &r)? {
+        return Err(refused(src, "ledger changed"));
+    }
+    if missing
+        && !absent(src)
+        && ledger::dir_identity(src)? == identity
+        && crate::ops_remove::gates::verify_ownership_backlink(repo, src).is_ok()
+        && repo.git_checked(src, &["rev-parse", "HEAD"])? == final_oid
+        && b.is_some_and(|b| {
+            repo.git_checked(src, &["symbolic-ref", "-q", "HEAD"]).ok()
+                == Some(format!("refs/heads/{b}"))
+        })
+    {
+        if commit {
+            if let Some(s) = slot {
+                alloc.reconcile_restored(src, b.unwrap_or_default(), s)?
+            }
+            if r.phase != "restored" {
+                r.phase = "restored".into();
+                ledger::save_bounded_record(&p, &mut r)?;
+            }
+        }
+        return Ok(CommittedSource);
+    }
+    if proof != Some(false)
+        && !missing
+        && r.phase == "ready"
+        && snapshot(&validate_staged_payload(c, &r)?.join(".git"))?
+            .map(|(x, _)| sha256_hex(&x))
+            .as_deref()
+            == digest
+        && crate::ops_undo::rolled_back(repo, alloc, src, slot, b, pre)?
+    {
+        return Ok(ProvenRolledBackReady);
+    }
+    Ok(HaltedOrForeign(
+        "cannot prove rollback or restored checkout identity".into(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn token_to_lock_staged_git_edit_and_ledger_substitution_refuse_before_publish() {
+        let (_tmp, repo, src) = crate::ops_journal::writers::linked_fixture();
+        let c = &repo.git_common_dir;
+        let alloc = SlotAllocator::new(c, &repo.repo_name, 100);
+        let id = crate::ops_journal::writers::remove_topic(&repo.repo_root);
+        let _l = crate::lease::acquire_mutation_lease_guard(c, &src, "wait").unwrap();
+        let _x = journal::lease(c).unwrap();
+        let mut r = select(c, Some(&id)).unwrap();
+        let build = preflight_undo_trash_token_readonly;
+        let oid = r.head_oid.as_deref();
+        let b = Some("topic");
+        let t = build(&repo, &alloc, &id, &src, b, oid, r.slot, None, true).unwrap();
+        let git = derived_payload(c, &r).unwrap().join(".git");
+        let bytes = fs::read(&git).unwrap();
+        let slots = alloc.list_unlocked().unwrap();
+        let check = |why: &str| {
+            let (e, ok) =
+                trash_restore_with_held_leases(&repo, &alloc, &t, TrashRestoreFailpoint::None)
+                    .unwrap_err();
+            assert!(ok && e.to_string().contains(why), "{e}");
+            assert!(absent(&src));
+            assert_eq!(slots, alloc.list_unlocked().unwrap());
+            select(c, Some(&id)).unwrap();
+        };
+        fs::write(&git, "other").unwrap();
+        check("staged .git changed before locked restore");
+        fs::write(&git, bytes).unwrap();
+        r.created_at_ms += 1;
+        ledger::save_bounded_record(&ledger::record_path(c, &id), &mut r).unwrap();
+        check("ledger changed");
+    }
 }

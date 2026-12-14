@@ -1,0 +1,334 @@
+#![deny(unsafe_code)]
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+);
+mod checkouts;
+mod remove_merge;
+use crate::{
+    git::audit::without_preview_writes,
+    ops_journal::{JournalVerb::*, *},
+    ops_promote::journal,
+    ops_trash::TrashRestoreFailpoint,
+    *,
+};
+pub(crate) use checkouts::verify_payload;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+type Paths = BTreeSet<PathBuf>;
+/// ```
+/// let _=vibe_wt::UndoOptions::default();
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+#[derive(Debug, Clone, Default)]
+pub struct UndoOptions {
+    pub op_id: Option<String>,
+    pub list: bool,
+    pub dry_run: bool,
+}
+/// ```
+/// let _=vibe_wt::UndoMergeFailpoints::default();
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UndoMergeFailpoints {
+    pub trash: TrashRestoreFailpoint,
+    pub fail_compensate_target: bool,
+    pub stop_between_kept_cas_and_sync: bool,
+    pub stop_stamped_before_done: bool,
+}
+/// ```
+/// use vibe_wt::UndoListItem;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+#[derive(Debug, Serialize)]
+pub struct UndoListItem {
+    pub op_id: String,
+    pub verb: JournalVerb,
+    pub summary: String,
+    pub undoable: bool,
+    pub undone_at_ms: Option<u64>,
+    pub non_undoable_reason: Option<String>,
+}
+/// ```
+/// use vibe_wt::UndoReport;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+#[derive(Debug, Default, Serialize)]
+pub struct UndoReport {
+    pub list_mode: bool,
+    pub dry_run: bool,
+    pub op_id: Option<String>,
+    pub summary: String,
+    pub entries: Vec<UndoListItem>,
+    pub expired_trash_paths: Vec<PathBuf>,
+    pub restored_branches: Vec<String>,
+}
+/// ```
+/// let _=vibe_wt::run_undo;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_undo(cwd: &Path, env: &WtEnv, opts: &UndoOptions) -> WtResult<UndoReport> {
+    run_undo_with_merge_failpoints(cwd, env, opts, Default::default())
+}
+/// ```
+/// let _=vibe_wt::run_undo_with_failpoint;
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_undo_with_failpoint(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &UndoOptions,
+    fp: TrashRestoreFailpoint,
+) -> WtResult<UndoReport> {
+    run_undo_with_merge_failpoints(
+        cwd,
+        env,
+        opts,
+        UndoMergeFailpoints {
+            trash: fp,
+            ..Default::default()
+        },
+    )
+}
+/// ```
+/// let _=vibe_wt::run_undo_with_merge_failpoints;
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_undo_with_merge_failpoints(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &UndoOptions,
+    fps: UndoMergeFailpoints,
+) -> WtResult<UndoReport> {
+    run(cwd, env, opts, fps, |_| Ok(()))
+}
+/// ```
+/// let _=vibe_wt::run_undo_with_swap_phase_hook::<fn(&str)->vibe_wt::WtResult<()>>;
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_undo_with_swap_phase_hook<F: FnMut(&str) -> WtResult<()>>(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &UndoOptions,
+    on_phase: F,
+) -> WtResult<UndoReport> {
+    run(cwd, env, opts, Default::default(), on_phase)
+}
+fn err(reason: impl ToString) -> WtError {
+    WtError::InvalidInput {
+        field: "undo".into(),
+        reason: reason.to_string(),
+    }
+}
+fn need<T: ?Sized>(v: Option<&T>) -> WtResult<&T> {
+    v.ok_or_else(|| err("incomplete journal entry"))
+}
+fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
+    let swap = read_pending_promote_readonly(c)?.and_then(|p| p.undo_of_op_id);
+    let merge = writers::read_pending_merge_undo_readonly(c)?;
+    if swap.is_some() && merge.is_some() {
+        return Err(err("conflicting recovery markers"));
+    }
+    let pending = swap.or(merge);
+    if let Some(p) = &pending
+        && id.is_some_and(|id| id != p)
+    {
+        return Err(err(format!("finish vwt undo {p} first")));
+    }
+    let rows = list_entries(c)?;
+    let e = rows
+        .iter()
+        .rev()
+        .find(|e| {
+            pending
+                .as_deref()
+                .or(id)
+                .map_or(e.undoable && e.undone_at_ms.is_none(), |i| i == e.op_id)
+        })
+        .ok_or_else(|| {
+            err(rows
+                .last()
+                .and_then(|e| e.non_undoable_reason.as_deref())
+                .unwrap_or("no matching undoable operation"))
+        })?;
+    if !e.undoable || matches!(e.verb, Publish | Relocate) {
+        return Err(err(e
+            .non_undoable_reason
+            .as_deref()
+            .unwrap_or("not undoable")));
+    }
+    if pending.is_none() && e.undone_at_ms.is_some() {
+        return Err(err("already undone"));
+    }
+    Ok(e.clone())
+}
+fn lock_paths(repo: &RepoContext, e: &JournalEntry) -> WtResult<Paths> {
+    let mut paths: Paths = e
+        .worktree_path
+        .iter()
+        .chain(&e.target_worktree_path)
+        .chain(e.removed_nodes.iter().map(|n| &n.worktree_path))
+        .map(|p| canonicalize_with_parents(p))
+        .collect();
+    for w in repo.list_worktrees()? {
+        if w.branch.is_some()
+            && (w.branch == e.branch
+                || w.branch == e.target_branch
+                || e.removed_nodes.iter().any(|n| w.branch == n.branch))
+        {
+            paths.insert(canonicalize_with_parents(&w.path));
+        }
+    }
+    Ok(paths)
+}
+fn stamp(c: &Path, l: &JournalLockGuard, e: &JournalEntry) -> WtResult<()> {
+    mark_entry_undone_locked(c, l, &e.op_id, chrono::Utc::now().timestamp_millis() as u64)
+}
+fn run(
+    cwd: &Path,
+    env: &WtEnv,
+    o: &UndoOptions,
+    fps: UndoMergeFailpoints,
+    hook: impl FnMut(&str) -> WtResult<()>,
+) -> WtResult<UndoReport> {
+    let mut env = env.clone();
+    env.offline = true;
+    let go = || {
+        let repo = RepoContext::discover(cwd)?;
+        let c = &repo.git_common_dir;
+        let mut r = UndoReport {
+            list_mode: o.list,
+            dry_run: o.dry_run,
+            ..Default::default()
+        };
+        if o.list {
+            r.entries = list_entries(c)?
+                .into_iter()
+                .rev()
+                .map(|e| UndoListItem {
+                    op_id: e.op_id,
+                    verb: e.verb,
+                    summary: e.summary,
+                    undoable: e.undoable,
+                    undone_at_ms: e.undone_at_ms,
+                    non_undoable_reason: e.non_undoable_reason,
+                })
+                .collect();
+            return Ok(r);
+        }
+        let select = || select_target_entry(c, o.op_id.as_deref());
+        let e = select()?;
+        r.op_id = Some(e.op_id.clone());
+        r.summary = e.summary.clone();
+        if e.verb == Swap {
+            ops_promote::promote_for_undo_with_hook(&repo, &e, o.dry_run, Duration::ZERO, hook)?;
+            return Ok(r);
+        }
+        let paths = lock_paths(&repo, &e)?;
+        let mut leases = vec![];
+        let remedy = "wait for worktree release";
+        for p in &paths {
+            if o.dry_run {
+                lease::ensure_unleased_strict_readonly(c, p, remedy)?
+            } else {
+                leases.push(lease::acquire_mutation_lease_guard(c, p, remedy)?);
+            }
+        }
+        let _exchange = (!o.dry_run && matches!(e.verb, Remove | Merge))
+            .then(|| journal::lease(c))
+            .transpose()?;
+        let lock = (!o.dry_run).then(|| acquire_journal_lock(c)).transpose()?;
+        if select()? != e || lock_paths(&repo, &e)? != paths {
+            return Err(err("operation changed during lock acquisition"));
+        }
+        if matches!(e.verb, Remove | Merge) {
+            remove_merge::restore(&repo, &env, &e, &paths, lock.as_ref(), fps, &mut r)?;
+        } else {
+            checkouts::rewind(&repo, &paths, &e, o.dry_run)?;
+        }
+        if e.verb != Merge
+            && let Some(l) = &lock
+        {
+            stamp(c, l, &e)?
+        }
+        Ok(r)
+    };
+    if o.dry_run || o.list {
+        without_preview_writes(go)
+    } else {
+        go()
+    }
+}
+
+pub(crate) fn sync_tree(repo: &RepoContext, p: &Path, old: &str, new: &str) -> WtResult<()> {
+    repo.git_checked(
+        p,
+        &[
+            "-c",
+            "submodule.recurse=false",
+            "read-tree",
+            "-m",
+            "-u",
+            old,
+            new,
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn rolled_back(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    src: &Path,
+    slot: Option<u32>,
+    b: Option<&str>,
+    pre: Option<&str>,
+) -> WtResult<bool> {
+    use ops_merge::resolve_ref_commit;
+    use std::fs;
+    Ok(
+        (matches!(fs::symlink_metadata(src),Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+            || (ops_trash::dir_identity_nofollow(src).is_ok()
+                && fs::read_dir(src)
+                    .map_err(|e| WtError::io(src, e))?
+                    .next()
+                    .is_none()))
+            && !repo
+                .list_worktrees()?
+                .iter()
+                .any(|w| canonicalize_with_parents(&w.path) == canonicalize_with_parents(src))
+            && slot.is_none_or(|s| {
+                alloc
+                    .can_claim_exact_slot_with_lease_ownership(repo, src, s, true)
+                    .is_ok()
+            })
+            && match b {
+                Some(b) => resolve_ref_commit(repo, &format!("refs/heads/{b}"))?.as_deref() == pre,
+                None => true,
+            },
+    )
+}

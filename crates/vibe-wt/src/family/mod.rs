@@ -84,3 +84,72 @@ fn now_ms() -> u64 {
         .try_into()
         .unwrap_or_default()
 }
+
+pub(crate) fn plan_removed_family_node(
+    doc: &mut FamilyDocument,
+    n: &crate::ops_journal::RemovedNodeRecord,
+    git: Option<String>,
+) -> crate::WtResult<()> {
+    let Some(id) = &n.node_id else { return Ok(()) };
+    let path = n
+        .worktree_path
+        .to_str()
+        .ok_or_else(|| invalid("non-UTF8 path"))?
+        .to_owned();
+    if let Some(existing) = doc.nodes.get(id) {
+        if git.as_ref() == Some(&existing.git_id)
+            && existing.path == path
+            && existing.branch == n.branch
+            && existing.parent_id == n.parent_id
+        {
+            return Ok(());
+        }
+        return Err(invalid("family ID occupied"));
+    }
+    if doc
+        .pending
+        .values()
+        .any(|op| op.node_id == *id || op.expected_path == path)
+    {
+        return Err(invalid("family operation pending"));
+    }
+    for (child, parent) in &n.reparented_children {
+        let c = doc
+            .nodes
+            .get_mut(child)
+            .ok_or_else(|| invalid("missing reparented child"))?;
+        if c.parent_id != *parent {
+            return Err(invalid("child parent changed"));
+        }
+        c.parent_id = Some(id.clone());
+        c.reparented_from = None;
+    }
+    let rainbow_slot = (1..)
+        .find(|s| !doc.nodes.values().any(|n| n.rainbow_slot == *s))
+        .ok_or_else(|| invalid("no family slots"))?;
+    doc.nodes.insert(
+        id.clone(),
+        FamilyNode {
+            id: id.clone(),
+            parent_id: n.parent_id.clone(),
+            git_id: git.unwrap_or_else(|| format!("worktrees/preview-{id}")),
+            path,
+            branch: n.branch.clone(),
+            created_from_oid: n.created_from_oid.clone(),
+            transfer_mode: n.transfer_mode.unwrap_or(TransferMode::Discovered),
+            rainbow_slot,
+            reparented_from: None,
+            created_at_ms: now_ms(),
+        },
+    );
+    doc.validate()
+}
+pub(crate) fn restore_removed_family_node(
+    repo: &crate::RepoContext,
+    n: &crate::ops_journal::RemovedNodeRecord,
+) -> crate::WtResult<()> {
+    let admin = crate::ops_remove::gates::verify_ownership_backlink(repo, &n.worktree_path)?;
+    FamilyStore::new(&repo.git_common_dir)
+        .change(|d| plan_removed_family_node(d, n, Some(format!("worktrees/{}", admin.reg_id))))?;
+    Ok(())
+}

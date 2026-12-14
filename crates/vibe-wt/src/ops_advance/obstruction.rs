@@ -24,9 +24,15 @@ fn records(repo: &RepoContext, root: &Path, args: &[&str]) -> WtResult<String> {
         .map_err(|_| encoding(root))?
         .to_owned())
 }
-fn entries(repo: &RepoContext, root: &Path, oid: &str) -> WtResult<Entries> {
+fn entries(repo: &RepoContext, oid: &str) -> WtResult<Entries> {
     let mut entries = Entries::new();
-    for record in records(repo, root, &["ls-tree", "-r", "-t", "-z", oid])?.split_terminator('\0') {
+    for record in records(
+        repo,
+        &repo.git_common_dir,
+        &["ls-tree", "-r", "-t", "-z", oid],
+    )?
+    .split_terminator('\0')
+    {
         let (header, path) = record
             .split_once('\t')
             .ok_or_else(|| pre("invalid ls-tree record"))?;
@@ -68,15 +74,19 @@ fn descendants(root: &Path, rel: &str, old: &Entries) -> WtResult<()> {
     }
     Ok(())
 }
-pub(super) fn check_target_worktree_obstructions(
+pub(crate) fn check_target_worktree_obstructions(
     repo: &RepoContext,
     root: &Path,
     old_oid: &str,
     new_oid: &str,
 ) -> WtResult<()> {
-    let old = entries(repo, root, old_oid)?;
-    let new = entries(repo, root, new_oid)?;
-    let changed = records(repo, root, &["diff", "--name-only", "-z", old_oid, new_oid])?;
+    let old = entries(repo, old_oid)?;
+    let new = entries(repo, new_oid)?;
+    let changed = records(
+        repo,
+        &repo.git_common_dir,
+        &["diff", "--name-only", "-z", old_oid, new_oid],
+    )?;
     for rel in changed
         .split_terminator('\0')
         .filter(|p| new.get(*p) == Some(&"leaf"))

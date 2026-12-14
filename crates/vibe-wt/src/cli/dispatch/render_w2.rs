@@ -31,7 +31,7 @@ pub(super) fn print_diff(v: &Value) {
         eprintln!("vwt: diff output truncated at 256 KiB");
     }
 }
-pub(super) fn print_squash(v: &Value) {
+pub(super) fn print_squash(v: &Value, footer: bool) {
     let count = v["count"].as_u64().unwrap_or_default();
     let b = text(&v["branch"]);
     if count < 2 {
@@ -43,9 +43,16 @@ pub(super) fn print_squash(v: &Value) {
             "Squashed {count} commits on {b} into {:.8}",
             text(&v["new"])
         )
+    };
+    if footer
+        && v["count"].as_u64().unwrap_or_default() >= 2
+        && v["dry_run"] != true
+        && v["undo_id"].is_string()
+    {
+        println!("Undo: vwt undo")
     }
 }
-pub(super) fn print_rebase(v: &Value) {
+pub(super) fn print_rebase(v: &Value, footer: bool) {
     let b = text(&v["branch"]);
     if v["noop"] == true {
         println!("{b} is up to date")
@@ -53,6 +60,9 @@ pub(super) fn print_rebase(v: &Value) {
         println!("Would rebase {b} onto {:.8}", text(&v["base"]))
     } else {
         println!("Rebased {b} at {:.8}", text(&v["new"]))
+    };
+    if footer && v["noop"] != true && v["dry_run"] != true && v["undo_id"].is_string() {
+        println!("Undo: vwt undo")
     }
 }
 pub(super) fn print_publish(v: &Value) {
@@ -68,7 +78,7 @@ pub(super) fn print_publish(v: &Value) {
         text(&v["destination"])
     )
 }
-pub(super) fn print_advance(r: &crate::AdvanceReport) {
+pub(super) fn print_advance(r: &crate::AdvanceReport, footer: bool) {
     let target = safe_text(&r.target_branch);
     if r.already_up_to_date {
         println!("{target} is up to date")
@@ -88,21 +98,27 @@ pub(super) fn print_advance(r: &crate::AdvanceReport) {
             "Synced open target worktree {}",
             safe_text(&path.to_string_lossy())
         )
+    };
+    if footer && !r.dry_run && !r.already_up_to_date && r.undo_id.is_some() {
+        println!("Undo: vwt undo")
     }
 }
-pub(super) fn print_swap(v: &Value, dry: bool) {
+pub(super) fn print_swap(v: &Value, dry: bool, footer: bool) {
     let end = |v: &Value| format!("{} ({})", text(&v["root"]), text(&v["branch"]));
     println!(
         "{} {} and {}",
         if dry { "Would swap" } else { "Swapped" },
         end(&v["a"]),
         end(&v["b"])
-    )
+    );
+    if footer && !dry && v["undo_id"].is_string() {
+        println!("Undo: vwt undo")
+    }
 }
-pub(super) fn print_move(v: &Value, dry: bool) {
+pub(super) fn print_relocate(v: &Value, dry: bool) {
     println!(
         "{} {} to {}",
-        if dry { "Would move" } else { "Moved" },
+        if dry { "Would relocate" } else { "Relocated" },
         text(&v["old"]),
         text(&v["new"])
     );

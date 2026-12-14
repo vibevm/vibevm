@@ -133,6 +133,28 @@ pub struct ExactSlotReservation {
     _lock: LockGuard,
 }
 impl SlotAllocator {
+    pub(crate) fn reconcile_restored(&self, path: &Path, branch: &str, slot: u32) -> WtResult<()> {
+        let _lock = self.acquire_lock()?;
+        let mut state = self.load_unlocked()?;
+        let path = canonicalize_with_parents(path);
+        for r in &state.allocations {
+            if r.slot == slot || canonicalize_with_parents(&r.path) == path {
+                return if r.slot == slot && r.path == path && r.branch == branch {
+                    Ok(())
+                } else {
+                    Err(refused(&path, "restored slot conflict"))
+                };
+            }
+        }
+        state.allocations.push(SlotRecord {
+            path,
+            slot,
+            branch: branch.into(),
+            is_primary: false,
+        });
+        state.allocations.sort_by_key(|r| r.slot);
+        self.save_unlocked(&state)
+    }
     fn checked_state(
         &self,
         repo: &RepoContext,
@@ -156,6 +178,15 @@ impl SlotAllocator {
             return Err(refused(path, "slot or worktree path already reserved"));
         }
         Ok(state)
+    }
+    pub(crate) fn can_claim_exact_slot_with_lease_ownership(
+        &self,
+        repo: &RepoContext,
+        path: &Path,
+        slot: u32,
+        owns_lease: bool,
+    ) -> WtResult<()> {
+        self.checked_state(repo, path, slot, owns_lease).map(|_| ())
     }
     /// Check a fresh inventory without writing allocator files.
     /// ```

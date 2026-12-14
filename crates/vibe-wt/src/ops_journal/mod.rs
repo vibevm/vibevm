@@ -4,6 +4,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 pub mod backup_refs;
+pub(crate) mod writers;
 use crate::{
     RepoContext, WtError, WtResult, git::audit::without_preview_writes, ops_promote::journal,
 };
@@ -35,7 +36,8 @@ pub enum JournalVerb {
     Remove,
     Merge,
     Publish,
-    Move,
+    #[serde(alias = "move")]
+    Relocate,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// ```
@@ -253,7 +255,7 @@ pub(crate) fn try_acquire_journal_lock_nonblocking(
     }
 }
 const HISTORY: &str = "vwt/ops-journal.jsonl";
-fn read_optional(common: &Path, rel: &str, limit: u64) -> WtResult<Option<Vec<u8>>> {
+pub(crate) fn read_optional(common: &Path, rel: &str, limit: u64) -> WtResult<Option<Vec<u8>>> {
     let mut p = common.to_owned();
     let mut parts = rel.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -361,13 +363,24 @@ pub(crate) fn append_entry_locked(
 )]
 pub fn mark_entry_undone(common: &Path, op_id: &str, undone_at_ms: u64) -> WtResult<()> {
     let _guard = acquire_journal_lock(common)?;
+    mark_entry_undone_locked(common, &_guard, op_id, undone_at_ms)
+}
+pub(crate) fn mark_entry_undone_locked(
+    common: &Path,
+    _guard: &JournalLockGuard,
+    op_id: &str,
+    undone_at_ms: u64,
+) -> WtResult<()> {
     let mut entries = list_entries(common)?;
-    entries
+    let e = entries
         .iter_mut()
         .find(|e| e.op_id == op_id)
-        .ok_or_else(|| invalid("unknown operation"))?
-        .undone_at_ms = Some(undone_at_ms);
-    persist(common, &entries)
+        .ok_or_else(|| invalid("unknown operation"))?;
+    if e.undone_at_ms.is_none() {
+        e.undone_at_ms = Some(undone_at_ms);
+        persist(common, &entries)?;
+    }
+    Ok(())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -384,8 +397,17 @@ struct PendingPromoteView {
     a: PendingEndpointView,
     b: PendingEndpointView,
     phase: String,
+    #[serde(default)]
+    undo_of_op_id: Option<String>,
 }
-fn read_pending_promote_readonly(common: &Path) -> WtResult<Option<(String, Vec<String>)>> {
+pub(crate) struct PendingPromoteProtection {
+    idempotency_key: String,
+    pub(crate) undo_of_op_id: Option<String>,
+    exchange_refs: Vec<String>,
+}
+pub(crate) fn read_pending_promote_readonly(
+    common: &Path,
+) -> WtResult<Option<PendingPromoteProtection>> {
     let bad = |reason: String| WtError::InvalidInput {
         field: "promote-journal".into(),
         reason,
@@ -396,7 +418,10 @@ fn read_pending_promote_readonly(common: &Path) -> WtResult<Option<(String, Vec<
         return Ok(None);
     };
     let v: PendingPromoteView = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
-    if backup_refs::parse_promote_exchange_id(&v.id).is_none()
+    if v.undo_of_op_id
+        .as_ref()
+        .is_some_and(|s| s.trim().is_empty())
+        || backup_refs::parse_promote_exchange_id(&v.id).is_none()
         || !matches!(
             v.phase.as_str(),
             "planned" | "detach-b" | "switch-a" | "switch-b" | "done"
@@ -420,7 +445,11 @@ fn read_pending_promote_readonly(common: &Path) -> WtResult<Option<(String, Vec<
     for (side, e) in [("a", v.a), ("b", v.b)] {
         refs.extend(backup_refs::exchange_names(&e.branch, &v.id, side));
     }
-    Ok(Some((format!("promote:{}", v.id), refs)))
+    Ok(Some(PendingPromoteProtection {
+        idempotency_key: format!("promote:{}", v.id),
+        undo_of_op_id: v.undo_of_op_id,
+        exchange_refs: refs,
+    }))
 }
 #[derive(Debug, Default)]
 /// ```
@@ -447,11 +476,22 @@ pub fn gc_expired_history(
     history_secs: u64,
     dry_run: bool,
 ) -> WtResult<HistoryGcReport> {
+    gc_expired_history_with_hook(repo, history_secs, dry_run, || {})
+}
+pub(super) fn gc_expired_history_with_hook(
+    repo: &RepoContext,
+    history_secs: u64,
+    dry_run: bool,
+    after_list_refs: impl FnOnce(),
+) -> WtResult<HistoryGcReport> {
     let common = &repo.git_common_dir;
     let run = || {
+        let refs = backup_refs::list_all_backup_refs(repo)?;
+        after_list_refs();
         let mut entries = list_entries(common)?;
         let pending = read_pending_promote_readonly(common)?;
-        let refs = backup_refs::list_all_backup_refs(repo)?;
+        let merge = writers::read_pending_merge_undo_readonly(common)?;
+        let floor = writers::floor(common, dry_run)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(invalid)?
@@ -460,9 +500,10 @@ pub fn gc_expired_history(
         let mut report = HistoryGcReport::default();
         let total = entries.len();
         entries.retain(|e| {
-            pending
-                .as_ref()
-                .is_some_and(|(key, _)| e.idempotency_key.as_ref() == Some(key))
+            pending.as_ref().is_some_and(|p| {
+                e.idempotency_key.as_ref() == Some(&p.idempotency_key)
+                    || p.undo_of_op_id.as_ref() == Some(&e.op_id)
+            }) || merge.as_ref() == Some(&e.op_id)
                 || !expired(e.created_at_ms / 1000)
         });
         report.expired_journal_entries = total - entries.len();
@@ -470,15 +511,19 @@ pub fn gc_expired_history(
             .iter()
             .flat_map(|e| e.backup_refs.iter().cloned())
             .collect();
-        if let Some((_, names)) = pending {
-            protected.extend(names)
+        if let Some(p) = pending {
+            protected.extend(p.exchange_refs)
         }
         if !dry_run && report.expired_journal_entries > 0 {
             persist(common, &entries)?;
         }
         for rec in refs {
             let name = rec.refname;
-            if protected.contains(&name) {
+            if protected.contains(&name)
+                || floor
+                    .zip(rec.created_at_epoch_secs)
+                    .is_some_and(|(f, t)| t >= f)
+            {
                 report.protected_active_refs += 1;
                 continue;
             }

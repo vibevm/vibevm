@@ -87,6 +87,10 @@ fn journal_records_squash_rebase_advance_and_swap_with_zero_write_dry_runs() {
     let (_tmp, p, env, repo) = fixture();
     let c = &repo.git_common_dir;
     let q = linked(&p);
+    assert_eq!(
+        serde_json::from_str::<JournalVerb>("\"move\"").unwrap(),
+        JournalVerb::Relocate
+    );
     let rows = || list_entries(c).unwrap();
     let swap = |dry| promote(&repo, &p, &q, dry, Duration::ZERO).unwrap();
     let opts = |b: &str| AdvanceOptions {
@@ -290,7 +294,7 @@ fn user_only_undo_history_ignores_repo_vwt_toml_and_preserves_fresh_symbolic_mal
     let mut row = JournalEntry::new(JournalVerb::Remove, true, "active");
     row.backup_refs.push(keep.into());
     append_entry(c, &row).unwrap();
-    let mut old = JournalEntry::new(JournalVerb::Move, false, "old");
+    let mut old = JournalEntry::new(JournalVerb::Relocate, false, "old");
     old.created_at_ms = 1;
     append_entry(c, &old).unwrap();
     for n in [6, 0] {
@@ -346,7 +350,7 @@ fn corrupted_journal_invalid_pending_promote_and_symlinked_ancestors_block_gc_be
     let c = &repo.git_common_dir;
     let oid = git(&p, &["rev-parse", "HEAD"]);
     let name = create_unified_backup_ref_at_common(c, "feat", &oid).unwrap();
-    let mut e = JournalEntry::new(JournalVerb::Move, false, "test");
+    let mut e = JournalEntry::new(JournalVerb::Relocate, false, "test");
     append_entry(c, &e).unwrap();
     let file = c.join("vwt/ops-journal.jsonl");
     let bytes = fs::read(&file).unwrap();

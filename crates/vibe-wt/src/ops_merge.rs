@@ -81,7 +81,7 @@ pub struct MergeOptions {
 /// let report = MergeReport {
 ///     removed_trash_id: None, retain_until_epoch_secs: None,
 ///     preserved_outside_git: vec![],
-///     purged_immediately: false,
+///     undo_id:None,purged_immediately: false,
 ///     source_branch: "feat".to_owned(),
 ///     target_branch: "main".to_owned(),
 ///     old_target_oid: "aaa".to_owned(),
@@ -100,6 +100,8 @@ pub struct MergeOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeReport {
+    #[serde(default)]
+    pub undo_id: Option<String>,
     #[serde(default)]
     pub removed_trash_id: Option<String>,
     #[serde(default)]
@@ -322,6 +324,11 @@ pub fn run_merge_with_purge(
         opts.expected_target_oid.as_deref(),
     )?;
     // Record backup ref before --squash mutates commits/working tree.
+    let _backup_gc_guard =
+        crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
+    let source_before_oid = repo.git_checked(&canon_source, &["rev-parse", "--verify", "HEAD"])?;
+    let mut target_backup = None;
+    let mut removed = vec![];
     let backup_ref = if opts.squash {
         let ref_name = create_backup_commit(
             &repo,
@@ -330,6 +337,14 @@ pub fn run_merge_with_purge(
             &format!("vwt backup before squash merge of `{source_branch}` into `{target_branch}`"),
         )?;
         Some(ref_name)
+    } else if opts.rebase {
+        Some(
+            crate::ops_journal::backup_refs::create_unified_backup_ref_at_common(
+                &repo.git_common_dir,
+                &source_branch,
+                &source_before_oid,
+            )?,
+        )
     } else {
         None
     };
@@ -368,6 +383,13 @@ pub fn run_merge_with_purge(
             )?;
         }
 
+        target_backup = Some(
+            crate::ops_journal::backup_refs::create_unified_backup_ref_at_common(
+                &repo.git_common_dir,
+                &target_branch,
+                &old_target_oid,
+            )?,
+        );
         // Atomic CAS ref advance: update-ref refs/heads/<target> <new> <old>
         let common = repo.git_common_dir.to_string_lossy().into_owned();
         repo.git_checked(
@@ -474,6 +496,7 @@ pub fn run_merge_with_purge(
             &canon_source,
         ) {
             Ok(r) => {
+                removed = r.removed_nodes;
                 removed_trash_id = r.trash_id;
                 retain_until_epoch_secs = r.retain_until_epoch_secs;
                 preserved_outside_git = r.preserved_outside_git;
@@ -492,8 +515,10 @@ pub fn run_merge_with_purge(
         false
     };
 
-    drop(target_lease);
-    Ok(MergeReport {
+    let changed =
+        new_target_oid != old_target_oid || source_before_oid != new_target_oid || worktree_removed;
+    let mut report = MergeReport {
+        undo_id: None,
         removed_trash_id,
         retain_until_epoch_secs,
         preserved_outside_git,
@@ -508,7 +533,19 @@ pub fn run_merge_with_purge(
         target_worktree_synced,
         worktree_removed,
         preserved_reason,
-    })
+    };
+    if changed {
+        report.undo_id = Some(crate::ops_journal::writers::record_merge_journal(
+            &repo.git_common_dir,
+            &report,
+            canon_source,
+            source_before_oid,
+            target_backup,
+            &removed,
+        )?);
+    }
+    drop(target_lease);
+    Ok(report)
 }
 
 fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {

@@ -209,17 +209,17 @@ pub struct SwapArgs {
     pub wait_holders: Option<String>,
 }
 
-/// Move a linked worktree.
+/// Relocate a linked worktree folder on disk.
 /// ```
-/// use vibe_wt::cli::MoveArgs;
-/// assert!(<MoveArgs as clap::Args>::group_id().is_some());
+/// use vibe_wt::cli::RelocateArgs;
+/// assert!(<RelocateArgs as clap::Args>::group_id().is_some());
 /// ```
 #[derive(Debug, Clone, Args)]
 #[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
-pub struct MoveArgs {
+pub struct RelocateArgs {
     /// Worktree.
     pub worktree: Option<String>,
     /// To.
@@ -240,4 +240,32 @@ pub struct MoveArgs {
     /// Confirm that external ownership has been released.
     #[arg(long)]
     pub ownership_released: bool,
+}
+
+/// ```
+/// use vibe_wt::cli::StatusArgs;
+/// ```
+#[derive(Debug, Clone, Args)]
+#[command(long_about=None)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct StatusArgs {
+    pub target: Option<String>,
+}
+
+/// ```
+/// use vibe_wt::cli::UndoArgs;
+/// ```
+#[derive(Debug, Clone, Args)]
+#[command(long_about=None)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct UndoArgs {
+    pub id: Option<String>,
+    #[arg(long, conflicts_with = "id")]
+    pub list: bool,
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }

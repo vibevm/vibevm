@@ -2,7 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
-mod obstruction;
+pub(crate) mod obstruction;
 use crate::ops_journal::*;
 use crate::{
     ops_remove::gates::{
@@ -316,6 +316,8 @@ where
         return Ok(report);
     }
     let jlock = acquire_journal_lock(common)?;
+    let _backup_gc_guard =
+        crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
     let backup = backup_refs::create_unified_backup_ref_at_common(common, &target_branch, &old)?;
     let dir = common.to_string_lossy();
     let update = |name: &str, to: &str, from: &str| {

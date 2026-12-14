@@ -33,6 +33,8 @@ pub enum Ownership {
 }
 #[derive(Serialize, Deserialize)]
 struct Move {
+    #[serde(default)]
+    id: String,
     old: PathBuf,
     new: PathBuf,
     admin: PathBuf,
@@ -187,18 +189,8 @@ pub fn relocate(
     wait: Duration,
     progress: Option<&dyn ProgressSink>,
 ) -> WtResult<serde_json::Value> {
-    transaction(
-        repo,
-        source,
-        to,
-        owner,
-        dry_run,
-        wait,
-        progress,
-        |ends, wait| require(ends, wait, repo.lock_scope),
-        |_, _| Ok(()),
-    )
-    .map_err(|err| crate::lock_guard::mutation_error(source, err))
+    relocate_with_before_done(repo, source, to, owner, dry_run, wait, progress, || Ok(()))
+        .map_err(|err| crate::lock_guard::mutation_error(source, err))
 }
 #[allow(clippy::too_many_arguments)]
 fn transaction(
@@ -306,10 +298,13 @@ fn transaction(
             cross,
             stage: parent.join(format!(".vwt-stage-{id}")),
             trash,
+            id,
             manifest: String::new(),
             phase: "planned".into(),
         }
     };
+    let reloc_id =
+        crate::ops_journal::writers::relocate_journal_id(&m.stage, &m.trash, &m.new, &m.id)?;
     if dry_run {
         return serde_json::to_value(&m).map_err(|e| refused(&p, e.to_string()));
     }
@@ -392,6 +387,12 @@ fn transaction(
         healthy(repo, &m, &m.new)?;
         slots(repo, &m)?;
         let next = if m.cross { "quarantine" } else { "done" };
+        if next == "done" {
+            crate::ops_journal::writers::record_relocate_journal(
+                common, &reloc_id, &m.old, &m.new,
+            )?;
+            boundary("before-done", &m)?;
+        }
         phase(&p, &mut m, next)?;
     }
     if m.phase == "quarantine" {
@@ -407,6 +408,8 @@ fn transaction(
             )?;
         }
         verify::matches(&m.trash, &m.manifest, false)?;
+        crate::ops_journal::writers::record_relocate_journal(common, &reloc_id, &m.old, &m.new)?;
+        boundary("before-done", &m)?;
         phase(&p, &mut m, "done")?;
     }
     let mut report = serde_json::to_value(&m).map_err(|e| refused(&p, e.to_string()))?;
@@ -511,25 +514,8 @@ pub(crate) fn publish(_: &Path, to: &Path) -> WtResult<()> {
 #[cfg(test)]
 #[test]
 fn lease_guard_and_zero_write_preview_with_injected_probe() {
-    use std::{fs, process::Command};
-    let t = tempfile::tempdir().unwrap();
-    let root = t.path().join("main");
-    let linked = t.path().join("linked");
-    fs::create_dir(&root).unwrap();
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .current_dir(&root)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-    };
-    git(&["init", "-b", "main"]);
-    git(&["config", "user.name", "test"]);
-    git(&["config", "user.email", "t@example.org"]);
-    git(&["commit", "--allow-empty", "-m", "base"]);
-    git(&["worktree", "add", "-b", "topic", linked.to_str().unwrap()]);
-    let repo = crate::git::audit::without_preview_writes(|| RepoContext::discover(&root)).unwrap();
+    use std::fs;
+    let (t, repo, linked) = crate::ops_journal::writers::linked_fixture();
     let common = &repo.git_common_dir;
     let vwt = common.join("vwt");
     let dest = t.path().join("dest");
@@ -570,3 +556,39 @@ fn lease_guard_and_zero_write_preview_with_injected_probe() {
 
 #[cfg(test)]
 mod tests;
+
+/// ```
+/// let _ = vibe_wt::ops_relocate::relocate_with_before_done;
+/// ```
+#[doc(hidden)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn relocate_with_before_done(
+    repo: &RepoContext,
+    source: &Path,
+    to: &Path,
+    owner: Ownership,
+    dry_run: bool,
+    wait: Duration,
+    progress: Option<&dyn ProgressSink>,
+    hook: fn() -> WtResult<()>,
+) -> WtResult<serde_json::Value> {
+    transaction(
+        repo,
+        source,
+        to,
+        owner,
+        dry_run,
+        wait,
+        progress,
+        |ends, w| require(ends, w, repo.lock_scope),
+        |phase, _| {
+            if phase == "before-done" {
+                hook()
+            } else {
+                Ok(())
+            }
+        },
+    )
+}

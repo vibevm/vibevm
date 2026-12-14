@@ -98,3 +98,7 @@ pub use slots::{
     DEFAULT_PORT_STRIDE, RegisteredRepo, RepoRegistry, SlotAllocator, SlotEnvVars, SlotRecord,
     SlotState,
 };
+
+mod ops_undo;
+pub use ops_inspect::{StatusReport, run_status};
+pub use ops_undo::*;

@@ -96,11 +96,12 @@ fn canonical_verbs_human_default_and_legacy_step_json_compat() {
         assert_eq!(branch(m), a);
         assert_eq!(branch(f), b);
     }
+    assert_eq!(r.run(m, &["move", "--help"]).status.code(), Some(2));
     let moved = home.join("moved");
     human(r.wt(
         m,
         &[
-            "move",
+            "relocate",
             &id,
             "--to",
             moved.to_str().unwrap(),
@@ -108,7 +109,7 @@ fn canonical_verbs_human_default_and_legacy_step_json_compat() {
         ],
     ));
     assert!(!f.exists() && moved.join("only_on_feat.txt").exists());
-    assert_eq!(r.run(m, &["move", "--force"]).status.code(), Some(2));
+    assert_eq!(r.run(m, &["relocate", "--force"]).status.code(), Some(2));
     std::fs::write(moved.join(".orca-worktree"), "").unwrap();
     for dry in [true, false] {
         let mut args = vec!["step", "relocate", moved.to_str().unwrap(), "--force"];
@@ -160,7 +161,9 @@ fn group_subcommands_orthogonal_flags_and_hidden_synonyms() {
     let wt = |a: &[&str]| r.wt(m, a);
     let help = wt(&["--help"]);
     groups(&help);
-    for name in ["advance", "squash", "rebase", "publish", "swap", "move"] {
+    for name in [
+        "advance", "squash", "rebase", "publish", "swap", "relocate", "status", "undo",
+    ] {
         assert!(
             help.lines()
                 .any(|l| l.split_whitespace().next() == Some(name)),

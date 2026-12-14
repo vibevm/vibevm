@@ -94,7 +94,7 @@ pub struct RemoveOptions {
 ///     trash_id:None, retain_until_epoch_secs:None, removed_nodes:vec![],
 ///     reparent_rehydrated:vec![], reparent_missing:vec![],
 ///     preserved_outside_git: vec![],
-///     purged_immediately: false,
+///     undo_id:None,purged_immediately: false,
 ///     unmerged_branch: None,
 ///     cancelled_hook_runs: vec![],
 ///     worktree_path: PathBuf::from("/ws/demo.feat"),
@@ -112,6 +112,8 @@ pub struct RemoveOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveReport {
+    #[serde(default)]
+    pub undo_id: Option<String>,
     #[serde(default)]
     pub trash_id: Option<String>,
     #[serde(default)]
@@ -448,6 +450,7 @@ pub(crate) fn remove_impl(
     let (branch_deleted, foreground_drained) = post_res?;
     let reclaimed_slot = release?;
     Ok(RemoveReport {
+        undo_id: None,
         trash_id,
         retain_until_epoch_secs,
         removed_nodes: vec![],

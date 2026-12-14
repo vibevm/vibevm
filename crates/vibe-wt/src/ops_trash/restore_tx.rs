@@ -3,12 +3,11 @@ specmark::scope!(
 );
 use super::{
     ledger::Record,
-    restore::{Plan, Snapshot, absent, parents, preflight, select},
+    restore::{Plan, Snapshot, absent, parents, preflight_with_rewind, select, sha256_hex},
     *,
 };
 use crate::{
     git::RepoContext,
-    ops_merge::resolve_ref_commit,
     ops_relocate::publish,
     ops_remove::gates::verify_ownership_backlink,
     slots::{ExactSlotReservation, SlotAllocator},
@@ -20,7 +19,10 @@ type Temp = (Id, (u64, u64, u64));
 type Link = (PathBuf, Result<(Id, PathBuf), String>);
 #[derive(Default)]
 struct Undo {
-    created_branch: Option<String>,
+    created_branch_tip: Option<(String, String)>,
+    rewound_existing_branch: Option<(String, String, String)>,
+    rewound_tree_pair: Option<(String, String)>,
+    replace_admin_after_inverse_sync: bool,
     removed_placeholder: bool,
     owned_admin: Option<(PathBuf, Id)>,
     owned_temp_dir: Option<Temp>,
@@ -113,7 +115,7 @@ fn flip(p: &Path) -> WtResult<()> {
         .and_then(|_| f.write_all(&[byte[0] ^ 1]))
         .map_err(|e| WtError::io(p, e))
 }
-fn same(a: &Record, b: &Record) -> bool {
+pub(super) fn same(a: &Record, b: &Record) -> bool {
     matches!((serde_json::to_vec(a),serde_json::to_vec(b)),(Ok(x),Ok(y)) if x==y)
 }
 
@@ -129,6 +131,30 @@ pub(super) fn execute(
     let _target_lease =
         crate::lease::acquire_mutation_lease_guard(common, src, "wait for worktree release")?;
     let _repo_mutation_lease = journal::lease(common)?;
+    execute_with_held_leases(repo, alloc, r, None, None, fp).map_err(|(e, _)| e)
+}
+pub(super) fn execute_with_held_leases(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    r: &Record,
+    rewind: Option<&str>,
+    expected: Option<Option<&str>>,
+    fp: F,
+) -> Result<usize, (WtError, bool)> {
+    let mut completed = true;
+    execute_inner(repo, alloc, r, rewind, expected, fp, &mut completed).map_err(|e| (e, completed))
+}
+fn execute_inner(
+    repo: &RepoContext,
+    alloc: &SlotAllocator,
+    r: &Record,
+    rewind: Option<&str>,
+    expected: Option<Option<&str>>,
+    fp: F,
+    completed: &mut bool,
+) -> WtResult<usize> {
+    let common = &repo.git_common_dir;
+    let src = &r.source;
     let _trash_lock = acquire_trash_lock(&trash_lock_path(common), true)?
         .ok_or_else(|| refused(common, "trash locked"))?;
     let reps = volumes(common, r)?;
@@ -140,7 +166,12 @@ pub(super) fn execute(
     if !same(r, &current) || reps != volumes(common, &current)? {
         return Err(refused(src, "ledger changed"));
     }
-    let plan = preflight(repo, r)?;
+    let plan = preflight_with_rewind(repo, r, rewind)?;
+    if let Some(expected) = expected
+        && plan.old_git.as_ref().map(|(b, _)| sha256_hex(b)).as_deref() != expected
+    {
+        return Err(refused(src, "staged .git changed before locked restore"));
+    }
     let payload = &plan.payload;
     let head = &plan.head;
     let default_branch = repo.default_branch_with_offline(true)?.branch;
@@ -156,6 +187,7 @@ pub(super) fn execute(
             )
         })
         .transpose()?;
+    *completed = false;
     let mut undo = Undo::default();
     let fault = || refused(src, format!("simulated {fp:?}"));
     let precommit_res: WtResult<usize> = (|| {
@@ -172,7 +204,7 @@ pub(super) fn execute(
                     "",
                 ],
             )?;
-            undo.created_branch = Some(b.clone())
+            undo.created_branch_tip = Some((b.clone(), head.clone()))
         }
         if let Some(id) = plan.placeholder {
             verify(src, id)?;
@@ -278,6 +310,31 @@ pub(super) fn execute(
         {
             return Err(refused(src, "unexpected restored HEAD"));
         }
+        if let Some(to) = rewind.filter(|to| *to != head) {
+            crate::ops_undo::sync_tree(repo, src, head, to)?;
+            undo.rewound_tree_pair = Some((head.clone(), to.into()));
+            if let Some(b) = &r.branch {
+                repo.git_checked(
+                    common,
+                    &[
+                        "update-ref",
+                        "--no-deref",
+                        &format!("refs/heads/{b}"),
+                        to,
+                        head,
+                    ],
+                )?;
+                if plan.create {
+                    undo.created_branch_tip = Some((b.clone(), to.into()))
+                } else {
+                    undo.rewound_existing_branch = Some((b.clone(), head.clone(), to.into()))
+                }
+            }
+        }
+        if fp == F::ReplaceAdminAfterPublishBeforeRollback {
+            undo.replace_admin_after_inverse_sync = true;
+            return Err(fault());
+        }
         if let Some(res) = &slot_res {
             let env = src.join(".env.vwt");
             if fp == F::InjectLateEnvCreationBeforeEnvWrite {
@@ -352,7 +409,7 @@ pub(super) fn execute(
     })();
     let count = match precommit_res {
         Ok(n) => n,
-        Err(e) => return rollback_precommit(repo, r, &plan, undo, slot_res, e),
+        Err(e) => return rollback_precommit(repo, r, &plan, undo, slot_res, e, completed),
     };
     // Only a confirmed old ledger permits compensation past this point.
     let p = ledger::record_path(common, &r.id);
@@ -380,7 +437,7 @@ pub(super) fn execute(
         };
         match reload {
             Ok(row) if same(&row, r) => {
-                return rollback_precommit(repo, r, &plan, undo, slot_res, e);
+                return rollback_precommit(repo, r, &plan, undo, slot_res, e, completed);
             }
             Ok(row) if same(&row, &next) => {}
             _ => {
@@ -433,6 +490,7 @@ fn rollback_precommit(
     mut undo: Undo,
     slot: Option<ExactSlotReservation>,
     orig: WtError,
+    completed: &mut bool,
 ) -> WtResult<usize> {
     let src = &r.source;
     let payload = &plan.payload;
@@ -454,6 +512,17 @@ fn rollback_precommit(
         }
         if undo.published {
             verify(src, r.identity)?;
+            if let Some((old, new)) = undo.rewound_tree_pair.take() {
+                crate::ops_undo::sync_tree(repo, src, &new, &old)?;
+            }
+            if undo.replace_admin_after_inverse_sync
+                && let Some((admin, _)) = &undo.owned_admin
+            {
+                publish(admin, &repo.git_common_dir.join("hidden-admin-post-pub"))?;
+                fs::create_dir(admin)
+                    .and_then(|_| fs::write(admin.join("sentinel.txt"), b"foreign"))
+                    .map_err(|e| WtError::io(admin, e))?;
+            }
             publish(src, payload)?;
             verify(payload, r.identity)?
         }
@@ -470,14 +539,29 @@ fn rollback_precommit(
         if undo.removed_placeholder && absent(src) {
             fs::create_dir(src).map_err(|e| WtError::io(src, e))?;
         }
-        if let Some(b) = undo.created_branch {
-            let full = format!("refs/heads/{b}");
-            if resolve_ref_commit(repo, &full)?.as_ref() == Some(&plan.head) {
-                repo.git_checked(
-                    &repo.git_common_dir,
-                    &["update-ref", "--no-deref", "-d", &full, &plan.head],
-                )?;
-            }
+        if let Some((b, tip)) = undo.created_branch_tip {
+            repo.git_checked(
+                &repo.git_common_dir,
+                &[
+                    "update-ref",
+                    "--no-deref",
+                    "-d",
+                    &format!("refs/heads/{b}"),
+                    &tip,
+                ],
+            )?;
+        }
+        if let Some((b, old, new)) = undo.rewound_existing_branch {
+            repo.git_checked(
+                &repo.git_common_dir,
+                &[
+                    "update-ref",
+                    "--no-deref",
+                    &format!("refs/heads/{b}"),
+                    &old,
+                    &new,
+                ],
+            )?;
         }
         Ok(())
     })();
@@ -491,5 +575,6 @@ fn rollback_precommit(
         res.rollback()
             .map_err(|e| refused(src, format!("{orig}; slot rollback failed: {e}")))?
     }
+    *completed = true;
     Err(orig)
 }

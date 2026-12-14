@@ -25,13 +25,13 @@ mod tests;
 mod trash;
 mod verbs;
 pub use verbs::{
-    AdvanceArgs, ApprovalsArgs, ApprovalsSubcommand, DiffArgs, MoveArgs, PublishArgs, RebaseArgs,
-    SquashArgs, SwapArgs,
+    AdvanceArgs, ApprovalsArgs, ApprovalsSubcommand, DiffArgs, PublishArgs, RebaseArgs,
+    RelocateArgs, SquashArgs, StatusArgs, SwapArgs, UndoArgs,
 };
 const TASK_GROUPED_AFTER_HELP: &str = "Task Groups:
-  Worktrees: switch, init, remove, move, swap
+  Worktrees: switch, init, remove, relocate, swap
   Changes & Integration: diff, squash, rebase, advance, merge, publish
-  Inspection & Recovery: list, family, trash, df, doctor
+  Inspection & Recovery: status, list, family, undo, trash, df, doctor
   Agents & Maintenance: agent, prune, hooks, shell, for-each";
 
 pub use hooks::{HookMode, HookRunArgs, HooksArgs, HooksSubcommand};
@@ -181,8 +181,12 @@ pub enum WtCommand {
     Publish(PublishArgs),
     /// Exchange the primary and linked worktrees
     Swap(SwapArgs),
-    /// Move a linked worktree
-    Move(MoveArgs),
+    /// Relocate a linked worktree folder on disk
+    Relocate(RelocateArgs),
+    /// Inspect a checkout and suggested actions.
+    Status(StatusArgs),
+    /// Undo a local operation or list history.
+    Undo(UndoArgs),
     /// Check your Git and worktree configuration.
     Doctor(DoctorArgs),
     /// List worktrees and their status.

@@ -10,7 +10,7 @@ use super::{
 use crate::{
     RepoContext,
     cli::{
-        AdvanceArgs, DiffArgs, MoveArgs, PublishArgs, PushArgs, RebaseArgs, SquashArgs,
+        AdvanceArgs, DiffArgs, PublishArgs, PushArgs, RebaseArgs, RelocateArgs, SquashArgs,
         StepSubcommand, SwapArgs,
     },
     ops_relocate, resolve_worktree_selector,
@@ -28,7 +28,13 @@ pub(super) fn diff(cwd: &Path, _: &WtEnv, c: DiffArgs, p: DisplayPolicy) -> WtRe
     };
     show(&crate::step::run(cwd, &step, p)?, p, print_diff)
 }
-pub(super) fn squash(cwd: &Path, _: &WtEnv, c: SquashArgs, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn squash(
+    cwd: &Path,
+    _: &WtEnv,
+    c: SquashArgs,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
     let step = StepSubcommand::Squash {
         target: c.target,
         keep_message: c.keep_message,
@@ -36,16 +42,32 @@ pub(super) fn squash(cwd: &Path, _: &WtEnv, c: SquashArgs, p: DisplayPolicy) -> 
         edit: c.edit,
         dry_run: c.dry_run,
     };
-    show(&crate::step::run(cwd, &step, p)?, p, print_squash)
+    show(&crate::step::run(cwd, &step, p)?, p, |v| {
+        print_squash(v, footer)
+    })
 }
-pub(super) fn rebase(cwd: &Path, _: &WtEnv, c: RebaseArgs, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn rebase(
+    cwd: &Path,
+    _: &WtEnv,
+    c: RebaseArgs,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
     let step = StepSubcommand::Rebase {
         target: c.target,
         dry_run: c.dry_run,
     };
-    show(&crate::step::run(cwd, &step, p)?, p, print_rebase)
+    show(&crate::step::run(cwd, &step, p)?, p, |v| {
+        print_rebase(v, footer)
+    })
 }
-pub(super) fn advance(cwd: &Path, env: &WtEnv, c: AdvanceArgs, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn advance(
+    cwd: &Path,
+    env: &WtEnv,
+    c: AdvanceArgs,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
     let opts = crate::AdvanceOptions {
         target: c.target.or(c.named_target),
         expected_target_oid: None,
@@ -55,7 +77,7 @@ pub(super) fn advance(cwd: &Path, env: &WtEnv, c: AdvanceArgs, p: DisplayPolicy)
     } else {
         crate::run_advance
     };
-    show(&op(cwd, env, &opts)?, p, print_advance)
+    show(&op(cwd, env, &opts)?, p, |v| print_advance(v, footer))
 }
 pub(super) fn publish(
     cwd: &Path,
@@ -81,7 +103,13 @@ pub(super) fn publish(
     });
     show(&crate::step::run(&source, &step, p)?, p, print_publish)
 }
-pub(super) fn swap(cwd: &Path, _: &WtEnv, c: SwapArgs, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn swap(
+    cwd: &Path,
+    _: &WtEnv,
+    c: SwapArgs,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
     let mut r = RepoContext::discover(cwd)?;
     r.lock_scope = crate::lock_guard::ScanScope::for_strict(c.strict_locks);
     let linked = resolve_worktree_selector(&r, cwd, c.target.as_deref())?.path;
@@ -95,9 +123,9 @@ pub(super) fn swap(cwd: &Path, _: &WtEnv, c: SwapArgs, p: DisplayPolicy) -> WtRe
         c.dry_run,
         wait(c.wait_holders.as_deref())?,
     )?;
-    show(&value, p, |v| print_swap(v, c.dry_run))
+    show(&value, p, |v| print_swap(v, c.dry_run, footer))
 }
-pub(super) fn relocate(cwd: &Path, env: &WtEnv, c: MoveArgs, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn relocate(cwd: &Path, env: &WtEnv, c: RelocateArgs, p: DisplayPolicy) -> WtResult<()> {
     let mut r = RepoContext::discover(cwd)?;
     r.lock_scope = crate::lock_guard::ScanScope::for_strict(c.strict_locks);
     let source = match resolve_worktree_selector(&r, cwd, c.worktree.as_deref()) {
@@ -140,5 +168,38 @@ pub(super) fn relocate(cwd: &Path, env: &WtEnv, c: MoveArgs, p: DisplayPolicy) -
     } else {
         State::Failed
     });
-    show(&result?, p, |v| print_move(v, c.dry_run))
+    show(&result?, p, |v| print_relocate(v, c.dry_run))
+}
+
+pub(super) fn status(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::StatusArgs,
+    p: DisplayPolicy,
+) -> WtResult<()> {
+    show(
+        &crate::run_status(cwd, env, c.target.as_deref())?,
+        p,
+        render_w3::print_status_human,
+    )
+}
+pub(super) fn undo(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::UndoArgs,
+    p: DisplayPolicy,
+) -> WtResult<()> {
+    show(
+        &crate::run_undo(
+            cwd,
+            env,
+            &crate::UndoOptions {
+                op_id: c.id,
+                list: c.list,
+                dry_run: c.dry_run,
+            },
+        )?,
+        p,
+        render_w3::print_undo_human,
+    )
 }

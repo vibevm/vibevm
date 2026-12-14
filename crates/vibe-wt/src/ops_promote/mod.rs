@@ -22,6 +22,8 @@ struct Endpoint {
 }
 #[derive(Serialize, Deserialize, Debug)]
 struct Exchange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    undo_of_op_id: Option<String>,
     id: String,
     a: Endpoint,
     b: Endpoint,
@@ -211,7 +213,19 @@ fn exchange(
     wait: Duration,
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
-    let run = || exchange_inner(repo, primary, linked, dry_run, wait, require, || {});
+    let run = || {
+        exchange_inner(
+            repo,
+            primary,
+            linked,
+            dry_run,
+            wait,
+            require,
+            || {},
+            None,
+            |_| Ok(()),
+        )
+    };
     if dry_run {
         crate::git::audit::without_preview_writes(run)
     } else {
@@ -219,6 +233,29 @@ fn exchange(
     }
 }
 
+pub(crate) fn promote_for_undo_with_hook(
+    repo: &RepoContext,
+    e: &JournalEntry,
+    dry: bool,
+    wait: Duration,
+    hook: impl FnMut(&str) -> WtResult<()>,
+) -> WtResult<()> {
+    let (Some(a), Some(b)) = (&e.worktree_path, &e.swap_other_path) else {
+        return Err(refused(&repo.git_common_dir, "missing swap paths"));
+    };
+    exchange_inner(
+        repo,
+        a,
+        b,
+        dry,
+        wait,
+        |ends, w| require(ends, w, repo.lock_scope),
+        || {},
+        Some(e),
+        hook,
+    )
+    .map(|_| ())
+}
 fn exchange_inner(
     repo: &RepoContext,
     primary: &Path,
@@ -227,6 +264,8 @@ fn exchange_inner(
     wait: Duration,
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
     before_done: impl Fn(),
+    undo: Option<&JournalEntry>,
+    mut hook: impl FnMut(&str) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
     let roots = repo.list_worktrees()?;
     let a = crate::git::canonicalize_with_parents(primary);
@@ -267,8 +306,16 @@ fn exchange_inner(
         Some(acquire_journal_lock(common)?)
     };
     let old: Option<Exchange> = journal::load(&p)?;
+    if let Some(e) = undo
+        && (!list_entries(common)?.contains(e)
+            || e.verb != JournalVerb::Swap
+            || writers::read_pending_merge_undo_readonly(common)?.is_some())
+    {
+        return Err(refused(&p, "swap row changed or merge pending"));
+    }
+    let undo_of_op_id = undo.map(|e| e.op_id.clone());
     let mut j = if let Some(j) = old.filter(|j| j.phase != "done") {
-        if j.a.root != a || j.b.root != b {
+        if j.undo_of_op_id != undo_of_op_id || j.a.root != a || j.b.root != b {
             return Err(refused(
                 &p,
                 "an unfinished promotion owns the journal; resume its recorded paths",
@@ -281,7 +328,17 @@ fn exchange_inner(
         if a.branch == b.branch {
             return Err(refused(primary, "duplicate branch"));
         }
+        if let Some(e) = undo
+            && (e.undone_at_ms.is_some()
+                || e.swap_other_branch.as_ref() != Some(&a.branch)
+                || e.swap_other_oid.as_ref() != Some(&a.oid)
+                || e.branch.as_ref() != Some(&b.branch)
+                || e.before_oid.as_ref() != Some(&b.oid))
+        {
+            return Err(refused(&p, "swap endpoints changed or already undone"));
+        }
         Exchange {
+            undo_of_op_id,
             id: format!(
                 "{}-{}",
                 chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ"),
@@ -307,6 +364,20 @@ fn exchange_inner(
             return serde_json::to_value(&j).map_err(|e| refused(&p, e.to_string()));
         }
         if step == 3 {
+            if let Some(e) = undo {
+                mark_entry_undone_locked(
+                    common,
+                    jlock
+                        .as_ref()
+                        .ok_or_else(|| refused(&p, "missing journal lock"))?,
+                    &e.op_id,
+                    chrono::Utc::now().timestamp_millis() as u64,
+                )?;
+                hook("before-done")?;
+                j.phase = "done".into();
+                journal::json(&p, &j)?;
+                return Ok(serde_json::Value::Null);
+            }
             let [a, b] = backups(repo, &j)?;
             let mut entry = JournalEntry::new(
                 JournalVerb::Swap,
@@ -338,6 +409,7 @@ fn exchange_inner(
         }
         j.phase = ["detach-b", "switch-a", "switch-b"][usize::from(step)].into();
         journal::json(&p, &j)?;
+        hook(&j.phase)?;
         backups(repo, &j)?;
         let (root, args) = match step {
             0 => (
@@ -437,6 +509,8 @@ fn exchange_case(gc: bool) {
                     barrier.wait();
                     barrier.wait();
                 },
+                None,
+                |_| Ok(()),
             )
             .unwrap();
             worker.join().unwrap();

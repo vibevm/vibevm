@@ -137,6 +137,9 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
         }
     }
     s.check(p)?;
+    let repo = crate::RepoContext::discover(p)?;
+    let _backup_gc_guard =
+        crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
     let save = backup::create(p, name, old.unwrap_or(&s.head))?;
     let lease = format!("--force-with-lease={dest}:{}", old.unwrap_or_default());
     let refspec = format!("{}:{dest}", s.head);
@@ -159,6 +162,15 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
             "{e}; inspect the remote destination before retrying; local backup {save}"
         ))
     })?;
+    crate::ops_journal::writers::record_publish_journal(
+        &repo.git_common_dir,
+        p,
+        &s.branch,
+        old,
+        &s.head,
+        format!("{remote}:{dest}"),
+        save.clone(),
+    )?;
     report["old"] = json!(old);
     report["backup"] = json!(save);
     Ok(report)

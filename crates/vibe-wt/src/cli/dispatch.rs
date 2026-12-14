@@ -6,6 +6,7 @@ mod commands;
 mod render_w1;
 use render_w1::*;
 mod render_w2;
+mod render_w3;
 mod selection;
 mod startup;
 mod verbs;
@@ -161,6 +162,7 @@ fn dispatch(
     ready: Option<&ReadyCallback<'_>>,
 ) -> WtResult<()> {
     let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
+    let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
         WtCommand::Syncdb(_) => super::syncdb::run(&cwd, policy),
@@ -323,7 +325,7 @@ fn dispatch(
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_remove_human(&report);
+                print_remove_human(&report, footer);
             }
             Ok(())
         }
@@ -366,7 +368,7 @@ fn dispatch(
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_merge_human(&report);
+                print_merge_human(&report, footer);
             }
             Ok(())
         }
@@ -426,12 +428,14 @@ fn dispatch(
         WtCommand::Eval(c) => commands::eval(&cwd, effective_env, &c, policy),
         WtCommand::Step(c) => commands::step(&cwd, effective_env, &c.action, policy, args.offline),
         WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
-        WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy),
-        WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy),
-        WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy),
+        WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy, footer),
+        WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy, footer),
+        WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy, footer),
         WtCommand::Publish(c) => verbs::publish(&cwd, effective_env, c, policy, args.offline),
-        WtCommand::Swap(c) => verbs::swap(&cwd, effective_env, c, policy),
-        WtCommand::Move(c) => verbs::relocate(&cwd, effective_env, c, policy),
+        WtCommand::Swap(c) => verbs::swap(&cwd, effective_env, c, policy, footer),
+        WtCommand::Status(c) => verbs::status(&cwd, effective_env, c, policy),
+        WtCommand::Undo(c) => verbs::undo(&cwd, effective_env, c, policy),
+        WtCommand::Relocate(c) => verbs::relocate(&cwd, effective_env, c, policy),
         WtCommand::Trash(c) => commands::trash(&cwd, effective_env, &c.action, policy),
         WtCommand::Internal(cmd) => match cmd.action {
             InternalSubcommand::Complete { .. } | InternalSubcommand::RunPipeline { .. } => {
