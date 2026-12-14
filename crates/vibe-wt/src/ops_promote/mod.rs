@@ -1,6 +1,7 @@
 //! Journaled in-place branch exchange. Recovery advances only from matching observed states.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 pub(crate) mod journal;
+use crate::ops_journal::*;
 use crate::{
     error::{WtError, WtResult},
     git::{RepoContext, validate_branch_name},
@@ -118,10 +119,22 @@ fn checkout_ok(repo: &RepoContext, e: &Endpoint, new: &str) -> WtResult<()> {
             }
         }
     }
-    repo.git_checked(
+    // read-tree locks its input index even with --dry-run and --index-output.
+    let tmp = tempfile::tempdir().map_err(|err| WtError::io(&e.root, err))?;
+    let index = tmp.path().join("index");
+    std::fs::copy(e.admin.join("index"), &index).map_err(|err| WtError::io(&index, err))?;
+    let out = crate::run_git(
         &e.root,
         &["read-tree", "--dry-run", "-u", "-m", "HEAD", new],
+        &[("GIT_INDEX_FILE", index.as_os_str())],
+        None,
     )?;
+    if !out.success {
+        return Err(refused(
+            &e.root,
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ));
+    }
     Ok(())
 }
 fn state(repo: &RepoContext, j: &Exchange) -> WtResult<u8> {
@@ -148,16 +161,31 @@ fn state(repo: &RepoContext, j: &Exchange) -> WtResult<u8> {
         "unexpected HEADs; inspect journal and backup refs before recovery",
     ))
 }
-fn backups(repo: &RepoContext, j: &Exchange) -> WtResult<()> {
-    for (side, e) in [("a", &j.a), ("b", &j.b)] {
-        let name = format!("refs/vwt/backup/promote/{}/{side}", j.id);
-        let out = repo.git(&e.root, &["rev-parse", "--verify", "--quiet", &name])?;
-        if out.success && out.stdout_trimmed() == e.oid {
-            continue;
+fn backups(repo: &RepoContext, j: &Exchange) -> WtResult<[String; 2]> {
+    let mut unified = [String::new(), String::new()];
+    for (dest, (side, e)) in unified.iter_mut().zip([("a", &j.a), ("b", &j.b)]) {
+        let names = backup_refs::exchange_names(&e.branch, &j.id, side);
+        *dest = names[0].clone();
+        for name in names {
+            let out = repo.git(
+                &e.root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{name}^{{commit}}"),
+                ],
+            )?;
+            if out.success {
+                if out.stdout_trimmed() != e.oid {
+                    return Err(refused(&e.root, format!("unexpected backup {name}")));
+                }
+                continue;
+            }
+            repo.git_checked(&e.root, &["update-ref", "--no-deref", &name, &e.oid, ""])?;
         }
-        repo.git_checked(&e.root, &["update-ref", "--no-deref", &name, &e.oid, ""])?;
     }
-    Ok(())
+    Ok(unified)
 }
 /// Exchange branches rooted at `primary` and `linked`, or recover their unfinished exchange.
 /// Pass the same paths to resume. The returned document is suitable for `--json`.
@@ -183,7 +211,7 @@ fn exchange(
     wait: Duration,
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
 ) -> WtResult<serde_json::Value> {
-    let run = || exchange_inner(repo, primary, linked, dry_run, wait, require);
+    let run = || exchange_inner(repo, primary, linked, dry_run, wait, require, || {});
     if dry_run {
         crate::git::audit::without_preview_writes(run)
     } else {
@@ -198,6 +226,7 @@ fn exchange_inner(
     dry_run: bool,
     wait: Duration,
     require: impl Fn(&[(&Path, &Path)], Duration) -> WtResult<()>,
+    before_done: impl Fn(),
 ) -> WtResult<serde_json::Value> {
     let roots = repo.list_worktrees()?;
     let a = crate::git::canonicalize_with_parents(primary);
@@ -216,15 +245,7 @@ fn exchange_inner(
     endpoints.dedup();
     for ep in endpoints {
         if dry_run {
-            if let Some((rec, true)) = crate::lease::inspect_worktree_lease_readonly(common, ep)? {
-                return Err(WtError::WorktreeLeased {
-                    worktree: ep.display().to_string(),
-                    agent: rec.agent,
-                    pid: rec.pid,
-                    since: rec.acquired_at_epoch_secs.to_string(),
-                    remedy: remedy.into(),
-                });
-            }
+            crate::lease::ensure_unleased_strict_readonly(common, ep, remedy)?;
         } else {
             _endpoint_leases.push(crate::lease::acquire_mutation_lease_guard(
                 common, ep, remedy,
@@ -239,6 +260,11 @@ fn exchange_inner(
         let l = journal::lease(&repo.git_common_dir)?;
         journal::dir(&dir)?;
         Some(l)
+    };
+    let jlock = if dry_run {
+        None
+    } else {
+        Some(acquire_journal_lock(common)?)
     };
     let old: Option<Exchange> = journal::load(&p)?;
     let mut j = if let Some(j) = old.filter(|j| j.phase != "done") {
@@ -280,11 +306,38 @@ fn exchange_inner(
         if dry_run {
             return serde_json::to_value(&j).map_err(|e| refused(&p, e.to_string()));
         }
-        j.phase = ["detach-b", "switch-a", "switch-b", "done"][usize::from(step)].into();
-        journal::json(&p, &j)?;
         if step == 3 {
-            return serde_json::to_value(j).map_err(|e| refused(&p, e.to_string()));
+            let [a, b] = backups(repo, &j)?;
+            let mut entry = JournalEntry::new(
+                JournalVerb::Swap,
+                true,
+                format!("swapped `{}` and `{}`", j.a.branch, j.b.branch),
+            );
+            entry.idempotency_key = Some(format!("promote:{}", j.id));
+            entry.worktree_path = Some(j.a.root.clone());
+            entry.branch = Some(j.a.branch.clone());
+            entry.before_oid = Some(j.a.oid.clone());
+            entry.after_oid = Some(j.b.oid.clone());
+            entry.swap_other_path = Some(j.b.root.clone());
+            entry.swap_other_branch = Some(j.b.branch.clone());
+            entry.swap_other_oid = Some(j.b.oid.clone());
+            entry.backup_refs = vec![a, b];
+            let id = append_entry_locked(
+                common,
+                jlock
+                    .as_ref()
+                    .ok_or_else(|| refused(&p, "missing journal lock"))?,
+                &entry,
+            )?;
+            before_done();
+            j.phase = "done".into();
+            journal::json(&p, &j)?;
+            let mut val = serde_json::to_value(j).map_err(|e| refused(&p, e.to_string()))?;
+            val["undo_id"] = serde_json::json!(id);
+            return Ok(val);
         }
+        j.phase = ["detach-b", "switch-a", "switch-b"][usize::from(step)].into();
+        journal::json(&p, &j)?;
         backups(repo, &j)?;
         let (root, args) = match step {
             0 => (
@@ -324,6 +377,15 @@ fn exchange_inner(
 #[cfg(test)]
 #[test]
 fn lease_guard_and_zero_write_preview_with_injected_probe() {
+    exchange_case(false)
+}
+#[cfg(test)]
+#[test]
+fn promote_holds_journal_lock_against_history_zero_gc_through_done() {
+    exchange_case(true)
+}
+#[cfg(test)]
+fn exchange_case(gc: bool) {
     use std::{fs, process::Command};
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("main");
@@ -345,6 +407,42 @@ fn lease_guard_and_zero_write_preview_with_injected_probe() {
     let repo = crate::git::audit::without_preview_writes(|| RepoContext::discover(&root)).unwrap();
     let common = &repo.git_common_dir;
     let vwt = common.join("vwt");
+    if gc {
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                let repo2 = RepoContext::discover(&root).unwrap();
+                barrier.wait();
+                let blocked = try_acquire_journal_lock_nonblocking(common)
+                    .unwrap()
+                    .is_none();
+                barrier.wait();
+                assert!(blocked);
+                let report = gc_expired_history(&repo2, 0, false).unwrap();
+                let j: Exchange = journal::load(&vwt.join("journal/promote.json"))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(j.phase, "done");
+                assert_eq!(report.expired_journal_entries, 1);
+                assert_eq!(report.expired_backup_refs.len(), 4);
+            });
+            exchange_inner(
+                &repo,
+                &root,
+                &linked,
+                false,
+                Duration::ZERO,
+                |_, _| Ok(()),
+                || {
+                    barrier.wait();
+                    barrier.wait();
+                },
+            )
+            .unwrap();
+            worker.join().unwrap();
+        });
+        return;
+    }
     let run = |dry| exchange(&repo, &root, &linked, dry, Duration::ZERO, |_, _| Ok(()));
     assert!(!vwt.exists());
     run(true).unwrap();

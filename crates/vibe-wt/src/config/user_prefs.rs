@@ -161,6 +161,7 @@ impl Serialize for WtConfigLayer {
 )]
 pub struct UserPrefs {
     /// Time to keep removed worktrees.
+    pub undo_history_secs: u64,
     pub trash_retention_secs: u64,
     /// Explicit user timestamp preference, before repository overrides.
     pub sync_source_mtime: Option<SyncSourceMtime>,
@@ -170,6 +171,7 @@ pub struct UserPrefs {
 impl std::fmt::Debug for UserPrefs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UserPrefs")
+            .field("undo_history_secs", &self.undo_history_secs)
             .field("trash_retention_secs", &self.trash_retention_secs)
             .field("sync_source_mtime", &self.sync_source_mtime)
             .field(
@@ -187,6 +189,7 @@ impl std::fmt::Debug for UserPrefs {
 impl Default for UserPrefs {
     fn default() -> Self {
         Self {
+            undo_history_secs: crate::ops_journal::DEFAULT_UNDO_HISTORY_SECS,
             trash_retention_secs: 86_400,
             net_https_proxy: None,
             net_ca_bundle: None,
@@ -206,6 +209,10 @@ impl Default for UserPrefs {
 )]
 pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     #[derive(Deserialize)]
+    struct Undo {
+        history: Option<String>,
+    }
+    #[derive(Deserialize)]
     struct Trash {
         retention: Option<String>,
     }
@@ -218,6 +225,7 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     struct UserDoc {
         net: Option<Net>,
         trash: Option<Trash>,
+        undo: Option<Undo>,
         #[serde(flatten)]
         layer: WtConfigLayer,
     }
@@ -235,6 +243,13 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
         prefs.sync_source_mtime = doc.layer.sync_source_mtime;
         if let Some(raw) = doc.trash.and_then(|t| t.retention) {
             prefs.trash_retention_secs =
+                crate::ops_remove::parse_duration_secs(&raw).map_err(|e| WtError::ConfigParse {
+                    path: path.clone(),
+                    message: e.to_string(),
+                })?;
+        }
+        if let Some(raw) = doc.undo.and_then(|u| u.history) {
+            prefs.undo_history_secs =
                 crate::ops_remove::parse_duration_secs(&raw).map_err(|e| WtError::ConfigParse {
                     path,
                     message: e.to_string(),

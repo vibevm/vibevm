@@ -134,6 +134,14 @@ pub struct PruneSkipped {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct PruneReport {
+    #[serde(default)]
+    pub expired_backup_refs_pruned: usize,
+    #[serde(default)]
+    pub expired_journal_entries_pruned: usize,
+    #[serde(default)]
+    pub preserved_unknown_age_backup_refs: usize,
+    #[serde(default)]
+    pub failed_backup_ref_deletions: Vec<String>,
     /// Whether `--dry-run` was enabled.
     pub dry_run: bool,
     /// Minimum age threshold in seconds.
@@ -233,6 +241,8 @@ fn prune(
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<PruneReport> {
     let repo = RepoContext::discover(cwd)?;
+    let prefs = crate::config::load_user_prefs(env)?;
+    let hgc = crate::ops_journal::gc_expired_history(&repo, prefs.undo_history_secs, opts.dry_run)?;
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
     let store = load_approvals(env)?;
@@ -275,6 +285,10 @@ fn prune(
     };
 
     let mut report = PruneReport {
+        expired_backup_refs_pruned: hgc.expired_backup_refs.len(),
+        expired_journal_entries_pruned: hgc.expired_journal_entries,
+        preserved_unknown_age_backup_refs: hgc.preserved_unknown_age_refs,
+        failed_backup_ref_deletions: hgc.failed_backup_refs,
         dry_run: opts.dry_run,
         min_age_secs: opts.min_age_secs,
         candidates: Vec::new(),

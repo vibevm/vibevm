@@ -26,6 +26,7 @@ pub mod lock_guard;
 pub mod ops_advance;
 pub mod ops_dry_run;
 pub mod ops_inspect;
+pub mod ops_journal;
 pub mod ops_merge;
 pub mod ops_promote;
 pub mod ops_relocate;

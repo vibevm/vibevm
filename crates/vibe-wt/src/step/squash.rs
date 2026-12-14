@@ -23,7 +23,8 @@ pub(super) fn run(
             "--edit needs an interactive terminal; supply -m instead",
         ));
     }
-    let dest = oid(p, &target(p, t)?)?;
+    let target_name = target(p, t)?;
+    let dest = oid(p, &target_name)?;
     let base = git(p, &["merge-base", "--all", &dest, &s.head])?;
     if base.lines().count() != 1 {
         return Err(error("ambiguous merge base"));
@@ -91,6 +92,10 @@ pub(super) fn run(
     let tree = git(p, &["rev-parse", &format!("{}^{{tree}}", s.head)])?;
     s.check(p)?;
     clean(p)?;
+    use crate::ops_journal::*;
+    let repo = crate::RepoContext::discover(p)?;
+    let common = &repo.git_common_dir;
+    let jlock = acquire_journal_lock(common)?;
     let save = backup::create(p, &s.branch, &s.head)?;
     let output = command(p)
         .args(["commit-tree", &tree, "-p", &base, "-F"])
@@ -112,6 +117,24 @@ pub(super) fn run(
             &s.head,
         ],
     )?;
+    let mut entry = JournalEntry::new(JournalVerb::Squash, true, format!("squash `{}`", s.branch));
+    entry.branch = Some(s.branch.clone());
+    entry.worktree_path = Some(crate::canonicalize_with_parents(p));
+    entry.before_oid = Some(s.head.clone());
+    entry.after_oid = Some(new.clone());
+    entry.target_branch = Some(target_name);
+    entry.backup_refs.push(save.clone());
+    let id = append_entry_locked(common, &jlock, &entry).map_err(|e| {
+        post_mutation_journal_err(
+            "squash",
+            &format!("branch `{}`", s.branch),
+            &s.head,
+            &new,
+            &save,
+            e,
+        )
+    })?;
+    r["undo_id"] = json!(id);
     r["new"] = json!(new);
     r["backup"] = json!(save);
     Ok(r)

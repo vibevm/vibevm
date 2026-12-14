@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 mod obstruction;
+use crate::ops_journal::*;
 use crate::{
     ops_remove::gates::{
         dirty_files_porcelain_z, git_operation_in_progress, resolve_worktree_git_dir,
@@ -10,10 +11,7 @@ use crate::{
     *,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::path::{Path, PathBuf};
 
 /// Default to the living parent or default branch.
 /// ```
@@ -42,6 +40,8 @@ pub struct AdvanceReport {
     pub old_target_oid: String,
     pub new_target_oid: String,
     pub already_up_to_date: bool,
+    #[serde(default)]
+    pub undo_id: Option<String>,
     pub backup_ref: Option<String>,
     pub target_worktree_synced: Option<PathBuf>,
 }
@@ -128,7 +128,14 @@ const WAIT: &str = "wait for the active agent or operation to exit";
 )]
 pub fn preview_advance(cwd: &Path, env: &WtEnv, opts: &AdvanceOptions) -> WtResult<AdvanceReport> {
     git::audit::without_preview_writes(|| {
-        advance(cwd, env, opts, true, |_, _, _, _| unreachable!())
+        advance(
+            cwd,
+            env,
+            opts,
+            true,
+            |_, _, _, _| unreachable!(),
+            append_entry_locked,
+        )
     })
 }
 /// Fast-forward a local branch, synchronizing its checkout when open.
@@ -163,7 +170,7 @@ fn run_advance_with_sync<F>(
 where
     F: FnOnce(&RepoContext, &Path, &str, &str) -> WtResult<GitCommandOutput>,
 {
-    advance(cwd, env, opts, false, sync_fn)
+    advance(cwd, env, opts, false, sync_fn, append_entry_locked)
 }
 fn advance<F>(
     cwd: &Path,
@@ -171,6 +178,7 @@ fn advance<F>(
     opts: &AdvanceOptions,
     dry_run: bool,
     sync_fn: F,
+    append_fn: impl FnOnce(&Path, &JournalLockGuard, &JournalEntry) -> WtResult<String>,
 ) -> WtResult<AdvanceReport>
 where
     F: FnOnce(&RepoContext, &Path, &str, &str) -> WtResult<GitCommandOutput>,
@@ -287,6 +295,7 @@ where
         old_target_oid: old.clone(),
         new_target_oid: new.clone(),
         already_up_to_date: same,
+        undo_id: None,
         backup_ref: None,
         target_worktree_synced: None,
     };
@@ -306,7 +315,8 @@ where
     if dry_run {
         return Ok(report);
     }
-    let backup = backup_name(&target_branch);
+    let jlock = acquire_journal_lock(common)?;
+    let backup = backup_refs::create_unified_backup_ref_at_common(common, &target_branch, &old)?;
     let dir = common.to_string_lossy();
     let update = |name: &str, to: &str, from: &str| {
         repo.git_checked(
@@ -322,61 +332,77 @@ where
             ],
         )
     };
-    update(&backup, &old, "")?;
+
     update(&local, &new, &old)?;
-    report.backup_ref = Some(backup);
+    report.backup_ref = Some(backup.clone());
     if let Some(path) = twt {
         let detail = match sync_fn(&repo, &path, &old, &new) {
             Ok(out) if out.success => {
                 report.target_worktree_synced = Some(path);
-                return Ok(report);
+                None
             }
-            Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            Err(e) => e.to_string(),
+            Ok(out) => Some(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
+            Err(e) => Some(e.to_string()),
         };
-        let rb = repo.git(
-            common,
-            &[
-                "--git-dir",
-                &dir,
-                "update-ref",
-                "--no-deref",
-                &local,
-                &old,
-                &new,
-            ],
-        );
-        return Err(WtError::TargetSyncFailed {
-            target: target_branch,
-            old_oid: old,
-            rollback_ok: rb.as_ref().is_ok_and(|o| o.success),
-            detail,
-        });
+        if let Some(detail) = detail {
+            let rb = repo.git(
+                common,
+                &[
+                    "--git-dir",
+                    &dir,
+                    "update-ref",
+                    "--no-deref",
+                    &local,
+                    &old,
+                    &new,
+                ],
+            );
+            return Err(WtError::TargetSyncFailed {
+                target: target_branch,
+                old_oid: old,
+                rollback_ok: rb.as_ref().is_ok_and(|o| o.success),
+                detail,
+            });
+        }
     }
+    let mut entry = JournalEntry::new(
+        JournalVerb::Advance,
+        true,
+        format!("advanced `{target_branch}`"),
+    );
+    entry.worktree_path = Some(canonicalize_with_parents(source));
+    entry.branch = Some(source_branch);
+    entry.before_oid = Some(new.clone());
+    entry.after_oid = Some(new.clone());
+    entry.target_branch = Some(target_branch.clone());
+    entry.target_before_oid = Some(old.clone());
+    entry.target_after_oid = Some(new.clone());
+    entry.target_worktree_path = report.target_worktree_synced.clone();
+    entry.backup_refs.push(backup.clone());
+    report.undo_id = Some(append_fn(common, &jlock, &entry).map_err(|e| {
+        post_mutation_journal_err(
+            "advance",
+            &format!("target branch `{target_branch}`"),
+            &old,
+            &new,
+            &backup,
+            e,
+        )
+    })?);
     Ok(report)
-}
-fn backup_name(branch: &str) -> String {
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let encoded = branch
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect::<String>();
-    format!(
-        "refs/vwt/backup/{encoded}/{}-{}-{}",
-        chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ"),
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    )
 }
 #[cfg(test)]
 #[test]
 fn advance_injected_sync_failure_rolls_back_cas_on_nonzero_and_io_error() {
+    failure_case(false)
+}
+#[cfg(test)]
+#[test]
+fn advance_injected_append_failure_reports_recovery() {
+    failure_case(true)
+}
+#[cfg(test)]
+fn failure_case(append: bool) {
     use std::fs;
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -401,6 +427,33 @@ fn advance_injected_sync_failure_rolls_back_cas_on_nonzero_and_io_error() {
     git(&["-C", "topic", "add", "feature"]);
     git(&["-C", "topic", "commit", "-qm", "feature"]);
     fs::write(root.join("notes.txt"), "dirty").unwrap();
+    if append {
+        git(&["branch", "release"]);
+        let new = git(&["rev-parse", "topic"]);
+        let mut backup = String::new();
+        let err = advance(
+            &root.join("topic"),
+            &WtEnv::empty(),
+            &AdvanceOptions {
+                target: Some("release".into()),
+                ..Default::default()
+            },
+            false,
+            |_, _, _, _| unreachable!(),
+            |_, _, e| {
+                backup = e.backup_refs[0].clone();
+                Err(pre("injected"))
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, WtError::InvalidInput { .. }));
+        for text in [&old, &new, &backup, "do not blindly retry"] {
+            assert!(err.to_string().contains(text))
+        }
+        assert_eq!(git(&["rev-parse", "release"]), new);
+        assert_eq!(git(&["rev-parse", &backup]), old);
+        return;
+    }
     for io in [false, true] {
         let result = run_advance_with_sync(
             &root.join("topic"),
@@ -446,6 +499,7 @@ fn advance_injected_sync_failure_rolls_back_cas_on_nonzero_and_io_error() {
             "{result:?}"
         );
         assert_eq!(git(&["rev-parse", "main"]), old);
+        assert!(list_entries(&root.join(".git")).unwrap().is_empty());
         assert_eq!(fs::read(root.join("notes.txt")).unwrap(), b"dirty");
     }
 }
