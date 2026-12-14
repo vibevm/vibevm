@@ -251,6 +251,13 @@ impl SlotAllocator {
                 }
             }
         }
+        let quarantined = match self.state_path.parent().and_then(Path::parent) {
+            Some(c) => crate::hooks::unreleased::quarantined_slots(c)?,
+            None => BTreeSet::new(),
+        };
+        state
+            .allocations
+            .retain(|r| r.path != canon_target || !quarantined.contains(&r.slot));
         if let Some(existing) = state
             .allocations
             .iter_mut()
@@ -263,7 +270,8 @@ impl SlotAllocator {
             return Ok(result);
         }
 
-        let used: BTreeSet<u32> = state.allocations.iter().map(|r| r.slot).collect();
+        let mut used: BTreeSet<u32> = state.allocations.iter().map(|r| r.slot).collect();
+        used.extend(quarantined);
         let slot = if is_primary {
             0
         } else {

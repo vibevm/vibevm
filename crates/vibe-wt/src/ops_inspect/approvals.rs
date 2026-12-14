@@ -154,11 +154,19 @@ pub fn run_approvals_with_io(
                     env,
                     &CliConfigOverrides::default(),
                 )?;
+                let mut seen = std::collections::BTreeSet::new();
                 HookPhase::all()
                     .into_iter()
                     .flat_map(|phase| phase.commands_in(&cfg.hooks))
                     .filter(|cmd| !cmd.trim().is_empty())
                     .cloned()
+                    .chain(
+                        cfg.resources
+                            .iter()
+                            .flat_map(crate::config::ResourceSpec::approval_commands)
+                            .map(str::to_owned),
+                    )
+                    .filter(|cmd| seen.insert(cmd.clone()))
                     .collect()
             } else {
                 commands.clone()

@@ -78,10 +78,25 @@ struct Layer {
     hydrate: Option<Hydrate>,
     #[serde(default)]
     hooks: HooksConfig,
+    #[serde(default, rename = "resource", skip_serializing_if = "Vec::is_empty")]
+    resources: Vec<ResourceSpec>,
 }
 impl<'de> Deserialize<'de> for WtConfigLayer {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let layer = Layer::deserialize(d)?;
+        let mut layer = Layer::deserialize(d)?;
+        for r in &mut layer.resources {
+            if [&r.name, &r.up, &r.down]
+                .iter()
+                .any(|s| s.trim().is_empty())
+            {
+                return Err(D::Error::custom(
+                    "resource name, up and down must be nonblank",
+                ));
+            }
+            if r.check.as_ref().is_some_and(|s| s.trim().is_empty()) {
+                r.check = None;
+            }
+        }
         let mut policy = layer.sync_source_mtime;
         let rules = match layer.hydrate {
             None => vec![],
@@ -113,6 +128,7 @@ impl<'de> Deserialize<'de> for WtConfigLayer {
             default_link_mode: layer.default_link_mode,
             port_stride: layer.port_stride,
             hooks: layer.hooks,
+            resources: layer.resources,
             sync_source_mtime: policy,
             hydrate,
             hydrate_cache_overrides,
@@ -145,6 +161,7 @@ impl Serialize for WtConfigLayer {
             sync_source_mtime: self.sync_source_mtime,
             hydrate: Some(Hydrate::Rules(rules)),
             hooks: self.hooks.clone(),
+            resources: self.resources.clone(),
         }
         .serialize(s)
     }
@@ -160,6 +177,9 @@ impl Serialize for WtConfigLayer {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct UserPrefs {
+    pub lifetime_default: String,
+    pub lifetime_auto_prune: bool,
+    pub lifetime_sleep_after_secs: Option<u64>,
     /// Time to keep removed worktrees.
     pub undo_history_secs: u64,
     pub trash_retention_secs: u64,
@@ -171,6 +191,9 @@ pub struct UserPrefs {
 impl std::fmt::Debug for UserPrefs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UserPrefs")
+            .field("lifetime_default", &self.lifetime_default)
+            .field("lifetime_auto_prune", &self.lifetime_auto_prune)
+            .field("lifetime_sleep_after_secs", &self.lifetime_sleep_after_secs)
             .field("undo_history_secs", &self.undo_history_secs)
             .field("trash_retention_secs", &self.trash_retention_secs)
             .field("sync_source_mtime", &self.sync_source_mtime)
@@ -191,6 +214,9 @@ impl Default for UserPrefs {
         Self {
             undo_history_secs: crate::ops_journal::DEFAULT_UNDO_HISTORY_SECS,
             trash_retention_secs: 86_400,
+            lifetime_default: "merged".to_owned(),
+            lifetime_auto_prune: false,
+            lifetime_sleep_after_secs: None,
             net_https_proxy: None,
             net_ca_bundle: None,
 
@@ -222,7 +248,14 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
         ca_bundle: Option<std::path::PathBuf>,
     }
     #[derive(Deserialize)]
+    struct Lifetime {
+        default: Option<String>,
+        auto_prune: Option<bool>,
+        sleep_after: Option<String>,
+    }
+    #[derive(Deserialize)]
     struct UserDoc {
+        lifetime: Option<Lifetime>,
         net: Option<Net>,
         trash: Option<Trash>,
         undo: Option<Undo>,
@@ -233,6 +266,29 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     if let Some(path) = env.user_config_path()
         && let Some(doc) = read_optional::<UserDoc>(&path)?
     {
+        if let Some(lt) = doc.lifetime {
+            let duration = |field: &str, value: &str| {
+                crate::ops_remove::parse_duration_secs(value.trim())
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| WtError::ConfigParse {
+                        path: path.clone(),
+                        message: format!("invalid lifetime.{field}: {value:?}"),
+                    })
+            };
+            if let Some(raw) = lt.default {
+                let value = raw.trim();
+                if !matches!(value, "merged" | "agent-exit" | "pr-closed" | "manual") {
+                    duration("default", value)?;
+                }
+                prefs.lifetime_default = value.into();
+            }
+            prefs.lifetime_auto_prune = lt.auto_prune.unwrap_or(false);
+            prefs.lifetime_sleep_after_secs = lt
+                .sleep_after
+                .map(|raw| duration("sleep_after", &raw))
+                .transpose()?;
+        }
         if let Some(net) = doc.net {
             prefs.net_https_proxy = net
                 .https_proxy

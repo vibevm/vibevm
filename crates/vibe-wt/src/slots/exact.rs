@@ -133,8 +133,21 @@ pub struct ExactSlotReservation {
     _lock: LockGuard,
 }
 impl SlotAllocator {
+    fn ensure_slot_not_quarantined(&self, path: &Path, slot: u32) -> WtResult<()> {
+        if slot > 0
+            && let Some(c) = self.state_path.parent().and_then(Path::parent)
+            && crate::hooks::unreleased::quarantined_slots(c)?.contains(&slot)
+        {
+            return Err(refused(
+                path,
+                "slot quarantined by an unreleased resource; run `vwt resources down` first",
+            ));
+        }
+        Ok(())
+    }
     pub(crate) fn reconcile_restored(&self, path: &Path, branch: &str, slot: u32) -> WtResult<()> {
         let _lock = self.acquire_lock()?;
+        self.ensure_slot_not_quarantined(path, slot)?;
         let mut state = self.load_unlocked()?;
         let path = canonicalize_with_parents(path);
         for r in &state.allocations {
@@ -162,6 +175,7 @@ impl SlotAllocator {
         slot: u32,
         owns_lease: bool,
     ) -> WtResult<SlotState> {
+        self.ensure_slot_not_quarantined(path, slot)?;
         let state = self.load_unlocked()?;
         let target = canonicalize_with_parents(path);
         let live = repo.list_worktrees()?;
@@ -401,5 +415,59 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn quarantine_blocks_restored_slot_including_identical_allocation() {
+        use crate::hooks::unreleased::*;
+        let temp = tempfile::tempdir().unwrap();
+        let common = temp.path();
+        let path = common.join("wt");
+        let alloc = SlotAllocator::new(common, "repo", 100);
+        let entry = record_unreleased(
+            common,
+            UnreleasedResourceRecord {
+                id: "db1".into(),
+                revision_nonce: 0,
+                name: "db".into(),
+                repo_name: "repo".into(),
+                repo_root: common.into(),
+                worktree_path: path.clone(),
+                branch: "feat".into(),
+                target_branch: None,
+                slot: Some(1),
+                port_offset: Some(100),
+                raw_down_template: "false".into(),
+                rendered_down: Some("false".into()),
+                failed_at_epoch_secs: 1,
+                exit_code: Some(1),
+                error_detail: "failed".into(),
+            },
+        )
+        .unwrap();
+        for allocations in [
+            vec![],
+            vec![SlotRecord {
+                slot: 1,
+                path: canonicalize_with_parents(&path),
+                branch: "feat".into(),
+                is_primary: false,
+            }],
+        ] {
+            let mut state = alloc.load_unlocked().unwrap();
+            state.allocations = allocations;
+            alloc.save_unlocked(&state).unwrap();
+            let before = std::fs::read(alloc.state_path()).unwrap();
+            assert!(
+                alloc
+                    .reconcile_restored(&path, "feat", 1)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("quarantined")
+            );
+            assert_eq!(before, std::fs::read(alloc.state_path()).unwrap());
+        }
+        assert!(remove_unreleased_matching(common, &entry).unwrap());
+        alloc.reconcile_restored(&path, "feat", 1).unwrap();
     }
 }

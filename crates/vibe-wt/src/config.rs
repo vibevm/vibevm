@@ -86,6 +86,44 @@ pub struct HooksConfig {
     pub post_remove: Vec<String>,
 }
 
+/// Named lifecycle commands, before template expansion.
+/// ```
+/// let _: Option<vibe_wt::config::ResourceSpec> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct ResourceSpec {
+    pub name: String,
+    pub up: String,
+    pub down: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+}
+impl ResourceSpec {
+    /// Exact approval keys, including significant surrounding whitespace.
+    /// ```
+    /// use vibe_wt::config::ResourceSpec;
+    /// let r=ResourceSpec{name:"db".into(),up:" up ".into(),down:"stop".into(),check:None};
+    /// assert_eq!(r.approval_commands(), [" up ","stop"]);
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub fn approval_commands(&self) -> Vec<&str> {
+        [
+            Some(self.up.as_str()),
+            Some(self.down.as_str()),
+            self.check.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .collect()
+    }
+}
+
 /// Partial TOML configuration layer representing a single precedence tier.
 ///
 /// ```
@@ -113,6 +151,8 @@ pub struct WtConfigLayer {
     pub hydrate_cache_overrides: Vec<(String, bool)>,
     /// Lifecycle hook templates.
     pub hooks: HooksConfig,
+    /// Resources in declaration order.
+    pub resources: Vec<ResourceSpec>,
 }
 
 /// Highest-precedence CLI flag overrides.
@@ -171,6 +211,8 @@ pub struct ResolvedConfig {
     pub hydrate: Vec<HydrateRule>,
     /// Effective lifecycle hook templates.
     pub hooks: HooksConfig,
+    /// Resources in declaration order.
+    pub resources: Vec<ResourceSpec>,
 }
 
 impl ResolvedConfig {
@@ -199,6 +241,7 @@ impl ResolvedConfig {
             hydrate_cache_paths: Vec::new(),
             sync_source_mtime: SyncSourceMtime::Auto,
             hooks: HooksConfig::default(),
+            resources: Vec::new(),
         }
     }
 
@@ -289,6 +332,13 @@ impl ResolvedConfig {
             }
         }
         merge_hooks(&mut self.hooks, layer.hooks);
+        for resource in layer.resources {
+            if let Some(old) = self.resources.iter_mut().find(|r| r.name == resource.name) {
+                *old = resource;
+            } else {
+                self.resources.push(resource);
+            }
+        }
     }
 }
 
