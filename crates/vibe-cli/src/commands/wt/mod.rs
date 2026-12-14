@@ -239,14 +239,17 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
             };
             if report["in_place"].as_bool() == Some(true) {
                 let dry = report["dry_run"].as_bool() == Some(true);
+                let label = text("place_label");
+                let id = text("place_id");
+                let place_ref = if label.is_empty() || label == id {
+                    id
+                } else {
+                    format!("{label} ({id})")
+                };
                 println!(
                     "{} place {} to branch {} at {}",
                     if dry { "Would switch" } else { "Switched" },
-                    text(if dry {
-                        "place_label"
-                    } else {
-                        "display_coordinate"
-                    }),
+                    place_ref,
                     text("branch"),
                     text("target_path")
                 );

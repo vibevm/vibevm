@@ -217,19 +217,27 @@ pub(crate) fn unoccupied(repo: &RepoContext, name: &str) -> WtResult<()> {
 }
 fn receipt(m: &PendingBranchOpMarker, dry: bool) -> BranchActionReport {
     use PendingBranchOpAction::*;
-    let (action, branch, before, tip, backup, shelf) = match &m.action {
-        Create { name, base_oid, .. } => (
+    let (action, branch, before, tip, backup, shelf, parent, target) = match &m.action {
+        Create {
+            name,
+            base_oid,
+            logical_parent,
+            merge_target,
+        } => (
             "create",
             local_branch_ref(name),
             None,
             Some(base_oid.clone()),
             None,
             None,
+            logical_parent.clone(),
+            merge_target.clone(),
         ),
         Rename {
             old_name,
             new_name,
             tip_oid,
+            before_record,
             ..
         } => (
             "rename",
@@ -237,7 +245,9 @@ fn receipt(m: &PendingBranchOpMarker, dry: bool) -> BranchActionReport {
             Some(local_branch_ref(old_name)),
             Some(tip_oid.clone()),
             None,
-            None,
+            before_record.shelf_id.clone(),
+            before_record.logical_parent.clone(),
+            before_record.merge_target.clone(),
         ),
         Delete {
             name,
@@ -252,17 +262,56 @@ fn receipt(m: &PendingBranchOpMarker, dry: bool) -> BranchActionReport {
             Some(tip_oid.clone()),
             Some(backup_ref.clone()),
             preserved_shelf_id.clone(),
+            None,
+            None,
         ),
-        SetTarget { branch_key, .. } => ("set-target", branch_key.clone(), None, None, None, None),
-        Adopt { branch_key, .. } => ("adopt", branch_key.clone(), None, None, None, None),
+        SetTarget {
+            branch_key,
+            target_key,
+            also_parent,
+            before_record,
+        } => (
+            "set-target",
+            branch_key.clone(),
+            None,
+            before_record.last_tip.clone(),
+            None,
+            before_record.shelf_id.clone(),
+            if *also_parent {
+                Some(target_key.clone())
+            } else {
+                before_record.logical_parent.clone()
+            },
+            Some(target_key.clone()),
+        ),
+        Adopt {
+            branch_key,
+            parent_key,
+            also_target,
+            before_record,
+            ..
+        } => (
+            "adopt",
+            branch_key.clone(),
+            None,
+            before_record.last_tip.clone(),
+            None,
+            before_record.shelf_id.clone(),
+            Some(parent_key.clone()),
+            if *also_target {
+                Some(parent_key.clone())
+            } else {
+                before_record.merge_target.clone()
+            },
+        ),
     };
     BranchActionReport {
         action: action.into(),
         branch,
         previous_branch: before,
         tip_oid: tip,
-        logical_parent: None,
-        merge_target: None,
+        logical_parent: parent,
+        merge_target: target,
         fork_frontier: vec![],
         backup_ref: backup,
         preserved_shelf_id: shelf,
@@ -425,7 +474,7 @@ fn execute_pending(
             )
         }
     };
-    let mut e = JournalEntry::new(verb, true, format!("{} {}", r.action, r.branch));
+    let mut e = JournalEntry::new(verb, true, human_summary(&m.action));
     e.op_id = m.op_id.clone();
     e.idempotency_key = Some(m.idempotency_key.clone());
     e.branch_payload = Some(payload);
@@ -446,4 +495,33 @@ fn execute_pending(
         r.tip_oid = b.last_tip.clone();
     }
     Ok(r)
+}
+
+fn human_summary(action: &PendingBranchOpAction) -> String {
+    use PendingBranchOpAction::*;
+    match action {
+        Create { name, .. } => format!("created branch {name}"),
+        Rename {
+            old_name, new_name, ..
+        } => format!("renamed branch {old_name} to {new_name}"),
+        Delete { name, .. } => format!("deleted branch {name}"),
+        SetTarget {
+            branch_key,
+            target_key,
+            ..
+        } => format!(
+            "set merge target of {} to {}",
+            display_branch_name(branch_key),
+            display_branch_name(target_key)
+        ),
+        Adopt {
+            branch_key,
+            parent_key,
+            ..
+        } => format!(
+            "adopted branch {} under {}",
+            display_branch_name(branch_key),
+            display_branch_name(parent_key)
+        ),
+    }
 }

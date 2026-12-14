@@ -132,6 +132,7 @@ pub(super) fn overlay(d: &mut FamilyDocument, mut inv: Inventory, common: &Path)
         let prior = old.get(id).and_then(|p| p.head_cursor.as_ref());
         if let Some(c) = &mut p.head_cursor
             && !matches!(p.attachment, PlaceAttachment::Missing)
+            && Path::new(&p.path).is_dir()
             && c.head_oid.is_some()
             && prior.is_some_and(|prev| {
                 prev.head_oid != c.head_oid || prev.attached_branch != c.attached_branch
@@ -179,7 +180,10 @@ pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<F
                     prev.head_oid == c.head_oid && prev.attached_branch == c.attached_branch
                 }) {
                     c.reflog_tip_entry.clone_from(&prev.reflog_tip_entry);
-                } else if !matches!(attachment, PlaceAttachment::Missing) && c.head_oid.is_some() {
+                } else if !matches!(attachment, PlaceAttachment::Missing)
+                    && Path::new(&obs.path).is_dir()
+                    && c.head_oid.is_some()
+                {
                     let out = super::reconcile_branches::git(
                         Path::new(&obs.path),
                         &["log", "-g", "--format=%H%x09%gs", "-n", "1", "HEAD"],

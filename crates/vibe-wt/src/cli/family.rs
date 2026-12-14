@@ -179,7 +179,14 @@ pub(super) fn run(
                         prefix(&legs, plain)
                     };
                     let line = if format == Format::Human {
-                        row.human(n.branch.as_deref(), n.git_id == "primary")
+                        row.human(
+                            doc.places
+                                .get(&n.id)
+                                .map(crate::family::PlaceRecord::display_coordinate)
+                                .as_deref()
+                                .or(n.branch.as_deref()),
+                            n.git_id == "primary",
+                        )
                     } else {
                         row.text(format == Format::Tsv)
                     };

@@ -77,6 +77,13 @@ pub(super) fn undo(
                 },
             };
             preflight_no_ignored_tree_clobber(repo, worktree_path, &head, to_dest.target_oid())?;
+            let rollback_to_branch_record = old_branch
+                .as_deref()
+                .and_then(|b| d.branches.get(&local_branch_ref(b)))
+                .cloned();
+            let target_shelf_to_restore = rollback_to_branch_record
+                .as_ref()
+                .map_or_else(|| shelved_old_shelf_id.clone(), |r| r.shelf_id.clone());
             let m = PendingInPlaceMarker {
                 op_id: e.op_id.clone(),
                 idempotency_key: format!("in-place:{}", e.op_id),
@@ -94,10 +101,7 @@ pub(super) fn undo(
                 rollback_place_attachment: place.attachment.clone(),
                 rollback_place_head_cursor: place.head_cursor.clone(),
                 rollback_from_branch_record: d.branches.get(&local_branch_ref(new_branch)).cloned(),
-                rollback_to_branch_record: old_branch
-                    .as_deref()
-                    .and_then(|b| d.branches.get(&local_branch_ref(b)))
-                    .cloned(),
+                rollback_to_branch_record,
                 historical_before_old_record: before_old_record.clone(),
                 historical_before_new_record: before_new_record.clone(),
                 planned_source_shelf_id: format!("shelf-{}-undo-src", e.op_id),
@@ -106,7 +110,7 @@ pub(super) fn undo(
                 } else {
                     SourceShelfOutcome::Pending
                 },
-                target_shelf_to_restore: shelved_old_shelf_id.clone(),
+                target_shelf_to_restore,
                 target_shelf_applied: false,
                 delete_created_branch_on_undo: branch_created
                     .then(|| (new_branch.clone(), new_head_oid.clone())),

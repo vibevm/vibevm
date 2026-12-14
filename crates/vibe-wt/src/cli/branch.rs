@@ -110,14 +110,7 @@ pub(crate) fn run(cwd: &Path, env: &WtEnv, a: BranchArgs, p: DisplayPolicy) -> W
             if p == DisplayPolicy::Json {
                 json(&r)?;
             } else if p != DisplayPolicy::Quiet {
-                for b in r.branches {
-                    println!(
-                        "{}  {:?}{}",
-                        safe_text(&b.name),
-                        b.home,
-                        if b.shelf_id.is_some() { " [shelf]" } else { "" }
-                    );
-                }
+                print_table(&r);
             }
             return Ok(());
         }
@@ -171,7 +164,36 @@ pub(crate) fn run(cwd: &Path, env: &WtEnv, a: BranchArgs, p: DisplayPolicy) -> W
             ("set-target", false) => "Set merge target for",
             _ => "Adopted",
         };
-        println!("{verb} branch {}", safe_text(&r.branch));
+        let short = safe_text(crate::family::display_branch_name(&r.branch));
+        let suffix = match r.action.as_str() {
+            "rename" => format!(
+                "{} to {short}",
+                safe_text(
+                    r.previous_branch
+                        .as_deref()
+                        .map(crate::family::display_branch_name)
+                        .unwrap_or("?")
+                )
+            ),
+            "delete" if r.preserved_shelf_id.is_some() => format!(
+                "{short} (shelf {} preserved)",
+                safe_text(r.preserved_shelf_id.as_deref().unwrap_or(""))
+            ),
+            "set-target" if r.merge_target.is_some() => format!(
+                "{short} -> {}",
+                safe_text(crate::family::display_branch_name(
+                    r.merge_target.as_deref().unwrap_or("")
+                ))
+            ),
+            "adopt" if r.logical_parent.is_some() => format!(
+                "{short} under {}",
+                safe_text(crate::family::display_branch_name(
+                    r.logical_parent.as_deref().unwrap_or("")
+                ))
+            ),
+            _ => short,
+        };
+        println!("{verb} branch {suffix}");
     }
     Ok(())
 }
@@ -198,7 +220,7 @@ pub(super) fn print_switch(r: &InPlaceSwitchReport, p: DisplayPolicy) -> WtResul
     if p != DisplayPolicy::Quiet {
         println!(
             "Switched place {} to branch {} at {}",
-            safe_text(&r.display_coordinate),
+            format_place_ref(&r.place_label, &r.place_id),
             safe_text(&r.branch),
             safe_text(&r.target_path.display().to_string())
         );
@@ -213,7 +235,7 @@ pub(super) fn print_preview(r: &InPlaceSwitchDryRunReport, p: DisplayPolicy) -> 
     if p != DisplayPolicy::Quiet {
         println!(
             "Would switch place {} to branch {} at {}",
-            safe_text(&r.place_label),
+            format_place_ref(&r.place_label, &r.place_id),
             safe_text(&r.branch),
             safe_text(&r.target_path.display().to_string())
         );
@@ -224,5 +246,93 @@ pub(super) fn print_preview(r: &InPlaceSwitchDryRunReport, p: DisplayPolicy) -> 
 fn warn(w: &Option<String>) {
     if let Some(w) = w {
         eprintln!("Warning: {}", safe_text(w));
+    }
+}
+
+fn format_place_ref(label: &str, id: &str) -> String {
+    if label.is_empty() || label == id {
+        safe_text(id)
+    } else {
+        format!("{} ({})", safe_text(label), safe_text(id))
+    }
+}
+fn print_table(r: &BranchListReport) {
+    use crate::family::{BranchHome, display_branch_name, local_branch_ref};
+    if r.branches.is_empty() {
+        println!("No branches found.");
+        return;
+    }
+    let mut rows = vec![[
+        "BRANCH".to_owned(),
+        "WHERE".into(),
+        "TARGET".into(),
+        "STATE".into(),
+    ]];
+    for b in &r.branches {
+        let location = match &b.home {
+            BranchHome::Active { place_id } | BranchHome::Deferred { place_id } => {
+                let verb = if matches!(b.home, BranchHome::Active { .. }) {
+                    "open"
+                } else {
+                    "deferred"
+                };
+                let label = b
+                    .place_label
+                    .as_deref()
+                    .filter(|l| !l.is_empty() && *l != place_id);
+                let suffix = label
+                    .map(|l| format!(" ({})", safe_text(l)))
+                    .unwrap_or_default();
+                format!("{verb} in {}{suffix}", safe_text(place_id))
+            }
+            BranchHome::Shelved => "shelved".into(),
+            BranchHome::RemoteOnly { .. } => "remote".into(),
+        };
+        let mut state = vec![
+            b.tip_oid
+                .as_deref()
+                .map(|o| format!("@{}", safe_text(&o[..o.len().min(7)])))
+                .unwrap_or_else(|| "no-ref".into()),
+            if b.full_ref == local_branch_ref(&r.default_branch) {
+                "default"
+            } else if b.integrated {
+                "merged"
+            } else {
+                "unmerged"
+            }
+            .into(),
+        ];
+        if b.shelf_id.is_some() {
+            state.push("shelf".into());
+        }
+        if let Some(pr) = b
+            .remote_cache
+            .as_ref()
+            .and_then(|rc| rc.pull_request.as_ref())
+        {
+            state.push(format!("PR #{} {}", pr.number, safe_text(&pr.state)));
+        }
+        rows.push([
+            safe_text(&b.name),
+            location,
+            b.merge_target
+                .as_deref()
+                .map(|t| safe_text(display_branch_name(t)))
+                .unwrap_or_else(|| "-".into()),
+            state.join(", "),
+        ]);
+    }
+    let widths: Vec<_> = (0..3)
+        .map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0))
+        .collect();
+    for row in rows {
+        for i in 0..3 {
+            print!(
+                "{}{}  ",
+                row[i],
+                " ".repeat(widths[i] - row[i].chars().count())
+            );
+        }
+        println!("{}", row[3]);
     }
 }

@@ -25,8 +25,12 @@ pub(crate) mod remove_exec;
 pub(crate) mod remove_plan;
 pub(crate) mod render;
 pub(crate) mod reparent_hydrate;
+mod seven_invariants;
+mod seven_invariants_check;
 mod shadow;
 mod store;
+pub use seven_invariants::*;
+pub use seven_invariants_check::verify_seven_invariants;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transfer;

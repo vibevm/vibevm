@@ -5,7 +5,7 @@ specmark::scope!(
 );
 pub mod backup_refs;
 pub mod branch_payload;
-pub(crate) use writers::{PendingPromoteProtection, read_pending_promote_readonly};
+pub(crate) use writers::read_pending_promote_readonly;
 pub(crate) mod writers;
 use crate::{
     RepoContext, WtError, WtResult, git::audit::without_preview_writes, ops_promote::journal,

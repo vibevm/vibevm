@@ -1,4 +1,7 @@
 #![deny(unsafe_code)]
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
 use super::*;
 use crate::{
     display::DisplayPolicy,
