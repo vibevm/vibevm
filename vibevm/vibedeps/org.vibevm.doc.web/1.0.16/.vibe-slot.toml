@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:01e943103335e88c73bcaf3dc33e1fd105358aec3e2e3fc57f81987f649a5f74"
+source_hash = "sha256:68238632770747f51ee8bdbc7df372ac65ae7d25c678c6ec6a5ea845d3b88cac"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:93147825476c2901cc19a50f3581a69b0e66ed64714c03a0c5ff46fff3a73f3f"
+derived_hash = "sha256:30a238b7083bdd1ed6dad6bf4a2dcc5ad7e81f13e7c5fc540e8c4c9f65fa6ced"
 
 [[file]]
 path = ".gitignore"
@@ -1812,7 +1812,7 @@ source = "site/src/runpm/runpm.test.ts"
 
 [[file]]
 path = "site/src/runpm/styles.css"
-sha256 = "1fda007c6fc9cb7f6f373530e139b5b957a00a5e768e2c48de7f8f37f56d8390"
+sha256 = "0bccb68a68140aff3e4ba27a5396dab79a09e0f902a8256ee744535d1bda1fea"
 disposition = "copied"
 source = "site/src/runpm/styles.css"
 

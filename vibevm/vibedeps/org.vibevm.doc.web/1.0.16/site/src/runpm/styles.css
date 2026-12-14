@@ -124,6 +124,9 @@ body:has(.runpm) {
   position: absolute;
   right: 22px;
   top: 9px;
+  /* Above the navigation row, which spans the full width of the hero
+     and would otherwise take every click meant for the switch. */
+  z-index: 4;
   display: flex;
   border-radius: 99px;
   background: var(--rp-ground);
