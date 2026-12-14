@@ -168,6 +168,7 @@ command=['sh','-c','printf launched > "$VIBE_TEST_SENTINEL"; exit 0','second']
             .env("VIBE_SETTINGS", self.home.path().join("settings"))
             .env("XDG_CONFIG_HOME", &self.xdg_dir)
             .env("VWT_CONFIG_PATH", self.home.path().join("absent"));
+        c.stdin(std::process::Stdio::null());
         c
     }
     fn link(&self, name: &str) -> PathBuf {

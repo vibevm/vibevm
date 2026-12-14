@@ -414,7 +414,7 @@ pub struct RemoveArgs {
 
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
-    /// Allow removing a dirty worktree after recording `refs/vwt-backup/<branch>`. Gitignored files are not backed up.
+    /// Allow removing a dirty worktree after recording `refs/vwt/backup/<branch>/<ts>`. Gitignored files are not backed up.
     #[arg(short = 'f', long = "force")]
     pub force: bool,
     /// Allow deleting unmerged branches or the default branch (`-D`/`--force-delete`).
@@ -490,7 +490,7 @@ pub struct MergeArgs {
     /// Rebase onto target (`--no-update-refs`) before advancing.
     #[arg(long = "rebase")]
     pub rebase: bool,
-    /// Squash branch changes into one commit after recording `refs/vwt-backup/<branch>`.
+    /// Squash branch changes into one commit after recording `refs/vwt/backup/<branch>/<ts>`.
     #[arg(long = "squash")]
     pub squash: bool,
     /// Commit message used with `--squash`.

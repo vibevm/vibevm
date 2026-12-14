@@ -128,7 +128,10 @@ pub fn format_user_error(err: &WtError) -> String {
             remedy,
         } => message(
             &format!("cannot remove `{target}`"),
-            &format!("other worktrees link here: {}", clean_inline(borrowers)),
+            &format!(
+                "other worktrees hold symlinks here: {}",
+                clean_inline(borrowers)
+            ),
             remedy,
         ),
         FeatureUnavailable {
@@ -166,10 +169,10 @@ pub fn format_user_error(err: &WtError) -> String {
             children,
             reparent_to,
         } => message(
-            &format!("cannot remove `{target}`"),
-            &format!("living children: {children}"),
+            &format!("cannot remove `{target}` because it has living children ({children})"),
+            "dependent child worktrees still attach to this parent",
             &format!(
-                "pass `--reparent` to attach them to `{reparent_to}` or `--recursive` to remove the subtree"
+                "pass `--reparent` to attach them to `{reparent_to}`, or `--recursive` to remove the whole subtree"
             ),
         ),
         ConfigParse { path, message: m } => message(
@@ -234,9 +237,9 @@ pub fn format_user_error(err: &WtError) -> String {
             "resolve the reported condition before retrying",
         ),
         DirtyWorktree { path, detail } => message(
-            &format!("uncommitted changes in `{}`", path.display()),
-            detail,
-            "commit or stash changes, or pass `--force` to record a `refs/vwt/backup/<branch>` safety commit",
+            &format!("worktree `{}` has uncommitted changes", path.display()),
+            &format!("modified or untracked: {detail}"),
+            "commit or stash changes, or pass `--force` to record a `refs/vwt/backup/<branch>/<ts>` safety commit",
         ),
         MergePrecondition { reason } => message(
             "cannot merge",

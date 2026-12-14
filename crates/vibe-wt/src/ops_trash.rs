@@ -457,7 +457,7 @@ fn owner_stamp(common: &Path, r: &ledger::Record) -> WtResult<serde_json::Value>
         serde_json::json!({"common_identity":ledger::dir_identity(common)?,"id":r.id,"source_identity":r.identity}),
     )
 }
-pub(super) fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
     let key = ledger::id(Path::new(&r.id))?;
     if !r.sibling_parent_trash {
         return Ok(trash_root(common).join(key));
@@ -481,7 +481,7 @@ pub(super) fn derived_payload(common: &Path, r: &ledger::Record) -> WtResult<Pat
     }
     Ok(container.join("payload"))
 }
-pub(super) fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
+fn validate_staged_payload(common: &Path, r: &ledger::Record) -> WtResult<PathBuf> {
     let payload = derived_payload(common, r)?;
     if r.sibling_parent_trash {
         let owner = payload.with_file_name("owner.json");

@@ -275,3 +275,73 @@ fn r9_creation_wording_matches_wave3_contract() {
         "{msg}"
     );
 }
+
+#[test]
+fn h7_cli_diagnostics_and_help_cover_dirty_borrowers_children_holders_and_d3_backup_help() {
+    let t = tempfile::tempdir().unwrap();
+    let p = repo(t.path());
+    commit(&p, "base");
+    let help_rm = String::from_utf8(ok(&p, &["remove", "--help"]).stdout).unwrap();
+    let help_mg = String::from_utf8(ok(&p, &["merge", "--help"]).stdout).unwrap();
+    for h in [&help_rm, &help_mg] {
+        assert!(
+            h.contains("refs/vwt/backup/<branch>/<ts>") && !h.contains("refs/vwt-backup"),
+            "{h}"
+        );
+    }
+    let parent = switch(&p, &["feat/p"]);
+    let _child = switch(&parent, &["--child", "feat/c"]);
+    let m = error(&p, &["remove", "feat/p"]);
+    for s in [
+        "cannot remove `feat/p` because it has living children (`feat/c`)",
+        "or `--recursive` to remove the whole subtree",
+    ] {
+        assert!(m.contains(s), "{m}");
+    }
+    fs::write(parent.join("f"), "dirty").unwrap();
+    let m = error(&p, &["remove", "feat/p", "--reparent"]);
+    assert!(
+        m.contains("has uncommitted changes") && m.contains("Why: modified or untracked: "),
+        "{m}"
+    );
+    fs::remove_file(parent.join("f")).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&parent, p.join("ext_borrow")).unwrap();
+        let m = error(&p, &["remove", "feat/p", "--reparent"]);
+        assert!(
+            m.contains("Why: other worktrees hold symlinks here: "),
+            "{m}"
+        );
+        fs::remove_file(p.join("ext_borrow")).unwrap();
+        let raw_git = fs::read_to_string(parent.join(".git")).unwrap();
+        let gitdir = PathBuf::from(raw_git.trim().strip_prefix("gitdir: ").unwrap());
+        fs::write(gitdir.join("index.lock"), b"").unwrap();
+        let controls = Some(vibe_wt::ops_remove::RemovalControls {
+            kill_holders: true,
+            ..Default::default()
+        });
+        let opts = vibe_wt::RemoveOptions {
+            target: Some("feat/p".into()),
+            reparent: true,
+            ..Default::default()
+        };
+        let err = vibe_wt::ops_remove::run_remove_with_controls(
+            &p,
+            &env(),
+            &opts,
+            controls,
+            false,
+            true,
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("cannot safely clear holders")
+                && err.contains("manual release required")
+                && err.contains("index.lock"),
+            "{err}"
+        );
+    }
+}

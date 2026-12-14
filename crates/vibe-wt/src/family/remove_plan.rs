@@ -121,7 +121,17 @@ fn holders(
             || !r.hard_blockers.is_empty()
             || r.holders.iter().any(|h| h.protected))
     {
-        return Err(refused(path, "cannot safely clear holders"));
+        let detail = if !r.hard_blockers.is_empty() {
+            r.hard_blockers.join("; ")
+        } else if r.holders.iter().any(|h| h.protected) {
+            "protected holder process present".to_owned()
+        } else {
+            format!("probe coverage {:?}", r.coverage)
+        };
+        return Err(refused(
+            path,
+            format!("cannot safely clear holders (manual release required: {detail})"),
+        ));
     }
     Ok(r.holders.iter().map(|h| h.pid).collect())
 }
