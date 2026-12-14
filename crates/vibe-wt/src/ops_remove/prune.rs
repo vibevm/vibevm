@@ -407,6 +407,15 @@ pub(crate) fn prune(
                     .push(skipped("cannot verify worktree identity".into()));
                 continue;
             }
+            if let Some((rec, true)) =
+                crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, &wt.path)?
+            {
+                report.skipped.push(skipped(format!(
+                    "leased by agent `{}` (pid {})",
+                    rec.agent, rec.pid
+                )));
+                continue;
+            }
             if (!life::eligible(&eval)
                 || opts.min_age_secs > 0
                     && life::age_applies(&eval)
@@ -433,15 +442,6 @@ pub(crate) fn prune(
             }
         }
         if !vanished {
-            if let Some((rec, true)) =
-                crate::lease::inspect_worktree_lease_readonly(&repo.git_common_dir, &wt.path)?
-            {
-                report.skipped.push(skipped(format!(
-                    "leased by agent `{}` (pid {})",
-                    rec.agent, rec.pid
-                )));
-                continue;
-            }
             let hits = crate::borrow_guard::find_incoming_symlink_borrowers(
                 &repo,
                 std::slice::from_ref(&wt.path),

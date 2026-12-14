@@ -57,13 +57,18 @@ fn out<T: Serialize>(r: &T, p: DisplayPolicy, f: impl FnOnce()) -> WtResult<()> 
 }
 pub(super) fn prune(r: &crate::ops_remove::PruneReport, p: DisplayPolicy) -> WtResult<()> {
     out(r, p, || {
+        use crate::display::count_noun;
         println!(
-            "Prune ({}): {} candidates, {} skipped, {} orphan slots reclaimed, {} dead leases reaped",
+            "Prune ({}): {}, {} skipped, {} reclaimed, {} reaped",
             if r.dry_run { "dry-run" } else { "applied" },
-            r.candidates.len(),
+            count_noun(r.candidates.len(), "candidate", "candidates"),
             r.skipped.len(),
-            r.reclaimed_orphan_slots.len(),
-            r.dead_agent_leases_reaped
+            count_noun(
+                r.reclaimed_orphan_slots.len(),
+                "orphan slot",
+                "orphan slots"
+            ),
+            count_noun(r.dead_agent_leases_reaped, "dead lease", "dead leases")
         );
         for c in &r.candidates {
             println!(

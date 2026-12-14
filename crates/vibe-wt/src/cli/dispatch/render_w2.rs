@@ -35,7 +35,10 @@ pub(super) fn print_squash(v: &Value, footer: bool) {
     let count = v["count"].as_u64().unwrap_or_default();
     let b = text(&v["branch"]);
     if count < 2 {
-        println!("Nothing to squash on {b} ({count} commits)")
+        println!(
+            "Nothing to squash on {b} ({})",
+            crate::display::count_noun(count as usize, "commit", "commits")
+        )
     } else if v["dry_run"] == true {
         println!("Would squash {count} commits on {b}")
     } else {

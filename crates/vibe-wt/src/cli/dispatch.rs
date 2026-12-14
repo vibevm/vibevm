@@ -201,11 +201,11 @@ fn dispatch(
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
                 println!(
-                    "Initialized {} (branch {}, slot {}, hydrated {} entries{})",
+                    "Initialized {} (branch {}, slot {}, hydrated {}{})",
                     safe_text(&report.worktree_path.to_string_lossy()),
                     safe_text(&report.branch),
                     report.slot,
-                    report.hydrated_entries.len(),
+                    crate::display::count_noun(report.hydrated_entries.len(), "entry", "entries"),
                     if report.dry_run { ", dry-run" } else { "" }
                 );
             }
@@ -259,15 +259,6 @@ fn dispatch(
                 &opts,
                 &owned_runtime.as_switch_runtime(policy, host),
             )?;
-            if ready.is_none() && policy != DisplayPolicy::Quiet {
-                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
-                    &cwd,
-                    effective_env,
-                    policy,
-                    Some(&report.target_path),
-                    &[],
-                )
-            }
             if let Some(f) = ready.filter(|_| cmd.create && !cmd.no_init) {
                 let source = if report.created {
                     crate::RepoContext::discover(&cwd)?.worktree_root
@@ -292,6 +283,15 @@ fn dispatch(
                     },
                     safe_text(&report.target_path.to_string_lossy())
                 );
+            }
+            if policy != DisplayPolicy::Quiet {
+                crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
+                    &cwd,
+                    effective_env,
+                    policy,
+                    Some(&report.target_path),
+                    &[],
+                )
             }
             if let Some(code) = report.executed_exit_code
                 && code != 0
@@ -370,7 +370,7 @@ fn dispatch(
                 is_tty,
             };
             let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
-            if ready.is_none() && policy != DisplayPolicy::Quiet {
+            if policy != DisplayPolicy::Quiet {
                 crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
                     &cwd,
                     effective_env,

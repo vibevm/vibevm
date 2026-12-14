@@ -1,8 +1,12 @@
 #![deny(unsafe_code)]
 use std::{fs, process::Command};
 
-#[test]
-fn step0_red_vibe_agent_child_records_agent_exit_lifetime_and_choice() {
+fn probe_fixture() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().canonicalize().unwrap();
     let repo = home.join("repo");
@@ -29,6 +33,12 @@ fn step0_red_vibe_agent_child_records_agent_exit_lifetime_and_choice() {
         "[launchers.probe]\nkind='claude'\ncommand=['sh','-c','exit 0']\n",
     )
     .unwrap();
+    (tmp, home, repo, settings)
+}
+
+#[test]
+fn step0_red_vibe_agent_child_records_agent_exit_lifetime_and_choice() {
+    let (_tmp, home, repo, settings) = probe_fixture();
     let out = Command::new(env!("CARGO_BIN_EXE_vibe"))
         .current_dir(&repo)
         .env("HOME", &home)
@@ -142,6 +152,9 @@ fn agent_exit_lifetime_active_keep_explicit_ask_cleanup_seam_replacement_and_sig
         ("ask", &["+ask"]),
         ("longask", &["--on-exit", "ask"]),
         ("failed", &[]),
+        ("failed-merge", &["+merge"][..]),
+        ("failed-rm", &["+remove"]),
+        ("failed-keep", &["+keep"]),
         ("killed", &[]),
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -205,7 +218,14 @@ exit 0
                 .env("VIBE_SETTINGS", &settings)
                 .env("VWT_CONFIG_PATH", home.join("missing.toml"))
                 .env("VIBE_BIN", env!("CARGO_BIN_EXE_vibe"))
-                .env("CASE", name)
+                .env(
+                    "CASE",
+                    if name.starts_with("failed") {
+                        "failed"
+                    } else {
+                        name
+                    },
+                )
                 .env("READY_FILE", home.join("ready"))
                 .env("RELEASE_FILE", home.join("release"))
                 .env("EXITED_FILE", home.join("exited"))
@@ -278,7 +298,7 @@ exit 0
             );
         }
         match name {
-            "keep" => {
+            "keep" | "failed-keep" => {
                 let report = run_prune(
                     &root,
                     &WtEnv::empty(),
@@ -353,12 +373,14 @@ exit 0
                     retained();
                     continue;
                 }
-                "failed" => assert_eq!(code, 7, "{err}"),
+                "failed" | "failed-merge" | "failed-rm" | "failed-keep" => {
+                    assert_eq!(code, 7, "{err}")
+                }
                 _ => assert_eq!(code, 0, "{name}: {err}"),
             }
             match name {
                 "seam-merge" | "seam-rm" => continue,
-                "keep" => {
+                "keep" | "failed-keep" => {
                     retained();
                     continue;
                 }
@@ -376,10 +398,96 @@ exit 0
                 _ => {}
             }
         }
+        assert!(path.is_dir(), "{name}");
         assert!(!record().agent_choice_recorded, "{name}");
         assert!(
             matches!(eval(),Expired{policy:AgentExit,reason} if reason=="agent exited without an exit choice"),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn hosted_vibe_agent_auto_prune_never_self_prunes_and_wt_help_matches_vwt_task_groups() {
+    use vibe_wt::{
+        WtEnv,
+        lifetime::{
+            LifetimePolicy::AgentExit, get_worktree_lifetime_readonly, record_policy_on_create,
+        },
+    };
+    let (_tmp, home, repo, settings) = probe_fixture();
+    fs::create_dir_all(home.join("xdg/vwt")).unwrap();
+    fs::write(
+        home.join("xdg/vwt/config.toml"),
+        "[lifetime]\nauto_prune=true\n",
+    )
+    .unwrap();
+    let cmd = |cwd: &std::path::Path| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_vibe"));
+        c.current_dir(cwd)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", home.join("xdg"))
+            .env("VIBE_SETTINGS", &settings)
+            .env_remove("VWT_CONFIG_PATH")
+            .stdin(std::process::Stdio::null());
+        c
+    };
+    let run = |args: &[&str]| {
+        let out = cmd(&repo).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let common = repo.join(".git");
+    let stale = home.join("stale");
+    run(&[
+        "wt", "switch", "-c", "stale", "--path", "../stale", "--no-cd",
+    ]);
+    record_policy_on_create(&common, &stale, &WtEnv::empty(), Some("1s"), None).unwrap();
+    let path = common.join("vwt/lifetimes.json");
+    let mut store: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let record = store["entries"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["worktree_path"] == stale.to_str().unwrap())
+        .unwrap();
+    record["created_at_epoch_secs"] = 1.into();
+    fs::write(path, store.to_string()).unwrap();
+
+    run(&["agent", "probe", "+wt=hosted", "+keep"]);
+    let hosted = home.join("repo.hosted");
+    assert!(hosted.is_dir() && stale.is_dir());
+    let kept = get_worktree_lifetime_readonly(&common, &hosted)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.policy, AgentExit);
+    assert!(kept.agent_choice_recorded);
+    run(&["agent", "probe", "+wt=merged", "+merge"]);
+    let merged = home.join("repo.merged");
+    assert!(!merged.exists() && stale.is_dir());
+    assert!(
+        get_worktree_lifetime_readonly(&common, &merged)
+            .unwrap()
+            .is_none()
+    );
+    let err = run(&["wt", "switch", "main"]);
+    assert!(!stale.exists(), "{err}");
+    assert!(err.contains("vwt undo "), "{err}");
+
+    let help = <vibe_wt::cli::WtCli as clap::CommandFactory>::command()
+        .render_long_help()
+        .to_string();
+    let bare = cmd(&repo).arg("wt").output().unwrap();
+    assert_eq!(bare.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&bare.stderr);
+    for line in [
+        "Worktrees:             switch, init, remove, relocate, swap, sleep, wake",
+        "Changes & Integration: diff, squash, rebase, advance, merge, publish",
+        "Inspection & Recovery: status, list, family, undo, trash, df, doctor",
+        "Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each",
+    ] {
+        assert!(help.contains(line), "{help}");
+        assert!(stderr.contains(line), "{stderr}");
     }
 }

@@ -348,7 +348,12 @@ pub(crate) fn finish(
     let interactive = is_interactive_session(ctx);
     let mut strategy = mods.strategy;
     let mut effective_choice_made = mods.explicit_strategy && strategy != Strategy::Ask;
-    if child.interrupted || (child.code != 0 && !mods.force_remove) {
+    if child.interrupted
+        || (child.code != 0 && !(mods.force_remove && strategy == Strategy::Remove))
+    {
+        if strategy != Strategy::Keep {
+            effective_choice_made = false;
+        }
         strategy = Strategy::Keep;
     }
     if let Err(e) = lease.verify(repo) {
