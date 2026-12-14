@@ -10,6 +10,12 @@ use ratatui_crossterm::crossterm::event::{
 use viewer::viewer_diff::{CompareMode, DiffViewer, compare_directories, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
+        self.sync_slots();
+        let action = self.handle_inner(event, cache);
+        self.sync_slots();
+        action
+    }
+    fn handle_inner(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
         if let Event::Paste(value) = event {
             match &mut self.modal {
                 Modal::Filter => self.panes[self.focus].filter.push_str(value),
@@ -125,10 +131,17 @@ impl FileManagerWidget {
             return None;
         }
         if matches!(self.modal, Modal::Menu(..)) {
-            let code = self.menu_key(k.code)?;
-            return self.handle(&Event::Key(KeyEvent::new(code, M::NONE)), cache);
+            return match self.menu_key(k.code)? {
+                menu::MenuDispatch::Key(code, mods) => {
+                    self.handle(&Event::Key(KeyEvent::new(code, mods)), cache)
+                }
+                menu::MenuDispatch::Shell(code, mods) => Some(A::DispatchShellKey(code, mods)),
+            };
         }
 
+        if matches!(self.modal, Modal::None) && self.slot_key(*k) {
+            return None;
+        }
         let p = &mut self.panes[self.focus];
         match &mut self.modal {
             Modal::Archive(browser) => {
@@ -268,6 +281,7 @@ impl FileManagerWidget {
         }
         let dual = self.mode == FileManagerMode::DualPane;
         if k.modifiers == M::CONTROL && k.code == K::Char('u') && dual {
+            self.slot_state.swap_slots();
             self.panes.swap(0, 1);
             self.focus = 1 - self.focus;
             self.refresh();
@@ -405,7 +419,7 @@ impl FileManagerWidget {
             K::F(3) => self.modal = Modal::Loading(viewer::Viewer::start(p.selected()?.0.clone())),
             K::F(4) => return Some(A::RunExternalEditor(p.selected()?.0.clone())),
             K::F(5..=7) => self.open_prompt(k),
-            K::F(8) => {
+            K::F(8) | K::Delete if k.code == K::F(8) || k.modifiers == M::SHIFT => {
                 let paths = p.sources();
                 if !paths.is_empty() {
                     self.modal = Modal::Danger(paths, DangerModalState::new())

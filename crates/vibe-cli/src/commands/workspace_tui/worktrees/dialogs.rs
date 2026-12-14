@@ -21,6 +21,19 @@ pub(super) struct Dialog {
     error: Option<String>,
 }
 impl WorkspaceApp {
+    pub(super) fn open_purge(&mut self) {
+        match self.lifecycle_request(WorktreeCommand::Remove) {
+            Ok(mut job) => {
+                job.operation = Operation::PurgeNow;
+                self.worktrees.dialog = Some(Dialog {
+                    job,
+                    page: Page::Danger(Default::default()),
+                    error: None,
+                });
+            }
+            Err(e) => self.worktree_notice(&e.to_string()),
+        }
+    }
     pub(super) fn open_lifecycle(&mut self, cmd: WorktreeCommand) {
         match self.lifecycle_request(cmd) {
             Ok(job) => {
@@ -43,6 +56,9 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if self.worktrees.overlay.is_some() {
+            return self.slot_overlay_event(event);
+        }
         if let Some((mut branch, mut err)) = self.worktrees.selector_prompt.take() {
             use super::super::SelectorChoice;
             match event {
@@ -160,6 +176,10 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
+        if self.worktrees.overlay.is_some() {
+            self.draw_slot_overlay(area, buf);
+            return;
+        }
         if let Some((branch, err)) = &self.worktrees.selector_prompt {
             let w = area.width.min(76);
             let h = area.height.min(8);
@@ -211,6 +231,7 @@ impl WorkspaceApp {
                     "Remove source"
                 }
             ),
+            Operation::PurgeNow => "Permanent purge; cannot undo".into(),
             Operation::Remove(mode) => {
                 format!("Remove ({mode:?}); {} descendants", d.job.descendants.len())
             }

@@ -17,7 +17,7 @@ impl WorkspaceApp {
         let click = m.kind == M::Down(MouseButton::Left);
         if self.embedded_visible() && self.worktrees.layout.right.contains(point) {
             if click {
-                self.worktrees.files_focus = true;
+                self.set_embedded_focus(true);
             }
             return Some(self.embedded_input(event));
         }
@@ -34,7 +34,7 @@ impl WorkspaceApp {
         }
         if self.worktrees.layout.area.contains(point) {
             if click {
-                self.worktrees.files_focus = false;
+                self.set_embedded_focus(false);
                 if let Some(id) = self
                     .worktrees
                     .layout
@@ -44,6 +44,7 @@ impl WorkspaceApp {
                     .map(|t| t.id)
                 {
                     self.worktrees.select(id);
+                    self.sync_embedded();
                 }
             } else if matches!(m.kind, M::ScrollUp | M::ScrollDown) {
                 let code = if m.kind == M::ScrollUp {
@@ -51,7 +52,9 @@ impl WorkspaceApp {
                 } else {
                     K::Down
                 };
-                return Some(self.navigate_left_pane(code));
+                let result = self.navigate_left_pane(code);
+                self.sync_embedded();
+                return Some(result);
             }
             return Some(Control::Changed);
         }
@@ -61,6 +64,13 @@ impl WorkspaceApp {
         &mut self,
         k: KeyEvent,
     ) -> Control<AppEvent> {
+        if k.kind != ratatui_crossterm::crossterm::event::KeyEventKind::Press {
+            return Control::Continue;
+        }
+        if let Some(result) = self.slot_key(k) {
+            self.sync_embedded();
+            return result;
+        }
         if self.embedded_focused() && self.embedded_files.captures() {
             return self.embedded_input(&Event::Key(k));
         }
@@ -94,7 +104,8 @@ impl WorkspaceApp {
         };
         match code {
             K::Tab if self.embedded_visible() => {
-                self.worktrees.files_focus = !self.worktrees.files_focus;
+                self.set_embedded_focus(!self.worktrees.is_files_focused());
+                self.sync_embedded();
                 return Control::Changed;
             }
             K::Char('F') => {
@@ -135,7 +146,9 @@ impl WorkspaceApp {
                 Control::Continue
             };
         }
-        self.navigate_left_pane(code)
+        let result = self.navigate_left_pane(code);
+        self.sync_embedded();
+        result
     }
 
     fn navigate_left_pane(&mut self, code: K) -> Control<AppEvent> {

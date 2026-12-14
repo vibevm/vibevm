@@ -16,7 +16,12 @@ impl WorkspaceApp {
         self.dispatch_file_action(Origin::Files, action)
     }
     pub(super) fn embedded_input(&mut self, event: &Event) -> Control<AppEvent> {
+        let old = self.embedded_files.active_root().to_owned();
         let action = self.embedded_files.handle(event, &mut self.dir_cache);
+        let new = self.embedded_files.active_root().to_owned();
+        if old != new {
+            self.notify_embedded_navigated(old, new);
+        }
         self.dispatch_file_action(Origin::Embedded, action)
     }
     fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
@@ -46,6 +51,13 @@ impl WorkspaceApp {
             Origin::Embedded => &mut self.embedded_files,
         };
         match action {
+            Some(A::DispatchShellKey(code, mods)) => {
+                use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+                if mods == KeyModifiers::SHIFT && matches!(code, KeyCode::Char('1'..='3')) {
+                    return shell::handle(&Event::Key(KeyEvent::new(code, mods)), self)
+                        .unwrap_or(Control::Changed);
+                }
+            }
             Some(A::OpenSearchEverywhere) => {
                 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                 let _ = self.navigation_event(

@@ -13,6 +13,7 @@ pub(super) struct SelectionKey {
 pub(super) struct Node {
     pub key: SelectionKey,
     pub label: String,
+    pub place_label: String,
     pub branch: Option<String>,
     pub head: Option<String>,
     pub detached: bool,
@@ -32,6 +33,14 @@ pub(super) struct WorktreeModel {
 }
 impl WorktreeModel {
     pub fn join(snapshot: dir_prober::WorktreeInventorySnapshot) -> Self {
+        // The live overlay may repair a stale registration's path. Such a repair
+        // supplies display coordinates, not evidence authorizing a family edge.
+        // FamilyStore::read also applies migration/live-coordinate normalization;
+        // retain the authored path evidence before that projection instead.
+        let recorded: Option<serde_json::Value> =
+            std::fs::read(snapshot.common_dir.join("vwt/family.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         let mut model = Self {
             common: Some(snapshot.common_dir),
             warning: snapshot
@@ -82,6 +91,15 @@ impl WorktreeModel {
                     pin: vibe_safefs::Project::open(&key.path)
                         .ok()
                         .map(std::sync::Arc::new),
+                    place_label: repos::safe_text(
+                        &snapshot
+                            .family
+                            .as_ref()
+                            .and_then(|d| {
+                                d.places.values().find(|p| Path::new(&p.path) == key.path)
+                            })
+                            .map_or_else(|| name.to_string(), |p| p.label.clone()),
+                    ),
                     branch: row.branch,
                     head: row.head,
                     detached: row.is_detached,
@@ -102,6 +120,25 @@ impl WorktreeModel {
             .collect();
         for (mut node, parent) in links {
             node.parent = parent.as_ref().and_then(|id| ids.get(id)).copied();
+            if let Some(parent_id) = &parent {
+                let recorded_parent = recorded.as_ref().and_then(|d| {
+                    d.get("places")
+                        .or_else(|| d.get("nodes"))?
+                        .get(parent_id)?
+                        .get("path")?
+                        .as_str()
+                });
+                let live_parent = snapshot
+                    .family
+                    .as_ref()
+                    .and_then(|d| d.nodes.get(parent_id));
+                // Modern stores need not have the legacy JSON input. Reject a
+                // contradictory recorded path, not absence of that legacy file.
+                if matches!((recorded_parent, live_parent), (Some(old), Some(live)) if old != live.path)
+                {
+                    node.parent = None;
+                }
+            }
             if parent.is_some() && node.parent.is_none() {
                 model
                     .warning

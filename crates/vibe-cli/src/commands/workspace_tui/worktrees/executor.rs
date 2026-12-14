@@ -91,6 +91,17 @@ impl WorktreeJobRequest {
                         })
                 )
             }
+            Operation::PurgeNow => {
+                let r = vibe_wt::ops_remove::run_remove_observed_with_purge(
+                    cwd,
+                    env,
+                    &remove_options(Removal::Leaf),
+                    None,
+                    true,
+                    None,
+                )?;
+                format!("Permanently removed {}", r.worktree_path.display())
+            }
             Operation::Remove(mode) => {
                 ensure!(
                     *mode != Removal::Leaf || self.descendants.is_empty(),

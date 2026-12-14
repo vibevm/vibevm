@@ -11,9 +11,13 @@ use std::collections::{HashMap, HashSet};
 use worktree_identity::ColorToken;
 mod accent;
 mod actions;
+mod columns_view;
 mod dialogs;
 mod executor;
+mod modals;
+mod preview;
 mod recovery;
+mod slot_bridge;
 #[cfg(test)]
 mod tests_actions;
 pub(super) use actions::{WorktreeJobRequest, format_keybar};
@@ -31,7 +35,6 @@ mod tests_embedded;
 #[cfg(test)]
 mod tests_views;
 mod treemap;
-#[derive(Default)]
 pub(super) struct Worktrees {
     pub(crate) selector_prompt: Option<(String, Option<String>)>,
     pub(crate) selector_create: Option<super::SelectorChoice>,
@@ -47,12 +50,20 @@ pub(super) struct Worktrees {
     embedded_target: Option<SelectionKey>,
     files_focus: bool,
     layout: Layout,
+    dual: slot_engine::DualSlotState,
+    repo_memory: slot_engine::history::RepoSlotMemoryMap,
+    overlay: Option<modals::WorktreeOverlay>,
+    preview_cache: Option<preview::CachedPreview>,
+    columns_mode: bool,
+    filter: String,
 }
 #[derive(Default)]
 struct Layout {
     view: View,
     area: Rect,
     right: Rect,
+    places_rect: Rect,
+    files_rect: Rect,
     tiles: Vec<Tile>,
     order: Vec<usize>,
     pills: Vec<(Rect, char)>,
@@ -122,10 +133,22 @@ impl Worktrees {
             self.zoom.clear();
         }
         self.zoom.retain(|(k, _, _)| model.resolve(k).is_some());
+        self.install_slots(
+            &model,
+            self.model.common.is_some() && same && explicit.is_none(),
+        );
         self.model = model;
         self.selected = None;
         if !stale {
             self.select(selected);
+        }
+        if self.dual.link.linked
+            && let Some(key) = &self.selected
+        {
+            let path = key.path.clone();
+            if !same || explicit.is_some() {
+                self.files_anchor(path);
+            }
         }
         let mut ancestor = self.model.nodes.get(selected).and_then(|n| n.parent);
         while let Some(i) = ancestor {
@@ -256,3 +279,6 @@ impl Worktrees {
         self.install(model);
     }
 }
+
+#[cfg(test)]
+mod tests_slot_engine_ui;

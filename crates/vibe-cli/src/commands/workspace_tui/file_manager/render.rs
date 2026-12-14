@@ -77,15 +77,8 @@ impl FileManagerWidget {
             d.draw(area, buf, theme, &mut self.hits);
             return;
         }
-        let count = if self.mode == FileManagerMode::DualPane {
-            2
-        } else {
-            1
-        };
-        let width = area.width / count;
-
         let g = theme.glyphs();
-        let footer = match &self.modal {
+        let mut footer = match &self.modal {
             _ if self.cmdline_active => format!("$ {}", self.cmdline.display()),
             Modal::Chord => {
                 "q QuickView  i Info  d/z/D Compare  c Chmod  s Symlink  l Hardlink".into()
@@ -111,15 +104,18 @@ impl FileManagerWidget {
             _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
             _ => String::new(),
         };
+        let hint = self.slot_hint(area);
+        if !hint.is_empty() {
+            footer = format!("{hint} {footer}");
+        }
+        if let Some(owner) = &self.owner_banner {
+            footer = format!("{owner} {footer}");
+        }
         let reserve = u16::from(!footer.is_empty() && area.height >= 2);
-        for i in 0..count {
-            let x = area.x + i * width;
-            let w = if i + 1 == count {
-                area.right() - x
-            } else {
-                width
-            };
-            let r = Rect::new(x, area.y, w, area.height - 1 - reserve);
+        let content = Rect::new(area.x, area.y, area.width, area.height - 1 - reserve);
+        self.draw_ancestors(content, buf, theme);
+        for (i, r) in self.slot_rects(content) {
+            let w = r.width;
             let Some(panel_view::Columns(cols, height)) = self.frame(i as usize, r, buf, theme)
             else {
                 continue;

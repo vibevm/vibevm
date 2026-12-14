@@ -19,6 +19,10 @@ pub(in super::super) enum FileManagerAction {
     RequestShellCmd(PathBuf, String),
     RequestFsOp(FsOp),
     Notify(String),
+    DispatchShellKey(
+        ratatui_crossterm::crossterm::event::KeyCode,
+        ratatui_crossterm::crossterm::event::KeyModifiers,
+    ),
     OpenSearchEverywhere,
     Quit,
 }

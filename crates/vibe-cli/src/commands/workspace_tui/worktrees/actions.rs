@@ -109,6 +109,7 @@ pub(super) enum Operation {
         keep: bool,
     },
     Remove(Removal),
+    PurgeNow,
 }
 #[derive(Clone)]
 pub(in crate::commands::workspace_tui) struct WorktreeJobRequest {

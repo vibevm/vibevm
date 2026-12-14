@@ -5,6 +5,9 @@ specmark::scope!(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotActionId {
+    SwitchProjects,
+    SwitchBookmarks,
+    SwitchContributions,
     Search,
     Menu,
     FilesInOpposite,
@@ -29,6 +32,43 @@ pub enum SlotActionId {
     HistoryForward,
     HistoryMenu,
     VirtualPlaces,
+}
+
+impl SlotActionId {
+    pub fn key(self) -> ratatui_crossterm::crossterm::event::KeyEvent {
+        use SlotActionId::*;
+        use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
+        let (code, mods) = match self {
+            SwitchProjects => (K::Char('1'), M::SHIFT),
+            SwitchBookmarks => (K::Char('2'), M::SHIFT),
+            SwitchContributions => (K::Char('3'), M::SHIFT),
+            Search => (K::F(1), M::NONE),
+            Menu => (K::F(2), M::NONE),
+            FilesInOpposite => (K::F(3), M::NONE),
+            OpenInDualFiles => (K::F(3), M::SHIFT),
+            OpenOrAgent => (K::F(4), M::NONE),
+            Copy => (K::F(5), M::NONE),
+            Move => (K::F(6), M::NONE),
+            RenameOrRelabel => (K::F(6), M::SHIFT),
+            Create => (K::F(7), M::NONE),
+            DeleteToTrash => (K::F(8), M::NONE),
+            PurgeNow => (K::F(8), M::SHIFT),
+            Merge => (K::Char('m'), M::NONE),
+            CycleView => (K::Char('v'), M::NONE),
+            QuickPreview => (K::Char(' '), M::NONE),
+            PropertiesCard => (K::Char('i'), M::NONE),
+            Undo => (K::Char('z'), M::CONTROL),
+            SwapSlots => (K::Char('u'), M::CONTROL),
+            CycleSlotProvider => (K::Char('t'), M::CONTROL),
+            MoreColumns => (K::Char('>'), M::ALT),
+            FewerColumns => (K::Char('<'), M::ALT),
+            HistoryBack => (K::Char('y'), M::ALT),
+            HistoryForward => (K::Char('u'), M::ALT),
+            HistoryMenu => (K::Char('h'), M::ALT),
+            VirtualPlaces => (K::Char('\\'), M::CONTROL),
+        };
+        KeyEvent::new(code, mods)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -63,6 +103,9 @@ macro_rules! catalogue {
 }
 
 catalogue!(
+    (SwitchProjects, "Shift+1", "Projects", "Проекты"),
+    (SwitchBookmarks, "Shift+2", "Bookmarks", "Закладки"),
+    (SwitchContributions, "Shift+3", "Contributions", "Вклад"),
     (Search, "F1 / Shift+Shift", "Search", "Поиск"),
     (Menu, "F2 / F9", "Menu", "Меню"),
     (
@@ -123,7 +166,7 @@ fn selector_forbidden(id: SlotActionId) -> bool {
     use SlotActionId::*;
     matches!(
         id,
-        Copy | Move | RenameOrRelabel | DeleteToTrash | PurgeNow | Merge | Undo
+        OpenOrAgent | Copy | Move | RenameOrRelabel | DeleteToTrash | PurgeNow | Merge | Undo
     )
 }
 

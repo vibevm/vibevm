@@ -25,6 +25,7 @@ use std::{
     sync::mpsc::Receiver,
     time::Instant,
 };
+mod slot_view;
 mod state;
 use ops::dialogs::SingleLinePrompt as Prompt;
 use state::Modal;
@@ -40,6 +41,11 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    slot_state: super::slot_engine::DualSlotState,
+    owner_banner: Option<String>,
+    columns_mode: bool,
+    tree_columns: u8,
+    column_cache: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, bool)>>,
     dir_sizes: std::collections::HashMap<PathBuf, u64>,
     sizing: Option<(PathBuf, std::thread::JoinHandle<anyhow::Result<u64>>)>,
     shell: Option<(String, Receiver<anyhow::Result<Vec<u8>>>)>,
@@ -64,6 +70,14 @@ pub(super) struct FileManagerWidget {
 impl FileManagerWidget {
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            slot_state: super::slot_engine::DualSlotState::for_files(
+                left.clone(),
+                right.clone().unwrap_or_else(|| left.clone()),
+            ),
+            owner_banner: None,
+            columns_mode: false,
+            tree_columns: 2,
+            column_cache: Default::default(),
             dir_sizes: Default::default(),
             sizing: None,
             shell: None,
@@ -121,6 +135,7 @@ impl FileManagerWidget {
         self.hits.clear();
         self.last_click = None;
         self.status.clear();
+        self.sync_slots();
         true
     }
     pub(crate) fn retarget_dual(&mut self, left: PathBuf, right: PathBuf) -> bool {
@@ -129,6 +144,7 @@ impl FileManagerWidget {
         }
         self.panes[1].enter(right);
         self.mode = FileManagerMode::DualPane;
+        self.sync_slots();
         true
     }
     pub(super) fn active_root(&self) -> &Path {
@@ -345,6 +361,7 @@ impl FileManagerWidget {
             };
             changed = true
         }
+        self.sync_slots();
         changed
     }
 }

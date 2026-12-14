@@ -111,6 +111,7 @@ fn wtw3_views_bind_b_refuse_same_branch_path_aba_and_ignore_row_order() -> Resul
             c.to_str().context("path")?,
         ],
     )?;
+    git(&f.b, &["commit", "--allow-empty", "-qm", "unmerged"])?;
     let mut a = f.app(&f.b)?;
     let mut captured = vec![];
     for (view, ch) in [(View::List, 'd'), (View::Bricks, 'в'), (View::Treemap, 'd')] {

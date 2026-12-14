@@ -51,6 +51,10 @@ impl WorkspaceApp {
         mut a: Rect,
         buf: &mut Buffer,
     ) {
+        if self.worktrees.columns_mode {
+            self.draw_worktree_columns(a, buf);
+            return;
+        }
         let selector = self.is_selector();
         let p = self.worktree_prefs;
         let w = &mut self.worktrees;
@@ -143,9 +147,32 @@ impl WorkspaceApp {
                 buf.set_stringn(r.x, r.y, msg, r.width.into(), self.theme.dim());
             }
         }
-        let right = Rect::new(a.x + width, a.y, a.width - width, a.height);
-        l.right = right;
+        let full = a;
+        let mut right = Rect::new(a.x + width, a.y, a.width - width, a.height);
         a.width = width;
+        if w.places_slot_index() == Some(1) {
+            right.x = full.x;
+            a.x = right.right();
+        }
+        if p.right_pane_visible && full.width < 64 {
+            if w.is_files_focused() {
+                right = full;
+                a = Rect::default();
+            } else {
+                a = full;
+                right = Rect::default();
+            }
+            buf.set_stringn(
+                bar.x,
+                bar.y,
+                "Tab: switch slot",
+                bar.width as usize,
+                self.theme.status_bar(),
+            );
+        }
+        l.right = right;
+        l.files_rect = right;
+        l.places_rect = a;
         let ascii = self.theme.tier() == Tier::T0;
         let mut info = Rect::default();
         if l.view == View::Treemap {
@@ -318,8 +345,19 @@ impl WorkspaceApp {
             );
         }
         w.layout = l;
-        if self.embedded_visible() {
-            self.sync_embedded();
+        if self.worktrees.dual.quick_preview {
+            if let Some(p) = &self.worktrees.preview_cache {
+                for (i, line) in p.text.lines().take(right.height as usize).enumerate() {
+                    buf.set_stringn(
+                        right.x,
+                        right.y + i as u16,
+                        line,
+                        right.width as usize,
+                        self.theme.text(),
+                    );
+                }
+            }
+        } else if self.embedded_visible() {
             self.embedded_files
                 .set_host_focused(self.worktrees.files_focus);
             self.embedded_files.draw(

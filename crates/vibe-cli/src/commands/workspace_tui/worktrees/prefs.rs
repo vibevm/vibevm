@@ -14,10 +14,20 @@ impl WorkspaceApp {
     }
     pub(in crate::commands::workspace_tui) fn apply_worktree_prefs(&mut self, p: WorktreePrefs) {
         self.worktree_prefs = p;
+        use slot_engine::history::SlotViewKind;
+        self.worktrees.active_slot_mut().view_mode = if self.worktrees.columns_mode {
+            SlotViewKind::Columns
+        } else {
+            match p.default_view {
+                View::Bricks => SlotViewKind::Bricks,
+                View::Treemap => SlotViewKind::Treemap,
+                _ => SlotViewKind::List,
+            }
+        };
         self.color_policy = p.into();
         self.update_checkout_index();
         if !p.right_pane_visible {
-            self.worktrees.files_focus = false;
+            self.set_embedded_focus(false);
         }
         self.worktrees.layout = Layout::default();
         self.mouse.invalidate();
@@ -26,11 +36,19 @@ impl WorkspaceApp {
         let mut p = self.worktree_prefs;
         let (key, value) = match c {
             'v' => {
+                if p.default_view == View::List && !self.worktrees.columns_mode {
+                    self.worktrees.columns_mode = true;
+                    self.worktrees.active_slot_mut().view_mode =
+                        slot_engine::history::SlotViewKind::Columns;
+                    self.worktrees.layout = Layout::default();
+                    return;
+                }
+                self.worktrees.columns_mode = false;
                 p.default_view = match p.default_view {
                     View::Auto => View::List,
                     View::List => View::Bricks,
                     View::Bricks => View::Treemap,
-                    View::Treemap => View::Auto,
+                    View::Treemap => View::List,
                 };
                 (ui_prefs::DEFAULT_VIEW, p.default_view.label().into())
             }

@@ -322,9 +322,10 @@ fn selector_actions_are_hidden_and_disabled_with_a_reason() {
     };
     let all = resolve_actions(context);
     let visible = visible_actions(context);
-    assert_eq!(all.len(), 24);
-    assert_eq!(visible.len(), 17);
+    assert_eq!(all.len(), 27);
+    assert_eq!(visible.len(), 19);
     for id in [
+        OpenOrAgent,
         Copy,
         Move,
         RenameOrRelabel,
@@ -342,6 +343,9 @@ fn selector_actions_are_hidden_and_disabled_with_a_reason() {
         assert!(!visible.iter().any(|a| a.id == id));
     }
     for id in [
+        SwitchProjects,
+        SwitchBookmarks,
+        SwitchContributions,
         Search,
         Menu,
         FilesInOpposite,
@@ -371,7 +375,7 @@ fn selector_actions_are_hidden_and_disabled_with_a_reason() {
         );
     }
     let full = visible_actions(ActionContext::default());
-    assert_eq!(full.len(), 24);
+    assert_eq!(full.len(), 27);
     for (index, action) in full.iter().enumerate() {
         assert!(action.enabled && action.disabled_reason.is_none());
         assert!(
