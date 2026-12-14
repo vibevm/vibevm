@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-2fbaf797eeabbd55a1ac8415dbf8c9de"
+selected_node = "."
+slug = "vwt-panels-2026-12"
+title = "Two-line workspace header, dual-slot places and branches, private branch shelves, and subtree copy/move"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
