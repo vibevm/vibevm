@@ -22,6 +22,9 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+mod estimate;
+pub(crate) use estimate::estimate_awake_sleep_reclaimable_bytes_readonly;
+pub use estimate::estimate_sleep_reclaimable_bytes_readonly;
 const WAIT: &str = "wait for the active agent to exit";
 /// Outstanding recovery obligations for one sleeping checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,53 +108,6 @@ fn hydrated_rule_paths(
         .chain(includes)
         .map(|p| p.components().collect())
         .collect())
-}
-fn estimate(root: &Path, dirs: Vec<PathBuf>) -> WtResult<u64> {
-    #[cfg(unix)]
-    let mut seen = Set::new();
-    let mut total = 0u64;
-    for dir in dirs {
-        let p = root.join(dir);
-        for entry in walkdir::WalkDir::new(&p).follow_root_links(false) {
-            let entry = entry.map_err(|e| WtError::io(&p, e.into()))?;
-            let m = fs::symlink_metadata(entry.path()).map_err(|e| WtError::io(entry.path(), e))?;
-            if !m.is_file() || vibe_reflink::is_symlink_or_junction(&m) {
-                continue;
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if !seen.insert((m.dev(), m.ino())) {
-                    continue;
-                }
-            }
-            total = total.saturating_add(m.len());
-        }
-    }
-    Ok(total)
-}
-/// Estimate confirmed directory bytes without refreshing Git's index.
-/// ```
-/// let _ = vibe_wt::ops_sleep::estimate_sleep_reclaimable_bytes_readonly;
-/// ```
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
-)]
-pub fn estimate_sleep_reclaimable_bytes_readonly(
-    repo: &RepoContext,
-    path: &Path,
-    explicit: &[String],
-) -> WtResult<u64> {
-    preview(|| {
-        let root = canon(path);
-        if inspect_sleep_readonly(&repo.git_common_dir, &root)?.is_some()
-            || crate::git::worktree_has_active_clean_filter(&root)?
-        {
-            return Ok(0);
-        }
-        let plan = ops_trash::inspect_worktree_before_trash(repo, &root, explicit)?;
-        estimate(&root, plan.planned_evictable_dirs())
-    })
 }
 /// Select a checkout and optionally preview only.
 #[derive(Debug, Default, Clone)]
@@ -389,7 +345,7 @@ pub(crate) fn run_sleep_with_min_idle(
     let already_sleeping = existing.is_some() && dirs.is_empty() && links.is_empty();
     if opts.dry_run || already_sleeping {
         return Ok(SleepReport {
-            reclaimed_bytes: estimate(&path, plan.planned_evictable_dirs())?,
+            reclaimed_bytes: estimate::estimate(&path, plan.planned_evictable_dirs())?,
             worktree_path: path,
             branch,
             dry_run: opts.dry_run,

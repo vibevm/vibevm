@@ -5,6 +5,7 @@ use crate::{
     WtError, WtResult,
     git::{audit::without_preview_writes, canonicalize_with_parents as canon},
 };
+pub(crate) use eval::evaluate_loaded_worktree_lifetime;
 pub use eval::{
     LifetimeEvalStatus, evaluate_worktree_lifetime, evaluate_worktree_lifetime_with_forge,
 };
@@ -129,9 +130,28 @@ pub(crate) fn now() -> u64 {
         .as_secs()
 }
 
+#[cfg(test)]
+static STORE_READS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::BTreeMap<(PathBuf, String), usize>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::BTreeMap::new()));
+
+#[cfg(test)]
+pub(crate) fn store_reads_for(common: &Path, name: &str) -> usize {
+    let key = (canon(common), name.to_owned());
+    STORE_READS
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&key).copied())
+        .unwrap_or(0)
+}
+
 // Both lifecycle stores publish whole snapshots. Readers never need the writer lock.
 pub(crate) fn read_store<T: DeserializeOwned>(common: &Path, name: &str) -> WtResult<Vec<T>> {
     without_preview_writes(|| {
+        #[cfg(test)]
+        if let Ok(mut g) = STORE_READS.lock() {
+            *g.entry((canon(common), name.to_owned())).or_insert(0) += 1;
+        }
         let file = common.join("vwt").join(format!("{name}.json"));
         let bytes = match fs::read(&file) {
             Ok(b) => b,

@@ -262,6 +262,7 @@ fn run_list_inner(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
             .map(|r| (r.path, r.slot))
             .collect();
 
+        let mut lifecycle = RepoLifecycleSnapshot::new(env);
         for wt in repo.list_worktrees()? {
             let is_primary = is_main_worktree(&repo, &wt.path);
             let is_current = canon_cwd == wt.path || canon_cwd.starts_with(&wt.path);
@@ -287,7 +288,7 @@ fn run_list_inner(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
                 _ => (Tri::Absent, Tri::Absent, Tri::Absent),
             };
 
-            let (sleep, s) = list_lifecycle(&repo, env, &wt, &default_branch)?;
+            let (sleep, s) = lifecycle.inspect(&repo, &wt, &default_branch)?;
             rows.push(WorktreeListEntry {
                 sleeping: sleep.is_some(),
                 lifetime_policy: s.policy,
@@ -407,21 +408,100 @@ pub use hints::next_step_hint;
 pub(crate) use hints::quote_arg_str;
 pub use status::*;
 
-pub(crate) fn list_lifecycle(
-    repo: &RepoContext,
-    env: &WtEnv,
-    wt: &crate::git::WorktreeInfo,
-    base: &str,
-) -> WtResult<(Option<crate::ops_sleep::SleepRecord>, StatusLifetimeSummary)> {
-    let mut offline = env.clone();
-    offline.offline = true;
-    let target = crate::family::overlay_live_inventory(&crate::family::FamilyStore::new(
-        &repo.git_common_dir,
-    ))
-    .and_then(|doc| crate::family::merge_target::omitted_in_doc(repo, &doc, &wt.path, base, true))
-    .unwrap_or_else(|_| base.into());
-    Ok((
-        crate::ops_sleep::inspect_sleep_readonly(&repo.git_common_dir, &wt.path)?,
-        status::summary(repo, &offline, wt, &target)?,
-    ))
+pub(crate) struct RepoLifecycleSnapshot {
+    offline: WtEnv,
+    now_epoch_secs: u64,
+    family: Option<Option<crate::family::FamilyDocument>>,
+    sleeping: Option<BTreeMap<PathBuf, crate::ops_sleep::SleepRecord>>,
+    lifetimes: Option<BTreeMap<PathBuf, crate::lifetime::WorktreeLifetimeRecord>>,
 }
+
+impl RepoLifecycleSnapshot {
+    pub(crate) fn new(env: &WtEnv) -> Self {
+        let mut offline = env.clone();
+        offline.offline = true;
+        Self {
+            offline,
+            now_epoch_secs: crate::lifetime::now_epoch_secs(),
+            family: None,
+            sleeping: None,
+            lifetimes: None,
+        }
+    }
+
+    pub(crate) fn inspect(
+        &mut self,
+        repo: &RepoContext,
+        wt: &crate::git::WorktreeInfo,
+        base: &str,
+    ) -> WtResult<(Option<crate::ops_sleep::SleepRecord>, StatusLifetimeSummary)> {
+        let sleeping = match &self.sleeping {
+            Some(map) => map,
+            None => {
+                let mut map = BTreeMap::new();
+                for rec in crate::ops_sleep::read_sleep_records_readonly(&repo.git_common_dir)? {
+                    map.entry(rec.worktree_path.clone()).or_insert(rec);
+                }
+                self.sleeping.insert(map)
+            }
+        };
+        let canon = canonicalize_with_parents(&wt.path);
+        let sleep = sleeping.get(&canon).cloned();
+        if is_main_worktree(repo, &wt.path) {
+            return Ok((
+                sleep,
+                status::summary_from_record(
+                    repo,
+                    &self.offline,
+                    wt,
+                    None,
+                    base,
+                    self.now_epoch_secs,
+                )?,
+            ));
+        }
+        let lifetimes = match &self.lifetimes {
+            Some(map) => map,
+            None => {
+                let mut map = BTreeMap::new();
+                for rec in crate::lifetime::read_lifetimes_readonly(&repo.git_common_dir)? {
+                    map.entry(rec.worktree_path.clone()).or_insert(rec);
+                }
+                self.lifetimes.insert(map)
+            }
+        };
+        let rec = lifetimes.get(&canon);
+        let target = if rec
+            .as_ref()
+            .is_some_and(|r| matches!(r.policy, crate::lifetime::LifetimePolicy::Merged))
+        {
+            let doc = self.family.get_or_insert_with(|| {
+                crate::family::overlay_live_inventory(&crate::family::FamilyStore::new(
+                    &repo.git_common_dir,
+                ))
+                .ok()
+            });
+            doc.as_ref()
+                .and_then(|d| {
+                    crate::family::merge_target::omitted_in_doc(repo, d, &wt.path, base, true).ok()
+                })
+                .unwrap_or_else(|| base.into())
+        } else {
+            base.into()
+        };
+        Ok((
+            sleep,
+            status::summary_from_record(
+                repo,
+                &self.offline,
+                wt,
+                rec,
+                &target,
+                self.now_epoch_secs,
+            )?,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_snapshot_tests;

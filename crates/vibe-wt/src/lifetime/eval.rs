@@ -70,6 +70,47 @@ pub fn evaluate_worktree_lifetime_with_forge(
     cli: Option<&dyn CliTransport>,
     http: Option<&dyn HttpTransport>,
 ) -> WtResult<LifetimeEvalStatus> {
+    without_preview_writes(|| {
+        if crate::ops_remove::gates::is_main_worktree(repo, &wt.path) {
+            return evaluate_loaded_worktree_lifetime(
+                repo,
+                env,
+                wt,
+                None,
+                effective_target,
+                now_epoch_secs,
+                provider,
+                cli,
+                http,
+            );
+        }
+        let rec = get_worktree_lifetime_readonly(&repo.git_common_dir, &wt.path)?;
+        evaluate_loaded_worktree_lifetime(
+            repo,
+            env,
+            wt,
+            rec.as_ref(),
+            effective_target,
+            now_epoch_secs,
+            provider,
+            cli,
+            http,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evaluate_loaded_worktree_lifetime(
+    repo: &RepoContext,
+    env: &WtEnv,
+    wt: &WorktreeInfo,
+    rec: Option<&super::WorktreeLifetimeRecord>,
+    effective_target: &str,
+    now_epoch_secs: u64,
+    provider: Option<&dyn ForgeProvider>,
+    cli: Option<&dyn CliTransport>,
+    http: Option<&dyn HttpTransport>,
+) -> WtResult<LifetimeEvalStatus> {
     use LifetimeEvalStatus::*;
     without_preview_writes(|| {
         if crate::ops_remove::gates::is_main_worktree(repo, &wt.path) {
@@ -78,7 +119,7 @@ pub fn evaluate_worktree_lifetime_with_forge(
                 summary: "manual (primary worktree)".into(),
             });
         }
-        let Some(rec) = get_worktree_lifetime_readonly(&repo.git_common_dir, &wt.path)? else {
+        let Some(rec) = rec else {
             return Ok(Active {
                 policy: LifetimePolicy::Manual,
                 summary: "manual".into(),

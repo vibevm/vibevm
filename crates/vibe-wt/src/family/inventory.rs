@@ -41,7 +41,11 @@ fn admin_id(common: &Path, admin: &Path) -> WtResult<String> {
         .ok_or_else(|| invalid("invalid UTF-8 admin name"))?;
     Ok(format!("worktrees/{name}"))
 }
-fn identity(common: &Path, wt: &Path) -> WtResult<String> {
+fn identity(
+    common: &Path,
+    wt: &Path,
+    offline: &mut Option<BTreeMap<PathBuf, Vec<PathBuf>>>,
+) -> WtResult<String> {
     let marker = wt.join(".git");
     match fs::read(&marker) {
         Ok(data) => {
@@ -53,16 +57,28 @@ fn identity(common: &Path, wt: &Path) -> WtResult<String> {
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             // Offline checkouts still have an admin backlink, even after a lock and unplug.
-            let admins = common.join("worktrees");
+            let index = match offline {
+                Some(map) => map,
+                None => {
+                    let admins = common.join("worktrees");
+                    let mut map: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+                    for entry in fs::read_dir(&admins).map_err(|e| WtError::io(&admins, e))? {
+                        let admin = entry.map_err(|e| WtError::io(&admins, e))?.path();
+                        let back = admin.join("gitdir");
+                        let bytes = fs::read(&back).map_err(|e| WtError::io(&back, e))?;
+                        map.entry(canonicalize_with_parents(&admin.join(line(&bytes)?)))
+                            .or_default()
+                            .push(admin);
+                    }
+                    offline.insert(map)
+                }
+            };
             let mut found = None;
-            for entry in fs::read_dir(&admins).map_err(|e| WtError::io(&admins, e))? {
-                let admin = entry.map_err(|e| WtError::io(&admins, e))?.path();
-                let back = admin.join("gitdir");
-                let bytes = fs::read(&back).map_err(|e| WtError::io(&back, e))?;
-                if canonicalize_with_parents(&admin.join(line(&bytes)?)) == marker
-                    && found.replace(admin_id(common, &admin)?).is_some()
-                {
-                    return Err(invalid("ambiguous offline worktree identity"));
+            if let Some(admins) = index.get(&marker) {
+                for admin in admins {
+                    if found.replace(admin_id(common, admin)?).is_some() {
+                        return Err(invalid("ambiguous offline worktree identity"));
+                    }
                 }
             }
             found.ok_or_else(|| invalid("cannot confirm offline worktree identity"))
@@ -93,6 +109,7 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
     }
     let mut fields = bytes[..bytes.len() - 1].split(|b| *b == 0).peekable();
     let mut result = BTreeMap::new();
+    let mut offline = None;
     let mut first = true;
     while let Some(header) = fields.next() {
         if header.is_empty() && fields.peek().is_none() {
@@ -141,7 +158,7 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
             let id = if first {
                 "primary".to_owned()
             } else {
-                identity(common, &path)?
+                identity(common, &path, &mut offline)?
             };
             if result
                 .insert(

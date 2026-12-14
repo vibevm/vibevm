@@ -236,12 +236,13 @@ fn inspect(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<StatusRepo
         s.sleeping = true;
         s.sleep_reclaimed_bytes = r.reclaimed_bytes;
     } else {
-        s.sleep_reclaimable_bytes = crate::ops_sleep::estimate_sleep_reclaimable_bytes_readonly(
-            &repo,
-            &path,
-            &cfg.hydrate_cache_paths,
-        )
-        .unwrap_or_default();
+        s.sleep_reclaimable_bytes =
+            crate::ops_sleep::estimate_awake_sleep_reclaimable_bytes_readonly(
+                &repo,
+                &path,
+                &cfg.hydrate_cache_paths,
+            )
+            .unwrap_or_default();
     }
     s.build_owner = Some(super::detect_build_owner_readonly(&path, env));
     s.unreleased_resources_count =
@@ -485,6 +486,36 @@ pub(crate) fn summary(
             LifetimeEvalStatus::Active { policy, summary } => (policy, "active", summary),
             LifetimeEvalStatus::UnknownOffline { policy, summary } => (policy, "offline", summary),
         };
+    Ok(StatusLifetimeSummary {
+        policy: policy.to_string(),
+        state: state.into(),
+        detail,
+    })
+}
+pub(crate) fn summary_from_record(
+    repo: &RepoContext,
+    env: &WtEnv,
+    wt: &crate::git::WorktreeInfo,
+    rec: Option<&crate::lifetime::WorktreeLifetimeRecord>,
+    target: &str,
+    now_epoch_secs: u64,
+) -> WtResult<StatusLifetimeSummary> {
+    use crate::lifetime::{LifetimeEvalStatus, evaluate_loaded_worktree_lifetime};
+    let (policy, state, detail) = match evaluate_loaded_worktree_lifetime(
+        repo,
+        env,
+        wt,
+        rec,
+        target,
+        now_epoch_secs,
+        None,
+        None,
+        None,
+    )? {
+        LifetimeEvalStatus::Expired { policy, reason } => (policy, "expired", reason),
+        LifetimeEvalStatus::Active { policy, summary } => (policy, "active", summary),
+        LifetimeEvalStatus::UnknownOffline { policy, summary } => (policy, "offline", summary),
+    };
     Ok(StatusLifetimeSummary {
         policy: policy.to_string(),
         state: state.into(),

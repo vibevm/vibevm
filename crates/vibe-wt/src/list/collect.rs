@@ -77,9 +77,10 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
             )
             .ok()
             .map(Arc::from);
+        let mut lifecycle = crate::ops_inspect::RepoLifecycleSnapshot::new(env);
         for wt in repo.list_worktrees()? {
             let tree = &wt.path;
-            let (sleep, s) = crate::ops_inspect::list_lifecycle(&repo, env, &wt, &base)?;
+            let (sleep, s) = lifecycle.inspect(&repo, &wt, &base)?;
             let mut row = Row {
                 sleep_reclaimed_bytes: args
                     .disk
@@ -88,7 +89,7 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
                     if sleep.is_some() {
                         0
                     } else {
-                        crate::ops_sleep::estimate_sleep_reclaimable_bytes_readonly(
+                        crate::ops_sleep::estimate_awake_sleep_reclaimable_bytes_readonly(
                             &repo,
                             tree,
                             &cfg.hydrate_cache_paths,
