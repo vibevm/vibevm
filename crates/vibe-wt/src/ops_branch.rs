@@ -167,8 +167,8 @@ pub fn run_branch_list(
             };
             let target_oid = resolve_ref_commit(&repo, &effective_target(&d, b, &default))?;
             let has_own_commits = b.last_tip.as_ref().is_some_and(|tip| {
-                !(Some(tip) == target_oid.as_ref()
-                    && (b.fork_frontier.is_empty() || b.fork_frontier.contains(tip)))
+                !(b.fork_frontier.contains(tip)
+                    || (b.fork_frontier.is_empty() && Some(tip) == target_oid.as_ref()))
             });
             let mut shelf_layers = vec![];
             if let Some(id) = &b.shelf_id {
