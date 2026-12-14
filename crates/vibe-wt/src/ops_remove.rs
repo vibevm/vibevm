@@ -12,6 +12,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub(crate) mod branch_delete;
+pub mod clean_leaf;
+pub use clean_leaf::{CleanLeafVerdict, classify_clean_leaf_place};
 pub(crate) mod unmerged;
 use branch_delete::maybe_delete_branch;
 pub use unmerged::{RemovedNodeSummary, ReparentMissingNotice, UnmergedBranchNotice};

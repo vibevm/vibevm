@@ -4,6 +4,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+mod quick_preview;
+pub use quick_preview::{PlaceQuickPreview, QuickPreviewCommit, inspect_place_quick_preview};
 pub mod build_owner;
 pub mod leaks;
 pub use build_owner::{

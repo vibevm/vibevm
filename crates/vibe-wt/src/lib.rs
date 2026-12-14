@@ -59,6 +59,7 @@ pub use config::{
 };
 pub use env::WtEnv;
 pub use error::{WtError, WtResult};
+pub use family::{PlaceRelabelReport, run_place_relabel};
 pub use git::audit::{AUDIT_ROTATE_BYTES, AuditEntry, CommandAuditLog};
 pub use git::integration::{
     IntegrationCheck, IntegrationReason, MAX_PATCH_ID_COMMITS, branch_oid,
@@ -83,7 +84,9 @@ pub use ops_inspect::{
     ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each,
     run_for_each_with_capture, run_list,
 };
+pub use ops_inspect::{PlaceQuickPreview, QuickPreviewCommit, inspect_place_quick_preview};
 pub use ops_merge::{MergeOptions, MergeReport, run_merge};
+pub use ops_remove::{CleanLeafVerdict, classify_clean_leaf_place};
 pub use ops_remove::{
     DEFAULT_PRUNE_MIN_AGE_SECS, PruneCandidate, PruneOptions, PruneReport, PruneSkipped,
     RemoveOptions, RemoveReport, parse_duration_secs, run_prune, run_remove,

@@ -20,6 +20,8 @@ mod migration;
 mod model;
 mod places_branches;
 mod reconcile;
+mod relabel;
+pub use relabel::{PlaceRelabelReport, run_place_relabel};
 mod reconcile_branches;
 pub(crate) mod remove_exec;
 pub(crate) mod remove_plan;
