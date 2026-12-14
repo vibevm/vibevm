@@ -226,7 +226,8 @@ pub fn resolve(
     let read_only = matches!(
         cmd,
         WtCommand::Recover | WtCommand::List(_) | WtCommand::Df(_) | WtCommand::Statusline(_)
-    ) || matches!(cmd, WtCommand::Family(f) if !f.is_mutation());
+    ) || matches!(cmd, WtCommand::Family(f) if !f.is_mutation())
+        || matches!(cmd, WtCommand::Branch(b) if !b.is_mutation());
     if !json {
         eprintln!(
             "vwt: working directory was deleted; recovered to {}{}",

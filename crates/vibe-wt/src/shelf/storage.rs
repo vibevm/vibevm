@@ -26,7 +26,7 @@ pub(super) fn relative(s: &str) -> WtResult<()> {
     }
     Ok(())
 }
-fn id(s: &str) -> WtResult<()> {
+pub(super) fn id(s: &str) -> WtResult<()> {
     if s.is_empty()
         || s.len() > 128
         || matches!(s, "." | "..")
@@ -369,6 +369,62 @@ pub(super) fn create_owned_gc_pin(
         expected_oid: base_oid.into(),
         disarmed: false,
     })
+}
+pub(super) fn create_or_adopt_matching_gc_pin(
+    common: &Path,
+    shelves: &Path,
+    sid: &str,
+    base: &str,
+) -> WtResult<OwnedGcPin> {
+    match create_owned_gc_pin(common, sid, base) {
+        Ok(pin) => Ok(pin),
+        Err(_e) if matching_orphan(common, shelves, sid, base)? => Ok(OwnedGcPin {
+            common_dir: common.into(),
+            refname: format!("refs/vwt/shelf/{sid}"),
+            expected_oid: base.into(),
+            disarmed: false,
+        }),
+        Err(e) => Err(e),
+    }
+}
+fn matching_orphan(common: &Path, shelves: &Path, sid: &str, base: &str) -> WtResult<bool> {
+    id(sid)?;
+    let out = git(
+        common,
+        None,
+        None,
+        &[
+            &format!("--git-dir={}", common.display()),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/vwt/shelf/{sid}"),
+        ],
+    )?;
+    Ok(!shelves.join(sid).exists() && out.success && line(&out.stdout)? == base)
+}
+pub(super) fn clear_matching_orphan_pin(
+    common: &Path,
+    shelves: &Path,
+    sid: &str,
+    base: &str,
+) -> WtResult<()> {
+    if matching_orphan(common, shelves, sid, base)? {
+        checked(
+            common,
+            None,
+            None,
+            &[
+                &format!("--git-dir={}", common.display()),
+                "update-ref",
+                "--no-deref",
+                "-d",
+                &format!("refs/vwt/shelf/{sid}"),
+                base,
+            ],
+        )?;
+    }
+    Ok(())
 }
 #[test]
 fn p1a_unit_colliding_gc_pin_ref_is_preserved() {

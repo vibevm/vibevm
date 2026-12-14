@@ -15,6 +15,10 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod child;
+mod in_place;
+pub(crate) mod in_place_tx;
+pub use in_place::*;
+pub use resources::{ResourcesRecreateReport, run_resources_recreate};
 mod target;
 use crate::{family::TransferMode, hydrate::ProtectionManifest};
 pub use child::{finalize_pending_child, mark_pending_child_partial};
@@ -48,28 +52,6 @@ use history::{
     record_switch_history, spawn_execute_command, strip_trailing_slash,
 };
 use init::{init_worktree_without_post_init, load_approvals, register_repo_in_env};
-
-impl SwitchOptions {
-    /// Resolve a CLI target without weakening the domain's required branch/path.
-    ///
-    /// ```
-    /// use vibe_wt::SwitchOptions;
-    /// assert_eq!(SwitchOptions::require_target(Some("main".into()))?, "main");
-    /// assert!(SwitchOptions::require_target(None).is_err());
-    /// # Ok::<(), vibe_wt::WtError>(())
-    /// ```
-    pub fn require_target(target: Option<String>) -> WtResult<String> {
-        target.ok_or(WtError::FeatureUnavailable {
-            feature: if cfg!(feature = "tui") {
-                "interactive terminal"
-            } else {
-                "tui"
-            },
-            action: "switch without a target",
-            hint: "use vwt list --json and vwt switch <branch>",
-        })
-    }
-}
 
 /// Options controlling [`run_switch`].
 ///
@@ -493,13 +475,22 @@ pub fn run_switch_observed(
             slot,
             port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
         };
-        resources::finish(
-            &repo,
-            &approved,
-            &post_ctx,
-            plan.as_ref().filter(|_| resolved.created),
-            cfg,
-            runtime.display,
+        crate::hooks::with_switch_reason(
+            Some(if resolved.branch_created {
+                "worktree-create"
+            } else {
+                "worktree-open"
+            }),
+            || {
+                resources::finish(
+                    &repo,
+                    &approved,
+                    &post_ctx,
+                    plan.as_ref().filter(|_| resolved.created),
+                    cfg,
+                    runtime.display,
+                )
+            },
         )?;
         let cd_path = compute_cd_path(
             env,

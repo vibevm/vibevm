@@ -14,6 +14,7 @@ pub(super) struct Checkout {
     pub oid: Option<String>,
     pub unborn: bool,
     pub prunable: bool,
+    pub locked: bool,
 }
 pub(super) const READONLY_NO_NET_GIT_PREFIX: &[&str] = &[
     "--no-lazy-fetch",
@@ -40,7 +41,7 @@ pub(super) fn read_readonly(common: &Path) -> WtResult<Inventory> {
 }
 pub(super) fn observed(w: &Checkout) -> (super::PlaceAttachment, Option<super::HeadCursor>) {
     use super::{HeadCursor, PlaceAttachment as A};
-    let a = if w.prunable || !Path::new(&w.path).exists() {
+    let a = if w.prunable || (!w.locked && !Path::new(&w.path).exists()) {
         A::Missing
     } else if w.unborn {
         A::Unborn {
@@ -179,6 +180,7 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
         let mut branch = None;
         let mut detached = false;
         let mut prunable = false;
+        let mut locked = false;
         let mut unborn = false;
         for field in fields.by_ref() {
             if field.is_empty() {
@@ -195,8 +197,8 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
                 }
                 b"prunable" => prunable = true,
                 _ if field.starts_with(b"prunable ") => prunable = true,
-                b"locked" => (),
-                _ if field.starts_with(b"locked ") => (),
+                b"locked" => locked = true,
+                _ if field.starts_with(b"locked ") => locked = true,
                 _ => return Err(invalid("unknown or duplicate worktree record field")),
             }
         }
@@ -232,6 +234,7 @@ pub(super) fn parse(common: &Path, bytes: &[u8]) -> WtResult<Inventory> {
                         oid,
                         unborn,
                         prunable,
+                        locked,
                     },
                 )
                 .is_some()

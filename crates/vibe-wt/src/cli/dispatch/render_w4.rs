@@ -206,6 +206,30 @@ pub(super) fn resources(
     p: DisplayPolicy,
 ) -> WtResult<()> {
     match c.action {
+        ResourcesSubcommand::Recreate { target, dry_run } => {
+            let r = crate::run_resources_recreate(
+                cwd,
+                env,
+                target.as_deref(),
+                dry_run,
+                yes,
+                tty,
+                matches!(p, DisplayPolicy::Json | DisplayPolicy::Quiet),
+            )?;
+            out(&r, p, || {
+                planned(&r.planned_down);
+                planned(&r.planned_up);
+                println!(
+                    "{} resources at {}",
+                    if dry_run {
+                        "Would recreate"
+                    } else {
+                        "Recreated"
+                    },
+                    safe_text(&r.worktree_path.display().to_string())
+                );
+            })
+        }
         ResourcesSubcommand::Status { target } => {
             let r = run_resources_status(cwd, env, target.as_deref())?;
             out(&r, p, || {

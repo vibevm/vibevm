@@ -24,6 +24,7 @@ pub(super) fn hook_command(rendered: &str, phase: HookPhase, ctx: &HookContext) 
         cmd.env_remove(var);
     }
     for var in [
+        "VWT_SWITCH_REASON",
         "VWT_HOOK_PHASE",
         "VWT_REPO",
         "VWT_REPO_ROOT",
@@ -50,6 +51,9 @@ pub(super) fn hook_command(rendered: &str, phase: HookPhase, ctx: &HookContext) 
         cmd.env("VWT_PORT_OFFSET", port.to_string());
     }
 
+    if let Some(reason) = super::current_switch_reason() {
+        cmd.env("VWT_SWITCH_REASON", reason);
+    }
     cmd
 }
 

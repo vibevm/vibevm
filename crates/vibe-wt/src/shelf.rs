@@ -2,6 +2,7 @@
 //! Raw filesystem writers are detected at bounded verification points, not frozen.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 mod capture;
+mod idempotent;
 mod index_lock;
 mod restore;
 mod storage;

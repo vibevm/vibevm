@@ -173,6 +173,23 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),
+        WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
+            let opts = super::branch::options(c, args.yes, is_tty)?;
+            let report = crate::run_switch_in_place(&cwd, effective_env, &opts)?;
+            if let Some(f) = ready {
+                f(Some(&cwd), None, None, &report_value(&report)?)?;
+            } else {
+                super::branch::print_switch(&report, policy)?;
+            }
+            if let Some(code) = report.executed_exit_code.filter(|c| *c != 0) {
+                return Err(WtError::CommandExit {
+                    command: opts.execute.first().cloned().unwrap_or_default(),
+                    code: Some(code),
+                });
+            }
+            Ok(())
+        }
         WtCommand::Sleep(c) => render_w4::sleep(&cwd, effective_env, c, policy),
         WtCommand::Wake(c) => render_w4::wake(&cwd, effective_env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(

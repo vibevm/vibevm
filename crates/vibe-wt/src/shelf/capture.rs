@@ -3,7 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY"
 use super::*;
 use index_lock::{RealIndexLock, index_path};
 use std::collections::BTreeSet;
-type Snapshot = BTreeMap<String, (String, ShelfEntryKind)>;
+pub(super) type Snapshot = BTreeMap<String, (String, ShelfEntryKind)>;
 
 pub(super) fn disk(root: &Path, path: &str) -> WtResult<(ShelfEntryKind, Vec<u8>)> {
     parents(root, path)?;
@@ -38,7 +38,7 @@ pub(super) fn disk(root: &Path, path: &str) -> WtResult<(ShelfEntryKind, Vec<u8>
         bytes,
     ))
 }
-fn snapshot(root: &Path, index: &Path) -> WtResult<Snapshot> {
+pub(super) fn snapshot(root: &Path, index: &Path) -> WtResult<Snapshot> {
     let raw = checked(
         root,
         Some(index),
@@ -56,7 +56,7 @@ fn snapshot(root: &Path, index: &Path) -> WtResult<Snapshot> {
     }
     Ok(snap)
 }
-fn index_tree(root: &Path, index: &Path) -> WtResult<Tree> {
+pub(super) fn index_tree(root: &Path, index: &Path) -> WtResult<Tree> {
     if !line(&checked(
         root,
         Some(index),
@@ -264,6 +264,28 @@ impl ShelfStore {
         hooks: ShelfCaptureHooks<'_>,
     ) -> WtResult<Option<ShelfManifest>> {
         let _lease = self.acquire_shelves_lock()?;
+        self.shelve_worktree_locked(
+            &_lease,
+            repo,
+            worktree,
+            branch,
+            place_id,
+            clear_after,
+            None,
+            hooks,
+        )
+    }
+    pub(super) fn shelve_worktree_locked(
+        &self,
+        _lease: &ShelvesLock,
+        repo: &RepoContext,
+        worktree: &Path,
+        branch: &str,
+        place_id: Option<&str>,
+        clear_after: bool,
+        explicit_shelf_id: Option<&str>,
+        hooks: ShelfCaptureHooks<'_>,
+    ) -> WtResult<Option<ShelfManifest>> {
         if repo.git_common_dir != self.common_dir {
             return Err(invalid("different repository"));
         }
@@ -285,7 +307,9 @@ impl ShelfStore {
         let base = tree(worktree, &base_oid, None)?;
         let snap = snapshot(worktree, &snap_index)?;
         let staged = delta(&base, &tracked);
-        let shelf_id = format!("shelf-{}", crate::ops_journal::next_op_id());
+        let shelf_id = explicit_shelf_id
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("shelf-{}", crate::ops_journal::next_op_id()));
         let staging = self.shelves_dir().join(format!(".staging-{shelf_id}"));
         directory(&staging)?;
         directory(&staging.join("blobs"))?;
@@ -355,6 +379,14 @@ impl ShelfStore {
                 && m.working_entries.is_empty()
                 && m.untracked_entries.is_empty()
             {
+                if explicit_shelf_id.is_some() {
+                    clear_matching_orphan_pin(
+                        &self.common_dir,
+                        &self.shelves_dir(),
+                        &shelf_id,
+                        &base_oid,
+                    )?;
+                }
                 return Ok(None);
             }
             let clear_plan: BTreeSet<_> = m
@@ -405,7 +437,16 @@ impl ShelfStore {
             )?;
             sync_dir(&staging.join("blobs"))?;
             sync_dir(&staging)?;
-            let mut pin = create_owned_gc_pin(&self.common_dir, &shelf_id, &base_oid)?;
+            let mut pin = if explicit_shelf_id.is_some() {
+                create_or_adopt_matching_gc_pin(
+                    &self.common_dir,
+                    &self.shelves_dir(),
+                    &shelf_id,
+                    &base_oid,
+                )?
+            } else {
+                create_owned_gc_pin(&self.common_dir, &shelf_id, &base_oid)?
+            };
             fs::rename(&staging, self.shelves_dir().join(&shelf_id))
                 .map_err(|e| WtError::io(&staging, e))?;
             sync_dir(&self.shelves_dir())?;

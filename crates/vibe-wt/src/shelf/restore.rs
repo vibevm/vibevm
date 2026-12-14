@@ -12,7 +12,7 @@ fn conflict(path: &str, kind: ShelfConflictKind, detail: &str) -> ShelfConflict 
         detail: detail.into(),
     }
 }
-fn clean(root: &Path, index: &Path) -> WtResult<bool> {
+pub(super) fn clean(root: &Path, index: &Path) -> WtResult<bool> {
     Ok(checked(
         root,
         Some(index),
@@ -28,7 +28,7 @@ fn clean(root: &Path, index: &Path) -> WtResult<bool> {
         )?
         .is_empty())
 }
-fn apply_index(
+pub(super) fn apply_index(
     root: &Path,
     index: &Path,
     path: &str,
@@ -57,7 +57,7 @@ fn apply_index(
     }
     Ok(())
 }
-fn layer_tree(
+pub(super) fn layer_tree(
     root: &Path,
     base: &str,
     layer: &[ShelfLayerEntry],
@@ -103,7 +103,7 @@ fn layer_tree(
     }
     line(&checked(root, Some(index), iso, &["write-tree"])?)
 }
-fn merge(
+pub(super) fn merge(
     root: &Path,
     base: &str,
     onto: &str,
@@ -171,7 +171,7 @@ fn overlaps(set: &BTreeSet<String>, p: &str) -> bool {
     set.iter()
         .any(|q| p == q || p.starts_with(&format!("{q}/")) || q.starts_with(&format!("{p}/")))
 }
-fn collisions(
+pub(super) fn collisions(
     root: &Path,
     index: &Path,
     dest: &Tree,
@@ -217,7 +217,7 @@ fn collisions(
     }
     Ok(conflicts)
 }
-fn copy_index(root: &Path, target: &Path) -> WtResult<()> {
+pub(super) fn copy_index(root: &Path, target: &Path) -> WtResult<()> {
     let p = index_path(root)?;
     if check(&p, false)? {
         save(target, &read(&p)?)?;

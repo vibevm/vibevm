@@ -45,6 +45,12 @@ pub struct ResourcesArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum ResourcesSubcommand {
+    /// Recreate the selected place's resources for its current branch.
+    Recreate {
+        target: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show declarations and unreleased resources (pass -v/--verbose for raw commands and IDs).
     Status { target: Option<String> },
     /// Retry release by record ID or slot.

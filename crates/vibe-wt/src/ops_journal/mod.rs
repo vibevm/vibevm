@@ -4,6 +4,8 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 pub mod backup_refs;
+pub mod branch_payload;
+pub(crate) use writers::{PendingPromoteProtection, read_pending_promote_readonly};
 pub(crate) mod writers;
 use crate::{
     RepoContext, WtError, WtResult, git::audit::without_preview_writes, ops_promote::journal,
@@ -20,8 +22,7 @@ use std::{
 pub const JOURNAL_SCHEMA_VERSION: u32 = 1;
 /// Thirty days unless overridden in user configuration.
 pub const DEFAULT_UNDO_HISTORY_SECS: u64 = 30 * 86400;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// ```
 /// use vibe_wt::ops_journal::JournalVerb;
 /// ```
@@ -36,8 +37,14 @@ pub enum JournalVerb {
     Remove,
     Merge,
     Publish,
-    #[serde(alias = "move")]
     Relocate,
+    BranchCreate,
+    BranchRename,
+    BranchDelete,
+    BranchSetTarget,
+    BranchAdopt,
+    SwitchInPlace,
+    Other(String),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// ```
@@ -85,6 +92,8 @@ pub struct RemovedNodeRecord {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct JournalEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_payload: Option<branch_payload::BranchUndoPayload>,
     pub schema: u32,
     pub op_id: String,
     #[serde(default)]
@@ -133,6 +142,7 @@ impl JournalEntry {
     )]
     pub fn new(verb: JournalVerb, undoable: bool, summary: impl Into<String>) -> Self {
         Self {
+            branch_payload: None,
             schema: JOURNAL_SCHEMA_VERSION,
             op_id: next_op_id(),
             verb,
@@ -161,7 +171,8 @@ impl JournalEntry {
         }
     }
     fn semantic_payload_eq(&self, other: &Self) -> bool {
-        self.verb == other.verb
+        self.branch_payload == other.branch_payload
+            && self.verb == other.verb
             && self.undoable == other.undoable
             && self.worktree_path == other.worktree_path
             && self.branch == other.branch
@@ -194,7 +205,10 @@ fn invalid(reason: impl ToString) -> WtError {
     }
 }
 fn validate(e: &JournalEntry) -> WtResult<()> {
-    if e.schema != JOURNAL_SCHEMA_VERSION || e.op_id.trim().is_empty() {
+    if e.schema != JOURNAL_SCHEMA_VERSION
+        || e.op_id.trim().is_empty()
+        || matches!(&e.verb, JournalVerb::Other(v) if v.is_empty())
+    {
         return Err(invalid("unsupported schema or missing operation ID"));
     }
     Ok(())
@@ -382,75 +396,6 @@ pub(crate) fn mark_entry_undone_locked(
     }
     Ok(())
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PendingEndpointView {
-    root: PathBuf,
-    admin: PathBuf,
-    branch: String,
-    oid: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PendingPromoteView {
-    id: String,
-    a: PendingEndpointView,
-    b: PendingEndpointView,
-    phase: String,
-    #[serde(default)]
-    undo_of_op_id: Option<String>,
-}
-pub(crate) struct PendingPromoteProtection {
-    idempotency_key: String,
-    pub(crate) undo_of_op_id: Option<String>,
-    exchange_refs: Vec<String>,
-}
-pub(crate) fn read_pending_promote_readonly(
-    common: &Path,
-) -> WtResult<Option<PendingPromoteProtection>> {
-    let bad = |reason: String| WtError::InvalidInput {
-        field: "promote-journal".into(),
-        reason,
-    };
-    let Some(bytes) = read_optional(common, "vwt/journal/promote.json", 1024 * 1024)
-        .map_err(|e| bad(e.to_string()))?
-    else {
-        return Ok(None);
-    };
-    let v: PendingPromoteView = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
-    if v.undo_of_op_id
-        .as_ref()
-        .is_some_and(|s| s.trim().is_empty())
-        || backup_refs::parse_promote_exchange_id(&v.id).is_none()
-        || !matches!(
-            v.phase.as_str(),
-            "planned" | "detach-b" | "switch-a" | "switch-b" | "done"
-        )
-        || v.a.root == v.b.root
-        || v.a.branch == v.b.branch
-        || [&v.a, &v.b].iter().any(|e| {
-            !e.root.is_absolute()
-                || !e.admin.is_absolute()
-                || e.branch.trim().is_empty()
-                || crate::git::validate_branch_name(&e.branch).is_err()
-                || !backup_refs::valid_oid(&e.oid)
-        })
-    {
-        return Err(bad("invalid promotion state".into()));
-    }
-    if v.phase == "done" {
-        return Ok(None);
-    }
-    let mut refs = Vec::new();
-    for (side, e) in [("a", v.a), ("b", v.b)] {
-        refs.extend(backup_refs::exchange_names(&e.branch, &v.id, side));
-    }
-    Ok(Some(PendingPromoteProtection {
-        idempotency_key: format!("promote:{}", v.id),
-        undo_of_op_id: v.undo_of_op_id,
-        exchange_refs: refs,
-    }))
-}
 #[derive(Debug, Default)]
 /// ```
 /// use vibe_wt::ops_journal::HistoryGcReport;
@@ -490,6 +435,8 @@ pub(super) fn gc_expired_history_with_hook(
         after_list_refs();
         let mut entries = list_entries(common)?;
         let pending = read_pending_promote_readonly(common)?;
+        let in_place = branch_payload::read_pending_in_place_readonly(common)?;
+        let branch_op = branch_payload::read_pending_branch_op_readonly(common)?;
         let merge = writers::read_pending_merge_undo_readonly(common)?;
         let floor = writers::floor(common, dry_run)?;
         let now = SystemTime::now()
@@ -500,7 +447,11 @@ pub(super) fn gc_expired_history_with_hook(
         let mut report = HistoryGcReport::default();
         let total = entries.len();
         entries.retain(|e| {
-            pending.as_ref().is_some_and(|p| {
+            in_place.as_ref().is_some_and(|m| {
+                e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
+            }) || branch_op.as_ref().is_some_and(|m| {
+                e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
+            }) || pending.as_ref().is_some_and(|p| {
                 e.idempotency_key.as_ref() == Some(&p.idempotency_key)
                     || p.undo_of_op_id.as_ref() == Some(&e.op_id)
             }) || merge.as_ref() == Some(&e.op_id)
@@ -511,6 +462,14 @@ pub(super) fn gc_expired_history_with_hook(
             .iter()
             .flat_map(|e| e.backup_refs.iter().cloned())
             .collect();
+        protected.extend(in_place.and_then(|m| m.backup_ref));
+        if let Some(branch_payload::PendingBranchOpMarker {
+            action: branch_payload::PendingBranchOpAction::Delete { backup_ref, .. },
+            ..
+        }) = branch_op
+        {
+            protected.insert(backup_ref);
+        }
         if let Some(p) = pending {
             protected.extend(p.exchange_refs)
         }

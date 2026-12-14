@@ -28,6 +28,8 @@ pub(super) struct Step {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Envelope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch_reason: Option<String>,
     schema: u32,
     pub common: String,
     pub id: String,
@@ -152,6 +154,7 @@ impl Envelope {
             });
         }
         let env = Self {
+            switch_reason: super::current_switch_reason(),
             schema: 1,
             common: common.into(),
             id,
@@ -206,6 +209,9 @@ impl Envelope {
             if let Some(p) = step.phase {
                 frame(&mut h, p.as_str().as_bytes());
             }
+        }
+        if let Some(r) = &self.switch_reason {
+            frame(&mut h, r.as_bytes());
         }
         Ok(format!("{:x}", h.finalize()))
     }

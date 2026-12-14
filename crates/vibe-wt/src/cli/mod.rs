@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
+mod branch;
 mod family;
+pub use branch::{BranchArgs, BranchCommand};
 pub use family::FamilyArgs;
 mod hooks;
 mod inspect;
@@ -31,13 +33,15 @@ pub use verbs::{
     RelocateArgs, SquashArgs, StatusArgs, SwapArgs, UndoArgs,
 };
 const TASK_GROUPED_AFTER_HELP: &str = "Task Groups:
-  Worktrees:             switch, init, remove, relocate, swap, sleep, wake
+  Worktrees:             switch, init, remove, relocate, swap, sleep, wake, branch
   Changes & Integration: diff, squash, rebase, advance, merge, publish
   Inspection & Recovery: status, list, family, undo, trash, df, doctor
   Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each";
 
 pub use hooks::{HookMode, HookRunArgs, HooksArgs, HooksSubcommand};
-pub use inspect::{EvalArgs, EvalContext, ListSort, StatuslineArgs, StatuslineFormat};
+pub use inspect::{
+    DfArgs, EvalArgs, EvalContext, ForEachArgs, ListSort, StatuslineArgs, StatuslineFormat,
+};
 pub use internal::{InternalArgs, InternalSubcommand};
 pub use shell::{ProfileArgs, ShellArgs, ShellInitArgs, ShellSubcommand};
 pub use step::{PushArgs, StepArgs, StepSubcommand};
@@ -160,6 +164,8 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum WtCommand {
+    /// Inspect and manage local branches.
+    Branch(BranchArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
     #[command(name = "syncdb", hide = true)]
     Syncdb(SyncDbArgs),
@@ -291,6 +297,12 @@ pub struct InitArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct SwitchArgs {
+    /// Switch branch in the current physical place.
+    #[arg(long, conflicts_with = "in_place", conflicts_with_all = ["path", "clobber", "child", "no_stash", "link_mode", "no_init", "until"])]
+    pub here: bool,
+    /// Switch branch in the selected physical place.
+    #[arg(long = "in", value_name = "PLACE", conflicts_with = "here", conflicts_with_all = ["path", "clobber", "child", "no_stash", "link_mode", "no_init", "until"])]
+    pub in_place: Option<String>,
     /// Lifetime for a new checkout: merged, agent-exit, pr-closed, manual or duration.
     #[arg(long)]
     pub until: Option<String>,
@@ -510,47 +522,4 @@ pub struct MergeArgs {
     /// Preserve the source worktree after merging.
     #[arg(long = "keep", alias = "no-remove")]
     pub keep: bool,
-}
-
-/// Arguments for `vwt df`.
-///
-/// ```
-/// use clap::Parser;
-/// use vibe_wt::cli::WtCli;
-///
-/// let cli = WtCli::try_parse_from(["vwt", "df", "--all", "--json"]).unwrap();
-/// assert!(cli.json);
-/// ```
-#[derive(Debug, Clone, Args)]
-#[command(long_about = None)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct DfArgs {
-    /// Aggregate disk usage across all registered repositories.
-    #[arg(long = "all")]
-    pub all: bool,
-}
-
-/// Arguments for `vwt for-each`.
-///
-/// ```
-/// use clap::Parser;
-/// use vibe_wt::cli::WtCli;
-///
-/// let cli = WtCli::try_parse_from(["vwt", "for-each", "--", "echo", "hi"]).unwrap();
-/// assert!(!cli.json);
-/// ```
-#[derive(Debug, Clone, Args)]
-#[command(long_about = None)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct ForEachArgs {
-    /// Capture bounded output for each worktree.
-    #[arg(long)]
-    pub capture_output: bool,
-    /// Direct argv executed inside each live worktree (JSON context written on stdin).
-    #[arg(last = true, required = true)]
-    pub argv: Vec<String>,
 }

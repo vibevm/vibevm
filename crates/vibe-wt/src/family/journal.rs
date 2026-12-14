@@ -285,6 +285,8 @@ pub fn commit_remove(s: &FamilyStore, id: &str) -> WtResult<()> {
         d.nodes.remove(&p.node_id);
         d.pending.remove(id);
         super::reconcile::sync_node_edits(d);
+        super::reconcile_branches::refresh(d, &s.common)?;
+        d.sync_legacy_nodes();
         Ok(())
     })
     .map(|_| ())

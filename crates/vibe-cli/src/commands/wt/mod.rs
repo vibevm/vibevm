@@ -138,7 +138,7 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         {
             if !ctx.is_quiet() {
                 eprintln!(
-                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap, sleep, wake\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each\n\nRun `vibe wt --help` for all commands and options."
+                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap, sleep, wake, branch\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each\n\nRun `vibe wt --help` for all commands and options."
                 );
             }
             return Ok(2);
@@ -237,7 +237,29 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
                     })
                     .collect::<String>()
             };
-            if report.get("worktree_path").is_some() {
+            if report["in_place"].as_bool() == Some(true) {
+                let dry = report["dry_run"].as_bool() == Some(true);
+                println!(
+                    "{} place {} to branch {} at {}",
+                    if dry { "Would switch" } else { "Switched" },
+                    text(if dry {
+                        "place_label"
+                    } else {
+                        "display_coordinate"
+                    }),
+                    text("branch"),
+                    text("target_path")
+                );
+                if report["resource_state_warning"].is_string() {
+                    eprintln!(
+                        "Warning: {}",
+                        text("resource_state_warning").replace(
+                            "recreate with: vwt resources recreate ",
+                            "recreate with: vibe wt resources recreate "
+                        )
+                    );
+                }
+            } else if report.get("worktree_path").is_some() {
                 println!(
                     "{} {} (slot {})",
                     if report["dry_run"].as_bool() == Some(true) {

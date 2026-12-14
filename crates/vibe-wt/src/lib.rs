@@ -25,6 +25,11 @@ pub mod lifetime;
 pub mod list;
 pub mod lock_guard;
 pub mod ops_advance;
+pub mod ops_branch;
+pub use ops_branch::{
+    BranchActionReport, BranchListEntry, BranchListReport, run_branch_adopt, run_branch_create,
+    run_branch_delete, run_branch_list, run_branch_rename, run_branch_set_target,
+};
 pub mod ops_dry_run;
 pub mod ops_inspect;
 pub mod ops_journal;
@@ -84,8 +89,10 @@ pub use ops_remove::{
     RemoveOptions, RemoveReport, parse_duration_secs, run_prune, run_remove,
 };
 pub use ops_switch::{
-    InitHydratedEntry, InitOptions, InitReport, SwitchOptions, SwitchReport,
-    finalize_pending_child, mark_pending_child_partial, run_init, run_switch,
+    InPlaceSwitchDryRunReport, InPlaceSwitchOptions, InPlaceSwitchReport, InitHydratedEntry,
+    InitOptions, InitReport, ResourcesRecreateReport, SwitchOptions, SwitchReport,
+    finalize_pending_child, mark_pending_child_partial, preview_switch_in_place, run_init,
+    run_resources_recreate, run_switch, run_switch_in_place,
 };
 pub use ops_trash::{
     DrainReport, StagedTrash, drain_trash, drain_trash_with_placeholder, remove_tree_nofollow,

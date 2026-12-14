@@ -122,3 +122,38 @@ pub(super) fn resolve_or_create_target(
         clobbered_backup,
     })
 }
+
+impl SwitchOptions {
+    /// Resolve a CLI target without weakening the domain's required branch/path.
+    ///
+    /// ```
+    /// use vibe_wt::SwitchOptions;
+    /// assert_eq!(SwitchOptions::require_target(Some("main".into()))?, "main");
+    /// assert!(SwitchOptions::require_target(None).is_err());
+    /// # Ok::<(), vibe_wt::WtError>(())
+    /// ```
+    pub fn require_target(target: Option<String>) -> WtResult<String> {
+        target.ok_or(WtError::FeatureUnavailable {
+            feature: if cfg!(feature = "tui") {
+                "interactive terminal"
+            } else {
+                "tui"
+            },
+            action: "switch without a target",
+            hint: "use vwt list --json and vwt switch <branch>",
+        })
+    }
+}
+
+pub(super) fn attached(r: &RepoContext, path: &Path) -> WtResult<Option<String>> {
+    let out = r.git(path, &["symbolic-ref", "-q", "--short", "HEAD"])?;
+    match out.status_code {
+        Some(0) => Ok(Some(out.stdout_trimmed())),
+        Some(1) => Ok(None),
+        code => Err(WtError::Git {
+            args: "symbolic-ref -q HEAD".into(),
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+            code,
+        }),
+    }
+}

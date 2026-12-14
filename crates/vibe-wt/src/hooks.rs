@@ -52,6 +52,28 @@ pub(crate) fn with_scheduling<T>(
 }
 
 mod phase;
+thread_local! { static SWITCH_REASON: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
+/// Bind a switch reason to this execution scope, restoring it even on unwind.
+/// ```
+/// vibe_wt::hooks::with_switch_reason(Some("in-place"), || assert_eq!(vibe_wt::hooks::current_switch_reason().as_deref(), Some("in-place")));
+/// ```
+pub fn with_switch_reason<T>(reason: Option<&str>, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SWITCH_REASON.set(self.0.take());
+        }
+    }
+    let _guard = Restore(SWITCH_REASON.replace(reason.map(str::to_owned)));
+    run()
+}
+/// Current invocation's switch reason, independent of inherited environment values.
+/// ```
+/// assert!(vibe_wt::hooks::current_switch_reason().is_none());
+/// ```
+pub fn current_switch_reason() -> Option<String> {
+    SWITCH_REASON.with(|r| r.borrow().clone())
+}
 pub use phase::HookPhase;
 pub mod resources;
 pub mod unreleased;

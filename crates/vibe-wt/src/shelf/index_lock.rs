@@ -32,7 +32,11 @@ impl RealIndexLock {
             .write(true)
             .create_new(true)
             .open(&lock_path)
-            .map_err(|e| WtError::io(&lock_path, e))?;
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    WtError::SafetyGate { gate: "git-index-locked".into(), path: lock_path.clone(), reason: format!("Git index lock `{}` exists (another Git process may be running, or a prior process crashed while updating the index); wait for active Git commands to finish, remove stale `{}` if none are running, and re-run to resume recovery", lock_path.display(), lock_path.display()) }
+                } else { WtError::io(&lock_path, e) }
+            })?;
         Ok(Self {
             index_path,
             lock_path,

@@ -89,7 +89,7 @@ pub fn verify_family_invariants(
     let inv = inventory::read_readonly(common)?;
     let live: BTreeMap<_, _> = inv
         .iter()
-        .filter(|(_, w)| !w.prunable && std::path::Path::new(&w.path).exists())
+        .filter(|(_, w)| !w.prunable && (w.locked || std::path::Path::new(&w.path).exists()))
         .map(|(id, w)| (id.as_str(), (w.path.as_str(), inventory::observed(w).0)))
         .collect();
     let places: BTreeMap<_, _> = doc

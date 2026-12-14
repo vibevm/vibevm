@@ -350,3 +350,73 @@ pub(crate) fn linked_fixture() -> (tempfile::TempDir, RepoContext, PathBuf) {
     .unwrap();
     (t, repo, linked)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingEndpointView {
+    root: PathBuf,
+    admin: PathBuf,
+    branch: String,
+    oid: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingPromoteView {
+    id: String,
+    a: PendingEndpointView,
+    b: PendingEndpointView,
+    phase: String,
+    #[serde(default)]
+    undo_of_op_id: Option<String>,
+}
+pub(crate) struct PendingPromoteProtection {
+    pub(crate) idempotency_key: String,
+    pub(crate) undo_of_op_id: Option<String>,
+    pub(crate) exchange_refs: Vec<String>,
+}
+pub(crate) fn read_pending_promote_readonly(
+    common: &Path,
+) -> WtResult<Option<PendingPromoteProtection>> {
+    let bad = |reason: String| WtError::InvalidInput {
+        field: "promote-journal".into(),
+        reason,
+    };
+    let Some(bytes) = read_optional(common, "vwt/journal/promote.json", 1024 * 1024)
+        .map_err(|e| bad(e.to_string()))?
+    else {
+        return Ok(None);
+    };
+    let v: PendingPromoteView = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
+    if v.undo_of_op_id
+        .as_ref()
+        .is_some_and(|s| s.trim().is_empty())
+        || backup_refs::parse_promote_exchange_id(&v.id).is_none()
+        || !matches!(
+            v.phase.as_str(),
+            "planned" | "detach-b" | "switch-a" | "switch-b" | "done"
+        )
+        || v.a.root == v.b.root
+        || v.a.branch == v.b.branch
+        || [&v.a, &v.b].iter().any(|e| {
+            !e.root.is_absolute()
+                || !e.admin.is_absolute()
+                || e.branch.trim().is_empty()
+                || crate::git::validate_branch_name(&e.branch).is_err()
+                || !backup_refs::valid_oid(&e.oid)
+        })
+    {
+        return Err(bad("invalid promotion state".into()));
+    }
+    if v.phase == "done" {
+        return Ok(None);
+    }
+    let mut refs = Vec::new();
+    for (side, e) in [("a", v.a), ("b", v.b)] {
+        refs.extend(backup_refs::exchange_names(&e.branch, &v.id, side));
+    }
+    Ok(Some(PendingPromoteProtection {
+        idempotency_key: format!("promote:{}", v.id),
+        undo_of_op_id: v.undo_of_op_id,
+        exchange_refs: refs,
+    }))
+}
