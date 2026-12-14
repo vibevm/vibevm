@@ -309,7 +309,7 @@ pub fn format_user_error(err: &WtError) -> String {
                 occupant_branch.as_deref().unwrap_or("detached HEAD")
             ),
             &format!(
-                "run `vwt switch {} --path <dir>` or `vwt move {} --reapply-template`",
+                "run `vwt switch {} --path <dir>` or `vwt relocate {} --reapply-template`",
                 quote_arg_str(requested_branch),
                 quote_arg_str(&path.to_string_lossy())
             ),

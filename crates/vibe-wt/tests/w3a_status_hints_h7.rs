@@ -98,7 +98,11 @@ fn branch_vs_folder_drift_after_git_switch_c_reports_accurate_unchecked_out_and_
             "{e}"
         );
         let msg = format_user_error(&e);
-        assert!(msg.contains("vwt switch feat/a --path") && msg.contains("--reapply-template"));
+        assert!(
+            msg.contains("vwt switch feat/a --path")
+                && msg.contains("vwt relocate ")
+                && msg.contains("--reapply-template")
+        );
     }
     opts.path = Some(p.join(".git/inside"));
     assert!(matches!(
@@ -250,6 +254,7 @@ fn format_user_error_covers_all_variants_preserves_multiline_newlines_and_strips
                 m.contains("borrower:path -> donor:path") && m.contains("use caller remedy")
             ),
             WorktreeNotFound { .. } => assert!(m.contains("vwt switch -c feat/missing")),
+            WorktreePathOccupied { .. } => assert!(m.contains("vwt relocate ")),
             HookApprovalRequired { .. } => assert!(m.contains("vwt hooks approve")),
             DirtyWorktree { .. } => assert!(m.contains("refs/vwt/backup/")),
             _ => {}

@@ -20,6 +20,10 @@ pub(super) fn remove_options(mode: Removal) -> RemoveOptions {
 }
 impl WorktreeJobRequest {
     pub(in crate::commands::workspace_tui) fn execute(&self, env: &WtEnv) -> Result<String> {
+        self.execute_inner(env)
+            .map_err(crate::commands::wt::sanitize_wt_anyhow)
+    }
+    fn execute_inner(&self, env: &WtEnv) -> Result<String> {
         let repo = self.verify()?;
         let cwd = &self.target.canonical_path;
         self.check_cwd(&Path::new(".").canonicalize()?)?;
@@ -100,5 +104,55 @@ impl WorktreeJobRequest {
                 )
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn execute_formats_worktree_errors() -> Result<()> {
+        use std::{
+            process::Command,
+            time::{Duration, Instant},
+        };
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        for args in [
+            vec!["init", "-qb", "main"],
+            vec![
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "base",
+            ],
+        ] {
+            ensure!(
+                Command::new("git")
+                    .current_dir(&root)
+                    .args(args)
+                    .status()?
+                    .success()
+            );
+        }
+        let mut app = WorkspaceApp::new(Screen::Worktrees, None, root.clone(), None, true);
+        ensure!(app.refresh_worktrees(Some((root.join(".git"), root))));
+        let start = Instant::now();
+        while app.worktrees.focus.is_some() {
+            app.probe_tick();
+            ensure!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let job = app.lifecycle_request(WorktreeCommand::Remove)?;
+        let msg = job.execute(&WtEnv::empty()).unwrap_err().to_string();
+        assert!(
+            msg.contains("Why:") && msg.contains("Fix:") && !msg.contains("spec://"),
+            "{msg}"
+        );
+        Ok(())
     }
 }

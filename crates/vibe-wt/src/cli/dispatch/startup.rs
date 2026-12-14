@@ -117,7 +117,7 @@ pub(super) fn resolve_readonly_cwd(args: &WtCli) -> WtResult<PathBuf> {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()> {
-    use crate::selector::{resolve_effective_port_slot, unlocked_slot_map};
+    use crate::ops_inspect::{StatusBranchState as Branch, StatusDirtyState as Dirty};
     crate::git::audit::without_preview_writes(|| {
         let cwd = match chdir {
             Some(d) => d.to_owned(),
@@ -125,32 +125,85 @@ pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()>
                 .or_else(|e| env.repo_root_hint.clone().ok_or(e))
                 .map_err(|e| WtError::io(".", e))?,
         };
-        match crate::RepoContext::discover(&cwd) {
-            Ok(r) if r.worktree_root.is_some() => {
-                let wt = r.worktree_root.as_deref().unwrap_or(&cwd);
-                let slot = resolve_effective_port_slot(&r, &unlocked_slot_map(&r), wt)
-                    .map_or_else(|| "-".into(), |s| s.to_string());
-                let branch = r
-                    .list_worktrees()?
-                    .into_iter()
-                    .find(|w| w.path == wt)
-                    .and_then(|w| w.branch)
-                    .unwrap_or_else(|| "(detached)".into());
-                let dirty = crate::ops_remove::gates::dirty_files_porcelain_z(&r, wt)?;
+        let s = crate::ops_inspect::run_status(&cwd, env, None)?;
+        let name = safe_text(s.repo_name.as_deref().unwrap_or("-"));
+        if !s.in_repository {
+            println!("Not inside a Git repository.");
+        } else if let Some(wt) = &s.worktree_path {
+            let branch = match &s.branch_state {
+                Branch::Attached { branch, .. } => branch.clone(),
+                Branch::Detached { head_oid } => format!("detached {head_oid:.8}"),
+                Branch::Unborn { branch } => format!("{branch} (unborn)"),
+                Branch::None => "(none)".into(),
+            };
+            let slot = s.slot.map_or_else(|| "-".into(), |n| n.to_string());
+            let primary = if s.is_primary { ", primary" } else { "" };
+            let dirty = match s.dirty_state {
+                Dirty::Clean => "clean".into(),
+                Dirty::Dirty { count, .. } => format!("{count} uncommitted change(s)"),
+                Dirty::Unknown { .. } => "external filter configured".into(),
+            };
+            println!("Repository: {name}");
+            println!(
+                "Worktree:   {} ({}, slot {slot}{primary}, {dirty})",
+                safe_text(&wt.display().to_string()),
+                safe_text(&branch)
+            );
+            if s.family_node_id.is_some()
+                || s.family_parent_branch.is_some()
+                || s.family_children_count > 0
+            {
+                let parent = s
+                    .family_parent_branch
+                    .as_ref()
+                    .map(|p| format!(", parent {}", safe_text(p)))
+                    .unwrap_or_default();
                 println!(
-                    "Repository: {}\nWorktree: {} ({}, slot {slot}, {} changes)",
-                    safe_text(&r.repo_name),
-                    safe_text(&wt.display().to_string()),
-                    safe_text(&branch),
-                    dirty.len()
+                    "Family:     node {}{parent}, {} child(ren)",
+                    safe_text(s.family_node_id.as_deref().unwrap_or("-")),
+                    s.family_children_count
                 );
             }
-            Ok(_) | Err(WtError::NotAGitRepo { .. }) => println!("Not inside a Git worktree."),
-            Err(e) => return Err(e),
+            if let Some(target) = &s.effective_target {
+                let target = safe_text(target);
+                if s.integrated_into_target {
+                    println!("Target:     integrated into {target}");
+                } else {
+                    println!(
+                        "Target:     +{} / -{} vs {target}",
+                        s.ahead_of_target, s.behind_target
+                    );
+                }
+            }
+            if let Some(op) = &s.git_operation_in_progress {
+                println!("Git op:     {} in progress", safe_text(op));
+            }
+            if let Some(l) = &s.active_lease {
+                let since = crate::display::format_lease_since(l.acquired_at_epoch_secs);
+                println!(
+                    "Lease:      {} (pid {}, since {})",
+                    safe_text(&l.agent),
+                    l.pid,
+                    safe_text(&since)
+                );
+            }
+            if s.hooks.active_recorded_count > 0 {
+                println!("Hooks:      {} running", s.hooks.active_recorded_count);
+            }
+        } else {
+            println!("Repository: {name} (bare)");
         }
-        println!(
-            "Hint: run `vwt switch` to pick or create a worktree, or `vwt --help` for commands."
-        );
+        if s.trash.ready_entries > 0 {
+            println!(
+                "Trash:      {} recoverable folder(s)",
+                s.trash.ready_entries
+            );
+        }
+        if let Some(u) = &s.recent_undo {
+            println!("Recent undo: {}", safe_text(u));
+        }
+        println!("Next: {}", safe_text(&s.next_step_hint));
+        println!("Tip:  run `vwt switch` to pick a branch, or `vwt --help` for commands.");
         Ok(())
     })
 }

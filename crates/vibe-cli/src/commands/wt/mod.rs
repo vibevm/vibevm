@@ -80,6 +80,38 @@ fn mutation_cwd(
 }
 
 pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
+    run_inner(ctx, args, offline).map_err(sanitize_wt_anyhow)
+}
+
+pub(crate) fn sanitize_wt_anyhow(err: anyhow::Error) -> anyhow::Error {
+    use vibe_wt::display::{format_user_error, strip_spec_uris};
+    if crate::exit_code::is_cancelled(&err) {
+        return err;
+    }
+    for (idx, cause) in err.chain().enumerate() {
+        if let Some(wt) = cause.downcast_ref::<WtError>() {
+            let rendered = format_user_error(wt);
+            if idx == 0 {
+                return anyhow::Error::msg(rendered);
+            }
+            let outer: Vec<_> = err
+                .chain()
+                .take(idx)
+                .map(|c| strip_spec_uris(&c.to_string()))
+                .filter(|s| !s.is_empty())
+                .collect();
+            return anyhow::Error::msg(format!("{}: {rendered}", outer.join(": ")));
+        }
+    }
+    let full = format!("{err:#}");
+    if full.contains("spec://") {
+        anyhow::Error::msg(strip_spec_uris(&full))
+    } else {
+        err
+    }
+}
+
+fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     let mut env = WtEnv::from_process();
     if args.config.is_some() {
         env.config_path.clone_from(&args.config);
@@ -105,7 +137,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         {
             if !ctx.is_quiet() {
                 eprintln!(
-                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, move, swap\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: list, family, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, shell\n\nRun `vibe wt --help` for all commands and options."
+                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, shell\n\nRun `vibe wt --help` for all commands and options."
                 );
             }
             return Ok(2);
@@ -300,5 +332,38 @@ fn print_project(p: &ProjectReport) {
         println!("Boot prefix needs rebuild (vibe prompt build)");
     } else {
         println!("Hydrated {} boot files", p.prefix.hydrated_files);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sanitizer_preserves_context_and_cancellation() {
+        let missing = || {
+            anyhow::Error::new(WtError::WorktreeNotFound {
+                query: "missing".into(),
+            })
+        };
+        let direct = sanitize_wt_anyhow(missing()).to_string();
+        assert!(
+            direct.contains("Why:") && direct.contains("Fix:") && !direct.contains("spec://"),
+            "{direct}"
+        );
+        let wrapped = sanitize_wt_anyhow(missing().context("outer host context (spec://internal)"));
+        assert_eq!(wrapped.to_string(), format!("outer host context: {direct}"));
+        let other =
+            sanitize_wt_anyhow(anyhow::anyhow!("failure (spec://internal)").context("outer"));
+        assert_eq!(other.to_string(), "outer: failure");
+        let interrupted = dialoguer::Error::from(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "the question was interrupted",
+        ));
+        let cancelled = sanitize_wt_anyhow(anyhow::Error::new(interrupted).context("prompt"));
+        assert!(crate::exit_code::is_cancelled(&cancelled));
+        assert_eq!(
+            crate::exit_code::as_exit_code(&cancelled),
+            std::process::ExitCode::from(130)
+        );
     }
 }

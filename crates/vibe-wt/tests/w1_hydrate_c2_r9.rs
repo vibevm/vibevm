@@ -119,7 +119,7 @@ fn c2_skips_directory_and_dangling_symlinks_across_four_modes_and_nested_fast_pa
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{stderr}");
-        assert!(stderr.contains("vwt warning: skipped directory symlink 'target' -> 'missing' in auto mode (shared or unverified symlink target is not cloned across worktrees)"),"{stderr}");
+        assert!(stderr.contains("vwt warning: skipped directory symlink 'target' -> 'missing' in auto mode so builds here cannot overwrite a shared target; your build system will create a fresh 'target' directory automatically"),"{stderr}");
     }
 }
 use vibe_reflink::{CapabilityCache, LinkMode};

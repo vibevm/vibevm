@@ -292,7 +292,7 @@ pub enum WtError {
     )]
     BranchNotCheckedOut { branch: String },
     /// An existing checkout occupies the computed destination.
-    #[error("cannot open `{requested_branch}` at `{path}` because that folder overlaps an active worktree currently on `{}`; run `vwt switch {requested_branch} --path <dir>` to open `{requested_branch}` elsewhere, or `vwt move {path} --reapply-template` to relocate the existing folder (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)", occupant_branch.as_deref().unwrap_or("detached HEAD"))]
+    #[error("cannot open `{requested_branch}` at `{path}` because that folder overlaps an active worktree currently on `{}`; run `vwt switch {requested_branch} --path <dir>` to open `{requested_branch}` elsewhere, or `vwt relocate {path} --reapply-template` to relocate the existing folder (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)", occupant_branch.as_deref().unwrap_or("detached HEAD"))]
     WorktreePathOccupied {
         requested_branch: String,
         path: PathBuf,

@@ -346,7 +346,8 @@ pub(crate) fn finish(
     if strategy != Strategy::Keep
         && let Err(e) = lease.verify(repo)
     {
-        eprintln!("Worktree retained: {e:#}");
+        let clean = crate::commands::wt::sanitize_wt_anyhow(e);
+        eprintln!("Worktree retained: {clean}");
         strategy = Strategy::Keep;
     }
     if strategy == Strategy::Ask {

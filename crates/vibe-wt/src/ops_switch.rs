@@ -46,7 +46,6 @@ pub(crate) use history::branch_exists;
 use history::{
     atomic_clobber_backup, compute_cd_path, compute_destination_path, read_previous_worktree,
     record_switch_history, spawn_execute_command, strip_trailing_slash,
-    validate_candidate_worktree_path,
 };
 use init::{init_worktree_without_post_init, load_approvals, register_repo_in_env};
 

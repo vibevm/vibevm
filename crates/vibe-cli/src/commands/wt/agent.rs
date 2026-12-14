@@ -81,6 +81,7 @@ pub(crate) fn run_picker(ctx: &Context, path: &Path, env: &WtEnv, offline: bool)
         offline,
         vec!["--pick-launcher".into(), "--worktree".into(), path.into()],
     )
+    .map_err(super::sanitize_wt_anyhow)
 }
 use launch::{
     worktree_exit::{self, WorktreeLease},
@@ -205,8 +206,12 @@ pub(crate) fn launch_request(
     cwd: &Path,
     env: &WtEnv,
     yes: bool,
-    mut request: Request,
+    request: Request,
 ) -> Result<i32> {
+    launch_inner(ctx, cwd, env, yes, request).map_err(super::sanitize_wt_anyhow)
+}
+fn launch_inner(ctx: &Context, cwd: &Path, env: &WtEnv, yes: bool, req: Request) -> Result<i32> {
+    let mut request = req;
     let interactive = worktree_exit::is_interactive_session(ctx);
     let resolved_cwd = match request.source_dir.as_deref() {
         Some(raw) => launch::resolve_explicit_dir(cwd, raw, "--source-dir")?,

@@ -12,8 +12,8 @@ fn vibe_wt_non_tty_usage_lists_wave2_canonical_verbs() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     for expected in [
         "  Changes & Integration: diff, squash, rebase, advance, merge, publish",
-        "  Worktrees:             switch, init, remove, move, swap",
-        "  Inspection & Recovery: list, family, trash, df, doctor",
+        "  Worktrees:             switch, init, remove, relocate, swap",
+        "  Inspection & Recovery: status, list, family, undo, trash, df, doctor",
         "  Agents & Maintenance:  agent, prune, hooks, shell",
     ] {
         assert!(

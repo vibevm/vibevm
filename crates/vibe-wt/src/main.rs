@@ -60,9 +60,9 @@ fn run(mut argv: Vec<OsString>, env: &WtEnv, json_err: &mut bool) -> WtResult<i3
                 } else if !parsed.quiet {
                     eprintln!(
                         "Usage: vwt [OPTIONS] <COMMAND>\nTask Groups:
-  Worktrees: switch, init, remove, move, swap
+  Worktrees: switch, init, remove, relocate, swap
   Changes & Integration: diff, squash, rebase, advance, merge, publish
-  Inspection & Recovery: list, family, trash, df, doctor
+  Inspection & Recovery: status, list, family, undo, trash, df, doctor
   Agents & Maintenance: agent, prune, hooks, shell, for-each"
                     );
                 }
@@ -125,13 +125,11 @@ fn main() {
         Ok(code) => code,
         Err(WtError::CommandExit { code, .. }) => code.unwrap_or(1),
         Err(err) => {
+            let rendered = vibe_wt::display::format_user_error(&err);
             if json_err {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"ok":false,"error":err.to_string()})
-                );
+                eprintln!("{}", serde_json::json!({"ok":false,"error":rendered}));
             } else {
-                eprintln!("vwt error: {err}");
+                eprintln!("vwt error: {rendered}");
             }
             1
         }

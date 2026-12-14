@@ -79,13 +79,6 @@ pub(crate) fn compute_destination_path(
     Ok(canonicalize_with_parents(&candidate))
 }
 
-pub(crate) fn validate_candidate_worktree_path(
-    repo: &RepoContext,
-    worktrees: &[WorktreeInfo],
-    candidate: &Path,
-) -> WtResult<()> {
-    validate_candidate_worktree_path_for_branch(repo, worktrees, candidate, None)
-}
 pub(crate) fn validate_candidate_worktree_path_for_branch(
     repo: &RepoContext,
     worktrees: &[WorktreeInfo],

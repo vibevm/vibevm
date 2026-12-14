@@ -159,6 +159,11 @@ fn inspect(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<StatusRepo
             .as_deref()
             .map(git::canonicalize_with_parents),
         trash: read_trash_summary(common)?,
+        recent_undo: crate::ops_journal::list_entries(common)?
+            .into_iter()
+            .rev()
+            .find(|e| e.undoable && e.undone_at_ms.is_none())
+            .map(|e| format!("{} ({})", e.summary, e.op_id)),
         ..Default::default()
     };
     if target.is_none() && repo.worktree_root.is_none() {

@@ -395,7 +395,7 @@ fn init_worktree_with_plan_and_force(
             && !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json)
         {
             eprintln!(
-                "Synced donor timestamps on {synced_source_mtimes} unchanged tracked source file(s)."
+                "Preserved build timestamps on {synced_source_mtimes} unchanged source file(s) so incremental builds stay warm."
             );
         }
         for entry in report.entries {
