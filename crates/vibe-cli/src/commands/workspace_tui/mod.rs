@@ -7,8 +7,10 @@ mod chrome;
 mod clipboard;
 pub(crate) mod contrib;
 mod contrib_bridge;
+mod header_coords;
 mod help_modal;
 mod jobs;
+mod keyboard_modal;
 mod mouse;
 mod omni;
 mod persistence;
@@ -91,6 +93,12 @@ pub(crate) struct WorkspaceApp {
     layout: Option<tui_store::TuiStoreLayout>,
     tree_origin: Option<TreeOrigin>,
     checkouts: search_worktrees::CheckoutIndex,
+    header_coords: header_coords::HeaderCoordsCache,
+    keyboard_prefs: super::tree::tui::settings::ui_prefs::KeyboardPrefs,
+    layout_map: super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap,
+    keyboard_modal: Option<keyboard_modal::KeyboardModal>,
+    physical_supported: bool,
+    keyboard_hint_shown: bool,
     inventory_gen: u64,
     search_fts: search_fts::Provider,
     cache: cache_bridge::CachePanel,
@@ -150,6 +158,11 @@ impl WorkspaceApp {
         let settings = TreeSettings::new();
         let prefs = settings.load();
         let (_, worktree_prefs) = read_ui_prefs(&prefs);
+        let keyboard_prefs = super::tree::tui::settings::ui_prefs::read_keyboard_prefs(&prefs);
+        let layout_map = super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap::from_ids(
+            &keyboard_prefs.layouts,
+            keyboard_prefs.custom_shift_digits,
+        );
         let theme = settings.theme(&prefs);
         let tree = tree.map(|tree| {
             let mut app = TreeApp::new(tree);
@@ -177,6 +190,12 @@ impl WorkspaceApp {
             layout: None,
             tree_origin: None,
             checkouts: Default::default(),
+            header_coords: Default::default(),
+            keyboard_prefs,
+            layout_map,
+            keyboard_modal: None,
+            physical_supported: false,
+            keyboard_hint_shown: false,
             inventory_gen: 0,
             search_fts: Default::default(),
             cache: Default::default(),
@@ -213,6 +232,7 @@ impl WorkspaceApp {
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
         }
+        app.refresh_header_coords();
         app
     }
 }
@@ -487,3 +507,6 @@ mod settings_screen_tests;
 #[cfg(test)]
 #[path = "shell_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod tests_header_and_shell;

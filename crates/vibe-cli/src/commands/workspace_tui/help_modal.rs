@@ -94,8 +94,8 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
     let mut rows = vec![
         l.tr("◆ Workspace", "◆ Рабочая область"),
         l.tr(
-            "1–7 / F4   Switch screens       F9   Settings",
-            "1–7 / F4   Сменить экран       F9   Настройки",
+            "1 Projects · Shift+1..3 · 2–9 Screens · 0 Settings",
+            "1 Проекты · Shift+1..3 · 2–9 Экраны · 0 Настройки",
         ),
         l.tr(
             "F1 / Ctrl+P / Ctrl+Shift+P / Shift twice   Search everywhere",
@@ -109,6 +109,11 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     let keybar;
     rows.extend(match s {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log | Screen::Branches => [
+            s.label(l, false),
+            s.stub_description(l).unwrap_or(""),
+            "F1: Search · 0: Settings",
+        ],
         Screen::Worktrees => {
             keybar = super::worktrees::format_keybar(false, l, false);
             [
@@ -158,7 +163,7 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             ),
         ],
         Screen::Contribute => [
-            l.tr("◆ Contribute", "◆ Контрибьютор"),
+            l.tr("◆ Contributions", "◆ Вклад"),
             l.tr(
                 "Tab   Panes     Space   Stage     +   Add package",
                 "Tab   Панели     Пробел   Выбрать     +   Добавить пакет",

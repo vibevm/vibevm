@@ -14,6 +14,14 @@ pub(crate) enum WorktreeView {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Action {
+    KeyboardAssistant,
+    TerminalKeyProbe,
+    SlotOpenDual,
+    SlotRelabel,
+    SlotPurge,
+    SlotMoreColumns,
+    SlotFewerColumns,
+    SlotVirtualPlaces,
     Publish,
     Create,
     Add,

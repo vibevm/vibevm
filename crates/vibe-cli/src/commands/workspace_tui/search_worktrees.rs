@@ -39,12 +39,14 @@ impl Checkout {
 #[derive(Clone)]
 pub(super) struct CheckoutIndex {
     roots: Arc<BTreeMap<PathBuf, Checkout>>,
+    place_labels: Arc<BTreeMap<PathBuf, String>>,
     policy: WorktreeColorPolicy,
 }
 impl Default for CheckoutIndex {
     fn default() -> Self {
         Self {
             roots: Default::default(),
+            place_labels: Default::default(),
             policy: WorktreeColorPolicy {
                 color_heuristic: true,
                 monochrome_role: Default::default(),
@@ -66,6 +68,7 @@ impl CheckoutIndex {
         roots.extend(app.worktrees.checkouts().map(|row| (row.path.clone(), row)));
         Self {
             roots: Arc::new(roots),
+            place_labels: Default::default(),
             policy: app.color_policy,
         }
     }
@@ -84,6 +87,17 @@ impl CheckoutIndex {
             }),
         )?;
         self.roots.get(root)
+    }
+    pub(super) fn set_place_label(&mut self, path: PathBuf, label: String) {
+        Arc::make_mut(&mut self.place_labels).insert(path, label);
+    }
+    pub(super) fn place_display_label(&self, row: &Checkout) -> String {
+        self.place_labels
+            .get(&row.path)
+            .map(|s| repos::safe_text(s))
+            .unwrap_or_else(|| {
+                repos::safe_text(&row.path.file_name().unwrap_or_default().to_string_lossy())
+            })
     }
     pub fn accent(&self, row: &Checkout, theme: &Theme) -> ratatui_core::style::Style {
         theme.worktree_accent(row.slot.unwrap_or_default(), 0, &self.policy)
@@ -159,6 +173,7 @@ impl WorkspaceApp {
         self.repos.checkouts = self.checkouts.clone();
         self.contrib.checkouts = self.checkouts.clone();
         self.omni.search.checkouts = self.checkouts.clone();
+        self.refresh_header_coords();
     }
 }
 pub(super) fn usable(path: &Path) -> bool {

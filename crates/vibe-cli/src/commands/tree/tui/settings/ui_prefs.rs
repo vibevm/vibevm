@@ -269,6 +269,20 @@ pub(in crate::commands) fn set_worktree_pref_key(
     write_pref_l1(paths, key, value)
 }
 
+pub(in crate::commands) fn set_keyboard_pref_key(
+    paths: &LayerPaths,
+    key: &str,
+    value: toml::Value,
+) -> Result<ModeWriteOutcome> {
+    anyhow::ensure!(
+        matches!(
+            key,
+            KEYBOARD_LAYOUTS | KEYBOARD_CUSTOM_SHIFT_DIGITS | KEYBOARD_HINT_DISMISSED
+        ),
+        "not a keyboard preference"
+    );
+    write_pref_l1(paths, key, value)
+}
 fn write_pref_l1(paths: &LayerPaths, key: &str, value: toml::Value) -> Result<ModeWriteOutcome> {
     let schema = super::build_schema();
     let mut raw = load_all(&paths.l1, &paths.l2, &paths.l3)?;

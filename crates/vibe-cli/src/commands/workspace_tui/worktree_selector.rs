@@ -302,6 +302,11 @@ impl WorkspaceApp {
             || matches!(
                 action,
                 Action::ToggleShellMode
+                    | Action::TerminalKeyProbe
+                    | Action::SlotOpenDual
+                    | Action::SlotMoreColumns
+                    | Action::SlotFewerColumns
+                    | Action::SlotVirtualPlaces
                     | Action::Open(_)
                     | Action::SetWorktreeView(_)
                     | Action::ToggleWorktreeColor
@@ -313,6 +318,9 @@ impl WorkspaceApp {
     // Admit only inspection gestures, not arbitrary input into those controllers.
     pub(super) fn allow_tab_key(&self, key: KeyEvent) -> bool {
         !self.is_selector()
+            || (self.active == Screen::Settings
+                && key.modifiers.is_empty()
+                && key.code == KeyCode::Char('t'))
             || matches!(self.active, Screen::Worktrees | Screen::Files)
             || (key.modifiers == KeyModifiers::NONE
                 && matches!(

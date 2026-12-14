@@ -1,16 +1,16 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 #[test]
-fn vfs3_seven_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path_transfer()
+fn vfs3_twelve_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path_transfer()
 -> Result<()> {
     let mut a = app(Some(tree()), UiLang::En);
     let full = snapshot_headless(&mut a, 170, 25, &[])?;
     for s in Screen::ORDER {
         assert!(
             full.lines()
-                .next()
+                .nth(1)
                 .unwrap()
-                .contains(&format!("[{}]", s.digit()))
+                .contains(&format!("{} ", s.digit()))
         )
     }
     let _ = shell::handle(&key(KeyCode::F(11)), &mut a)?;
@@ -21,7 +21,7 @@ fn vfs3_seven_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path_
             .lines()
             .next()
             .unwrap()
-            .contains("[2] Worktrees")
+            .contains("5 Worktrees")
     );
     assert!(a.navigate(Screen::Repos, NavIntent::Plain));
     assert_eq!(a.mode, ShellMode::Zen);

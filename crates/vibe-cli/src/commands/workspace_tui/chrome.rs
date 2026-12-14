@@ -1,21 +1,39 @@
-//! Responsive workspace chrome. Status is a projection of already loaded state.
+//! Responsive header, drawing cached coordinates without path lookups.
 use super::*;
-use crate::commands::tree::tui::ui::hit_map::HitTarget;
-use crate::commands::tree::tui::ui::{action_pill, active_selection};
+use crate::commands::tree::tui::{
+    theme::Tier,
+    ui::{action_pill, active_selection, hit_map::HitTarget},
+};
 use ratatui_core::{style::Modifier, text::Span};
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers as M};
+use screens::ScreenBlock;
 impl WorkspaceApp {
+    pub(super) fn chrome_height(&self) -> u16 {
+        if self.mode == ShellMode::Zen {
+            0
+        } else if self.active.block() == ScreenBlock::Projects {
+            3
+        } else {
+            2
+        }
+    }
     pub(super) fn draw_chrome(&mut self, bar: Rect, buf: &mut Buffer) {
         if bar.is_empty() {
             return;
         }
         let theme = self.tree.as_ref().map_or(&self.theme, |t| &t.theme);
+        let ascii = theme.tier() == Tier::T0;
         let base = theme.status_bar();
         buf.set_style(bar, base);
         let l = self.lang;
         let action = action_pill(theme);
+        let running = self.tg.daemon_running();
         let mut pills = vec![
-            ("FULL", KeyCode::F(11), action),
+            (
+                if bar.width >= 80 { "FULL" } else { "F11" },
+                KeyCode::F(11),
+                action,
+            ),
             ("?", KeyCode::Char('?'), action),
             (
                 if bar.width >= 116 {
@@ -26,112 +44,68 @@ impl WorkspaceApp {
                 KeyCode::F(1),
                 action,
             ),
+            (
+                if running {
+                    theme.glyphs().flag_on
+                } else {
+                    theme.glyphs().flag_off
+                },
+                KeyCode::Null,
+                if running {
+                    theme.success()
+                } else {
+                    theme.dim()
+                },
+            ),
         ];
-        let running = self.tg.daemon_running();
-        pills.push((
-            if running {
-                theme.glyphs().flag_on
-            } else {
-                theme.glyphs().flag_off
-            },
-            KeyCode::Null,
-            if running {
-                theme.success()
-            } else {
-                theme.dim()
-            },
-        ));
         if self.offline {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО"), KeyCode::Null, theme.warning()));
         }
         let mut right = bar.right();
-        for (label, key, style) in pills {
+        for (label, key, mut style) in pills {
             let w = Span::raw(label).width() as u16;
-            if right.saturating_sub(bar.x)
-                < w + 1
-                    + Screen::ORDER
-                        .iter()
-                        .map(|s| Span::raw(s.label(l, true)).width() as u16 + 5)
-                        .sum::<u16>()
-            {
+            if right.saturating_sub(bar.x) < w + 2 {
                 break;
             }
             right -= w;
-            let r = Rect::new(right, bar.y, w, 1);
-            let mut style = style;
             if key != KeyCode::Null {
-                let hit = HitTarget::Key(key, KeyModifiers::NONE);
-                if self.mouse.hovered.as_ref() == Some(&hit) {
+                let hit = HitTarget::Key(key, M::NONE);
+                if self.mouse.hovered == Some(hit) {
                     style = style.add_modifier(Modifier::UNDERLINED);
                 }
-                self.mouse.hits.push(r, hit);
+                self.mouse.hits.push(Rect::new(right, bar.y, w, 1), hit);
             }
             buf.set_stringn(right, bar.y, label, w as usize, style);
             right = right.saturating_sub(1);
         }
-        let size = |compact| {
-            Screen::ORDER
-                .iter()
-                .map(|s| Span::raw(s.label(l, compact)).width() as u16 + 5)
-                .sum::<u16>()
+        let free = right.saturating_sub(bar.x);
+        let coord_width = if self.active == Screen::Tree {
+            free / 2
+        } else {
+            free
         };
-        let compact = right - bar.x < size(false) + 16;
-        let narrow = right - bar.x < size(true);
-        let mut x = bar.x;
-        for screen in Screen::ORDER {
-            if narrow && screen != self.active {
-                continue;
-            }
-            if x >= right {
-                break;
-            }
-            let suffix = if screen == Screen::Tree && self.tree.is_none() && !compact {
-                l.tr(" (no project)", " (нет проекта)")
-            } else {
-                ""
-            };
-            let label = format!(
-                "[{}] {}{}",
-                screen.digit(),
-                screen.label(l, compact),
-                suffix
-            );
-            let label = if screen == self.active && !compact {
-                format!(" {label} ")
-            } else {
-                label
-            };
-            let hit = HitTarget::Key(KeyCode::Char(screen.digit()), KeyModifiers::NONE);
-            let style = if screen == self.active {
-                active_selection(theme)
-            } else if screen == Screen::Tree && self.tree.is_none() {
-                base.add_modifier(Modifier::DIM)
-            } else {
-                base
-            };
-            let style = if self.mouse.hovered.as_ref() == Some(&hit) {
-                style.add_modifier(Modifier::UNDERLINED)
-            } else {
-                style
-            };
-            let (end, _) = buf.set_stringn(x, bar.y, label, (right - x) as usize, style);
-            self.mouse.hits.push(Rect::new(x, bar.y, end - x, 1), hit);
-            x = end.saturating_add(1);
-        }
+        let line = self
+            .header_coords
+            .get()
+            .format_line(ascii, coord_width as usize);
+        let (end, _) = buf.set_stringn(
+            bar.x,
+            bar.y,
+            line,
+            coord_width as usize,
+            theme.status_value(),
+        );
+        let mut x = end.saturating_add(1);
         if self.active == Screen::Tree && x < right {
             if let Some(origin) = &self.tree_origin {
-                let screen = match origin {
-                    TreeOrigin::Contribute => Screen::Contribute,
-                    TreeOrigin::Worktrees { .. } => Screen::Worktrees,
+                let (screen, key, mods) = match origin {
+                    TreeOrigin::Contribute => (Screen::Contribute, '3', M::SHIFT),
+                    TreeOrigin::Worktrees { .. } => (Screen::Worktrees, '5', M::ALT),
                 };
                 let label = format!(
                     "{} [{}] {}",
-                    if theme.glyphs().tree_horizontal.is_ascii() {
-                        "<-"
-                    } else {
-                        "←"
-                    },
-                    screen.digit(),
+                    if ascii { "<-" } else { "←" },
+                    screen.key_badge(&self.layout_map),
                     screen.label(l, false)
                 );
                 let width = Span::raw(&label).width() as u16;
@@ -139,46 +113,155 @@ impl WorkspaceApp {
                     buf.set_stringn(x, bar.y, label, width as usize, theme.dim());
                     self.mouse.hits.push(
                         Rect::new(x, bar.y, width, 1),
-                        HitTarget::Key(
-                            KeyCode::Char(screen.digit()),
-                            if screen == Screen::Worktrees {
-                                KeyModifiers::ALT
-                            } else {
-                                KeyModifiers::NONE
-                            },
-                        ),
+                        HitTarget::Key(KeyCode::Char(key), mods),
                     );
                     x += width + 1;
                 }
             }
-            if let Some(row) = self.checkouts.containing(&self.root) {
-                let prefix = if theme.glyphs().tree_horizontal.is_ascii() {
-                    "| WT "
-                } else {
-                    "▎⎇ "
-                };
+            if let Some(row) = &self.header_coords.tree_badge {
                 let free = right.saturating_sub(x);
                 if free >= 9 {
+                    let label = format!("{}{}", if ascii { "| WT " } else { "▎⎇ " }, row.label());
                     let (end, _) = buf.set_stringn(
                         x,
                         bar.y,
-                        format!("{prefix}{}", row.label()),
-                        usize::from(free),
+                        label,
+                        free as usize,
                         self.checkouts.accent(row, theme),
                     );
                     self.mouse.hits.push(
                         Rect::new(x, bar.y, end - x, 1),
-                        HitTarget::Key(KeyCode::Char('w'), KeyModifiers::ALT),
+                        HitTarget::Key(KeyCode::Char('w'), M::ALT),
                     );
                     x = end.saturating_add(1);
                 }
             }
-            let available = Rect::new(bar.x, bar.y, right - bar.x, 1);
-            if let Some(r) = self.draw_published_pill(available, x, buf, theme) {
+            if let Some(r) =
+                self.draw_published_pill(Rect::new(bar.x, bar.y, right - bar.x, 1), x, buf, theme)
+            {
                 self.mouse
                     .hits
-                    .push(r, HitTarget::Key(KeyCode::Char('g'), KeyModifiers::NONE));
+                    .push(r, HitTarget::Key(KeyCode::Char('g'), M::NONE));
             }
+        }
+        if bar.height < 2 {
+            return;
+        }
+        let tabs = [
+            Screen::Projects,
+            Screen::Files,
+            Screen::Commit,
+            Screen::Log,
+            Screen::Worktrees,
+            Screen::Branches,
+            Screen::Tree,
+            Screen::Repos,
+            Screen::Network,
+            Screen::Settings,
+        ];
+        let label = |s: Screen, compact| match s {
+            Screen::Tree => l.tr("Tree", "Дерево"),
+            Screen::Repos => l.tr("Repos", "Репо"),
+            _ => s.label(l, compact),
+        };
+        let full_width = tabs
+            .iter()
+            .map(|s| Span::raw(label(*s, false)).width() + 4)
+            .sum::<usize>()
+            + 9;
+        let compact = full_width > bar.width as usize;
+        let narrow = tabs
+            .iter()
+            .map(|s| Span::raw(label(*s, true)).width() + 4)
+            .sum::<usize>()
+            + 9
+            > bar.width as usize;
+        x = bar.x;
+        let mut block = ScreenBlock::Projects;
+        for screen in tabs {
+            if screen.block() != block {
+                let (end, _) = buf.set_stringn(
+                    x,
+                    bar.y + 1,
+                    if ascii { " | " } else { " │ " },
+                    bar.right().saturating_sub(x) as usize,
+                    base,
+                );
+                x = end;
+                block = screen.block();
+            }
+            if x >= bar.right() {
+                break;
+            }
+            let active = screen == self.active
+                || screen == Screen::Projects && self.active.block() == ScreenBlock::Projects;
+            let text = if narrow {
+                format!("{} ", screen.digit())
+            } else {
+                format!("{} {}", screen.digit(), label(screen, compact))
+            };
+            let mut style = if active {
+                active_selection(theme).add_modifier(Modifier::BOLD)
+            } else {
+                base.fg(theme.color(block.role()))
+            };
+            if screen.is_stub() && screen != Screen::Projects
+                || screen == Screen::Tree && self.tree.is_none()
+            {
+                style = style.add_modifier(Modifier::DIM);
+            }
+            let hit = HitTarget::Key(KeyCode::Char(screen.digit()), M::NONE);
+            if self.mouse.hovered == Some(hit) {
+                style = style.add_modifier(Modifier::UNDERLINED);
+            }
+            let (end, _) = buf.set_stringn(
+                x,
+                bar.y + 1,
+                text,
+                bar.right().saturating_sub(x) as usize,
+                style,
+            );
+            self.mouse
+                .hits
+                .push(Rect::new(x, bar.y + 1, end - x, 1), hit);
+            x = end.saturating_add(2).min(bar.right());
+        }
+        if bar.height < 3 || self.active.block() != ScreenBlock::Projects {
+            return;
+        }
+        x = bar.x.saturating_add(2).min(bar.right());
+        for (i, screen) in [Screen::Projects, Screen::Bookmarks, Screen::Contribute]
+            .into_iter()
+            .enumerate()
+        {
+            let hit = HitTarget::Key(KeyCode::Char((b'1' + i as u8) as char), M::SHIFT);
+            let mut style = if self.active == screen {
+                active_selection(theme)
+            } else {
+                base.fg(theme.color(ScreenBlock::Projects.role()))
+            };
+            if screen.is_stub() {
+                style = style.add_modifier(Modifier::DIM);
+            }
+            if self.mouse.hovered == Some(hit) {
+                style = style.add_modifier(Modifier::UNDERLINED);
+            }
+            let text = format!(
+                "{} {}",
+                screen.key_badge(&self.layout_map),
+                screen.label(l, false)
+            );
+            let (end, _) = buf.set_stringn(
+                x,
+                bar.y + 2,
+                text,
+                bar.right().saturating_sub(x) as usize,
+                style,
+            );
+            self.mouse
+                .hits
+                .push(Rect::new(x, bar.y + 2, end - x, 1), hit);
+            x = end.saturating_add(3).min(bar.right());
         }
     }
 }
