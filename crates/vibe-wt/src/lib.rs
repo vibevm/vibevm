@@ -39,6 +39,7 @@ pub mod petname;
 pub mod picker;
 pub mod recover;
 pub mod selector;
+pub mod shelf;
 pub mod shell;
 pub mod slots;
 pub mod step;
@@ -104,3 +105,7 @@ pub use slots::{
 mod ops_undo;
 pub use ops_inspect::{StatusReport, run_status};
 pub use ops_undo::*;
+pub use shelf::{
+    SHELF_SCHEMA_VERSION, ShelfCaptureHooks, ShelfConflict, ShelfConflictKind, ShelfEntryKind,
+    ShelfLayerEntry, ShelfManifest, ShelfRestoreOutcome, ShelfStore,
+};
