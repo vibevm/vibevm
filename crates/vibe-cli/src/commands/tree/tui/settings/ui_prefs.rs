@@ -21,6 +21,48 @@ pub const RIGHT_PANE_VISIBLE: &str = "vibe.worktrees.right_pane_visible";
 pub const SPLIT_PERCENT: &str = "vibe.worktrees.split_percent";
 pub const AUTO_THRESHOLD: &str = "vibe.worktrees.auto_threshold";
 pub const TREEMAP_METRIC: &str = "vibe.worktrees.treemap_metric";
+pub const TREE_COLUMNS: &str = "vibe.worktrees.tree_columns";
+pub const KEYBOARD_LAYOUTS: &str = "vibe.ui.keyboard_layouts";
+pub const KEYBOARD_CUSTOM_SHIFT_DIGITS: &str = "vibe.ui.keyboard_custom_shift_digits";
+pub const KEYBOARD_HINT_DISMISSED: &str = "vibe.ui.keyboard_hint_dismissed";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyboardPrefs {
+    pub layouts: Vec<String>,
+    pub custom_shift_digits: Option<[char; 3]>,
+    pub hint_dismissed: bool,
+}
+
+/// Layout IDs are comma-separated; custom bindings are exactly three Unicode characters.
+pub fn read_keyboard_prefs(prefs: &ResolvedPrefs) -> KeyboardPrefs {
+    let string = |key| prefs.get(key).and_then(toml::Value::as_str);
+    let mut layouts: Vec<String> = string(KEYBOARD_LAYOUTS)
+        .unwrap_or("us")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if layouts.is_empty() {
+        layouts.push("us".into());
+    }
+    let chars: Vec<char> = string(KEYBOARD_CUSTOM_SHIFT_DIGITS)
+        .unwrap_or("")
+        .chars()
+        .collect();
+    let custom_shift_digits = match chars.as_slice() {
+        [one, two, three] => Some([*one, *two, *three]),
+        _ => None,
+    };
+    KeyboardPrefs {
+        layouts,
+        custom_shift_digits,
+        hint_dismissed: prefs
+            .get(KEYBOARD_HINT_DISMISSED)
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false),
+    }
+}
 
 // Parsing, the stored spelling and the Prefs radio options share one list.
 macro_rules! wire_enum {
@@ -58,6 +100,7 @@ impl From<MonochromeRole> for Role {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorktreePrefs {
+    pub tree_columns: u8,
     pub color_heuristic: bool,
     pub monochrome_role: MonochromeRole,
     pub default_view: WorktreeViewMode,
@@ -91,6 +134,7 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
             .and_then(UiLaunchMode::parse)
             .unwrap_or_default(),
         WorktreePrefs {
+            tree_columns: integer(TREE_COLUMNS, 2).clamp(1, 3) as u8,
             color_heuristic: flag(COLOR_HEURISTIC),
             monochrome_role: string(MONOCHROME_ROLE)
                 .and_then(MonochromeRole::parse)
@@ -111,6 +155,30 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
 
 pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (key, ty, default, description) in [
+        (
+            TREE_COLUMNS,
+            KeyType::Int,
+            2.into(),
+            "Tree columns / Колонки дерева",
+        ),
+        (
+            KEYBOARD_LAYOUTS,
+            KeyType::String,
+            "us".into(),
+            "Keyboard layouts (comma-separated IDs) / Раскладки (через запятую)",
+        ),
+        (
+            KEYBOARD_CUSTOM_SHIFT_DIGITS,
+            KeyType::String,
+            "".into(),
+            "Three custom digit-row bindings / Три клавиши цифрового ряда",
+        ),
+        (
+            KEYBOARD_HINT_DISMISSED,
+            KeyType::Bool,
+            false.into(),
+            "Dismiss keyboard hint / Скрыть подсказку раскладки",
+        ),
         (
             DEFAULT_MODE,
             KeyType::String,

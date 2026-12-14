@@ -237,6 +237,7 @@ fn vfs2_ui_and_worktree_prefs_round_trip_l1_failure_and_l2_shadow_reporting() ->
             split_percent: 50,
             auto_threshold: 8,
             treemap_metric: TreemapMetric::Descendants,
+            tree_columns: 2,
         }
     );
     for key in [
@@ -270,6 +271,7 @@ fn vfs2_ui_and_worktree_prefs_round_trip_l1_failure_and_l2_shadow_reporting() ->
                 split_percent: 50,
                 auto_threshold: 8,
                 treemap_metric: TreemapMetric::Descendants,
+                tree_columns: 2,
             }
         )
     );

@@ -572,3 +572,8 @@ mod tests;
 
 mod store;
 pub mod ui_prefs;
+
+pub mod keyboard_layout;
+pub mod physical_input;
+#[cfg(test)]
+mod tests_input_layout;

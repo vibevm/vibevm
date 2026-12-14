@@ -1,0 +1,177 @@
+//! Physical digit normalization and a passive terminal delivery checklist.
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhysicalKeySource {
+    KittyBaseLayout,
+    Win32VirtualKey,
+    CharFallback,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhysicalKeyHint {
+    pub base_digit: Option<u8>,
+    pub shifted: bool,
+    pub source: PhysicalKeySource,
+}
+
+fn number(s: &str) -> Option<u32> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+pub fn parse_kitty_csi_u_physical_digit(seq: &str) -> Option<PhysicalKeyHint> {
+    let payload = seq.strip_prefix("\x1b[").unwrap_or(seq).strip_suffix('u')?;
+    let (keys, modifiers) = payload.split_once(';')?;
+    let fields: Vec<_> = keys.split(':').collect();
+    if fields.is_empty() || fields.len() > 3 {
+        return None;
+    }
+    let code = number(fields[0])?;
+    char::from_u32(code)?;
+    if let Some(shifted) = fields.get(1) {
+        // Kitty permits an omitted shifted alternate before the base key.
+        if !shifted.is_empty() {
+            char::from_u32(number(shifted)?)?;
+        } else if fields.len() != 3 {
+            return None;
+        }
+    }
+    let base = match fields.get(2) {
+        Some(base) => number(base)?,
+        None => code,
+    };
+    if !(48..=57).contains(&base) {
+        return None;
+    }
+    let mut mods = modifiers.split(':');
+    let bits = number(mods.next()?)?.checked_sub(1)?;
+    if bits & !1 != 0 {
+        return None;
+    }
+    if let Some(event) = mods.next() {
+        if !matches!(number(event)?, 1 | 2) {
+            return None;
+        }
+    }
+    if mods.next().is_some() {
+        return None;
+    }
+    Some(PhysicalKeyHint {
+        base_digit: Some((base - 48) as u8),
+        shifted: bits & 1 != 0,
+        source: PhysicalKeySource::KittyBaseLayout,
+    })
+}
+
+pub fn from_win32_vk(
+    vk_code: u16,
+    shift_down: bool,
+    ctrl_or_alt_down: bool,
+) -> Option<PhysicalKeyHint> {
+    if ctrl_or_alt_down || !(0x30..=0x39).contains(&vk_code) {
+        return None;
+    }
+    Some(PhysicalKeyHint {
+        base_digit: Some((vk_code - 0x30) as u8),
+        shifted: shift_down,
+        source: PhysicalKeySource::Win32VirtualKey,
+    })
+}
+
+pub fn resolve_shift_digit_layer1(hint: Option<PhysicalKeyHint>) -> Option<u8> {
+    let hint = hint?;
+    hint.base_digit
+        .filter(|d| hint.shifted && (1..=3).contains(d))
+}
+
+pub const PROBE_CHORDS: [&str; 10] = [
+    "Shift+1",
+    "Shift+2",
+    "Shift+3",
+    "Shift+F3",
+    "Shift+F6",
+    "Shift+F8",
+    "Shift+Delete",
+    "Alt+>",
+    "Alt+<",
+    "Ctrl+\\",
+];
+
+#[derive(Debug, Default)]
+pub struct TerminalKeyProbe {
+    pub observations: Vec<(KeyEvent, Option<PhysicalKeyHint>)>,
+    delivered: [bool; 10],
+}
+impl TerminalKeyProbe {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn record(&mut self, event: KeyEvent, hint: Option<PhysicalKeyHint>) {
+        self.observations.push((event, hint));
+        if event.kind == KeyEventKind::Release {
+            return;
+        }
+        let shift = KeyModifiers::SHIFT;
+        let alt = KeyModifiers::ALT;
+        let ctrl = KeyModifiers::CONTROL;
+        let index = if !event
+            .modifiers
+            .intersects(ctrl | alt | KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META)
+            && let Some(d) = resolve_shift_digit_layer1(hint)
+        {
+            Some(usize::from(d - 1))
+        } else {
+            match (event.code, event.modifiers) {
+                (KeyCode::Char(c @ '1'..='3'), m) if m == shift => Some(c as usize - '1' as usize),
+                (KeyCode::Char(c @ ('!' | '@' | '#')), m) if m == shift || m.is_empty() => {
+                    ['!', '@', '#'].iter().position(|v| *v == c)
+                }
+                (KeyCode::F(3), m) if m == shift => Some(3),
+                (KeyCode::F(6), m) if m == shift => Some(4),
+                (KeyCode::F(8), m) if m == shift => Some(5),
+                (KeyCode::Delete, m) if m == shift => Some(6),
+                (KeyCode::Char('>'), m) if m == alt || m == alt | shift => Some(7),
+                (KeyCode::Char('<'), m) if m == alt || m == alt | shift => Some(8),
+                (KeyCode::Char('\\'), m) if m == ctrl => Some(9),
+                _ => None,
+            }
+        };
+        if let Some(i) = index {
+            self.delivered[i] = true;
+        }
+    }
+
+    pub fn received(&self, chord: &str) -> bool {
+        PROBE_CHORDS
+            .iter()
+            .position(|c| *c == chord)
+            .is_some_and(|i| self.delivered[i])
+    }
+
+    pub fn report_lines(&self) -> Vec<String> {
+        let mut lines = vec!["Test terminal keys / Проверить клавиши терминала".into()];
+        lines.extend(
+            PROBE_CHORDS
+                .iter()
+                .zip(self.delivered)
+                .map(|(chord, received)| {
+                    let status = if received {
+                        "received / получено"
+                    } else {
+                        "not yet tested / ещё не проверено"
+                    };
+                    format!("{chord}: {status}")
+                }),
+        );
+        lines.push(
+            "Menu fallback: F2/F9 or F1 search / Запасной способ: меню F2/F9 или поиск F1".into(),
+        );
+        lines
+    }
+}
