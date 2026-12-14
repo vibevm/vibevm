@@ -347,18 +347,26 @@ impl DoctorReport {
             safe_text(&net.external_tools_note)
         );
         let b = &self.build_owner;
-        let _ = writeln!(
-            out,
-            "\nBuild owner: {} {} {}",
-            b.label,
-            safe_text(
-                &b.target_path
-                    .as_deref()
-                    .unwrap_or(Path::new(""))
-                    .to_string_lossy()
-            ),
-            b.wrapper.as_deref().unwrap_or_default()
-        );
+        let owner_part =
+            (b.kind != crate::ops_inspect::BuildOwnerKind::None).then(|| match &b.target_path {
+                Some(p) => format!(
+                    "{} ({})",
+                    safe_text(&b.label),
+                    safe_text(&p.to_string_lossy())
+                ),
+                None => safe_text(&b.label),
+            });
+        let wrap_part = b
+            .wrapper
+            .as_deref()
+            .map(|w| format!("compiler wrapper: {}", safe_text(w)));
+        let summary = match (owner_part, wrap_part) {
+            (Some(o), Some(w)) => format!("{o}; {w}"),
+            (Some(o), None) => o,
+            (None, Some(w)) => format!("default local target ({w})"),
+            (None, None) => "none".into(),
+        };
+        let _ = writeln!(out, "\nBuild owner: {summary}");
         if let Some(note) = &b.hydration_note {
             let _ = writeln!(out, "  {note}");
         }

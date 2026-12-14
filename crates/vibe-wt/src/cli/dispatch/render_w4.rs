@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+use super::render_w1::format_bytes;
 use super::*;
 use crate::{
     cli::{ResourcesArgs, ResourcesSubcommand, SleepArgs, WakeArgs},
@@ -6,26 +7,53 @@ use crate::{
 };
 pub(super) fn lifecycle(s: &crate::StatusReport) {
     if let Some(l) = &s.lifetime {
-        println!(
-            "Lifetime:   {} ({}: {})",
-            safe_text(&l.policy),
-            l.state,
-            safe_text(&l.detail)
-        )
+        if l.policy == "manual" {
+            println!("Lifetime:   {}", safe_text(&l.detail));
+        } else {
+            let label = match l.policy.as_str() {
+                "merged" | "agent-exit" => format!("until {}", l.policy),
+                p if p.starts_with("pr-closed") => format!("until {}", safe_text(p)),
+                other => safe_text(other),
+            };
+            if l.state == "expired" && l.detail == format!("lifetime {} elapsed", l.policy) {
+                println!("Lifetime:   {label} — expired");
+            } else if l.state == "active" && l.policy == "merged" && l.detail.starts_with("until ")
+            {
+                println!("Lifetime:   {} — active", safe_text(&l.detail));
+            } else {
+                println!(
+                    "Lifetime:   {label} — {}: {}",
+                    safe_text(&l.state),
+                    safe_text(&l.detail)
+                );
+            }
+        }
     }
     if s.sleeping {
         println!(
-            "Sleep:      sleeping ({} B reclaimed)",
-            s.sleep_reclaimed_bytes
+            "Sleep:      sleeping ({} reclaimed)",
+            format_bytes(s.sleep_reclaimed_bytes)
         )
     } else {
         println!(
-            "Sleep:      awake ({} B reclaimable)",
-            s.sleep_reclaimable_bytes
+            "Sleep:      awake ({} reclaimable)",
+            format_bytes(s.sleep_reclaimable_bytes)
         )
     }
     if let Some(b) = &s.build_owner {
-        println!("Build:      {}", safe_text(&b.label))
+        match (b.kind, b.wrapper.as_deref()) {
+            (crate::ops_inspect::BuildOwnerKind::None, Some(w)) => println!(
+                "Build:      default local target (wrapper: {})",
+                safe_text(w)
+            ),
+            (crate::ops_inspect::BuildOwnerKind::None, None) => println!("Build:      none"),
+            (_, Some(w)) => println!(
+                "Build:      {} (wrapper: {})",
+                safe_text(&b.label),
+                safe_text(w)
+            ),
+            (_, None) => println!("Build:      {}", safe_text(&b.label)),
+        }
     }
     let n = s.unreleased_resources_count;
     if n > 0 {
@@ -55,40 +83,75 @@ fn out<T: Serialize>(r: &T, p: DisplayPolicy, f: impl FnOnce()) -> WtResult<()> 
         }
     }
 }
-pub(super) fn prune(r: &crate::ops_remove::PruneReport, p: DisplayPolicy) -> WtResult<()> {
+pub(super) fn prune(
+    r: &crate::ops_remove::PruneReport,
+    env: &WtEnv,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
     out(r, p, || {
         use crate::display::count_noun;
-        println!(
-            "Prune ({}): {}, {} skipped, {} reclaimed, {} reaped",
-            if r.dry_run { "dry-run" } else { "applied" },
+        let retention_label = match crate::config::load_user_prefs(env)
+            .map(|u| u.trash_retention_secs)
+            .unwrap_or(86_400)
+        {
+            0 => "purged immediately".to_owned(),
+            s if s % 86_400 == 0 && s != 86_400 => format!("in trash for {}d", s / 86_400),
+            s if s % 3_600 == 0 => format!("in trash for {}h", s / 3_600),
+            s if s % 60 == 0 => format!("in trash for {}m", s / 60),
+            s => format!("in trash for {s}s"),
+        };
+        let mut parts = vec![
             count_noun(r.candidates.len(), "candidate", "candidates"),
-            r.skipped.len(),
-            count_noun(
-                r.reclaimed_orphan_slots.len(),
-                "orphan slot",
-                "orphan slots"
-            ),
-            count_noun(r.dead_agent_leases_reaped, "dead lease", "dead leases")
+            format!("{} skipped", r.skipped.len()),
+        ];
+        if !r.reclaimed_orphan_slots.is_empty() {
+            parts.push(format!(
+                "{} reclaimed",
+                count_noun(
+                    r.reclaimed_orphan_slots.len(),
+                    "orphan slot",
+                    "orphan slots"
+                )
+            ));
+        }
+        if r.dead_agent_leases_reaped > 0 {
+            parts.push(format!(
+                "{} reaped",
+                count_noun(r.dead_agent_leases_reaped, "dead lease", "dead leases")
+            ));
+        }
+        println!(
+            "Prune ({}): {}",
+            if r.dry_run { "dry-run" } else { "applied" },
+            parts.join(", ")
         );
         for c in &r.candidates {
-            println!(
-                "{} {}",
-                if r.dry_run { "Would remove" } else { "Removed" },
-                safe_text(&c.branch)
-            );
             if r.dry_run {
-                planned(&c.planned_resources)
+                println!("Would remove {}", safe_text(&c.branch));
+                planned(&c.planned_resources);
+            } else {
+                println!("Removed {} ({retention_label})", safe_text(&c.branch));
             }
         }
         for s in &r.skipped {
+            let label = s
+                .branch
+                .as_deref()
+                .map(safe_text)
+                .unwrap_or_else(|| safe_text(&s.worktree_path.to_string_lossy()));
             if let Some(cmd) = &s.remedy {
                 println!(
-                    "{}: {}; {}",
-                    safe_text(&s.worktree_path.to_string_lossy()),
+                    "Skipped {label}: {}; {}",
                     safe_text(&s.reason),
                     safe_text(cmd)
-                )
+                );
+            } else {
+                println!("Skipped {label}: {}", safe_text(&s.reason));
             }
+        }
+        if !r.dry_run && footer && r.candidates.iter().any(|c| c.undo_id.is_some()) {
+            println!("Undo: vwt undo");
         }
     })
 }
@@ -103,7 +166,7 @@ pub(super) fn sleep(cwd: &Path, env: &WtEnv, c: SleepArgs, p: DisplayPolicy) -> 
     )?;
     out(&r, p, || {
         println!(
-            "{} {} ({} B)",
+            "{} {} ({})",
             if r.already_sleeping {
                 "Already sleeping"
             } else if r.dry_run {
@@ -112,7 +175,7 @@ pub(super) fn sleep(cwd: &Path, env: &WtEnv, c: SleepArgs, p: DisplayPolicy) -> 
                 "Slept"
             },
             safe_text(&r.worktree_path.to_string_lossy()),
-            r.reclaimed_bytes
+            format_bytes(r.reclaimed_bytes)
         );
         if let Some(w) = &r.eviction_warning {
             eprintln!("{}", safe_text(w))
@@ -139,6 +202,7 @@ pub(super) fn resources(
     c: ResourcesArgs,
     yes: bool,
     tty: bool,
+    verbose: bool,
     p: DisplayPolicy,
 ) -> WtResult<()> {
     match c.action {
@@ -152,25 +216,67 @@ pub(super) fn resources(
                 );
                 for d in &r.declared {
                     use ResourceHealthState::*;
-                    println!(
-                        "{}: {}",
-                        safe_text(&d.name),
-                        match &d.state {
-                            Up => "up",
-                            Down { .. } => "down",
-                            Unchecked => "unchecked",
-                            Unapproved => "unapproved",
-                            RenderError { .. } => "render error",
-                        }
-                    )
+                    let state: String = match &d.state {
+                        Up => "up".into(),
+                        Down {
+                            exit_code: Some(code),
+                            ..
+                        } => format!("down (exit {code})"),
+                        Down {
+                            exit_code: None, ..
+                        } => "down".into(),
+                        Unchecked => "no check configured".into(),
+                        Unapproved => "check not approved (run `vwt hooks approve`)".into(),
+                        RenderError { .. } => "render error".into(),
+                    };
+                    println!("{}: {state}", safe_text(&d.name));
                 }
                 for u in &r.unreleased {
+                    let sel = if !u.name.is_empty()
+                        && u.name.parse::<u32>().is_err()
+                        && !u.name.starts_with("slot:")
+                        && r.unreleased.iter().filter(|x| x.name == u.name).count() == 1
+                        && !r.unreleased.iter().any(|x| x.id == u.name)
+                    {
+                        crate::ops_inspect::quote_arg_str(&u.name)
+                    } else if let Some(s) = u.slot
+                        && r.unreleased.iter().filter(|x| x.slot == Some(s)).count() == 1
+                        && !r
+                            .unreleased
+                            .iter()
+                            .any(|x| x.id == format!("slot:{s}") || x.name == format!("slot:{s}"))
+                    {
+                        format!("slot:{s}")
+                    } else {
+                        crate::ops_inspect::quote_arg_str(&u.id)
+                    };
+                    let clean = crate::display::sanitize_legacy_exit_text(&u.error_detail);
+                    let why: String = if clean.contains("(terminated by signal)") {
+                        "down failed (terminated by signal)".into()
+                    } else if let Some(code) = u.exit_code {
+                        format!("down failed (exit {code})")
+                    } else if let Some(i) = clean.find("(exit ")
+                        && let Some(j) = clean[i..].find(')')
+                    {
+                        format!("down failed {}", &clean[i..=i + j])
+                    } else if u.rendered_down.is_none() {
+                        "down template render failed".into()
+                    } else {
+                        "down failed (terminated by signal)".into()
+                    };
+                    let slot = u.slot.map(|s| format!(" (slot {s})")).unwrap_or_default();
+                    let arrow = if p == DisplayPolicy::Rich {
+                        "→"
+                    } else {
+                        "->"
+                    };
                     println!(
-                        "{}: {} (vwt resources down {})",
-                        safe_text(&u.name),
-                        safe_text(&crate::display::sanitize_legacy_exit_text(&u.error_detail)),
-                        safe_text(&u.id)
-                    )
+                        "{}{slot}: {why} {arrow} vwt resources down {sel}",
+                        safe_text(&u.name)
+                    );
+                    if verbose {
+                        println!("  id: {} | detail: {}", safe_text(&u.id), safe_text(&clean));
+                    }
                 }
             })
         }

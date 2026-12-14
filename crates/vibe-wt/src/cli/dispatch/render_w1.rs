@@ -210,7 +210,7 @@ pub(super) fn format_merge_dry_run_human(r: &MergeDryRunReport) -> Vec<String> {
     );
     lines
 }
-fn bytes(n: u64) -> String {
+pub(super) fn format_bytes(n: u64) -> String {
     let mut value = n as f64;
     for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
         if value < 1024.0 || unit == "TiB" {
@@ -246,17 +246,75 @@ pub(super) fn run_and_render_df(
     Ok(())
 }
 pub(super) fn print_df_table(report: &DfReport) {
-    for entry in &report.entries {
-        let branch = entry.branch.as_deref().unwrap_or("(detached)");
+    let headers = [
+        "REPO",
+        "BRANCH",
+        "APPARENT",
+        "PHYSICAL",
+        "UNIQUE",
+        "SLEEPABLE",
+        "SAVED",
+    ];
+    let rows: Vec<[String; 7]> = report
+        .entries
+        .iter()
+        .map(|e| {
+            [
+                safe_text(&e.repo_name),
+                safe_text(e.branch.as_deref().unwrap_or("(detached)")),
+                format_bytes(e.apparent_bytes),
+                format_bytes(e.physical_bytes),
+                format_bytes(e.unique_bytes),
+                format_bytes(e.sleep_reclaimable_bytes),
+                format_bytes(e.cow_saved_bytes),
+            ]
+        })
+        .collect();
+    let sum_unique = report
+        .entries
+        .iter()
+        .fold(0u64, |n, e| n.saturating_add(e.unique_bytes));
+    let sum_sleepable = report
+        .entries
+        .iter()
+        .fold(0u64, |n, e| n.saturating_add(e.sleep_reclaimable_bytes));
+    let total = [
+        "TOTAL".into(),
+        "".into(),
+        format_bytes(report.total_apparent_bytes),
+        format_bytes(report.total_physical_bytes),
+        format_bytes(sum_unique),
+        format_bytes(sum_sleepable),
+        format_bytes(report.total_cow_saved_bytes),
+    ];
+    let mut widths = headers.map(|s| s.chars().count());
+    for row in rows
+        .iter()
+        .chain((report.entries.len() > 1).then_some(&total))
+    {
+        for (i, col) in row.iter().enumerate() {
+            widths[i] = widths[i].max(col.chars().count());
+        }
+    }
+    let aligned = |cols: &[String; 7]| {
+        cols.iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let pad = " ".repeat(widths[i].saturating_sub(s.chars().count()));
+                if i < 2 {
+                    format!("{s}{pad}")
+                } else {
+                    format!("{pad}{s}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("  ")
+    };
+    println!("{}  PATH", aligned(&headers.map(str::to_owned)));
+    for (entry, row) in report.entries.iter().zip(&rows) {
         println!(
-            "{:<16} {:<18} apparent={} physical={} unique={} sleep={} saved={} {}{}",
-            safe_text(&entry.repo_name),
-            safe_text(branch),
-            bytes(entry.apparent_bytes),
-            bytes(entry.physical_bytes),
-            bytes(entry.unique_bytes),
-            bytes(entry.sleep_reclaimable_bytes),
-            bytes(entry.cow_saved_bytes),
+            "{}  {}{}",
+            aligned(row),
             if entry.sleeping { "[sleeping] " } else { "" },
             safe_text(&entry.worktree_path.to_string_lossy())
         );
@@ -271,8 +329,8 @@ pub(super) fn print_df_table(report: &DfReport) {
                 "  {} {} apparent={} physical={} worktrees={}{}",
                 safe_text(&t.target_path.to_string_lossy()),
                 t.owner_kind,
-                bytes(t.apparent_bytes),
-                bytes(t.physical_bytes),
+                format_bytes(t.apparent_bytes),
+                format_bytes(t.physical_bytes),
                 t.referencing_worktrees.len(),
                 if t.shared_by_multiple {
                     " [shared]"
@@ -291,13 +349,7 @@ pub(super) fn print_df_table(report: &DfReport) {
         } else {
             String::new()
         };
-        println!(
-            "TOTAL apparent={} physical={} saved={}{}",
-            bytes(report.total_apparent_bytes),
-            bytes(report.total_physical_bytes),
-            bytes(report.total_cow_saved_bytes),
-            percent
-        );
+        println!("{}{percent}", aligned(&total));
     }
 }
 

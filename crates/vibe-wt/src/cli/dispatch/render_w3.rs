@@ -24,17 +24,21 @@ pub(crate) fn print_status_human(r: &crate::StatusReport) {
         );
         let text = |v: &Option<String>| safe_text(v.as_deref().unwrap_or("none"));
         println!(
-            "Family {}, parent {}, {n} {}",
+            "Family:     {}, parent {}, {n} {}",
             text(&r.family_node_id),
             text(&r.family_parent_branch),
             if n == 1 { "child" } else { "children" }
         );
         println!(
-            "Target {}: {} ahead, {} behind, integrated: {}",
+            "Target:     {} ({} ahead, {} behind, integrated: {})",
             text(&r.effective_target),
             r.ahead_of_target,
             r.behind_target,
-            r.integrated_into_target
+            if r.integrated_into_target {
+                "yes"
+            } else {
+                "no"
+            }
         );
         let dirty = match &r.dirty_state {
             D::Clean => "clean".into(),
@@ -45,13 +49,13 @@ pub(crate) fn print_status_human(r: &crate::StatusReport) {
             D::Unknown { reason } => safe_text(reason),
         };
         println!(
-            "Changes: {dirty}; Git operation: {}",
+            "Changes:    {dirty}; Git operation: {}",
             text(&r.git_operation_in_progress)
         );
         super::render_w4::lifecycle(r);
         if let Some(l) = &r.active_lease {
             println!(
-                "Lease: {} (PID {}) {}",
+                "Lease:      {} (PID {}) {}",
                 safe_text(&l.agent),
                 l.pid,
                 crate::display::format_lease_since(l.acquired_at_epoch_secs)
@@ -61,13 +65,13 @@ pub(crate) fn print_status_human(r: &crate::StatusReport) {
         println!("Bare repository")
     }
     println!(
-        "Hooks: {} active; trash: {} ready",
+        "Hooks:      {} active; trash: {} ready",
         r.hooks.active_recorded_count, r.trash.ready_entries
     );
     if let Some(s) = &r.recent_undo {
-        println!("Recent undo: {}", safe_text(s))
+        println!("Undo:       {}", safe_text(s))
     }
-    println!("Hint: {}", safe_text(&r.next_step_hint));
+    println!("Hint:       {}", safe_text(&r.next_step_hint));
 }
 pub(super) fn print_undo_human(r: &crate::UndoReport) {
     if r.list_mode {

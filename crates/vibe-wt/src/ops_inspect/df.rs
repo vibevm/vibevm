@@ -11,6 +11,7 @@ pub(crate) use windows::identity as file_identity;
 
 #[derive(Default)]
 pub(super) struct Usage {
+    pub(super) last_shared_bytes: u64,
     #[cfg(unix)]
     inodes: std::collections::HashSet<(u64, u64)>,
     #[cfg(windows)]
@@ -65,6 +66,7 @@ impl Ranges {
 
 impl Usage {
     pub(super) fn measure(&mut self, path: &Path) -> (u64, u64, u64) {
+        self.last_shared_bytes = 0;
         let mut files = 0;
         let mut apparent = 0u64;
         let mut physical = 0u64;
@@ -94,6 +96,10 @@ impl Usage {
                 apparent = apparent.saturating_add(meta.len());
                 physical = physical.saturating_add(self.allocated(entry.path(), &meta));
             }
+        }
+        #[cfg(not(unix))]
+        {
+            self.last_shared_bytes = apparent.saturating_sub(physical);
         }
         (files, apparent, physical)
     }
@@ -127,6 +133,9 @@ impl Usage {
     fn allocated(&mut self, path: &Path, meta: &Metadata) -> u64 {
         use std::os::unix::fs::MetadataExt;
         if !self.inodes.insert((meta.dev(), meta.ino())) {
+            self.last_shared_bytes = self
+                .last_shared_bytes
+                .saturating_add(meta.blocks().saturating_mul(512));
             return 0;
         }
         let blocks = meta.blocks().saturating_mul(512);
@@ -136,8 +145,9 @@ impl Usage {
         if meta.len() != 0
             && let Some(map) = extents::read(path, meta)
         {
-            let shared = self.shared(meta.dev(), map);
-            return blocks.saturating_sub(shared);
+            let shared = self.shared(meta.dev(), map).min(blocks);
+            self.last_shared_bytes = self.last_shared_bytes.saturating_add(shared);
+            return blocks - shared;
         }
         blocks
     }

@@ -101,6 +101,8 @@ pub struct StatusTrashSummary {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct StatusReport {
+    #[serde(skip)]
+    pub unambiguous_selector: Option<String>,
     #[serde(default)]
     pub lifetime: Option<StatusLifetimeSummary>,
     #[serde(default)]
@@ -195,6 +197,16 @@ fn inspect(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<StatusRepo
         .map(|r| r.slot)
         .or(s.is_primary.then_some(0));
     s.branch_state = branch_state(&path)?;
+    if let StatusBranchState::Attached { branch, .. } = &s.branch_state
+        && !crate::is_node_id_token(crate::selector::strip_trailing_seps(branch))
+        && !branch.starts_with("id:")
+        && !branch.starts_with("path:")
+        && !matches!(branch.as_str(), "@" | "^" | "-")
+        && crate::resolve_worktree_selector(&repo, cwd, Some(branch))
+            .is_ok_and(|w| git::canonicalize_with_parents(&w.path) == path)
+    {
+        s.unambiguous_selector = Some(branch.clone());
+    }
     s.git_operation_in_progress =
         gates::git_operation_in_progress(&gates::resolve_worktree_git_dir(&repo, &path)?)
             .map(str::to_owned);

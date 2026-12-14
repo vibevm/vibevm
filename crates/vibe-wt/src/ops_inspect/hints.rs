@@ -45,6 +45,10 @@ pub fn next_step_hint(s: &StatusReport) -> String {
     };
     let q = quote_arg_str(&path.to_string_lossy());
     let current = s.is_selected_current;
+    let short_sel = (!current)
+        .then_some(s.unambiguous_selector.as_deref())
+        .flatten()
+        .map(quote_arg_str);
     let prefix = |cmd: &str| {
         if current {
             cmd.to_owned()
@@ -69,9 +73,10 @@ pub fn next_step_hint(s: &StatusReport) -> String {
             )
         } else {
             format!(
-                "agent `{}` is active in `{}`; wait for it to exit or run `vwt switch {q}` after release",
+                "agent `{}` is active in `{}`; wait for it to exit or run `vwt switch {}` after release",
                 l.agent,
-                path.display()
+                path.display(),
+                short_sel.as_deref().unwrap_or(&q)
             )
         };
     }
@@ -80,6 +85,12 @@ pub fn next_step_hint(s: &StatusReport) -> String {
     }
     match &s.dirty_state {
         StatusDirtyState::Dirty { count, .. } => {
+            if let Some(sel) = &short_sel {
+                return format!(
+                    "{}; run `vwt switch {sel}` then `vwt diff` to review uncommitted changes or commit before integrating",
+                    crate::display::count_noun(*count, "uncommitted change", "uncommitted changes")
+                );
+            }
             return format!(
                 "{}; run `{vwt} diff` to review uncommitted changes or commit before integrating",
                 crate::display::count_noun(
@@ -124,7 +135,9 @@ pub fn next_step_hint(s: &StatusReport) -> String {
                 "integrated into `{display}`; run `vwt remove` to move this folder to trash or `vwt switch ^` to return"
             )
         } else {
-            let arg = quote_arg_str(&format!("path:{}", path.to_string_lossy()));
+            let arg = short_sel
+                .clone()
+                .unwrap_or_else(|| quote_arg_str(&format!("path:{}", path.to_string_lossy())));
             format!(
                 "integrated into `{display}`; run `vwt remove {arg}` to move that folder to trash"
             )
@@ -136,6 +149,13 @@ pub fn next_step_hint(s: &StatusReport) -> String {
     }
     if behind > 0 {
         return if local {
+            if let Some(sel) = &short_sel {
+                return format!(
+                    "diverged from `{display}` (+{ahead}/-{behind}); run `vwt switch {sel}` then `vwt rebase {}` or `vwt merge --rebase --target {}`",
+                    step_branch_arg(branch),
+                    merge_target_arg(branch)
+                );
+            }
             format!(
                 "diverged from `{display}` (+{ahead}/-{behind}); run `{vwt} rebase {}` or `{vwt} merge --rebase --target {}`",
                 step_branch_arg(branch),
@@ -150,12 +170,25 @@ pub fn next_step_hint(s: &StatusReport) -> String {
     }
     let commits = crate::display::count_noun(ahead as usize, "commit", "commits");
     if local {
+        if let Some(sel) = &short_sel {
+            return format!(
+                "{commits} ahead of `{display}`; run `vwt switch {sel}` then `vwt merge --target {}` (or `vwt diff {}` to review)",
+                merge_target_arg(branch),
+                step_branch_arg(branch)
+            );
+        }
         format!(
             "{commits} ahead of `{display}`; run `{vwt} merge --target {}` to integrate or `{vwt} diff {}` to review",
             merge_target_arg(branch),
             step_branch_arg(branch)
         )
     } else {
+        if let Some(sel) = &short_sel {
+            return format!(
+                "{commits} ahead of `{display}`; run `vwt switch {sel}` then `vwt diff --base {}` to review or fast-forward local `{branch}` before merging",
+                quote_arg_str(full)
+            );
+        }
         format!(
             "{commits} ahead of `{display}`; run `{vwt} diff --base {}` to review or fast-forward local `{branch}` before merging",
             quote_arg_str(full)

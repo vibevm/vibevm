@@ -1,7 +1,5 @@
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
-
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
-
 mod commands;
 mod render_w1;
 use render_w1::*;
@@ -11,13 +9,6 @@ mod render_w4;
 mod selection;
 mod startup;
 mod verbs;
-pub use startup::print_bare_tty_summary;
-use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
-
-use serde::Serialize;
-use vibe_reflink::LinkMode;
-
 use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
 use crate::display::{DisplayPolicy, State, safe_text};
 use crate::env::WtEnv;
@@ -30,6 +21,11 @@ use crate::ops_remove::{
 };
 use crate::ops_switch::{InitOptions, SwitchOptions, run_switch_with_options};
 use crate::ops_trash::drain_trash_with_placeholder;
+use serde::Serialize;
+pub use startup::print_bare_tty_summary;
+use std::io::{self, IsTerminal};
+use std::path::{Path, PathBuf};
+use vibe_reflink::LinkMode;
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
@@ -136,7 +132,14 @@ fn run(
         effective_env.offline = true;
         return crate::git::audit::without_preview_writes(|| {
             let cwd = startup::resolve_readonly_cwd(&args)?;
-            commands::dispatch_dry_run(args.command, args.yes, &cwd, &effective_env, policy)
+            commands::dispatch_dry_run(
+                args.command,
+                args.yes,
+                args.verbose,
+                &cwd,
+                &effective_env,
+                policy,
+            )
         });
     }
     let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
@@ -168,9 +171,15 @@ fn dispatch(
     match args.command {
         WtCommand::Sleep(c) => render_w4::sleep(&cwd, effective_env, c, policy),
         WtCommand::Wake(c) => render_w4::wake(&cwd, effective_env, c, policy),
-        WtCommand::Resources(c) => {
-            render_w4::resources(&cwd, effective_env, c, args.yes, is_tty, policy)
-        }
+        WtCommand::Resources(c) => render_w4::resources(
+            &cwd,
+            effective_env,
+            c,
+            args.yes,
+            is_tty,
+            args.verbose,
+            policy,
+        ),
         WtCommand::Syncdb(_) => super::syncdb::run(&cwd, policy),
         WtCommand::Agent(ref cmd) => super::agent_forward::forward(
             &super::agent_forward::global_flags(&args),
@@ -355,7 +364,7 @@ fn dispatch(
                 is_tty,
             };
             let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
-            render_w4::prune(&report, policy)
+            render_w4::prune(&report, effective_env, policy, footer)
         }
         WtCommand::Merge(cmd) => {
             let opts = MergeOptions {

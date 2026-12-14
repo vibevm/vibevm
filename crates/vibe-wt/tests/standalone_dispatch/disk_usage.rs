@@ -32,7 +32,14 @@ fn sharing_fixture(reflink: bool) {
     assert_eq!(report["total_apparent_bytes"], 8 * 1024 * 1024);
     assert!(report["entries"][1]["cow_saved_bytes"].as_u64().unwrap() >= 4 * 1024 * 1024);
     let table = String::from_utf8(ok(r.out(&["df"])).stdout).unwrap();
-    assert!(table.contains("TOTAL apparent=8.0 MiB"));
+    assert!(
+        table.contains("APPARENT")
+            && table.contains("SLEEPABLE")
+            && table.contains("SAVED")
+            && table
+                .lines()
+                .any(|l| l.starts_with("TOTAL") && l.contains("8.0 MiB") && l.contains("4.0 MiB"))
+    );
 }
 #[cfg(unix)]
 #[test]

@@ -428,6 +428,7 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
 pub(super) fn dispatch_dry_run(
     command: WtCommand,
     yes: bool,
+    verbose: bool,
     cwd: &Path,
     env: &WtEnv,
     policy: DisplayPolicy,
@@ -469,7 +470,7 @@ pub(super) fn dispatch_dry_run(
             })
         }
         WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
-        WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, policy),
+        WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
         WtCommand::Prune(c) => {
             let r = run_prune_observed(
                 cwd,
@@ -483,7 +484,7 @@ pub(super) fn dispatch_dry_run(
                 },
                 None,
             )?;
-            render_w4::prune(&r, policy)
+            render_w4::prune(&r, env, policy, false)
         }
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
         WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),

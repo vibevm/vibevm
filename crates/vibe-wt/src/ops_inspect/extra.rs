@@ -66,7 +66,7 @@ pub struct DfEntry {
     pub apparent_bytes: u64,
     /// Allocated physical bytes (`blocks * 512` on Unix, deduplicated by `(dev, ino)`).
     pub physical_bytes: u64,
-    /// Estimated CoW / hardlink / sparse savings (`apparent.saturating_sub(physical)`).
+    /// Estimated CoW / hardlink shared block savings (or `apparent - physical` fallback on non-Unix).
     pub cow_saved_bytes: u64,
 }
 
@@ -220,6 +220,7 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
         let mut usage = super::df::Usage::default();
         let mut total_apparent = 0u64;
         let mut total_physical = 0u64;
+        let mut total_cow_saved = 0u64;
         for ((_, repo, asleep, wt), unique_bytes) in ordered
             .into_iter()
             .zip(super::df::measure_unique_across(&paths))
@@ -251,6 +252,8 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
                 refs.insert(root);
             }
             let (files, apparent, physical) = usage.measure(&wt.path);
+            let cow_saved = usage.last_shared_bytes;
+            total_cow_saved = total_cow_saved.saturating_add(cow_saved);
             total_apparent = total_apparent.saturating_add(apparent);
             total_physical = total_physical.saturating_add(physical);
             entries.push(DfEntry {
@@ -260,7 +263,7 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
                 files,
                 apparent_bytes: apparent,
                 physical_bytes: physical,
-                cow_saved_bytes: apparent.saturating_sub(physical),
+                cow_saved_bytes: cow_saved,
                 unique_bytes,
                 sleeping,
                 sleep_reclaimable_bytes,
@@ -289,7 +292,7 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
             entries,
             total_apparent_bytes: total_apparent,
             total_physical_bytes: total_physical,
-            total_cow_saved_bytes: total_apparent.saturating_sub(total_physical),
+            total_cow_saved_bytes: total_cow_saved,
         })
     })
 }
