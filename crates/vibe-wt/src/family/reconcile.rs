@@ -161,15 +161,45 @@ pub fn overlay_live_inventory(s: &FamilyStore) -> WtResult<FamilyDocument> {
 pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<FamilyDocument> {
     let path = crate::canonicalize_with_parents(added_path);
     s.change(|d| {
-        let (id, w) = inventory::read(&s.common)?
-            .into_iter()
+        let mut inv = inventory::read(&s.common)?;
+        let id = inv
+            .iter()
             .find(|(_, w)| Path::new(&w.path) == path)
+            .map(|(id, _)| id.clone())
             .ok_or_else(|| invalid("added worktree not found in Git inventory"))?;
-        if !d.nodes.values().any(|n| n.git_id == id) {
-            discover(d, id, w)?;
-            super::reconcile_branches::refresh(d, &s.common)?;
-            d.sync_legacy_nodes();
+        for p in d.places.values_mut() {
+            let Some(obs) = inv.get(&p.git_id) else {
+                p.attachment = PlaceAttachment::Missing;
+                continue;
+            };
+            let prior = p.head_cursor.clone();
+            let (attachment, mut cursor) = inventory::observed(obs);
+            if let Some(c) = &mut cursor {
+                if let Some(prev) = prior.as_ref().filter(|prev| {
+                    prev.head_oid == c.head_oid && prev.attached_branch == c.attached_branch
+                }) {
+                    c.reflog_tip_entry.clone_from(&prev.reflog_tip_entry);
+                } else if !matches!(attachment, PlaceAttachment::Missing) && c.head_oid.is_some() {
+                    let out = super::reconcile_branches::git(
+                        Path::new(&obs.path),
+                        &["log", "-g", "--format=%H%x09%gs", "-n", "1", "HEAD"],
+                        false,
+                    )?;
+                    c.reflog_tip_entry = (!out.trim().is_empty()).then(|| out.trim().to_owned());
+                }
+            }
+            p.path.clone_from(&obs.path);
+            p.attachment = attachment;
+            p.head_cursor = cursor;
         }
+        if !d.places.values().any(|p| p.git_id == id) {
+            let w = inv
+                .remove(&id)
+                .ok_or_else(|| invalid("missing added checkout"))?;
+            discover(d, id, w)?;
+        }
+        super::reconcile_branches::refresh(d, &s.common)?;
+        d.sync_legacy_nodes();
         Ok(())
     })
     .map(|(_, d)| d)

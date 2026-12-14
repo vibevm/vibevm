@@ -17,7 +17,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-
 /// Descriptive metadata; only the permanent lock proves liveness.
 /// ```
 /// let _ = std::mem::size_of::<vibe_wt::lease::AgentLeaseRecord>();
@@ -52,19 +51,37 @@ pub struct AgentLeaseRecord {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct ActiveAgentLease {
-    _lock: File,
+    _lock: Option<File>,
+    worktree_path: PathBuf,
     json_path: PathBuf,
     owner_proof: String,
 }
 impl Drop for ActiveAgentLease {
     fn drop(&mut self) {
-        if matches!(plain(&self.json_path, false), Ok(true)) {
+        if !self.json_path.as_os_str().is_empty()
+            && matches!(plain(&self.json_path, false), Ok(true))
+        {
             let _ = fs::remove_file(&self.json_path);
         }
-        let _ = self._lock.unlock();
+        if let Some(lock) = &self._lock {
+            let _ = lock.unlock();
+        }
     }
 }
 impl ActiveAgentLease {
+    /// Transfer the existing lock and liveness record without releasing either.
+    /// ```
+    /// let _ = vibe_wt::lease::ActiveAgentLease::try_handoff_to_mutation_guard;
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+    )]
+    pub fn try_handoff_to_mutation_guard(
+        &mut self,
+        git_common_dir: &Path,
+    ) -> WtResult<MutationLeaseGuard> {
+        owner::try_handoff_to_mutation_guard(self, git_common_dir)
+    }
     /// Capability for trusted children only.
     /// ```
     /// let _ = vibe_wt::lease::ActiveAgentLease::owner_proof;
@@ -75,7 +92,6 @@ impl ActiveAgentLease {
     pub fn owner_proof(&self) -> &str {
         &self.owner_proof
     }
-
     /// Release early, exactly as on scope exit.
     /// ```
     /// let _ = vibe_wt::lease::ActiveAgentLease::release;
@@ -98,9 +114,15 @@ impl ActiveAgentLease {
 pub struct MutationLeaseGuard {
     _op_lock: File,
     _lock: Option<File>,
+    handed_off_json_path: Option<PathBuf>,
 }
 impl Drop for MutationLeaseGuard {
     fn drop(&mut self) {
+        if let Some(p) = &self.handed_off_json_path
+            && matches!(plain(p, false), Ok(true))
+        {
+            let _ = fs::remove_file(p);
+        }
         if let Some(lock) = &self._lock {
             let _ = lock.unlock();
         }
@@ -382,6 +404,7 @@ pub fn acquire_mutation_lease_guard(
     Ok(MutationLeaseGuard {
         _op_lock,
         _lock: Some(file),
+        handed_off_json_path: None,
     })
 }
 /// Serialize sync operations, accepting a verified active agent only.
@@ -406,7 +429,11 @@ pub fn acquire_owner_serialized_lease_guard(
         Some((env, wait)),
         || {},
     )?;
-    Ok(MutationLeaseGuard { _op_lock, _lock })
+    Ok(MutationLeaseGuard {
+        _op_lock,
+        _lock,
+        handed_off_json_path: None,
+    })
 }
 /// Return the record and whether the lock is held, without creating or cleaning files.
 /// ```
@@ -512,30 +539,11 @@ fn inspect(
     let busy = obs.busy();
     Ok(obs.record.map(|r| (r, busy)))
 }
-pub(crate) fn inspect_worktree_lock_state_readonly(
-    common: &Path,
-    wt: &Path,
-) -> WtResult<(bool, bool)> {
-    let obs = observe_readonly(common, wt, || {})?;
-    Ok((obs.busy(), obs.record.is_some()))
-}
-pub(crate) fn ensure_unleased_strict_readonly(
-    common: &Path,
-    wt: &Path,
-    remedy: &str,
-) -> WtResult<()> {
-    let obs = observe_readonly(common, wt, || {})?;
-    if obs.busy() {
-        return Err(leased_error(
-            &canonicalize_with_parents(wt),
-            obs.record,
-            "vwt-mutation",
-            remedy,
-        ));
-    }
-    Ok(())
-}
-pub(crate) use owner::{ensure_not_foreign_leased_readonly, ensure_unleased_or_owned_readonly};
+pub(crate) use owner::{
+    ensure_not_foreign_leased_readonly, ensure_unleased_or_owned_readonly,
+    ensure_unleased_strict_readonly, inspect_worktree_lock_state_readonly,
+    reap_dead_lease_if_unlocked,
+};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,13 +594,5 @@ mod tests {
         let p = t.path();
         let wt = p.join("wt");
         assert!(acquire(p, &wt, "retry", false, || fs::create_dir(&wt).unwrap()).is_err());
-    }
-}
-
-pub(crate) fn reap_dead_lease_if_unlocked(common: &Path, wt: &Path) -> WtResult<bool> {
-    match lock_endpoint(common, wt, "retry prune", false, None, || {}) {
-        Ok(t) => Ok(t.3),
-        Err(WtError::WorktreeLeased { .. }) => Ok(false),
-        Err(e) => Err(e),
     }
 }

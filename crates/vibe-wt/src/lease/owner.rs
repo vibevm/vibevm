@@ -192,7 +192,7 @@ pub(super) fn publish(
         boot_id: session.then(current_linux_boot_id).flatten(),
         pid_ns_id: session.then(current_linux_pid_ns_id).flatten(),
         agent: requesting_agent.into(),
-        worktree_path: canon,
+        worktree_path: canon.clone(),
         branch: branch.map(str::to_owned),
         acquired_at_epoch_secs: chrono::Utc::now().timestamp().max(0) as u64,
     };
@@ -209,7 +209,8 @@ pub(super) fn publish(
     drop(op);
     Ok(ActiveAgentLease {
         owner_proof,
-        _lock: file,
+        _lock: Some(file),
+        worktree_path: canon,
         json_path,
     })
 }
@@ -253,4 +254,68 @@ impl std::fmt::Debug for ActiveAgentLease {
             .field("owner_proof", &"[REDACTED]")
             .finish()
     }
+}
+
+use super::{
+    Duration, Instant, MutationLeaseGuard, OWNER_SYNC_WAIT, TryLockError, lock_endpoint,
+    op_lock_path, open,
+};
+pub(crate) fn inspect_worktree_lock_state_readonly(
+    common: &Path,
+    wt: &Path,
+) -> WtResult<(bool, bool)> {
+    let obs = observe_readonly(common, wt, || {})?;
+    Ok((obs.busy(), obs.record.is_some()))
+}
+pub(crate) fn ensure_unleased_strict_readonly(
+    common: &Path,
+    wt: &Path,
+    remedy: &str,
+) -> WtResult<()> {
+    let obs = observe_readonly(common, wt, || {})?;
+    if obs.busy() {
+        return Err(leased_error(
+            &canonicalize_with_parents(wt),
+            obs.record,
+            "vwt-mutation",
+            remedy,
+        ));
+    }
+    Ok(())
+}
+pub(crate) fn reap_dead_lease_if_unlocked(common: &Path, wt: &Path) -> WtResult<bool> {
+    match lock_endpoint(common, wt, "retry prune", false, None, || {}) {
+        Ok(t) => Ok(t.3),
+        Err(WtError::WorktreeLeased { .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn try_handoff_to_mutation_guard(
+    lease: &mut ActiveAgentLease,
+    common: &Path,
+) -> WtResult<MutationLeaseGuard> {
+    if lease._lock.is_none() {
+        return Err(invalid("agent lease already handed off"));
+    }
+    let path = op_lock_path(common, &lease.worktree_path, true)?;
+    let op_lock = open(&path, true)?;
+    let deadline = Instant::now() + OWNER_SYNC_WAIT;
+    loop {
+        match op_lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::Error(e)) => return Err(WtError::io(&path, e)),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(invalid("operation lock handoff timed out"));
+            }
+        }
+    }
+    Ok(MutationLeaseGuard {
+        _op_lock: op_lock,
+        _lock: lease._lock.take(),
+        handed_off_json_path: Some(std::mem::take(&mut lease.json_path)),
+    })
 }

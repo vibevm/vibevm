@@ -140,12 +140,15 @@ fn uwt_plus_wt_auto_petname_keep_and_named_worktree() {
 #[test]
 fn uwt_plus_ask_non_tty_degrades_to_keep_without_hanging() {
     let f = Fixture::new();
-    let out = ok(f.launch(&["+wt=topic"], "", 0));
+    let out = ok(f.launch(&["+wt=topic", "+ask"], "", 0));
     assert!(f.launched().is_dir());
     let diag = text(&out.stderr);
     for s in ["vwt merge", "vwt remove", f.launched().to_str().unwrap()] {
         assert!(diag.contains(s), "{diag}");
     }
+    let out = ok(f.launch(&["+wt=untouched"], "", 0));
+    assert!(!f.launched().exists());
+    assert!(text(&out.stderr).contains("Auto-cleaned unchanged agent worktree"));
 }
 #[test]
 fn uwt_preexisting_and_primary_refuse_remove_before_launch() {

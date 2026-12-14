@@ -404,6 +404,7 @@ pub(crate) fn remove_impl(
             )?;
         }
         guard.check(repo, &branch_label)?;
+        unmerged::verify_pre_stage_autoclean(&canon_wt)?;
         guard.reserve(opts.reparent)?;
         stage_worktree_deferred(
             &repo.git_common_dir,
@@ -543,7 +544,10 @@ pub(crate) fn check_all_six_gates(
     } else {
         dirty_files_porcelain_z(repo, canon_wt)?
     };
-    let backup_ref = if !dirty.is_empty() {
+    let backup_ref = if unmerged::is_active_autoclean_for(canon_wt) {
+        unmerged::verify_pre_stage_autoclean(canon_wt)?;
+        None
+    } else if !dirty.is_empty() {
         if !opts.force {
             let preview: String = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
             return Err(WtError::DirtyWorktree {
@@ -574,12 +578,4 @@ pub(crate) fn check_all_six_gates(
     Ok((admin, backup_ref))
 }
 
-pub(crate) fn resolve_remove_target(
-    repo: &RepoContext,
-    cwd: &Path,
-    target: Option<&str>,
-) -> WtResult<WorktreeInfo> {
-    crate::resolve_worktree_selector(repo, cwd, target)
-}
-
-pub(crate) use unmerged::{fallback_cd_target, load_approvals};
+pub(crate) use unmerged::{fallback_cd_target, load_approvals, resolve_remove_target};

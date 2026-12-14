@@ -505,3 +505,8 @@ impl RepoLifecycleSnapshot {
 
 #[cfg(test)]
 mod lifecycle_snapshot_tests;
+
+mod fanout;
+mod fanout_baseline;
+pub use fanout::*;
+pub use fanout_baseline::*;

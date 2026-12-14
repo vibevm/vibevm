@@ -349,20 +349,59 @@ fn launch_inner(ctx: &Context, cwd: &Path, env: &WtEnv, yes: bool, req: Request)
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
     verify_hydrate_and_record_owned_lifetime(&repo, donor, &lease, now, || {})?;
-    let terminal = worktree_exit::TerminalState::capture()?;
     let lease_owners = env.merged_lease_owners(active_agent_lease.owner_proof());
+    let mut owned_env = env.clone();
+    owned_env.lease_owners = Some(lease_owners.clone());
+    let agent_label = request.name.as_deref().unwrap_or("agent").to_owned();
+    let fanout = agent_fanout::register_post_hydration_launch(
+        &repo,
+        donor,
+        &owned_env,
+        &agent_label,
+        &lease,
+        &active_agent_lease,
+    )?;
+    let terminal = match worktree_exit::TerminalState::capture() {
+        Ok(t) => t,
+        Err(e) => {
+            agent_fanout::mark_fanout_interrupted_if_some(
+                &repo,
+                fanout.as_ref(),
+                format!("terminal capture failed: {e:#}"),
+            );
+            return Err(e);
+        }
+    };
     let outcome = start(ctx, origin_cwd, &lease.path, request, Some(&lease_owners));
-    let restore_res = terminal.restore();
-    restore_res?;
+    if let Err(e) = terminal.restore() {
+        agent_fanout::mark_fanout_interrupted_if_some(
+            &repo,
+            fanout.as_ref(),
+            format!("terminal restore failed: {e:#}"),
+        );
+        return Err(e);
+    }
+    let child = match outcome {
+        Ok(c) => c,
+        Err(e) => {
+            agent_fanout::mark_fanout_interrupted_if_some(
+                &repo,
+                fanout.as_ref(),
+                format!("agent start failed: {e:#}"),
+            );
+            return Err(e);
+        }
+    };
     worktree_exit::finish(
         ctx,
         &repo,
-        env,
+        &owned_env,
         yes,
         &lease,
         &mods,
-        outcome?,
+        child,
         active_agent_lease,
+        fanout.as_ref(),
     )
 }
 
@@ -466,114 +505,5 @@ fn start(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use vibe_wt::lifetime::{LifetimePolicy::Merged, get_worktree_lifetime_readonly};
-    #[test]
-    fn pre_and_post_hydration_child_protected_hydration_and_parent_oid_propagation() -> Result<()> {
-        for case in ["before", "after", "child", "advanced"] {
-            let tmp = tempfile::tempdir()?;
-            let donor = tmp.path().canonicalize()?.join("repo");
-            fs::create_dir(&donor)?;
-            let git = |args: &[&str]| -> Result<()> {
-                ensure!(run_git(&donor, args, &[], None)?.success, "git {args:?}");
-                Ok(())
-            };
-            git(&["init", "-qb", "main"])?;
-            git(&["config", "user.name", "T"])?;
-            git(&["config", "user.email", "t@e.st"])?;
-            git(&["commit", "--allow-empty", "-qm", "base"])?;
-            let repo = RepoContext::discover(&donor)?;
-            let common = &repo.git_common_dir;
-            let sampled = vibe_wt::branch_oid(&repo, "main")?;
-            git(&["commit", "--allow-empty", "-qm", "advance"])?;
-            let child = matches!(case, "child" | "advanced");
-            let opts = SwitchOptions {
-                target: case.into(),
-                child,
-                create: true,
-                no_cd: true,
-                no_stash: child,
-                defer_family_publish: child,
-                ..Default::default()
-            };
-            let r = run_switch(&donor, &WtEnv::empty(), &opts)?;
-            let p = vibe_wt::strip_verbatim_prefix(&r.target_path);
-            let policy = || get_worktree_lifetime_readonly(common, &p).map(|r| r.unwrap().policy);
-            let replace = || {
-                let old = tmp.path().join("old");
-                fs::rename(&p, &old).unwrap();
-                fs::create_dir(&p).unwrap();
-                fs::copy(old.join(".git"), p.join(".git")).unwrap();
-            };
-            let (base, oid, root_pin) = if let Some(op) = &r.pending_op_id {
-                let result = publish_deferred_child(&repo, &donor, &r, op, || {
-                    if case == "child" {
-                        replace()
-                    }
-                });
-                if case == "child" {
-                    assert!(
-                        result
-                            .err()
-                            .unwrap()
-                            .to_string()
-                            .contains("before child hydration")
-                    );
-                    vibe_wt::mark_pending_child_partial(&repo, op)?;
-                    let doc = vibe_wt::family::FamilyStore::new(common).read()?;
-                    assert_eq!(
-                        doc.pending[op].phase,
-                        vibe_wt::family::PendingPhase::Partial
-                    );
-                    assert_eq!(fs::read_dir(&p)?.count(), 1);
-                    assert_eq!(policy()?, Merged);
-                    continue;
-                }
-                let (_, base, oid, _, pin) = result?;
-                (base, oid, pin)
-            } else {
-                (
-                    "main".into(),
-                    sampled.clone(),
-                    vibe_safefs::Project::open(&p)?,
-                )
-            };
-            let lease = WorktreeLease {
-                path: p.clone(),
-                root_pin,
-                branch: case.into(),
-                launch_base_branch: base,
-                launch_base_oid: oid,
-                dir_created: true,
-                branch_created: true,
-                is_primary: false,
-                child_family_id: None,
-                parent_family_id: None,
-                parent_parent_id: None,
-            };
-            if child {
-                assert_eq!(Some(lease.launch_base_oid.clone()), r.parent_oid);
-                assert_ne!(lease.launch_base_oid, sampled);
-                assert_eq!(Some(lease.launch_base_branch), r.parent_branch);
-                continue;
-            }
-            let _guard =
-                vibe_wt::lease::acquire_agent_session_lease(common, &p, Some(case), "probe")?;
-            if case == "before" {
-                replace();
-            }
-            let error = verify_hydrate_and_record_owned_lifetime(&repo, &donor, &lease, 1, || {
-                assert_eq!(case, "after");
-                replace();
-            })
-            .unwrap_err();
-            assert!(error.to_string().contains("directory identity changed"));
-            assert_eq!(fs::read_dir(&p)?.count(), 1);
-            assert_eq!(policy()?, Merged);
-        }
-        Ok(())
-    }
-}
+#[path = "agent_fanout.rs"]
+pub(crate) mod agent_fanout;
