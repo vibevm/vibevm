@@ -511,7 +511,99 @@ body:has(.runpm) {
   color: inherit;
 }
 
+/* ---- The source plates ------------------------------------------- */
+
+.runpm .rp-source {
+  margin-top: clamp(48px, 6vw, 88px);
+  scroll-margin-top: 24px;
+}
+.runpm .rp-source-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px clamp(24px, 4vw, 56px);
+  margin-top: 22px;
+}
+.runpm .rp-source-one {
+  display: flex;
+  flex-direction: column;
+}
+.runpm .rp-source-one h3 {
+  font: 700 clamp(21px, 1.9vw, 28px) / 1.15 var(--rp-display);
+  letter-spacing: -0.03em;
+  margin: 0 0 10px;
+}
+.runpm .rp-source-one p {
+  font-size: clamp(15px, 1.15vw, 17px);
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  color: #424245;
+  margin: 0;
+  max-width: 30em;
+}
+.runpm .rp-plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  /* The two notes differ in length; the plates of both columns stand on
+     one line all the same. */
+  margin-top: auto;
+  padding-top: 20px;
+}
+.runpm .rp-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 196px;
+  padding: 10px 22px 10px 16px;
+  border-radius: 16px;
+  background: var(--rp-text);
+  color: #fff;
+  text-decoration: none;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease;
+}
+.runpm .rp-plate:hover {
+  background: #000;
+  transform: translateY(-1px);
+}
+.runpm .rp-plate:focus-visible {
+  outline: 3px solid var(--rp-accent);
+  outline-offset: 3px;
+}
+.runpm .rp-plate svg {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.runpm .rp-plate span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+.runpm .rp-plate small {
+  font:
+    500 11px/1 "Inter",
+    sans-serif;
+  letter-spacing: 0.01em;
+  opacity: 0.72;
+}
+.runpm .rp-plate b {
+  font:
+    650 21px/1 "Inter",
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+
 @media (width <= 760px) {
+  .runpm .rp-source-grid {
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+  .runpm .rp-plate {
+    flex: 1 1 196px;
+  }
   .runpm .rp-nav {
     justify-content: flex-start;
     padding-left: 20px;

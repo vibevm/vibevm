@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:320a035189209b244b284c4cb8338e675002ac1c3004dd5476cd582af1684205"
+source_hash = "sha256:8692085243e6b74bb0fe930dcbe279db919c4897050d96cc835692428de44911"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:ea12e7ce00242b8e1a38e928e36395320a5966f9607b9003a0f6edb8b4ea0e55"
+derived_hash = "sha256:fddbbe6f9bc5775e15b8ab3fdd63ca3b101c9904ba31b0a1de984b1d98d27def"
 
 [[file]]
 path = ".gitignore"
@@ -1788,7 +1788,7 @@ source = "site/src/routes/why/zap/index@landing.tsx"
 
 [[file]]
 path = "site/src/runpm/art.tsx"
-sha256 = "d292efadf6efd5b86c942ea96f2642ff9f785e613025fef4b8fccc2ed0ca4832"
+sha256 = "b3cf7da49c85fbde7ad222a5a793918e88dca5484d4875045ab05b05c8d32b99"
 disposition = "copied"
 source = "site/src/runpm/art.tsx"
 
@@ -1800,13 +1800,13 @@ source = "site/src/runpm/head.ts"
 
 [[file]]
 path = "site/src/runpm/i18n.ts"
-sha256 = "ed8cef5ac4fa1383ba2a80e4aaed8a9e31543140918b2e52fac400429fcd8232"
+sha256 = "8c87d23d276f8d7f24c6614b1acb7e83d41bd04d85bb1421ae89878ff10356e2"
 disposition = "copied"
 source = "site/src/runpm/i18n.ts"
 
 [[file]]
 path = "site/src/runpm/index.tsx"
-sha256 = "aab286fad52682d52a2248347664857f429c90ea36a1b29ce5700b23da6e6453"
+sha256 = "0c55301a3fd2e3f5b5c5e0af79ad377a3e21a4461e0cfaf56e0f815ca2975136"
 disposition = "copied"
 source = "site/src/runpm/index.tsx"
 
@@ -1830,7 +1830,7 @@ source = "site/src/runpm/runpm.test.ts"
 
 [[file]]
 path = "site/src/runpm/styles.css"
-sha256 = "0bccb68a68140aff3e4ba27a5396dab79a09e0f902a8256ee744535d1bda1fea"
+sha256 = "d0b060050c4bf9920fe69f948e0c5d5d167e03273109b7d7952cccef0fc8bbb3"
 disposition = "copied"
 source = "site/src/runpm/styles.css"
 
