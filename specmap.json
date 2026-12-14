@@ -33960,6 +33960,33 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/keyboard_layout.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::tree::tui::settings::keyboard_layout",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/physical_input.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::tree::tui::settings::physical_input",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/tests_input_layout.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::tree::tui::settings::tests_input_layout",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/tree/tui/settings/ui_prefs.rs",
       "item_kind": "mod",
       "line": 3,
@@ -37476,6 +37503,60 @@
       "symbol": "vibe_cli::commands::workspace_tui::shell_tests",
       "end_line": 1,
       "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/mod.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine",
+      "end_line": 5,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/actions.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine::actions",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/columns.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine::columns",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/history.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine::history",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/marks.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine::marks",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/tests.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::slot_engine::tests",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
       "crate_name": "vibe-cli",
@@ -109209,6 +109290,15 @@
     },
     {
       "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/family/relabel.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::family::relabel",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/family/remove_exec.rs",
       "item_kind": "mod",
       "line": 2,
@@ -110930,45 +111020,45 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "struct",
-      "line": 203,
+      "line": 205,
       "symbol": "vibe_wt::ops_inspect::ListReport",
-      "end_line": 220,
+      "end_line": 222,
       "fingerprint": "tok1:3e3280ef8bacf375ab13079085b0e70d71829f63014902a376ee921cbac75e79"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "enum",
-      "line": 44,
+      "line": 46,
       "symbol": "vibe_wt::ops_inspect::Tri",
-      "end_line": 66,
+      "end_line": 68,
       "fingerprint": "tok1:ded432897b805f1c74eeb06e4e91fbe235d3ebae33ea8d8dcaed0883a3e892f2"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "fn",
-      "line": 86,
+      "line": 88,
       "symbol": "vibe_wt::ops_inspect::Tri<T>::as_known",
-      "end_line": 103,
+      "end_line": 105,
       "fingerprint": "tok1:4ded7d483f3412a9d2ba6ae07109b807a284a73a7345b232ba838f306546b927"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "fn",
-      "line": 69,
+      "line": 71,
       "symbol": "vibe_wt::ops_inspect::Tri<T>::is_absent",
-      "end_line": 84,
+      "end_line": 86,
       "fingerprint": "tok1:1ed3f4efcef8a5eca933954f6b56000646d835b8cfcee0ceeb24745640f3e51b"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "struct",
-      "line": 125,
+      "line": 127,
       "symbol": "vibe_wt::ops_inspect::WorktreeListEntry",
-      "end_line": 201,
+      "end_line": 203,
       "fingerprint": "tok1:48bffa114320a695af1e25b320d57427718d73a0b6039e745581e1018c510c56"
     },
     {
@@ -111324,11 +111414,20 @@
     },
     {
       "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/ops_inspect/quick_preview.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::ops_inspect::quick_preview",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "item_kind": "fn",
-      "line": 222,
+      "line": 224,
       "symbol": "vibe_wt::ops_inspect::run_list",
-      "end_line": 243,
+      "end_line": 245,
       "fingerprint": "tok1:873014947029ebeae6e4bd459b362aaf9243c4d59c1677e34c12fe9799e6c735"
     },
     {
@@ -111785,18 +111884,18 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "item_kind": "struct",
-      "line": 52,
+      "line": 54,
       "symbol": "vibe_wt::ops_remove::RemoveOptions",
-      "end_line": 86,
+      "end_line": 88,
       "fingerprint": "tok1:85ee6e74ad04330d839685745ccc4276a09293cf737839d9f4fabd5a8b54c476"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "item_kind": "struct",
-      "line": 88,
+      "line": 90,
       "symbol": "vibe_wt::ops_remove::RemoveReport",
-      "end_line": 150,
+      "end_line": 152,
       "fingerprint": "tok1:f39d6126c81827a8132f82e7a238d5552de6e0defe5e81ea128e838bfb041de8"
     },
     {
@@ -111807,6 +111906,15 @@
       "symbol": "vibe_wt::ops_remove::branch_delete",
       "end_line": 2,
       "fingerprint": "tok1:5cf585ca5b030cdbffcf0e7cc36dcbdf5faa957157eacc2e6ccd99f6654ef9c1"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/ops_remove/clean_leaf.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::ops_remove::clean_leaf",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
       "crate_name": "vibe-wt",
@@ -111884,27 +111992,27 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "item_kind": "fn",
-      "line": 152,
+      "line": 154,
       "symbol": "vibe_wt::ops_remove::run_remove",
-      "end_line": 173,
+      "end_line": 175,
       "fingerprint": "tok1:1563e14ba3ef5dc5260014ab8c1970e301d791dcdd3305326117a7b9dba272bc"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "item_kind": "fn",
-      "line": 208,
+      "line": 210,
       "symbol": "vibe_wt::ops_remove::run_remove_observed_with_purge",
-      "end_line": 224,
+      "end_line": 226,
       "fingerprint": "tok1:8611f80c250120f81210b6782e01510c9e0a2b65e4d86ad8cdbc5cfabcff236a"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "item_kind": "fn",
-      "line": 225,
+      "line": 227,
       "symbol": "vibe_wt::ops_remove::run_remove_with_controls",
-      "end_line": 277,
+      "end_line": 279,
       "fingerprint": "tok1:8e7b76d9b8ed839015c6d2bd21f7e8771ca058455aeb4698a70b9ba2077dd70a"
     },
     {
@@ -113507,6 +113615,24 @@
       "line": 3,
       "symbol": "vibe_wt::tests::p1b_agent_fanout_handoff_barriers",
       "end_line": 5,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p1d_designer_ux_polish.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::tests::p1d_designer_ux_polish",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p2a_relabel_purge_and_preview.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::tests::p2a_relabel_purge_and_preview",
+      "end_line": 4,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
@@ -135162,6 +135288,30 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/keyboard_layout.rs",
+      "from_symbol": "vibe_cli::commands::tree::tui::settings::keyboard_layout",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/physical_input.rs",
+      "from_symbol": "vibe_cli::commands::tree::tui::settings::physical_input",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/tests_input_layout.rs",
+      "from_symbol": "vibe_cli::commands::tree::tui::settings::tests_input_layout",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/tree/tui/settings/ui_prefs.rs",
       "from_symbol": "vibe_cli::commands::tree::tui::settings::ui_prefs",
       "line": 3,
@@ -138390,6 +138540,54 @@
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/mod.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/actions.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine::actions",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/columns.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine::columns",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/history.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine::history",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/marks.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine::marks",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/tests.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::slot_engine::tests",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
     },
     {
@@ -204246,6 +204444,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-wt/src/family/relabel.rs",
+      "from_symbol": "vibe_wt::family::relabel",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-wt/src/family/remove_exec.rs",
       "from_symbol": "vibe_wt::family::remove_exec",
       "line": 2,
@@ -205793,7 +205999,7 @@
     {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::ListReport",
-      "line": 212,
+      "line": 214,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -205801,7 +206007,7 @@
     {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::Tri",
-      "line": 55,
+      "line": 57,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -205809,7 +206015,7 @@
     {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::Tri<T>::as_known",
-      "line": 95,
+      "line": 97,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -205817,7 +206023,7 @@
     {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::Tri<T>::is_absent",
-      "line": 79,
+      "line": 81,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -205825,7 +206031,7 @@
     {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::WorktreeListEntry",
-      "line": 154,
+      "line": 156,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206147,9 +206353,17 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-wt/src/ops_inspect/quick_preview.rs",
+      "from_symbol": "vibe_wt::ops_inspect::quick_preview",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-wt/src/ops_inspect.rs",
       "from_symbol": "vibe_wt::ops_inspect::run_list",
-      "line": 238,
+      "line": 240,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206560,7 +206774,7 @@
     {
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "from_symbol": "vibe_wt::ops_remove::RemoveOptions",
-      "line": 62,
+      "line": 64,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -206568,7 +206782,7 @@
     {
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "from_symbol": "vibe_wt::ops_remove::RemoveReport",
-      "line": 112,
+      "line": 114,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -206579,6 +206793,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-INTEGRATION",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/ops_remove/clean_leaf.rs",
+      "from_symbol": "vibe_wt::ops_remove::clean_leaf",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
     },
     {
@@ -206648,7 +206870,7 @@
     {
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "from_symbol": "vibe_wt::ops_remove::run_remove",
-      "line": 168,
+      "line": 170,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -206656,7 +206878,7 @@
     {
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "from_symbol": "vibe_wt::ops_remove::run_remove_observed_with_purge",
-      "line": 212,
+      "line": 214,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206664,7 +206886,7 @@
     {
       "file": "crates/vibe-wt/src/ops_remove.rs",
       "from_symbol": "vibe_wt::ops_remove::run_remove_with_controls",
-      "line": 229,
+      "line": 231,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -208095,6 +208317,22 @@
       "file": "crates/vibe-wt/tests/p1b_agent_fanout_handoff_barriers.rs",
       "from_symbol": "vibe_wt::tests::p1b_agent_fanout_handoff_barriers",
       "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p1d_designer_ux_polish.rs",
+      "from_symbol": "vibe_wt::tests::p1d_designer_ux_polish",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p2a_relabel_purge_and_preview.rs",
+      "from_symbol": "vibe_wt::tests::p2a_relabel_purge_and_preview",
+      "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
@@ -304749,10 +304987,64 @@
       "message": "a #[derive(Parser)] root declares no #[command(name)]; clap's CARGO_PKG_NAME default is not visible to the AST, so its commands are skipped"
     },
     {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/keyboard_layout.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::tree::tui::settings::keyboard_layout` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/physical_input.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::tree::tui::settings::physical_input` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/tree/tui/settings/tests_input_layout.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::tree::tui::settings::tests_input_layout` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
       "code": "pin-into-unmarked-unit",
       "file": "crates/vibe-cli/src/commands/vvm/env_registry_tests.rs",
       "line": 169,
       "message": "edge `vibe_cli::commands::vvm::env_registry_tests::the_install_root_keeps_its_kind_and_skips_identical_writes` pins r3 but `spec://org.vibevm.core/vibevm/common/PROP-019#install-root` carries no kind/revision line yet"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/actions.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine::actions` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/columns.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine::columns` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/history.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine::history` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/marks.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine::marks` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/mod.rs",
+      "line": 3,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/slot_engine/tests.rs",
+      "line": 2,
+      "message": "edge `vibe_cli::commands::workspace_tui::slot_engine::tests` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "dangling-edge",
@@ -305290,6 +305582,12 @@
     },
     {
       "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/family/relabel.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::family::relabel` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
       "file": "crates/vibe-wt/src/family/seven_invariants.rs",
       "line": 2,
       "message": "edge `vibe_wt::family::seven_invariants` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
@@ -305332,9 +305630,21 @@
     },
     {
       "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/ops_inspect/quick_preview.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::ops_inspect::quick_preview` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
       "file": "crates/vibe-wt/src/ops_journal/branch_payload.rs",
       "line": 2,
       "message": "edge `vibe_wt::ops_journal::branch_payload` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/ops_remove/clean_leaf.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::ops_remove::clean_leaf` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "dangling-edge",
@@ -305383,6 +305693,18 @@
       "file": "crates/vibe-wt/tests/p1b_agent_fanout_handoff_barriers.rs",
       "line": 3,
       "message": "edge `vibe_wt::tests::p1b_agent_fanout_handoff_barriers` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p1d_designer_ux_polish.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::tests::p1d_designer_ux_polish` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p2a_relabel_purge_and_preview.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::tests::p2a_relabel_purge_and_preview` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "stale-exclude",
