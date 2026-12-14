@@ -21,7 +21,6 @@ fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
 
 pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResult<()> {
     let all = match command {
-        WtCommand::Df(c) => Some(c.all),
         WtCommand::List(c) => Some(c.all),
         _ => None,
     };
@@ -62,7 +61,7 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
                 | HooksSubcommand::Logs { .. }
                 | HooksSubcommand::Cancel { .. }
         ),
-        WtCommand::Doctor(_) | WtCommand::Eval(_) | WtCommand::ForEach(_) => true,
+        WtCommand::Eval(_) | WtCommand::ForEach(_) => true,
         // Switch, family and syncdb initialize inside their validated handlers.
         _ => false,
     };
@@ -387,7 +386,7 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         WtCommand::Publish(c) => c.dry_run,
         WtCommand::Swap(c) => c.dry_run,
         WtCommand::Relocate(c) => c.dry_run,
-        WtCommand::Status(_) => true,
+        WtCommand::Df(_) | WtCommand::Doctor(_) | WtCommand::Status(_) => true,
         WtCommand::Undo(c) => c.dry_run || c.list,
         WtCommand::Merge(c) => c.dry_run,
         WtCommand::Switch(c) => c.dry_run,
@@ -431,6 +430,8 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Advance(c) => verbs::advance(cwd, env, c, policy, false),
         WtCommand::Publish(c) => verbs::publish(cwd, env, c, policy, true),
         WtCommand::Swap(c) => verbs::swap(cwd, env, c, policy, false),
+        WtCommand::Doctor(_) => doctor(cwd, env, policy),
+        WtCommand::Df(c) => render_w1::run_and_render_df(cwd, env, c.all, policy),
         WtCommand::Status(c) => verbs::status(cwd, env, c, policy),
         WtCommand::Undo(c) => verbs::undo(cwd, env, c, policy),
         WtCommand::Relocate(c) => verbs::relocate(cwd, env, c, policy),

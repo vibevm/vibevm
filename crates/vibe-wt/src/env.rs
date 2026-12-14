@@ -27,6 +27,18 @@ use std::path::PathBuf;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct WtEnv {
+    /// Passive RUSTUP_TOOLCHAIN marker.
+    pub rustup_toolchain: Option<String>,
+    /// Passive RUSTUP_HOME marker.
+    pub rustup_home: Option<PathBuf>,
+    /// Passive MBX_ROOT marker.
+    pub mbx_root: Option<PathBuf>,
+    /// Passive SCCACHE_DIR marker.
+    pub sccache_dir: Option<PathBuf>,
+    /// Passive RUSTC_WRAPPER marker.
+    pub rustc_wrapper: Option<String>,
+    /// Passive CARGO_TARGET_DIR marker.
+    pub cargo_target_dir: Option<PathBuf>,
     /// Captured JSONSLUG_MODE, never a request to start a daemon.
     pub jsonslug_mode: Option<String>,
     /// Captured JSONSLUG_RUNTIME_DIR.
@@ -98,6 +110,12 @@ impl std::fmt::Debug for WtEnv {
             .field("directive_cd_file", &self.directive_cd_file)
             .field("shell_cwd", &self.shell_cwd)
             .field("pwd", &self.pwd)
+            .field("cargo_target_dir", &self.cargo_target_dir)
+            .field("rustc_wrapper", &self.rustc_wrapper)
+            .field("sccache_dir", &self.sccache_dir)
+            .field("mbx_root", &self.mbx_root)
+            .field("rustup_home", &self.rustup_home)
+            .field("rustup_toolchain", &self.rustup_toolchain)
             .field("home", &self.home)
             .field("vibe_settings", &self.vibe_settings)
             .field("xdg_config_home", &self.xdg_config_home)
@@ -214,6 +232,15 @@ impl WtEnv {
                 let home = home.or_else(|| non_empty_path("USERPROFILE"));
                 home.map(|h| h.join(".vibe"))
             }),
+            cargo_target_dir: non_empty_path("CARGO_TARGET_DIR")
+                .or_else(|| non_empty_path("CARGO_BUILD_TARGET_DIR")),
+            rustc_wrapper: env::var("RUSTC_WRAPPER")
+                .ok()
+                .or_else(|| env::var("CARGO_BUILD_RUSTC_WRAPPER").ok()),
+            sccache_dir: non_empty_path("SCCACHE_DIR"),
+            mbx_root: non_empty_path("MBX_ROOT").or_else(|| non_empty_path("MBX_TARGET_DIR")),
+            rustup_home: non_empty_path("RUSTUP_HOME"),
+            rustup_toolchain: env::var("RUSTUP_TOOLCHAIN").ok(),
             home: non_empty_path("HOME").or_else(dirs::home_dir),
             xdg_config_home: non_empty_path("XDG_CONFIG_HOME"),
             config_path: non_empty_path("VWT_CONFIG_PATH"),
@@ -251,6 +278,12 @@ impl WtEnv {
             directive_cd_file: None,
             shell_cwd: None,
             pwd: None,
+            cargo_target_dir: None,
+            rustc_wrapper: None,
+            sccache_dir: None,
+            mbx_root: None,
+            rustup_home: None,
+            rustup_toolchain: None,
             home: None,
             vibe_settings: None,
             xdg_config_home: None,

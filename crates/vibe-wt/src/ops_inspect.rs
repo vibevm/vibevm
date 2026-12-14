@@ -4,6 +4,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+pub mod build_owner;
+pub mod leaks;
+pub use build_owner::{
+    BuildOwnerKind, BuildOwnerSummary, detect_build_owner_readonly, detect_rustc_drift_readonly,
+};
+pub use leaks::{LeakClass, LeakFinding, detect_leaks_readonly};
 mod df;
 #[cfg(windows)]
 pub(crate) use df::file_identity;
@@ -31,7 +37,7 @@ pub use approvals::{
     run_approvals_with_io, run_revoke_approvals,
 };
 pub use extra::{
-    DfEntry, DfReport, ForEachEntryResult, ForEachReport, run_df, run_for_each,
+    DfEntry, DfExternalTarget, DfReport, ForEachEntryResult, ForEachReport, run_df, run_for_each,
     run_for_each_with_capture, run_for_each_with_output,
 };
 

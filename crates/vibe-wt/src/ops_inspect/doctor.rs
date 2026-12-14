@@ -13,7 +13,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use vibe_reflink::{LinkMode, filesystem_name, probe_reflink_support, same_volume, volume_id};
+use vibe_reflink::{LinkMode, filesystem_name, same_volume, volume_id};
 
 #[derive(Serialize)]
 pub(crate) struct DoctorReport {
@@ -21,7 +21,9 @@ pub(crate) struct DoctorReport {
     repo_root: PathBuf,
     filesystem: String,
     volume_id: u64,
-    reflink_supported: bool,
+    reflink_supported: Option<bool>,
+    build_owner: super::BuildOwnerSummary,
+    leaks: Vec<super::LeakFinding>,
     hydration: Vec<Rule>,
     storage: Option<Storage>,
     recommendations: Vec<String>,
@@ -33,80 +35,96 @@ struct Rule {
     example: bool,
     configured_mode: LinkMode,
     effective_mode: &'static str,
-    saves_space: bool,
+    saves_space: Option<bool>,
 }
 
-fn effective(mode: LinkMode, cow: bool) -> (&'static str, bool) {
+fn passive_reflink_support(filesystem: &str) -> Option<bool> {
+    matches!(
+        filesystem.to_ascii_lowercase().as_str(),
+        "ext4"
+            | "ext2"
+            | "ext3"
+            | "tmpfs"
+            | "nfs"
+            | "smb2"
+            | "ntfs"
+            | "fat32"
+            | "exfat"
+            | "vfat"
+            | "hfs"
+            | "msdos"
+            | "smbfs"
+    )
+    .then_some(false)
+}
+fn effective(mode: LinkMode, cow: Option<bool>) -> (&'static str, Option<bool>) {
     match mode {
-        LinkMode::Reflink | LinkMode::Auto if cow => ("reflink (CoW)", true),
-        LinkMode::Auto | LinkMode::Copy => ("copy (full copy)", false),
-        LinkMode::Reflink => ("reflink (unsupported; would fail)", false),
-        LinkMode::Hardlink => ("hardlink (shared files)", true),
-        LinkMode::Symlink => ("symlink (shared path)", true),
+        LinkMode::Auto if cow.is_none() => {
+            ("auto (CoW if volume supports reflink, else copy)", None)
+        }
+        LinkMode::Reflink if cow.is_none() => ("reflink (unverified in read-only mode)", None),
+        LinkMode::Reflink | LinkMode::Auto if cow == Some(true) => ("reflink (CoW)", Some(true)),
+        LinkMode::Auto | LinkMode::Copy => ("copy (full copy)", Some(false)),
+        LinkMode::Reflink => ("reflink (unsupported; would fail)", Some(false)),
+        LinkMode::Hardlink => ("hardlink (shared files)", Some(true)),
+        LinkMode::Symlink => ("symlink (shared path)", Some(true)),
     }
 }
 
 pub(crate) fn run_doctor(cwd: &Path, env: &WtEnv) -> WtResult<DoctorReport> {
-    let repo = RepoContext::discover(cwd)?;
-    let root = repo.worktree_root.as_deref().unwrap_or(&repo.repo_root);
-    let cfg = ResolvedConfig::load(
-        &repo,
-        repo.worktree_root.as_deref(),
-        env,
-        &Default::default(),
-    )?;
-    let filesystem = filesystem_name(root).map_err(|e| WtError::io(root, e))?;
-    let cow = match probe_reflink_support(root) {
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
-            ) && same_volume(root, &repo.git_common_dir)? =>
-        {
-            probe_reflink_support(&repo.git_common_dir)
-                .map_err(|e| WtError::io(&repo.git_common_dir, e))?
+    crate::git::audit::without_preview_writes(|| {
+        let repo = RepoContext::discover(cwd)?;
+        let root = repo.worktree_root.as_deref().unwrap_or(&repo.repo_root);
+        let cfg = ResolvedConfig::load(
+            &repo,
+            repo.worktree_root.as_deref(),
+            env,
+            &Default::default(),
+        )?;
+        let filesystem = filesystem_name(root).map_err(|e| WtError::io(root, e))?;
+        let cow = passive_reflink_support(&filesystem);
+        let mut paths: BTreeSet<_> = cfg.hydrate.iter().map(|r| PathBuf::from(&r.path)).collect();
+        if repo.worktree_root.is_some() {
+            let nested = repo
+                .list_worktrees()?
+                .into_iter()
+                .map(|w| w.path)
+                .collect::<Vec<_>>();
+            paths.extend(discover_worktreeinclude_entries(&repo, root, &nested)?);
         }
-        result => result.map_err(|e| WtError::io(root, e))?,
-    };
-    let mut paths: BTreeSet<_> = cfg.hydrate.iter().map(|r| PathBuf::from(&r.path)).collect();
-    if repo.worktree_root.is_some() {
-        let nested = repo
-            .list_worktrees()?
+        let example = paths.is_empty();
+        if example {
+            paths.insert("target/".into());
+        }
+        let hydration = paths
             .into_iter()
-            .map(|w| w.path)
+            .map(|path| {
+                let configured_mode = resolve_rule_mode(&path, &cfg.hydrate, cfg.default_link_mode);
+                let (effective_mode, saves_space) = effective(configured_mode, cow);
+                Rule {
+                    path,
+                    example,
+                    configured_mode,
+                    effective_mode,
+                    saves_space,
+                }
+            })
             .collect::<Vec<_>>();
-        paths.extend(discover_worktreeinclude_entries(&repo, root, &nested)?);
-    }
-    let example = paths.is_empty();
-    if example {
-        paths.insert("target/".into());
-    }
-    let hydration = paths
-        .into_iter()
-        .map(|path| {
-            let configured_mode = resolve_rule_mode(&path, &cfg.hydrate, cfg.default_link_mode);
-            let (effective_mode, saves_space) = effective(configured_mode, cow);
-            Rule {
-                path,
-                example,
-                configured_mode,
-                effective_mode,
-                saves_space,
-            }
+        let storage = storage_report_passive(root, env, cow)?;
+        let recommendations = recommendations(&filesystem, cow, &hydration, storage.as_ref());
+        let prefs = crate::config::load_user_prefs(env)?;
+        Ok(DoctorReport {
+            network: crate::forge::resolve_net_route(env, &prefs, env.offline),
+            repo_root: root.to_owned(),
+            filesystem,
+            volume_id: volume_id(root)?.raw(),
+            reflink_supported: cow,
+            hydration,
+            storage,
+            recommendations,
+            build_owner: super::detect_build_owner_readonly(root, env),
+            leaks: super::detect_leaks_readonly(&repo, env, &cfg, prefs.undo_history_secs)?,
         })
-        .collect::<Vec<_>>();
-    let storage = storage_report(root, env, cow)?;
-    let recommendations = recommendations(&filesystem, cow, &hydration, storage.as_ref());
-    let prefs = crate::config::load_user_prefs(env)?;
-    Ok(DoctorReport {
-        network: crate::forge::resolve_net_route(env, &prefs, env.offline),
-        repo_root: root.to_owned(),
-        filesystem,
-        volume_id: volume_id(root)?.raw(),
-        reflink_supported: cow,
-        hydration,
-        storage,
-        recommendations,
     })
 }
 
@@ -148,6 +166,13 @@ pub(crate) struct Storage {
 }
 
 pub(crate) fn storage_report(root: &Path, env: &WtEnv, cow: bool) -> WtResult<Option<Storage>> {
+    storage_report_passive(root, env, Some(cow))
+}
+fn storage_report_passive(
+    root: &Path,
+    env: &WtEnv,
+    cow: Option<bool>,
+) -> WtResult<Option<Storage>> {
     let Some(settings) = &env.vibe_settings else {
         return Ok(None);
     };
@@ -186,7 +211,9 @@ pub(crate) fn storage_report(root: &Path, env: &WtEnv, cow: bool) -> WtResult<Op
         same_volume,
         effective_mode: if !same_volume {
             "copy (full copy)"
-        } else if cow {
+        } else if cow.is_none() {
+            "auto (CoW or read-only hardlink CAS)"
+        } else if cow == Some(true) {
             "reflink (CoW)"
         } else {
             "hardlink (read-only CAS)"
@@ -197,12 +224,14 @@ pub(crate) fn storage_report(root: &Path, env: &WtEnv, cow: bool) -> WtResult<Op
 
 fn recommendations(
     filesystem: &str,
-    cow: bool,
+    cow: Option<bool>,
     rules: &[Rule],
     storage: Option<&Storage>,
 ) -> Vec<String> {
     let mut tips = Vec::new();
-    if !cow {
+    if cow.is_none() {
+        tips.push(format!("Reflink capability on {filesystem} depends on mount or backing-filesystem options and is not actively probed in read-only `vwt doctor`."));
+    } else if cow == Some(false) {
         let fs = if cfg!(windows) {
             "a Windows Dev Drive (ReFS)"
         } else if cfg!(target_os = "macos") {
@@ -224,7 +253,7 @@ fn recommendations(
         tips.push(if rules.iter().all(|r| matches!(r.configured_mode,LinkMode::Reflink | LinkMode::Auto)) { "Copy-on-write cloning is active for both build artifacts and VibeVM packages." } else { "Copy-on-write cloning is available for build artifacts and VibeVM packages; explicit hydration modes take precedence." }.into());
     }
     if filesystem == "zfs" {
-        if cow {
+        if cow == Some(true) {
             tips.push("On Linux, OpenZFS 2.2.7+ supports FICLONE with feature@block_cloning enabled. Without FIEMAP, `vwt df` counts allocated blocks (st_blocks) and may count cloned blocks more than once. Use `zpool get bclonesaved <pool>` for pool-wide savings.".into());
         } else {
             tips.push("For CoW on Linux with OpenZFS 2.2.7+, check `zpool get feature@block_cloning <pool>`.".into());
@@ -245,10 +274,10 @@ impl DoctorReport {
             safe_text(&self.repo_root.to_string_lossy()),
             safe_text(&self.filesystem),
             self.volume_id,
-            if self.reflink_supported {
-                "supported"
-            } else {
-                "not supported"
+            match self.reflink_supported {
+                Some(true) => "supported",
+                Some(false) => "not supported",
+                None => "unverified (read-only; depends on mount options)",
             }
         );
         for r in &self.hydration {
@@ -317,6 +346,34 @@ impl DoctorReport {
             safe_text(&clis),
             safe_text(&net.external_tools_note)
         );
+        let b = &self.build_owner;
+        let _ = writeln!(
+            out,
+            "\nBuild owner: {} {} {}",
+            b.label,
+            safe_text(
+                &b.target_path
+                    .as_deref()
+                    .unwrap_or(Path::new(""))
+                    .to_string_lossy()
+            ),
+            b.wrapper.as_deref().unwrap_or_default()
+        );
+        if let Some(note) = &b.hydration_note {
+            let _ = writeln!(out, "  {note}");
+        }
+        let _ = writeln!(out, "Leaks: {}", self.leaks.len());
+        for f in &self.leaks {
+            let class = serde_json::to_value(f.class).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "  {}: {} ({}) -> {}",
+                class.as_str().unwrap_or_default(),
+                safe_text(&f.subject),
+                safe_text(&f.detail),
+                safe_text(&f.remedy)
+            );
+        }
         if !self.recommendations.is_empty() {
             out.push_str("\nRecommendations\n");
         }
@@ -352,17 +409,25 @@ mod tests {
     }
 
     #[test]
+    fn read_only_unknown() {
+        for fs in ["overlayfs", "xfs"] {
+            assert_eq!(passive_reflink_support(fs), None);
+            assert_eq!(effective(LinkMode::Auto, None).1, None);
+            assert!(recommendations(fs, None, &[], None)[0].contains("not actively probed"));
+        }
+    }
+    #[test]
     fn strict_clone_does_not_predict_copy_and_explicit_modes_override_cow() {
         assert_eq!(
-            effective(LinkMode::Reflink, false),
-            ("reflink (unsupported; would fail)", false)
+            effective(LinkMode::Reflink, Some(false)),
+            ("reflink (unsupported; would fail)", Some(false))
         );
         let r = Rule {
             path: "target/".into(),
             example: false,
             configured_mode: LinkMode::Copy,
             effective_mode: "copy (full copy)",
-            saves_space: false,
+            saves_space: Some(false),
         };
         let store = Storage {
             library_id: "default".into(),
@@ -373,15 +438,15 @@ mod tests {
             warning: None,
         };
         assert!(
-            recommendations("xfs", true, &[r], Some(&store))[0]
+            recommendations("xfs", Some(true), &[r], Some(&store))[0]
                 .contains("explicit hydration modes")
         );
         for filesystem in ["ext4", "NTFS"] {
-            let tips = recommendations(filesystem, false, &[], Some(&store));
+            let tips = recommendations(filesystem, Some(false), &[], Some(&store));
             assert!(tips.iter().any(|tip| tip.contains("read-only hardlinks")));
             assert!(tips.iter().any(|tip| tip.contains("target/")));
         }
-        let zfs = recommendations("zfs", true, &[], None);
+        let zfs = recommendations("zfs", Some(true), &[], None);
         assert!(
             zfs.iter()
                 .any(|tip| tip.contains("FICLONE") && tip.contains("zpool get bclonesaved"))

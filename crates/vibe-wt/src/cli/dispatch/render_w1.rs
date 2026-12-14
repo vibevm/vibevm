@@ -211,18 +211,63 @@ fn bytes(n: u64) -> String {
     }
     unreachable!()
 }
+pub(super) fn run_and_render_df(
+    cwd: &Path,
+    env: &WtEnv,
+    all: bool,
+    policy: DisplayPolicy,
+) -> WtResult<()> {
+    let progress = policy.progress("Measuring worktree disk usage", None);
+    let result = crate::ops_inspect::run_df(cwd, env, all);
+    progress.finish(if result.is_ok() {
+        State::Done
+    } else {
+        State::Failed
+    });
+    let report = result?;
+    match policy {
+        DisplayPolicy::Json => print_json(&report)?,
+        DisplayPolicy::Quiet => (),
+        _ => print_df_table(&report),
+    }
+    Ok(())
+}
 pub(super) fn print_df_table(report: &DfReport) {
     for entry in &report.entries {
         let branch = entry.branch.as_deref().unwrap_or("(detached)");
         println!(
-            "{:<16} {:<18} apparent={} physical={} saved={} {}",
+            "{:<16} {:<18} apparent={} physical={} unique={} sleep={} saved={} {}{}",
             safe_text(&entry.repo_name),
             safe_text(branch),
             bytes(entry.apparent_bytes),
             bytes(entry.physical_bytes),
+            bytes(entry.unique_bytes),
+            bytes(entry.sleep_reclaimable_bytes),
             bytes(entry.cow_saved_bytes),
+            if entry.sleeping { "[sleeping] " } else { "" },
             safe_text(&entry.worktree_path.to_string_lossy())
         );
+        if let Some(drift) = &entry.rustc_drift {
+            println!("  rustc drift: {}", safe_text(drift));
+        }
+    }
+    if !report.external_targets.is_empty() {
+        println!("External build targets:");
+        for t in &report.external_targets {
+            println!(
+                "  {} {} apparent={} physical={} worktrees={}{}",
+                safe_text(&t.target_path.to_string_lossy()),
+                t.owner_kind,
+                bytes(t.apparent_bytes),
+                bytes(t.physical_bytes),
+                t.referencing_worktrees.len(),
+                if t.shared_by_multiple {
+                    " [shared]"
+                } else {
+                    ""
+                }
+            );
+        }
     }
     if report.entries.len() > 1 {
         let percent = if report.total_apparent_bytes > 0 {
