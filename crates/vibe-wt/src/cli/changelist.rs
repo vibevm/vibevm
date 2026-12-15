@@ -158,6 +158,14 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             }
         }
     };
+    let branch = crate::git::audit::without_preview_writes(|| {
+        let out = repo.git(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        Ok(if out.success {
+            out.stdout_trimmed()
+        } else {
+            "HEAD".into()
+        })
+    })?;
     let dirty: Vec<_> = ChangeTree::inspect(&repo, &root)?
         .entries
         .into_iter()
@@ -239,7 +247,7 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
     }
     if policy == DisplayPolicy::Json {
         let row = |l: &Changelist| json!({"id": l.id, "name": name(l), "active": l.id == view.active_id, "paths": l.paths});
-        let mut output = json!({"place_id": place_id, "active_id": view.active_id, "lists": view.lists.iter().map(row).collect::<Vec<_>>()});
+        let mut output = json!({"place_id": place_id, "branch": branch, "active_id": view.active_id, "lists": view.lists.iter().map(row).collect::<Vec<_>>()});
         if let Some(action) = action {
             output["action"] = json!(action);
             output["affected_list"] = affected.as_ref().map(row).unwrap_or_default();
@@ -249,6 +257,7 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             serde_json::to_string_pretty(&output).map_err(|e| invalid(e.to_string()))?
         );
     } else {
+        println!("{place_id} : {}", safe_text(&branch));
         if let (Some(action), Some(list)) = (action, affected) {
             let verb = match action {
                 "create" => "Created",
@@ -261,9 +270,13 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         }
         for list in &view.lists {
             println!(
-                "{} {} ({})",
-                if list.id == view.active_id { "*" } else { "-" },
+                "{}{} ({})",
                 safe_text(name(list)),
+                if list.id == view.active_id {
+                    " (active)"
+                } else {
+                    ""
+                },
                 count_noun(list.paths.len(), "file", "files")
             );
             for path in &list.paths {
