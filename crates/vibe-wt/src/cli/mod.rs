@@ -14,6 +14,8 @@ use vibe_reflink::LinkMode;
 mod branch;
 mod changelist;
 pub use changelist::{ChangelistArgs, ChangelistSubcommand};
+mod commit_rollback;
+pub use commit_rollback::{CommitArgs, RollbackArgs};
 mod subtree;
 pub use subtree::{CliSubtreeBy, CliSubtreeStrategy, CopyArgs, MoveArgs};
 mod family;
@@ -176,6 +178,10 @@ pub enum WtCommand {
     Branch(BranchArgs),
     /// Organize tracked changes into named lists.
     Changelist(ChangelistArgs),
+    /// Commit selected changes.
+    Commit(CommitArgs),
+    /// Reversibly roll back selected changes.
+    Rollback(RollbackArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
     #[command(name = "syncdb", hide = true)]
     Syncdb(SyncDbArgs),

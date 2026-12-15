@@ -199,6 +199,8 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Commit(c) => super::commit_rollback::commit(&cwd, c, policy),
+        WtCommand::Rollback(c) => super::commit_rollback::rollback(&cwd, c, policy),
         WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
         WtCommand::Move(a) => super::subtree::run_move(&cwd, effective_env, a, policy),
         WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),

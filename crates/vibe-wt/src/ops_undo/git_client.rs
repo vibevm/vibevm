@@ -14,6 +14,26 @@ pub(super) fn undo_git_client(
         .git_client_payload
         .as_ref()
         .ok_or_else(|| err("missing git client payload"))?;
+    if let GitClientUndoPayload::Rollback {
+        rollback_id,
+        worktree_path,
+        ..
+    } = payload
+    {
+        if e.verb != Rollback {
+            return Err(err("rollback verb/payload mismatch"));
+        }
+        if !paths.contains(&canonicalize_with_parents(worktree_path)) || (!dry && lock.is_none()) {
+            return Err(err("missing existing undo lock context"));
+        }
+        crate::ops_trash::restore_rollback_snapshot_with_held_lease(
+            &repo.git_common_dir,
+            rollback_id,
+            worktree_path,
+            dry,
+        )?;
+        return Ok(());
+    }
     let GitClientUndoPayload::Commit {
         before_oid,
         after_oid,
@@ -23,7 +43,7 @@ pub(super) fn undo_git_client(
         ..
     } = payload
     else {
-        return Err(err("rollback undo is not yet wired"));
+        return Err(err("unsupported git client payload"));
     };
     if !matches!((&e.verb, amended), (Commit, false) | (Amend, true)) {
         return Err(err("commit verb/payload mismatch"));

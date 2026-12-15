@@ -248,7 +248,12 @@ pub fn list_rollback_snapshots(c: &Path) -> WtResult<Vec<Manifest>> {
     out.sort_by(|a, b| (b.created_at_ms, &b.rollback_id).cmp(&(a.created_at_ms, &a.rollback_id)));
     Ok(out)
 }
-fn validate(c: &Path, id: &str) -> WtResult<(RollbackTrashManifest, Vec<Vec<u8>>, PathBuf)> {
+fn validate_inner(
+    c: &Path,
+    id: &str,
+    expected_worktree: Option<&Path>,
+    check_lease: bool,
+) -> WtResult<(RollbackTrashManifest, Vec<Vec<u8>>, PathBuf)> {
     let m = manifest(c, id)?;
     dirs(&m.worktree_path, false)?;
     let repo = RepoContext::discover(&m.worktree_path)?;
@@ -257,7 +262,23 @@ fn validate(c: &Path, id: &str) -> WtResult<(RollbackTrashManifest, Vec<Vec<u8>>
         repo.worktree_root.as_ref() == Some(&m.worktree_path),
         "wrong worktree",
     )?;
-    crate::lease::ensure_unleased_strict_readonly(c, &m.worktree_path, "retry rollback restore")?;
+    if let Some(expected) = expected_worktree {
+        require(
+            m.worktree_path == canon(expected),
+            "wrong expected worktree",
+        )?;
+    }
+    if check_lease {
+        crate::lease::ensure_unleased_strict_readonly(
+            c,
+            &m.worktree_path,
+            "retry rollback restore",
+        )?;
+    }
+    require(
+        git(c, &m.worktree_path, None, &["ls-files", "--unmerged", "-z"])?.is_empty(),
+        "unmerged index",
+    )?;
     let mut seen = std::collections::BTreeSet::new();
     let mut bytes = Vec::new();
     for f in &m.files {
@@ -297,18 +318,48 @@ fn validate(c: &Path, id: &str) -> WtResult<(RollbackTrashManifest, Vec<Vec<u8>>
 /// let _ = vibe_wt::ops_trash::restore_rollback_snapshot;
 /// ```
 pub fn restore_rollback_snapshot(c: &Path, id: &str, dry_run: bool) -> WtResult<Manifest> {
-    let (m, bytes, admin) = without_preview_writes(|| validate(c, id))?;
+    restore_inner(c, id, None, dry_run, true, true)
+}
+pub(crate) fn restore_rollback_snapshot_with_held_lease(
+    c: &Path,
+    id: &str,
+    expected_worktree: &Path,
+    dry_run: bool,
+) -> WtResult<Manifest> {
+    restore_inner(c, id, Some(expected_worktree), dry_run, false, false)
+}
+fn restore_inner(
+    c: &Path,
+    id: &str,
+    expected_worktree: Option<&Path>,
+    dry_run: bool,
+    acquire_lease: bool,
+    consume_snapshot: bool,
+) -> WtResult<Manifest> {
+    let (m, bytes, admin) =
+        without_preview_writes(|| validate_inner(c, id, expected_worktree, acquire_lease))?;
     if dry_run {
         return Ok(m);
     }
-    let _lease =
-        crate::lease::acquire_mutation_lease_guard(c, &m.worktree_path, "retry rollback restore")?;
+    let _lease = acquire_lease
+        .then(|| {
+            crate::lease::acquire_mutation_lease_guard(
+                c,
+                &m.worktree_path,
+                "retry rollback restore",
+            )
+        })
+        .transpose()?;
     let _trash = lock(c)?;
     require(manifest(c, id)? == m, "rollback manifest changed")?;
     let index = admin.join("index");
     let lock_path = admin.join("index.lock");
     let mut locked = open_regular(&lock_path, true, Some(true))?;
-    let result = (|| {
+    let result: WtResult<()> = (|| {
+        require(
+            git(c, &m.worktree_path, None, &["ls-files", "--unmerged", "-z"])?.is_empty(),
+            "unmerged index",
+        )?;
         let temp = tempfile::tempdir_in(&admin).map_err(|e| WtError::io(&admin, e))?;
         let replacement = temp.path().join("index");
         let update = |args: &[&str]| git(c, &m.worktree_path, Some(&replacement), args);
@@ -348,7 +399,10 @@ pub fn restore_rollback_snapshot(c: &Path, id: &str, dry_run: bool) -> WtResult<
         }
         fs::rename(&lock_path, &index).map_err(|e| WtError::io(&index, e))?;
         journal::sync_dir(&admin)?;
-        remove_tree_nofollow(&root(c).join(id))
+        if consume_snapshot {
+            remove_tree_nofollow(&root(c).join(id))?;
+        }
+        Ok(())
     })();
     drop(locked);
     if result.is_err() {

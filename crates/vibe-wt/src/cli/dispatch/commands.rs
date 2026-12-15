@@ -396,6 +396,8 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
 
 pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
     match cmd {
+        WtCommand::Commit(c) => c.dry_run,
+        WtCommand::Rollback(c) => c.dry_run,
         WtCommand::Branch(b) => b.is_preview(),
         WtCommand::Changelist(c) => matches!(c.action, crate::cli::ChangelistSubcommand::List),
         WtCommand::Copy(a) => a.dry_run,
@@ -463,6 +465,8 @@ pub(super) fn dispatch_dry_run(
         }
     }
     match command {
+        WtCommand::Commit(c) => crate::cli::commit_rollback::commit(cwd, c, policy),
+        WtCommand::Rollback(c) => crate::cli::commit_rollback::rollback(cwd, c, policy),
         WtCommand::Branch(b) => crate::cli::branch::run(cwd, env, b, policy),
         WtCommand::Changelist(c) => crate::cli::changelist::run(cwd, env, c, policy),
         WtCommand::Copy(a) => crate::cli::subtree::run_copy(cwd, env, a, policy),
