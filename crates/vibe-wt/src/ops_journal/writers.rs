@@ -3,6 +3,31 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 use super::*;
+/// Append the whole subtree operation atomically as one undo step.
+/// ```
+/// let _ = vibe_wt::ops_journal::record_subtree_journal;
+/// ```
+pub fn record_subtree_journal(
+    common: &Path,
+    verb: JournalVerb,
+    summary: String,
+    payload: SubtreeUndoPayload,
+    backup_refs: Vec<String>,
+    group_id: Option<String>,
+) -> WtResult<String> {
+    if !matches!(
+        (&verb, &payload),
+        (JournalVerb::SubtreeCopy, SubtreeUndoPayload::Copy { .. })
+            | (JournalVerb::SubtreeMove, SubtreeUndoPayload::Move { .. })
+    ) {
+        return Err(invalid("subtree verb/payload mismatch"));
+    }
+    let mut e = JournalEntry::new(verb, true, summary);
+    e.subtree_payload = Some(payload);
+    e.backup_refs = backup_refs;
+    e.group_id = group_id;
+    append_entry(common, &e)
+}
 use std::sync::atomic::{AtomicU64, Ordering};
 const DIR: &str = "vwt/in-flight-backups";
 #[derive(Serialize, Deserialize)]

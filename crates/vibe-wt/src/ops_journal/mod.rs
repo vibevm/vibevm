@@ -5,7 +5,10 @@ specmark::scope!(
 );
 pub mod backup_refs;
 pub mod branch_payload;
+mod subtree_payload;
+pub use subtree_payload::*;
 pub(crate) use writers::read_pending_promote_readonly;
+pub use writers::record_subtree_journal;
 pub(crate) mod writers;
 use crate::{
     RepoContext, WtError, WtResult, git::audit::without_preview_writes, ops_promote::journal,
@@ -74,6 +77,8 @@ pub enum JournalVerb {
     BranchSetTarget,
     BranchAdopt,
     SwitchInPlace,
+    SubtreeCopy,
+    SubtreeMove,
     Other(String),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +133,8 @@ pub struct JournalEntry {
     pub merge_extra: Option<MergeUndoExtra>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_payload: Option<branch_payload::BranchUndoPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtree_payload: Option<SubtreeUndoPayload>,
     pub schema: u32,
     pub op_id: String,
     #[serde(default)]
@@ -179,6 +186,7 @@ impl JournalEntry {
             group_id: None,
             merge_extra: None,
             branch_payload: None,
+            subtree_payload: None,
             schema: JOURNAL_SCHEMA_VERSION,
             op_id: next_op_id(),
             verb,
@@ -208,6 +216,7 @@ impl JournalEntry {
     }
     fn semantic_payload_eq(&self, other: &Self) -> bool {
         self.branch_payload == other.branch_payload
+            && self.subtree_payload == other.subtree_payload
             && self.group_id == other.group_id
             && self.merge_extra == other.merge_extra
             && self.verb == other.verb
@@ -476,6 +485,7 @@ pub(super) fn gc_expired_history_with_hook(
         let in_place = branch_payload::read_pending_in_place_readonly(common)?;
         let branch_op = branch_payload::read_pending_branch_op_readonly(common)?;
         let merge = writers::read_pending_merge_undo_readonly(common)?;
+        let subtree = read_pending_subtree_undo_readonly(common)?;
         let floor = writers::floor(common, dry_run)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -493,6 +503,7 @@ pub(super) fn gc_expired_history_with_hook(
                 e.idempotency_key.as_ref() == Some(&p.idempotency_key)
                     || p.undo_of_op_id.as_ref() == Some(&e.op_id)
             }) || merge.as_ref() == Some(&e.op_id)
+                || subtree.as_ref().is_some_and(|m| m.op_id == e.op_id)
                 || !expired(e.created_at_ms / 1000)
         });
         report.expired_journal_entries = total - entries.len();

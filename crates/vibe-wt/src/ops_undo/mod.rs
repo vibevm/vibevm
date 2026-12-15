@@ -4,8 +4,11 @@ specmark::scope!(
 );
 mod branch_verbs;
 mod checkouts;
+mod subtree;
+pub use subtree::SubtreeUndoFailpoint;
 mod switch_in_place;
 use crate::ops_journal::branch_payload::*;
+
 mod remove_merge;
 use crate::{
     git::audit::without_preview_writes,
@@ -129,7 +132,15 @@ pub fn run_undo_with_merge_failpoints(
     opts: &UndoOptions,
     fps: UndoMergeFailpoints,
 ) -> WtResult<UndoReport> {
-    run(cwd, env, opts, fps, |_| Ok(()), (false, false))
+    run(
+        cwd,
+        env,
+        opts,
+        fps,
+        |_| Ok(()),
+        (false, false),
+        Default::default(),
+    )
 }
 /// ```
 /// let _=vibe_wt::run_undo_with_swap_phase_hook::<fn(&str)->vibe_wt::WtResult<()>>;
@@ -144,7 +155,15 @@ pub fn run_undo_with_swap_phase_hook<F: FnMut(&str) -> WtResult<()>>(
     opts: &UndoOptions,
     on_phase: F,
 ) -> WtResult<UndoReport> {
-    run(cwd, env, opts, Default::default(), on_phase, (false, false))
+    run(
+        cwd,
+        env,
+        opts,
+        Default::default(),
+        on_phase,
+        (false, false),
+        Default::default(),
+    )
 }
 fn err(reason: impl ToString) -> WtError {
     WtError::InvalidInput {
@@ -175,9 +194,11 @@ fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
     }
     let swap = read_pending_promote_readonly(c)?.and_then(|p| p.undo_of_op_id);
     let merge = writers::read_pending_merge_undo_readonly(c)?;
+    let subtree = read_pending_subtree_undo_readonly(c)?;
     let ids: BTreeSet<_> = swap
         .iter()
         .chain(merge.iter())
+        .chain(subtree.iter().map(|m| &m.op_id))
         .chain(in_place.iter().map(|m| &m.op_id))
         .cloned()
         .collect();
@@ -245,7 +266,7 @@ fn lock_paths(repo: &RepoContext, e: &JournalEntry) -> WtResult<Paths> {
         .chain(e.removed_nodes.iter().map(|n| &n.worktree_path))
         .map(|p| canonicalize_with_parents(p))
         .collect();
-    let names: Vec<&str> = match &e.branch_payload {
+    let mut names: Vec<&str> = match &e.branch_payload {
         Some(
             BranchUndoPayload::Create { branch, .. } | BranchUndoPayload::Delete { branch, .. },
         ) => vec![branch],
@@ -272,6 +293,22 @@ fn lock_paths(repo: &RepoContext, e: &JournalEntry) -> WtResult<Paths> {
         }
         None => vec![],
     };
+    if let Some(payload) = &e.subtree_payload {
+        let affected: Vec<_> = match payload {
+            SubtreeUndoPayload::Copy { copied, .. } => copied
+                .iter()
+                .map(|b| (&b.branch, &b.worktree_path))
+                .collect(),
+            SubtreeUndoPayload::Move { moved_branches, .. } => moved_branches
+                .iter()
+                .map(|b| (&b.branch, &b.worktree_path))
+                .collect(),
+        };
+        for (b, p) in affected {
+            names.push(b.as_str());
+            paths.extend(p.iter().map(|p| canonicalize_with_parents(p)));
+        }
+    }
     for w in repo.list_worktrees()? {
         if w.branch.is_some()
             && (w.branch.as_deref().is_some_and(|b| names.contains(&b))
@@ -294,6 +331,7 @@ fn run(
     fps: UndoMergeFailpoints,
     hook: impl FnMut(&str) -> WtResult<()>,
     consent: (bool, bool),
+    subtree_fp: SubtreeUndoFailpoint,
 ) -> WtResult<UndoReport> {
     let mut env = env.clone();
     env.offline = true;
@@ -377,6 +415,8 @@ fn run(
                 consent,
                 &mut ups,
             )?;
+        } else if matches!(e.verb, SubtreeCopy | SubtreeMove) {
+            subtree::undo_subtree(&repo, &paths, &e, lock.as_ref(), o.dry_run, subtree_fp)?;
         } else {
             checkouts::rewind(&repo, &paths, &e, o.dry_run)?;
         }
@@ -389,6 +429,8 @@ fn run(
                 | BranchSetTarget
                 | BranchAdopt
                 | SwitchInPlace
+                | SubtreeCopy
+                | SubtreeMove
         ) && let Some(l) = &lock
         {
             stamp(c, l, &e)?
@@ -472,7 +514,15 @@ pub(crate) fn cli_undo(
     opts: &UndoOptions,
     consent: (bool, bool),
 ) -> WtResult<UndoReport> {
-    run(cwd, env, opts, Default::default(), |_| Ok(()), consent)
+    run(
+        cwd,
+        env,
+        opts,
+        Default::default(),
+        |_| Ok(()),
+        consent,
+        Default::default(),
+    )
 }
 fn age(n: u64) -> String {
     match n {
@@ -482,4 +532,25 @@ fn age(n: u64) -> String {
         3600..=86399 => format!("{}h ago", n / 3600),
         _ => format!("{}d ago", n / 86400),
     }
+}
+
+/// Execute with a deterministic subtree interruption.
+/// ```
+/// let _ = vibe_wt::run_undo_with_subtree_failpoint;
+/// ```
+pub fn run_undo_with_subtree_failpoint(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: UndoOptions,
+    fp: SubtreeUndoFailpoint,
+) -> WtResult<UndoReport> {
+    run(
+        cwd,
+        env,
+        &opts,
+        Default::default(),
+        |_| Ok(()),
+        (false, false),
+        fp,
+    )
 }

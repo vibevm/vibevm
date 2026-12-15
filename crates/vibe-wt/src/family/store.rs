@@ -43,7 +43,7 @@ impl FamilyStore {
         migration::upgrade_v1_to_v2(&mut doc, Some(&self.common))?;
         Ok(doc)
     }
-    pub(super) fn change<T>(
+    pub(crate) fn change<T>(
         &self,
         edit: impl FnOnce(&mut FamilyDocument) -> WtResult<T>,
     ) -> WtResult<(T, FamilyDocument)> {

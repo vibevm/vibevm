@@ -26,6 +26,8 @@ impl Serialize for JournalVerb {
             BranchSetTarget => "branch_set_target",
             BranchAdopt => "branch_adopt",
             SwitchInPlace => "switch_in_place",
+            SubtreeCopy => "subtree_copy",
+            SubtreeMove => "subtree_move",
             Other(s) => s,
         })
     }
@@ -49,6 +51,8 @@ impl<'de> Deserialize<'de> for JournalVerb {
             "branch_set_target" => BranchSetTarget,
             "branch_adopt" => BranchAdopt,
             "switch_in_place" => SwitchInPlace,
+            "subtree_copy" => SubtreeCopy,
+            "subtree_move" => SubtreeMove,
             _ if !s.is_empty()
                 && s.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') =>
@@ -340,17 +344,17 @@ impl PendingBranchOpMarker {
         format!("vwt branch {args}")
     }
 }
-fn read<T: serde::de::DeserializeOwned>(c: &Path, name: &str) -> WtResult<Option<T>> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(c: &Path, name: &str) -> WtResult<Option<T>> {
     read_optional(c, &format!("vwt/journal/{name}.json"), 1024 * 1024)?
         .map(|b| serde_json::from_slice(&b).map_err(invalid))
         .transpose()
 }
-fn write(c: &Path, name: &str, value: &impl Serialize) -> WtResult<()> {
+pub(super) fn write(c: &Path, name: &str, value: &impl Serialize) -> WtResult<()> {
     journal::dir(&c.join("vwt"))?;
     journal::dir(&c.join("vwt/journal"))?;
     journal::json(&c.join(format!("vwt/journal/{name}.json")), value)
 }
-fn clear(c: &Path, name: &str) -> WtResult<()> {
+pub(super) fn clear(c: &Path, name: &str) -> WtResult<()> {
     let p = c.join(format!("vwt/journal/{name}.json"));
     match fs::remove_file(&p) {
         Ok(()) => journal::sync_dir(&c.join("vwt/journal")),
@@ -456,6 +460,7 @@ pub fn check_pending_admission_readonly(
     let b = read_pending_branch_op_readonly(c)?;
     let m = read_pending_in_place_readonly(c)?;
     if read_pending_promote_readonly(c)?.is_some()
+        || read_pending_subtree_undo_readonly(c)?.is_some()
         || writers::read_pending_merge_undo_readonly(c)?.is_some()
     {
         return Err(gate(
