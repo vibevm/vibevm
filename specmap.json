@@ -114294,6 +114294,24 @@
     },
     {
       "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p6b_random_tree_fuzzer.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p6b_random_tree_fuzzer",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p6b_wave6_own_and_reflink_matrix.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p6b_wave6_own_and_reflink_matrix",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/tests/wtf_family_store.rs",
       "item_kind": "mod",
       "line": 2,
@@ -209591,6 +209609,22 @@
     {
       "file": "crates/vibe-wt/tests/p6a_prune_branches.rs",
       "from_symbol": "vibe_wt::tests::p6a_prune_branches",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p6b_random_tree_fuzzer.rs",
+      "from_symbol": "vibe_wt::tests::p6b_random_tree_fuzzer",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p6b_wave6_own_and_reflink_matrix.rs",
+      "from_symbol": "vibe_wt::tests::p6b_wave6_own_and_reflink_matrix",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
@@ -307402,6 +307436,18 @@
       "file": "crates/vibe-wt/tests/p6a_prune_branches.rs",
       "line": 1,
       "message": "edge `vibe_wt::tests::p6a_prune_branches` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p6b_random_tree_fuzzer.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p6b_random_tree_fuzzer` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p6b_wave6_own_and_reflink_matrix.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p6b_wave6_own_and_reflink_matrix` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "stale-exclude",
