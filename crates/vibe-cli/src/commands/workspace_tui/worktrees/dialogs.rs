@@ -101,6 +101,30 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if let Some((repo_hint, selector, mut modal)) = self.worktrees.subtree_modal.take() {
+            use super::super::subtree_modal::{SubtreeModalAction::*, exec::*};
+            let action = match event {
+                Event::Key(k) if k.kind == KeyEventKind::Press => modal.handle_key(*k),
+                _ => Continue,
+            };
+            let result = match action {
+                Continue => {
+                    self.worktrees.subtree_modal = Some((repo_hint, selector, modal));
+                    return Some(Control::Changed);
+                }
+                Cancelled => return Some(Control::Changed),
+                ConfirmCopy(req) => execute_copy(&repo_hint, &selector, &req),
+                ConfirmMove(req) => execute_move(&repo_hint, &selector, &req),
+            };
+            match result {
+                Ok(msg) => {
+                    self.refresh_worktrees(None);
+                    self.worktree_notice(&msg);
+                }
+                Err(msg) => self.worktree_notice(&msg),
+            }
+            return Some(Control::Changed);
+        }
         if let Some(mut picker) = self.worktrees.commit_modal.take() {
             let action = match event {
                 Event::Key(k) => picker.handle_key(*k),
@@ -292,6 +316,10 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
+        if let Some((_, _, modal)) = &self.worktrees.subtree_modal {
+            modal.draw(area, buf, &self.theme);
+            return;
+        }
         if let Some(picker) = &self.worktrees.commit_modal {
             Clear.render(area, buf);
             picker.draw(area, buf, &self.theme, self.lang);

@@ -1,6 +1,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+use super::super::subtree_modal::{SubtreeModalKind, exec as subtree_exec};
 use super::*;
 use crate::commands::tree::tui::ui::DangerOutcome;
 use BranchActionOutcome::{Handled, Notice, RefreshAll};
@@ -27,6 +28,7 @@ impl BranchesState {
                         | BranchOverlay::DeleteConfirm { .. }
                         | BranchOverlay::UndoConfirm { .. }
                         | BranchOverlay::Merge(_)
+                        | BranchOverlay::Subtree { .. }
                 )
             })
         {
@@ -40,7 +42,7 @@ impl BranchesState {
         let alt = key.modifiers.contains(M::ALT);
         let shift = key.modifiers.contains(M::SHIFT);
         if selector_mode
-            && (matches!(key.code, K::F(4..=8) | K::Char('d' | 'n' | 'm'))
+            && (matches!(key.code, K::F(4..=8) | K::Char('d' | 'n' | 'm' | 'M'))
                 || (ctrl && key.code == K::Char('z')))
         {
             return Notice("Selection mode: inspection only".into());
@@ -68,6 +70,8 @@ impl BranchesState {
             return Handled;
         }
         match key.code {
+            K::F(5) => return subtree_exec::open_branch(self, SubtreeModalKind::Copy),
+            K::Char('M') => return subtree_exec::open_branch(self, SubtreeModalKind::Move),
             K::Char('m') if !selector_mode => return merge_modal::open_branch_merge(self),
             K::Tab => self.dual.toggle_focus(),
             K::Char('u') if ctrl => self.dual.swap_slots(),
@@ -391,6 +395,12 @@ impl BranchesState {
         }
         let env = vibe_wt::WtEnv::empty();
         match &mut overlay {
+            BranchOverlay::Subtree { .. } => {
+                let BranchOverlay::Subtree { selector, modal } = overlay else {
+                    unreachable!()
+                };
+                return subtree_exec::branch_key(self, selector, modal, key);
+            }
             BranchOverlay::Merge(_) => {
                 let BranchOverlay::Merge(m) = overlay else {
                     unreachable!()

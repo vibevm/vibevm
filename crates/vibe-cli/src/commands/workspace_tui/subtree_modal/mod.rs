@@ -1,11 +1,13 @@
-#![allow(dead_code, reason = "Consumed by Wave 5B F5/F6 wiring")]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+pub(crate) mod exec;
 mod input;
 mod render;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_wiring;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SubtreeModalKind {

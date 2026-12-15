@@ -54,6 +54,10 @@ pub(crate) enum BranchActionOutcome {
     Notice(String),
 }
 pub(crate) enum BranchOverlay {
+    Subtree {
+        selector: String,
+        modal: Box<crate::commands::workspace_tui::subtree_modal::SubtreeModalState>,
+    },
     Merge(Box<merge_modal::BranchMergeModal>),
     Menu(usize),
     Create {

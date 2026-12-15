@@ -14,6 +14,7 @@ impl Default for Worktrees {
             selector_create: None,
             dialog: None,
             commit_modal: None,
+            subtree_modal: None,
             model: Default::default(),
             selected: None,
             remember: Default::default(),
@@ -239,11 +240,17 @@ impl WorkspaceApp {
         self.worktrees.restore_return_frame(frame);
         self.sync_embedded();
     }
-    pub(super) fn slot_key(&mut self, k: KeyEvent) -> Option<Control<AppEvent>> {
+    pub(in crate::commands::workspace_tui) fn slot_key(
+        &mut self,
+        k: KeyEvent,
+    ) -> Option<Control<AppEvent>> {
         if self.worktrees.overlay.is_some() {
             return self.slot_overlay_event(&Event::Key(k));
         }
-        if self.worktrees.dialog.is_some() || self.worktrees.commit_modal.is_some() {
+        if self.worktrees.dialog.is_some()
+            || self.worktrees.commit_modal.is_some()
+            || self.worktrees.subtree_modal.is_some()
+        {
             return self.lifecycle_event(&Event::Key(k));
         }
         if self.embedded_focused() && self.embedded_files.captures() {
@@ -323,12 +330,29 @@ impl WorkspaceApp {
                 return Some(self.remove_clean_leaf());
             }
             (M::NONE, K::F(5) | K::F(6)) => {
-                return Some(if self.is_selector() {
-                    self.inspection_only()
+                use super::super::subtree_modal::{SubtreeModalKind, exec::open_modal_for_place};
+                if self.is_selector() {
+                    return Some(self.inspection_only());
+                }
+                let n = &self.worktrees.model.nodes[self.worktrees.cursor()?];
+                let selector = n
+                    .key
+                    .family_id
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| n.key.path.to_string_lossy().into_owned());
+                let kind = if k.code == K::F(5) {
+                    SubtreeModalKind::Copy
                 } else {
-                    self.worktree_notice("Copy and move providers are not available in this wave");
-                    Control::Changed
-                });
+                    SubtreeModalKind::Move
+                };
+                match open_modal_for_place(&n.key.path, &selector, kind) {
+                    Ok(modal) => {
+                        self.worktrees.subtree_modal = Some((n.key.path.clone(), selector, modal))
+                    }
+                    Err(msg) => self.worktree_notice(&msg),
+                }
             }
             (M::SHIFT, K::F(6)) => {
                 if self.is_selector() {

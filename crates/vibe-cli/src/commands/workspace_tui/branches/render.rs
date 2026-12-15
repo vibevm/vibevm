@@ -468,6 +468,7 @@ impl BranchesState {
         let area = Rect::new(area.x, y, area.width, area.bottom() - y);
         match overlay {
             BranchOverlay::Merge(m) => merge_modal::draw_branch_merge_modal(m, area, buf, theme),
+            BranchOverlay::Subtree { modal, .. } => modal.draw(area, buf, theme),
             BranchOverlay::Menu(row) => draw_action_menu(
                 area,
                 buf,
