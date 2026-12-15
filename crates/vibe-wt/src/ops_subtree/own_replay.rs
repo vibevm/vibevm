@@ -527,7 +527,7 @@ pub fn continue_subtree_own(cwd: &Path, _env: &WtEnv) -> WtResult<SubtreeReplayO
             return Err(err("conflict markers remain"));
         }
         if set.in_progress.is_some() {
-            continue_in_progress_op(&s.halted_worktree)?;
+            crate::git_client::continue_in_progress_op_with_held_lease(&s.halted_worktree)?;
         }
         s.branches[i].tip = Some(repo.git_checked(&s.halted_worktree, &["rev-parse", "HEAD"])?);
         s.branches[i].cursor += 1;

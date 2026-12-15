@@ -138,23 +138,37 @@ pub fn check_markers_cleared(worktree_root: &Path, rel_path: &str) -> WtResult<V
 /// let _ = vibe_wt::git_client::continue_in_progress_op;
 /// ```
 pub fn continue_in_progress_op(worktree_root: &Path) -> WtResult<ConflictOpKind> {
-    finish(worktree_root, true)
+    finish(worktree_root, true, true)
 }
 /// Abort the recognized operation; unsupported operations are rejected.
 /// ```
 /// let _ = vibe_wt::git_client::abort_in_progress_op;
 /// ```
 pub fn abort_in_progress_op(worktree_root: &Path) -> WtResult<ConflictOpKind> {
-    finish(worktree_root, false)
+    finish(worktree_root, false, true)
 }
-fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
+pub(crate) fn continue_in_progress_op_with_held_lease(
+    worktree_root: &Path,
+) -> WtResult<ConflictOpKind> {
+    finish(worktree_root, true, false)
+}
+pub(crate) fn abort_in_progress_op_with_held_lease(
+    worktree_root: &Path,
+) -> WtResult<ConflictOpKind> {
+    finish(worktree_root, false, false)
+}
+fn finish(worktree_root: &Path, continuing: bool, acquire_lease: bool) -> WtResult<ConflictOpKind> {
     let repo = RepoContext::discover(worktree_root)?;
     let root = root(&repo)?;
-    let _lease = crate::lease::acquire_mutation_lease_guard(
-        &repo.git_common_dir,
-        &root,
-        "retry conflict operation",
-    )?;
+    let _lease = if acquire_lease {
+        Some(crate::lease::acquire_mutation_lease_guard(
+            &repo.git_common_dir,
+            &root,
+            "retry conflict operation",
+        )?)
+    } else {
+        None
+    };
     let set = ConflictSet::inspect(&repo, &root)?;
     let op = set.in_progress.ok_or_else(|| {
         invalid(format!(
