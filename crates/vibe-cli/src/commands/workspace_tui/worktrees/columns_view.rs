@@ -31,28 +31,56 @@ impl WorkspaceApp {
                 r.x = content.x + content.right() - r.right();
             }
         }
+        let mut chain = Vec::new();
+        let mut next = w.cursor();
+        while let Some(i) = next {
+            chain.push(i);
+            next = w.model.nodes[i].parent;
+        }
+        chain.reverse();
+        let ascii = self.theme.tier().uses_ascii_frames();
+        let hidden = chain.len() > plan.effective_columns as usize;
+        let overflow = if hidden {
+            if ascii { "< " } else { "‹ " }
+        } else {
+            ""
+        };
+        let crumb = chain
+            .iter()
+            .map(|&i| w.model.nodes[i].display_coordinate())
+            .collect::<Vec<_>>()
+            .join(if ascii { " > " } else { " ▸ " });
         let label = if !plan.dual_pane {
             "Columns · Tab: switch slot".into()
-        } else if plan.clamped {
+        } else {
+            format!("Columns · {overflow}{crumb}")
+        };
+        let mut suffix = if plan.dual_pane && plan.clamped {
             format!(
-                "Columns · Cols {}→{}",
+                " · Cols {}→{}",
                 plan.requested_columns, plan.effective_columns
             )
         } else {
-            format!("Columns · Cols {}", plan.requested_columns)
+            String::new()
         };
-        let label = if w.dual.marks.ids().is_empty() {
-            label
-        } else {
-            format!("{label} · {} marked roots", w.marked_roots().len())
-        };
-        buf.set_stringn(
+        if !w.dual.marks.ids().is_empty() {
+            suffix.push_str(&format!(" · {} marked roots", w.marked_roots().len()));
+        }
+        let reserved = ratatui_core::text::Line::raw(&suffix)
+            .width()
+            .min(area.width as usize);
+        buf.set_style(
+            Rect::new(area.x, area.y, area.width, 1),
+            self.theme.status_bar(),
+        );
+        let (end, _) = buf.set_stringn(
             area.x,
             area.y,
             label,
-            area.width as usize,
+            area.width as usize - reserved,
             self.theme.status_bar(),
         );
+        buf.set_stringn(end, area.y, suffix, reserved, self.theme.status_bar());
         let mut layout = Layout {
             view: View::List,
             ..Default::default()
@@ -68,13 +96,6 @@ impl WorkspaceApp {
             );
         }
         layout.area = layout.places_rect;
-        let mut chain = Vec::new();
-        let mut next = w.cursor();
-        while let Some(i) = next {
-            chain.push(i);
-            next = w.model.nodes[i].parent;
-        }
-        chain.reverse();
         let columns = build_sliding_chain(
             &chain,
             |depth| {
@@ -98,8 +119,7 @@ impl WorkspaceApp {
             },
             plan.effective_columns as usize,
         );
-        let ascii = self.theme.tier().uses_ascii_frames();
-        for (r, col) in plan.left_columns.iter().zip(columns) {
+        for (column, (r, col)) in plan.left_columns.iter().zip(columns).enumerate() {
             for y in r.y..r.bottom() {
                 if r.width > 0 {
                     buf.set_string(
@@ -126,7 +146,12 @@ impl WorkspaceApp {
                     .clone()
                     .unwrap_or_else(|| n.key.path.display().to_string());
                 let text = format!(
-                    "{}{}{} {}",
+                    "{}{}{}{} {}",
+                    if hidden && column == 0 && row == 0 {
+                        if ascii { "<" } else { "‹" }
+                    } else {
+                        ""
+                    },
                     if entry.in_chain {
                         if ascii { "|" } else { "▌" }
                     } else {
@@ -170,15 +195,7 @@ impl WorkspaceApp {
         if !right.is_empty() {
             if w.dual.quick_preview {
                 if let Some(p) = &w.preview_cache {
-                    for (i, line) in p.text.lines().take(right.height as usize).enumerate() {
-                        buf.set_stringn(
-                            right.x,
-                            right.y + i as u16,
-                            line,
-                            right.width as usize,
-                            self.theme.text(),
-                        );
-                    }
+                    p.draw_quick(right, buf, &self.theme, self.lang);
                 }
             } else {
                 self.embedded_files.set_host_focused(w.is_files_focused());

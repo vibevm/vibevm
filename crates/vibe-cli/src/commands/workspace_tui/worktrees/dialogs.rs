@@ -237,13 +237,58 @@ impl WorkspaceApp {
             }
         };
         if let Page::Danger(state) = &d.page {
-            DangerModal::new(
-                "Confirm worktree action",
-                vec![path, op],
-                "Git safety checks remain enabled",
+            let purge = matches!(d.job.operation, Operation::PurgeNow);
+            let headline = if purge {
+                self.lang.tr(
+                    "Purge worktree permanently?",
+                    "Удалить рабочее дерево навсегда?",
+                )
+            } else if matches!(d.job.operation, Operation::Remove(_)) {
+                self.lang.tr("Remove worktree?", "Удалить рабочее дерево?")
+            } else {
+                self.lang
+                    .tr("Confirm worktree action", "Подтвердите действие")
+            };
+            let summary = if purge {
+                vec![
+                    format!(
+                        "Branch: {}",
+                        repos::safe_text(
+                            d.job
+                                .target
+                                .expected_branch
+                                .as_deref()
+                                .unwrap_or("detached")
+                        )
+                    ),
+                    format!("Path: {path}"),
+                    self.lang
+                        .tr(
+                            "Permanent purge; cannot undo",
+                            "Удаление навсегда; отменить нельзя",
+                        )
+                        .into(),
+                ]
+            } else {
+                vec![path, op]
+            };
+            let mut modal = DangerModal::new(
+                headline,
+                summary,
+                self.lang.tr(
+                    "Git safety checks remain enabled",
+                    "Проверки безопасности Git остаются включены",
+                ),
                 self.lang,
-            )
-            .render(area, buf, &self.theme, state);
+            );
+            if purge {
+                modal = modal.with_buttons(
+                    self.lang.tr("[ Cancel ]", "[ Отмена ]"),
+                    self.lang
+                        .tr("[ Purge permanently ]", "[ Удалить навсегда ]"),
+                );
+            }
+            modal.render(area, buf, &self.theme, state);
             return;
         }
         let w = area.width.min(84);

@@ -456,3 +456,134 @@ fn worktrees_f2_f9_unified_menu_virtual_places_history_undo_and_selector_gating(
     press(&mut a, K::F(7), M::NONE);
     assert!(a.worktrees.selector_prompt.is_some());
 }
+
+#[test]
+fn p3a3_step0_worktrees_polish_red_baseline() {
+    let modal = crate::commands::tree::tui::ui::DangerModal::new(
+        "Purge worktree permanently?",
+        vec!["Branch: feat/billing".into()],
+        "Git safety checks remain enabled",
+        UiLang::En,
+    )
+    .with_buttons("[ Cancel ]", "[ Purge permanently ]");
+    let mut buf = Buffer::empty(Rect::new(0, 0, 100, 26));
+    modal.render(
+        Rect::new(0, 0, 100, 26),
+        &mut buf,
+        &Theme::default(),
+        &crate::commands::tree::tui::ui::DangerModalState::new(),
+    );
+    let rendered = text(buf);
+    assert!(rendered.contains("Purge worktree permanently?"));
+    assert!(rendered.contains("[ Cancel ]"));
+    assert!(rendered.contains("[ Purge permanently ]"));
+}
+
+#[test]
+fn designer_remark1_action_menu_below_header_three_columns_no_clipping() {
+    let mut a = app(3, true);
+    a.lang = UiLang::En;
+    for (width, row) in [(120, 0), (100, 13), (80, 13)] {
+        a.worktrees.overlay = Some(modals::WorktreeOverlay::Menu(row));
+        let r = Rect::new(0, 0, width, 30);
+        let mut b = Buffer::empty(r);
+        a.draw_lifecycle(r, &mut b);
+        let header = &b.content[..2 * width as usize];
+        assert!(header.iter().all(|c| c.symbol() == " "));
+        let rendered = text(b);
+        assert!(rendered.contains("Actions · Worktrees"));
+        assert!(rendered.contains("unlike MC F8 deletion"));
+    }
+    use file_manager::{FileManagerMode::DualPane, FileManagerWidget};
+    let mut w = FileManagerWidget::new(DualPane, "/a".into(), Some("/b".into()));
+    for code in [K::F(2), K::Down, K::Down, K::Down, K::Down, K::Enter] {
+        let event = Event::Key(KeyEvent::new(code, M::NONE));
+        w.handle(&event, &mut Default::default());
+    }
+    let r = Rect::new(0, 0, 120, 30);
+    let mut b = Buffer::empty(r);
+    w.draw(
+        r,
+        &mut b,
+        &a.theme,
+        &a.color_policy,
+        &a.dir_cache,
+        UiLang::En,
+    );
+    let rendered = text(b);
+    assert!(rendered.contains("Actions · Files") && rendered.contains("F1 / Shift+Shift"));
+    assert!(!rendered.contains("Проекты") && !rendered.contains("Файлы"));
+}
+#[test]
+fn designer_remark2_columns_breadcrumb_and_left_overflow_indicator() {
+    let mut a = app(3, true);
+    a.theme = Theme::default();
+    for (i, branch) in (0..).zip(["main", "feat/billing", "feat/billing-ui"]) {
+        a.worktrees.model.nodes[i].branch = Some(branch.into());
+        a.worktrees.model.nodes[i].label = branch.into();
+    }
+    a.worktrees.model.nodes[2].parent = Some(1);
+    a.worktrees.model.nodes[0].children = vec![1];
+    a.worktrees.model.nodes[1].children = vec![2];
+    a.worktrees.select(2);
+    a.worktrees.columns_mode = true;
+    a.worktree_prefs.tree_columns = 2;
+    let rendered = text(draw(&mut a, 120, 30));
+    for expected in ["Columns · ‹ main ▸", "feat/billing-ui", "‹▌"] {
+        assert!(rendered.contains(expected), "{rendered}");
+    }
+    a.worktree_prefs.tree_columns = 3;
+    assert!(text(draw(&mut a, 70, 30)).contains("Cols 3→2"));
+}
+#[test]
+fn designer_remark3_quick_preview_frame_sections_and_no_relocate_line() {
+    let (_tmp, mut a, _root, leaf) = live();
+    std::fs::write(leaf.join("tracked"), "changed").unwrap();
+    git(&leaf, &["commit", "-qam", "preview change"]);
+    a.refresh_place_preview();
+    a.worktrees.dual.quick_preview = true;
+    a.worktree_prefs.right_pane_visible = true;
+    for columns in [false, true] {
+        a.worktrees.columns_mode = columns;
+        let rendered = text(draw(&mut a, 120, 30));
+        for expected in [
+            "Quick preview · topic",
+            "vs main",
+            "Recent commits",
+            "Changes vs main",
+            "Space / Esc: close",
+        ] {
+            assert!(rendered.contains(expected), "{rendered}");
+        }
+        assert!(!rendered.contains("vwt relocate"));
+    }
+    a.worktrees.overlay = Some(modals::WorktreeOverlay::Properties);
+    let r = Rect::new(0, 0, 120, 30);
+    let mut b = Buffer::empty(r);
+    a.draw_lifecycle(r, &mut b);
+    assert!(text(b).contains("vwt relocate"));
+}
+#[test]
+fn designer_remark4_purge_danger_modal_compact_and_branch_labeled() {
+    let (_tmp, mut a, _root, leaf) = live();
+    a.lang = UiLang::En;
+    press(&mut a, K::F(8), M::SHIFT);
+    let r = Rect::new(0, 0, 120, 30);
+    let mut b = Buffer::empty(r);
+    a.draw_lifecycle(r, &mut b);
+    let occupied = (0..30)
+        .filter(|&y| (0..120).any(|x| b[(x, y)].symbol() != " "))
+        .count();
+    assert!(occupied < 16, "{occupied}");
+    let rendered = text(b);
+    for expected in [
+        "Purge worktree permanently?",
+        "Branch: topic",
+        "[ Cancel ]",
+        "[ Purge permanently ]",
+    ] {
+        assert!(rendered.contains(expected), "{rendered}");
+    }
+    a.lifecycle_event(&Event::Key(KeyEvent::new(K::Enter, M::NONE)));
+    assert!(a.worktrees.dialog.is_none() && !a.jobs_open() && leaf.exists());
+}

@@ -355,15 +355,7 @@ impl WorkspaceApp {
         w.layout = l;
         if self.worktrees.dual.quick_preview {
             if let Some(p) = &self.worktrees.preview_cache {
-                for (i, line) in p.text.lines().take(right.height as usize).enumerate() {
-                    buf.set_stringn(
-                        right.x,
-                        right.y + i as u16,
-                        line,
-                        right.width as usize,
-                        self.theme.text(),
-                    );
-                }
+                p.draw_quick(right, buf, &self.theme, self.lang);
             }
         } else if self.embedded_visible() {
             self.embedded_files

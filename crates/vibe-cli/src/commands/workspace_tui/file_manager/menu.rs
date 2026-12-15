@@ -33,15 +33,21 @@ pub(super) const TITLES: [&str; 9] = [
     "Slot",
 ];
 pub(super) fn labels(tab: usize, paths: &[PathBuf]) -> Vec<String> {
+    labels_for_lang(tab, paths, crate::commands::tg_i18n::UiLang::En)
+}
+pub(super) fn labels_for_lang(
+    tab: usize,
+    paths: &[PathBuf],
+    lang: crate::commands::tg_i18n::UiLang,
+) -> Vec<String> {
     if tab == 8 {
         return resolve_actions(ActionContext::default())
             .iter()
             .map(|a| {
                 format!(
-                    "{} {} / {} {}",
+                    "{} {} {}",
                     a.shortcut,
-                    a.label_en,
-                    a.label_ru,
+                    lang.tr(a.label_en, a.label_ru),
                     a.vwt_rule_note.unwrap_or("")
                 )
             })

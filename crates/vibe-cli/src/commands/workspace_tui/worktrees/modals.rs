@@ -165,24 +165,33 @@ impl WorkspaceApp {
         let Some(overlay) = &self.worktrees.overlay else {
             return;
         };
+        let top = self.chrome_height();
+        let area = if area.height > top + 4 {
+            Rect::new(
+                area.x,
+                area.y.saturating_add(top),
+                area.width,
+                area.height.saturating_sub(top),
+            )
+        } else {
+            area
+        };
         let mut selected = None;
         let lines = match overlay {
             WorktreeOverlay::Menu(row) => {
-                selected = Some(*row);
-                resolve_actions(ActionContext {
-                    selector_mode: self.is_selector(),
-                })
-                .iter()
-                .map(|a| {
-                    format!(
-                        "{} {} {} {}",
-                        a.shortcut,
-                        self.lang.tr(a.label_en, a.label_ru),
-                        a.disabled_reason.unwrap_or(""),
-                        a.vwt_rule_note.unwrap_or("")
-                    )
-                })
-                .collect()
+                slot_engine::actions::draw_action_menu(
+                    area,
+                    buf,
+                    &self.theme,
+                    self.lang,
+                    self.lang
+                        .tr("Actions · Worktrees", "Действия · Рабочие деревья"),
+                    ActionContext {
+                        selector_mode: self.is_selector(),
+                    },
+                    *row,
+                );
+                return;
             }
             WorktreeOverlay::Properties => self
                 .worktrees
@@ -226,7 +235,14 @@ impl WorkspaceApp {
         let inner = Window::centered(
             area,
             buf,
-            "Worktrees",
+            match overlay {
+                WorktreeOverlay::Properties => "Properties",
+                WorktreeOverlay::Relabel(..) => "Relabel",
+                WorktreeOverlay::Filter => "Filter",
+                WorktreeOverlay::History(_) => "History",
+                WorktreeOverlay::Virtual(_) => "Virtual places",
+                _ => "Worktrees",
+            },
             area.width.min(100),
             area.height.min((lines.len() + 2) as u16),
             &self.theme,
@@ -245,15 +261,7 @@ impl WorkspaceApp {
                 inner.y + (i - start) as u16,
                 line,
                 inner.width as usize,
-                if matches!(overlay, WorktreeOverlay::Menu(_))
-                    && resolve_actions(ActionContext {
-                        selector_mode: self.is_selector(),
-                    })
-                    .get(i)
-                    .is_some_and(|a| !a.enabled)
-                {
-                    self.theme.dim()
-                } else if selected == Some(i) {
+                if selected == Some(i) {
                     self.theme.selection()
                 } else {
                     self.theme.text()

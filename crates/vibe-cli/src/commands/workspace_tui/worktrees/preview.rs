@@ -8,6 +8,94 @@ pub(super) struct CachedPreview {
     pub text: String,
     pub report: Option<vibe_wt::PlaceQuickPreview>,
 }
+impl CachedPreview {
+    pub(super) fn draw_quick(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        use ratatui_core::{text::Line, widgets::Widget};
+        use ratatui_widgets::{
+            block::Block,
+            borders::BorderType,
+            paragraph::{Paragraph, Wrap},
+        };
+        if area.is_empty() {
+            return;
+        }
+        let name = self
+            .report
+            .as_ref()
+            .map(|p| p.branch.as_deref().unwrap_or(&p.place_label))
+            .unwrap_or("Unavailable");
+        let mut frame = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(format!(" Quick preview · {} ", repos::safe_text(name)))
+            .style(theme.panel());
+        if theme.tier().uses_ascii_frames() {
+            frame = frame.border_set(super::render::ASCII_BORDER);
+        }
+        let inner = frame.inner(area);
+        frame.render(area, buf);
+        if inner.is_empty() {
+            return;
+        }
+        let mut lines = Vec::new();
+        let plain = |s: String| Line::styled(repos::safe_text(&s), theme.text());
+        if let Some(p) = &self.report {
+            let branch = p.branch.as_deref().unwrap_or("detached");
+            lines.push(plain(p.worktree_path.display().to_string()));
+            if let Some(target) = &p.target_branch {
+                lines.push(plain(format!("Branch: {branch}  ·  vs {target}")));
+                lines.push(plain(format!(
+                    "Dirty: {}  ·  Ahead: {}  ·  Behind: {} (vs {target})",
+                    p.dirty_count, p.ahead_of_target, p.behind_of_target
+                )));
+            } else {
+                lines.push(plain(format!("Branch: {branch} (primary)")));
+                lines.push(plain(format!("Dirty: {}", p.dirty_count)));
+            }
+            lines.push(Line::raw(""));
+            lines.push(Line::styled("Recent commits", theme.title()));
+            for c in &p.recent_commits {
+                lines.push(plain(format!("  {} {}", c.short_oid, c.subject)));
+            }
+            lines.push(Line::raw(""));
+            let stat = p
+                .diffstat_summary
+                .as_deref()
+                .filter(|s| !s.trim().is_empty());
+            let heading = match (&p.target_branch, stat) {
+                (Some(t), Some(_)) => format!("Changes vs {t}"),
+                (Some(t), None) => format!("No committed diff vs {t}"),
+                _ => "Working tree".into(),
+            };
+            lines.push(Line::styled(repos::safe_text(&heading), theme.title()));
+            if let Some(stat) = stat {
+                lines.extend(stat.lines().map(|s| plain(format!("  {s}"))));
+            }
+        } else {
+            lines.extend(
+                self.text
+                    .lines()
+                    .filter(|s| !s.starts_with("Physical relocation:"))
+                    .map(|s| plain(s.into())),
+            );
+        }
+        Paragraph::new(lines).wrap(Wrap { trim: false }).render(
+            Rect::new(
+                inner.x,
+                inner.y,
+                inner.width,
+                inner.height.saturating_sub(1),
+            ),
+            buf,
+        );
+        buf.set_stringn(
+            inner.x,
+            inner.bottom() - 1,
+            lang.tr("Space / Esc: close", "Space / Esc: закрыть"),
+            inner.width as usize,
+            theme.dim(),
+        );
+    }
+}
 impl WorkspaceApp {
     pub(super) fn refresh_place_preview(&mut self) {
         let Some(key) = self.worktrees.selected.clone() else {

@@ -268,7 +268,19 @@ impl FileManagerWidget {
             find.draw(area, buf, theme, &mut self.hits);
         }
         if let Modal::Menu(tab, row, paths) = &self.modal {
-            let labels = menu::labels(*tab, paths);
+            if *tab == 8 {
+                super::super::slot_engine::actions::draw_action_menu(
+                    area,
+                    buf,
+                    theme,
+                    lang,
+                    lang.tr("Actions · Files", "Действия · Файлы"),
+                    Default::default(),
+                    *row,
+                );
+                return;
+            }
+            let labels = menu::labels_for_lang(*tab, paths, lang);
             let title = if *tab < 5 {
                 format!("Left File Command Options Right | {}", menu::TITLES[*tab])
             } else {

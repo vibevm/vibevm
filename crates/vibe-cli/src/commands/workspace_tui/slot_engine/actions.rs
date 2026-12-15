@@ -257,3 +257,116 @@ pub const VIRTUAL_PLACES: &[VirtualPlace] = &[
         label_ru: "Готовые отборы",
     },
 ];
+
+/// Word wrapping shared by the action columns; widths are terminal cells.
+pub(crate) fn wrap_action_text(text: &str, width: u16) -> Vec<String> {
+    use ratatui_core::text::Line;
+    let width = usize::from(width.max(1));
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && Line::raw(format!("{line} {word}")).width() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        for c in word.chars() {
+            if !line.is_empty() && Line::raw(format!("{line}{c}")).width() > width {
+                lines.push(std::mem::take(&mut line));
+            }
+            line.push(c);
+        }
+    }
+    lines.push(line);
+    lines
+}
+
+/// One visual-row layout for both hosts, including the selected note continuation.
+pub(crate) fn draw_action_menu(
+    area: ratatui_core::layout::Rect,
+    buf: &mut ratatui_core::buffer::Buffer,
+    theme: &crate::commands::tree::tui::theme::Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+    title: &str,
+    context: ActionContext,
+    selected: usize,
+) {
+    use crate::commands::tree::tui::ui::Window;
+    use ratatui_core::layout::Rect;
+    let inner = Window::centered(
+        area,
+        buf,
+        title.to_owned(),
+        area.width.min(100),
+        area.height,
+        theme,
+    );
+    if inner.is_empty() {
+        return;
+    }
+    let key_w = 24.min(inner.width / 3);
+    let act_w = 22.min(inner.width / 3);
+    let act_x = inner.x.saturating_add(key_w + 2).min(inner.right());
+    let note_x = act_x.saturating_add(act_w + 2).min(inner.right());
+    let note_w = inner.right() - note_x;
+    let mut visual = Vec::new();
+    let mut selected_start = 0;
+    let mut selected_end = 0;
+    for (i, a) in resolve_actions(context).iter().enumerate() {
+        let keys = wrap_action_text(a.shortcut, key_w);
+        let labels = wrap_action_text(lang.tr(a.label_en, a.label_ru), act_w);
+        let notes = wrap_action_text(a.disabled_reason.or(a.vwt_rule_note).unwrap_or(""), note_w);
+        if i == selected {
+            selected_start = visual.len();
+        }
+        for row in 0..keys.len().max(labels.len()).max(notes.len()) {
+            visual.push((
+                i,
+                a.enabled,
+                keys.get(row).cloned().unwrap_or_default(),
+                labels.get(row).cloned().unwrap_or_default(),
+                notes.get(row).cloned().unwrap_or_default(),
+            ));
+        }
+        if i == selected {
+            selected_end = visual.len();
+        }
+    }
+    let start = selected_end
+        .saturating_sub(inner.height as usize)
+        .min(selected_start);
+    for (y, (i, enabled, key, label, note)) in visual
+        .iter()
+        .skip(start)
+        .take(inner.height as usize)
+        .enumerate()
+    {
+        let y = inner.y + y as u16;
+        let style = if *i == selected {
+            theme.selection()
+        } else if *enabled {
+            theme.text()
+        } else {
+            theme.dim()
+        };
+        if *i == selected {
+            buf.set_style(Rect::new(inner.x, y, inner.width, 1), style);
+        }
+        buf.set_stringn(inner.x, y, key, key_w as usize, style);
+        buf.set_stringn(
+            act_x,
+            y,
+            label,
+            usize::from(act_w.min(inner.right() - act_x)),
+            style,
+        );
+        buf.set_stringn(
+            note_x,
+            y,
+            note,
+            note_w as usize,
+            if *i == selected { style } else { theme.dim() },
+        );
+    }
+}
