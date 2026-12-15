@@ -4,6 +4,15 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+mod branch_inventory;
+mod branch_snapshot;
+pub use branch_inventory::{
+    BranchStatusGlyph, BranchTreeInventory, BranchTreeNode, inspect_branch_tree_inventory,
+};
+pub use branch_snapshot::{
+    BranchSnapshotEntry, BranchSnapshotEntryKind, BranchSnapshotFile, BranchSnapshotListing,
+    list_branch_snapshot_dir, read_branch_snapshot_file,
+};
 mod quick_preview;
 pub use quick_preview::{PlaceQuickPreview, QuickPreviewCommit, inspect_place_quick_preview};
 pub mod build_owner;

@@ -84,6 +84,11 @@ pub use ops_inspect::{
     ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each,
     run_for_each_with_capture, run_list,
 };
+pub use ops_inspect::{
+    BranchSnapshotEntry, BranchSnapshotEntryKind, BranchSnapshotFile, BranchSnapshotListing,
+    BranchStatusGlyph, BranchTreeInventory, BranchTreeNode, inspect_branch_tree_inventory,
+    list_branch_snapshot_dir, read_branch_snapshot_file,
+};
 pub use ops_inspect::{PlaceQuickPreview, QuickPreviewCommit, inspect_place_quick_preview};
 pub use ops_merge::{MergeOptions, MergeReport, run_merge};
 pub use ops_remove::{CleanLeafVerdict, classify_clean_leaf_place};
