@@ -18,6 +18,7 @@ pub mod error;
 pub mod family;
 pub mod forge;
 pub mod git;
+pub mod git_client;
 pub mod hooks;
 pub mod hydrate;
 pub mod lease;
