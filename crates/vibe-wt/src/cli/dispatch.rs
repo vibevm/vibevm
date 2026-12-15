@@ -202,6 +202,7 @@ fn dispatch(
         WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
         WtCommand::Move(a) => super::subtree::run_move(&cwd, effective_env, a, policy),
         WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),
+        WtCommand::Changelist(c) => super::changelist::run(&cwd, effective_env, c, policy),
         WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
             let opts = super::branch::options(c, args.yes, is_tty)?;
             let report = crate::run_switch_in_place(&cwd, effective_env, &opts)?;

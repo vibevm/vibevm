@@ -52,6 +52,7 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         WtCommand::Swap(c) => !c.dry_run,
         WtCommand::Relocate(c) => !c.dry_run,
         WtCommand::Branch(_)
+        | WtCommand::Changelist(_)
         | WtCommand::Status(_)
         | WtCommand::Undo(_)
         | WtCommand::Resources(_)
@@ -396,6 +397,7 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
 pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
     match cmd {
         WtCommand::Branch(b) => b.is_preview(),
+        WtCommand::Changelist(c) => matches!(c.action, crate::cli::ChangelistSubcommand::List),
         WtCommand::Copy(a) => a.dry_run,
         WtCommand::Move(a) => a.dry_run,
         WtCommand::Trash(c) => matches!(
@@ -462,6 +464,7 @@ pub(super) fn dispatch_dry_run(
     }
     match command {
         WtCommand::Branch(b) => crate::cli::branch::run(cwd, env, b, policy),
+        WtCommand::Changelist(c) => crate::cli::changelist::run(cwd, env, c, policy),
         WtCommand::Copy(a) => crate::cli::subtree::run_copy(cwd, env, a, policy),
         WtCommand::Move(a) => crate::cli::subtree::run_move(cwd, env, a, policy),
         WtCommand::Switch(c) if c.here || c.in_place.is_some() => {

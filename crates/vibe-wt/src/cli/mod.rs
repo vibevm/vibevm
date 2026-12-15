@@ -12,6 +12,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
 mod branch;
+mod changelist;
+pub use changelist::{ChangelistArgs, ChangelistSubcommand};
 mod subtree;
 pub use subtree::{CliSubtreeBy, CliSubtreeStrategy, CopyArgs, MoveArgs};
 mod family;
@@ -172,6 +174,8 @@ pub enum WtCommand {
     Move(MoveArgs),
     /// Inspect and manage local branches.
     Branch(BranchArgs),
+    /// Organize tracked changes into named lists.
+    Changelist(ChangelistArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
     #[command(name = "syncdb", hide = true)]
     Syncdb(SyncDbArgs),
