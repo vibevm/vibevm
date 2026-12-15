@@ -384,3 +384,193 @@ fn header_coords_resolves_branch_node_for_branches_screen() {
     let line = app.header_coords.get().format_line(false, 160);
     assert!(line.contains(" ▸ topic"), "{line}");
 }
+#[test]
+fn p4a3_wave3_designer_polish_red_witness() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec![
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "init",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let mut state = BranchesState::new(repo.clone());
+    assert!(state.refresh_from_repo(&repo));
+    let area = Rect::new(0, 0, 120, 26);
+    let mut buf = Buffer::empty(area);
+    let theme = Theme::new(
+        crate::commands::tree::tui::theme::PaletteName::RosePine,
+        crate::commands::tree::tui::theme::Tier::T3,
+    );
+    state.draw(area, &mut buf, &theme, UiLang::En);
+    let rendered: String = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !rendered.contains("[+0/-0]"),
+        "default/zero-delta branches must not render [+0/-0]:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("clean") && rendered.contains("remote"),
+        "Branches bottom bar must include glyph legend:\n{rendered}"
+    );
+}
+
+#[test]
+fn switch_creation_records_two_level_tree_and_respects_explicit_base() {
+    let dir = repo();
+    let destinations = tempfile::tempdir().unwrap();
+    let p = dir.path().canonicalize().unwrap();
+    let switch = |cwd: &Path, name: &str, base: Option<&str>, create: bool| {
+        vibe_wt::ops_switch::run_switch(
+            cwd,
+            &vibe_wt::WtEnv::empty(),
+            &vibe_wt::ops_switch::SwitchOptions {
+                target: name.into(),
+                create,
+                base: base.map(str::to_owned),
+                path: Some(destinations.path().join(name)),
+                no_init: true,
+                no_cd: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .target_path
+    };
+    let first = switch(&p, "first", None, true);
+    switch(&first, "second", None, true);
+    switch(&first, "explicit", Some("main"), true);
+    let oid = git(&p, &["rev-parse", "main"]);
+    switch(&first, "from-oid", Some(&oid), true);
+    git(&p, &["branch", "existing"]);
+    switch(&first, "existing", None, false);
+    let state = loaded(&p);
+    let inv = state.inventory.as_ref().unwrap();
+    for (name, parent) in [
+        ("first", Some("main")),
+        ("second", Some("first")),
+        ("explicit", Some("main")),
+        ("from-oid", None),
+        ("existing", None),
+    ] {
+        let n = inv.nodes.iter().find(|n| n.name == name).unwrap();
+        assert_eq!(
+            n.parent_index.map(|i| inv.nodes[i].name.as_str()),
+            parent,
+            "{name}"
+        );
+    }
+    let doc = vibe_wt::family::FamilyStore::new(&inv.common_dir)
+        .read()
+        .unwrap();
+    assert_eq!(
+        doc.branches["refs/heads/second"].merge_target.as_deref(),
+        Some("refs/heads/first")
+    );
+}
+
+#[test]
+fn branch_polish_where_ellipsis_places_and_single_columns_bar() {
+    let dir = repo();
+    create(dir.path(), "topic", "main");
+    let mut state = loaded(dir.path());
+    state.places[0].label = "feat/dormant".into();
+    state.places[0].branch = Some("hotfix/other".into());
+    let view = rendered(&state, 180);
+    assert!(view.contains("wt0  feat/dormant : hotfix/other"), "{view}");
+    state.places[0].label = "hotfix/other".into();
+    let view = rendered(&state, 180);
+    assert!(view.contains("wt0  hotfix/other ★ active"), "{view}");
+    assert!(!view.contains("hotfix/other : hotfix/other"));
+    let node = &mut state.inventory.as_mut().unwrap().nodes[0];
+    node.where_label = "open in wt0 (a-very-long-physical-place-name)".into();
+    node.ahead_of_target = 2;
+    assert!(!rendered(&state, 120).contains("[+2/-0]"));
+    let view = rendered(&state, 120);
+    assert!(view.contains("open in wt0 (a-very-long-physi…"), "{view}");
+    assert!(!view.contains("[+0/-0]"));
+    select(&mut state, "topic");
+    state.columns_mode = true;
+    state.tree_columns = 3;
+    let view = rendered(&state, 80);
+    assert!(
+        view.lines()
+            .next()
+            .unwrap()
+            .contains("Columns · main ▸ topic · Cols 3→2"),
+        "{view}"
+    );
+    assert_eq!(view.matches("Columns ·").count(), 1);
+    assert!(view.lines().nth(1).unwrap().starts_with('╭'), "{view}");
+    let ascii = Theme::new(
+        crate::commands::tree::tui::theme::PaletteName::RosePine,
+        crate::commands::tree::tui::theme::Tier::T0,
+    );
+    assert_eq!(super::render::ellipsize("界界界界", 7, &ascii), "界界...");
+}
+
+#[test]
+fn branch_delete_copy_is_human_and_names_merge_target_and_shelf() {
+    let dir = repo();
+    create(dir.path(), "topic", "main");
+    let mut state = loaded(dir.path());
+    select(&mut state, "topic");
+    for (ahead, shelf, expected) in [
+        (1, false, "1 commit is not merged into main"),
+        (2, true, "2 commits are not merged into main"),
+        (0, true, "No unmerged commits ahead of main"),
+    ] {
+        let node = state
+            .inventory
+            .as_mut()
+            .unwrap()
+            .nodes
+            .iter_mut()
+            .find(|n| n.name == "topic")
+            .unwrap();
+        node.ahead_of_target = ahead;
+        node.has_shelf = shelf;
+        node.shelf_summary = Some("2 modified files".into());
+        press(&mut state, K::F(8), M::NONE);
+        let view = rendered(&state, 120);
+        assert!(view.contains(expected), "{view}");
+        assert!(
+            view.contains(if shelf {
+                "Shelf: 2 modified files will be deleted too"
+            } else {
+                "No shelved changes"
+            }),
+            "{view}"
+        );
+        assert!(
+            view.contains("A backup ref is kept. Ctrl+Z restores the branch."),
+            "{view}"
+        );
+        assert!(!view.contains("backend") && !view.contains("shelf: false"));
+        press(&mut state, K::Esc, M::NONE);
+    }
+}

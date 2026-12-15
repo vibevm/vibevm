@@ -160,6 +160,15 @@ pub fn overlay_live_inventory(s: &FamilyStore) -> WtResult<FamilyDocument> {
 
 /// Register just the newly added checkout; concurrent operations retain their phases.
 pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<FamilyDocument> {
+    register_added_worktree_with_parent(s, added_path, None)
+}
+
+/// Register a checkout and retain a known local creation parent.
+pub fn register_added_worktree_with_parent(
+    s: &FamilyStore,
+    added_path: &Path,
+    created_from_branch: Option<&str>,
+) -> WtResult<FamilyDocument> {
     let path = crate::canonicalize_with_parents(added_path);
     s.change(|d| {
         let mut inv = inventory::read(&s.common)?;
@@ -203,6 +212,21 @@ pub fn register_added_worktree(s: &FamilyStore, added_path: &Path) -> WtResult<F
             discover(d, id, w)?;
         }
         super::reconcile_branches::refresh(d, &s.common)?;
+        if let Some(parent) = created_from_branch
+            && let Some(new_branch) = d
+                .places
+                .values()
+                .find(|p| Path::new(&p.path) == path)
+                .and_then(|p| p.attachment.attached_branch())
+            && new_branch != parent
+        {
+            let parent_ref = local_branch_ref(parent);
+            let has_parent = d.branches.contains_key(&parent_ref);
+            if has_parent && let Some(b) = d.branches.get_mut(&local_branch_ref(new_branch)) {
+                b.logical_parent.get_or_insert(parent_ref.clone());
+                b.merge_target.get_or_insert(parent_ref);
+            }
+        }
         d.sync_legacy_nodes();
         Ok(())
     })

@@ -8,6 +8,39 @@ use ratatui_core::layout::Rect;
 use std::path::PathBuf;
 
 #[test]
+fn action_menu_overflow_indicates_scroll_and_reveals_last_action() {
+    use super::actions::{ActionContext, draw_action_menu, resolve_actions};
+    use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+    use ratatui_core::buffer::Buffer;
+    let context = ActionContext::default();
+    let area = Rect::new(0, 0, 120, 26);
+    for selected in [0, resolve_actions(context).len() - 1] {
+        let mut buf = Buffer::empty(area);
+        draw_action_menu(
+            area,
+            &mut buf,
+            &Theme::default(),
+            UiLang::En,
+            "Actions",
+            context,
+            selected,
+        );
+        let text: String = (0..26)
+            .map(|y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
+            .collect();
+        assert!(
+            text.contains("more") && text.contains("↑↓ scroll"),
+            "{text}"
+        );
+        if selected == 0 {
+            assert!(!text.contains("Ctrl+\\"), "{text}");
+        } else {
+            assert!(text.contains("Ctrl+\\"), "{text}");
+        }
+    }
+}
+
+#[test]
 fn p2a_step0_slot_engine_red() {
     let mut state = DualSlotState::for_worktrees(
         PathBuf::from("/repo/.git"),

@@ -338,15 +338,28 @@ impl BranchesState {
                 Err(e) => Notice(e.to_string()),
             };
         }
+        let target = n
+            .merge_target
+            .as_deref()
+            .map(vibe_wt::family::display_branch_name)
+            .unwrap_or("target");
         self.overlay = Some(BranchOverlay::DeleteConfirm {
             branch: n.name.clone(),
             summary: vec![
                 n.where_label.clone(),
-                format!(
-                    "{} commits ahead; shelf: {}",
-                    n.ahead_of_target, n.has_shelf
-                ),
-                "Occupied branches remain protected by the backend".into(),
+                match n.ahead_of_target {
+                    0 => format!("No unmerged commits ahead of {target}"),
+                    1 => format!("1 commit is not merged into {target}"),
+                    k => format!("{k} commits are not merged into {target}"),
+                },
+                if n.has_shelf {
+                    format!(
+                        "Shelf: {} will be deleted too",
+                        n.shelf_summary.as_deref().unwrap_or("uncommitted changes")
+                    )
+                } else {
+                    "No shelved changes".into()
+                },
             ],
             state: DangerModalState::new(),
         });

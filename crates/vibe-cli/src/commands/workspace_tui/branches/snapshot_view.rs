@@ -18,6 +18,52 @@ pub(crate) struct BranchSnapshotViewer {
     pub notice: Option<String>,
     pub read_only: bool,
 }
+
+#[cfg(test)]
+#[test]
+fn snapshot_sizes_are_human_right_aligned_and_names_ellipsized() {
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use std::process::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .current_dir(dir.path())
+                .args([
+                    "-c",
+                    "user.name=T",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false"
+                ])
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    git(&["init", "-q", "-b", "main"]);
+    for (name, bytes) in [
+        ("a-very-long-file-name.txt", 12),
+        ("b", 2048),
+        ("c", 1048576),
+    ] {
+        std::fs::write(dir.path().join(name), vec![b'x'; bytes]).unwrap();
+    }
+    git(&["add", "."]);
+    git(&["commit", "-qm", "snapshot"]);
+    let viewer = BranchSnapshotViewer::open(dir.path().into(), "refs/heads/main").unwrap();
+    let area = Rect::new(0, 0, 30, 10);
+    let mut buf = Buffer::empty(area);
+    viewer.draw(area, &mut buf, &Theme::default(), UiLang::En);
+    for (row, size) in [(2, "12 B"), (3, "2.0 K"), (4, "1.0 M")] {
+        let right: String = (20..29).map(|x| buf[(x, row)].symbol()).collect();
+        assert_eq!(right, format!("{size:>9}"));
+    }
+    let name: String = (1..19).map(|x| buf[(x, 2)].symbol()).collect();
+    assert!(name.ends_with('…'), "{name}");
+}
 impl BranchSnapshotViewer {
     pub(crate) fn open(repo_hint: PathBuf, full_ref: &str) -> Result<Self, String> {
         let listing = vibe_wt::list_branch_snapshot_dir(&repo_hint, full_ref, "")
@@ -97,7 +143,7 @@ impl BranchSnapshotViewer {
         true
     }
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        use super::render::{frame, line};
+        use super::render::{ellipsize, frame, line};
         let short: String = self.commit_oid.chars().take(7).collect();
         let title = format!(
             " {} · {} @{} ",
@@ -169,18 +215,32 @@ impl BranchSnapshotViewer {
                 };
                 let size = entry
                     .size_bytes
-                    .map(|s| format!("  {s}"))
+                    .map(|b| match b {
+                        0..1024 => format!("{b} B"),
+                        1024..1048576 => format!("{:.1} K", b as f64 / 1024.),
+                        _ => format!("{:.1} M", b as f64 / 1048576.),
+                    })
                     .unwrap_or_default();
+                let size_w = inner.width.min(9);
+                let name_w = inner.width.saturating_sub(size_w + 1);
+                let style = if i == self.cursor {
+                    theme.selection()
+                } else {
+                    theme.text()
+                };
                 line(
-                    inner,
+                    Rect::new(inner.x, inner.y, name_w, inner.height),
                     (i - start) as u16 + 1,
                     buf,
-                    if i == self.cursor {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
-                    &format!("{}{suffix}{size}", repos::safe_text(&entry.name)),
+                    style,
+                    &ellipsize(&format!("{}{suffix}", entry.name), name_w, theme),
+                );
+                line(
+                    Rect::new(inner.right() - size_w, inner.y, size_w, inner.height),
+                    (i - start) as u16 + 1,
+                    buf,
+                    style,
+                    &format!("{size:>width$}", width = usize::from(size_w)),
                 );
             }
         }

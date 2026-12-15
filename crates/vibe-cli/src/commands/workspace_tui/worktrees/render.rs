@@ -45,6 +45,17 @@ fn line(a: &mut Rect) -> Rect {
     a.height -= r.height;
     r
 }
+fn coordinate(node: &inventory::Node) -> String {
+    let mut coord = if node.place_label.is_empty() {
+        node.label.clone()
+    } else {
+        node.display_coordinate()
+    };
+    if node.label.contains("[locked]") && !coord.contains("[locked]") {
+        coord.push_str(" [locked]");
+    }
+    repos::safe_text(&coord)
+}
 impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn draw_worktrees(
         &mut self,
@@ -287,12 +298,7 @@ impl WorkspaceApp {
                     body.add_modifier(Modifier::BOLD)
                 };
                 let node = &w.model.nodes[tile.id];
-                let title_name = node
-                    .branch
-                    .as_deref()
-                    .map(repos::safe_text)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| node.label.clone());
+                let title_name = coordinate(node);
                 let marker = if active { ">" } else { " " };
                 let title = format!("{marker}{}#{} {title_name}", tile.prefix, node.slot);
                 let Rect {
@@ -339,7 +345,7 @@ impl WorkspaceApp {
                 "{}{}{}",
                 if current && !w.files_focus { ">" } else { " " },
                 tile.prefix,
-                w.model.nodes[tile.id].label
+                coordinate(&w.model.nodes[tile.id])
             );
             buf.set_stringn(r.x, r.y, text, r.width.into(), style);
         }

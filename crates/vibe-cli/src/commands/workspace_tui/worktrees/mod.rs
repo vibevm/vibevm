@@ -31,6 +31,8 @@ mod probe;
 mod render;
 mod squarify;
 #[cfg(test)]
+mod tests_d10;
+#[cfg(test)]
 mod tests_embedded;
 #[cfg(test)]
 mod tests_views;

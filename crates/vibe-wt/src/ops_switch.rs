@@ -365,6 +365,10 @@ pub fn run_switch_observed(
     };
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
+    let cwd_branch = worktrees
+        .iter()
+        .find(|w| canonicalize_with_parents(&w.path) == canonicalize_with_parents(cwd))
+        .and_then(|w| w.branch.clone());
     let (resolved, child) = if let Some(parent) = parent {
         let (res, ch) = child::create(&repo, cwd, &cfg, &worktrees, opts, parent, before_verify)?;
         (res, Some(ch))
@@ -384,9 +388,14 @@ pub fn run_switch_observed(
         )
     };
     if resolved.created && !opts.child {
-        crate::family::register_added_worktree(
+        let parent_branch = opts
+            .create
+            .then(|| opts.base.as_deref().or(cwd_branch.as_deref()))
+            .flatten();
+        crate::family::register_added_worktree_with_parent(
             &crate::family::FamilyStore::new(&repo.git_common_dir),
             &resolved.target_path,
+            parent_branch,
         )?;
     }
     let empty = ProtectionManifest::default();

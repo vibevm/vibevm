@@ -52,7 +52,9 @@ pub use model::{
 };
 pub use places_branches::*;
 pub use reconcile::set_place_label;
-pub use reconcile::{overlay_live_inventory, reconcile, register_added_worktree};
+pub use reconcile::{
+    overlay_live_inventory, reconcile, register_added_worktree, register_added_worktree_with_parent,
+};
 pub use reconcile_branches::{record_cached_pr_observation, set_branch_shelf_id};
 pub use shadow::ShadowFlushReport;
 pub use store::FamilyStore;

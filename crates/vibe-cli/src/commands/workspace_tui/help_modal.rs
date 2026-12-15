@@ -132,8 +132,8 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
                 "F3: Снимок/Файлы · F4: Открыть · F6: Место · F7: Создать",
             ),
             l.tr(
-                "Shift+F6: Rename · F8: Delete · Ctrl+Z: Undo",
-                "Shift+F6: Переименовать · F8: Удалить · Ctrl+Z: Отменить",
+                "Shift+F6: Rename · F8: Delete · Ctrl+Z: Undo\n○ clean · ✎ dirty/shelved · ☁ remote · ! missing",
+                "Shift+F6: Переименовать · F8: Удалить · Ctrl+Z: Отменить\n○ чисто · ✎ правки/полка · ☁ сервер · ! нет",
             ),
         ],
         Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
@@ -227,5 +227,17 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             "Alt+Q   Цитата      Alt+G   Изображение",
         ),
     ]);
-    rows.into_iter().map(String::from).collect()
+    rows.into_iter()
+        .flat_map(str::lines)
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn branches_help_includes_a_separate_glyph_legend() {
+    let rows = lines(UiLang::En, Screen::Branches);
+    assert!(
+        rows.iter()
+            .any(|r| r == "○ clean · ✎ dirty/shelved · ☁ remote · ! missing")
+    );
 }

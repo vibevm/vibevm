@@ -41,13 +41,35 @@ pub(super) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &
         buf.set_stringn(area.x, area.y + row, text, area.width as usize, style);
     }
 }
+pub(super) fn ellipsize(text: &str, width: u16, theme: &Theme) -> String {
+    use ratatui_core::text::Line;
+    let text = repos::safe_text(text);
+    if Line::raw(&text).width() <= usize::from(width) {
+        return text;
+    }
+    let tail = if theme.tier() == Tier::T0 {
+        "..."
+    } else {
+        "…"
+    };
+    let tail: String = tail.chars().take(usize::from(width)).collect();
+    let available = usize::from(width).saturating_sub(Line::raw(&tail).width());
+    let mut prefix = String::new();
+    for c in text.chars() {
+        if Line::raw(format!("{prefix}{c}")).width() > available {
+            break;
+        }
+        prefix.push(c);
+    }
+    prefix + &tail
+}
 impl BranchesState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         Clear.render(area, buf);
         if area.is_empty() {
             return;
         }
-        let bar = if area.width < 64 {
+        let mut bar = if area.width < 64 {
             "Tab: switch slot".into()
         } else {
             format!(
@@ -65,12 +87,23 @@ impl BranchesState {
                 }
             )
         };
-        line(area, 0, buf, theme.status_bar(), &bar);
+        let footer = u16::from(area.height >= 5);
+        if footer != 0 {
+            let legend = if theme.tier() == Tier::T0 {
+                "o clean · * dirty/shelved · ~ remote · ! missing"
+            } else {
+                lang.tr(
+                    "○ clean · ✎ dirty/shelved · ☁ remote · ! missing",
+                    "○ чисто · ✎ правки/полка · ☁ сервер · ! нет",
+                )
+            };
+            line(area, area.height - 1, buf, theme.dim(), legend);
+        }
         let content = Rect::new(
             area.x,
             area.y + 1,
             area.width,
-            area.height.saturating_sub(1),
+            area.height.saturating_sub(1 + footer),
         );
         let mut plan = plan_columns(
             content,
@@ -97,6 +130,14 @@ impl BranchesState {
             plan.left_columns = vec![Rect::new(content.x, content.y, left.width, content.height)];
         }
         if let (Some(first), Some(last)) = (plan.left_columns.first(), plan.left_columns.last()) {
+            if self.columns_mode && area.width >= 64 {
+                let width = if self.branch_slot() == 0 {
+                    last.right() - first.x
+                } else {
+                    plan.right_rect.map_or(0, |r| r.width)
+                };
+                bar = self.columns_bar(width);
+            }
             self.draw_slot(
                 0,
                 Rect::new(first.x, first.y, last.right() - first.x, first.height),
@@ -108,6 +149,7 @@ impl BranchesState {
         if let Some(right) = plan.right_rect {
             self.draw_slot(1, right, buf, theme, lang);
         }
+        line(area, 0, buf, theme.status_bar(), &bar);
     }
     fn draw_slot(&self, index: usize, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         if index == 1 {
@@ -156,7 +198,12 @@ impl BranchesState {
             );
             return;
         };
-        let where_width = (inner.width / 2).min(42);
+        let branch_w = if inner.width >= 44 {
+            (inner.width * 45 / 100).clamp(20, 34)
+        } else {
+            inner.width / 2
+        };
+        let where_width = inner.width.saturating_sub(branch_w + 1);
         let x = inner.right().saturating_sub(where_width);
         line(inner, 0, buf, theme.dim(), "BRANCH");
         line(
@@ -189,11 +236,14 @@ impl BranchesState {
                 (vibe_wt::BranchStatusGlyph::RemoteOnly, true) => "~",
                 _ => "!",
             };
+            let delta = if !n.is_default && (n.ahead_of_target > 0 || n.behind_of_target > 0) {
+                format!(" [+{}/-{}]", n.ahead_of_target, n.behind_of_target)
+            } else {
+                String::new()
+            };
             let text = format!(
-                "{prefix}{glyph} {} [+{}/-{}]{}",
+                "{prefix}{glyph} {}{delta}{}",
                 n.name,
-                n.ahead_of_target,
-                n.behind_of_target,
                 if n.needs_alignment {
                     " [needs alignment]"
                 } else {
@@ -201,16 +251,11 @@ impl BranchesState {
                 }
             );
             line(
-                Rect::new(
-                    inner.x,
-                    inner.y,
-                    inner.width.saturating_sub(where_width + 1),
-                    inner.height,
-                ),
+                Rect::new(inner.x, inner.y, branch_w, inner.height),
                 row as u16 + 1,
                 buf,
                 style,
-                &repos::safe_text(&text),
+                &ellipsize(&text, branch_w, theme),
             );
             let where_text = format!(
                 "{}{}",
@@ -225,13 +270,13 @@ impl BranchesState {
                 row as u16 + 1,
                 buf,
                 style,
-                &repos::safe_text(&where_text),
+                &ellipsize(&where_text, where_width, theme),
             );
         }
     }
-    fn draw_columns(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn column_chain(&self) -> Vec<usize> {
         let Some(inv) = &self.inventory else {
-            return;
+            return vec![];
         };
         let mut chain = vec![];
         let mut cursor = inv
@@ -243,7 +288,14 @@ impl BranchesState {
             cursor = inv.nodes[i].parent_index;
         }
         chain.reverse();
-        let count = self.tree_columns.min((area.width / 22).max(1) as u8);
+        chain
+    }
+    fn columns_bar(&self, width: u16) -> String {
+        let Some(inv) = &self.inventory else {
+            return "Columns".into();
+        };
+        let chain = self.column_chain();
+        let count = self.tree_columns.min((width / 22).max(1) as u8);
         let crumb = chain
             .iter()
             .map(|i| inv.nodes[*i].name.as_str())
@@ -254,20 +306,21 @@ impl BranchesState {
         } else {
             String::new()
         };
-        line(
-            area,
-            0,
-            buf,
-            theme.title(),
-            &repos::safe_text(&format!(
-                "Columns · {}{crumb}{clamp}",
-                if chain.len() > count as usize {
-                    "‹ "
-                } else {
-                    ""
-                }
-            )),
-        );
+        repos::safe_text(&format!(
+            "Columns · {}{crumb}{clamp}",
+            if chain.len() > count as usize {
+                "‹ "
+            } else {
+                ""
+            }
+        ))
+    }
+    fn draw_columns(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        let Some(inv) = &self.inventory else {
+            return;
+        };
+        let chain = self.column_chain();
+        let count = self.tree_columns.min((area.width / 22).max(1) as u8);
         let cols = build_sliding_chain(
             &chain,
             |depth| {
@@ -282,12 +335,7 @@ impl BranchesState {
         for (column, col) in cols.iter().enumerate() {
             let width = area.width / u16::from(count);
             let inner = frame(
-                Rect::new(
-                    area.x + column as u16 * width,
-                    area.y + 1,
-                    width,
-                    area.height.saturating_sub(1),
-                ),
+                Rect::new(area.x + column as u16 * width, area.y, width, area.height),
                 buf,
                 theme,
                 "",
@@ -339,9 +387,12 @@ impl BranchesState {
             }
         }
         for p in &self.places {
+            let id = repos::safe_text(&p.id);
+            let label = repos::safe_text(&p.label);
+            let branch = p.branch.as_deref().map(repos::safe_text);
             let badge = match home {
-                Some(BranchHome::Active { place_id }) if place_id == &p.id => "★ active",
-                Some(BranchHome::Deferred { place_id }) if place_id == &p.id => "◇ deferred",
+                Some(BranchHome::Active { place_id }) if place_id == &p.id => " ★ active",
+                Some(BranchHome::Deferred { place_id }) if place_id == &p.id => " ◇ deferred",
                 _ => "",
             };
             line(
@@ -353,12 +404,11 @@ impl BranchesState {
                 } else {
                     theme.selection()
                 },
-                &repos::safe_text(&format!(
-                    "{} ({}) {} {badge}",
-                    p.id,
-                    p.label,
-                    p.branch.as_deref().unwrap_or("detached")
-                )),
+                &match branch.as_deref() {
+                    Some(b) if b == label => format!("{id}  {b}{badge}"),
+                    Some(b) => format!("{id}  {label} : {b}{badge}"),
+                    None => format!("{id}  {label} : detached{badge}"),
+                },
             );
             row += 1;
         }
@@ -425,7 +475,7 @@ impl BranchesState {
             } => DangerModal::new(
                 format!("Delete branch {}?", repos::safe_text(branch)),
                 summary.iter().map(|s| repos::safe_text(s)).collect(),
-                "Ctrl+Z: undo after deletion",
+                "A backup ref is kept. Ctrl+Z restores the branch.",
                 lang,
             )
             .with_buttons("[ Cancel ]", "[ Delete branch ]")

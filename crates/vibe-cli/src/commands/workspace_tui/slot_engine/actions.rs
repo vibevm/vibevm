@@ -333,13 +333,15 @@ pub(crate) fn draw_action_menu(
             selected_end = visual.len();
         }
     }
+    let overflow = visual.len() > inner.height as usize && inner.height >= 2;
+    let visible_h = inner.height - u16::from(overflow);
     let start = selected_end
-        .saturating_sub(inner.height as usize)
+        .saturating_sub(visible_h as usize)
         .min(selected_start);
     for (y, (i, enabled, key, label, note)) in visual
         .iter()
         .skip(start)
-        .take(inner.height as usize)
+        .take(visible_h as usize)
         .enumerate()
     {
         let y = inner.y + y as u16;
@@ -367,6 +369,17 @@ pub(crate) fn draw_action_menu(
             note,
             note_w as usize,
             if *i == selected { style } else { theme.dim() },
+        );
+    }
+    if overflow {
+        let below = visual.len().saturating_sub(start + visible_h as usize);
+        let indicator = format!("↑ {start} more · ↓ {below} more · ↑↓ scroll");
+        buf.set_stringn(
+            inner.x,
+            inner.bottom() - 1,
+            indicator,
+            inner.width as usize,
+            theme.dim(),
         );
     }
 }
