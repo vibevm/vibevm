@@ -18,6 +18,7 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
+    ffi::OsStr,
     path::{Path, PathBuf},
 };
 
@@ -355,8 +356,13 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
                     .to_owned()
             };
             let message = git(repo, &["show", "-s", "--format=%B", commit])?;
-            let tip = git(
-                repo,
+            let author = git(repo, &["show", "-s", "--format=%an%x1f%ae%x1f%aI", commit])?;
+            let parts: Vec<_> = author.split('\u{1f}').collect();
+            let [author_name, author_email, author_date] = parts.as_slice() else {
+                return Err(err("missing source commit author metadata"));
+            };
+            let out = crate::git::run_git(
+                &repo.repo_root,
                 &[
                     "-c",
                     "commit.gpgSign=false",
@@ -367,7 +373,17 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
                     "-m",
                     &message,
                 ],
+                &[
+                    ("GIT_AUTHOR_NAME", OsStr::new(author_name)),
+                    ("GIT_AUTHOR_EMAIL", OsStr::new(author_email)),
+                    ("GIT_AUTHOR_DATE", OsStr::new(author_date)),
+                ],
+                None,
             )?;
+            if !out.success {
+                return Err(err(String::from_utf8_lossy(&out.stderr)));
+            }
+            let tip = out.stdout_trimmed();
             s.branches[i].tip = Some(tip);
             s.branches[i].cursor += 1;
             write_own_session(&repo.git_common_dir, s)?;

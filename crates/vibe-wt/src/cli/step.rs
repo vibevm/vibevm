@@ -148,6 +148,9 @@ pub struct PushArgs {
     /// Guard only the remote destination ref with a lease; local refs are not protected.
     #[arg(long)]
     pub force_with_lease: bool,
+    /// Expected remote object ID (empty means the ref must be absent).
+    #[arg(long)]
+    pub expected_oid: Option<String>,
     /// Allow publishing from a dirty working tree.
     #[arg(long)]
     pub allow_dirty: bool,

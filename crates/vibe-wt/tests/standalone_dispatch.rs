@@ -239,30 +239,9 @@ fn stale_lease_after_observation() {
     git(p, &["push", "origin", "HEAD:refs/heads/other"]);
     let concurrent = git(p, &["rev-parse", "HEAD"]);
     git(p, &["commit", "--allow-empty", "-qm", "mine"]);
-    let bin = r.dir.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let real = String::from_utf8(
-        ok(Command::new("sh")
-            .args(["-c", "command -v git"])
-            .output()
-            .unwrap())
-        .stdout,
-    )
-    .unwrap();
-    executable(
-        &bin.join("git"),
-        "#!/bin/sh\nif [ \"$1\" = ls-remote ]; then\n \"$REAL_GIT\" \"$@\" || exit 1\n exec \"$REAL_GIT\" --git-dir=\"$BARE\" update-ref refs/heads/main \"$CONCURRENT\"\nfi\nexec \"$REAL_GIT\" \"$@\"\n",
-    );
-    let path = std::env::join_paths(
-        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-    )
-    .unwrap();
+    git(&bare, &["update-ref", "refs/heads/main", &concurrent]);
     let o = r
         .cmd()
-        .env("PATH", path)
-        .env("REAL_GIT", real.trim())
-        .env("BARE", &bare)
-        .env("CONCURRENT", &concurrent)
         .args(["step", "publish", "--to", "main", "--force-with-lease"])
         .output()
         .unwrap();

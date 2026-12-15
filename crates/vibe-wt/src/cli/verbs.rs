@@ -177,6 +177,9 @@ pub struct PublishArgs {
     /// Force with lease.
     #[arg(long)]
     pub force_with_lease: bool,
+    /// Expected remote object ID (empty means the ref must be absent).
+    #[arg(long)]
+    pub expected_oid: Option<String>,
     /// Allow dirty.
     #[arg(long)]
     pub allow_dirty: bool,
