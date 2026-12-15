@@ -44,6 +44,7 @@ pub(super) struct Worktrees {
     pub(crate) selector_prompt: Option<(String, Option<String>)>,
     pub(crate) selector_create: Option<super::SelectorChoice>,
     dialog: Option<dialogs::Dialog>,
+    pub(super) commit_modal: Option<Box<super::changes::ChangesProviderState>>,
     model: WorktreeModel,
     selected: Option<SelectionKey>,
     remember: HashMap<PathBuf, PathBuf>,

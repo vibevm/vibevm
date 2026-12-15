@@ -1,5 +1,6 @@
 //! Modal consent is local UI state, not Git force or hook approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
+use super::super::changes::{ChangesOverlayAction, ChangesProviderState};
 use super::{actions::*, *};
 use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome};
 use ratatui_core::widgets::Widget;
@@ -18,6 +19,7 @@ enum Page {
 pub(super) struct Dialog {
     pub(super) job: WorktreeJobRequest,
     pub(super) merge_modal: Option<merge_modal::MergeModalModel>,
+    pub(super) carry_picker: Option<Box<ChangesProviderState>>,
     page: Page,
     error: Option<String>,
 }
@@ -29,6 +31,7 @@ impl WorkspaceApp {
                 self.worktrees.dialog = Some(Dialog {
                     job,
                     merge_modal: None,
+                    carry_picker: None,
                     page: Page::Danger(Default::default()),
                     error: None,
                 });
@@ -85,6 +88,7 @@ impl WorkspaceApp {
                 self.worktrees.dialog = Some(Dialog {
                     job,
                     merge_modal,
+                    carry_picker: None,
                     page,
                     error: None,
                 });
@@ -97,6 +101,25 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if let Some(mut picker) = self.worktrees.commit_modal.take() {
+            let action = match event {
+                Event::Key(k) => picker.handle_key(*k),
+                _ => ChangesOverlayAction::Continue,
+            };
+            match action {
+                ChangesOverlayAction::Cancelled => {}
+                ChangesOverlayAction::Committed(rep) => {
+                    self.worktree_notice(&format!(
+                        "Committed {} ({} files)",
+                        &rep.commit_oid[..7.min(rep.commit_oid.len())],
+                        rep.committed_paths.len()
+                    ));
+                    self.refresh_worktrees(None);
+                }
+                _ => self.worktrees.commit_modal = Some(picker),
+            }
+            return Some(Control::Changed);
+        }
         if self.worktrees.overlay.is_some() {
             return self.slot_overlay_event(event);
         }
@@ -145,6 +168,24 @@ impl WorkspaceApp {
             return Some(Control::Changed);
         }
         let mut d = self.worktrees.dialog.take()?;
+        if let Some(mut picker) = d.carry_picker.take() {
+            let action = match event {
+                Event::Key(k) => picker.handle_key(*k),
+                _ => ChangesOverlayAction::Continue,
+            };
+            match action {
+                ChangesOverlayAction::Cancelled => {}
+                ChangesOverlayAction::ConfirmedCarry(paths) => {
+                    if let Some(m) = &mut d.merge_modal {
+                        m.carry_paths = paths;
+                        m.apply(&mut d.job);
+                    }
+                }
+                _ => d.carry_picker = Some(picker),
+            }
+            self.worktrees.dialog = Some(d);
+            return Some(Control::Changed);
+        }
         let mut launch = false;
         if let Event::Key(k) = event
             && k.kind == KeyEventKind::Press
@@ -154,6 +195,24 @@ impl WorkspaceApp {
             }
             if let Some(m) = &mut d.merge_modal {
                 match k.code {
+                    K::Char('c') if m.outside_git_count > 0 && m.batch_items.is_empty() => {
+                        match vibe_wt::git::audit::without_preview_writes(|| {
+                            let repo = vibe_wt::RepoContext::discover(&m.source_path)?;
+                            ChangesProviderState::for_carry(
+                                &repo,
+                                &m.source_path,
+                                m.target_worktree_path.as_deref(),
+                                m.source_label.clone(),
+                                m.selected_target().to_owned(),
+                            )
+                        }) {
+                            Ok(picker) => {
+                                d.carry_picker = Some(Box::new(picker));
+                                d.error = None;
+                            }
+                            Err(e) => d.error = Some(e.to_string()),
+                        }
+                    }
                     K::Left | K::Right | K::Char('t') => {
                         if let Err(e) = m.switch_target(k.code != K::Left) {
                             d.error = Some(e.to_string());
@@ -233,6 +292,11 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
+        if let Some(picker) = &self.worktrees.commit_modal {
+            Clear.render(area, buf);
+            picker.draw(area, buf, &self.theme, self.lang);
+            return;
+        }
         if self.worktrees.overlay.is_some() {
             self.draw_slot_overlay(area, buf);
             return;
@@ -258,6 +322,11 @@ impl WorkspaceApp {
         let Some(d) = &self.worktrees.dialog else {
             return;
         };
+        if let Some(picker) = &d.carry_picker {
+            Clear.render(area, buf);
+            picker.draw(area, buf, &self.theme, self.lang);
+            return;
+        }
         if let Some(m) = &d.merge_modal {
             merge_modal::draw_merge_modal(m, area, buf, &self.theme, d.error.as_deref());
             return;

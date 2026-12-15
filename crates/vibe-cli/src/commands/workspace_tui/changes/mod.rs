@@ -1,7 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "Consumed by Wave 4B-2 Merge Carry and Commit modal wiring"
-)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );

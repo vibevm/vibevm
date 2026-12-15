@@ -329,7 +329,7 @@ pub(super) fn draw_merge_modal(
     }
     if m.outside_git_count > 0 {
         rows.push(format!(
-            "Outside Git, differs from target: {} (+{} more) [c: carry picker] · {} selected",
+            "Outside Git, differs from target: {} (+{} more) · {} selected",
             m.outside_git_preview.join(", "),
             m.outside_git_count
                 .saturating_sub(m.outside_git_preview.len()),
@@ -350,6 +350,9 @@ pub(super) fn draw_merge_modal(
     }
     rows.push("[< OK >]   [ Cancel ]".into());
     rows.push("Left/Right: target · Tab: keep · Enter: merge · Esc: cancel".into());
+    if m.outside_git_count > 0 && m.batch_items.is_empty() {
+        rows.push("c: carry picker".into());
+    }
     if let Some(e) = error {
         rows.push(e.into());
     }

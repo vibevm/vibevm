@@ -13,6 +13,7 @@ impl Default for Worktrees {
             selector_prompt: None,
             selector_create: None,
             dialog: None,
+            commit_modal: None,
             model: Default::default(),
             selected: None,
             remember: Default::default(),
@@ -242,7 +243,7 @@ impl WorkspaceApp {
         if self.worktrees.overlay.is_some() {
             return self.slot_overlay_event(&Event::Key(k));
         }
-        if self.worktrees.dialog.is_some() {
+        if self.worktrees.dialog.is_some() || self.worktrees.commit_modal.is_some() {
             return self.lifecycle_event(&Event::Key(k));
         }
         if self.embedded_focused() && self.embedded_files.captures() {

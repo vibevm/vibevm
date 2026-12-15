@@ -21,7 +21,7 @@ use anyhow::{Context, Result};
 
 fn press(app: &mut WorkspaceApp, code: K) {
     let event = Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
-    if app.worktrees.dialog.is_some() {
+    if app.worktrees.dialog.is_some() || app.worktrees.commit_modal.is_some() {
         app.lifecycle_event(&event);
     } else {
         let _ = app.worktree_key(KeyEvent::new(code, KeyModifiers::NONE));
@@ -57,6 +57,132 @@ fn files_under(root: &std::path::Path) -> Result<std::collections::BTreeMap<Path
         }
     }
     Ok(result)
+}
+
+#[test]
+fn p4b4_merge_modal_c_opens_carry_picker_checks_file_and_carries_on_merge() -> Result<()> {
+    let f = Fixture::new()?;
+    let child = f.child(&f.a, "wt1", false)?;
+    git(&child, &["commit", "--allow-empty", "-qm", "advance"])?;
+    let exclude = f.a.join(".git/info/exclude");
+    std::fs::write(
+        &exclude,
+        format!(
+            "{}\n.env.local\nnotes/\n",
+            std::fs::read_to_string(&exclude)?
+        ),
+    )?;
+    std::fs::write(child.join(".env.local"), "private=source\n")?;
+    std::fs::create_dir(child.join("notes"))?;
+    std::fs::write(child.join("notes/plan.md"), "plan\n")?;
+    let mut app = f.app(&child)?;
+    press(&mut app, K::Char('m'));
+    assert!(rendered(&app).contains("c: carry"));
+    let before = files_under(&f.a.join(".git"))?;
+    press(&mut app, K::Char('c'));
+    assert_eq!(files_under(&f.a.join(".git"))?, before);
+    let text = rendered(&app);
+    assert!(
+        text.contains("Carry files outside Git") && text.contains("[ ]"),
+        "{text}"
+    );
+    // Esc first dismisses a diff, then the picker, leaving Merge open.
+    press(&mut app, K::Char('d'));
+    assert!(
+        app.worktrees
+            .dialog
+            .as_ref()
+            .unwrap()
+            .carry_picker
+            .as_ref()
+            .unwrap()
+            .diff_preview
+            .is_some()
+    );
+    press(&mut app, K::Esc);
+    assert!(
+        app.worktrees
+            .dialog
+            .as_ref()
+            .unwrap()
+            .carry_picker
+            .is_some()
+    );
+    press(&mut app, K::Esc);
+    assert!(
+        app.worktrees
+            .dialog
+            .as_ref()
+            .unwrap()
+            .carry_picker
+            .is_none()
+    );
+    press(&mut app, K::Char('c'));
+    press(&mut app, K::Char(' '));
+    press(&mut app, K::Enter);
+    let d = app
+        .worktrees
+        .dialog
+        .as_ref()
+        .context("merge remains open")?;
+    assert!(d.carry_picker.is_none());
+    assert_eq!(
+        d.merge_modal.as_ref().unwrap().carry_paths,
+        vec![PathBuf::from(".env.local")]
+    );
+    assert!(rendered(&app).contains("1 selected"));
+    let job = app.worktrees.dialog.take().unwrap().job;
+    job.execute(&f.env)?;
+    assert_eq!(std::fs::read(f.a.join(".env.local"))?, b"private=source\n");
+    assert!(!f.a.join("notes/plan.md").exists());
+    Ok(())
+}
+
+#[test]
+fn p4b4_worktrees_shift_c_opens_commit_selected_and_commits_only_checked_file() -> Result<()> {
+    let f = Fixture::new()?;
+    std::fs::write(f.a.join("a.txt"), "initial\n")?;
+    git(&f.a, &["add", "a.txt"])?;
+    git(&f.a, &["commit", "-qm", "add a"])?;
+    std::fs::write(f.a.join("a.txt"), "modified\n")?;
+    std::fs::write(f.a.join("b.txt"), "new\n")?;
+    let mut app = f.app(&f.a)?;
+    let before = files_under(&f.a.join(".git"))?;
+    let _ = app.worktree_key(KeyEvent::new(K::Char('C'), KeyModifiers::SHIFT));
+    assert_eq!(files_under(&f.a.join(".git"))?, before);
+    assert!(rendered(&app).contains("Commit selected changes"));
+    press(&mut app, K::Down);
+    press(&mut app, K::Char(' '));
+    assert_eq!(
+        app.worktrees
+            .commit_modal
+            .as_ref()
+            .unwrap()
+            .selected_summary()
+            .0,
+        1
+    );
+    press(&mut app, K::Enter);
+    for c in "feat: partial".chars() {
+        press(&mut app, K::Char(c));
+    }
+    press(&mut app, K::Enter);
+    assert!(app.worktrees.commit_modal.is_none());
+    assert_eq!(git(&f.a, &["log", "-1", "--format=%s"])?, "feat: partial");
+    assert_eq!(
+        git(
+            &f.a,
+            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]
+        )?,
+        "b.txt"
+    );
+    assert_eq!(git(&f.a, &["diff", "--name-only"])?, "a.txt");
+    assert!(git(&f.a, &["diff", "--cached", "--name-only"])?.is_empty());
+    let _ = app.worktree_key(KeyEvent::new(K::Char('k'), KeyModifiers::CONTROL));
+    assert!(app.worktrees.commit_modal.is_some());
+    press(&mut app, K::Esc);
+    assert!(app.worktrees.commit_modal.is_none());
+    Ok(())
 }
 
 #[test]

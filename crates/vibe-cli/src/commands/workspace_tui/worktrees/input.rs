@@ -74,6 +74,31 @@ impl WorkspaceApp {
         if self.embedded_focused() && self.embedded_files.captures() {
             return self.embedded_input(&Event::Key(k));
         }
+        if !self.is_selector()
+            && !self.embedded_focused()
+            && (k.code == K::Char('C')
+                && !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                || matches!(k.code, K::Char('k' | 'K')) && k.modifiers == KeyModifiers::CONTROL)
+        {
+            if let Some(i) = self.worktrees.cursor() {
+                let path = &self.worktrees.model.nodes[i].key.path;
+                match vibe_wt::git::audit::without_preview_writes(|| {
+                    super::super::changes::ChangesProviderState::for_commit(path)
+                }) {
+                    Ok(picker) if picker.rows.is_empty() => {
+                        self.worktree_notice("No uncommitted changes to commit")
+                    }
+                    Ok(picker) => {
+                        self.worktrees.commit_modal = Some(Box::new(picker));
+                        self.dismiss_toasts();
+                    }
+                    Err(e) => self.worktree_notice(&e.to_string()),
+                }
+            }
+            return Control::Changed;
+        }
         if !self.embedded_focused()
             && k.modifiers == KeyModifiers::CONTROL
             && matches!(k.code, K::Char('n' | 'N' | 'т' | 'Т'))
