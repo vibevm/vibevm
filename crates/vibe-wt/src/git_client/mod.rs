@@ -6,6 +6,8 @@ mod change_tree;
 pub mod changelists;
 pub use changelists::*;
 mod conflicts;
+mod merge_3way;
+pub use merge_3way::*;
 mod diff_view;
 mod patch_synth;
 mod rollback_op;

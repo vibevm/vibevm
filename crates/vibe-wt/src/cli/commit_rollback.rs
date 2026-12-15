@@ -194,6 +194,104 @@ fn select(
         Ok((repo, root, selection, known))
     })
 }
+fn plural_files(n: usize) -> String {
+    if n == 1 {
+        "1 file".into()
+    } else {
+        format!("{n} files")
+    }
+}
+fn plural_hunks(n: usize) -> String {
+    if n == 1 {
+        "1 hunk".into()
+    } else {
+        format!("{n} hunks")
+    }
+}
+fn selection_details(
+    repo: &RepoContext,
+    root: &Path,
+    selection: &SelectionSet,
+) -> WtResult<std::collections::BTreeMap<String, String>> {
+    without_preview_writes(|| {
+        let tree = ChangeTree::inspect(repo, root)?;
+        let head = repo.git(
+            root,
+            &["--no-optional-locks", "rev-parse", "--verify", "HEAD"],
+        )?;
+        let mut out = std::collections::BTreeMap::new();
+        for (path, selections) in selection
+            .hunk_selections()
+            .iter()
+            .filter(|(_, s)| !s.is_empty())
+        {
+            let old = tree
+                .entries
+                .iter()
+                .find(|e| e.rel_path == *path)
+                .and_then(|e| e.old_path.as_deref());
+            let (_, _, hunks) =
+                inspect_raw_hunks(repo, root, head.success.then_some("HEAD"), old, path)?;
+            let mut details = vec![];
+            let whole = selections.iter().filter(|h| h.lines.is_none()).count();
+            if whole > 0 {
+                details.push(format!("{whole} of {}", plural_hunks(hunks.len())));
+            }
+            for h in selections {
+                for r in h.lines.iter().flatten() {
+                    let (s, e, n) = (r.start + 1, r.end + 1, h.hunk_index + 1);
+                    details.push(if s == e {
+                        format!("line {s} of hunk {n}")
+                    } else {
+                        format!("lines {s}–{e} of hunk {n}")
+                    });
+                }
+            }
+            out.insert(path.clone(), details.join(", "));
+        }
+        Ok(out)
+    })
+}
+fn print_paths(paths: &[String], details: &std::collections::BTreeMap<String, String>) {
+    for path in paths {
+        let suffix = details
+            .get(path)
+            .map(|d| format!(" ({d})"))
+            .unwrap_or_default();
+        println!("  {}{suffix}", safe_text(path));
+    }
+}
+fn print_hook_lines(output: &str) {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let header = line.starts_with('[')
+            && line.split_once("] ").is_some_and(|(h, _)| {
+                h.split_whitespace()
+                    .last()
+                    .is_some_and(|oid| oid.len() >= 7 && oid.bytes().all(|b| b.is_ascii_hexdigit()))
+            });
+        let stat = trimmed
+            .split_whitespace()
+            .next()
+            .is_some_and(|n| n.parse::<usize>().is_ok())
+            && (trimmed.contains(" file changed") || trimmed.contains(" files changed"));
+        let detail = [
+            " create mode ",
+            " delete mode ",
+            " rename ",
+            " copy ",
+            " mode change ",
+            " rewrite ",
+            " Date: ",
+            " Author: ",
+        ]
+        .iter()
+        .any(|prefix| line.starts_with(prefix));
+        if !header && !stat && !detail {
+            println!("{}", safe_text(line));
+        }
+    }
+}
 pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResult<()> {
     let (repo, root, selection, known) = select(
         cwd,
@@ -221,6 +319,21 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
             .map(|p| p.message.clone())
             .ok_or_else(|| bad("provide -m or -F"))?,
     };
+    let subject = safe_text(message.lines().next().unwrap_or(""));
+    let (details, branch) = without_preview_writes(|| {
+        let details = selection_details(&repo, &root, &selection)?;
+        let out = repo.git(
+            &root,
+            &[
+                "--no-optional-locks",
+                "symbolic-ref",
+                "-q",
+                "--short",
+                "HEAD",
+            ],
+        )?;
+        Ok::<_, WtError>((details, out.success.then(|| out.stdout_trimmed())))
+    })?;
     let r = commit_selected_changes_ext(
         &root,
         &selection,
@@ -246,17 +359,15 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
         );
     } else if r.dry_run {
         println!(
-            "{} {} file(s)",
+            "{} {}",
             if r.amended {
                 "Would amend HEAD with"
             } else {
                 "Would commit"
             },
-            r.committed_paths.len()
+            plural_files(r.committed_paths.len())
         );
-        for path in &r.committed_paths {
-            println!("  {}", safe_text(path));
-        }
+        print_paths(&r.committed_paths, &details);
         if let Some(p) = preview {
             for reference in p.pushed_to_refs {
                 println!("  Pushed to: {}", safe_text(&reference));
@@ -267,20 +378,27 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
         }
     } else {
         let oid = r.commit_oid.as_deref().unwrap_or("");
-        println!(
-            "{} {} ({} file(s))\nUndo: vwt undo",
-            if r.amended { "Amended" } else { "Committed" },
-            &oid[..oid.len().min(12)],
-            r.committed_paths.len()
-        );
-        if !r.hook_output.is_empty() {
-            print!("{}", safe_text(&r.hook_output));
+        let branch = branch
+            .map(|b| format!(" on {}", safe_text(&b)))
+            .unwrap_or_default();
+        let mut scope = plural_files(r.committed_paths.len());
+        if r.committed_paths.len() == 1 {
+            if let Some(detail) = details.get(&r.committed_paths[0]) {
+                scope.push_str(&format!(", {detail}"));
+            }
         }
+        println!(
+            "{} {}{branch}: {subject} ({scope})\nUndo: vwt undo",
+            if r.amended { "Amended" } else { "Committed" },
+            &oid[..oid.len().min(7)],
+        );
+        print_paths(&r.committed_paths, &details);
+        print_hook_lines(&r.hook_output);
     }
     Ok(())
 }
 pub(crate) fn rollback(cwd: &Path, c: RollbackArgs, policy: DisplayPolicy) -> WtResult<()> {
-    let (_, root, selection, known) = select(
+    let (repo, root, selection, known) = select(
         cwd,
         c.all,
         &c.paths,
@@ -288,6 +406,7 @@ pub(crate) fn rollback(cwd: &Path, c: RollbackArgs, policy: DisplayPolicy) -> Wt
         &c.hunks,
         false,
     )?;
+    let details = selection_details(&repo, &root, &selection)?;
     let r = rollback_selected_changes(
         &root,
         &selection,
@@ -299,25 +418,20 @@ pub(crate) fn rollback(cwd: &Path, c: RollbackArgs, policy: DisplayPolicy) -> Wt
     }
     if policy == DisplayPolicy::Json {
         println!("{}", serde_json::to_string(&r).map_err(bad)?);
-    } else if r.dry_run {
-        println!("Would roll back {} file(s)", r.rolled_back_paths.len());
-        for path in &r.rolled_back_paths {
-            println!(
-                "  {}{}",
-                safe_text(path),
-                if r.partial_paths.contains(path) {
-                    " (partial)"
-                } else {
-                    ""
-                }
-            );
-        }
     } else {
         println!(
-            "Rolled back {} file(s) (rollback {})\nUndo: vwt undo",
-            r.rolled_back_paths.len(),
-            r.rollback_id.as_deref().unwrap_or("")
+            "{} {}",
+            if r.dry_run {
+                "Would roll back"
+            } else {
+                "Rolled back"
+            },
+            plural_files(r.rolled_back_paths.len()),
         );
+        print_paths(&r.rolled_back_paths, &details);
+        if !r.dry_run {
+            println!("Undo: vwt undo");
+        }
     }
     Ok(())
 }

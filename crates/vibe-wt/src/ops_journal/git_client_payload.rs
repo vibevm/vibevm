@@ -51,6 +51,7 @@ pub(crate) fn record_git_client_journal(
     common: &Path,
     op_id: String,
     payload: GitClientUndoPayload,
+    summary: impl Into<String>,
 ) -> WtResult<String> {
     let mut e = JournalEntry::new(
         match &payload {
@@ -59,7 +60,7 @@ pub(crate) fn record_git_client_journal(
             GitClientUndoPayload::Rollback { .. } => JournalVerb::Rollback,
         },
         true,
-        "git client operation",
+        summary,
     );
     e.op_id = op_id;
     match &payload {

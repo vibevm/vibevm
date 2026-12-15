@@ -261,7 +261,7 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     let before = metadata(p);
     assert!(
         cli(p, &["commit", "--dry-run", "--hunks", "f:0", "-m", "part"])
-            .contains("Would commit 1 file(s)")
+            .contains("Would commit 1 file")
     );
     let json: serde_json::Value = serde_json::from_str(&cli(
         p,
@@ -301,7 +301,7 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     put(p, "f", b"again\nb\nc\nd\ne\nf\nG\n");
     let work = fs::read(p.join("f")).unwrap();
     let before = metadata(p);
-    assert!(cli(p, &["rollback", "--dry-run", "--hunks", "f:0"]).contains("(partial)"));
+    assert!(cli(p, &["rollback", "--dry-run", "--hunks", "f:0"]).contains("(1 of 2 hunks)"));
     let j: serde_json::Value = serde_json::from_str(&cli(
         p,
         &["--json", "rollback", "--dry-run", "--hunks", "f:0"],

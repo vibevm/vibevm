@@ -92,7 +92,11 @@ impl ConflictSet {
                 paths.insert(std::str::from_utf8(path).map_err(invalid)?);
             }
             for rel in paths {
-                let marker_lines = check_markers_cleared(worktree_root, rel)?;
+                let path = safe_path(worktree_root, rel)?;
+                let marker_lines = match fs::symlink_metadata(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+                    _ => check_markers_cleared(worktree_root, rel)?,
+                };
                 out.entries.push(ConflictEntry {
                     rel_path: rel.into(),
                     has_markers: !marker_lines.is_empty(),
@@ -117,7 +121,7 @@ pub fn check_markers_cleared(worktree_root: &Path, rel_path: &str) -> WtResult<V
     let mut result = vec![];
     for (i, line) in BufReader::new(file).split(b'\n').enumerate() {
         let line = line.map_err(|e| WtError::io(&p, e))?;
-        if [b"<<<<<<<", b"=======", b">>>>>>>"]
+        if [b"<<<<<<<", b"|||||||", b"=======", b">>>>>>>"]
             .iter()
             .any(|marker| line.starts_with(*marker))
         {
@@ -183,4 +187,123 @@ fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
         });
     }
     Ok(op)
+}
+
+use super::merge_3way::{ChunkKind, ThreeWayChunk, bad};
+struct Edit {
+    start: usize,
+    end: usize,
+    replacement: Vec<String>,
+    side: usize,
+}
+// LCS anchors retain insertions/deletions and repeated lines, rather than pairing
+// unrelated lines by ordinal. Bound the matrix to reject excessive inputs safely.
+fn edits(base: &[String], side: &[String], which: usize) -> WtResult<Vec<Edit>> {
+    let width = side.len() + 1;
+    let cells = (base.len() + 1)
+        .checked_mul(width)
+        .filter(|n| *n <= 8_000_000)
+        .ok_or_else(|| bad("text alignment too large; choose a whole side"))?;
+    let mut lcs = vec![0u32; cells];
+    for i in (0..base.len()).rev() {
+        for j in (0..side.len()).rev() {
+            lcs[i * width + j] = if base[i] == side[j] {
+                lcs[(i + 1) * width + j + 1] + 1
+            } else {
+                lcs[(i + 1) * width + j].max(lcs[i * width + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, vec![]);
+    while i < base.len() || j < side.len() {
+        if i < base.len() && j < side.len() && base[i] == side[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let (start, from) = (i, j);
+        while i < base.len() || j < side.len() {
+            if i < base.len() && j < side.len() && base[i] == side[j] {
+                break;
+            }
+            if j < side.len()
+                && (i == base.len() || lcs[i * width + j + 1] > lcs[(i + 1) * width + j])
+            {
+                j += 1;
+            } else {
+                i += 1;
+            }
+        }
+        out.push(Edit {
+            start,
+            end: i,
+            replacement: side[from..j].to_vec(),
+            side: which,
+        });
+    }
+    Ok(out)
+}
+fn chunk(out: &mut Vec<ThreeWayChunk>, base: Vec<String>, ours: Vec<String>, theirs: Vec<String>) {
+    let kind = if base == ours && base == theirs {
+        ChunkKind::Common
+    } else if ours == theirs {
+        ChunkKind::BothSame
+    } else if base == theirs {
+        ChunkKind::OursOnly
+    } else if base == ours {
+        ChunkKind::TheirsOnly
+    } else {
+        ChunkKind::Conflict
+    };
+    let resolved = kind == ChunkKind::Common;
+    out.push(ThreeWayChunk {
+        id: out.len(),
+        kind,
+        result: base.clone(),
+        base,
+        ours,
+        theirs,
+        resolved,
+    });
+}
+pub(super) fn align(
+    base: &[String],
+    ours: &[String],
+    theirs: &[String],
+) -> WtResult<Vec<ThreeWayChunk>> {
+    let mut changes = edits(base, ours, 0)?;
+    changes.extend(edits(base, theirs, 1)?);
+    changes.sort_by_key(|e| (e.start, e.end));
+    let (mut cursor, mut i, mut out) = (0, 0, vec![]);
+    while i < changes.len() {
+        let start = changes[i].start;
+        if cursor < start {
+            let common = base[cursor..start].to_vec();
+            chunk(&mut out, common.clone(), common.clone(), common);
+        }
+        let (mut end, from) = (changes[i].end, i);
+        i += 1;
+        while i < changes.len() && (changes[i].start < end || changes[i].start == start) {
+            end = end.max(changes[i].end);
+            i += 1;
+        }
+        let mut sides = [vec![], vec![]];
+        for (side, result) in sides.iter_mut().enumerate() {
+            let mut pos = start;
+            for e in changes[from..i].iter().filter(|e| e.side == side) {
+                result.extend_from_slice(&base[pos..e.start]);
+                result.extend(e.replacement.clone());
+                pos = e.end;
+            }
+            result.extend_from_slice(&base[pos..end]);
+        }
+        let [ours, theirs] = sides;
+        chunk(&mut out, base[start..end].to_vec(), ours, theirs);
+        cursor = end;
+    }
+    if cursor < base.len() {
+        let common = base[cursor..].to_vec();
+        chunk(&mut out, common.clone(), common.clone(), common);
+    }
+    Ok(out)
 }

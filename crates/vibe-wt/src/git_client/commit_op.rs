@@ -402,6 +402,15 @@ pub fn commit_selected_changes_ext_with_failpoint(
                 backup_ref: report.backup_ref.clone(),
                 amended: opts.amend,
             },
+            {
+                let short_oid = &new[..new.len().min(7)];
+                let verb = if opts.amend { "amended" } else { "committed" };
+                let branch_short = branch.as_deref().map(crate::family::display_branch_name);
+                match branch_short {
+                    Some(b) => format!("{verb} {short_oid} on {b}"),
+                    None => format!("{verb} {short_oid}"),
+                }
+            },
         )?;
         if matches!(
             fp,

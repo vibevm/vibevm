@@ -376,6 +376,7 @@ pub fn rollback_selected_changes_with_failpoint(
                 worktree_path: p.clone(),
                 paths: snapshot_paths,
             },
+            rollback_summary(&paths, selection),
         )?;
         if matches!(
             fp,
@@ -430,4 +431,37 @@ pub fn rollback_selected_changes_with_failpoint(
         partial_paths,
         dry_run: false,
     })
+}
+
+fn rollback_summary(paths: &[String], selection: &SelectionSet) -> String {
+    if paths.len() != 1 {
+        return format!("rolled back {} files", paths.len());
+    }
+    let path = &paths[0];
+    let Some(hunks) = selection
+        .hunk_selections()
+        .get(path)
+        .filter(|hs| !hs.is_empty())
+    else {
+        return format!("rolled back {path}");
+    };
+    let mut details = Vec::new();
+    let whole = hunks.iter().filter(|h| h.lines.is_none()).count();
+    if whole > 0 {
+        details.push(format!(
+            "{whole} {}",
+            if whole == 1 { "hunk" } else { "hunks" }
+        ));
+    }
+    for h in hunks {
+        for r in h.lines.iter().flatten() {
+            let (s, e, n) = (r.start + 1, r.end + 1, h.hunk_index + 1);
+            details.push(if s == e {
+                format!("line {s} of hunk {n}")
+            } else {
+                format!("lines {s}–{e} of hunk {n}")
+            });
+        }
+    }
+    format!("rolled back {} in {path}", details.join(", "))
 }
