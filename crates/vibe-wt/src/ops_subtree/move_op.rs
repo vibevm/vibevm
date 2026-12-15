@@ -370,19 +370,31 @@ fn run(cwd: &Path, _env: &WtEnv, o: &SubtreeMoveOptions, fp: F) -> WtResult<Subt
                 .branches
                 .iter()
                 .zip(&moved_branches)
-                .map(|(b, e)| SubtreeBranchMoveUndo {
-                    branch: e.branch.clone(),
-                    before_oid: e.before_oid.clone(),
-                    after_oid: e.after_oid.clone(),
-                    backup_ref: e.backup_ref.clone(),
-                    before_logical_parent: b.logical_parent.clone(),
-                    before_merge_target: b.merge_target.clone(),
-                    before_fork_frontier: b.fork_frontier.clone(),
-                    before_fork_confidence: None,
-                    restored_dirty_fingerprint: None,
-                    worktree_path: e.worktree_path.clone(),
+                .map(|(b, e)| {
+                    Ok(SubtreeBranchMoveUndo {
+                        branch: e.branch.clone(),
+                        before_oid: e.before_oid.clone(),
+                        after_oid: e.after_oid.clone(),
+                        backup_ref: e.backup_ref.clone(),
+                        before_logical_parent: b.logical_parent.clone(),
+                        before_merge_target: b.merge_target.clone(),
+                        before_fork_frontier: b.fork_frontier.clone(),
+                        before_fork_confidence: Some(b.fork_confidence.clone()),
+                        restored_dirty_fingerprint: if let Some(p) = e.worktree_path.as_deref()
+                            && e.materialized_symlinks.is_empty()
+                            && !repo
+                                .git(p, &["status", "--porcelain=v1", "-z"])?
+                                .stdout
+                                .is_empty()
+                        {
+                            Some(crate::ops_undo::subtree_own::fingerprint(&repo, p)?)
+                        } else {
+                            None
+                        },
+                        worktree_path: e.worktree_path.clone(),
+                    })
                 })
-                .collect(),
+                .collect::<WtResult<Vec<_>>>()?,
         };
         journal(
             &repo,
