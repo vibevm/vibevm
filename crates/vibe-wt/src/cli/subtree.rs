@@ -161,15 +161,27 @@ fn render(out: SubtreeReplayOutcome, verb: &str, policy: DisplayPolicy) -> WtRes
         SubtreeStrategy::Own => "own",
     };
     let root = names.first().copied().unwrap_or("subtree");
-    let past = if verb == "copy" { "Copied" } else { "Moved" };
+    let action = if dry {
+        if verb == "copy" {
+            "Would copy"
+        } else {
+            "Would move"
+        }
+    } else if verb == "copy" {
+        "Copied"
+    } else {
+        "Moved"
+    };
     let count = plural(names.len(), "branch", "branches");
     let commits = plural(preview.commit_count, "commit", "commits");
     let history = if strategy == SubtreeStrategy::AsIs {
         "history unchanged".into()
+    } else if dry {
+        format!("{commits} would be rewritten")
     } else {
         format!("{commits} rewritten")
     };
-    println!("{past} {root} onto {dst} ({strategy_name}): {count}, {history}");
+    println!("{action} {root} onto {dst} ({strategy_name}): {count}, {history}");
     if dry {
         println!("Branches: {}", names.join(", "));
         println!("Nothing was changed (dry run)");
