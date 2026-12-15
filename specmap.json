@@ -37697,9 +37697,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/mod.rs",
       "item_kind": "mod",
-      "line": 2,
+      "line": 1,
       "symbol": "vibe_cli::commands::workspace_tui::subtree_modal",
-      "end_line": 4,
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/exec.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::subtree_modal::exec",
+      "end_line": 3,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
@@ -37726,6 +37735,15 @@
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_cli::commands::workspace_tui::subtree_modal::tests",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/tests_wiring.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::subtree_modal::tests_wiring",
       "end_line": 3,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
@@ -114168,6 +114186,24 @@
     },
     {
       "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_invariants.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p5b_wave5_subtree_invariants",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_matrix.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p5b_wave5_subtree_matrix",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/tests/wtf_family_store.rs",
       "item_kind": "mod",
       "line": 2,
@@ -139262,7 +139298,15 @@
     {
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/mod.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::subtree_modal",
-      "line": 2,
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/exec.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::subtree_modal::exec",
+      "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
@@ -139286,6 +139330,14 @@
     {
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/tests.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::subtree_modal::tests",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/tests_wiring.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::subtree_modal::tests_wiring",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
@@ -209353,6 +209405,22 @@
     {
       "file": "crates/vibe-wt/tests/p5b_copy_move_recovery.rs",
       "from_symbol": "vibe_wt::tests::p5b_copy_move_recovery",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_invariants.rs",
+      "from_symbol": "vibe_wt::tests::p5b_wave5_subtree_invariants",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_matrix.rs",
+      "from_symbol": "vibe_wt::tests::p5b_wave5_subtree_matrix",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
@@ -306159,6 +306227,12 @@
     },
     {
       "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/exec.rs",
+      "line": 1,
+      "message": "edge `vibe_cli::commands::workspace_tui::subtree_modal::exec` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/input.rs",
       "line": 1,
       "message": "edge `vibe_cli::commands::workspace_tui::subtree_modal::input` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
@@ -306166,7 +306240,7 @@
     {
       "code": "dangling-edge",
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/mod.rs",
-      "line": 2,
+      "line": 1,
       "message": "edge `vibe_cli::commands::workspace_tui::subtree_modal` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
@@ -306180,6 +306254,12 @@
       "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/tests.rs",
       "line": 1,
       "message": "edge `vibe_cli::commands::workspace_tui::subtree_modal::tests` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/subtree_modal/tests_wiring.rs",
+      "line": 1,
+      "message": "edge `vibe_cli::commands::workspace_tui::subtree_modal::tests_wiring` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "dangling-edge",
@@ -307080,6 +307160,18 @@
       "file": "crates/vibe-wt/tests/p5b_copy_move_recovery.rs",
       "line": 1,
       "message": "edge `vibe_wt::tests::p5b_copy_move_recovery` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_invariants.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p5b_wave5_subtree_invariants` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p5b_wave5_subtree_matrix.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p5b_wave5_subtree_matrix` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "stale-exclude",
