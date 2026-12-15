@@ -102,3 +102,80 @@ pub(crate) fn write_pending_subtree_undo(
 pub(crate) fn clear_pending_subtree_undo(common: &Path) -> WtResult<()> {
     branch_payload::clear(common, "subtree-undo")
 }
+
+/// Planned ref transition, retained until recovery verifies its inverse.
+/// ```
+/// use vibe_wt::ops_journal::PendingSubtreeRefRecord;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSubtreeRefRecord {
+    pub branch: String,
+    pub before_oid: Option<String>,
+    pub after_oid: String,
+    pub rollback_done: bool,
+}
+/// Copied checkout ownership and restartable removal ledger.
+/// ```
+/// use vibe_wt::ops_journal::PendingSubtreeWorktreeRecord;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSubtreeWorktreeRecord {
+    pub path: PathBuf,
+    pub branch: String,
+    pub slot: Option<u32>,
+    pub owner_token: String,
+    pub dir_id: Option<(u64, u64)>,
+    pub worktree_removed: bool,
+    pub rollback_done: bool,
+}
+/// Original link and digest identifying the installed materialization.
+/// ```
+/// use vibe_wt::ops_journal::PendingSubtreeSymlinkRecord;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSubtreeSymlinkRecord {
+    pub wt_root: PathBuf,
+    pub rel_path: PathBuf,
+    pub original_raw_target: PathBuf,
+    pub was_dir_link: bool,
+    pub staged_path: Option<PathBuf>,
+    pub installed_digest: String,
+    pub rollback_done: bool,
+}
+/// Complete forward intent, separate from the history undo cursor.
+/// ```
+/// use vibe_wt::ops_journal::PendingSubtreeOpMarker;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSubtreeOpMarker {
+    pub op_id: String,
+    pub idempotency_key: String,
+    pub kind: SubtreeUndoRecoveryKind,
+    pub backup_refs: Vec<String>,
+    pub before_family: Option<crate::family::FamilyDocument>,
+    pub expected_after_family: Option<crate::family::FamilyDocument>,
+    pub family_rollback_done: bool,
+    pub refs: Vec<PendingSubtreeRefRecord>,
+    pub worktrees: Vec<PendingSubtreeWorktreeRecord>,
+    pub symlinks: Vec<PendingSubtreeSymlinkRecord>,
+    pub unresolved_reason: Option<String>,
+}
+/// Read pending forward recovery without acquiring or creating a lock.
+/// ```
+/// let _ = vibe_wt::ops_journal::read_pending_subtree_op_readonly;
+/// ```
+pub fn read_pending_subtree_op_readonly(common: &Path) -> WtResult<Option<PendingSubtreeOpMarker>> {
+    branch_payload::read(common, "subtree-op")
+}
+pub(crate) fn write_pending_subtree_op(common: &Path, m: &PendingSubtreeOpMarker) -> WtResult<()> {
+    if read_pending_subtree_op_readonly(common)?.is_some_and(|old| old.op_id != m.op_id) {
+        return Err(invalid("different subtree operation owns recovery marker"));
+    }
+    branch_payload::write(common, "subtree-op", m)
+}
+pub(crate) fn clear_pending_subtree_op_for(common: &Path, op_id: &str) -> WtResult<()> {
+    if read_pending_subtree_op_readonly(common)?.is_some_and(|old| old.op_id != op_id) {
+        return Err(invalid("different subtree operation owns recovery marker"));
+    }
+    branch_payload::clear(common, "subtree-op")
+}

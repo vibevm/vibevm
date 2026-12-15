@@ -47,7 +47,7 @@ pub struct SelectedPlace {
 /// use vibe_wt::ops_subtree::ExternalDependentBranch;
 /// fn parent(b: &ExternalDependentBranch) -> &str { &b.parent_in_subtree }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ExternalDependentBranch {
     pub full_ref: String,
     pub name: String,
@@ -58,7 +58,7 @@ pub struct ExternalDependentBranch {
 /// use vibe_wt::ops_subtree::ExternalMergeEdge;
 /// fn parent(e: &ExternalMergeEdge) -> &str { &e.external_parent_oid }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ExternalMergeEdge {
     pub merge_commit_oid: String,
     pub external_parent_oid: String,
@@ -83,7 +83,7 @@ pub struct SubtreeSelection {
 /// use vibe_wt::ops_subtree::SubtreePreview;
 /// fn count(p: &SubtreePreview) -> usize { p.commit_count }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct SubtreePreview {
     pub place_count: usize,
     pub branch_count: usize,

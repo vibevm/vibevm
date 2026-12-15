@@ -173,6 +173,8 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
+        WtCommand::Move(a) => super::subtree::run_move(&cwd, effective_env, a, policy),
         WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),
         WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
             let opts = super::branch::options(c, args.yes, is_tty)?;
@@ -333,7 +335,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, policy, args.plain),
+        WtCommand::Family(cmd) => super::family::run(&cwd, effective_env, cmd, policy, args.plain),
         WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {

@@ -6,6 +6,39 @@ mod accumulate;
 mod selection;
 pub use accumulate::*;
 pub use selection::*;
+mod copy;
+mod frontier;
+mod move_op;
+mod symlink;
+pub use copy::*;
+pub use frontier::recover_pending_subtree_op;
+pub use move_op::*;
+
+/// Deterministic interruption points for recovery witnesses.
+/// ```
+/// assert_eq!(vibe_wt::ops_subtree::SubtreeOpFailpoint::default(), vibe_wt::ops_subtree::SubtreeOpFailpoint::None);
+/// ```
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub enum SubtreeOpFailpoint {
+    #[default]
+    None,
+    AfterFirstCopyWorktree,
+    AfterFirstSymlinkReplaced,
+    AfterSymlinkUnlinkBeforeRename,
+    CrashAfterSymlinkUnlinkBeforeRenameLeaveOnDisk,
+    AfterFirstMoveRefCas,
+    CrashAfterMoveRefCasBeforeMarkerPersist,
+    CrashAfterFamilyPublishBeforeMarkerPersist,
+    BeforeFamilyPublish,
+    BeforeJournalRecord,
+    AfterJournalAppendRunZeroGcThenReturnErr,
+    AfterJournalAppendCorruptProbeUnknown,
+    FailBeforeJournalAndFailRollbackOnce,
+    FailRollbackAfterFamilyRestore,
+    FailRollbackAfterFirstRefRestore,
+    FailCopyRollbackAfterWorktreeRemove,
+    PauseAfterPreflightBeforeLease,
+}
 
 /// Choose physical place lineage or logical branch lineage.
 /// ```

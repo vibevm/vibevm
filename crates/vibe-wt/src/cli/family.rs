@@ -87,8 +87,10 @@ enum Family {
     /// Move the family edge without moving the checkout.
     Reparent {
         target: String,
-        #[arg(long)]
+        #[arg(long, alias = "to")]
         onto: String,
+        #[arg(long, value_enum)]
+        strategy: Option<crate::cli::CliSubtreeStrategy>,
     },
 }
 fn usage(msg: &str) -> WtError {
@@ -120,6 +122,7 @@ fn json(row: &Row<'_>) -> WtResult<()> {
 }
 pub(super) fn run(
     cwd: &Path,
+    env: &crate::WtEnv,
     args: FamilyArgs,
     policy: crate::display::DisplayPolicy,
     plain: bool,
@@ -139,6 +142,27 @@ pub(super) fn run(
             "--json conflicts with --format human, pairs or tsv",
             global_json,
         ));
+    }
+    if let Family::Reparent {
+        target,
+        onto,
+        strategy: Some(strategy),
+    } = &cmd
+    {
+        return super::subtree::run_move(
+            cwd,
+            env,
+            crate::cli::MoveArgs {
+                target: target.clone(),
+                to: onto.clone(),
+                by: crate::cli::CliSubtreeBy::Place,
+                strategy: *strategy,
+                only_root: false,
+                include_dependents: false,
+                dry_run: false,
+            },
+            policy,
+        );
     }
     let repo = RepoContext::discover(cwd)?;
     let store = FamilyStore::new(&repo.git_common_dir);
@@ -195,7 +219,7 @@ pub(super) fn run(
             }
             return Ok(());
         }
-        Family::Reparent { target, onto } => {
+        Family::Reparent { target, onto, .. } => {
             return reparent_node(&store, &node(target)?.id, &node(onto)?.id);
         }
         Family::Parent(q)

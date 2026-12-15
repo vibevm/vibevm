@@ -396,6 +396,8 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
 pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
     match cmd {
         WtCommand::Branch(b) => b.is_preview(),
+        WtCommand::Copy(a) => a.dry_run,
+        WtCommand::Move(a) => a.dry_run,
         WtCommand::Trash(c) => matches!(
             c.action,
             TrashSubcommand::Empty { dry_run: true, .. }
@@ -460,6 +462,8 @@ pub(super) fn dispatch_dry_run(
     }
     match command {
         WtCommand::Branch(b) => crate::cli::branch::run(cwd, env, b, policy),
+        WtCommand::Copy(a) => crate::cli::subtree::run_copy(cwd, env, a, policy),
+        WtCommand::Move(a) => crate::cli::subtree::run_move(cwd, env, a, policy),
         WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
             let r = crate::preview_switch_in_place(
                 cwd,

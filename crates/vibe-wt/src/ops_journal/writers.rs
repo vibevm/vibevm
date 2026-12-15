@@ -3,6 +3,48 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 use super::*;
+pub(crate) fn record_subtree_journal_idempotent(
+    common: &Path,
+    verb: JournalVerb,
+    idempotency_key: String,
+    summary: String,
+    payload: SubtreeUndoPayload,
+    backup_refs: Vec<String>,
+    group_id: Option<String>,
+    after_append: impl FnOnce() -> WtResult<()>,
+) -> WtResult<String> {
+    let guard = acquire_journal_lock(common)?;
+    let mut e = JournalEntry::new(verb, true, summary);
+    e.idempotency_key = Some(idempotency_key);
+    e.subtree_payload = Some(payload);
+    e.backup_refs = backup_refs;
+    e.group_id = group_id;
+    let op_id = append_entry_locked(common, &guard, &e)?;
+    drop(guard);
+    after_append()?;
+    Ok(op_id)
+}
+pub(crate) enum JournalDurableState {
+    Durable(String),
+    NotPublished,
+    Unknown(String),
+}
+pub(crate) fn probe_subtree_journal_durable(common: &Path, key: &str) -> JournalDurableState {
+    let read = || {
+        let _guard = acquire_journal_lock(common)?;
+        list_entries(common)
+    };
+    match read() {
+        Ok(entries) => match entries
+            .iter()
+            .find(|e| e.idempotency_key.as_deref() == Some(key))
+        {
+            Some(e) => JournalDurableState::Durable(e.op_id.clone()),
+            None => JournalDurableState::NotPublished,
+        },
+        Err(e) => JournalDurableState::Unknown(e.to_string()),
+    }
+}
 /// Append the whole subtree operation atomically as one undo step.
 /// ```
 /// let _ = vibe_wt::ops_journal::record_subtree_journal;

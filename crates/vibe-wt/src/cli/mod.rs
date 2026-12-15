@@ -12,6 +12,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
 mod branch;
+mod subtree;
+pub use subtree::{CliSubtreeBy, CliSubtreeStrategy, CopyArgs, MoveArgs};
 mod family;
 pub use branch::{BranchArgs, BranchCommand};
 pub use family::FamilyArgs;
@@ -164,6 +166,10 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum WtCommand {
+    /// Copy a subtree.
+    Copy(CopyArgs),
+    /// Move a subtree.
+    Move(MoveArgs),
     /// Inspect and manage local branches.
     Branch(BranchArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
