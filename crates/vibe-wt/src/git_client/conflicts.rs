@@ -160,8 +160,7 @@ fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
             git(&repo, &root, &args)?;
         }
     }
-    git(
-        &repo,
+    let out = crate::git::run_git(
         &root,
         &[
             "-c",
@@ -169,6 +168,19 @@ fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
             op.command(),
             if continuing { "--continue" } else { "--abort" },
         ],
+        &[("GIT_EDITOR", std::ffi::OsStr::new("true"))],
+        Some(&repo.audit),
     )?;
+    if !out.success {
+        return Err(WtError::Git {
+            args: format!(
+                "{} {}",
+                op.command(),
+                if continuing { "--continue" } else { "--abort" }
+            ),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            code: out.status_code,
+        });
+    }
     Ok(op)
 }
