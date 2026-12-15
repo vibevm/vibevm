@@ -388,7 +388,17 @@ fn dispatch(
             render_w4::prune(&report, effective_env, policy, footer)
         }
         WtCommand::Merge(cmd) => {
+            crate::ops_merge::target_resolve::validate_branch_merge_cli_flags(
+                cmd.branch.as_deref(),
+                cmd.rebase,
+                cmd.squash,
+                cmd.message.as_deref(),
+                &cmd.carry,
+                cmd.purge_now,
+            )?;
             let opts = MergeOptions {
+                carry_paths: cmd.carry,
+                group_id: None,
                 expected_target_oid: None,
                 target: cmd.target.or(cmd.named_target),
                 rebase: cmd.rebase,
@@ -399,7 +409,23 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
+            let report = if let Some(branch) = cmd.branch {
+                crate::ops_merge::run_merge_branch(
+                    &cwd,
+                    effective_env,
+                    &crate::ops_merge::MergeBranchOptions {
+                        source_branch: branch,
+                        target: opts.target.clone(),
+                        expected_target_oid: None,
+                        keep_branch: opts.keep,
+                        group_id: None,
+                        yes: args.yes,
+                        is_tty,
+                    },
+                )?
+            } else {
+                run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?
+            };
             if policy != DisplayPolicy::Quiet {
                 crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
                     &cwd,

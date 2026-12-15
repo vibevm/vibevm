@@ -22,6 +22,36 @@ use std::{
 pub const JOURNAL_SCHEMA_VERSION: u32 = 1;
 /// Thirty days unless overridden in user configuration.
 pub const DEFAULT_UNDO_HISTORY_SECS: u64 = 30 * 86400;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// ```
+/// use vibe_wt::ops_journal::DeletedBranchUndo;
+/// ```
+pub struct DeletedBranchUndo {
+    pub branch: String,
+    pub tip_oid: String,
+    pub backup_ref: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// ```
+/// use vibe_wt::ops_journal::CarriedFileUndo;
+/// ```
+pub struct CarriedFileUndo {
+    pub rel_path: String,
+    pub existed_before: bool,
+    pub backup_rel: Option<String>,
+    pub target_after_sha256: String,
+}
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// ```
+/// use vibe_wt::ops_journal::MergeUndoExtra;
+/// ```
+pub struct MergeUndoExtra {
+    pub extra_deleted_branches: Vec<DeletedBranchUndo>,
+    pub switched_to_branch: Option<String>,
+    pub carry_backup_id: Option<String>,
+    pub carried_files: Vec<CarriedFileUndo>,
+    pub deferred_source_only: bool,
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// ```
 /// use vibe_wt::ops_journal::JournalVerb;
@@ -93,6 +123,10 @@ pub struct RemovedNodeRecord {
 )]
 pub struct JournalEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_extra: Option<MergeUndoExtra>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_payload: Option<branch_payload::BranchUndoPayload>,
     pub schema: u32,
     pub op_id: String,
@@ -142,6 +176,8 @@ impl JournalEntry {
     )]
     pub fn new(verb: JournalVerb, undoable: bool, summary: impl Into<String>) -> Self {
         Self {
+            group_id: None,
+            merge_extra: None,
             branch_payload: None,
             schema: JOURNAL_SCHEMA_VERSION,
             op_id: next_op_id(),
@@ -172,6 +208,8 @@ impl JournalEntry {
     }
     fn semantic_payload_eq(&self, other: &Self) -> bool {
         self.branch_payload == other.branch_payload
+            && self.group_id == other.group_id
+            && self.merge_extra == other.merge_extra
             && self.verb == other.verb
             && self.undoable == other.undoable
             && self.worktree_path == other.worktree_path

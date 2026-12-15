@@ -268,19 +268,20 @@ pub fn preview_merge_with_purge(
             .ok_or_else(|| pre("merge requires a worktree"))?;
         let default = repo.default_branch_with_offline(true)?.branch;
         let doc = family::overlay_live_inventory(&family::FamilyStore::new(&repo.git_common_dir))?;
-        let target_branch = match &opts.target {
-            Some(b) => {
-                validate_branch_name(b)?;
-                b.clone()
-            }
-            None => family::merge_target::omitted_in_doc(&repo, &doc, source, &default, true)?,
-        };
         let wts = repo.list_worktrees()?;
         let source_branch = wts
             .iter()
             .find(|w| w.path == source)
             .and_then(|w| w.branch.clone())
             .ok_or_else(|| pre("cannot merge detached HEAD"))?;
+        let target_branch = crate::ops_merge::target_resolve::chosen(resolve_merge_target_choice(
+            &repo,
+            &doc,
+            source,
+            &source_branch,
+            opts.target.as_deref(),
+            &default,
+        )?)?;
         ensure_unleased(&repo, source)?;
         if let Some(t) = wts.iter().find(|w| {
             source_branch != target_branch
@@ -315,7 +316,11 @@ pub fn preview_merge_with_purge(
             Ok(active)
         };
         let active = filtered(source)?;
-        let dirty = dirty_files_porcelain_z(&repo, source)?;
+        let dirty = crate::ops_merge::target_resolve::filter_dirty_excluding_carried_untracked(
+            &repo,
+            source,
+            &opts.carry_paths,
+        )?;
         if !dirty.is_empty() && !opts.squash {
             return Err(WtError::DirtyWorktree {
                 path: source.into(),
@@ -338,7 +343,7 @@ pub fn preview_merge_with_purge(
         let ff = is_ancestor(&repo, &target_oid, &source_oid)?;
         let behind = source_oid != target_oid && is_ancestor(&repo, &source_oid, &target_oid)?;
         let advance = source_branch != target_branch
-            && (opts.squash || (source_oid != target_oid && !(opts.rebase && behind)));
+            && (opts.squash || (source_oid != target_oid && !behind));
         if advance && !ff && !opts.rebase {
             return Err(pre(format!(
                 "branch `{source_branch}` is not fast-forwardable onto `{target_branch}`; re-run with `--rebase`"

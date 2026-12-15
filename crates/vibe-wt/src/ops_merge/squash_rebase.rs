@@ -158,7 +158,13 @@ pub(super) fn execute_squash_and_rebase(
             old.to_owned()
         };
         if !dirty_files_porcelain_z(repo, path)?.is_empty() {
-            repo.git_checked(path, &["add", "-A"])?;
+            let mut args = vec!["add".to_owned(), "-A".into(), "--".into(), ".".into()];
+            args.extend(
+                opts.carry_paths
+                    .iter()
+                    .map(|p| format!(":(exclude,literal){}", p.display())),
+            );
+            repo.git_checked(path, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
         }
         let tree = repo.git_checked(path, &["write-tree"])?;
         let msg = opts

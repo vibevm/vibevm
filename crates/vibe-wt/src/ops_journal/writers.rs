@@ -161,8 +161,10 @@ pub(crate) fn record_merge_journal(
     r: &crate::MergeReport,
     source: PathBuf,
     before: String,
+    after: String,
     target_backup: Option<String>,
     removed: &[crate::ops_remove::RemovedNodeSummary],
+    extra: MergeUndoExtra,
 ) -> WtResult<String> {
     let mut e = JournalEntry::new(
         JournalVerb::Merge,
@@ -170,16 +172,51 @@ pub(crate) fn record_merge_journal(
         format!("merged {} into {}", r.source_branch, r.target_branch),
     );
     e.branch = Some(r.source_branch.clone());
+    e.group_id = r.group_id.clone();
+    e.backup_refs.extend(
+        extra
+            .extra_deleted_branches
+            .iter()
+            .map(|b| b.backup_ref.clone()),
+    );
+    e.merge_extra = Some(extra);
     e.worktree_path = Some(source);
+    e.after_oid = Some(after);
     e.before_oid = Some(before);
-    e.after_oid = Some(r.new_target_oid.clone());
     e.target_before_oid = Some(r.old_target_oid.clone());
-    e.target_after_oid = e.after_oid.clone();
+    e.target_after_oid = Some(r.new_target_oid.clone());
     e.target_branch = Some(r.target_branch.clone());
     e.target_worktree_path = r.target_worktree_synced.clone();
     e.backup_refs.extend(r.backup_ref.clone());
     e.backup_refs.extend(target_backup);
     nodes(&mut e, removed)?;
+    record(common, &e)
+}
+pub(crate) fn record_deferred_merge_journal(
+    common: &Path,
+    r: &crate::MergeReport,
+    source_oid: String,
+    target_backup: String,
+) -> WtResult<String> {
+    let mut e = JournalEntry::new(
+        JournalVerb::Merge,
+        true,
+        format!("merged {} into {}", r.source_branch, r.target_branch),
+    );
+    e.branch = Some(r.source_branch.clone());
+    e.before_oid = Some(source_oid.clone());
+    e.after_oid = Some(source_oid);
+    e.target_branch = Some(r.target_branch.clone());
+    e.target_before_oid = Some(r.old_target_oid.clone());
+    e.target_after_oid = Some(r.new_target_oid.clone());
+    e.target_worktree_path = r.target_worktree_synced.clone();
+    e.backup_refs.extend(r.backup_ref.clone());
+    e.backup_refs.push(target_backup);
+    e.group_id = r.group_id.clone();
+    e.merge_extra = Some(MergeUndoExtra {
+        deferred_source_only: true,
+        ..Default::default()
+    });
     record(common, &e)
 }
 pub(crate) fn record_publish_journal(

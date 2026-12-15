@@ -495,6 +495,12 @@ pub struct PruneArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeArgs {
+    /// Merge a deferred or shelved local branch.
+    #[arg(long = "branch", value_name = "BRANCH")]
+    pub branch: Option<String>,
+    /// Carry selected files outside Git into the target checkout.
+    #[arg(long = "carry", value_name = "PATH")]
+    pub carry: Vec<PathBuf>,
     /// Immediately purge a removed source worktree.
     #[arg(long)]
     pub purge_now: bool,

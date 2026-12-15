@@ -122,6 +122,25 @@ pub(super) fn print_merge_human(r: &MergeReport, footer: bool) {
         r.source_branch, r.target_branch, r.old_target_oid, r.new_target_oid
     )];
     lines.extend(r.preserved_reason.clone());
+    if r.no_changes {
+        lines.push("No new commits to merge".into());
+    }
+    if !r.also_deleted_branches.is_empty() {
+        lines.push(format!(
+            "Also deleted integrated branches: {}",
+            r.also_deleted_branches.join(", ")
+        ));
+    }
+    if let Some(b) = &r.switched_to_branch {
+        lines.push(format!("Retained place switched to {b}"));
+    }
+    if !r.carried_outside_git.is_empty() {
+        lines.push(format!(
+            "Carried outside Git: {}",
+            r.carried_outside_git.join(", ")
+        ));
+    }
+    lines.extend(r.remote_notice.clone());
     extras(
         r.retain_until_epoch_secs,
         &mut lines,
@@ -135,6 +154,73 @@ pub(super) fn print_merge_human(r: &MergeReport, footer: bool) {
     if footer && r.undo_id.is_some() {
         println!("Undo: vwt undo")
     }
+}
+pub(super) fn print_merge_carry_dry_run_human(
+    p: &crate::ops_merge::target_resolve::MergeCarryDryRunPreview,
+) {
+    for line in format_merge_dry_run_human(&p.base) {
+        println!("{}", safe_text(&line));
+    }
+    println!(
+        "Carry outside Git: {}",
+        safe_text(&p.carry_paths.join(", "))
+    );
+}
+pub(super) fn print_merge_branch_dry_run_human(p: &serde_json::Value) {
+    println!(
+        "Would merge branch {} into {} (fast-forwardable: {}, shelf: {})",
+        safe_text(p["source_branch"].as_str().unwrap_or("")),
+        safe_text(p["target_branch"].as_str().unwrap_or("")),
+        p["fast_forwardable"],
+        p["has_shelf"]
+    );
+    if let Some(notice) = p["remote_notice"].as_str() {
+        println!("{}", safe_text(notice));
+    }
+}
+pub(super) fn print_special_merge_preview(
+    cwd: &Path,
+    env: &WtEnv,
+    c: &super::super::MergeArgs,
+    policy: DisplayPolicy,
+) -> WtResult<bool> {
+    use crate::ops_merge::target_resolve::*;
+    validate_branch_merge_cli_flags(
+        c.branch.as_deref(),
+        c.rebase,
+        c.squash,
+        c.message.as_deref(),
+        &c.carry,
+        c.purge_now,
+    )?;
+    let target = c.target.as_deref().or(c.named_target.as_deref());
+    if let Some(branch) = c.branch.as_deref() {
+        let p = preview_merge_branch_readonly(cwd, env, branch, target)?;
+        match policy {
+            DisplayPolicy::Json => print_json(&p)?,
+            DisplayPolicy::Quiet => (),
+            _ => print_merge_branch_dry_run_human(&p),
+        }
+    } else if !c.carry.is_empty() {
+        let opts = MergeOptions {
+            target: target.map(str::to_owned),
+            rebase: c.rebase,
+            squash: c.squash,
+            message: c.message.clone(),
+            keep: c.keep,
+            carry_paths: c.carry.clone(),
+            ..Default::default()
+        };
+        let p = preview_merge_with_carry(cwd, env, &opts, c.purge_now)?;
+        match policy {
+            DisplayPolicy::Json => print_json(&p)?,
+            DisplayPolicy::Quiet => (),
+            _ => print_merge_carry_dry_run_human(&p),
+        }
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
 }
 pub(super) fn format_remove_dry_run_human(r: &RemoveDryRunReport) -> Vec<String> {
     let mut lines = vec![];

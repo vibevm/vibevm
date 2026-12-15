@@ -567,6 +567,9 @@ pub(super) fn dispatch_dry_run(
             })
         }
         WtCommand::Merge(c) => {
+            if render_w1::print_special_merge_preview(cwd, env, &c, policy)? {
+                return Ok(());
+            }
             let opts = MergeOptions {
                 target: c.target.or(c.named_target),
                 rebase: c.rebase,

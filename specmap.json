@@ -37938,6 +37938,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_d10.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_d10",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_embedded.rs",
       "item_kind": "mod",
       "line": 1,
@@ -108304,8 +108313,8 @@
       "item_kind": "struct",
       "line": 483,
       "symbol": "vibe_wt::cli::MergeArgs",
-      "end_line": 525,
-      "fingerprint": "tok1:4bf9536e7c228caaf77b7f2e2038949bd880e0884082bf5065f9c71c85a4f18a"
+      "end_line": 531,
+      "fingerprint": "tok1:76183e7a4b883cdc5b649d3ab025469526d65a751be075c367fd07599e8b3b1a"
     },
     {
       "crate_name": "vibe-wt",
@@ -110001,6 +110010,51 @@
     },
     {
       "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/mod.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/change_tree.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client::change_tree",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/conflicts.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client::conflicts",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/diff_view.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client::diff_view",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/selection.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client::selection",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/hooks.rs",
       "item_kind": "mod",
       "line": 11,
@@ -111112,8 +111166,8 @@
       "item_kind": "fn",
       "line": 244,
       "symbol": "vibe_wt::ops_dry_run::remove_merge::preview_merge_with_purge",
-      "end_line": 468,
-      "fingerprint": "tok1:d214ca899ffbeb30b562bb1c152b59b193aa08222a60b11a2bde7ff5a0bc6e64"
+      "end_line": 473,
+      "fingerprint": "tok1:7952564d36ebd886137e8b302f0d95d525ecc2eeff870fbce333823d90dc870b"
     },
     {
       "crate_name": "vibe-wt",
@@ -111695,63 +111749,63 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "struct",
-      "line": 399,
+      "line": 437,
       "symbol": "vibe_wt::ops_journal::HistoryGcReport",
-      "end_line": 412,
+      "end_line": 450,
       "fingerprint": "tok1:856d2b4b725a21e8cd6ff22e242c8f7265bdbe2a30f8dc43d9e8e0eaba4baa30"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "struct",
-      "line": 87,
+      "line": 117,
       "symbol": "vibe_wt::ops_journal::JournalEntry",
-      "end_line": 135,
-      "fingerprint": "tok1:df5908b453a80be93b8fd2d0726080176792ca2211dddd16abad70a793fa276d"
+      "end_line": 169,
+      "fingerprint": "tok1:81f21f446b9ca130d95acc4f7460a6abbadd2bc4b830072bff04295be22ef691"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 137,
+      "line": 171,
       "symbol": "vibe_wt::ops_journal::JournalEntry::new",
-      "end_line": 172,
-      "fingerprint": "tok1:73aeee18de4b1dccbcc91f4f462b75caaa1766a3d5eeb720e398dd8ce9c68460"
+      "end_line": 208,
+      "fingerprint": "tok1:1c3430f43d3fc03c0d7f080e6e211aca74d6607fcbd961bfcec33749590e8828"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "struct",
-      "line": 238,
+      "line": 276,
       "symbol": "vibe_wt::ops_journal::JournalLockGuard",
-      "end_line": 245,
+      "end_line": 283,
       "fingerprint": "tok1:84ea8972970e7096d15b8bb64380e2bf841f1acdf428496bea99065f158160dc"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "enum",
-      "line": 25,
+      "line": 55,
       "symbol": "vibe_wt::ops_journal::JournalVerb",
-      "end_line": 48,
+      "end_line": 78,
       "fingerprint": "tok1:9f8b78863d95dbb06fbb54fec8199a88d87b18e3f86fd4fcd9fd1d01ae6a9ce6"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "struct",
-      "line": 49,
+      "line": 79,
       "symbol": "vibe_wt::ops_journal::RemovedNodeRecord",
-      "end_line": 86,
+      "end_line": 116,
       "fingerprint": "tok1:266b49deb2389d70a90a1771bb3b4402a91edc28cb98c64de49ebc025cbcf519"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 336,
+      "line": 374,
       "symbol": "vibe_wt::ops_journal::append_entry",
-      "end_line": 345,
+      "end_line": 383,
       "fingerprint": "tok1:848e183d5c49074ad881997130bf5134cbe39fb4d598746cac40d4a45131f8e4"
     },
     {
@@ -111857,36 +111911,36 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 413,
+      "line": 451,
       "symbol": "vibe_wt::ops_journal::gc_expired_history",
-      "end_line": 425,
+      "end_line": 463,
       "fingerprint": "tok1:8244db7ccae45ac83dd7e16c83b6ee9e33b40b6c4dc4dc51103929e83b437d0f"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 300,
+      "line": 338,
       "symbol": "vibe_wt::ops_journal::list_entries",
-      "end_line": 327,
+      "end_line": 365,
       "fingerprint": "tok1:901f0802f7ab48646cb219e2e7ab946474c85af6ae915cead447cb0283ea6721"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 372,
+      "line": 410,
       "symbol": "vibe_wt::ops_journal::mark_entry_undone",
-      "end_line": 381,
+      "end_line": 419,
       "fingerprint": "tok1:cbda8c6b6c0cdc420229e3dd8417bccb52e9c37f8e4274f996dad55309af2df8"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "item_kind": "fn",
-      "line": 192,
+      "line": 230,
       "symbol": "vibe_wt::ops_journal::next_op_id",
-      "end_line": 200,
+      "end_line": 238,
       "fingerprint": "tok1:3b52416f7c9290eaab2b3b9519daf6009257c605b87542746113601eabeae3a3"
     },
     {
@@ -111909,39 +111963,39 @@
     },
     {
       "crate_name": "vibe-wt",
-      "file": "crates/vibe-wt/src/ops_merge.rs",
-      "item_kind": "struct",
-      "line": 41,
-      "symbol": "vibe_wt::ops_merge::MergeOptions",
-      "end_line": 74,
-      "fingerprint": "tok1:08d65d60b6c9baf96054d8908db6efda3772389cdaf262391698889c5988a2cb"
+      "file": "crates/vibe-wt/src/ops_merge/deferred_branch.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::ops_merge::deferred_branch",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
       "crate_name": "vibe-wt",
-      "file": "crates/vibe-wt/src/ops_merge.rs",
-      "item_kind": "struct",
-      "line": 76,
-      "symbol": "vibe_wt::ops_merge::MergeReport",
-      "end_line": 133,
-      "fingerprint": "tok1:5df72279fbead1bd0aa8cf82c515e5f2a0b20bcb507f3f9b4777f265b57600d4"
+      "file": "crates/vibe-wt/src/ops_merge/place_fate.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::ops_merge::place_fate",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_merge.rs",
       "item_kind": "fn",
-      "line": 135,
+      "line": 47,
       "symbol": "vibe_wt::ops_merge::run_merge",
-      "end_line": 157,
+      "end_line": 69,
       "fingerprint": "tok1:3176a5baa7e21f9c9d5ec963be4fc6cc70d148d3eeb95b7790e9c81779e2bef3"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_merge.rs",
       "item_kind": "fn",
-      "line": 158,
+      "line": 70,
       "symbol": "vibe_wt::ops_merge::run_merge_with_purge",
-      "end_line": 576,
-      "fingerprint": "tok1:d3cd47b4150cb6a425f5dde1adcce0aafbd59f5933614e0f3d1db1716aab635e"
+      "end_line": 578,
+      "fingerprint": "tok1:0093748bdfc739df9d156d5b1953dd80648a8e195930ed54a4ce60d5e0d5d482"
     },
     {
       "crate_name": "vibe-wt",
@@ -111951,6 +112005,33 @@
       "symbol": "vibe_wt::ops_merge::squash_rebase",
       "end_line": 3,
       "fingerprint": "tok1:acd82dd6bfe028e1509765055ccdfd6aabf22327ed1cc542b43d8b6ed2909451"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_wt::ops_merge::target_resolve",
+      "end_line": 4,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "item_kind": "struct",
+      "line": 249,
+      "symbol": "vibe_wt::ops_merge::target_resolve::MergeOptions",
+      "end_line": 284,
+      "fingerprint": "tok1:a09c734e022a564f44f41cec968e0694dbaeea4345437847d74a9318cb1af351"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "item_kind": "struct",
+      "line": 286,
+      "symbol": "vibe_wt::ops_merge::target_resolve::MergeReport",
+      "end_line": 357,
+      "fingerprint": "tok1:49f7716233cc04b4905e4d0c49202e15bbe8fcfdc4f7efcd9c4c021547fe22b7"
     },
     {
       "crate_name": "vibe-wt",
@@ -112462,8 +112543,8 @@
       "item_kind": "fn",
       "line": 230,
       "symbol": "vibe_wt::ops_switch::run_switch_observed",
-      "end_line": 567,
-      "fingerprint": "tok1:26af5532deb7868adb68b15c5236ad4423a2a9669e57b6e31b1598ad9e710ee7"
+      "end_line": 576,
+      "fingerprint": "tok1:0e2c8334e26860c703df7760c6c76918032ca18e63ca0a3f635fa8ff51de4b17"
     },
     {
       "crate_name": "vibe-wt",
@@ -113812,6 +113893,24 @@
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_wt::tests::p3a_branch_snapshot_and_inventory",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p4a_coordinated_merge.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p4a_coordinated_merge",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/p4a_git_client_core.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::tests::p4a_git_client_core",
       "end_line": 3,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
@@ -139104,6 +139203,14 @@
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_d10.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_d10",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
     },
     {
@@ -205256,6 +205363,46 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-wt/src/git_client/mod.rs",
+      "from_symbol": "vibe_wt::git_client",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/git_client/change_tree.rs",
+      "from_symbol": "vibe_wt::git_client::change_tree",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/git_client/conflicts.rs",
+      "from_symbol": "vibe_wt::git_client::conflicts",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/git_client/diff_view.rs",
+      "from_symbol": "vibe_wt::git_client::diff_view",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/git_client/selection.rs",
+      "from_symbol": "vibe_wt::git_client::selection",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-wt/src/hooks.rs",
       "from_symbol": "vibe_wt::hooks",
       "line": 11,
@@ -206783,7 +206930,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::HistoryGcReport",
-      "line": 403,
+      "line": 441,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206791,7 +206938,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::JournalEntry",
-      "line": 91,
+      "line": 121,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206799,7 +206946,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::JournalEntry::new",
-      "line": 140,
+      "line": 174,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206807,7 +206954,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::JournalLockGuard",
-      "line": 242,
+      "line": 280,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206815,7 +206962,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::JournalVerb",
-      "line": 29,
+      "line": 59,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206823,7 +206970,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::RemovedNodeRecord",
-      "line": 53,
+      "line": 83,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206831,7 +206978,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::append_entry",
-      "line": 339,
+      "line": 377,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206927,7 +207074,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::gc_expired_history",
-      "line": 416,
+      "line": 454,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206935,7 +207082,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::list_entries",
-      "line": 303,
+      "line": 341,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206943,7 +207090,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::mark_entry_undone",
-      "line": 375,
+      "line": 413,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206951,7 +207098,7 @@
     {
       "file": "crates/vibe-wt/src/ops_journal/mod.rs",
       "from_symbol": "vibe_wt::ops_journal::next_op_id",
-      "line": 195,
+      "line": 233,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -206973,25 +207120,25 @@
       "verb": "implements"
     },
     {
-      "file": "crates/vibe-wt/src/ops_merge.rs",
-      "from_symbol": "vibe_wt::ops_merge::MergeOptions",
-      "line": 52,
+      "file": "crates/vibe-wt/src/ops_merge/deferred_branch.rs",
+      "from_symbol": "vibe_wt::ops_merge::deferred_branch",
+      "line": 2,
       "provenance": "authored",
-      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
     },
     {
-      "file": "crates/vibe-wt/src/ops_merge.rs",
-      "from_symbol": "vibe_wt::ops_merge::MergeReport",
-      "line": 99,
+      "file": "crates/vibe-wt/src/ops_merge/place_fate.rs",
+      "from_symbol": "vibe_wt::ops_merge::place_fate",
+      "line": 2,
       "provenance": "authored",
-      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
     },
     {
       "file": "crates/vibe-wt/src/ops_merge.rs",
       "from_symbol": "vibe_wt::ops_merge::run_merge",
-      "line": 152,
+      "line": 64,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -206999,7 +207146,7 @@
     {
       "file": "crates/vibe-wt/src/ops_merge.rs",
       "from_symbol": "vibe_wt::ops_merge::run_merge_with_purge",
-      "line": 162,
+      "line": 74,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
       "verb": "implements"
@@ -207010,6 +207157,30 @@
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "from_symbol": "vibe_wt::ops_merge::target_resolve",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "from_symbol": "vibe_wt::ops_merge::target_resolve::MergeOptions",
+      "line": 260,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "from_symbol": "vibe_wt::ops_merge::target_resolve::MergeReport",
+      "line": 311,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
     },
     {
@@ -208672,6 +208843,22 @@
     {
       "file": "crates/vibe-wt/tests/p3a_branch_snapshot_and_inventory.rs",
       "from_symbol": "vibe_wt::tests::p3a_branch_snapshot_and_inventory",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p4a_coordinated_merge.rs",
+      "from_symbol": "vibe_wt::tests::p4a_coordinated_merge",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/p4a_git_client_core.rs",
+      "from_symbol": "vibe_wt::tests::p4a_git_client_core",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
@@ -305478,6 +305665,12 @@
     },
     {
       "code": "dangling-edge",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_d10.rs",
+      "line": 1,
+      "message": "edge `vibe_cli::commands::workspace_tui::worktrees::tests_d10` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
       "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_slot_engine_ui.rs",
       "line": 1,
       "message": "edge `vibe_cli::commands::workspace_tui::worktrees::tests_slot_engine_ui` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
@@ -306042,6 +306235,36 @@
     },
     {
       "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/git_client/change_tree.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::git_client::change_tree` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/git_client/conflicts.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::git_client::conflicts` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/git_client/diff_view.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::git_client::diff_view` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/git_client/mod.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::git_client` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/git_client/selection.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::git_client::selection` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
       "file": "crates/vibe-wt/src/lease.rs",
       "line": 76,
       "message": "edge `vibe_wt::lease::ActiveAgentLease::try_handoff_to_mutation_guard` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
@@ -306093,6 +306316,24 @@
       "file": "crates/vibe-wt/src/ops_journal/branch_payload.rs",
       "line": 2,
       "message": "edge `vibe_wt::ops_journal::branch_payload` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/ops_merge/deferred_branch.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::ops_merge::deferred_branch` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/ops_merge/place_fate.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::ops_merge::place_fate` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/src/ops_merge/target_resolve.rs",
+      "line": 2,
+      "message": "edge `vibe_wt::ops_merge::target_resolve` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "dangling-edge",
@@ -306165,6 +306406,18 @@
       "file": "crates/vibe-wt/tests/p3a_branch_snapshot_and_inventory.rs",
       "line": 1,
       "message": "edge `vibe_wt::tests::p3a_branch_snapshot_and_inventory` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p4a_coordinated_merge.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p4a_coordinated_merge` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
+    },
+    {
+      "code": "dangling-edge",
+      "file": "crates/vibe-wt/tests/p4a_git_client_core.rs",
+      "line": 1,
+      "message": "edge `vibe_wt::tests::p4a_git_client_core` --implements--> `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES`: no spec unit carries this anchor"
     },
     {
       "code": "stale-exclude",
