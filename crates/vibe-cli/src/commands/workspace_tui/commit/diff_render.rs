@@ -180,16 +180,13 @@ impl CommitScreenState {
     }
     fn raw_projection(&self, width: u16) -> Vec<Vec<DiffItem>> {
         let mut rows = vec![];
-        let Some((path, hunks)) = self.selectable_hunks() else {
+        let Some((_, hunks)) = self.selectable_hunks() else {
             return rows;
         };
         for h in hunks {
             rows.push(vec![DiffItem::HunkHeader {
                 hunk_index: h.hunk_index,
             }]);
-            if !self.expanded_hunks.contains(&(path.into(), h.hunk_index)) {
-                continue;
-            }
             let item = |i| DiffItem::RawLine {
                 hunk_index: h.hunk_index,
                 raw_line_index: i,
@@ -312,6 +309,14 @@ impl CommitScreenState {
                                 .lines
                                 .get(raw_line_index)?;
                             let added = raw.kind == RawLineKind::Added;
+                            let check = if !self.expanded_hunks.contains(&(path.into(), hunk_index))
+                            {
+                                ""
+                            } else if self.line_selected(path, hunk_index, raw_line_index) {
+                                "[x] "
+                            } else {
+                                "[ ] "
+                            };
                             Some(DiffLine {
                                 eol: vibe_wt::git_client::DiffEol::None,
                                 kind: if added {
@@ -322,12 +327,7 @@ impl CommitScreenState {
                                 old_line: raw.old_line,
                                 new_line: raw.new_line,
                                 text: format!(
-                                    "[{}] {}{}",
-                                    if self.line_selected(path, hunk_index, raw_line_index) {
-                                        "x"
-                                    } else {
-                                        " "
-                                    },
+                                    "{check}{}{}",
                                     if added { "+" } else { "-" },
                                     clean_text(&String::from_utf8_lossy(&raw.raw_bytes))
                                 ),
@@ -424,4 +424,105 @@ fn pair(
         ),
         column(new, false, right_width),
     ])
+}
+
+#[cfg(test)]
+mod polish_tests {
+    use super::super::tests::{fixture, git, render};
+    use super::super::{Command, Overlay, Reply, execute};
+    use super::*;
+    use std::{fs, path::Path};
+
+    #[test]
+    fn collapsed_hunks_show_content_and_cursor_tracks_visual_rows() {
+        let dir = fixture();
+        let root: &Path = dir.path();
+        fs::write(root.join("a.txt"), "one\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
+        git(root, &["add", "a.txt"]);
+        git(root, &["commit", "-qm", "base"]);
+        fs::write(root.join("a.txt"), "one\nTWO\nthree\nfour\nFIVE\nsix\n").unwrap();
+        let mut state = CommitScreenState::default();
+        state.load_sync_for_test(root);
+        let Reply::DiffAndHunks {
+            diff, raw_hunks, ..
+        } = execute(
+            root,
+            Command::LoadDiffAndHunks {
+                rel_path: "a.txt".into(),
+                old_path: None,
+                reveal_secrets: false,
+            },
+        )
+        .unwrap()
+        else {
+            panic!()
+        };
+        state.diff = Some(diff);
+        state.diff_path = Some("a.txt".into());
+        state.raw_hunks.insert("a.txt".into(), raw_hunks);
+        for (mode, expected) in [
+            (CommitDiffMode::Unified, 4),
+            (CommitDiffMode::SideBySide, 3),
+        ] {
+            state.diff_mode = mode;
+            state.expanded_hunks.clear();
+            state.diff_cursor = 1;
+            let (rows, jumps) = state.diff_rows(100, &Theme::default(), UiLang::En);
+            let text = rows
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                text.contains("-two") && text.contains("+TWO") && text.contains("+FIVE"),
+                "{text}"
+            );
+            assert!(!text.contains("[ ] -two") && !text.contains("[ ] +TWO"));
+            assert_eq!(jumps[1] as usize, expected);
+            assert_eq!(state.raw_cursor_row(100), expected);
+            state.expanded_hunks.insert(("a.txt".into(), 1));
+            state.diff_cursor = 2;
+            assert_eq!(state.raw_cursor_row(100), expected + 1);
+            let text = state
+                .diff_rows(100, &Theme::default(), UiLang::En)
+                .0
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(text.contains("[ ] -five"), "{text}");
+        }
+    }
+
+    #[test]
+    fn hook_modal_is_localized_and_preserves_multiline_output_without_wrapper() {
+        let mut state = CommitScreenState::default();
+        state.overlay = Some(Overlay::HookOutput { title: "Commit / Коммит".into(),
+            output: "invalid `commit`: LINE1_FAIL\nLINE2_LINT_TOKEN; supply a valid value matching the documented contract...".into(), scroll: 0 });
+        for (lang, title, close) in [
+            (UiLang::En, "Commit hook output", "[ Esc: Close ]"),
+            (UiLang::Ru, "Вывод хука коммита", "[ Esc: Закрыть ]"),
+        ] {
+            let area = Rect::new(0, 0, 160, 36);
+            let mut buf = Buffer::empty(area);
+            for cell in &mut buf.content {
+                cell.set_symbol("Z");
+            }
+            state.draw(area, &mut buf, &Theme::default(), lang, "Ctrl+S");
+            for x in 37..123 {
+                assert_eq!(buf[(x, 20)].symbol(), " ");
+            }
+            let text = render(&state, lang, 160, 36, "Ctrl+S");
+            assert!(text.contains(title) && text.contains(close), "{text}");
+            assert!(!text.contains("invalid `commit`") && !text.contains("documented contract"));
+            assert!(
+                text.lines()
+                    .any(|l| l.contains("LINE1_FAIL") && !l.contains("LINE2_LINT_TOKEN"))
+            );
+            assert!(
+                text.lines()
+                    .any(|l| l.contains("LINE2_LINT_TOKEN") && !l.contains("LINE1_FAIL"))
+            );
+        }
+    }
 }

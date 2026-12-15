@@ -385,15 +385,25 @@ impl CommitScreenState {
             return;
         };
         let (title, text) = match overlay {
-            Overlay::HookOutput { title, .. } => (
-                title.as_str(),
-                self.hook_output_open()
-                    .unwrap_or_default()
-                    .lines()
-                    .map(clean_text)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
+            Overlay::HookOutput { output, .. } => {
+                let output =
+                    output
+                        .strip_prefix("invalid `commit`: ")
+                        .map_or(output.as_str(), |s| {
+                            s.rsplit_once("; supply a valid value matching the documented contract")
+                                .map_or(s, |(body, _)| body)
+                        });
+                (
+                    l.tr("Commit hook output", "Вывод хука коммита"),
+                    output
+                        .lines()
+                        .map(clean_text)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                        + "\n\n"
+                        + l.tr("[ Esc: Close ]", "[ Esc: Закрыть ]"),
+                )
+            }
             Overlay::DangerConfirm(c) => match &c.action {
                 ConfirmAction::Rollback {
                     selection,
@@ -512,6 +522,29 @@ impl CommitScreenState {
                 .join("\n"),
             ),
         };
+        let width = (area.width.saturating_mul(78) / 100)
+            .max(area.width.min(44))
+            .min(88);
+        let wrapped_lines: usize = text
+            .lines()
+            .map(|line| {
+                Line::raw(line)
+                    .width()
+                    .max(1)
+                    .div_ceil(width.saturating_sub(2).max(1) as usize)
+            })
+            .sum();
+        let height = wrapped_lines.saturating_add(4).min(u16::MAX as usize) as u16;
+        let height = height
+            .min(area.height.saturating_sub(2).max(5))
+            .min(area.height);
+        let modal = Rect::new(
+            area.x + (area.width - width) / 2,
+            area.y + (area.height - height) / 2,
+            width,
+            height,
+        );
+        ratatui_widgets::clear::Clear.render(modal, buf);
         let block = Block::bordered()
             .title(title)
             .style(theme.panel())
@@ -520,8 +553,8 @@ impl CommitScreenState {
             } else {
                 theme.accent()
             });
-        let inner = block.inner(area);
-        block.render(area, buf);
+        let inner = block.inner(modal);
+        block.render(modal, buf);
         let scroll = match overlay {
             Overlay::HookOutput { scroll, .. } => *scroll,
             _ => 0,

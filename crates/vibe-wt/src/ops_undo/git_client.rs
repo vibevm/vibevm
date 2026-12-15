@@ -89,7 +89,9 @@ pub(super) fn undo_git_client(
             {
                 place.head_cursor = Some(family::HeadCursor {
                     head_oid: before_oid.clone(),
-                    attached_branch: branch.clone(),
+                    attached_branch: branch
+                        .as_deref()
+                        .map(|b| family::display_branch_name(b).to_owned()),
                     reflog_tip_entry: None,
                 });
             }

@@ -327,3 +327,61 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     assert!(cli(p, &["--quiet", "rollback", "--paths", "f"]).is_empty());
     cli(p, &["undo"]);
 }
+
+#[test]
+fn g2d_registered_family_partial_commit_and_undo_keep_short_head_cursor() {
+    use vibe_wt::family::FamilyStore;
+    let t = repo();
+    let p = t.path();
+    let original = b"a\nb\nc\nd\ne\nf\ng\n";
+    let working = b"A\nb\nc\nd\ne\nf\nG\n";
+    put(p, "f", original);
+    base(p);
+    cli(
+        p,
+        &["switch", "-c", "feat/fam", "--base", "main", "--no-cd"],
+    );
+    let listing = String::from_utf8(git(p, &["worktree", "list", "--porcelain"])).unwrap();
+    let linked = listing
+        .split("\n\n")
+        .find(|entry| entry.lines().any(|l| l == "branch refs/heads/feat/fam"))
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("worktree "))
+        .unwrap();
+    let linked = Path::new(linked);
+    assert_ne!(linked, p);
+    let head = git(linked, &["rev-parse", "HEAD"]);
+    put(linked, "f", working);
+    cli(
+        linked,
+        &["commit", "--hunks", "f:0", "-m", "family partial"],
+    );
+    assert_eq!(git(linked, &["show", "HEAD:f"]), b"A\nb\nc\nd\ne\nf\ng\n");
+    assert_eq!(fs::read(linked.join("f")).unwrap(), working);
+    let store = FamilyStore::new(&p.join(".git"));
+    let check = |oid: Vec<u8>| {
+        let doc = store.read().unwrap();
+        let place = doc
+            .places
+            .values()
+            .find(|place| Path::new(&place.path) == linked)
+            .unwrap();
+        let cursor = place.head_cursor.as_ref().unwrap();
+        assert_eq!(cursor.attached_branch.as_deref(), Some("feat/fam"));
+        assert_eq!(
+            cursor.head_oid.as_deref(),
+            Some(String::from_utf8(oid).unwrap().trim())
+        );
+    };
+    check(git(linked, &["rev-parse", "HEAD"]));
+    cli(linked, &["undo"]);
+    assert_eq!(git(linked, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(linked, &["show", "HEAD:f"]), original);
+    assert_eq!(fs::read(linked.join("f")).unwrap(), working);
+    check(head);
+    git(
+        p,
+        &["worktree", "remove", "--force", linked.to_str().unwrap()],
+    );
+}

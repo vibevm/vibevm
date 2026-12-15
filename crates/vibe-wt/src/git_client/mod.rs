@@ -409,7 +409,8 @@ impl CommitFamilySnapshot {
                 p.head_cursor = match next {
                     Some((oid, branch)) => Some(crate::family::HeadCursor {
                         head_oid: Some(oid.into()),
-                        attached_branch: branch.map(str::to_owned),
+                        attached_branch: branch
+                            .map(|b| crate::family::display_branch_name(b).to_owned()),
                         reflog_tip_entry: None,
                     }),
                     None => prior.clone(),
