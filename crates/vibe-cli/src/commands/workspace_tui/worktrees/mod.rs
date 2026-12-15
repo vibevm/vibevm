@@ -14,12 +14,15 @@ mod actions;
 mod columns_view;
 mod dialogs;
 mod executor;
+pub(super) mod merge_modal;
 mod modals;
 mod preview;
 mod recovery;
 mod slot_bridge;
 #[cfg(test)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_merge_modal;
 pub(super) use actions::{WorktreeJobRequest, format_keybar};
 mod bricks;
 mod embedded;

@@ -17,6 +17,7 @@ enum Page {
 }
 pub(super) struct Dialog {
     pub(super) job: WorktreeJobRequest,
+    pub(super) merge_modal: Option<merge_modal::MergeModalModel>,
     page: Page,
     error: Option<String>,
 }
@@ -27,6 +28,7 @@ impl WorkspaceApp {
                 job.operation = Operation::PurgeNow;
                 self.worktrees.dialog = Some(Dialog {
                     job,
+                    merge_modal: None,
                     page: Page::Danger(Default::default()),
                     error: None,
                 });
@@ -35,8 +37,46 @@ impl WorkspaceApp {
         }
     }
     pub(super) fn open_lifecycle(&mut self, cmd: WorktreeCommand) {
+        if let Err(e) = merge_modal::inspect_readonly(|| {
+            self.open_lifecycle_inner(cmd);
+            Ok(())
+        }) {
+            self.worktree_notice(&e.to_string());
+        }
+    }
+    fn open_lifecycle_inner(&mut self, cmd: WorktreeCommand) {
         match self.lifecycle_request(cmd) {
-            Ok(job) => {
+            Ok(mut job) => {
+                let merge_modal = if matches!(job.operation, Operation::Merge { .. }) {
+                    let inspected = if self.worktrees.dual.marks.ids().len() >= 2 {
+                        merge_modal::MergeModalModel::inspect_batch(self, &mut job)
+                    } else {
+                        merge_modal::MergeModalModel::inspect_single(
+                            &job.target.canonical_path,
+                            job.target.expected_branch.as_deref().unwrap_or_default(),
+                            &self
+                                .worktrees
+                                .model
+                                .nodes
+                                .iter()
+                                .find(|n| n.key.path == job.target.canonical_path)
+                                .map(inventory::Node::display_coordinate)
+                                .unwrap_or_else(|| job.target.canonical_path.display().to_string()),
+                        )
+                    };
+                    match inspected {
+                        Ok(m) => {
+                            m.apply(&mut job);
+                            Some(m)
+                        }
+                        Err(e) => {
+                            self.worktree_notice(&e.to_string());
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let page = match job.operation {
                     Operation::Remove(_) if !job.descendants.is_empty() => Page::Choose,
                     Operation::Remove(_) => Page::Danger(Default::default()),
@@ -44,6 +84,7 @@ impl WorkspaceApp {
                 };
                 self.worktrees.dialog = Some(Dialog {
                     job,
+                    merge_modal,
                     page,
                     error: None,
                 });
@@ -111,57 +152,73 @@ impl WorkspaceApp {
             if k.code == K::Esc {
                 return Some(Control::Changed);
             }
-            match &mut d.page {
-                Page::Danger(s) => match s.handle_key(*k) {
-                    DangerOutcome::Cancelled => return Some(Control::Changed),
-                    DangerOutcome::Confirmed => launch = true,
-                    _ => {}
-                },
-                Page::Choose => match k.code {
-                    K::Char('r' | 'к') | K::Char('s' | 'ы') => {
-                        d.job.operation =
-                            Operation::Remove(if matches!(k.code, K::Char('r' | 'к')) {
-                                Removal::Reparent
-                            } else {
-                                Removal::Recursive
-                            });
-                        d.page = Page::Danger(Default::default());
+            if let Some(m) = &mut d.merge_modal {
+                match k.code {
+                    K::Left | K::Right | K::Char('t') => {
+                        if let Err(e) = m.switch_target(k.code != K::Left) {
+                            d.error = Some(e.to_string());
+                        }
                     }
-                    K::Enter => return Some(Control::Changed),
+                    K::Tab => m.toggle_keep(),
+                    K::Enter => launch = true,
                     _ => {}
-                },
-                Page::Edit => match &mut d.job.operation {
-                    Operation::Create {
-                        branch,
-                        child,
-                        no_stash,
-                    } => match k.code {
-                        K::Tab => *child = !*child,
-                        K::F(2) => *no_stash = !*no_stash,
-                        K::Backspace => {
-                            branch.pop();
-                        }
-                        K::Char(c)
-                            if !c.is_control()
-                                && !k
-                                    .modifiers
-                                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                        {
-                            branch.push(c);
-                            d.error = None;
-                        }
-                        K::Enter if vibe_wt::is_valid_literal_branch_name(branch) => launch = true,
-                        K::Enter => d.error = Some("Enter a valid literal branch name".into()),
+                }
+                m.apply(&mut d.job);
+            } else {
+                match &mut d.page {
+                    Page::Danger(s) => match s.handle_key(*k) {
+                        DangerOutcome::Cancelled => return Some(Control::Changed),
+                        DangerOutcome::Confirmed => launch = true,
                         _ => {}
                     },
-                    Operation::Merge { keep, .. } => match k.code {
-                        K::Tab => *keep = !*keep,
-                        K::Enter if !*keep => d.page = Page::Danger(Default::default()),
-                        K::Enter => launch = true,
+                    Page::Choose => match k.code {
+                        K::Char('r' | 'к') | K::Char('s' | 'ы') => {
+                            d.job.operation =
+                                Operation::Remove(if matches!(k.code, K::Char('r' | 'к')) {
+                                    Removal::Reparent
+                                } else {
+                                    Removal::Recursive
+                                });
+                            d.page = Page::Danger(Default::default());
+                        }
+                        K::Enter => return Some(Control::Changed),
                         _ => {}
                     },
-                    _ => {}
-                },
+                    Page::Edit => match &mut d.job.operation {
+                        Operation::Create {
+                            branch,
+                            child,
+                            no_stash,
+                        } => match k.code {
+                            K::Tab => *child = !*child,
+                            K::F(2) => *no_stash = !*no_stash,
+                            K::Backspace => {
+                                branch.pop();
+                            }
+                            K::Char(c)
+                                if !c.is_control()
+                                    && !k
+                                        .modifiers
+                                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                            {
+                                branch.push(c);
+                                d.error = None;
+                            }
+                            K::Enter if vibe_wt::is_valid_literal_branch_name(branch) => {
+                                launch = true
+                            }
+                            K::Enter => d.error = Some("Enter a valid literal branch name".into()),
+                            _ => {}
+                        },
+                        Operation::Merge { keep, .. } => match k.code {
+                            K::Tab => *keep = !*keep,
+                            K::Enter if !*keep => d.page = Page::Danger(Default::default()),
+                            K::Enter => launch = true,
+                            _ => {}
+                        },
+                        _ => {}
+                    },
+                }
             }
         } else if let Event::Paste(text) = event
             && matches!(d.page, Page::Edit)
@@ -201,6 +258,10 @@ impl WorkspaceApp {
         let Some(d) = &self.worktrees.dialog else {
             return;
         };
+        if let Some(m) = &d.merge_modal {
+            merge_modal::draw_merge_modal(m, area, buf, &self.theme, d.error.as_deref());
+            return;
+        }
         let path = repos::safe_text(&d.job.target.canonical_path.display().to_string());
         let op = match &d.job.operation {
             Operation::Create {
@@ -216,7 +277,7 @@ impl WorkspaceApp {
                     "Dirty transfer"
                 }
             ),
-            Operation::Merge { target, keep } => format!(
+            Operation::Merge { target, keep, .. } => format!(
                 "{} -> {} @ {}\nTab: {}",
                 d.job
                     .target
@@ -231,6 +292,7 @@ impl WorkspaceApp {
                     "Remove source"
                 }
             ),
+            Operation::MergeBatch(items) => format!("Batch merge: {} worktrees", items.len()),
             Operation::PurgeNow => "Permanent purge; cannot undo".into(),
             Operation::Remove(mode) => {
                 format!("Remove ({mode:?}); {} descendants", d.job.descendants.len())

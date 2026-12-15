@@ -1,7 +1,7 @@
 //! Invoke only the guarded library operations, once, on the immutable reviewed checkout.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{actions::*, *};
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 use std::path::Path;
 use vibe_wt::{MergeOptions, RemoveOptions, SwitchOptions, WtEnv};
 
@@ -57,11 +57,15 @@ impl WorktreeJobRequest {
                 }
                 format!("Created {branch} at {}", report.target_path.display())
             }
-            Operation::Merge { target, keep } => {
+            Operation::Merge {
+                target,
+                keep,
+                carry_paths,
+            } => {
                 ensure!(
                     !self.target.is_detached
-                        && self.merge_target(&repo)? == *target
-                        && self.target.expected_target_oid.is_some(),
+                        && self.target.expected_target_oid.as_deref()
+                            == Some(vibe_wt::branch_oid(&repo, target)?.as_str()),
                     "Merge target changed"
                 );
                 let r = vibe_wt::run_merge(
@@ -72,6 +76,7 @@ impl WorktreeJobRequest {
                         // Bind the reviewed branch as well as its OID: two refs may share a tip.
                         target: Some(target.clone()),
                         keep: *keep,
+                        carry_paths: carry_paths.clone(),
                         foreground: true,
                         is_tty: false,
                         ..Default::default()
@@ -90,6 +95,38 @@ impl WorktreeJobRequest {
                             "source kept"
                         })
                 )
+            }
+            Operation::MergeBatch(items) => {
+                ensure!(
+                    items.len() == self.batch_targets.len(),
+                    "Batch membership changed"
+                );
+                for item in items {
+                    let t = self
+                        .batch_targets
+                        .iter()
+                        .find(|t| Some(&t.canonical_path) == item.worktree_path.as_ref())
+                        .context("Unreviewed batch checkout")?;
+                    let target = item.target.as_deref().context("Unreviewed batch target")?;
+                    ensure!(
+                        item.branch.is_none()
+                            && t.expected_target_oid.as_deref()
+                                == Some(vibe_wt::branch_oid(&repo, target)?.as_str()),
+                        "Batch target changed; review again"
+                    );
+                }
+                let survivor = self.survivor.as_ref().context("No batch survivor")?;
+                survivor.verify_checkout(&repo.list_worktrees()?, false)?;
+                ensure!(
+                    !self
+                        .batch_targets
+                        .iter()
+                        .any(|t| survivor.canonical_path.starts_with(&t.canonical_path)),
+                    "Batch survivor is a victim"
+                );
+                let report =
+                    vibe_wt::ops_merge::run_merge_batch(&survivor.canonical_path, env, items)?;
+                super::merge_modal::batch_summary(&report)
             }
             Operation::PurgeNow => {
                 let r = vibe_wt::ops_remove::run_remove_observed_with_purge(

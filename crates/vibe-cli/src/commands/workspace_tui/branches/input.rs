@@ -26,6 +26,7 @@ impl BranchesState {
                         | BranchOverlay::SwitchInPlace { .. }
                         | BranchOverlay::DeleteConfirm { .. }
                         | BranchOverlay::UndoConfirm { .. }
+                        | BranchOverlay::Merge(_)
                 )
             })
         {
@@ -39,7 +40,7 @@ impl BranchesState {
         let alt = key.modifiers.contains(M::ALT);
         let shift = key.modifiers.contains(M::SHIFT);
         if selector_mode
-            && (matches!(key.code, K::F(4..=8) | K::Char('d' | 'n'))
+            && (matches!(key.code, K::F(4..=8) | K::Char('d' | 'n' | 'm'))
                 || (ctrl && key.code == K::Char('z')))
         {
             return Notice("Selection mode: inspection only".into());
@@ -67,6 +68,7 @@ impl BranchesState {
             return Handled;
         }
         match key.code {
+            K::Char('m') if !selector_mode => return merge_modal::open_branch_merge(self),
             K::Tab => self.dual.toggle_focus(),
             K::Char('u') if ctrl => self.dual.swap_slots(),
             K::Char('t') if ctrl => self.dual.cycle_slot_kind(self.dual.focus),
@@ -389,6 +391,12 @@ impl BranchesState {
         }
         let env = vibe_wt::WtEnv::empty();
         match &mut overlay {
+            BranchOverlay::Merge(_) => {
+                let BranchOverlay::Merge(m) = overlay else {
+                    unreachable!()
+                };
+                return merge_modal::handle_branch_merge(self, m, key);
+            }
             BranchOverlay::Menu(row) => {
                 let actions = resolve_actions(ActionContext { selector_mode });
                 match key.code {

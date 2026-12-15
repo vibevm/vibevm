@@ -1,0 +1,207 @@
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+
+use super::merge_modal::{MergeModalModel, MergeTargetOption};
+
+#[test]
+fn p4b3_merge_modal_exports_exist() {
+    let _ = (
+        std::any::type_name::<MergeModalModel>(),
+        std::any::type_name::<MergeTargetOption>(),
+    );
+}
+
+use super::{
+    actions::*,
+    tests_actions::{Fixture, git},
+    *,
+};
+use anyhow::{Context, Result};
+
+fn press(app: &mut WorkspaceApp, code: K) {
+    let event = Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    if app.worktrees.dialog.is_some() {
+        app.lifecycle_event(&event);
+    } else {
+        let _ = app.worktree_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+}
+fn rendered(app: &WorkspaceApp) -> String {
+    let area = Rect::new(0, 0, 160, 30);
+    let mut buffer = Buffer::empty(area);
+    app.draw_lifecycle(area, &mut buffer);
+    (0..30)
+        .map(|y| {
+            (0..160)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                + "\n"
+        })
+        .collect()
+}
+fn files_under(root: &std::path::Path) -> Result<std::collections::BTreeMap<PathBuf, Vec<u8>>> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                dirs.push(entry.path());
+            } else if entry.file_type()?.is_file() {
+                result.insert(
+                    entry.path().strip_prefix(root)?.into(),
+                    std::fs::read(entry.path())?,
+                );
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn p4b3_worktrees_merge_modal_shows_b2_diverged_targets_outside_git_and_executes_chosen_target()
+-> Result<()> {
+    let f = Fixture::new()?;
+    let child = f.child(&f.b, "child", false)?;
+    git(&child, &["commit", "--allow-empty", "-qm", "advance"])?;
+    vibe_wt::run_branch_create(&f.b, &f.env, "physical", Some("topic"), None, false)?;
+    vibe_wt::run_switch_in_place(
+        &f.b,
+        &f.env,
+        &vibe_wt::InPlaceSwitchOptions {
+            target: "physical".into(),
+            in_place: None,
+            create: false,
+            base: None,
+            execute: vec![],
+            no_cd: true,
+            yes: false,
+            is_tty: false,
+        },
+    )?;
+    let exclude = f.a.join(".git/info/exclude");
+    std::fs::write(
+        &exclude,
+        format!("{}\n.env.local\n", std::fs::read_to_string(&exclude)?),
+    )?;
+    std::fs::write(child.join(".env.local"), "private=source\n")?;
+    let mut app = f.app(&child)?;
+    app.lifecycle_request(WorktreeCommand::Merge)?;
+    let before = git(&f.a, &["show-ref"])?;
+    let metadata_before = files_under(&f.a.join(".git"))?;
+    press(&mut app, K::Char('m'));
+    let modal = app
+        .worktrees
+        .dialog
+        .as_ref()
+        .context("missing merge dialog")?
+        .merge_modal
+        .as_ref()
+        .context("missing rich model")?;
+    assert_eq!(modal.selected_target(), "physical");
+    assert_eq!(modal.target_options.len(), 2);
+    assert!(modal.outside_git_count >= 1);
+    assert!(modal.outside_git_preview.iter().any(|p| p == ".env.local"));
+    let text = rendered(&app);
+    assert!(
+        text.lines()
+            .any(|l| l.contains("parent worktree's branch") && l.contains("parent branch")),
+        "{text}"
+    );
+    assert!(
+        text.contains("Outside Git") && text.contains(".env.local"),
+        "{text}"
+    );
+    assert_eq!(git(&f.a, &["show-ref"])?, before);
+    let metadata_after = files_under(&f.a.join(".git"))?;
+    let changed: std::collections::BTreeSet<_> = metadata_before
+        .keys()
+        .chain(metadata_after.keys())
+        .filter(|p| metadata_before.get(*p) != metadata_after.get(*p))
+        .collect();
+    assert!(changed.is_empty(), "Modal inspection wrote {changed:?}");
+    press(&mut app, K::Right);
+    let mut job = app.worktrees.dialog.take().context("dialog")?.job;
+    assert!(matches!(&job.operation, Operation::Merge { target, .. } if target == "topic"));
+    // Keep the source so its OID and outside-Git bytes remain directly inspectable.
+    if let Operation::Merge { keep, .. } = &mut job.operation {
+        *keep = true;
+    }
+    let result = job.execute(&f.env)?;
+    assert!(result.contains("child -> topic"), "{result}");
+    assert_eq!(
+        git(&f.a, &["rev-parse", "topic"])?,
+        git(&child, &["rev-parse", "HEAD"])?
+    );
+    assert_ne!(
+        git(&f.a, &["rev-parse", "physical"])?,
+        git(&f.a, &["rev-parse", "topic"])?
+    );
+    assert_eq!(
+        std::fs::read(child.join(".env.local"))?,
+        b"private=source\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn p4b3_worktrees_batch_merge_executes_multiple_marked_skips_failure_and_recovers_second_victim()
+-> Result<()> {
+    let f = Fixture::new()?;
+    let clean = f.a.with_file_name("clean");
+    git(
+        &f.a,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "clean",
+            clean.to_str().context("path")?,
+        ],
+    )?;
+    git(&clean, &["commit", "--allow-empty", "-qm", "advance"])?;
+    std::fs::write(f.b.join("file"), "dirty sibling")?;
+    let mut app = f.app(&f.b)?;
+    let ids: Vec<_> = [&f.b, &clean]
+        .into_iter()
+        .map(|p| {
+            app.worktrees
+                .model
+                .nodes
+                .iter()
+                .find(|n| n.key.path == *p)
+                .unwrap()
+                .stable_id()
+        })
+        .collect();
+    app.worktrees.dual.marks.extend_range(ids);
+    press(&mut app, K::Char('m'));
+    assert!(rendered(&app).contains("Batch merge: 2 marked worktrees"));
+    let job = app.worktrees.dialog.take().context("batch dialog")?.job;
+    assert!(matches!(&job.operation, Operation::MergeBatch(i) if i.len() == 2));
+    assert_eq!(job.batch_targets.len(), 2);
+    assert_eq!(job.batch_targets[1].canonical_path, clean);
+    assert_eq!(job.victims().len(), 2);
+    assert!(job.check_cwd(&f.b).is_err());
+    assert!(job.check_cwd(&clean).is_err());
+    app.root = clean.clone();
+    assert!(app.files.retarget_dual(f.a.clone(), clean.clone()));
+    assert!(app.embedded_files.retarget_left(clean.clone()));
+    app.guard_worktree(&job)?;
+    app.recover_worktree(&job)?;
+    assert_eq!(app.root, clean);
+    let result = job.execute(&f.env)?;
+    assert!(
+        result.starts_with("Batch merge (") && result.contains("1 merged, 1 failed"),
+        "{result}"
+    );
+    assert!(f.b.exists());
+    assert_eq!(std::fs::read(f.b.join("file"))?, b"dirty sibling");
+    assert!(!clean.exists());
+    app.recover_worktree(&job)?;
+    assert_eq!(app.root, f.a);
+    assert_eq!(app.files.root(1), f.a);
+    assert_eq!(app.embedded_files.root(0), f.a);
+    Ok(())
+}

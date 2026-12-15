@@ -38,7 +38,7 @@ pub(super) struct WorktreeTargetRef {
     pin: Arc<vibe_safefs::Project>,
 }
 impl WorktreeTargetRef {
-    fn capture(model: &WorktreeModel, node: &inventory::Node) -> Result<Self> {
+    pub(super) fn capture(model: &WorktreeModel, node: &inventory::Node) -> Result<Self> {
         Ok(Self {
             common_dir: node.key.common.clone().context("No repository identity")?,
             canonical_path: node.key.path.clone(),
@@ -107,7 +107,9 @@ pub(super) enum Operation {
     Merge {
         target: String,
         keep: bool,
+        carry_paths: Vec<PathBuf>,
     },
+    MergeBatch(Vec<vibe_wt::ops_merge::MergeBatchItem>),
     Remove(Removal),
     PurgeNow,
 }
@@ -116,6 +118,7 @@ pub(in crate::commands::workspace_tui) struct WorktreeJobRequest {
     pub(super) target: WorktreeTargetRef,
     pub(super) operation: Operation,
     pub(super) descendants: Vec<WorktreeTargetRef>,
+    pub(super) batch_targets: Vec<WorktreeTargetRef>,
     pub(super) survivor: Option<WorktreeTargetRef>,
     parent: Option<WorktreeTargetRef>,
 }
@@ -135,6 +138,26 @@ impl WorktreeJobRequest {
         );
         t.verify_checkout(&rows, true)?;
         t.verify_family(&doc)?;
+        for target in &self.batch_targets {
+            ensure!(
+                target.common_dir == t.common_dir,
+                "Batch repository changed"
+            );
+            target.verify_checkout(&rows, true)?;
+            target.verify_family(&doc)?;
+        }
+        if matches!(self.operation, Operation::MergeBatch(_)) {
+            let survivor = self.survivor.as_ref().context("No batch survivor")?;
+            survivor.verify_checkout(&rows, false)?;
+            survivor.verify_family(&doc)?;
+            ensure!(
+                !self
+                    .batch_targets
+                    .iter()
+                    .any(|t| survivor.canonical_path.starts_with(&t.canonical_path)),
+                "Batch survivor is a victim"
+            );
+        }
         if let Some(parent) = &self.parent {
             parent.verify_checkout(&rows, false)?;
             parent.verify_family(&doc)?;
@@ -185,7 +208,13 @@ impl WorkspaceApp {
             .model
             .nodes
             .iter()
-            .find(|n| Some(&n.key) == w.selected.as_ref())
+            .find(|n| {
+                if matches!(cmd, WorktreeCommand::Merge) && w.dual.marks.ids().len() >= 2 {
+                    w.dual.marks.ids().contains(&n.stable_id())
+                } else {
+                    Some(&n.key) == w.selected.as_ref()
+                }
+            })
             .context("No live highlighted checkout")?;
         let capture = |n: &inventory::Node| WorktreeTargetRef::capture(&w.model, n);
         let target = capture(node)?;
@@ -216,6 +245,7 @@ impl WorkspaceApp {
             WorktreeCommand::Merge => Operation::Merge {
                 target: String::new(),
                 keep: true,
+                carry_paths: vec![],
             },
             WorktreeCommand::Remove => Operation::Remove(Removal::Leaf),
         };
@@ -223,11 +253,12 @@ impl WorkspaceApp {
             target,
             operation,
             descendants,
+            batch_targets: vec![],
             survivor,
             parent,
         };
         let repo = req.verify()?;
-        if matches!(cmd, WorktreeCommand::Merge) {
+        if matches!(cmd, WorktreeCommand::Merge) && w.dual.marks.ids().len() < 2 {
             ensure!(
                 !req.target.is_detached && req.target.expected_branch.is_some(),
                 "Cannot merge detached checkout"
@@ -238,7 +269,11 @@ impl WorkspaceApp {
                 "Source is the merge target"
             );
             req.target.expected_target_oid = Some(vibe_wt::branch_oid(&repo, &target)?);
-            req.operation = Operation::Merge { target, keep: true };
+            req.operation = Operation::Merge {
+                target,
+                keep: true,
+                carry_paths: vec![],
+            };
         }
         Ok(req)
     }

@@ -2,10 +2,13 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 mod input;
+mod merge_modal;
 mod render;
 mod snapshot_view;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_merge;
 
 use super::{Screen, Theme, UiLang, repos, return_stack, slot_engine};
 use crate::commands::tree::tui::ui::DangerModalState;
@@ -51,6 +54,7 @@ pub(crate) enum BranchActionOutcome {
     Notice(String),
 }
 pub(crate) enum BranchOverlay {
+    Merge(Box<merge_modal::BranchMergeModal>),
     Menu(usize),
     Create {
         from_branch: String,

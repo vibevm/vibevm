@@ -459,6 +459,7 @@ impl BranchesState {
         let y = area.y.max(chrome_height).min(area.bottom());
         let area = Rect::new(area.x, y, area.width, area.bottom() - y);
         match overlay {
+            BranchOverlay::Merge(m) => merge_modal::draw_branch_merge_modal(m, area, buf, theme),
             BranchOverlay::Menu(row) => draw_action_menu(
                 area,
                 buf,
