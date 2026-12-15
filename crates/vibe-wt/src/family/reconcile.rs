@@ -225,6 +225,12 @@ pub fn register_added_worktree_with_parent(
             if has_parent && let Some(b) = d.branches.get_mut(&local_branch_ref(new_branch)) {
                 b.logical_parent.get_or_insert(parent_ref.clone());
                 b.merge_target.get_or_insert(parent_ref);
+                if b.fork_frontier.is_empty()
+                    && let Some(tip) = b.last_tip.clone().filter(|o| is_valid_hex_oid(o))
+                {
+                    b.fork_frontier = vec![tip];
+                    b.fork_confidence = ForkConfidence::Recorded;
+                }
             }
         }
         d.sync_legacy_nodes();
