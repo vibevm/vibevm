@@ -424,11 +424,30 @@ fn g3a_symlink_safety_special_kind_and_multiline_hook_output() {
     symlink("ours", p.join("f")).unwrap();
     commit(p);
     merge(p);
+    let snap = vibe_wt::git_client::inspect_repo_snapshot(p).unwrap();
+    assert_eq!(snap.conflicts.in_progress, Some(ConflictOpKind::Merge));
+    assert_eq!(snap.conflicts.entries.len(), 1);
+    assert_eq!(snap.conflicts.entries[0].rel_path, "f");
+    assert!(!snap.conflicts.entries[0].has_markers);
+    assert!(continue_in_progress_op(p).is_err());
+    {
+        let repo_ctx = RepoContext::discover(p).unwrap();
+        let _held = vibe_wt::lease::acquire_mutation_lease_guard(
+            &repo_ctx.git_common_dir,
+            p,
+            "foreign lease test",
+        )
+        .unwrap();
+        assert!(continue_in_progress_op(p).is_err());
+        assert!(abort_in_progress_op(p).is_err());
+        assert!(p.join(".git/MERGE_HEAD").exists());
+    }
     let f = inspect(p);
     assert_eq!(f.kind, ConflictFileKind::Special);
     assert!(render_resolved_bytes(&f).is_err());
     save_resolved_conflict(p, "f", ConflictResolution::AcceptTheirs).unwrap();
     assert_eq!(fs::read_link(p.join("f")).unwrap(), Path::new("theirs"));
+    assert_eq!(continue_in_progress_op(p).unwrap(), ConflictOpKind::Merge);
     let t = repo();
     let p = t.path();
     put(p, "f", "base");

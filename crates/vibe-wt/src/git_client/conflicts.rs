@@ -95,7 +95,10 @@ impl ConflictSet {
                 let path = safe_path(worktree_root, rel)?;
                 let marker_lines = match fs::symlink_metadata(&path) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
-                    _ => check_markers_cleared(worktree_root, rel)?,
+                    Err(e) => return Err(WtError::io(&path, e)),
+                    Ok(m) if m.is_file() => check_markers_cleared(worktree_root, rel)?,
+                    Ok(m) if m.file_type().is_symlink() || m.is_dir() => vec![],
+                    Ok(_) => return Err(invalid("marker inspection requires a regular file")),
                 };
                 out.entries.push(ConflictEntry {
                     rel_path: rel.into(),
@@ -147,6 +150,11 @@ pub fn abort_in_progress_op(worktree_root: &Path) -> WtResult<ConflictOpKind> {
 fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
     let repo = RepoContext::discover(worktree_root)?;
     let root = root(&repo)?;
+    let _lease = crate::lease::acquire_mutation_lease_guard(
+        &repo.git_common_dir,
+        &root,
+        "retry conflict operation",
+    )?;
     let set = ConflictSet::inspect(&repo, &root)?;
     let op = set.in_progress.ok_or_else(|| {
         invalid(format!(
@@ -159,6 +167,16 @@ fn finish(worktree_root: &Path, continuing: bool) -> WtResult<ConflictOpKind> {
             return Err(invalid("conflict markers remain"));
         }
         if !set.entries.is_empty() {
+            for entry in &set.entries {
+                let p = safe_path(&root, &entry.rel_path)?;
+                let is_regular = fs::symlink_metadata(&p).ok().is_some_and(|m| m.is_file());
+                if !is_regular {
+                    return Err(invalid(format!(
+                        "unresolved non-regular or deleted conflict requires explicit resolution: {}",
+                        entry.rel_path
+                    )));
+                }
+            }
             let mut args = vec!["add", "--"];
             args.extend(set.entries.iter().map(|e| e.rel_path.as_str()));
             git(&repo, &root, &args)?;
