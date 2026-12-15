@@ -497,11 +497,11 @@ mod polish_tests {
     #[test]
     fn hook_modal_is_localized_and_preserves_multiline_output_without_wrapper() {
         let mut state = CommitScreenState::default();
-        state.overlay = Some(Overlay::HookOutput { title: "Commit / Коммит".into(),
-            output: "invalid `commit`: LINE1_FAIL\nLINE2_LINT_TOKEN; supply a valid value matching the documented contract...".into(), scroll: 0 });
+        state.overlay = Some(Overlay::HookOutput { title: "pre-commit".into(),
+            output: "invalid `commit`: commit hook failed:\nLINE1_FAIL\nLINE2_LINT_TOKEN; supply a valid value matching the documented contract...".into(), scroll: 0 });
         for (lang, title, close) in [
-            (UiLang::En, "Commit hook output", "[ Esc: Close ]"),
-            (UiLang::Ru, "Вывод хука коммита", "[ Esc: Закрыть ]"),
+            (UiLang::En, "pre-commit hook failed", "[ Close ]"),
+            (UiLang::Ru, "Хук pre-commit не пройден", "[ Закрыть ]"),
         ] {
             let area = Rect::new(0, 0, 160, 36);
             let mut buf = Buffer::empty(area);

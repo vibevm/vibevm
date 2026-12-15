@@ -136,7 +136,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(compact(&diff_text).contains(warning), "{text}");
         assert!(!text.contains("MM: "), "{text}");
         assert!(
-            text.contains(lang.tr("Unversioned files (2 files)", "Неотслеживаемые (2 файла)")),
+            text.contains(lang.tr("Unversioned files (2)", "Неотслеживаемые (2)")),
             "{text}"
         );
         if lang == UiLang::Ru {
@@ -508,7 +508,7 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
             .unwrap();
         assert!(!shelf.contains("[ ]"), "{shelf}");
         assert!(
-            text.contains(lang.tr("Unversioned files (3 files)", "Неотслеживаемые (3 файла)")),
+            text.contains(lang.tr("Unversioned files (3)", "Неотслеживаемые (3)")),
             "{text}"
         );
         assert!(!text.contains("files 3 files") && !text.contains("файлы 3 файла"));

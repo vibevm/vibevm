@@ -67,7 +67,7 @@ impl CommitMessageBuf {
             }
         }
     }
-    fn key(&mut self, key: KeyEvent) {
+    pub(super) fn key(&mut self, key: KeyEvent) {
         if key.modifiers == M::CONTROL && key.code == K::Char('z') {
             self.undo();
             return;
@@ -118,6 +118,28 @@ impl CommitMessageBuf {
     }
 }
 impl CommitScreenState {
+    pub(super) fn toggle_amend(&mut self, selector: bool, lang: UiLang) {
+        if self.refuse_mutation(selector, lang) {
+            return;
+        }
+        self.amend_req_id = self.amend_req_id.wrapping_add(1);
+        self.amend = !self.amend;
+        self.amend_preview = None;
+        if self.amend {
+            self.enqueue(Command::LoadAmendPreview {
+                req_id: self.amend_req_id,
+            });
+        } else if matches!(
+            &self.overlay,
+            Some(Overlay::DangerConfirm(Confirmation {
+                action: ConfirmAction::Amend { .. },
+                ..
+            }))
+        ) {
+            self.overlay = None;
+        }
+    }
+
     pub(super) fn conflict_active(&self) -> bool {
         self.snapshot
             .as_ref()
@@ -404,7 +426,7 @@ impl CommitScreenState {
         self.request_diff(false);
         CommitAction::Handled
     }
-    fn open_move(&mut self) {
+    pub(super) fn open_move(&mut self) {
         if let Some(path) = self.current_path() {
             if self
                 .snapshot
@@ -415,165 +437,54 @@ impl CommitScreenState {
             }
         }
     }
-    fn current_list(&self) -> Option<String> {
+    pub(super) fn current_list(&self) -> Option<String> {
         self.rows()
             .get(self.cursor)
             .and_then(|r| r.list.clone())
             .or_else(|| self.snapshot.as_ref().map(|s| s.lists.active_id.clone()))
     }
-    fn overlay_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) {
-        if key.modifiers != M::NONE
-            && !(key.modifiers == M::SHIFT && matches!(key.code, K::Char(_)))
-        {
-            return;
-        }
-        let Some(mut overlay) = self.overlay.take() else {
-            return;
-        };
-        if key.code == K::Esc && key.modifiers == M::NONE {
-            if matches!(overlay, Overlay::Filter) {
-                self.filter.clear();
-            }
-            return;
-        }
-        if matches!(overlay, Overlay::DangerConfirm(_)) {
-            if key.code == K::Enter {
-                if let Overlay::DangerConfirm(confirmation) = overlay {
-                    self.confirm(confirmation, selector, lang);
-                }
-            } else {
-                self.overlay = Some(overlay);
-            }
-            return;
-        }
-        match &mut overlay {
-            Overlay::DangerConfirm(_) => unreachable!(),
-            Overlay::HookOutput { scroll, output, .. } => match key.code {
-                K::Enter => return,
-                K::Up => *scroll = scroll.saturating_sub(1),
-                K::Down => {
-                    *scroll = scroll.saturating_add(1).min(
-                        output
-                            .lines()
-                            .count()
-                            .saturating_sub(1)
-                            .min(u16::MAX as usize) as u16,
-                    )
-                }
-                _ => {}
-            },
-            Overlay::History(index) => {
-                let messages = self.history();
-                match key.code {
-                    K::Up => *index = index.saturating_sub(1),
-                    K::Down => *index = (*index + 1).min(messages.len().saturating_sub(1)),
-                    K::Enter => {
-                        if let Some(message) = messages.get(*index) {
-                            self.message.insert(message);
-                            self.focus = CommitFocus::Message;
-                        }
-                        return;
-                    }
-                    _ => {}
+    pub(super) fn activate_menu(
+        &mut self,
+        index: usize,
+        indices: &[usize],
+        selector: bool,
+        lang: UiLang,
+    ) {
+        let id = self.current_list().unwrap_or_default();
+        match index {
+            0 => self.overlay = Some(Overlay::New(String::new())),
+            1 => self.overlay = Some(Overlay::Rename(id, String::new())),
+            2 => self.mutate(Mutation::Delete(id), selector, lang),
+            3 => self.mutate(Mutation::Active(id), selector, lang),
+            4 => self.open_move(),
+            5 => self.mutate(Mutation::Continue, selector, lang),
+            6 => self.mutate(Mutation::Abort, selector, lang),
+            8 | 9 => {
+                if let Some(path) = self.current_path().filter(|_| indices.contains(&index)) {
+                    self.mutate(
+                        Mutation::AddIgnore {
+                            path,
+                            local_exclude: index == 9,
+                        },
+                        selector,
+                        lang,
+                    );
                 }
             }
-            Overlay::Filter => match key.code {
-                K::Char(c) => self.filter.push(c),
-                K::Backspace => {
-                    self.filter.pop();
-                }
-                K::Enter => return,
-                _ => {}
-            },
-            Overlay::New(text) | Overlay::Rename(_, text) if key.code != K::Enter => match key.code
-            {
-                K::Char(c) => text.push(c),
-                K::Backspace => {
-                    text.pop();
-                }
-                _ => {}
-            },
-            Overlay::New(text) => {
-                self.mutate(Mutation::Create(text.clone()), selector, lang);
-                return;
-            }
-            Overlay::Rename(id, text) => {
-                self.mutate(Mutation::Rename(id.clone(), text.clone()), selector, lang);
-                return;
-            }
-            Overlay::Move(index, path) => {
-                let lists = self.snapshot.as_ref().map(|s| &s.lists.lists);
-                let count = lists.map_or(0, Vec::len);
-                if key.code == K::Down {
-                    *index = (*index + 1).min(count.saturating_sub(1));
-                }
-                if key.code == K::Up {
-                    *index = index.saturating_sub(1);
-                }
-                if key.code == K::Enter {
-                    if let Some(list) = lists.and_then(|l| l.get(*index)) {
-                        self.mutate(
-                            Mutation::Move(list.id.clone(), path.clone()),
-                            selector,
-                            lang,
-                        );
-                    }
-                    return;
-                }
-            }
-            Overlay::Menu(index) => {
-                let indices = self.menu_indices();
-                let at = indices.iter().position(|i| i == index).unwrap_or(0);
-                if key.code == K::Down {
-                    *index = indices[(at + 1).min(indices.len() - 1)];
-                }
-                if key.code == K::Up {
-                    *index = indices[at.saturating_sub(1)];
-                }
-                if key.code == K::Enter {
-                    if *index != 7 && self.refuse_mutation(selector, lang) {
-                        return;
-                    }
-                    let id = self.current_list().unwrap_or_default();
-                    match *index {
-                        0 => self.overlay = Some(Overlay::New(String::new())),
-                        1 => self.overlay = Some(Overlay::Rename(id, String::new())),
-                        2 => self.mutate(Mutation::Delete(id), selector, lang),
-                        3 => self.mutate(Mutation::Active(id), selector, lang),
-                        4 => self.open_move(),
-                        5 => self.mutate(Mutation::Continue, selector, lang),
-                        6 => self.mutate(Mutation::Abort, selector, lang),
-                        8 | 9 => {
-                            if let Some(path) =
-                                self.current_path().filter(|_| indices.contains(index))
-                            {
-                                self.mutate(
-                                    Mutation::AddIgnore {
-                                        path,
-                                        local_exclude: *index == 9,
-                                    },
-                                    selector,
-                                    lang,
-                                );
-                            }
-                        }
-                        _ => {
-                            if let Some(root) = self.root.clone() {
-                                self.activate(root);
-                            }
-                        }
-                    }
-                    return;
-                }
-            }
-            Overlay::Properties(_) => {
-                if key.code == K::Enter {
-                    return;
+            _ => {
+                if let Some(root) = self.root.clone() {
+                    self.activate(root);
                 }
             }
         }
-        self.cursor = self.cursor.min(self.rows().len().saturating_sub(1));
-        self.overlay = Some(overlay);
-        self.request_diff(false);
+    }
+}
+
+impl CommitScreenState {
+    pub(crate) fn worktree_root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+    pub(crate) fn focus_message(&mut self) {
+        self.focus = CommitFocus::Message;
     }
 }

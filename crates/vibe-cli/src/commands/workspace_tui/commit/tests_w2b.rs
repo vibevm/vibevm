@@ -13,7 +13,7 @@ use super::*;
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyModifiers as M};
 use std::fs;
 
-fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {
+pub(super) fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {
     let mut state = CommitScreenState::default();
     state.load_sync_for_test(root);
     let (tx, rx) = mpsc::sync_channel(8);
@@ -25,10 +25,10 @@ fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {
     (state, rx)
 }
 #[track_caller]
-fn next(rx: &Receiver<Job>) -> Job {
+pub(super) fn next(rx: &Receiver<Job>) -> Job {
     rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap()
 }
-fn deliver(state: &mut CommitScreenState, job: Job) -> Result<(), String> {
+pub(super) fn deliver(state: &mut CommitScreenState, job: Job) -> Result<(), String> {
     let commit = matches!(job.command, Command::RunCommitExt { .. });
     let mutation = commit
         || matches!(
@@ -240,15 +240,17 @@ fn g2b_amend_alt_m_request_invalidation_danger_confirm_and_drift_refusal() {
     assert!(matches!(s.overlay, Some(Overlay::DangerConfirm(_))));
     let modal = render(&s, UiLang::En, 160, 36, "Ctrl+S");
     assert!(
-        modal.contains("refs/remotes/origin/main") && modal.contains("refs/heads/child"),
+        modal.contains("origin/main") && modal.contains("Branch child"),
         "{modal}"
     );
     assert_eq!(git(root, &["rev-parse", "HEAD"]), original);
-    key(&mut s, K::Esc, M::NONE);
+    key(&mut s, K::Enter, M::NONE);
+    assert!(s.overlay.is_none() && rx.try_recv().is_err());
     assert_eq!(git(root, &["rev-parse", "HEAD"]), original);
     key(&mut s, K::Char('s'), M::CONTROL);
     git(root, &["commit", "--allow-empty", "-qm", "external drift"]);
     let drifted = git(root, &["rev-parse", "HEAD"]);
+    key(&mut s, K::Right, M::NONE);
     key(&mut s, K::Enter, M::NONE);
     assert!(
         deliver(&mut s, next(&rx))
@@ -260,6 +262,7 @@ fn g2b_amend_alt_m_request_invalidation_danger_confirm_and_drift_refusal() {
     assert!(s.amend_preview().is_none());
     deliver(&mut s, next(&rx)).unwrap();
     key(&mut s, K::Char('s'), M::CONTROL);
+    key(&mut s, K::Right, M::NONE);
     key(&mut s, K::Enter, M::NONE);
     deliver(&mut s, next(&rx)).unwrap();
     assert_eq!(git(root, &["log", "-1", "--format=%s"]), "amended message");
@@ -334,6 +337,7 @@ fn confirmed_undo(
     rx: &Receiver<Job>,
     op_id: &str,
 ) -> Result<(), String> {
+    key(s, K::Right, M::NONE);
     key(s, K::Enter, M::NONE);
     let job = next(rx);
     let Command::RunUndo { op_id: actual } = &job.command else {
@@ -350,7 +354,7 @@ fn g2b_ctrl_z_op_id_bound_undo_refuses_new_entry_drift_and_zero_draw_io() {
     let (mut s, rx) = harness(root);
     preview_undo(&mut s, &rx, root, op1.op_id.as_deref().unwrap());
     let before = bytes(root);
-    key(&mut s, K::Esc, M::NONE);
+    key(&mut s, K::Enter, M::NONE);
     assert_eq!(before, bytes(root));
     preview_undo(&mut s, &rx, root, op1.op_id.as_deref().unwrap());
     let op2 = commit(root, "two");
@@ -434,7 +438,7 @@ fn g2b_ctrl_z_op_id_bound_undo_refuses_new_entry_drift_and_zero_draw_io() {
     assert_eq!(before, render(&s, UiLang::En, 160, 36, "Ctrl+S"));
 }
 
-fn family_child(p: &Path) {
+pub(super) fn family_child(p: &Path) {
     use vibe_wt::family::{BranchHome, BranchRecord, FamilyStore, ForkConfidence};
     let c = p.join(".git");
     let mut doc = FamilyStore::new(&c).read().unwrap();
@@ -496,15 +500,16 @@ fn g2c_f8_reversible_rollback_via_danger_confirm_and_ctrl_z_undo_roundtrip() {
         "Roll back files: 1",
         "Partial hunk rollback",
         "Reversible via Ctrl+Z / vwt undo",
-        "[ Rollback (Enter) ]",
+        "[ Roll back ]",
     ] {
         assert!(modal.contains(text), "{modal}");
     }
     assert!(render(&s, UiLang::Ru, 160, 36, "Ctrl+S").contains("Обратимо через Ctrl+Z / vwt undo"));
-    key(&mut s, K::Esc, M::NONE);
+    key(&mut s, K::Enter, M::NONE);
     assert!(s.overlay.is_none() && rx.try_recv().is_err());
     assert_eq!(before, bytes(root));
     key(&mut s, K::F(8), M::NONE);
+    key(&mut s, K::Right, M::NONE);
     key(&mut s, K::Enter, M::NONE);
     assert!(s.busy);
     let job = next(&rx);

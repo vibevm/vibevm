@@ -107,8 +107,41 @@ impl Snapshot {
         }
     }
 }
-
 impl CommitScreenState {
+    pub(super) fn confirm(&mut self, confirmation: Confirmation, selector: bool, lang: UiLang) {
+        if self.refuse_mutation(selector, lang)
+            || self.root.as_ref() != Some(&confirmation.root)
+            || self.generation != confirmation.generation
+        {
+            return;
+        }
+        match confirmation.action {
+            DangerAction::Rollback {
+                selection,
+                known_paths,
+            } => {
+                self.busy = true;
+                self.enqueue(Command::RunRollback {
+                    selection,
+                    known_paths,
+                });
+            }
+            ConfirmAction::Amend {
+                req_id,
+                selection,
+                known_paths,
+                message,
+                expected_amend,
+            } if self.amend && req_id == self.amend_req_id => {
+                self.run_commit(selection, known_paths, message, Some(expected_amend));
+            }
+            ConfirmAction::Undo { op_id, .. } => {
+                self.busy = true;
+                self.enqueue(Command::RunUndo { op_id });
+            }
+            _ => {}
+        }
+    }
     pub(super) fn accept_response(&mut self, reply: Response) {
         if reply.generation != self.generation {
             return;
@@ -126,13 +159,17 @@ impl CommitScreenState {
                         });
                     } else {
                         self.overlay = Some(Overlay::HookOutput {
-                            title: "Commit / Коммит".into(),
-                            output: e.clone(),
+                            title: hook_name(&e).into(),
+                            output: hook_output(&e),
                             scroll: 0,
                         });
                     }
                 }
-                self.notice = Some(e);
+                self.notice = Some(if reply.commit && !e.contains("amend preview drifted") {
+                    hook_failure_status(hook_name(&e), UiLang::En)
+                } else {
+                    e
+                });
             }
             Ok(Reply::Snapshot(snapshot)) => {
                 self.snapshot = Some(*snapshot);
@@ -170,6 +207,7 @@ impl CommitScreenState {
                 if let Some(op_id) = report.op_id.filter(|s| !s.trim().is_empty()) {
                     if let Some(root) = self.root.clone() {
                         self.overlay = Some(Overlay::DangerConfirm(Confirmation {
+                            confirm_focused: false,
                             root,
                             generation: self.generation,
                             action: ConfirmAction::Undo {
@@ -225,29 +263,6 @@ impl CommitScreenState {
         }
     }
 }
-pub(super) struct Confirmation {
-    pub root: PathBuf,
-    pub generation: u64,
-    pub action: ConfirmAction,
-}
-pub(super) type ConfirmAction = DangerAction;
-pub(super) enum DangerAction {
-    Rollback {
-        selection: SelectionSet,
-        known_paths: Vec<String>,
-    },
-    Amend {
-        req_id: u64,
-        selection: SelectionSet,
-        known_paths: Vec<String>,
-        message: String,
-        expected_amend: AmendPreview,
-    },
-    Undo {
-        op_id: String,
-        summary: String,
-    },
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DiffItem {
     HunkHeader {
@@ -259,39 +274,6 @@ pub(super) enum DiffItem {
     },
 }
 impl CommitScreenState {
-    pub(crate) fn amend_enabled(&self) -> bool {
-        self.amend
-    }
-    pub(crate) fn amend_preview(&self) -> Option<&AmendPreview> {
-        self.amend_preview.as_ref()
-    }
-    pub(crate) fn hook_output_open(&self) -> Option<&str> {
-        match &self.overlay {
-            Some(Overlay::HookOutput { output, .. }) => Some(output),
-            _ => None,
-        }
-    }
-    pub(super) fn toggle_amend(&mut self, selector: bool, lang: UiLang) {
-        if self.refuse_mutation(selector, lang) {
-            return;
-        }
-        self.amend_req_id = self.amend_req_id.wrapping_add(1);
-        self.amend = !self.amend;
-        self.amend_preview = None;
-        if self.amend {
-            self.enqueue(Command::LoadAmendPreview {
-                req_id: self.amend_req_id,
-            });
-        } else if matches!(
-            &self.overlay,
-            Some(Overlay::DangerConfirm(Confirmation {
-                action: ConfirmAction::Amend { .. },
-                ..
-            }))
-        ) {
-            self.overlay = None;
-        }
-    }
     pub(super) fn submit(&mut self, selector: bool, lang: UiLang) {
         if self.refuse_mutation(selector, lang) {
             return;
@@ -310,6 +292,7 @@ impl CommitScreenState {
         {
             if let Some(root) = self.root.clone() {
                 self.overlay = Some(Overlay::DangerConfirm(Confirmation {
+                    confirm_focused: false,
                     root,
                     generation: self.generation,
                     action: ConfirmAction::Amend {
@@ -325,7 +308,7 @@ impl CommitScreenState {
             self.run_commit(selection, known_paths, message, expected);
         }
     }
-    fn run_commit(
+    pub(super) fn run_commit(
         &mut self,
         selection: SelectionSet,
         known_paths: Vec<String>,
@@ -349,40 +332,6 @@ impl CommitScreenState {
             expected_amend,
         });
     }
-    pub(super) fn confirm(&mut self, confirmation: Confirmation, selector: bool, lang: UiLang) {
-        if self.refuse_mutation(selector, lang)
-            || self.root.as_ref() != Some(&confirmation.root)
-            || self.generation != confirmation.generation
-        {
-            return;
-        }
-        match confirmation.action {
-            DangerAction::Rollback {
-                selection,
-                known_paths,
-            } => {
-                self.busy = true;
-                self.enqueue(Command::RunRollback {
-                    selection,
-                    known_paths,
-                });
-            }
-            ConfirmAction::Amend {
-                req_id,
-                selection,
-                known_paths,
-                message,
-                expected_amend,
-            } if self.amend && req_id == self.amend_req_id => {
-                self.run_commit(selection, known_paths, message, Some(expected_amend));
-            }
-            ConfirmAction::Undo { op_id, .. } => {
-                self.busy = true;
-                self.enqueue(Command::RunUndo { op_id });
-            }
-            _ => {}
-        }
-    }
     pub(super) fn selectable_hunks(&self) -> Option<(&str, &[RawHunk])> {
         let diff = self.diff.as_ref()?;
         if diff.is_binary || diff.is_secret_masked {
@@ -402,13 +351,12 @@ impl CommitScreenState {
                     hunk_index: h.hunk_index,
                 });
                 if self.expanded_hunks.contains(&(path.into(), h.hunk_index)) {
-                    for (i, l) in h
+                    for (i, _l) in h
                         .lines
                         .iter()
                         .enumerate()
                         .filter(|(_, l)| l.kind != RawLineKind::Context)
                     {
-                        let _ = l;
                         items.push(DiffItem::RawLine {
                             hunk_index: h.hunk_index,
                             raw_line_index: i,
@@ -418,23 +366,6 @@ impl CommitScreenState {
             }
         }
         items
-    }
-    pub(super) fn line_selected(&self, path: &str, hunk: usize, line: usize) -> bool {
-        self.selection
-            .hunk_selections()
-            .get(path)
-            .filter(|s| !s.is_empty())
-            .map_or_else(
-                || self.selection.is_selected(path),
-                |ss| {
-                    ss.iter().any(|s| {
-                        s.hunk_index == hunk
-                            && s.lines.as_ref().is_none_or(|rs| {
-                                rs.iter().any(|r| r.start <= line && line <= r.end)
-                            })
-                    })
-                },
-            )
     }
     pub(super) fn toggle_diff_item(&mut self, item: DiffItem) {
         let Some((path, hunks)) = self.selectable_hunks() else {
@@ -551,7 +482,6 @@ impl CommitScreenState {
         self.diff_scroll = row.saturating_sub(3).min(u16::MAX as usize) as u16;
     }
 }
-
 impl CommitScreenState {
     pub(super) fn enqueue(&mut self, command: Command) {
         let Some(root) = self.root.clone() else {
@@ -586,14 +516,5 @@ impl CommitScreenState {
                 Ok(()) => {}
             }
         }
-    }
-}
-
-impl CommitScreenState {
-    pub(crate) fn worktree_root(&self) -> Option<&Path> {
-        self.root.as_deref()
-    }
-    pub(crate) fn focus_message(&mut self) {
-        self.focus = CommitFocus::Message;
     }
 }

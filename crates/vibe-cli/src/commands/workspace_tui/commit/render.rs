@@ -3,7 +3,8 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::changes::plural_files_for;
-use super::{CheckState, CommitFocus, CommitScreenState, ConfirmAction, Overlay};
+use super::AmendPreview;
+use super::{CheckState, CommitFocus, CommitScreenState, Overlay};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
@@ -18,7 +19,7 @@ use ratatui_widgets::{
     block::Block,
     paragraph::{Paragraph, Wrap},
 };
-use vibe_wt::git_client::{ChangeKind, DEFAULT_CHANGELIST_ID};
+use vibe_wt::git_client::ChangeKind;
 pub(super) struct Row {
     pub key: String,
     pub label: String,
@@ -29,6 +30,42 @@ pub(super) struct Row {
     pub category: u8,
 }
 impl CommitScreenState {
+    pub(super) fn line_selected(&self, path: &str, hunk: usize, line: usize) -> bool {
+        self.selection
+            .hunk_selections()
+            .get(path)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || self.selection.is_selected(path),
+                |ss| {
+                    ss.iter().any(|s| {
+                        s.hunk_index == hunk
+                            && s.lines.as_ref().is_none_or(|rs| {
+                                rs.iter().any(|r| r.start <= line && line <= r.end)
+                            })
+                    })
+                },
+            )
+    }
+
+    pub(super) fn historical_row(&self) -> bool {
+        self.rows()
+            .get(self.cursor)
+            .is_some_and(|r| r.category == 7)
+    }
+    pub(crate) fn amend_enabled(&self) -> bool {
+        self.amend
+    }
+    pub(crate) fn amend_preview(&self) -> Option<&AmendPreview> {
+        self.amend_preview.as_ref()
+    }
+    pub(crate) fn hook_output_open(&self) -> Option<&str> {
+        match &self.overlay {
+            Some(Overlay::HookOutput { output, .. }) => Some(output),
+            _ => None,
+        }
+    }
+
     pub(super) fn message_height(&self, height: u16) -> u16 {
         if height < 20 {
             return 6.min(height.saturating_sub(8));
@@ -99,7 +136,13 @@ impl CommitScreenState {
             self.draw_left(panes[0], buf, theme, lang, submit_key, false);
             self.draw_diff(panes[1], buf, theme, lang, false);
         }
-        let hint = if self.focus == CommitFocus::Message {
+        let hint = if matches!(self.overlay, Some(Overlay::HookOutput { .. })) {
+            lang.tr(
+                "Up/Down: scroll · Esc: close",
+                "↑/↓: прокрутка · Esc: закрыть",
+            )
+            .into()
+        } else if self.focus == CommitFocus::Message {
             format!(
                 "{} · {submit_key}: {} · Tab: {} · Esc: {}",
                 self.ctrl_z_hint(lang),
@@ -181,7 +224,9 @@ impl CommitScreenState {
                     )
                 })
                 .collect();
-            let check = if row.category == 5 {
+            let check = if row.category == 7 {
+                "[x]"
+            } else if row.category == 5 {
                 "   "
             } else if states.iter().all(|s| *s == CheckState::Unchecked) {
                 "[ ]"
@@ -195,6 +240,7 @@ impl CommitScreenState {
                 2 => lang.tr("Changes", "Изменения"),
                 4 => lang.tr("Unversioned files", "Неотслеживаемые"),
                 5 => lang.tr("Shelf", "Полка"),
+                7 if row.depth == 0 => lang.tr("Last commit", "Последний коммит"),
                 _ => &row.label,
             };
             let empty_shelf =
@@ -222,6 +268,8 @@ impl CommitScreenState {
                     " ({})",
                     self.snapshot.as_ref().map_or(0, |s| s.shelves.len())
                 )
+            } else if row.category == 4 {
+                format!(" ({})", row.paths.len())
             } else if row.path.is_none() {
                 format!(" ({})", plural_files_for(row.paths.len(), lang))
             } else {
@@ -351,22 +399,8 @@ impl CommitScreenState {
             .as_deref()
             .or_else(|| self.disabled_reason(lang))
             .unwrap_or("");
-        let summary = self
-            .amend_preview()
-            .map(|p| {
-                format!(
-                    "{}: {} · {}: {} · {}: {}",
-                    lang.tr("Files", "Файлы"),
-                    p.changed_paths.len(),
-                    lang.tr("Pushed", "Опубликован"),
-                    p.pushed_to_refs.len(),
-                    lang.tr("Children", "Дочерние"),
-                    p.affected_children.len()
-                )
-            })
-            .unwrap_or_default();
         Paragraph::new(format!(
-            "[{}] {} (Alt+M)\n[ {} ({submit_key}) ]\n{}\n{}",
+            "[{}] {} (Alt+M)\n[ {} ({submit_key}) ]\n{}",
             if self.amend_enabled() { "x" } else { " " },
             lang.tr("Amend", "Дополнить последний"),
             if self.amend_enabled() {
@@ -374,195 +408,11 @@ impl CommitScreenState {
             } else {
                 lang.tr("Commit", "Коммит")
             },
-            clean_text(reason),
-            summary
+            clean_text(&self.status_notice(reason, lang))
         ))
         .style(theme.accent())
+        .wrap(Wrap { trim: false })
         .render(areas[2], buf);
-    }
-    fn draw_overlay(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
-        let Some(overlay) = &self.overlay else {
-            return;
-        };
-        let (title, text) = match overlay {
-            Overlay::HookOutput { output, .. } => {
-                let output =
-                    output
-                        .strip_prefix("invalid `commit`: ")
-                        .map_or(output.as_str(), |s| {
-                            s.rsplit_once("; supply a valid value matching the documented contract")
-                                .map_or(s, |(body, _)| body)
-                        });
-                (
-                    l.tr("Commit hook output", "Вывод хука коммита"),
-                    output
-                        .lines()
-                        .map(clean_text)
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                        + "\n\n"
-                        + l.tr("[ Esc: Close ]", "[ Esc: Закрыть ]"),
-                )
-            }
-            Overlay::DangerConfirm(c) => match &c.action {
-                ConfirmAction::Rollback {
-                    selection,
-                    known_paths,
-                } => (
-                    l.tr("Confirm Rollback", "Подтвердите откат"),
-                    Self::rollback_confirmation_text(selection, known_paths, l),
-                ),
-                ConfirmAction::Amend {
-                    expected_amend: p, ..
-                } => (
-                    l.tr("Confirm Amend", "Подтвердите дополнение"),
-                    format!(
-                        "{}:\n{}\n{}:\n{}\n{}",
-                        l.tr("Pushed refs", "Опубликованные ссылки"),
-                        p.pushed_to_refs
-                            .iter()
-                            .map(|s| clean_text(s))
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                        l.tr("Affected children", "Затронутые дочерние ветки"),
-                        p.affected_children
-                            .iter()
-                            .map(|s| clean_text(s))
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                        l.tr(
-                            "[ Confirm (Enter) ]  [ Cancel (Esc) ]",
-                            "[ Подтвердить (Enter) ]  [ Отмена (Esc) ]"
-                        )
-                    ),
-                ),
-                ConfirmAction::Undo { op_id, summary } => (
-                    l.tr("Confirm Undo", "Подтвердите отмену"),
-                    format!(
-                        "{}\n{}\n{}",
-                        clean_text(op_id),
-                        clean_text(summary),
-                        l.tr(
-                            "[ Undo (Enter) ]  [ Cancel (Esc) ]",
-                            "[ Отменить (Enter) ]  [ Назад (Esc) ]"
-                        )
-                    ),
-                ),
-            },
-            Overlay::History(index) => (
-                l.tr("Message History", "История сообщений"),
-                self.history()
-                    .iter()
-                    .enumerate()
-                    .skip(index.saturating_sub(area.height.saturating_sub(3) as usize))
-                    .map(|(i, m)| {
-                        format!("{} {}", if i == *index { ">" } else { " " }, clean_text(m))
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-            Overlay::Filter => (
-                l.tr("Filter", "Фильтр"),
-                format!("{}|\nEsc: {}", self.filter, l.tr("Clear", "Очистить")),
-            ),
-            Overlay::New(text) => (
-                l.tr("New changelist", "Новый список изменений"),
-                format!("{text}|\n[ {} ]", l.tr("Create", "Создать")),
-            ),
-            Overlay::Rename(_, text) => (
-                l.tr("Rename changelist", "Переименовать список"),
-                format!("{text}|\n[ {} ]", l.tr("Rename", "Переименовать")),
-            ),
-            Overlay::Properties(text) => (l.tr("Properties", "Свойства"), clean_text(text)),
-            Overlay::Move(index, _) => (
-                l.tr("Move to changelist", "Перенести в список"),
-                self.snapshot
-                    .as_ref()
-                    .map(|s| {
-                        s.lists
-                            .lists
-                            .iter()
-                            .enumerate()
-                            .map(|(i, c)| {
-                                format!(
-                                    "{} {}",
-                                    if i == *index { ">" } else { " " },
-                                    if c.id == DEFAULT_CHANGELIST_ID {
-                                        l.tr("Changes", "Изменения")
-                                    } else {
-                                        &c.name
-                                    }
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                            + &format!("\n[ {} ]", l.tr("Move", "Перенести"))
-                    })
-                    .unwrap_or_default(),
-            ),
-            Overlay::Menu(index) => (
-                l.tr("Context actions", "Действия"),
-                [
-                    l.tr("New changelist", "Новый список"),
-                    l.tr("Rename changelist", "Переименовать список"),
-                    l.tr("Delete changelist", "Удалить список"),
-                    l.tr("Set active changelist", "Сделать активным"),
-                    l.tr("Move file to changelist", "Перенести файл в список"),
-                    l.tr("Continue conflict operation", "Продолжить операцию"),
-                    l.tr("Abort conflict operation", "Прервать операцию"),
-                    l.tr("Refresh", "Обновить"),
-                    l.tr("Add to .gitignore", "Добавить в .gitignore"),
-                    l.tr("Add to .git/info/exclude", "Добавить в .git/info/exclude"),
-                ]
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| self.menu_indices().contains(i))
-                .map(|(i, text)| format!("{} {text}", if i == *index { ">" } else { " " }))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            ),
-        };
-        let width = (area.width.saturating_mul(78) / 100)
-            .max(area.width.min(44))
-            .min(88);
-        let wrapped_lines: usize = text
-            .lines()
-            .map(|line| {
-                Line::raw(line)
-                    .width()
-                    .max(1)
-                    .div_ceil(width.saturating_sub(2).max(1) as usize)
-            })
-            .sum();
-        let height = wrapped_lines.saturating_add(4).min(u16::MAX as usize) as u16;
-        let height = height
-            .min(area.height.saturating_sub(2).max(5))
-            .min(area.height);
-        let modal = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
-        ratatui_widgets::clear::Clear.render(modal, buf);
-        let block = Block::bordered()
-            .title(title)
-            .style(theme.panel())
-            .border_style(if matches!(overlay, Overlay::DangerConfirm(_)) {
-                theme.danger()
-            } else {
-                theme.accent()
-            });
-        let inner = block.inner(modal);
-        block.render(modal, buf);
-        let scroll = match overlay {
-            Overlay::HookOutput { scroll, .. } => *scroll,
-            _ => 0,
-        };
-        Paragraph::new(text)
-            .scroll((scroll, 0))
-            .wrap(Wrap { trim: false })
-            .render(inner, buf);
     }
 }
 pub(super) fn cells(text: &str, width: u16) -> String {
@@ -579,4 +429,15 @@ pub(super) fn cells(text: &str, width: u16) -> String {
 }
 pub(super) fn clean_text(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
+}
+
+pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
+    match kind {
+        ChangeKind::Staged => l.tr("staged", "в индексе"),
+        ChangeKind::Added => l.tr("added", "добавлен"),
+        ChangeKind::Deleted => l.tr("deleted", "удалён"),
+        ChangeKind::Renamed => l.tr("renamed", "переименован"),
+        ChangeKind::Untracked => l.tr("untracked", "неотслеживаемый"),
+        _ => l.tr("modified", "изменён"),
+    }
 }

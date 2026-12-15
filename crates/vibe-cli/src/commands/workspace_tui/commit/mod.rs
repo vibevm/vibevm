@@ -2,6 +2,11 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+pub(crate) mod conflict_resolver;
+mod modals;
+#[cfg(test)]
+mod tests_w3a;
+use modals::*;
 mod diff_render;
 mod input;
 mod render;
@@ -21,7 +26,7 @@ use input::CommitMessageBuf;
 use jobs::*;
 use ops::*;
 use ratatui_core::text::Line;
-use render::{Row, clean_text};
+use render::{Row, clean_text, status};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -139,6 +144,7 @@ impl CommitScreenState {
         }
         if let Some(root) = self.root.clone() {
             self.overlay = Some(Overlay::DangerConfirm(Confirmation {
+                confirm_focused: false,
                 root,
                 generation: self.generation,
                 action: DangerAction::Rollback {
@@ -147,36 +153,6 @@ impl CommitScreenState {
                 },
             }));
         }
-    }
-    fn rollback_confirmation_text(
-        selection: &SelectionSet,
-        known_paths: &[String],
-        lang: UiLang,
-    ) -> String {
-        let paths = selection.resolve_selected_paths(known_paths);
-        format!(
-            "{}: {}\n{}\n{}\n{}\n{}",
-            lang.tr("Roll back files", "Откатить файлы"),
-            paths.len(),
-            paths
-                .iter()
-                .map(|p| clean_text(p))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            if selection.hunk_selections().is_empty() {
-                ""
-            } else {
-                lang.tr("Partial hunk rollback", "Частичный откат фрагментов")
-            },
-            lang.tr(
-                "Reversible via Ctrl+Z / vwt undo",
-                "Обратимо через Ctrl+Z / vwt undo"
-            ),
-            lang.tr(
-                "[ Rollback (Enter) ]  [ Cancel (Esc) ]",
-                "[ Откатить (Enter) ]  [ Отмена (Esc) ]"
-            ),
-        )
     }
     fn accept_rollback(&mut self, report: vibe_wt::git_client::SelectiveRollbackReport) {
         self.selection.clear_all();
@@ -332,10 +308,18 @@ impl CommitScreenState {
             .unwrap_or_default()
     }
     fn current_path(&self) -> Option<String> {
-        self.rows().get(self.cursor).and_then(|r| r.path.clone())
+        self.rows()
+            .get(self.cursor)
+            .and_then(|r| (r.category < 5).then(|| r.path.clone()).flatten())
     }
     fn request_diff(&mut self, reveal: bool) {
         if self.busy {
+            return;
+        }
+        if self.historical_row() {
+            self.diff = None;
+            self.diff_path = None;
+            self.notice = Some("Last commit: read-only / Последний коммит: только просмотр".into());
             return;
         }
         let path = self.current_path();
@@ -402,6 +386,18 @@ impl CommitScreenState {
             return vec![];
         };
         let mut rows = vec![];
+        if let Some(p) = self.amend_preview.as_ref().filter(|_| self.amend) {
+            if !p.changed_paths.is_empty() {
+                self.group_rows(
+                    &mut rows,
+                    "last-commit",
+                    "",
+                    None,
+                    p.changed_paths.clone(),
+                    7,
+                );
+            }
+        }
         let conflicts = &s.repo.conflicts;
         if conflicts.in_progress.is_some() || !conflicts.entries.is_empty() {
             let paths = conflicts
@@ -512,7 +508,7 @@ impl CommitScreenState {
                             .filter(|p| p.starts_with(&format!("{folder}/")))
                             .cloned()
                             .collect(),
-                        category: 0,
+                        category: if category == 7 { 7 } else { 0 },
                     });
                 }
                 if self.collapsed.contains(&folder_key) {
@@ -535,20 +531,9 @@ impl CommitScreenState {
                     path: Some(path.clone()),
                     list: list.map(str::to_owned),
                     paths: vec![path.clone()],
-                    category: 0,
+                    category: if category == 7 { 7 } else { 0 },
                 });
             }
         }
-    }
-}
-
-pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
-    match kind {
-        ChangeKind::Staged => l.tr("staged", "в индексе"),
-        ChangeKind::Added => l.tr("added", "добавлен"),
-        ChangeKind::Deleted => l.tr("deleted", "удалён"),
-        ChangeKind::Renamed => l.tr("renamed", "переименован"),
-        ChangeKind::Untracked => l.tr("untracked", "неотслеживаемый"),
-        _ => l.tr("modified", "изменён"),
     }
 }
