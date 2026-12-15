@@ -78,6 +78,7 @@ impl SelectionSet {
         };
         let checked =
             self.state_for_with_leaves(path, is_dir, all_leaf_paths) == CheckState::Checked;
+        self.hunk_selections.retain(|p, _| !within(p, path));
         self.included.retain(|p| !within(p, path));
         self.excluded.retain(|p| !within(p, path));
         if checked {
@@ -158,6 +159,13 @@ impl SelectionSet {
         let Some(path) = normalized(path) else {
             return CheckState::Unchecked;
         };
+        if self
+            .hunk_selections
+            .iter()
+            .any(|(p, h)| !h.is_empty() && (p == path || is_dir && within(p, path)))
+        {
+            return CheckState::Partial;
+        }
         let selected = self.is_selected(path);
         if is_dir
             && (self
@@ -198,6 +206,13 @@ impl SelectionSet {
         if leaves.is_empty() {
             return self.state_for(path, true);
         }
+        if leaves.iter().any(|p| {
+            self.hunk_selections
+                .get(p.as_str())
+                .is_some_and(|h| !h.is_empty())
+        }) {
+            return CheckState::Partial;
+        }
         let count = leaves.iter().filter(|p| self.is_selected(p)).count();
         if count == 0 {
             CheckState::Unchecked
@@ -215,12 +230,53 @@ impl SelectionSet {
     pub fn resolve_selected_paths<'a>(&self, candidates: &'a [String]) -> Vec<&'a str> {
         candidates
             .iter()
-            .filter(|p| relative(p).is_ok() && self.is_selected(p))
+            .filter(|p| {
+                relative(p).is_ok()
+                    && (self.is_selected(p)
+                        || self
+                            .hunk_selections
+                            .get(p.as_str())
+                            .is_some_and(|h| !h.is_empty()))
+            })
             .filter(|p| !candidates.iter().any(|q| q != *p && within(q, p)))
             .map(String::as_str)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
+    }
+    /// Count only changed raw lines, honoring hunk precedence over file rules.
+    /// ```
+    /// let _ = vibe_wt::git_client::SelectionSet::state_for_raw_hunks;
+    /// ```
+    pub fn state_for_raw_hunks(&self, rel_path: &str, hunks: &[super::RawHunk]) -> CheckState {
+        let Some(selections) = self.hunk_selections.get(rel_path).filter(|h| !h.is_empty()) else {
+            return self.state_for(rel_path, false);
+        };
+        let (mut total, mut selected) = (0, 0);
+        for h in hunks {
+            for (i, l) in h
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.kind != super::RawLineKind::Context)
+            {
+                let _ = l;
+                total += 1;
+                selected += usize::from(selections.iter().any(|s| {
+                    s.hunk_index == h.hunk_index
+                        && s.lines
+                            .as_ref()
+                            .is_none_or(|rs| rs.iter().any(|r| r.start <= i && i <= r.end))
+                }));
+            }
+        }
+        if selected == 0 {
+            CheckState::Unchecked
+        } else if selected == total {
+            CheckState::Checked
+        } else {
+            CheckState::Partial
+        }
     }
     /// Store a reserved hunk selection, replacing the same hunk index.
     /// ```
