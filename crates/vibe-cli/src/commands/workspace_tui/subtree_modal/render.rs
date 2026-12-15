@@ -18,23 +18,24 @@ impl SubtreeModalState {
             "Move"
         };
         let mut rows = vec![
+            Line::raw(format!("From: {}", safe_text(&self.source_label))),
+            Line::raw(if self.by_place {
+                "Scope: this worktree and its child worktrees"
+            } else {
+                "Scope: this branch and its descendant branches"
+            }),
             Line::raw(format!(
-                "From: {} ({})",
-                safe_text(&self.source_label),
-                if self.by_place {
-                    "worktree subtree"
-                } else {
-                    "branch subtree"
-                }
-            )),
-            Line::raw(format!("Path: {}", safe_text(&self.source_path_crumb))),
-            Line::raw(format!(
-                "{} places · {} branches · {} commits",
-                self.place_count, self.branch_count, self.commit_count
+                "{} · {} · {}",
+                counted(self.place_count, "place", "places"),
+                counted(self.branch_count, "branch", "branches"),
+                counted(self.commit_count, "commit", "commits")
             )),
         ];
         let focused = self.fields()[self.focus % self.fields().len()];
         for field in self.fields() {
+            if matches!(field, Field::NameTemplate | Field::DescendantsTogether) {
+                rows.push(Line::styled("Options:", theme.dim()));
+            }
             let check = |value| if value { "[x]" } else { "[ ]" };
             let label = match field {
                 Field::Destination => format!(
@@ -50,7 +51,7 @@ impl SubtreeModalState {
                         (SubtreeModalStrategy::Accumulate, "2: Accumulate"),
                         (
                             SubtreeModalStrategy::OwnWorkWave6,
-                            "Own work · coming in Wave 6",
+                            "Own work — not available yet",
                         ),
                     ] {
                         let style = if strategy == SubtreeModalStrategy::OwnWorkWave6 {
@@ -67,10 +68,35 @@ impl SubtreeModalState {
                             ),
                             style,
                         ));
+                        rows.push(Line::styled(
+                            format!("    {}", safe_text(&self.strategy_explanation(strategy))),
+                            if self.strategy == strategy
+                                && strategy != SubtreeModalStrategy::OwnWorkWave6
+                            {
+                                theme.text()
+                            } else {
+                                theme.dim()
+                            },
+                        ));
                     }
                     continue;
                 }
-                Field::NameTemplate => format!("Name template: {}", safe_text(&self.name_template)),
+                Field::NameTemplate => {
+                    let mut preview = self
+                        .sample_branch_names
+                        .iter()
+                        .take(2)
+                        .map(|name| safe_text(&self.name_template.replace("{name}", name)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if self.sample_branch_names.len() > 2 {
+                        preview.push_str(", …");
+                    }
+                    format!(
+                        "Name template: {} → {preview}",
+                        safe_text(&self.name_template)
+                    )
+                }
                 Field::CreateWorktrees => {
                     format!("{} Create worktrees", check(self.create_worktrees))
                 }
@@ -79,7 +105,10 @@ impl SubtreeModalState {
                     check(self.with_uncommitted)
                 ),
                 Field::AllLivingBranches => {
-                    format!("{} All living branches", check(self.all_living_branches))
+                    format!(
+                        "{} Include branches not open in any worktree",
+                        check(self.all_living_branches)
+                    )
                 }
                 Field::RunHooks => format!("{} Run hooks", check(self.run_hooks)),
                 Field::DescendantsTogether => format!(
@@ -100,7 +129,6 @@ impl SubtreeModalState {
                 },
             ));
         }
-        rows.push(Line::styled(self.preview(), theme.text()));
         if self.strategy == SubtreeModalStrategy::Accumulate && self.drops_signatures {
             rows.push(Line::styled(
                 "Rewritten commits lose their signatures",
@@ -141,7 +169,7 @@ impl SubtreeModalState {
         let content_width = usize::from(width.saturating_sub(2)).max(1);
         let height = (rows
             .iter()
-            .map(|l| l.width().max(1).div_ceil(content_width))
+            .map(|l| wrapped_height(l, content_width))
             .sum::<usize>()
             + 2)
         .min(usize::from(area.height)) as u16;
@@ -162,4 +190,25 @@ impl SubtreeModalState {
             )
             .render(modal, buf);
     }
+}
+
+// Account for word wrapping, including indentation and long unbroken names.
+// Keeping trailing whitespace in each word makes this a conservative estimate.
+fn wrapped_height(line: &Line<'_>, width: usize) -> usize {
+    let mut height = 1;
+    let mut used = 0;
+    for word in line.to_string().split_inclusive(char::is_whitespace) {
+        let cells = Line::raw(word).width();
+        if used > 0 && used + cells > width {
+            height += 1;
+            used = 0;
+        }
+        height += cells.saturating_sub(1) / width;
+        used += if cells == 0 {
+            0
+        } else {
+            (cells - 1) % width + 1
+        };
+    }
+    height
 }

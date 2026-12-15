@@ -437,7 +437,7 @@ fn destinations_exclude_closure_and_residents_and_wave6_requests_do_not_write() 
     req.strategy = SubtreeModalStrategy::OwnWorkWave6;
     assert_eq!(
         execute_copy(&f.root, "feat/child", &req).unwrap_err(),
-        "Own work is coming in Wave 6"
+        "Own work — not available yet"
     );
     let mut modal = open_modal_for_branch(&f.root, "feat/parent", SubtreeModalKind::Move).unwrap();
     assert_eq!(modal.destinations, vec!["main"]);
@@ -448,7 +448,38 @@ fn destinations_exclude_closure_and_residents_and_wave6_requests_do_not_write() 
     req.strategy = SubtreeModalStrategy::OwnWorkWave6;
     assert_eq!(
         execute_move(&f.root, "feat/parent", &req).unwrap_err(),
-        "Own work is coming in Wave 6"
+        "Own work — not available yet"
     );
     assert_eq!(snapshot(&f.root.join(".git")), before);
+}
+
+#[test]
+fn live_selection_names_and_execution_status_agree_on_branch_counts() {
+    for (source, names, count) in [
+        ("feat/child", vec!["feat/child"], "1 branch"),
+        (
+            "feat/parent",
+            vec!["feat/parent", "feat/child"],
+            "2 branches",
+        ),
+    ] {
+        let f = Fixture::new();
+        let mut modal = open_modal_for_branch(&f.root, source, SubtreeModalKind::Copy).unwrap();
+        assert_eq!(modal.sample_branch_names, names);
+        let SubtreeModalAction::ConfirmCopy(req) = modal.handle_key(key(K::Enter)) else {
+            panic!("copy blocked");
+        };
+        assert_eq!(
+            execute_copy(&f.root, source, &req).unwrap(),
+            format!("Copied {source} ({count}) into main")
+        );
+        let mut modal = open_modal_for_branch(&f.root, source, SubtreeModalKind::Move).unwrap();
+        let SubtreeModalAction::ConfirmMove(req) = modal.handle_key(key(K::Enter)) else {
+            panic!("move blocked");
+        };
+        assert_eq!(
+            execute_move(&f.root, source, &req).unwrap(),
+            format!("Moved {source} ({count}) onto main")
+        );
+    }
 }

@@ -77,11 +77,7 @@ fn open_modal(
         };
         let mut modal = SubtreeModalState::new(kind, source_label, destinations);
         modal.by_place = by == SubtreeBy::Place;
-        modal.source_path_crumb = format!(
-            "{} · {}",
-            if modal.by_place { "place" } else { "branch" },
-            modal.source_label
-        );
+        modal.sample_branch_names = selection.branches.iter().map(|b| b.name.clone()).collect();
         modal.place_count = selection.places.len();
         modal.branch_count = selection.branches.len();
         modal.external_dependents = selection
@@ -152,7 +148,7 @@ fn strategy(value: SubtreeModalStrategy) -> Result<SubtreeStrategy, String> {
     match value {
         SubtreeModalStrategy::AsIs => Ok(SubtreeStrategy::AsIs),
         SubtreeModalStrategy::Accumulate => Ok(SubtreeStrategy::Accumulate),
-        SubtreeModalStrategy::OwnWorkWave6 => Err("Own work is coming in Wave 6".into()),
+        SubtreeModalStrategy::OwnWorkWave6 => Err("Own work — not available yet".into()),
     }
 }
 fn by(place: bool) -> SubtreeBy {
@@ -186,9 +182,9 @@ pub(crate) fn execute_copy(
     )
     .map_err(|e| e.to_string())?;
     Ok(format!(
-        "Copied {} ({} branch(es)) into {}",
+        "Copied {} ({}) into {}",
         req.source_label,
-        report.copied.len(),
+        counted(report.copied.len(), "branch", "branches"),
         req.destination
     ))
 }
@@ -212,9 +208,9 @@ pub(crate) fn execute_move(
     )
     .map_err(|e| e.to_string())?;
     Ok(format!(
-        "Moved {} ({} branch(es)) onto {}",
+        "Moved {} ({}) onto {}",
         req.source_label,
-        report.moved_branches.len(),
+        counted(report.moved_branches.len(), "branch", "branches"),
         req.destination
     ))
 }

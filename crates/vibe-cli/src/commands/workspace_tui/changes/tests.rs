@@ -110,7 +110,7 @@ fn p4b1_carry_mode_defaults_unchecked_supports_tristate_folder_and_collapsed_cac
     assert_eq!(state.selected_summary(), (0, 0, 5, 34));
     assert!(state.selected_carry_paths().is_empty());
     assert!(state.collapsed_dirs.contains("target"));
-    let initial = paint(&state);
+    let initial = paint_at(&state, 120, 30);
     assert!(initial.contains("[ ]"));
     assert!(!initial.contains("[x]"));
     assert!(initial.contains("▸ target/"));
@@ -323,11 +323,16 @@ fn polish_headers_singular_summaries_and_action_buttons() {
     assert_eq!(state.branch.as_deref(), Some(branch.trim()));
     assert!(paint(&state).contains(&format!("Commit selected changes · {}", branch.trim())));
     assert!(paint(&state).contains("[ Next: message ]"));
+    assert!(paint_at(&state, 120, 30).contains("Enter: next · Esc: cancel"));
     focus(&mut state, "a");
     press(&mut state, KeyCode::Char(' '));
     assert!(paint(&state).contains("selected: 1 file, 3 B · uncommitted: 1 file"));
     press(&mut state, KeyCode::Enter);
     assert!(paint(&state).contains("[ Commit ]   [ Back ]"));
+    let step_two = paint_at(&state, 120, 30);
+    assert!(step_two.contains("Commit message:"));
+    assert!(step_two.contains("Type message · Enter: commit · Esc: back"));
+    assert!(!step_two.contains("Enter: next") && !step_two.contains("Enter: confirm"));
     state.branch = None;
     assert!(!paint(&state).contains("Commit selected changes ·"));
 }
@@ -345,4 +350,103 @@ fn key_file_mask_has_one_plain_notice() {
     );
     assert_eq!(view.matches("Hidden:").count(), 1);
     assert!(!view.contains("Protected content") && !view.contains("Content hidden"));
+}
+
+#[test]
+fn diff_columns_keep_cell_gaps_ellipsis_and_right_aligned_sizes() {
+    let dir = repo();
+    let root = dir.path();
+    fs::create_dir(root.join("notes")).unwrap();
+    fs::create_dir(root.join("target")).unwrap();
+    for (name, bytes) in [
+        (".env.local", 7),
+        ("notes/findings.md", 32),
+        ("notes/plan.md", 7),
+        ("notes/scratch.txt", 32),
+        ("target/cache", 71),
+    ] {
+        fs::write(root.join(name), "x".repeat(bytes)).unwrap();
+    }
+    let mut state = carry(root);
+    focus(&mut state, ".env.local");
+    press(&mut state, KeyCode::Char('d'));
+    state
+        .rows
+        .iter_mut()
+        .find(|r| r.name == "plan.md")
+        .unwrap()
+        .status_tag = "changed".into();
+    let view = paint_at(&state, 120, 30);
+    // At 120 columns, the tree occupies cells 1..60; Size ends at cell 59.
+    let tree: Vec<String> = view
+        .lines()
+        .skip(1)
+        .take(state.rows.len() + 1)
+        .map(|line| line.chars().skip(1).take(59).collect())
+        .collect();
+    assert!(tree[0].ends_with("    Size"), "{view}");
+    for (line, row) in tree.iter().skip(1).zip(&state.rows) {
+        let cells: Vec<_> = line.chars().collect();
+        assert_eq!(cells[18], ' ', "File/Status gap: {line}");
+        assert_eq!(cells[50], ' ', "Status/Size gap: {line}");
+        assert!(
+            line.ends_with(&format!("{:>8}", format!("{} B", row.size_bytes))),
+            "{line}"
+        );
+    }
+    assert!(tree.iter().any(|l| l.contains("findings.… new")), "{view}");
+    assert!(
+        tree.iter()
+            .any(|l| l.contains("plan.md") && l.contains(" changed")),
+        "{view}"
+    );
+    assert!(
+        tree.iter()
+            .any(|l| l.contains("notes/") && l.contains(" 3 files")),
+        "{view}"
+    );
+    let cache = tree.iter().find(|l| l.contains("target/")).unwrap();
+    assert!(
+        cache.contains("… ") && cache.ends_with("    71 B"),
+        "{cache}"
+    );
+    assert!(view.contains("Enter: confirm · Esc: cancel"));
+    for width in 0..24 {
+        for height in 0..8 {
+            paint_at(&state, width, height);
+        }
+    }
+}
+
+#[test]
+fn unicode_truncation_respects_wide_cells_and_combining_marks() {
+    use super::render::truncate_cells;
+    use ratatui_core::text::Line;
+    for (value, width, expected) in [
+        ("文件夹", 5, "文件…"),
+        ("e\u{301}cole", 3, "e\u{301}c…"),
+        ("e\u{301}cole", 2, "e\u{301}…"),
+        ("界", 1, "…"),
+        ("界", 0, ""),
+        ("界", 2, "界"),
+    ] {
+        let text = truncate_cells(value, width);
+        assert_eq!(text, expected);
+        assert!(Line::raw(text).width() <= width);
+    }
+    let dir = repo();
+    fs::write(dir.path().join("file"), "1234567").unwrap();
+    let mut state = carry(dir.path());
+    press(&mut state, KeyCode::Char('d'));
+    state.rows[0].name = "文件e\u{301}文件文件文件文件".into();
+    state.rows[0].status_tag = "changed".into();
+    let area = Rect::new(0, 0, 120, 30);
+    let mut buf = Buffer::empty(area);
+    state.draw(area, &mut buf, &Theme::default(), UiLang::En);
+    assert_eq!(buf[(18, 2)].symbol(), "…");
+    assert_eq!(buf[(19, 2)].symbol(), " ");
+    assert_eq!(buf[(20, 2)].symbol(), "c");
+    assert_eq!(buf[(51, 2)].symbol(), " ");
+    assert_eq!(buf[(57, 2)].symbol(), "7");
+    assert_eq!(buf[(59, 2)].symbol(), "B");
 }

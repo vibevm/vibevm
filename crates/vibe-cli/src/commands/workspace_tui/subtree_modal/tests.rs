@@ -47,15 +47,15 @@ fn copy_previews_choices_and_emits_reviewed_options() {
     for text in [
         "1: As is",
         "2: Accumulate",
-        "History and folder files stay unchanged",
+        "History is kept as it is",
         "[ Copy subtree ]",
-        "coming in Wave 6",
+        "Own work — not available yet",
     ] {
         assert!(view.contains(text), "{view}");
     }
     press(&mut state, K::Right);
     press(&mut state, K::Char('2'));
-    assert!(paint(&state, 160, 36).contains("becomes independent of old ancestors"));
+    assert!(paint(&state, 160, 36).contains("the subtree no longer depends on them."));
     press(&mut state, K::Tab);
     press(&mut state, K::Right);
     assert_eq!(state.strategy, SubtreeModalStrategy::OwnWorkWave6);
@@ -101,7 +101,7 @@ fn move_blocks_leases_and_reviews_accumulation_before_confirmation() {
     let view = paint(&state, 160, 36);
     for text in [
         "[ Move subtree ]",
-        "becomes independent of old ancestors",
+        "the subtree no longer depends on them.",
         "Rewritten commits lose their signatures",
         "External dependents: dependent",
         "External merges: merge from outside",
@@ -135,4 +135,162 @@ fn empty_destinations_release_events_and_small_buffers_are_safe() {
             paint(&state, width, height);
         }
     }
+}
+#[test]
+fn designer_copy_and_move_show_inline_explanations_and_live_names() {
+    for kind in [SubtreeModalKind::Copy, SubtreeModalKind::Move] {
+        let mut state = SubtreeModalState::new(kind, "feat/billing".into(), vec!["main".into()]);
+        state.by_place = kind == SubtreeModalKind::Copy;
+        state.place_count = 3;
+        state.branch_count = 3;
+        state.commit_count = 3;
+        state.sample_branch_names = vec![
+            "feat/billing".into(),
+            "feat/billing-ui".into(),
+            "third".into(),
+        ];
+        let view = paint(&state, 120, 30);
+        assert!(view.contains("3 places · 3 branches · 3 commits"), "{view}");
+        assert!(!view.contains("Path:") && !view.contains("Wave 6"));
+        for (radio, explanation) in [
+            ("1: As is", "History is kept as it is;"),
+            (
+                "2: Accumulate",
+                "Work of the former parents is folded into the first commit;",
+            ),
+            (
+                "Own work — not available yet",
+                "Replays only this subtree's own commits onto the target.",
+            ),
+        ] {
+            let lines: Vec<_> = view.lines().collect();
+            let index = lines.iter().position(|l| l.contains(radio)).unwrap();
+            assert!(lines[index + 1].contains(explanation), "{view}");
+            assert_eq!(view.matches(explanation).count(), 1);
+        }
+        if kind == SubtreeModalKind::Copy {
+            assert!(view.contains("the copy still builds on commits of feat/billing"));
+            assert!(view.contains(
+                "Name template: {name}-copy → feat/billing-copy, feat/billing-ui-copy, …"
+            ));
+            state.focus = 2;
+            press(&mut state, K::Char('2'));
+            assert!(
+                paint(&state, 120, 30).contains("feat/billing-copy2, feat/billing-ui-copy2, …")
+            );
+        } else {
+            assert!(view.contains("Scope: this branch and its descendant branches"));
+            assert!(view.contains("the subtree still builds on commits of feat/billing"));
+        }
+        assert!(view.contains("Options:"));
+        assert!(view.contains("[ Cancel ]"));
+        assert!(view.contains("Enter: confirm · Esc: cancel"), "{view}");
+    }
+}
+
+#[test]
+fn wrapped_names_and_notices_keep_actions_and_hint_inside_modal() {
+    for kind in [SubtreeModalKind::Copy, SubtreeModalKind::Move] {
+        let name = "feat/billing-and-invoice-reconciliation-for-international-accounts";
+        for notice in [
+            format!(
+                "origin/{name}: different or unknown cached tip; remote divergence not verified"
+            ),
+            // Three long words need three rows even though their total width fits two.
+            format!("{name} {name} {name}"),
+        ] {
+            let mut state = SubtreeModalState::new(kind, name.into(), vec!["main".into()]);
+            state.strategy = SubtreeModalStrategy::Accumulate;
+            state.drops_signatures = true;
+            state.remote_notices.push(notice.clone());
+            let view = paint(&state, 120, 30);
+            let body = view
+                .replace("│", " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(body.contains("Files stay byte-identical."), "{view}");
+            assert!(body.contains(&format!("Remote: {notice}")), "{view}");
+            assert!(view.contains("[ Cancel ]"), "{view}");
+            assert!(
+                view.contains(
+                    "Tab: field · ←/→: choice · Space: toggle · Enter: confirm · Esc: cancel"
+                ),
+                "{view}"
+            );
+            let bottom = view.lines().position(|l| l.starts_with('└')).unwrap();
+            let hint = view.lines().position(|l| l.contains("Tab: field")).unwrap();
+            assert!(hint < bottom && bottom < 30);
+        }
+    }
+}
+
+#[test]
+fn strategy_explanations_use_selected_and_disabled_theme_styles() {
+    let mut state =
+        SubtreeModalState::new(SubtreeModalKind::Copy, "topic".into(), vec!["main".into()]);
+    let theme = Theme::default();
+    for strategy in [
+        SubtreeModalStrategy::AsIs,
+        SubtreeModalStrategy::Accumulate,
+        SubtreeModalStrategy::OwnWorkWave6,
+    ] {
+        state.strategy = strategy;
+        let area = Rect::new(0, 0, 120, 30);
+        let mut buf = Buffer::empty(area);
+        state.draw(area, &mut buf, &theme);
+        for (prefix, selected) in [
+            ("History", strategy == SubtreeModalStrategy::AsIs),
+            ("Work of", strategy == SubtreeModalStrategy::Accumulate),
+            ("Replays", false),
+        ] {
+            let y = (0..30)
+                .find(|&y| {
+                    (0..120)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                        .contains(prefix)
+                })
+                .unwrap();
+            assert_eq!(
+                buf[(5, y)].fg,
+                if selected { theme.text() } else { theme.dim() }
+                    .fg
+                    .unwrap()
+            );
+        }
+    }
+}
+#[test]
+fn p6a3_wave5_designer_polish_red_witness() {
+    let mut modal = SubtreeModalState::new(
+        SubtreeModalKind::Copy,
+        "feat/billing".into(),
+        vec!["main".into()],
+    );
+    modal.place_count = 1;
+    modal.branch_count = 1;
+    modal.commit_count = 1;
+    let view = paint(&modal, 120, 30);
+    assert!(view.contains("From: feat/billing\n") || view.contains("From: feat/billing "));
+    assert!(
+        view.contains("Scope: this worktree and its child worktrees"),
+        "{view}"
+    );
+    assert!(
+        view.contains("Own work — not available yet"),
+        "must not expose Wave 6 internal name: {view}"
+    );
+    assert!(
+        view.contains("1 place · 1 branch · 1 commit"),
+        "must use singular grammar: {view}"
+    );
+    assert!(
+        view.contains("Options:"),
+        "must group options under Options:: {view}"
+    );
+    assert!(
+        view.contains("Include branches not open in any worktree"),
+        "must clarify living branches copy: {view}"
+    );
 }

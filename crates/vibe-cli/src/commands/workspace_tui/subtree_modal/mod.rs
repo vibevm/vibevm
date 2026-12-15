@@ -64,7 +64,7 @@ pub(crate) struct SubtreeModalState {
     pub kind: SubtreeModalKind,
     pub by_place: bool,
     pub source_label: String,
-    pub source_path_crumb: String,
+    pub sample_branch_names: Vec<String>,
     pub place_count: usize,
     pub branch_count: usize,
     pub commit_count: usize,
@@ -94,8 +94,8 @@ impl SubtreeModalState {
         Self {
             kind,
             by_place: true,
+            sample_branch_names: vec![source_label.clone()],
             source_label,
-            source_path_crumb: String::new(),
             place_count: 0,
             branch_count: 0,
             commit_count: 0,
@@ -141,21 +141,23 @@ impl SubtreeModalState {
             ],
         }
     }
-    pub(crate) fn preview(&self) -> &'static str {
-        match self.strategy {
-            SubtreeModalStrategy::AsIs => {
-                "History and folder files stay unchanged · no conflicts possible"
-            }
-            SubtreeModalStrategy::Accumulate => {
-                "Ancestors' work folds into accumulated entry commits · folder files byte-identical · no conflicts possible · subtree becomes independent of old ancestors"
-            }
-            SubtreeModalStrategy::OwnWorkWave6 => "Own work · coming in Wave 6",
+    fn strategy_explanation(&self, strategy: SubtreeModalStrategy) -> String {
+        match strategy {
+            SubtreeModalStrategy::AsIs => format!(
+                "History is kept as it is; the {} still builds on commits of {}",
+                if self.kind == SubtreeModalKind::Copy { "copy" } else { "subtree" },
+                self.source_label
+            ),
+            SubtreeModalStrategy::Accumulate =>
+                "Work of the former parents is folded into the first commit; the subtree no longer depends on them. Files stay byte-identical.".into(),
+            SubtreeModalStrategy::OwnWorkWave6 =>
+                "Replays only this subtree's own commits onto the target.".into(),
         }
     }
     fn cannot_confirm(&self) -> Option<&str> {
         self.blocked_reason.as_deref().or_else(|| {
             if self.strategy == SubtreeModalStrategy::OwnWorkWave6 {
-                Some("Own work is coming in Wave 6")
+                Some("Own work — not available yet")
             } else if self
                 .destinations
                 .get(self.dest_idx)
@@ -169,4 +171,8 @@ impl SubtreeModalState {
             }
         })
     }
+}
+
+fn counted(n: usize, singular: &str, plural: &str) -> String {
+    format!("{n} {}", if n == 1 { singular } else { plural })
 }

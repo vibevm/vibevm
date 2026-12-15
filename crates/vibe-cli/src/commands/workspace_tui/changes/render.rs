@@ -161,27 +161,34 @@ impl ChangesProviderState {
             }
         };
         text(areas[4], buf, &buttons, theme.accent());
-        text(
-            areas[5],
-            buf,
-            "Space: check · d: diff · a: all · n: none · Enter: confirm · Esc: cancel",
-            theme.dim(),
-        );
+        text(areas[5], buf, self.hint(), theme.dim());
     }
 
     fn draw_tree(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let name_w = (area.width / 4).min(40);
-        let size_w = area.width.saturating_sub(name_w).min(8);
+        let size_w = area.width.min(8);
+        // The full-width view reserves room for the complete cache explanation.
+        // With a diff, give filenames a larger share of the narrower tree pane.
+        let name_w = (area.width / if self.diff_preview.is_some() { 3 } else { 4 })
+            .clamp(16, 40)
+            .min(area.width.saturating_sub(size_w + 8));
         let status_w = area.width.saturating_sub(name_w + size_w);
         for (x, width, label) in [
-            (area.x, name_w, "File"),
-            (area.x + name_w, status_w, "Status"),
-            (area.right() - size_w, size_w, "Size"),
+            (
+                area.x,
+                name_w,
+                truncate_cells("File", usize::from(name_w.saturating_sub(1))),
+            ),
+            (
+                area.x + name_w,
+                status_w,
+                truncate_cells("Status", usize::from(status_w.saturating_sub(1))),
+            ),
+            (area.right() - size_w, size_w, right_aligned("Size", size_w)),
         ] {
             text(
                 Rect::new(x, area.y, width, area.height.min(1)),
                 buf,
-                label,
+                &label,
                 theme.dim(),
             );
         }
@@ -264,7 +271,9 @@ impl ChangesProviderState {
             } else {
                 theme.text()
             };
-            let bytes = size(row.size_bytes);
+            let label = truncate_cells(&label, usize::from(name_w.saturating_sub(1)));
+            let detail = truncate_cells(&detail, usize::from(status_w.saturating_sub(1)));
+            let bytes = right_aligned(&size(row.size_bytes), size_w);
             let y = area.y + screen_y as u16;
             text(Rect::new(area.x, y, name_w, 1), buf, &label, style);
             text(
@@ -281,6 +290,30 @@ impl ChangesProviderState {
             );
         }
     }
+}
+
+/// Bound text by terminal cells, keeping combining marks with the retained prefix.
+pub(super) fn truncate_cells(value: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    if Line::raw(value).width() <= width {
+        return value.into();
+    }
+    let mut end = 0;
+    for (index, ch) in value.char_indices() {
+        let next = index + ch.len_utf8();
+        if Line::raw(&value[..next]).width() > width - 1 {
+            break;
+        }
+        end = next;
+    }
+    format!("{}…", &value[..end])
+}
+
+fn right_aligned(value: &str, width: u16) -> String {
+    let value = truncate_cells(value, usize::from(width));
+    format!("{:>w$}", value, w = usize::from(width))
 }
 
 fn text(area: Rect, buf: &mut Buffer, value: &str, style: Style) {

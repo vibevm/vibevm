@@ -64,6 +64,18 @@ pub(crate) struct ChangesProviderState {
 }
 
 impl ChangesProviderState {
+    fn hint(&self) -> &'static str {
+        match self.mode {
+            ChangesMode::CarryOutsideGit { .. } => {
+                "Space: check · d: diff · a: all · n: none · Enter: confirm · Esc: cancel"
+            }
+            ChangesMode::CommitSelected if self.commit_message.is_none() => {
+                "Space: check · d: diff · a: all · n: none · Enter: next · Esc: cancel"
+            }
+            ChangesMode::CommitSelected => "Type message · Enter: commit · Esc: back",
+        }
+    }
+
     pub(crate) fn for_carry(
         repo: &RepoContext,
         source_root: &Path,
