@@ -77,6 +77,53 @@ fn loaded(path: &Path) -> BranchesState {
     state
 }
 #[test]
+fn branches_columns_and_list_left_right_navigation() {
+    let dir = repo();
+    create(dir.path(), "topic", "main");
+    let mut state = loaded(dir.path());
+    select(&mut state, "main");
+    let parent = "refs/heads/main";
+    let child = "refs/heads/topic";
+    let child_visible = |state: &BranchesState| {
+        state
+            .visible_rows()
+            .iter()
+            .any(|(i, _, _)| state.inventory.as_ref().unwrap().nodes[*i].full_ref == child)
+    };
+    assert!(!state.columns_mode);
+    assert!(child_visible(&state));
+    press(&mut state, K::Left, M::NONE);
+    assert!(state.collapsed.contains(parent));
+    assert!(!child_visible(&state));
+    assert_eq!(state.selected_ref.as_deref(), Some(parent));
+    press(&mut state, K::Right, M::NONE);
+    assert!(!state.collapsed.contains(parent));
+    assert!(child_visible(&state));
+    assert_eq!(state.selected_ref.as_deref(), Some(parent));
+    press(&mut state, K::Right, M::NONE);
+    assert_eq!(state.selected_ref.as_deref(), Some(child));
+    press(&mut state, K::Left, M::NONE);
+    assert_eq!(state.selected_ref.as_deref(), Some(parent));
+
+    press(&mut state, K::Left, M::NONE);
+    press(&mut state, K::Char('v'), M::NONE);
+    assert!(state.columns_mode);
+    press(&mut state, K::Right, M::NONE);
+    assert_eq!(state.selected_ref.as_deref(), Some(child));
+    assert!(!state.collapsed.contains(parent));
+    let view = rendered(&state, 180);
+    assert!(view.contains("Columns · main ▸ topic"), "{view}");
+    assert!(
+        view.lines().any(|line| {
+            let columns: Vec<_> = line.split('▌').collect();
+            columns.len() == 3 && columns[1].contains("main") && columns[2].contains("topic")
+        }),
+        "{view}"
+    );
+    press(&mut state, K::Left, M::NONE);
+    assert_eq!(state.selected_ref.as_deref(), Some(parent));
+}
+#[test]
 fn branches_tree_where_home_highlight_columns_b5_and_narrow_fallback() {
     let dir = repo();
     let p = dir.path();

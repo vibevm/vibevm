@@ -100,6 +100,32 @@ impl BranchesState {
                 }
             }
             K::Up | K::Down => self.move_selection(if key.code == K::Up { -1 } else { 1 }),
+            K::Right | K::Left => {
+                if let Some(inv) = &self.inventory
+                    && let Some(n) = inv
+                        .nodes
+                        .iter()
+                        .find(|n| Some(&n.full_ref) == self.selected_ref.as_ref())
+                {
+                    if key.code == K::Right {
+                        if let Some(&child) = n.children.first() {
+                            let expand_only =
+                                !self.columns_mode && self.collapsed.contains(&n.full_ref);
+                            self.collapsed.remove(&n.full_ref);
+                            if !expand_only {
+                                self.selected_ref = Some(inv.nodes[child].full_ref.clone());
+                            }
+                        }
+                    } else if !self.columns_mode
+                        && !n.children.is_empty()
+                        && !self.collapsed.contains(&n.full_ref)
+                    {
+                        self.collapsed.insert(n.full_ref.clone());
+                    } else if let Some(parent) = n.parent_index {
+                        self.selected_ref = Some(inv.nodes[parent].full_ref.clone());
+                    }
+                }
+            }
             K::Enter => {
                 if let Some(n) = self.selected_node()
                     && let Some(anchor) = self.node_anchor(n)
