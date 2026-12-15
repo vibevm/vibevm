@@ -11,6 +11,19 @@ pub(crate) struct Job {
 }
 pub(crate) enum Reply {
     Snapshot(Box<Snapshot>),
+    ThreeWay(Box<vibe_wt::git_client::ThreeWayFile>),
+    ShelfPreview {
+        shelf_id: String,
+        files: Vec<vibe_wt::shelf::ShelfPreviewFile>,
+    },
+    StashPreview {
+        index: usize,
+        diff: String,
+    },
+    ConflictSaved(String),
+    Shelved(vibe_wt::shelf::SelectiveShelfReport),
+    Unshelved(vibe_wt::shelf::ShelfRestoreOutcome),
+    StashResult(String),
     Diff(String, bool, DiffView),
     DiffAndHunks {
         rel_path: String,
@@ -51,13 +64,7 @@ impl CommitWorker {
             .name("vwt-commit-worker".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    let mutation = matches!(
-                        job.command,
-                        Command::RunCommitExt { .. }
-                            | Command::RunUndo { .. }
-                            | Command::RunRollback { .. }
-                            | Command::Mutate { .. }
-                    );
+                    let mutation = job.command.is_mutation();
                     let commit = matches!(job.command, Command::RunCommitExt { .. });
                     if !mutation && job.cancel.load(Ordering::Acquire) {
                         continue;
@@ -94,6 +101,7 @@ pub(crate) struct Snapshot {
     pub(crate) target_counts: Option<(usize, usize)>,
     pub(crate) remote: Option<RemoteAheadBehind>,
     pub(crate) shelves: Vec<ShelfManifest>,
+    pub(crate) stashes: Vec<vibe_wt::shelf::GitStashEntry>,
     pub(crate) recent_messages: Vec<String>,
 }
 impl Snapshot {
@@ -116,6 +124,13 @@ impl CommitScreenState {
             return;
         }
         match confirmation.action {
+            DangerAction::Abort => self.mutate(Mutation::Abort, selector, lang),
+            DangerAction::DeleteShelf { shelf_id } => {
+                self.run_shelf_command(Command::RunDeleteShelf { shelf_id }, selector, lang)
+            }
+            DangerAction::DropStash { index } => {
+                self.run_shelf_command(Command::RunStashDrop { index }, selector, lang)
+            }
             DangerAction::Rollback {
                 selection,
                 known_paths,
@@ -149,7 +164,14 @@ impl CommitScreenState {
         if reply.mutation {
             self.busy = false;
         }
-        match reply.result {
+        let result = match reply.result {
+            Ok(result) => match self.accept_shelf_reply(result) {
+                Some(result) => Ok(result),
+                None => return,
+            },
+            Err(e) => Err(e),
+        };
+        match result {
             Err(e) => {
                 if reply.commit {
                     if e.contains("amend preview drifted") {

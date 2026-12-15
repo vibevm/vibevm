@@ -16,7 +16,7 @@ fn short_ref(s: &str) -> String {
             .unwrap_or(s),
     )
 }
-fn menu_labels(l: UiLang) -> [&'static str; 10] {
+fn menu_labels(l: UiLang) -> [&'static str; 17] {
     [
         l.tr("New changelist", "Новый список"),
         l.tr("Rename changelist", "Переименовать список"),
@@ -28,6 +28,13 @@ fn menu_labels(l: UiLang) -> [&'static str; 10] {
         l.tr("Refresh", "Обновить"),
         l.tr("Add to .gitignore", "Добавить в .gitignore"),
         l.tr("Add to .git/info/exclude", "Добавить в .git/info/exclude"),
+        l.tr("Shelve selected changes", "Отложить выбранное"),
+        l.tr("Unshelve", "Вернуть с полки"),
+        l.tr("Unshelve (keep copy)", "Вернуть с полки (сохранить копию)"),
+        l.tr("Delete shelf", "Удалить полку"),
+        l.tr("Apply stash", "Применить stash"),
+        l.tr("Pop stash", "Извлечь stash"),
+        l.tr("Drop stash", "Удалить stash"),
     ]
 }
 pub(super) fn hook_name(error: &str) -> &str {
@@ -84,6 +91,13 @@ pub(super) struct Confirmation {
 }
 pub(super) type ConfirmAction = DangerAction;
 pub(super) enum DangerAction {
+    Abort,
+    DeleteShelf {
+        shelf_id: String,
+    },
+    DropStash {
+        index: usize,
+    },
     Rollback {
         selection: SelectionSet,
         known_paths: Vec<String>,
@@ -111,6 +125,18 @@ impl CommitScreenState {
     #[rustfmt::skip] // Keep bilingual presentation expressions together.
     fn danger_text(&self, c: &Confirmation, l: UiLang) -> (&'static str, &'static str, String) {
         let (action, button, text) = match &c.action {
+            DangerAction::Abort => (
+                self.abort_label(l), l.tr("Abort operation", "Прервать операцию"),
+                vec![l.tr("Changes from the in-progress operation will be discarded.", "Изменения незавершённой операции будут отброшены.").into()],
+            ),
+            DangerAction::DeleteShelf { .. } => (
+                l.tr("Delete shelf", "Удалить полку"), l.tr("Delete shelf", "Удалить полку"),
+                vec![l.tr("The saved shelf will be deleted.", "Сохранённая полка будет удалена.").into()],
+            ),
+            DangerAction::DropStash { index } => (
+                l.tr("Drop stash", "Удалить stash"), l.tr("Drop stash", "Удалить stash"),
+                vec![format!("stash@{{{index}}}"), l.tr("A backup ref is kept.", "Резервная ссылка сохраняется.").into()],
+            ),
             ConfirmAction::Rollback { selection, known_paths } => {
                 let paths = selection.resolve_selected_paths(known_paths);
                 let mut lines = vec![format!("{}: {}", l.tr("Roll back files", "Откатить файлы"), paths.len())];
@@ -164,6 +190,11 @@ impl CommitScreenState {
             return;
         };
         let (title, text) = match overlay {
+            Overlay::ConflictResolver(modal) => { modal.draw(area, buf, theme, l); return; }
+            Overlay::ShelveTitle(text) => (
+                l.tr("Shelf title (optional)", "Название полки (необязательно)").into(),
+                format!("{}|\n[ {} ]", clean_text(text), l.tr("Shelve", "Отложить")),
+            ),
             Overlay::HookOutput { title, output, .. } => (
                 if matches!(l, UiLang::Ru) {
                     format!("Хук {title} не пройден")
@@ -271,6 +302,10 @@ impl CommitScreenState {
         }
     }
     pub(super) fn overlay_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) {
+        if self.conflict_resolver_open() {
+            self.resolver_key(key, selector, lang);
+            return;
+        }
         if key.modifiers != M::NONE
             && !(key.modifiers == M::SHIFT && matches!(key.code, K::Char(_) | K::BackTab))
         {
@@ -303,7 +338,7 @@ impl CommitScreenState {
             return;
         }
         match &mut overlay {
-            Overlay::DangerConfirm(_) => unreachable!(),
+            Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => unreachable!(),
             Overlay::HookOutput { scroll, output, .. } => match key.code {
                 K::Enter => return,
                 K::Up => *scroll = scroll.saturating_sub(1),
@@ -332,10 +367,12 @@ impl CommitScreenState {
                     _ => {}
                 }
             }
-            Overlay::Filter | Overlay::New(_) | Overlay::Rename(_, _) if key.code != K::Enter => {
+            Overlay::Filter | Overlay::New(_) | Overlay::Rename(_, _) | Overlay::ShelveTitle(_)
+                if key.code != K::Enter =>
+            {
                 let text = match &mut overlay {
                     Overlay::Filter => &mut self.filter,
-                    Overlay::New(s) | Overlay::Rename(_, s) => s,
+                    Overlay::New(s) | Overlay::Rename(_, s) | Overlay::ShelveTitle(s) => s,
                     _ => unreachable!(),
                 };
                 match key.code {
@@ -345,6 +382,10 @@ impl CommitScreenState {
                     }
                     _ => {}
                 }
+            }
+            Overlay::ShelveTitle(text) => {
+                self.shelve_title(text.clone(), selector, lang);
+                return;
             }
             Overlay::Filter => return,
             Overlay::New(text) => {

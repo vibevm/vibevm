@@ -159,7 +159,7 @@ impl CommitScreenState {
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, lang: UiLang) -> CommitAction {
         if let Event::Paste(text) = event {
             match &mut self.overlay {
-                Some(Overlay::New(s) | Overlay::Rename(_, s)) => {
+                Some(Overlay::New(s) | Overlay::Rename(_, s) | Overlay::ShelveTitle(s)) => {
                     s.extend(text.chars().filter(|c| !c.is_control()))
                 }
                 Some(Overlay::Filter) => {
@@ -192,6 +192,9 @@ impl CommitScreenState {
             return CommitAction::Handled;
         }
         match (key.code, key.modifiers) {
+            (K::Char('s'), M::ALT) if self.focus != CommitFocus::Message => {
+                self.request_shelve(selector, lang)
+            }
             (K::Char('h'), M::ALT) => self.overlay = Some(Overlay::History(0)),
             (K::F(8), M::NONE) if self.focus != CommitFocus::Message => {
                 self.request_rollback(selector, lang);
@@ -326,6 +329,7 @@ impl CommitScreenState {
         });
         (0..10)
             .filter(|i| (!matches!(i, 5 | 6) || self.conflict_active()) && (*i < 8 || untracked))
+            .chain(self.shelf_menu_indices())
             .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
@@ -347,6 +351,9 @@ impl CommitScreenState {
     }
     fn tree_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) -> CommitAction {
         if key.modifiers != M::NONE {
+            return CommitAction::Handled;
+        }
+        if self.special_tree_key(key.code, selector, lang) {
             return CommitAction::Handled;
         }
         let rows = self.rows();
@@ -457,8 +464,9 @@ impl CommitScreenState {
             2 => self.mutate(Mutation::Delete(id), selector, lang),
             3 => self.mutate(Mutation::Active(id), selector, lang),
             4 => self.open_move(),
-            5 => self.mutate(Mutation::Continue, selector, lang),
-            6 => self.mutate(Mutation::Abort, selector, lang),
+            5 if self.conflict_active() => self.mutate(Mutation::Continue, selector, lang),
+            6 if self.conflict_active() => self.danger(DangerAction::Abort, selector, lang),
+            10..=16 => self.shelf_menu(index, selector, lang),
             8 | 9 => {
                 if let Some(path) = self.current_path().filter(|_| indices.contains(&index)) {
                     self.mutate(

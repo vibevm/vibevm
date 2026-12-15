@@ -18,6 +18,39 @@ pub(crate) enum Mutation {
 }
 pub(crate) enum Command {
     LoadSnapshot,
+    LoadThreeWay {
+        rel_path: String,
+    },
+    LoadShelfPreview {
+        shelf_id: String,
+    },
+    LoadStashPreview {
+        index: usize,
+    },
+    SaveConflict {
+        rel_path: String,
+        resolution: ConflictResolution,
+    },
+    RunShelveSelected {
+        selection: SelectionSet,
+        known_paths: Vec<String>,
+        title: Option<String>,
+        keep_local: bool,
+    },
+    RunUnshelve {
+        shelf_id: String,
+        keep_shelf: bool,
+    },
+    RunDeleteShelf {
+        shelf_id: String,
+    },
+    RunStashApply {
+        index: usize,
+        pop: bool,
+    },
+    RunStashDrop {
+        index: usize,
+    },
     #[cfg_attr(not(test), allow(dead_code))] // Legacy inspection API used by existing clients.
     LoadDiff {
         rel_path: String,
@@ -194,7 +227,9 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                     .collect()
             })
             .unwrap_or_default();
+        let stashes = vibe_wt::shelf::list_git_stashes(&repo.worktree_root).unwrap_or_default();
         Ok(Snapshot {
+            stashes,
             repo,
             lists,
             place_id,
@@ -208,7 +243,69 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
     })
 }
 pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
+    use vibe_wt::shelf::*;
     match command {
+        Command::LoadThreeWay { rel_path } => vibe_wt::git::audit::without_preview_writes(|| {
+            let repo = RepoContext::discover(root)?;
+            inspect_three_way_conflict(&repo, root, &rel_path).map(|f| Reply::ThreeWay(Box::new(f)))
+        }),
+        Command::LoadShelfPreview { shelf_id } => {
+            vibe_wt::git::audit::without_preview_writes(|| {
+                let repo = RepoContext::discover(root)?;
+                let files = inspect_shelf_preview(&repo.git_common_dir, &shelf_id)?;
+                Ok(Reply::ShelfPreview { shelf_id, files })
+            })
+        }
+        Command::LoadStashPreview { index } => vibe_wt::git::audit::without_preview_writes(|| {
+            let diff = preview_git_stash_diff(root, index)?;
+            Ok(Reply::StashPreview { index, diff })
+        }),
+        Command::SaveConflict {
+            rel_path,
+            resolution,
+        } => {
+            save_resolved_conflict(root, &rel_path, resolution)?;
+            Ok(Reply::ConflictSaved(rel_path))
+        }
+        Command::RunShelveSelected {
+            selection,
+            known_paths,
+            title,
+            keep_local,
+        } => shelve_selected(
+            root,
+            &selection,
+            &known_paths,
+            &ShelveSelectedOptions {
+                title,
+                keep_local,
+                dry_run: false,
+            },
+        )
+        .map(Reply::Shelved),
+        Command::RunUnshelve {
+            shelf_id,
+            keep_shelf,
+        } => unshelve_selected(
+            root,
+            &shelf_id,
+            &UnshelveSelectedOptions {
+                paths: None,
+                keep_shelf,
+                dry_run: false,
+            },
+        )
+        .map(Reply::Unshelved),
+        Command::RunDeleteShelf { shelf_id } => {
+            delete_shelf_safe(root, &shelf_id, false)?;
+            Ok(Reply::Mutated)
+        }
+        Command::RunStashApply { index, pop } => {
+            apply_git_stash(root, index, pop, false).map(Reply::StashResult)
+        }
+        Command::RunStashDrop { index } => {
+            drop_git_stash_with_backup(root, index, false).map(Reply::StashResult)
+        }
         Command::RunRollback {
             selection,
             known_paths,

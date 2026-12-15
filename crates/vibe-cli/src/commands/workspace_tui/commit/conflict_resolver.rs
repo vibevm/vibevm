@@ -9,6 +9,9 @@ use ratatui_crossterm::crossterm::event::{
 };
 use ratatui_widgets::{block::Block, paragraph::Paragraph};
 use std::cell::Cell;
+use vibe_wt::git_client::{
+    ChunkKind, ConflictFileKind, ConflictResolution, ConflictSide, ThreeWayFile,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolverLayout {
@@ -46,10 +49,14 @@ pub struct ResolverChunk {
 pub enum ResolverAction {
     Handled,
     SaveResolved(Vec<String>),
+    ChooseWhole(ConflictResolution),
     Close,
 }
 pub struct ConflictResolverModal {
-    rel_path: String,
+    pub(super) rel_path: String,
+    kind: ConflictFileKind,
+    eol: String,
+    has_trailing_eol: bool,
     ours_label: String,
     theirs_label: String,
     chunks: Vec<ResolverChunk>,
@@ -68,6 +75,9 @@ impl ConflictResolverModal {
         chunks: Vec<ResolverChunk>,
     ) -> Self {
         Self {
+            kind: ConflictFileKind::BothModified,
+            eol: String::from("\n"),
+            has_trailing_eol: false,
             rel_path,
             ours_label,
             theirs_label,
@@ -79,6 +89,64 @@ impl ConflictResolverModal {
             notice: None,
             last_layout: Cell::new(ResolverLayout::ThreeColumn),
         }
+    }
+    pub fn from_three_way(file: &ThreeWayFile, ours_label: String, theirs_label: String) -> Self {
+        let chunks = file
+            .chunks
+            .iter()
+            .map(|c| ResolverChunk {
+                id: c.id,
+                kind: match c.kind {
+                    ChunkKind::Common => ResolverChunkKind::Common,
+                    ChunkKind::OursOnly => ResolverChunkKind::OursOnly,
+                    ChunkKind::TheirsOnly => ResolverChunkKind::TheirsOnly,
+                    ChunkKind::BothSame => ResolverChunkKind::BothSame,
+                    ChunkKind::Conflict => ResolverChunkKind::Conflict,
+                },
+                ours: c.ours.clone(),
+                theirs: c.theirs.clone(),
+                result: c.result.clone(),
+                resolved: c.resolved,
+            })
+            .collect();
+        let mut modal = Self::new(file.rel_path.clone(), ours_label, theirs_label, chunks);
+        modal.kind = file.kind;
+        modal.eol = file.eol.clone();
+        modal.has_trailing_eol = file.has_trailing_eol;
+        modal.cursor = modal.chunks.iter().position(|c| !c.resolved).unwrap_or(0);
+        modal
+    }
+    pub(super) fn resolved_bytes(&self, lines: &[String]) -> Vec<u8> {
+        let mut text = lines.join(&self.eol);
+        if self.has_trailing_eol && !lines.is_empty() {
+            text.push_str(&self.eol);
+        }
+        text.into_bytes()
+    }
+    fn whole_description(&self, l: UiLang) -> Option<&str> {
+        Some(match self.kind {
+            ConflictFileKind::ModifyDelete {
+                kept_side: ConflictSide::Ours,
+            } => l.tr(
+                "Modify/delete: theirs deleted the file",
+                "Изменение/удаление: их сторона удалила файл",
+            ),
+            ConflictFileKind::ModifyDelete {
+                kept_side: ConflictSide::Theirs,
+            } => l.tr(
+                "Modify/delete: ours deleted the file",
+                "Изменение/удаление: наша сторона удалила файл",
+            ),
+            ConflictFileKind::Binary => l.tr(
+                "Binary conflict: choose a whole file",
+                "Двоичный конфликт: выберите файл целиком",
+            ),
+            ConflictFileKind::Special => l.tr(
+                "Special conflict (symlink or submodule): choose a side",
+                "Особый конфликт (ссылка или подмодуль): выберите сторону",
+            ),
+            _ => return None,
+        })
     }
     pub fn unresolved_chunks(&self) -> usize {
         self.chunks.iter().filter(|c| !c.resolved).count()
@@ -145,6 +213,23 @@ impl ConflictResolverModal {
     pub fn handle_key(&mut self, key: KeyEvent, lang: UiLang) -> ResolverAction {
         if key.kind != KeyEventKind::Press {
             return ResolverAction::Handled;
+        }
+        if self.whole_description(lang).is_some() {
+            return match (key.code, key.modifiers) {
+                (K::Esc, M::NONE) => ResolverAction::Close,
+                (K::Char('1'), M::NONE) => {
+                    ResolverAction::ChooseWhole(ConflictResolution::AcceptOurs)
+                }
+                (K::Char('2'), M::NONE) => {
+                    ResolverAction::ChooseWhole(ConflictResolution::AcceptTheirs)
+                }
+                (K::Char('d'), M::NONE)
+                    if matches!(self.kind, ConflictFileKind::ModifyDelete { .. }) =>
+                {
+                    ResolverAction::ChooseWhole(ConflictResolution::DeleteFile)
+                }
+                _ => ResolverAction::Handled,
+            };
         }
         if let Some(mut editor) = self.editor.take() {
             if key.code == K::Esc || (key.code == K::Char('e') && key.modifiers == M::CONTROL) {
@@ -241,6 +326,23 @@ impl ConflictResolverModal {
         Paragraph::new(header)
             .style(theme.title())
             .render(Rect::new(area.x, area.y, area.width, 1), buf);
+        if let Some(description) = self.whole_description(lang) {
+            let mut lines = vec![
+                Line::raw(description),
+                Line::raw(lang.tr(
+                    "1: Keep ours · 2: Keep theirs · Esc: close",
+                    "1: Оставить наше · 2: Оставить их · Esc: закрыть",
+                )),
+            ];
+            if matches!(self.kind, ConflictFileKind::ModifyDelete { .. }) {
+                lines.push(Line::raw(lang.tr("d: Delete file", "d: Удалить файл")));
+            }
+            Paragraph::new(lines).render(
+                Rect::new(area.x, area.y + 2, area.width, area.height - 2),
+                buf,
+            );
+            return;
+        }
         let one = layout == ResolverLayout::OneColumn;
         if one {
             let labels = [

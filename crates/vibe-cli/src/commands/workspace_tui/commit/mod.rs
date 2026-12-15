@@ -4,8 +4,12 @@ specmark::scope!(
 );
 pub(crate) mod conflict_resolver;
 mod modals;
+mod shelf_view;
+use shelf_view::{Preview, RequestedTarget};
 #[cfg(test)]
 mod tests_w3a;
+#[cfg(test)]
+mod tests_w3b;
 use modals::*;
 mod diff_render;
 mod input;
@@ -64,6 +68,8 @@ pub(crate) enum CommitDiffMode {
     SideBySide,
 }
 enum Overlay {
+    ConflictResolver(conflict_resolver::ConflictResolverModal),
+    ShelveTitle(String),
     History(usize),
     Filter,
     New(String),
@@ -81,6 +87,8 @@ enum Overlay {
 #[derive(Default)]
 pub(crate) struct CommitScreenState {
     root: Option<PathBuf>,
+    requested: Option<RequestedTarget>,
+    preview: Option<Preview>,
     snapshot: Option<Snapshot>,
     focus: CommitFocus,
     grouping: CommitGrouping,
@@ -260,6 +268,14 @@ impl CommitScreenState {
             self.overlay = None;
             self.focus = CommitFocus::Tree;
         }
+        self.requested = None;
+        self.preview = None;
+        if matches!(
+            self.overlay,
+            Some(Overlay::ConflictResolver(_) | Overlay::ShelveTitle(_))
+        ) {
+            self.overlay = None;
+        }
         self.root = Some(root);
         self.diff = None;
         self.raw_hunks.clear();
@@ -314,6 +330,9 @@ impl CommitScreenState {
     }
     fn request_diff(&mut self, reveal: bool) {
         if self.busy {
+            return;
+        }
+        if self.request_shelf_preview() {
             return;
         }
         if self.historical_row() {
@@ -386,6 +405,15 @@ impl CommitScreenState {
             return vec![];
         };
         let mut rows = vec![];
+        let conflicts = &s.repo.conflicts;
+        if conflicts.in_progress.is_some() || !conflicts.entries.is_empty() {
+            let paths = conflicts
+                .entries
+                .iter()
+                .map(|e| e.rel_path.clone())
+                .collect();
+            self.group_rows(&mut rows, "conflicts", "", None, paths, 1);
+        }
         if let Some(p) = self.amend_preview.as_ref().filter(|_| self.amend) {
             if !p.changed_paths.is_empty() {
                 self.group_rows(
@@ -397,15 +425,6 @@ impl CommitScreenState {
                     7,
                 );
             }
-        }
-        let conflicts = &s.repo.conflicts;
-        if conflicts.in_progress.is_some() || !conflicts.entries.is_empty() {
-            let paths = conflicts
-                .entries
-                .iter()
-                .map(|e| e.rel_path.clone())
-                .collect();
-            self.group_rows(&mut rows, "conflicts", "", None, paths, 1);
         }
         for list in &s.lists.lists {
             self.group_rows(
@@ -430,35 +449,7 @@ impl CommitScreenState {
             .map(|e| e.rel_path.clone())
             .collect();
         self.group_rows(&mut rows, "untracked", "", None, paths, 4);
-        rows.push(Row {
-            key: "shelves".into(),
-            label: String::new(),
-            depth: 0,
-            path: None,
-            list: None,
-            paths: vec![],
-            category: 5,
-        });
-        if !self.collapsed.contains("shelves") {
-            for shelf in &s.shelves {
-                let paths: std::collections::BTreeSet<_> = shelf
-                    .staged_entries
-                    .iter()
-                    .chain(&shelf.working_entries)
-                    .chain(&shelf.untracked_entries)
-                    .map(|e| e.path.clone())
-                    .collect();
-                rows.push(Row {
-                    key: String::new(),
-                    label: shelf.branch.clone(),
-                    depth: 1,
-                    path: None,
-                    list: None,
-                    paths: paths.into_iter().collect(),
-                    category: 6,
-                });
-            }
-        }
+        self.shelf_rows(&mut rows);
         rows
     }
     fn group_rows(
@@ -531,7 +522,13 @@ impl CommitScreenState {
                     path: Some(path.clone()),
                     list: list.map(str::to_owned),
                     paths: vec![path.clone()],
-                    category: if category == 7 { 7 } else { 0 },
+                    category: if category == 1 {
+                        8
+                    } else if category == 7 {
+                        7
+                    } else {
+                        0
+                    },
                 });
             }
         }
