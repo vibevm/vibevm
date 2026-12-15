@@ -1,0 +1,41 @@
+{
+  "title": "Быстрый старт: первый час",
+  "lede": "Путь от чистой машины до первого сохранённого изменения: получить инструмент, найти три расположения, с которыми работает Codkit, загрузить дерево форка, отредактировать файл и сохранить его в набор патчей.",
+  "sections": [
+    {
+      "id": "requirements",
+      "h": "Что понадобится",
+      "html": "<p>Codkit — инструмент командной строки. Ему нужны Node.js 22.6 или новее, git 2.40 или новее и git-lfs 3.0 или новее. Он хранит ваши изменения большого апстрима (например, VS Code) как <strong>набор патчей</strong>: Git-репозиторий, в котором лежат только ваши изменения, отдельно от исходников апстрима.</p><p>Установите инструмент по <a href=\"../install/\">странице установки</a>. Либо <code>codkit</code> лежит в <code>PATH</code>, либо вы вызываете лаунчер по полному пути: <code>&lt;codkit-tool-root&gt;/bin/codkit</code> (в PowerShell: <code>&amp; &lt;codkit-tool-root&gt;\\bin\\codkit.ps1</code>). В примерах ниже используется короткая форма.</p>"
+    },
+    {
+      "id": "three-locations",
+      "h": "Три расположения",
+      "html": "<p>Codkit работает с тремя каталогами, которые не пересекаются: установка Codkit (<em>tool root</em>), репозиторий набора патчей (ваши изменения, пин и история) и <strong>дерево форка</strong> — чекаут апстрима с применённым набором патчей. Править нужно в дереве форка; после <code>save</code> истина снова в наборе патчей. Подробности — на <a href=\"../concepts/\">странице о модели</a>.</p><p>Два внешних пути Codkit не угадывает по текущему каталогу. Задайте каждый флагом (<code>--patches-dir</code>, <code>--fork-dir</code>), переменной окружения (<code>CODKIT_PATCHES_DIR</code>, <code>CODKIT_FORK_DIR</code>) или в <code>~/.codkit/settings.json</code>. Флаг сильнее переменной, переменная сильнее файла. Файл настроек выглядит так:</p><pre class=\"conf\">{\n\t\"codkitSettings\": 1,\n\t\"forkDir\": \"/absolute/path/to/fork-tree\",\n\t\"patchesDir\": \"/absolute/path/to/patch-set\"\n}</pre>"
+    },
+    {
+      "id": "where",
+      "h": "Проверьте расположения",
+      "html": "<p>Перед любой другой командой выполните:</p><pre class=\"term\">$ codkit --json where</pre><p>Ответ — JSON-конверт. Найдите в нём <code>codkit.schema: 2</code> и три корня: <code>roots.tool.path</code>, <code>roots.patches.path</code>, <code>roots.fork.path</code>, а рядом — откуда взято каждое значение и существует ли путь. Три корня должны попарно не пересекаться. Поле <code>codkit.type</code> называет тип проекта, объявленный набором патчей.</p><p>Если команда завершилась с кодом <code>2</code> и <code>CK-E-CONFIG</code> или <code>CK-E-TYPE-UNKNOWN</code>, набор патчей объявляет тип, которого эта установка не знает. Список типов установки печатает <code>codkit types</code>.</p>"
+    },
+    {
+      "id": "load",
+      "h": "Получите дерево форка",
+      "html": "<p>Если в <code>where</code> для корня форка стоит <code>exists: no</code>, склонируйте апстрим с адреса, одобренного в вашей команде:</p><pre class=\"term\">$ codkit clone --from &lt;approved-url&gt;\n$ codkit check-tree --require-clean\n$ codkit load</pre><p><code>clone</code> делает чекаут пина — точного коммита апстрима, на котором построен набор патчей. <code>check-tree --require-clean</code> печатает таблицу из строк <code>ok</code>, если дерево пригодно. <code>load</code> приводит дерево к пину и применяет набор патчей; он завершается строкой <code>applied ...</code> или <code>up to date</code> и кодом <code>0</code>. Код <code>2</code> приходит с <code>hint</code>: выполните, что он говорит, и повторите команду.</p>"
+    },
+    {
+      "id": "first-change",
+      "h": "Сделайте одно изменение",
+      "html": "<p>Откройте дерево форка в редакторе и измените файл в области вашего собственного кода (слой <em>own</em>, корень — <code>typeConfig.ownRoot</code> набора патчей). Затем спросите Codkit, что он видит:</p><pre class=\"term\">$ codkit status</pre><p>Код <code>1</code> здесь ожидаем: статус перечисляет ваше изменение в строке <code>own code</code> как работу, которой ещё нет в наборе патчей. Неожиданный путь в списке — повод остановиться и разобраться, откуда он взялся, прежде чем сохранять.</p><p>Изменение файла апстрима устроено иначе: оно должно стоять внутри <strong>маркера</strong> — пары комментариев <code>codkit:begin</code> и <code>codkit:end</code>. Как его создать, показано на <a href=\"../daily/\">странице о ежедневной работе</a>.</p>"
+    },
+    {
+      "id": "save",
+      "h": "Сохраните",
+      "html": "<pre class=\"term\">$ codkit save\nsaved N file(s)\n$ codkit status\n$ codkit verify</pre><p><code>save</code> переносит вашу работу из дерева форка в набор патчей, обычно в <code>delta/own</code>. Теперь <code>status</code> завершается с кодом <code>0</code>, а <code>git -C &lt;patch-set&gt; diff</code> показывает то же изменение обычным диффом. <code>verify</code> проверяет набор патчей по правилам и даёт <code>0</code>, когда всё согласовано; код <code>1</code> печатает каждую находку с файлом, строкой и подсказкой.</p><p>Закоммитьте результат в набор патчей обычным git либо используйте <code>codkit save --commit --message \"&lt;message&gt;\"</code>.</p><div class=\"note\"><p>Пока вы не выполнили <code>save</code>, <code>codkit load</code> откажет с <code>CK-E-DIRTY-TREE</code>. Это защита: несохранённая работа не будет затёрта.</p></div>"
+    },
+    {
+      "id": "next",
+      "h": "Что читать дальше",
+      "html": "<ul><li><a href=\"../concepts/\">Модель</a> объясняет, на чём держатся эти шаги.</li><li><a href=\"../daily/\">Ежедневная работа</a> описывает обычный рабочий день и частые отказы.</li><li><a href=\"../interventions/\">Вмешательства</a> помогают выбрать, где должно жить изменение поведения апстрима.</li></ul>"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+ "title": "Поширені запитання",
+ "lede": "Короткі відповіді на те, що новачки питають першим: що таке Codkit, де що лежить, чому команда відмовила і що можна автоматизації.",
+ "sections": [
+  {
+   "id": "basics",
+   "h": "Основи",
+   "html": "<p><strong>Що таке Codkit одним реченням?</strong></p><p>Консольний інструмент, який зберігає ваші зміни великого апстриму (VS Code, Eclipse Theia, розширення VS Code, npm-пакет чи будь-який Git-репозиторій) як структурований набір патчів окремо від дерева апстриму. Він працює поверх Git і не замінює його. Див. <a href=\"../concepts/\">основні поняття</a>.</p><p><strong>Що потрібно встановити?</strong></p><p>Node.js 22.6 або новіший, git 2.40 або новіший і git-lfs 3.0 або новіший. Див. <a href=\"../install/\">встановлення</a>.</p><p><strong>Як отримати довідку?</strong></p><p>Запустіть <code>codkit</code> без аргументів. Глобального <code>--help</code> немає: у більшості команд <code>--help</code> — помилка використання з кодом <code>2</code>. Виняток — <code>codkit imageset --help</code>.</p><p><strong>Який тип проєкту оголошувати?</strong></p><p>Той, що відповідає вашому апстриму: <code>vscode</code>, <code>theia</code>, <code>vscode-extension</code>, <code>npm-package</code> або <code>generic</code>. Що є у вашій установці, покаже <code>codkit types</code>. Див. <a href=\"../project-types/\">типи проєктів</a>.</p>"
+  },
+  {
+   "id": "locations",
+   "h": "Де що лежить",
+   "html": "<p><strong>Які каталоги використовує Codkit?</strong></p><p>Три незалежні: установка Codkit, репозиторій набору патчів і дерево форка. Вони не повинні перетинатися. Три обрані корені показує <code>codkit --json where</code>.</p><p><strong>Як сказати Codkit, де дерево форка і набір патчів?</strong></p><p>Прапорцями <code>--fork-dir</code> і <code>--patches-dir</code>, змінними <code>CODKIT_FORK_DIR</code> і <code>CODKIT_PATCHES_DIR</code> або полями <code>forkDir</code> і <code>patchesDir</code> у <code>~/.codkit/settings.json</code> — у такому порядку пріоритету. З поточного каталогу Codkit нічого не вгадує.</p>"
+  },
+  {
+   "id": "edits",
+   "h": "Правки та відмови",
+   "html": "<p><strong><code>load</code> відмовляє з <code>CK-E-DIRTY-TREE</code>. Що робити?</strong></p><p>У дереві є невитягнута робота. Виконайте <code>codkit status</code>, потім <code>codkit save</code> для того, що треба зберегти. Щоб скинути коміти дерева свідомо, використайте <code>codkit load --discard</code>: вони лишаються досяжними під <code>refs/codkit/consumed/</code>. Після <code>overlay apply</code> дерево повертає в режим розробки <code>codkit load --fresh</code>.</p><p><strong><code>save</code> пише, що hunk поза маркером. Чому?</strong></p><p>Codkit дозволяє змінювати апстримні файли лише всередині парних маркерних блоків <code>codkit:begin</code> / <code>codkit:end</code>, а патч не має права видаляти рядок апстриму. Перенесіть правку в блок, створений <code>codkit marker new</code>, або оберіть вищий шар втручання.</p><p><strong>Чи можна правити згенерований патч або ціль оверлея вручну?</strong></p><p>Ні. Правте всередині маркера в дереві й запускайте <code>save</code>, або змінюйте джерело оверлея та користуйтеся <code>overlay check</code> і <code>overlay apply</code>.</p><p><strong>Команда завершилася кодом 1. Вона впала?</strong></p><p>Ні. Код 1 означає, що команда відпрацювала, а перевірка знайшла порушення. Прочитайте всі знахідки цього запуску. Код 2 — збій використання чи середовища.</p>"
+  },
+  {
+   "id": "ci-publish",
+   "h": "CI і публікація",
+   "html": "<p><strong>Чи <code>codkit ci</code> клонує, завантажує або встановлює щось?</strong></p><p>Ні. Він використовує лише те, що вже є локально, і забороняє мережу. Установку, checkout набору патчів, дерево форка й кеші підготуйте заздалегідь.</p><p><strong>Чи можна запускати <code>publish</code> у режимі CI?</strong></p><p>Ні. <code>publish</code> — окрема операція реліз-бота: вимагає <code>--yes-i-am-publish-bot</code> і відмовляє з глобальним <code>--ci</code>. Експорт у новий локальний репозиторій через <code>--export-bare</code> чи <code>--export-repo</code> мережі не торкається, але обидва правила зберігає.</p>"
+  },
+  {
+   "id": "upgrade-automation",
+   "h": "Апгрейд і автоматизація",
+   "html": "<p><strong>Перехід на новий апстрим автоматичний?</strong></p><p>Цикл автоматизує рутинні кроки, але зупиняється з кодом <code>3</code> там, де вирішувати має людина. Не обходьте цю зупинку скриптом. Див. <a href=\"../upgrade/\">апгрейд</a>.</p><p><strong>Як скрипту чи агенту читати збій?</strong></p><p>Використовуйте <code>--json</code> і розгалужуйтеся за <code>exitCode</code> та <code>errors[].code</code>, а не за текстом. Див. <a href=\"../agents/\">агентів</a>. Таблицю кодів помилок і звичайний наступний крок шукайте в розділі <a href=\"../troubleshooting/\">діагностики</a>.</p>"
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "title": "Переход на новый релиз апстрима",
+ "lede": "Как заранее увидеть, что сломает новый тег апстрима, как провести цикл апгрейда, что означают вердикты и что делает человек, когда цикл остановился.",
+ "sections": [
+  {
+   "id": "what",
+   "h": "Как устроен апгрейд",
+   "html": "<p>Апгрейд переносит <strong>пин</strong> — коммит апстрима, на котором построен <strong>набор патчей</strong>, — на более новый тег. Механическую часть берёт на себя Codkit: заново применяет каждое <strong>вмешательство</strong> к новому апстриму, прослеживает переименованные файлы, пересоздаёт метаданные и запускает сборку и тесты. Там, где машина решить не может, он останавливается и ждёт человека. Поэтому апгрейд никогда не бывает полностью автоматическим.</p><p>Один человек, DRI (ответственный за цикл), проводит один тег за цикл. Батчинг — исключение: не больше двух тегов подряд. Пин в <code>main</code> двигается только после зелёного CI. Красный цикл оставляет набор патчей на старом пине.</p>"
+  },
+  {
+   "id": "forecast",
+   "h": "Прогноз до выхода тега",
+   "html": "<p><code>codkit forecast</code> заранее показывает, что сломает будущий ref апстрима. Он классифицирует весь набор патчей относительно ref, который уже лежит в дереве форка, и ничего не меняет.</p><pre class=\"term\">$ codkit forecast --ref &lt;tag&gt;</pre><p>Сам он ничего не загружает, поэтому ref нужно доставить заранее — зеркальным заданием или вручную. Код 0 — все артефакты чистые. Код 1 носит информационный характер: он перечисляет каждый красный артефакт с id, владельцем, исходом и причиной. Код 2 — проблема с ref или окружением, а <code>hint</code> подскажет, что делать. О ночном запуске см. <a href=\"../upstream-watch/\">наблюдение за апстримом</a>.</p>"
+  },
+  {
+   "id": "start",
+   "h": "Запуск цикла",
+   "html": "<p>Один раз подготовься: <code>codkit hooks install</code> и <code>codkit hooks check</code> ставят хук для trailer'ов в коммитах. Затем дерево должно быть чистым, а целевой коммит — лежать локально:</p><pre class=\"term\">$ git status --short\n$ codkit check-tree --require-clean\n$ git -C &lt;fork&gt; cat-file -e '&lt;target-tag-or-sha&gt;^{commit}'\n$ codkit --json cycle start &lt;target-tag-or-sha&gt;</pre><p>Цикл не обращается к сети, поэтому если <code>cat-file</code> не нашёл коммит, ref нужно сначала доставить. <code>start</code> создаёт ветку <code>codkit/cycle/&lt;targetTag&gt;</code> и коммит <code>codkit cycle: bump pin to &lt;tag&gt;</code>. Чтобы перейти между стабильными тегами соседних релизных веток, добавь <code>--allow-branch-transition</code>; без флага Codkit требует движения вперёд по истории. Полный вывод и код выхода каждого вызова сохраняй в issue цикла.</p>"
+  },
+  {
+   "id": "loop",
+   "h": "Петля и коды выхода",
+   "html": "<p>После каждого вызова смотри, где находится цикл, и продолжай:</p><pre class=\"term\">$ codkit cycle status\n$ codkit --json cycle continue</pre><p><code>status</code> печатает <code>phase</code>, <code>outcomes</code>, <code>resolved</code> и <code>next</code>. Повторяй, пока не появится <code>cycle: completed; phase: done</code>. Коды выхода команд цикла:</p><table><thead><tr><th>Код</th><th>Значение</th></tr></thead><tbody><tr><td>0</td><td>Зелёные фазы пройдены, цикл может продолжаться.</td></tr><tr><td>1</td><td>Отказал guard; исправь то, что он назвал.</td></tr><tr><td>2</td><td>Проблема окружения или графа; выполни <code>hint</code> и повтори ту же команду.</td></tr><tr><td>3</td><td><code>NEEDS-HUMAN</code>: намеренная остановка для решения. Не автоматизируй её обход.</td></tr></tbody></table><p>После SIGINT или сбоя <code>codkit cycle status</code> покажет сохранённую фазу, а <code>codkit cycle continue</code> продолжит с неё. Не удаляй файлы <code>.codkit/*receipt*</code>.</p>"
+  },
+  {
+   "id": "verdicts",
+   "h": "Вердикты",
+   "html": "<p>Codkit выносит каждому артефакту набора патчей вердикт относительно нового апстрима.</p><table><thead><tr><th>Вердикт</th><th>Что значит</th><th>Кто действует</th></tr></thead><tbody><tr><td><code>clean</code></td><td>Артефакт воспроизведён как есть.</td><td>Никто</td></tr><tr><td><code>conflict</code></td><td>Апстрим изменил то же место; изменение нужно переделать.</td><td>Владелец подсистемы</td></tr><tr><td><code>target-deleted</code></td><td>Апстримного файла или шва больше нет.</td><td>Владелец подсистемы</td></tr><tr><td><code>contract-failed</code></td><td>Изменение применяется, но его contract-тест падает.</td><td>Владелец контракта</td></tr></tbody></table><p>Есть и другие вердикты, которые машина закрывает сама: <code>shifted</code>, <code>merged</code> и <code>target-renamed</code> (ревьюер читает diff или пару переименования), а также <code>rule-broken</code> для rewrite-rule, у которого изменились совпадения. Ревью переименования подтверждается повторным <code>codkit cycle continue</code> без правок.</p>"
+  },
+  {
+   "id": "resolve",
+   "h": "Как разрешить конфликт и записать причину",
+   "html": "<p>Работай над одним артефактом за раз.</p><ol><li>Открой названную цель в дереве. Сохрани новое поведение апстрима и минимально возможный блок codkit.</li><li>Убедись, что маркеров конфликта не осталось: <code>git -C &lt;fork&gt; diff --check -- &lt;target&gt;</code> должен завершиться с кодом 0.</li><li>Выполни предметную contract- или ручную проверку и запиши точную команду.</li><li>Добавь одну строку компактного JSON в <code>cycle/log/&lt;tag&gt;.jsonl</code>:</li></ol><pre class=\"conf\">{\"codkitCycleJournal\":1,\"ts\":\"&lt;ISO-offset&gt;\",\"artifact\":\"&lt;artifact&gt;\",\"outcome\":\"conflict\",\"resolution\":\"&lt;что сохранено и куда поставлен крючок&gt;\",\"cause\":{\"sha\":\"&lt;classification-sha&gt;\",\"approx\":false},\"by\":\"human\",\"verified\":[{\"command\":\"&lt;exact command&gt;\",\"exitCode\":0}]}</pre><ol start=\"5\"><li><code>codkit cycle continue</code> создаёт коммит <code>fix(cycle): resolve &lt;id&gt;</code> с trailer'ами <code>Cause</code> и <code>Codkit-Cycle</code>.</li></ol><p>Поле <code>cause</code> копируй из классификации, не вычисляй другой, более удобный SHA. В этой фазе не запускай <code>codkit save</code>: он откажет с <code>CK-E-PATCHSET-MOVED</code>, потому что изменение извлекает сам <code>cycle continue</code>. Для <code>target-deleted</code> либо замени шов, либо удали артефакт вместе с метаданными и тестами и запиши исход <code>target-deleted</code>. Если выбор меняет поведение форка или владелец не ответил за один рабочий день, цикл остаётся красным, а набор патчей — на старом пине.</p>"
+  },
+  {
+   "id": "limits",
+   "h": "Завершение и ограничения",
+   "html": "<p>Последний <code>codkit cycle continue</code> создаёт коммит <code>docs(cycle): finalize &lt;tag&gt;</code>. Проверь <code>codkit cycle status</code> и выполни <code>codkit ci --profile build --pin-guard-base &lt;main-ref&gt;</code>. Pull request цикла сливай merge-коммитом; squash запрещён, потому что отдельные коммиты фиксируют, сколько ручной адаптации потребовал апгрейд.</p><div class=\"note\"><p>Цикл требует, чтобы всё было локально: целевой ref в дереве форка, установленные зависимости и для профиля build — <code>node_modules</code> в дереве. Codkit сам не загружает ref и не ставит зависимости. О выпуске см. <a href=\"../release/\">релиз</a>.</p></div>"
+  }
+ ]
+}

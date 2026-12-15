@@ -1,0 +1,41 @@
+{
+  "title": "Concepts: how Codkit models a fork",
+  "lede": "The few ideas everything else rests on: three separate locations, the pin, the layers of the delta, the load, edit, save loop, and why the fork tree is rebuilt instead of merged.",
+  "sections": [
+    {
+      "id": "problem",
+      "h": "The problem and the idea",
+      "html": "<p>A long-lived fork of a fast-moving upstream usually drifts: changes are scattered through the upstream tree, and each new upstream release means a merge nobody can fully review. Codkit keeps your changes apart from the upstream sources as a <strong>patch set</strong>, so the answer to \"what do we change?\" is a list you can read, review and count. Codkit is a tool around Git. It does not replace Git, and the patch set itself lives in a Git repository.</p>"
+    },
+    {
+      "id": "locations",
+      "h": "Three independent locations",
+      "html": "<ul><li><strong>The Codkit installation</strong> (tool root): the launcher and its dependencies. The patch set never supplies them.</li><li><strong>The patch-set repository</strong>: the pin, your changes (the <code>delta/</code> directory), the inventory and Codkit's runtime state, with the history of the fork in ordinary Git commits.</li><li><strong>The fork tree</strong>: a checkout of the upstream with the patch set applied. You build, run and edit here.</li></ul><p>The three paths must be pairwise disjoint, and Codkit never infers them from the installation directory or from the current directory. <code>codkit --json where</code> prints the three resolved roots.</p>"
+    },
+    {
+      "id": "pin",
+      "h": "The pin",
+      "html": "<p>The <strong>pin</strong> is the exact upstream commit that the patch set is built on. It is recorded in the patch set, so everyone who loads the tree starts from the same upstream bytes. Moving to a newer upstream means moving the pin and re-checking the delta against it. That is a separate procedure, described on the <a href=\"../upgrade/\">upgrade page</a>; a human takes part in it.</p>"
+    },
+    {
+      "id": "delta",
+      "h": "The delta and its layers",
+      "html": "<p>Everything you changed lives under <code>delta/</code>, sorted into <strong>layers</strong>. An intervention (one named change, with an owner and a reason) goes to the highest layer that can express it, and a patch is the last resort. From the highest preference down:</p><ul><li><strong>Own code</strong> (<code>own</code>): new files in the area the patch set owns, kept under <code>delta/own</code>. Codkit mirrors them into the tree and back.</li><li><strong>Registration layers</strong> (<code>service-override</code>, <code>entry-module</code>): narrow ways of plugging your code into the upstream. Which of them exist depends on the project type; <code>codkit types</code> prints the matrix.</li><li><strong>Overlays</strong> (<code>config-overlay</code>): operations on a JSON file of the upstream, kept in <code>delta/overlays/</code>. An <strong>overlay</strong> changes the file without touching it by hand.</li><li><strong>Resource files</strong> (<code>resource-file</code>): binary or resource files under <code>delta/resources/</code>.</li><li><strong>Rewrite rules</strong> (<code>rewrite-rule</code>): one mass, uniform edit, agreed by the upgrade team.</li><li><strong>Patches</strong> (<code>patch</code>): a point change inside an upstream text file, stored as a <code>.ckpatch</code> file in <code>delta/patches/</code>.</li></ul><p>Upstream lines are not deleted. To switch an upstream behaviour off, you write own code with the category <code>hide</code> and a guard test, or you comment the upstream line out inside a marker with the reason.</p>"
+    },
+    {
+      "id": "markers",
+      "h": "Markers",
+      "html": "<p>A patch may change an upstream file only inside a <strong>marker</strong>: a pair of comment lines with the same identifier.</p><pre class=\"conf\">// codkit:begin CK-workbench-123\nregisterContribution(accessor);\n// codkit:end CK-workbench-123</pre><p>The comment form depends on the file type (<code>//</code> for <code>.ts</code>, <code>#</code> for <code>.sh</code>, <code>&lt;!-- --&gt;</code> for <code>.html</code>, and so on). <code>codkit marker new</code> creates the pair for you; do not write patch files by hand. A change outside a marker is refused with <code>CK-E-HUNK-OUTSIDE-MARKER</code>.</p>"
+    },
+    {
+      "id": "loop",
+      "h": "The load, edit, save loop",
+      "html": "<pre class=\"term\">patchset/delta -- load --&gt; fork tree -- edit --&gt; save --&gt; patchset/delta</pre><p><code>load</code> builds the fork tree from the pin and the delta. You edit the tree as you would any checkout. <code>status</code> lists work that the patch set does not yet represent. <code>save</code> extracts that work back into <code>delta/</code>. After <code>save</code> the truth is in the patch set; the tree is a result, not a source. Branches, history and pull requests belong to the patch-set repository.</p>"
+    },
+    {
+      "id": "rebuild",
+      "h": "Why the tree is rebuilt, not merged",
+      "html": "<p>Because the fork tree is a product of the pin and the delta, Codkit can throw it away and make it again at any time. A merged fork has no such property: what it contains depends on the order of past merges. A rebuilt tree always equals the pin plus the delta, and that is also what CI checks, by laying the delta on a clean pin.</p><p>The price is a guard. Rebuilding would destroy edits that were never saved, so <code>load</code> refuses over unextracted work, and over commits in the tree that have not reached the patch set, with <code>CK-E-DIRTY-TREE</code>. Run <code>codkit status</code> and then <code>codkit save</code> to keep the work. <code>codkit load --discard</code> drops tree commits on purpose.</p><div class=\"note\"><p>The tree is disposable only after <code>save</code>. Treat unsaved work in it as not yet existing for the rest of the team.</p></div>"
+    }
+  ]
+}

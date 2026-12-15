@@ -1,0 +1,41 @@
+{
+  "title": "Quickstart: the first hour",
+  "lede": "A walk from an empty machine to your first saved change: get the tool, find the three locations Codkit works with, load the fork tree, edit a file and save it into the patch set.",
+  "sections": [
+    {
+      "id": "requirements",
+      "h": "What you need",
+      "html": "<p>Codkit is a command-line tool. It needs Node.js 22.6 or newer, git 2.40 or newer and git-lfs 3.0 or newer. It keeps your own changes to a big upstream (for example VS Code) as a <strong>patch set</strong>: a Git repository that holds only your changes, apart from the upstream sources.</p><p>Get the tool as described on the <a href=\"../install/\">install page</a>. Either <code>codkit</code> is on your <code>PATH</code>, or you call the launcher by its full path, <code>&lt;codkit-tool-root&gt;/bin/codkit</code> (PowerShell: <code>&amp; &lt;codkit-tool-root&gt;\\bin\\codkit.ps1</code>). The examples below use the short form.</p>"
+    },
+    {
+      "id": "three-locations",
+      "h": "Three locations",
+      "html": "<p>Codkit works with three directories that never overlap: the Codkit installation (the <em>tool root</em>), the patch-set repository (your changes, the pin and the history) and the <strong>fork tree</strong>, a checkout of the upstream with your patch set applied. You edit in the fork tree; after <code>save</code> the truth is again in the patch set. Details are on the <a href=\"../concepts/\">concepts page</a>.</p><p>Codkit does not guess the two external paths from the current directory. Give each one as a flag (<code>--patches-dir</code>, <code>--fork-dir</code>), as an environment variable (<code>CODKIT_PATCHES_DIR</code>, <code>CODKIT_FORK_DIR</code>) or in <code>~/.codkit/settings.json</code>. A flag wins over a variable, a variable over the file. A settings file looks like this:</p><pre class=\"conf\">{\n\t\"codkitSettings\": 1,\n\t\"forkDir\": \"/absolute/path/to/fork-tree\",\n\t\"patchesDir\": \"/absolute/path/to/patch-set\"\n}</pre>"
+    },
+    {
+      "id": "where",
+      "h": "Check the locations",
+      "html": "<p>Run this before anything else:</p><pre class=\"term\">$ codkit --json where</pre><p>The answer is a JSON envelope. Look for <code>codkit.schema: 2</code>, three roots, <code>roots.tool.path</code>, <code>roots.patches.path</code> and <code>roots.fork.path</code>, together with where each value came from and whether it exists. The three roots must be pairwise disjoint. The field <code>codkit.type</code> names the project type the patch set declares.</p><p>If the answer is exit <code>2</code> with <code>CK-E-CONFIG</code> or <code>CK-E-TYPE-UNKNOWN</code>, the patch set does not declare a project type this installation knows. <code>codkit types</code> lists the types the installation carries.</p>"
+    },
+    {
+      "id": "load",
+      "h": "Get the fork tree",
+      "html": "<p>If <code>where</code> shows <code>exists: no</code> for the fork root, clone the upstream from an address your team approves:</p><pre class=\"term\">$ codkit clone --from &lt;approved-url&gt;\n$ codkit check-tree --require-clean\n$ codkit load</pre><p><code>clone</code> checks out the pin, the exact upstream commit the patch set is built on. <code>check-tree --require-clean</code> prints a table of <code>ok</code> lines when the tree is usable. <code>load</code> brings the tree to the pin and applies the patch set; it ends with <code>applied ...</code> or <code>up to date</code> and exit <code>0</code>. Exit <code>2</code> comes with a <code>hint</code>: do what it says and repeat the command.</p>"
+    },
+    {
+      "id": "first-change",
+      "h": "Make one change",
+      "html": "<p>Open the fork tree in your editor and change a file in the area that belongs to your own code (the <em>own</em> layer, rooted at <code>typeConfig.ownRoot</code> of the patch set). Then ask Codkit what it sees:</p><pre class=\"term\">$ codkit status</pre><p>Exit <code>1</code> here is expected: the status lists your change under <code>own code</code> as work not yet in the patch set. An unexpected path in the list is a reason to stop and find out where it came from before you save.</p><p>A change to an upstream file is different: it must sit inside a <strong>marker</strong>, a pair of <code>codkit:begin</code> and <code>codkit:end</code> comment lines. The <a href=\"../daily/\">daily work page</a> shows how to create one.</p>"
+    },
+    {
+      "id": "save",
+      "h": "Save it",
+      "html": "<pre class=\"term\">$ codkit save\nsaved N file(s)\n$ codkit status\n$ codkit verify</pre><p><code>save</code> copies your work from the fork tree into the patch set, normally under <code>delta/own</code>. <code>status</code> now exits <code>0</code>, and <code>git -C &lt;patch-set&gt; diff</code> shows the same change as an ordinary diff. <code>verify</code> checks the patch set against its rules and exits <code>0</code> when it is consistent; exit <code>1</code> prints each finding with a file, a line and a hint.</p><p>Commit the result in the patch set with ordinary git, or use <code>codkit save --commit --message \"&lt;message&gt;\"</code>.</p><div class=\"note\"><p>Until you run <code>save</code>, <code>codkit load</code> refuses with <code>CK-E-DIRTY-TREE</code>. That is the guard that keeps unsaved work from being overwritten.</p></div>"
+    },
+    {
+      "id": "next",
+      "h": "Where to go next",
+      "html": "<ul><li><a href=\"../concepts/\">Concepts</a> explains the model behind these steps.</li><li><a href=\"../daily/\">Daily work</a> describes an ordinary working day and the common refusals.</li><li><a href=\"../interventions/\">Interventions</a> helps choose where a change to upstream behaviour should live.</li></ul>"
+    }
+  ]
+}

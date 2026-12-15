@@ -1,0 +1,41 @@
+{
+ "title": "Moving to a new upstream release",
+ "lede": "How to see what a new upstream tag will break, how to run the upgrade cycle, what the verdicts mean, and what a person has to do when the cycle stops.",
+ "sections": [
+  {
+   "id": "what",
+   "h": "How an upgrade works",
+   "html": "<p>An upgrade moves the <strong>pin</strong>, the upstream commit the <strong>patch set</strong> is built on, to a newer tag. Codkit does the mechanical part: it re-applies every <strong>intervention</strong> to the new upstream, follows renamed files, regenerates metadata and runs the build and tests. Where the change cannot be decided by a machine, it stops and waits for a person. An upgrade is therefore never fully automatic.</p><p>One person, the DRI (the person responsible for the cycle), handles one tag per cycle. Batching is an exception: at most two consecutive tags. The pin moves on <code>main</code> only after green CI. A red cycle leaves the patch set on the old pin.</p>"
+  },
+  {
+   "id": "forecast",
+   "h": "Forecast before the tag",
+   "html": "<p><code>codkit forecast</code> tells you in advance what a future upstream ref would break. It classifies the whole patch set against a ref that is already in the fork tree and changes nothing.</p><pre class=\"term\">$ codkit forecast --ref &lt;tag&gt;</pre><p>It never fetches anything, so the ref must be delivered first, by a mirror job or by hand. Exit 0 means every artifact is clean. Exit 1 is informational: it lists each red artifact with its id, owner, outcome and cause. Exit 2 is a problem with the ref or the environment, and the <code>hint</code> says what to do. See <a href=\"../upstream-watch/\">upstream watch</a> for running it nightly.</p>"
+  },
+  {
+   "id": "start",
+   "h": "Starting a cycle",
+   "html": "<p>Prepare once: <code>codkit hooks install</code> and <code>codkit hooks check</code> put in the commit-trailer hook. Then the tree must be clean and the target commit must exist locally:</p><pre class=\"term\">$ git status --short\n$ codkit check-tree --require-clean\n$ git -C &lt;fork&gt; cat-file -e '&lt;target-tag-or-sha&gt;^{commit}'\n$ codkit --json cycle start &lt;target-tag-or-sha&gt;</pre><p>The cycle does not use the network, so if <code>cat-file</code> fails, the ref has to be delivered first. <code>start</code> creates the branch <code>codkit/cycle/&lt;targetTag&gt;</code> and the commit <code>codkit cycle: bump pin to &lt;tag&gt;</code>. To move between stable tags from neighbouring release branches, add <code>--allow-branch-transition</code>; without it Codkit requires forward ancestry. Save the full output and exit code of every call in the cycle issue.</p>"
+  },
+  {
+   "id": "loop",
+   "h": "The loop and exit codes",
+   "html": "<p>After each call, read where the cycle stands, then continue:</p><pre class=\"term\">$ codkit cycle status\n$ codkit --json cycle continue</pre><p><code>status</code> prints <code>phase</code>, <code>outcomes</code>, <code>resolved</code> and <code>next</code>. Repeat until it says <code>cycle: completed; phase: done</code>. The exit codes of the cycle commands:</p><table><thead><tr><th>Exit</th><th>Meaning</th></tr></thead><tbody><tr><td>0</td><td>The green phases passed; the cycle can go on.</td></tr><tr><td>1</td><td>A guard refused; fix what it names.</td></tr><tr><td>2</td><td>Environment or graph problem; run the <code>hint</code> and repeat the same command.</td></tr><tr><td>3</td><td><code>NEEDS-HUMAN</code>: a deliberate stop for a decision. Do not automate past it.</td></tr></tbody></table><p>After SIGINT or a crash, <code>codkit cycle status</code> shows the durable phase, and <code>codkit cycle continue</code> resumes it. Do not delete files named <code>.codkit/*receipt*</code>.</p>"
+  },
+  {
+   "id": "verdicts",
+   "h": "The verdicts",
+   "html": "<p>Codkit gives every artifact of the patch set a verdict against the new upstream.</p><table><thead><tr><th>Verdict</th><th>What it means</th><th>Who acts</th></tr></thead><tbody><tr><td><code>clean</code></td><td>The artifact was reproduced as it is.</td><td>Nobody</td></tr><tr><td><code>conflict</code></td><td>Upstream changed the same place; the change needs to be redone.</td><td>Subsystem owner</td></tr><tr><td><code>target-deleted</code></td><td>The upstream file or seam is gone.</td><td>Subsystem owner</td></tr><tr><td><code>contract-failed</code></td><td>The change applies, but its contract test fails.</td><td>Owner of the contract</td></tr></tbody></table><p>There are further verdicts that the machine settles itself: <code>shifted</code>, <code>merged</code> and <code>target-renamed</code> (a reviewer reads the diff or the rename pair), and <code>rule-broken</code> for a rewrite rule whose matches changed. A rename review is confirmed by repeating <code>codkit cycle continue</code> without changes.</p>"
+  },
+  {
+   "id": "resolve",
+   "h": "Resolving a conflict and recording the reason",
+   "html": "<p>Work on one artifact at a time.</p><ol><li>Open the named target in the tree. Keep the new upstream behaviour and the smallest possible codkit block.</li><li>Check that no conflict markers are left: <code>git -C &lt;fork&gt; diff --check -- &lt;target&gt;</code> must exit 0.</li><li>Run the contract or manual check for the subject and write down the exact command.</li><li>Append one line of compact JSON to <code>cycle/log/&lt;tag&gt;.jsonl</code>:</li></ol><pre class=\"conf\">{\"codkitCycleJournal\":1,\"ts\":\"&lt;ISO-offset&gt;\",\"artifact\":\"&lt;artifact&gt;\",\"outcome\":\"conflict\",\"resolution\":\"&lt;what was kept and where the hook went&gt;\",\"cause\":{\"sha\":\"&lt;classification-sha&gt;\",\"approx\":false},\"by\":\"human\",\"verified\":[{\"command\":\"&lt;exact command&gt;\",\"exitCode\":0}]}</pre><ol start=\"5\"><li><code>codkit cycle continue</code> creates the commit <code>fix(cycle): resolve &lt;id&gt;</code> with the trailers <code>Cause</code> and <code>Codkit-Cycle</code>.</li></ol><p>Copy <code>cause</code> from the classification and do not compute a more convenient SHA. Do not run <code>codkit save</code> in this phase; it refuses with <code>CK-E-PATCHSET-MOVED</code>, because <code>cycle continue</code> extracts the change itself. For <code>target-deleted</code>, either replace the seam or delete the artifact together with its metadata and tests, and record the outcome <code>target-deleted</code>. For a choice that changes the behaviour of the fork, or if the owner does not answer in one working day, the cycle stays red and the patch set stays on the old pin.</p>"
+  },
+  {
+   "id": "limits",
+   "h": "Finishing and limits",
+   "html": "<p>The last <code>codkit cycle continue</code> creates the commit <code>docs(cycle): finalize &lt;tag&gt;</code>. Check <code>codkit cycle status</code> and run <code>codkit ci --profile build --pin-guard-base &lt;main-ref&gt;</code>. Merge the cycle pull request with a merge commit; squash is forbidden, because the separate commits record how much human adaptation the upgrade took.</p><div class=\"note\"><p>The cycle needs everything locally: the target ref in the fork tree, installed dependencies and, for the build profile, <code>node_modules</code> in the tree. Codkit does not fetch refs or install dependencies for it. For release see <a href=\"../release/\">release</a>.</p></div>"
+  }
+ ]
+}

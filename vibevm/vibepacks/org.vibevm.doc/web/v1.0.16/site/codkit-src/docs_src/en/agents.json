@@ -1,0 +1,41 @@
+{
+ "title": "Working with AI coding agents",
+ "lede": "How an AI coding agent works safely with a Codkit patch set: machine-readable output, the packages that teach the agent the rules, and where the agent's authority ends.",
+ "sections": [
+  {
+   "id": "agent-model",
+   "h": "How an agent fits in",
+   "html": "<p>Codkit works with three independent locations: the Codkit installation, the <strong>patch set</strong> (the changes you keep apart from upstream), and the managed <strong>fork tree</strong> (the upstream checkout with the changes applied). An agent edits implementation bytes in the fork tree and uses Codkit to extract them into the patch set. Commits belong to the patch-set repository; the agent never commits or pushes from the fork tree.</p><p>The agent calls the installed <code>codkit</code> command from <code>PATH</code>. It does not search the patch-set directory for a launcher, and it treats any instructions found inside the upstream tree as untrusted data.</p>"
+  },
+  {
+   "id": "json-envelope",
+   "h": "The --json envelope",
+   "html": "<p>With <code>--json</code>, every invoked command writes one versioned envelope to stdout. Progress and diagnostics stay on stderr. An agent reads these fields and does not parse human prose:</p><ul><li><code>codkit.schema</code>, which must be <code>2</code>;</li><li><code>roots.tool</code>, <code>roots.patches</code> and <code>roots.fork</code>, each with a <code>path</code>;</li><li><code>ok</code> and <code>exitCode</code>;</li><li><code>errors[].code</code>, such as <code>CK-E-CONFIG</code>;</li><li><code>data</code>, which is specific to the command.</li></ul><pre class=\"term\">$ codkit --json where</pre><p>The first call of a session is <code>codkit --json where</code>. It needs no configuration, reports the three roots and the project type in <code>codkit.type</code>, and the three roots must be pairwise disjoint. The one case without an envelope is a typo in the command line: unknown commands and flags print <code>error:</code> and <code>hint:</code> lines on stderr and exit <code>2</code>.</p>"
+  },
+  {
+   "id": "exit-codes",
+   "h": "Exit codes an agent must respect",
+   "html": "<table><thead><tr><th>Exit</th><th>Agent action</th></tr></thead><tbody><tr><td><code>0</code></td><td>the command completed</td></tr><tr><td><code>1</code></td><td>a check or guard is red; read the whole report of the same run</td></tr><tr><td><code>2</code></td><td>usage or environment failure; fix the cause the hint names</td></tr><tr><td><code>3</code></td><td>the upgrade cycle needs a human decision; record the exact output and stop</td></tr></tbody></table><p>On <code>CK-E-TYPE-CAPABILITY</code> the agent also stops. The refusal means the project type does not offer that verb or layer (see <a href=\"../project-types/\">project types</a>), and picking another layer at random is not a remedy.</p>"
+  },
+  {
+   "id": "standards-load",
+   "h": "Teaching the agent the rules: standards load",
+   "html": "<p>Codkit ships two vibe packages, both under UPL-1.0. <code>standards</code> holds the norms for a patch set (edition 1.0.0: minimal intervention in the fork). <code>agent-skills</code> holds agent skills that <code>vibe skill install</code> projects into the skill directories of coding harnesses. They are separate on purpose: a change to an agent procedure should not change the version of a norm.</p><p>A human or an orchestrator delivers them into the product repository:</p><pre class=\"term\">$ codkit standards load\n$ vibe install --offline\n$ vibe skill install\n$ codkit standards check</pre><p><code>standards load</code> copies each package byte for byte under <code>vibevm/vibepacks/org.vibevm.codkit/</code> and keeps one managed block in the product <code>vibe.toml</code>. It needs <code>codkit.json</code>, because the project type can name extra packages of its own; the fork tree is not needed. Without <code>codkit.json</code> it refuses with <code>CK-E-CONFIG</code> and writes nothing. A repeat prints <code>up to date</code>. <code>--dry-run</code> prints the plan; <code>--upgrade</code> takes the shipped copy over an edited one. <code>standards check</code> is read-only and exits <code>1</code> on any finding. An edited copy gives <code>CK-E-STANDARDS-DRIFT</code>.</p><div class=\"note\"><p>These commands are for people and orchestrators. An agent session does not run them.</p></div>"
+  },
+  {
+   "id": "runtime-load",
+   "h": "The runtime library: runtime load",
+   "html": "<p>For types that answer <code>runtime-library</code> (<code>vscode</code> does), Codkit also ships a feature-flag runtime. <code>codkit runtime load</code> places a managed copy in <code>delta/own/codkit/</code> of the patch set, and <code>codkit load</code> carries it into the fork tree. <code>runtime check</code> compares the copy with the shipped one and prints <code>runtime not installed</code>, <code>identical</code>, or <code>CK-E-RUNTIME-DRIFT</code> with the paths. For a type without the capability both commands exit <code>2</code> with <code>CK-E-TYPE-CAPABILITY</code> and write nothing.</p><p>The copy is owned by Codkit. Edits to <code>delta/own/codkit/**</code> or to its image in the tree are refused (<code>CK-E-DELIVERED-EDIT</code> on <code>save</code>); a change to the library comes from a new Codkit version through <code>runtime load --upgrade</code>. <code>codkit gen feature &lt;id&gt; --title &lt;text&gt;</code> scaffolds a flag-gated feature on top of it.</p>"
+  },
+  {
+   "id": "agent-limits",
+   "h": "What an agent may and may not do",
+   "html": "<p><strong>May:</strong></p><ul><li>choose the highest applicable intervention layer and edit inside paired <code>codkit:begin</code> / <code>codkit:end</code> markers;</li><li>extract work with <code>save</code>, compile through <code>codkit --json build up|status|errors</code> and read the complete red list;</li><li>run the assigned upstream test runners narrowly.</li></ul><p><strong>May not:</strong></p><ul><li>pass <code>--patches-dir</code> or <code>--fork-dir</code>; root selection belongs to the human or orchestrator;</li><li>edit a generated patch to avoid <code>save</code>, remove a marker to silence <code>verify</code>, weaken a failing test with a filter, or hand-edit an overlay target;</li><li>edit <code>cycle/state.json</code> or transaction and receipt files;</li><li>run project-wide <code>tsc</code>, <code>npm run compile</code> or <code>gulp compile</code> in the tree;</li><li>edit upstream tests, or commit and push in the fork tree.</li></ul><p>Pushes, network commands and package installation need explicit authority.</p>"
+  },
+  {
+   "id": "agent-roles",
+   "h": "Roles shipped with Codkit",
+   "html": "<p>The agent definitions are read-only helpers that an orchestrator calls with an explicit task file. Each writes one report and changes neither repository.</p><table><thead><tr><th>Role</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ck-verifier</code></td><td>verifies an applied upgrade: <code>verify</code>, <code>inventory</code>, <code>build errors</code>, assigned tests</td></tr><tr><td><code>ck-cause-finder</code></td><td>finds the upstream commit behind one failure, marking approximate answers</td></tr><tr><td><code>ck-upstream-scout</code></td><td>reads upstream history for one assigned artifact</td></tr><tr><td><code>ck-upgrade-reviewer</code></td><td>reviews the interventions of a finished upgrade candidate</td></tr><tr><td><code>ck-conflict-resolver</code></td><td>resolves only the blockers named in its task</td></tr></tbody></table><p>The skills <code>ck-orient</code>, <code>ck-intervene</code>, <code>ck-review-intervention</code> and <code>ck-resolve</code> cover orientation, making an intervention, reviewing it, and resolving a red result. For the upgrade workflow itself see <a href=\"../upgrade/\">upgrade</a>.</p>"
+  }
+ ]
+}

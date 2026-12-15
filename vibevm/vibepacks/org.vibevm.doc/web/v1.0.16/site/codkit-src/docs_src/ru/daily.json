@@ -1,0 +1,41 @@
+{
+  "title": "Ежедневная работа",
+  "lede": "Обычный рабочий день с Codkit: от чистого дерева форка до проверенного коммита в наборе патчей, а также частые отказы и четыре вещи, которых в дереве делать нельзя.",
+  "sections": [
+    {
+      "id": "get-tree",
+      "h": "Получить дерево и проверить его",
+      "html": "<p>Формула дня: история, ветки и pull request-ы живут в наборе патчей, а редактирование идёт в дереве форка. Начните с проверки расположений:</p><pre class=\"term\">$ codkit --json where\n$ codkit check-tree --require-clean</pre><p><code>where</code> завершается с кодом <code>0</code> и печатает три корня. Если корня форка нет, его создаёт <code>codkit clone --from &lt;approved-url&gt;</code> (для <code>clone</code> флаг <code>--ci</code> запрещён). <code>check-tree --require-clean</code> печатает таблицу из строк <code>ok</code>; код <code>1</code> с подсказкой <code>load</code> означает, что надо выполнить <code>codkit load</code>, а код <code>2</code> — что недоступны путь, содержимое LFS или пин, как сказано в подсказке.</p>"
+    },
+    {
+      "id": "load",
+      "h": "Загрузка",
+      "html": "<p>Убедитесь, что <code>git status --short</code> в наборе патчей пуст или показывает только работу, которую вы сознательно оставили незаконченной. Затем:</p><pre class=\"term\">$ codkit load</pre><p>Результат — <code>applied ...</code> или <code>up to date</code> и код <code>0</code>. Код <code>1</code> с <code>CK-E-DIRTY-TREE</code> значит, что мешает несохранённая работа; см. отказы ниже. Код <code>2</code> приходит с <code>hint</code>: выполните ровно то, что он говорит, и повторите. Перед переключением ветки набора патчей выполните полный <code>codkit save</code>, а после переключения — <code>codkit load</code>.</p>"
+    },
+    {
+      "id": "edit",
+      "h": "Править и добавить маркер",
+      "html": "<p>Файлы собственного кода правьте свободно. Для файла апстрима сначала решите, не выразит ли изменение слой выше (см. <a href=\"../interventions/\">вмешательства</a>); патч — последнее средство. Патч живёт внутри <strong>маркера</strong>, и создаёт его Codkit:</p><pre class=\"term\">$ codkit marker new &lt;file&gt; --id CK-&lt;subsystem&gt;-&lt;NNN&gt; --type &lt;type&gt; --owner &lt;owner&gt; --reason \"&lt;reason&gt;\" --category &lt;category&gt;</pre><p>Команда записывает пустой блок маркера и pending-шапку (описание вмешательства). Поставьте между строками узкий хук, логику держите в собственном коде, а апстримную строку, которую надо выключить, комментируйте, а не удаляйте:</p><pre class=\"conf\">// codkit:begin CK-workbench-123\nregisterContribution(accessor);\n// codkit:end CK-workbench-123</pre>"
+    },
+    {
+      "id": "save",
+      "h": "Сохранить, синхронизировать, проверить",
+      "html": "<pre class=\"term\">$ codkit status\n$ codkit save\nsaved N file(s)\n$ codkit status\n$ codkit verify</pre><p>Первый <code>status</code> даёт код <code>1</code>, пока есть несохранённая работа; сверьте каждый названный путь с ожидаемым. Неожиданный путь — знак остановки. <code>save</code> извлекает работу в набор патчей. Можно передать пути, <code>codkit save &lt;file&gt;</code>; при другой несохранённой работе Codkit предупредит, что generated-ветка не перестроена, поэтому закончите полным <code>save</code>. После этого <code>status</code> даёт <code>0</code>, а <code>verify</code> проверяет набор патчей; код <code>1</code> печатает каждую находку как <code>code: file:line</code> с подсказкой.</p><p>Коммит в дереве — тоже несохранённая работа: он попадает в набор патчей через <code>save</code> либо через <code>codkit sync</code>, двусторонний вариант. Если обе стороны изменили один файл, <code>sync</code> записывает в файл дерева diff3-маркеры конфликта, которые вы разрешаете.</p><p>Завершите <code>git add</code> и <code>git commit</code> в наборе патчей либо <code>codkit save --commit --message \"&lt;message&gt;\"</code>.</p>"
+    },
+    {
+      "id": "pr",
+      "h": "Перед pull request",
+      "html": "<pre class=\"term\">$ codkit inventory --diff &lt;base-ref&gt; --md\n$ codkit ci --profile verify --pin-guard-base &lt;base-ref&gt; --effective-diff &lt;base-ref&gt;</pre><p>Первая команда пишет <code>.codkit/out/inventory.md</code> со списком вмешательств. Вторая накладывает дельту на чистый пин; код <code>0</code> — зелёный результат. Ревьюер читает effective diff и inventory diff, а не сырые файлы <code>.ckpatch</code>.</p>"
+    },
+    {
+      "id": "refusals",
+      "h": "Частые отказы",
+      "html": "<table><thead><tr><th>Код</th><th>Что означает</th><th>Что делать</th></tr></thead><tbody><tr><td><code>CK-E-DIRTY-TREE</code></td><td>В дереве есть работа, которой нет в наборе патчей: правленые файлы или коммиты.</td><td>Выполните <code>codkit status</code>, затем <code>codkit save</code>. Чтобы сознательно отбросить коммиты дерева, — <code>codkit load --discard</code>. Если сборка переписала отслеживаемые файлы апстрима, <code>codkit load --fresh --discard</code> перечисляет каждый отбрасываемый путь.</td></tr><tr><td><code>CK-E-HUNK-OUTSIDE-MARKER</code></td><td>Изменение файла апстрима лежит вне блока маркера.</td><td>Перенесите правку в блок или выберите другой слой. Не расширяйте патч молча.</td></tr></tbody></table><p>Каждая доменная ошибка печатает строку <code>hint:</code>. Код <code>1</code> — проверка красная, код <code>2</code> — запуск или окружение, код <code>3</code> — нужно решение человека.</p>"
+    },
+    {
+      "id": "prohibitions",
+      "h": "Четыре запрета",
+      "html": "<ol><li>Не меняйте апстрим вне маркера. <code>save</code>, <code>verify</code> и pre-commit-хук отклонят такой hunk.</li><li>Не удаляйте строки апстрима. Комментируйте их внутри маркера; <code>save</code> сообщит <code>CK-E-DELETES-UPSTREAM-LINE</code> или <code>CK-E-DELETES-UPSTREAM-FILE</code>.</li><li>Не запускайте напрямую <code>tsc</code> или <code>npm run compile</code>. Компиляцией владеют <code>codkit build up</code> и <code>codkit build errors</code>.</li><li>Не правьте вручную материализованную цель конфигурации, например <code>product.json</code>. Используйте оверлей конфигурации; за ним следят <code>codkit overlay check</code> и <code>verify</code>.</li></ol><div class=\"note\"><p>Новый файл в зоне апстрима отклоняется с <code>CK-E-NEW-FILE-IN-UPSTREAM-ZONE</code>, если не передан <code>--allow-new-file &lt;path&gt;</code>; предпочитайте <code>delta/own</code>.</p></div>"
+    }
+  ]
+}
