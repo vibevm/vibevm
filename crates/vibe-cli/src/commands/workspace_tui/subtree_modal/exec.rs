@@ -148,7 +148,7 @@ fn strategy(value: SubtreeModalStrategy) -> Result<SubtreeStrategy, String> {
     match value {
         SubtreeModalStrategy::AsIs => Ok(SubtreeStrategy::AsIs),
         SubtreeModalStrategy::Accumulate => Ok(SubtreeStrategy::Accumulate),
-        SubtreeModalStrategy::OwnWorkWave6 => Err("Own work — not available yet".into()),
+        SubtreeModalStrategy::OwnWork => Ok(SubtreeStrategy::Own),
     }
 }
 fn by(place: bool) -> SubtreeBy {
@@ -163,7 +163,7 @@ pub(crate) fn execute_copy(
     selector: &str,
     req: &SubtreeCopyModalRequest,
 ) -> Result<String, String> {
-    let report = run_subtree_copy(
+    let report = run_subtree_copy_own_outcome(
         repo_hint,
         &WtEnv::empty(),
         &SubtreeCopyOptions {
@@ -181,38 +181,54 @@ pub(crate) fn execute_copy(
         },
     )
     .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "Copied {} ({}) into {}",
-        req.source_label,
-        counted(report.copied.len(), "branch", "branches"),
-        req.destination
-    ))
+    replay_notice(report, &req.source_label, &req.destination, "copy")
 }
 pub(crate) fn execute_move(
     repo_hint: &Path,
     selector: &str,
     req: &SubtreeMoveModalRequest,
 ) -> Result<String, String> {
-    let report = run_subtree_move(
+    let report = run_subtree_move_with_catch_up(
         repo_hint,
         &WtEnv::empty(),
-        &SubtreeMoveOptions {
-            selector: selector.into(),
-            to: req.destination.clone(),
-            by: by(req.by_place),
-            strategy: strategy(req.strategy)?,
-            descendants_together: req.descendants_together,
-            include_dependents: req.include_external_dependents,
-            dry_run: false,
+        &SubtreeCatchUpOptions {
+            catch_up: req.catch_up,
+            base: SubtreeMoveOptions {
+                selector: selector.into(),
+                to: req.destination.clone(),
+                by: by(req.by_place),
+                strategy: strategy(req.strategy)?,
+                descendants_together: req.descendants_together,
+                include_dependents: req.include_external_dependents,
+                dry_run: false,
+            },
         },
     )
     .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "Moved {} ({}) onto {}",
-        req.source_label,
-        counted(report.moved_branches.len(), "branch", "branches"),
-        req.destination
-    ))
+    replay_notice(report, &req.source_label, &req.destination, "move")
+}
+
+fn replay_notice(
+    outcome: SubtreeReplayOutcome,
+    source: &str,
+    destination: &str,
+    verb: &str,
+) -> Result<String, String> {
+    match outcome {
+        SubtreeReplayOutcome::CopyCompleted(r) => Ok(format!(
+            "Copied {source} ({}) into {destination}",
+            counted(r.copied.len(), "branch", "branches")
+        )),
+        SubtreeReplayOutcome::Completed(r) => Ok(format!(
+            "Moved {source} ({}) onto {destination}",
+            counted(r.moved_branches.len(), "branch", "branches")
+        )),
+        SubtreeReplayOutcome::HaltedOnConflict(c) => Err(format!(
+            "{} halted with {}; resolve conflicts and run vwt {verb} --continue, or vwt {verb} --abort",
+            c.halted_branch,
+            counted(c.conflicts.len(), "conflict", "conflicts")
+        )),
+    }
 }
 
 pub(crate) fn open_branch(
@@ -254,6 +270,9 @@ pub(crate) fn branch_key(
             state.refresh_from_repo(&state.repo_root.clone());
             BranchActionOutcome::RefreshAll
         }
-        Err(e) => BranchActionOutcome::Notice(e),
+        Err(e) => {
+            state.refresh_from_repo(&state.repo_root.clone());
+            BranchActionOutcome::RefreshAllWithNotice(e)
+        }
     }
 }

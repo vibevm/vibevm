@@ -51,6 +51,7 @@ pub(crate) enum BranchActionOutcome {
     )]
     SwitchScreen(Screen),
     RefreshAll,
+    RefreshAllWithNotice(String),
     Notice(String),
 }
 pub(crate) enum BranchOverlay {
@@ -336,6 +337,12 @@ impl super::WorkspaceApp {
                 self.refresh_worktrees(None);
                 self.branches.refresh_from_repo(&self.root);
                 self.refresh_header_coords();
+            }
+            RefreshAllWithNotice(msg) => {
+                self.refresh_worktrees(None);
+                self.branches.refresh_from_repo(&self.root);
+                self.refresh_header_coords();
+                self.worktree_notice(&msg);
             }
             Notice(msg) => self.worktree_notice(&msg),
         }

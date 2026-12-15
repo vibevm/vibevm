@@ -49,7 +49,7 @@ fn copy_previews_choices_and_emits_reviewed_options() {
         "2: Accumulate",
         "History is kept as it is",
         "[ Copy subtree ]",
-        "Own work — not available yet",
+        "3: Own work",
     ] {
         assert!(view.contains(text), "{view}");
     }
@@ -58,8 +58,11 @@ fn copy_previews_choices_and_emits_reviewed_options() {
     assert!(paint(&state, 160, 36).contains("the subtree no longer depends on them."));
     press(&mut state, K::Tab);
     press(&mut state, K::Right);
-    assert_eq!(state.strategy, SubtreeModalStrategy::OwnWorkWave6);
-    assert_eq!(press(&mut state, K::Enter), SubtreeModalAction::Continue);
+    assert_eq!(state.strategy, SubtreeModalStrategy::OwnWork);
+    assert!(matches!(
+        press(&mut state, K::Enter),
+        SubtreeModalAction::ConfirmCopy(_)
+    ));
     press(&mut state, K::Char('1'));
     press(&mut state, K::Tab);
     press(&mut state, K::Char('2'));
@@ -159,7 +162,7 @@ fn designer_copy_and_move_show_inline_explanations_and_live_names() {
                 "Work of the former parents is folded into the first commit;",
             ),
             (
-                "Own work — not available yet",
+                "3: Own work",
                 "Replays only this subtree's own commits onto the target.",
             ),
         ] {
@@ -226,14 +229,14 @@ fn wrapped_names_and_notices_keep_actions_and_hint_inside_modal() {
 }
 
 #[test]
-fn strategy_explanations_use_selected_and_disabled_theme_styles() {
+fn strategy_explanations_use_selected_and_unselected_theme_styles() {
     let mut state =
         SubtreeModalState::new(SubtreeModalKind::Copy, "topic".into(), vec!["main".into()]);
     let theme = Theme::default();
     for strategy in [
         SubtreeModalStrategy::AsIs,
         SubtreeModalStrategy::Accumulate,
-        SubtreeModalStrategy::OwnWorkWave6,
+        SubtreeModalStrategy::OwnWork,
     ] {
         state.strategy = strategy;
         let area = Rect::new(0, 0, 120, 30);
@@ -242,7 +245,7 @@ fn strategy_explanations_use_selected_and_disabled_theme_styles() {
         for (prefix, selected) in [
             ("History", strategy == SubtreeModalStrategy::AsIs),
             ("Work of", strategy == SubtreeModalStrategy::Accumulate),
-            ("Replays", false),
+            ("Replays", strategy == SubtreeModalStrategy::OwnWork),
         ] {
             let y = (0..30)
                 .find(|&y| {
@@ -278,7 +281,7 @@ fn p6a3_wave5_designer_polish_red_witness() {
         "{view}"
     );
     assert!(
-        view.contains("Own work — not available yet"),
+        view.contains("3: Own work"),
         "must not expose Wave 6 internal name: {view}"
     );
     assert!(
@@ -293,4 +296,47 @@ fn p6a3_wave5_designer_polish_red_witness() {
         view.contains("Include branches not open in any worktree"),
         "must clarify living branches copy: {view}"
     );
+}
+#[test]
+fn p6b2_own_work_and_catch_up_unlocked_red_witness() {
+    let mut modal = SubtreeModalState::new(
+        SubtreeModalKind::Move,
+        "feat/billing-ui".into(),
+        vec!["main".into()],
+    );
+    modal.place_count = 1;
+    modal.branch_count = 1;
+    modal.commit_count = 1;
+    press(&mut modal, K::Char('3'));
+    assert_eq!(modal.strategy, SubtreeModalStrategy::OwnWork);
+    let view = paint(&modal, 120, 30);
+    assert!(view.contains("3: Own work"), "{view}");
+    assert!(!view.contains("not available yet"), "{view}");
+    assert!(view.contains("Catch up on target"), "{view}");
+    let SubtreeModalAction::ConfirmMove(req) = press(&mut modal, K::Enter) else {
+        panic!("expected OwnWork Move to confirm cleanly");
+    };
+    assert_eq!(req.strategy, SubtreeModalStrategy::OwnWork);
+}
+
+#[test]
+fn catch_up_is_last_move_toggle_and_rejects_accumulate() {
+    let mut modal =
+        SubtreeModalState::new(SubtreeModalKind::Move, "topic".into(), vec!["main".into()]);
+    assert!(!modal.catch_up);
+    for _ in 0..4 {
+        press(&mut modal, K::Tab);
+    }
+    press(&mut modal, K::Char(' '));
+    assert!(modal.catch_up);
+    press(&mut modal, K::Char('2'));
+    assert_eq!(press(&mut modal, K::Enter), SubtreeModalAction::Continue);
+    assert!(paint(&modal, 120, 30).contains("Catch up cannot be combined with Accumulate"));
+    press(&mut modal, K::Char('3'));
+    modal.drops_signatures = true;
+    assert!(paint(&modal, 120, 30).contains("Rewritten commits lose their signatures"));
+    let SubtreeModalAction::ConfirmMove(req) = press(&mut modal, K::Enter) else {
+        panic!("blocked")
+    };
+    assert!(req.catch_up);
 }

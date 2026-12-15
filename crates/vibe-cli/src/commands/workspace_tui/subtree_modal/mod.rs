@@ -18,7 +18,7 @@ pub(crate) enum SubtreeModalKind {
 pub(crate) enum SubtreeModalStrategy {
     AsIs,
     Accumulate,
-    OwnWorkWave6,
+    OwnWork,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SubtreeModalAction {
@@ -47,6 +47,7 @@ pub(crate) struct SubtreeMoveModalRequest {
     pub strategy: SubtreeModalStrategy,
     pub descendants_together: bool,
     pub include_external_dependents: bool,
+    pub catch_up: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
@@ -59,6 +60,7 @@ enum Field {
     RunHooks,
     DescendantsTogether,
     ExternalDependents,
+    CatchUp,
 }
 pub(crate) struct SubtreeModalState {
     pub kind: SubtreeModalKind,
@@ -78,6 +80,7 @@ pub(crate) struct SubtreeModalState {
     pub run_hooks: bool,
     pub descendants_together: bool,
     pub include_external_dependents: bool,
+    pub catch_up: bool,
     pub external_dependents: Vec<String>,
     pub external_merges: Vec<String>,
     pub remote_notices: Vec<String>,
@@ -113,6 +116,7 @@ impl SubtreeModalState {
             run_hooks: false,
             descendants_together: true,
             include_external_dependents: false,
+            catch_up: false,
             external_dependents: vec![],
             external_merges: vec![],
             remote_notices: vec![],
@@ -138,6 +142,7 @@ impl SubtreeModalState {
                 Strategy,
                 DescendantsTogether,
                 ExternalDependents,
+                CatchUp,
             ],
         }
     }
@@ -150,14 +155,17 @@ impl SubtreeModalState {
             ),
             SubtreeModalStrategy::Accumulate =>
                 "Work of the former parents is folded into the first commit; the subtree no longer depends on them. Files stay byte-identical.".into(),
-            SubtreeModalStrategy::OwnWorkWave6 =>
+            SubtreeModalStrategy::OwnWork =>
                 "Replays only this subtree's own commits onto the target.".into(),
         }
     }
     fn cannot_confirm(&self) -> Option<&str> {
         self.blocked_reason.as_deref().or_else(|| {
-            if self.strategy == SubtreeModalStrategy::OwnWorkWave6 {
-                Some("Own work — not available yet")
+            if self.kind == SubtreeModalKind::Move
+                && self.catch_up
+                && self.strategy == SubtreeModalStrategy::Accumulate
+            {
+                Some("Catch up cannot be combined with Accumulate")
             } else if self
                 .destinations
                 .get(self.dest_idx)

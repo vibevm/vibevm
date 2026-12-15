@@ -49,14 +49,9 @@ impl SubtreeModalState {
                     for (strategy, label) in [
                         (SubtreeModalStrategy::AsIs, "1: As is"),
                         (SubtreeModalStrategy::Accumulate, "2: Accumulate"),
-                        (
-                            SubtreeModalStrategy::OwnWorkWave6,
-                            "Own work — not available yet",
-                        ),
+                        (SubtreeModalStrategy::OwnWork, "3: Own work"),
                     ] {
-                        let style = if strategy == SubtreeModalStrategy::OwnWorkWave6 {
-                            theme.dim()
-                        } else if focused == *field {
+                        let style = if focused == *field {
                             theme.accent()
                         } else {
                             theme.text()
@@ -70,9 +65,7 @@ impl SubtreeModalState {
                         ));
                         rows.push(Line::styled(
                             format!("    {}", safe_text(&self.strategy_explanation(strategy))),
-                            if self.strategy == strategy
-                                && strategy != SubtreeModalStrategy::OwnWorkWave6
-                            {
+                            if self.strategy == strategy {
                                 theme.text()
                             } else {
                                 theme.dim()
@@ -110,6 +103,9 @@ impl SubtreeModalState {
                         check(self.all_living_branches)
                     )
                 }
+                Field::CatchUp => {
+                    format!("{} Catch up on target (--catch-up)", check(self.catch_up))
+                }
                 Field::RunHooks => format!("{} Run hooks", check(self.run_hooks)),
                 Field::DescendantsTogether => format!(
                     "{} Move descendants together",
@@ -129,7 +125,12 @@ impl SubtreeModalState {
                 },
             ));
         }
-        if self.strategy == SubtreeModalStrategy::Accumulate && self.drops_signatures {
+        if self.drops_signatures
+            && matches!(
+                self.strategy,
+                SubtreeModalStrategy::Accumulate | SubtreeModalStrategy::OwnWork
+            )
+        {
             rows.push(Line::styled(
                 "Rewritten commits lose their signatures",
                 theme.warning(),

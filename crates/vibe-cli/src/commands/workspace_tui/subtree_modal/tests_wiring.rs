@@ -1,13 +1,11 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-
 use super::exec::{execute_copy, execute_move, open_modal_for_branch, open_modal_for_place};
 use super::{
     SubtreeCopyModalRequest, SubtreeModalKind, SubtreeModalState, SubtreeMoveModalRequest,
 };
 use std::path::Path;
-
 #[test]
 fn p5b2_step0_subtree_wiring_exports_compile() {
     let _op: fn(&Path, &str, SubtreeModalKind) -> Result<SubtreeModalState, String> =
@@ -17,7 +15,6 @@ fn p5b2_step0_subtree_wiring_exports_compile() {
     let _ec: fn(&Path, &str, &SubtreeCopyModalRequest) -> Result<String, String> = execute_copy;
     let _em: fn(&Path, &str, &SubtreeMoveModalRequest) -> Result<String, String> = execute_move;
 }
-
 use super::{SubtreeModalAction, SubtreeModalStrategy};
 use crate::commands::workspace_tui::{
     Purpose, Screen, WorkspaceApp,
@@ -179,7 +176,6 @@ fn branch_modal(state: &BranchesState) -> &SubtreeModalState {
     };
     modal
 }
-
 #[test]
 fn p5b2_worktrees_f5_copy_and_f6_move_zero_write_open_and_real_git_execution() {
     let f = Fixture::new();
@@ -280,7 +276,6 @@ fn p5b2_worktrees_f5_copy_and_f6_move_zero_write_open_and_real_git_execution() {
         assert_eq!(snapshot(&f.root.join(".git")), before);
     }
 }
-
 #[test]
 fn p5b2_branches_f5_copy_shift_m_move_selector_guards_unknown_provenance_and_lease_block() {
     let f = Fixture::new();
@@ -393,9 +388,8 @@ fn p5b2_branches_f5_copy_shift_m_move_selector_guards_unknown_provenance_and_lea
     assert_eq!(modal.handle_key(key(K::Esc)), SubtreeModalAction::Cancelled);
     assert_eq!(snapshot(&f.root.join(".git")), before);
 }
-
 #[test]
-fn destinations_exclude_closure_and_residents_and_wave6_requests_do_not_write() {
+fn destinations_exclude_closure_and_residents_and_own_requests_replay() {
     let f = Fixture::new();
     vibe_wt::run_branch_create(
         &f.root,
@@ -434,25 +428,38 @@ fn destinations_exclude_closure_and_residents_and_wave6_requests_do_not_write() 
     let SubtreeModalAction::ConfirmCopy(mut req) = modal.handle_key(key(K::Enter)) else {
         panic!("copy blocked");
     };
-    req.strategy = SubtreeModalStrategy::OwnWorkWave6;
+    req.strategy = SubtreeModalStrategy::OwnWork;
+    assert_eq!(snapshot(&f.root.join(".git")), before);
+    assert!(
+        execute_copy(&f.root, "feat/child", &req)
+            .unwrap()
+            .contains("Copied")
+    );
     assert_eq!(
-        execute_copy(&f.root, "feat/child", &req).unwrap_err(),
-        "Own work — not available yet"
+        git(&f.root, &["rev-parse", "feat/child-copy^"]),
+        git(&f.root, &["rev-parse", "main"])
+    );
+    assert_eq!(
+        git(&f.root, &["ls-tree", "--name-only", "feat/child-copy"]),
+        "base\nchild"
     );
     let mut modal = open_modal_for_branch(&f.root, "feat/parent", SubtreeModalKind::Move).unwrap();
-    assert_eq!(modal.destinations, vec!["main"]);
+    assert_eq!(modal.destinations, vec!["main", "feat/child-copy"]);
     assert_eq!((modal.place_count, modal.branch_count), (2, 2));
     let SubtreeModalAction::ConfirmMove(mut req) = modal.handle_key(key(K::Enter)) else {
         panic!("move blocked");
     };
-    req.strategy = SubtreeModalStrategy::OwnWorkWave6;
-    assert_eq!(
-        execute_move(&f.root, "feat/parent", &req).unwrap_err(),
-        "Own work — not available yet"
+    req.strategy = SubtreeModalStrategy::OwnWork;
+    assert!(
+        execute_move(&f.root, "feat/parent", &req)
+            .unwrap()
+            .contains("Moved")
     );
-    assert_eq!(snapshot(&f.root.join(".git")), before);
+    assert_eq!(
+        git(&f.root, &["rev-parse", "feat/parent~2"]),
+        git(&f.root, &["rev-parse", "main"])
+    );
 }
-
 #[test]
 fn live_selection_names_and_execution_status_agree_on_branch_counts() {
     for (source, names, count) in [
@@ -481,5 +488,100 @@ fn live_selection_names_and_execution_status_agree_on_branch_counts() {
             execute_move(&f.root, source, &req).unwrap(),
             format!("Moved {source} ({count}) onto main")
         );
+    }
+}
+#[test]
+fn own_move_and_as_is_catch_up_replay_onto_target() {
+    for (strategy, catch_up) in [
+        (SubtreeModalStrategy::OwnWork, false),
+        (SubtreeModalStrategy::OwnWork, true),
+        (SubtreeModalStrategy::AsIs, true),
+    ] {
+        let f = Fixture::new();
+        let mut modal =
+            open_modal_for_branch(&f.root, "feat/child", SubtreeModalKind::Move).unwrap();
+        modal.strategy = strategy;
+        modal.catch_up = catch_up;
+        let SubtreeModalAction::ConfirmMove(req) = modal.handle_key(key(K::Enter)) else {
+            panic!("blocked")
+        };
+        assert_eq!(
+            execute_move(&f.root, "feat/child", &req).unwrap(),
+            "Moved feat/child (1 branch) onto main"
+        );
+        assert_eq!(
+            git(&f.child, &["rev-parse", "HEAD^"]),
+            git(&f.root, &["rev-parse", "main"])
+        );
+        assert_eq!(
+            git(&f.child, &["ls-tree", "--name-only", "HEAD"]),
+            "base\nchild"
+        );
+    }
+}
+#[test]
+fn conflict_halts_refresh_both_callers_and_keep_recovery_session() {
+    for branches in [false, true] {
+        for copy in [false, true] {
+            let f = Fixture::new();
+            for (path, text) in [(&f.child, "child edit"), (&f.root, "target edit")] {
+                fs::write(path.join("base"), text).unwrap();
+                git(path, &["commit", "-qam", text]);
+            }
+            let mut app = f.app();
+            if branches {
+                app.active = Screen::Branches;
+                app.branches = f.branches();
+                press(&mut app, if copy { K::F(5) } else { K::Char('M') });
+            } else {
+                press(&mut app, if copy { K::F(5) } else { K::F(6) });
+            }
+            press(&mut app, K::Char('3'));
+            // A new live branch makes stale Branches inventory distinguishable.
+            git(&f.root, &["branch", "refresh-witness", "main"]);
+            press(&mut app, K::Enter);
+            let area = Rect::new(0, 0, 220, 40);
+            let mut buf = Buffer::empty(area);
+            shell::draw(area, &mut buf, &mut app);
+            let view: String = buf.content.iter().map(|c| c.symbol()).collect();
+            for text in ["feat/child", "1 conflict", "--continue", "--abort"] {
+                assert!(view.contains(text), "{text}: {view}");
+            }
+            if branches {
+                assert!(
+                    app.branches
+                        .inventory
+                        .as_ref()
+                        .unwrap()
+                        .nodes
+                        .iter()
+                        .any(|n| n.name == "refresh-witness")
+                );
+            }
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                app.probe_tick();
+                let fresh = app
+                    .worktrees
+                    .checkouts()
+                    .any(|c| c.branch == "detached" && (copy || c.path == f.child));
+                if fresh {
+                    break;
+                }
+                assert!(Instant::now() < end, "conflict checkout was not refreshed");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let files = snapshot(&f.root.join(".git"));
+            let session = files
+                .values()
+                .filter_map(|(_, bytes)| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+                .find(|v| v.get("conflict_ready") == Some(&serde_json::Value::Bool(true)))
+                .expect("durable conflict session");
+            let halted = Path::new(session["halted_worktree"].as_str().unwrap());
+            assert!(!git(halted, &["diff", "--name-only", "--diff-filter=U"]).is_empty());
+            assert_eq!(session["copy"], copy);
+            assert!(session["halted"].is_number());
+            vibe_wt::ops_subtree::abort_subtree_own(&f.root, &vibe_wt::WtEnv::empty()).unwrap();
+        }
     }
 }

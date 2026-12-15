@@ -121,7 +121,10 @@ impl WorkspaceApp {
                     self.refresh_worktrees(None);
                     self.worktree_notice(&msg);
                 }
-                Err(msg) => self.worktree_notice(&msg),
+                Err(msg) => {
+                    self.refresh_worktrees(None);
+                    self.worktree_notice(&msg);
+                }
             }
             return Some(Control::Changed);
         }
