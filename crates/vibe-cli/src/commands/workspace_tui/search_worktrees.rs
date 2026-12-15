@@ -68,7 +68,7 @@ impl CheckoutIndex {
         roots.extend(app.worktrees.checkouts().map(|row| (row.path.clone(), row)));
         Self {
             roots: Arc::new(roots),
-            place_labels: Default::default(),
+            place_labels: Arc::new(app.worktrees.place_labels().collect::<BTreeMap<_, _>>()),
             policy: app.color_policy,
         }
     }

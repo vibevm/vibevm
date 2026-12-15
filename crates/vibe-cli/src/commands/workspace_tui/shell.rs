@@ -164,6 +164,7 @@ pub(super) fn handle_with_hint(
         app.embedded_files.active_root().to_owned(),
         app.embedded_focused(),
         app.root.clone(),
+        app.worktrees.active_root_anchor().clone(),
     );
     let action = handle_input(event, hint, app);
     let after = (
@@ -173,6 +174,7 @@ pub(super) fn handle_with_hint(
         app.embedded_files.active_root().to_owned(),
         app.embedded_focused(),
         app.root.clone(),
+        app.worktrees.active_root_anchor().clone(),
     );
     if before != after {
         app.refresh_header_coords();

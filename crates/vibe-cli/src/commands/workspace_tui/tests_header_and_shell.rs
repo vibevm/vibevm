@@ -360,3 +360,188 @@ fn keyboard_l1_writer_preserves_other_keys_and_rejects_non_keyboard_keys() -> Re
     assert!(!paths.l2.exists() && !paths.l3.exists());
     Ok(())
 }
+
+#[test]
+fn p2b4_combined_shell_f4_f9_shift_menu_and_live_relabel_header_coords() -> Result<()> {
+    use slot_engine::actions::{ActionContext, resolve_actions};
+    use slot_engine::{SlotKind, SlotRootAnchor as A};
+    let mut a = app(Screen::Worktrees);
+    a.purpose = Purpose::SelectWorktree {
+        originating_common: "/tmp/demo/.git".into(),
+        selected: None,
+    };
+    press(&mut a, KeyCode::F(9), M::NONE)?;
+    assert_eq!(a.active, Screen::Worktrees);
+    assert!(snapshot_headless(&mut a, 160, 50, &[])?.contains("Shift+1"));
+    press(&mut a, KeyCode::Esc, M::NONE)?;
+    press(&mut a, KeyCode::F(4), M::NONE)?;
+    assert_eq!(a.active, Screen::Worktrees);
+    assert!(snapshot_headless(&mut a, 160, 50, &[])?.contains("inspection only"));
+    assert!(a.foreground.is_none() && !a.jobs_open());
+    a.purpose = Purpose::Browse;
+    for (screen, menu) in [
+        (Screen::Worktrees, 2),
+        (Screen::Files, 2),
+        (Screen::Files, 9),
+    ] {
+        for (digit, target) in [
+            ('1', Screen::Projects),
+            ('2', Screen::Bookmarks),
+            ('3', Screen::Contribute),
+        ] {
+            a.navigate(screen, NavIntent::Plain);
+            press(&mut a, KeyCode::F(menu), M::NONE)?;
+            if screen == Screen::Files {
+                // Slot is the final entry in both Files menus.
+                press(&mut a, KeyCode::Up, M::NONE)?;
+                press(&mut a, KeyCode::Enter, M::NONE)?;
+            }
+            let index = resolve_actions(ActionContext::default())
+                .iter()
+                .position(|item| item.id.key() == KeyEvent::new(KeyCode::Char(digit), M::SHIFT))
+                .expect("Shift digit action in unified menu");
+            for _ in 0..index {
+                press(&mut a, KeyCode::Down, M::NONE)?;
+            }
+            press(&mut a, KeyCode::Enter, M::NONE)?;
+            assert_eq!(a.active, target, "{screen:?} F{menu} Shift+{digit}");
+        }
+    }
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("main");
+    let leaf = tmp.path().join("leaf");
+    std::fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> Result<()> {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args([
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "-qb", "main"])?;
+    git(&["commit", "--allow-empty", "-qm", "base"])?;
+    git(&["worktree", "add", "-qb", "topic", leaf.to_str().unwrap()])?;
+    let mut a = WorkspaceApp::new(Screen::Worktrees, None, root.clone(), None, true);
+    a.lang = UiLang::En;
+    a.worktree_prefs.default_view =
+        crate::commands::tree::tui::settings::ui_prefs::WorktreeViewMode::List;
+    a.worktree_prefs.right_pane_visible = true;
+    a.refresh_worktrees(Some((root.join(".git"), leaf.clone())));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while a.worktrees.pending_focus().is_some() || a.worktrees.checkouts().count() != 2 {
+        a.probe_tick();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inventory load timed out"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    snapshot_headless(&mut a, 160, 30, &[])?;
+    assert!(matches!(
+        a.worktrees.active_root_anchor(),
+        A::RepoRoot { .. }
+    ));
+    press(&mut a, KeyCode::Enter, M::NONE)?;
+    assert!(matches!(a.worktrees.active_root_anchor(), A::PlaceNode { path, .. } if path == &leaf));
+    assert_eq!(
+        a.header_coords.get().branch,
+        "topic",
+        "Enter must refresh cached coordinates"
+    );
+    press(&mut a, KeyCode::F(6), M::SHIFT)?;
+    let old_label = a
+        .worktrees
+        .place_labels()
+        .find(|(p, _)| p == &leaf)
+        .map(|(_, l)| l)
+        .unwrap_or_default();
+    for _ in old_label.chars() {
+        press(&mut a, KeyCode::Backspace, M::NONE)?;
+    }
+    for ch in "authoritative-new".chars() {
+        press(&mut a, KeyCode::Char(ch), M::NONE)?;
+    }
+    press(&mut a, KeyCode::Enter, M::NONE)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while a.header_coords.get().place_label != "authoritative-new" {
+        a.probe_tick();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "relabel inventory refresh timed out"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(leaf.is_dir() && !tmp.path().join("authoritative-new").exists());
+    snapshot_headless(&mut a, 160, 30, &[])?;
+    let line = row(&header(&mut a, 160), 0);
+    assert!(line.contains("authoritative-new : topic"));
+    let coords = a.header_coords.get().clone();
+    for code in [KeyCode::Up, KeyCode::Down] {
+        press(&mut a, code, M::NONE)?;
+        assert_eq!(a.header_coords.get(), &coords);
+        assert_eq!(row(&header(&mut a, 160), 0), line);
+    }
+    for files in [false, true] {
+        snapshot_headless(&mut a, 160, 30, &[])?;
+        if files {
+            press(&mut a, KeyCode::Tab, M::NONE)?;
+            assert_eq!(a.header_coords.get().place_label, "authoritative-new");
+        }
+        let anchor = a.worktrees.active_root_anchor().clone();
+        let state = a.worktrees.slot_state();
+        let kind = if state.focus == 0 {
+            state.left.kind
+        } else {
+            state.right.kind
+        };
+        assert_eq!(
+            kind,
+            if files {
+                SlotKind::Files
+            } else {
+                SlotKind::Places
+            }
+        );
+        let coords = a.header_coords.get().clone();
+        press(&mut a, KeyCode::Char('u'), M::CONTROL)?;
+        assert_eq!(a.worktrees.active_root_anchor(), &anchor);
+        assert_eq!(a.header_coords.get(), &coords);
+        assert_eq!(a.test_files_focus(), files);
+    }
+    snapshot_headless(&mut a, 160, 30, &[])?;
+    press(&mut a, KeyCode::Tab, M::NONE)?;
+    assert!(!a.test_files_focus());
+    press(&mut a, KeyCode::Backspace, M::NONE)?;
+    assert!(matches!(a.worktrees.active_root_anchor(), A::PlaceNode { path, .. } if path == &root));
+    assert_eq!(a.header_coords.get().branch, "main");
+    press(&mut a, KeyCode::Backspace, M::NONE)?;
+    assert!(
+        matches!(a.worktrees.active_root_anchor(), A::RepoRoot { .. }),
+        "{:?}",
+        a.worktrees.active_root_anchor()
+    );
+    assert!(a.header_coords.get().place_label.is_empty());
+    press(&mut a, KeyCode::F(3), M::SHIFT)?;
+    assert_eq!(a.active, Screen::Files);
+    assert_eq!(a.files.active_root(), leaf);
+    assert_eq!(a.header_coords.get().place_label, "authoritative-new");
+    assert!(row(&header(&mut a, 160), 0).contains("authoritative-new : topic"));
+    let checkout = a.checkouts.containing(&leaf).unwrap();
+    assert_eq!(
+        a.checkouts.place_display_label(checkout),
+        "authoritative-new"
+    );
+    Ok(())
+}

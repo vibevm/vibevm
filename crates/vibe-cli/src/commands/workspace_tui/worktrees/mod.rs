@@ -92,6 +92,18 @@ impl Worktrees {
     pub(super) fn common_dir(&self) -> Option<&PathBuf> {
         self.model.common.as_ref()
     }
+    pub(super) fn place_labels(&self) -> impl Iterator<Item = (PathBuf, String)> + '_ {
+        self.model
+            .nodes
+            .iter()
+            .filter(|n| !n.place_label.is_empty())
+            .map(|n| {
+                (
+                    search_worktrees::normalize(&n.key.path),
+                    n.place_label.clone(),
+                )
+            })
+    }
     pub(super) fn checkouts(&self) -> impl Iterator<Item = search_worktrees::Checkout> + '_ {
         self.model.nodes.iter().filter_map(|n| {
             Some(search_worktrees::Checkout {

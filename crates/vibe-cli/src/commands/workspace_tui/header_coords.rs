@@ -92,8 +92,11 @@ impl WorkspaceApp {
             }
         };
         self.header_coords.coords = if self.active == Screen::Worktrees
-            && let Some(anchor) = &self.header_coords.slot_anchor
-        {
+            && let Some(anchor) = self.header_coords.slot_anchor.as_ref().or_else(|| {
+                self.worktrees
+                    .common_dir()
+                    .map(|_| self.worktrees.active_root_anchor())
+            }) {
             match anchor {
                 SlotRootAnchor::RepoRoot {
                     common_dir,
