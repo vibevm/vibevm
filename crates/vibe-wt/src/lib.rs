@@ -39,6 +39,7 @@ pub mod ops_promote;
 pub mod ops_relocate;
 pub mod ops_remove;
 pub mod ops_sleep;
+pub mod ops_subtree;
 pub mod ops_switch;
 pub mod ops_trash;
 pub mod petname;
