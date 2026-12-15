@@ -68,6 +68,22 @@ pub(super) struct FileManagerWidget {
     compare: Option<Receiver<anyhow::Result<PathBuf>>>,
 }
 impl FileManagerWidget {
+    pub(crate) fn focus_index(&self) -> usize {
+        self.focus
+    }
+    pub(crate) fn set_focus_index(&mut self, index: usize) {
+        self.focus = if self.mode == FileManagerMode::DualPane {
+            index.min(1)
+        } else {
+            0
+        };
+        self.sync_slots();
+    }
+    #[cfg(test)]
+    pub(crate) fn set_busy_for_test(&mut self) {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        self.op = Some(rx);
+    }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
             slot_state: super::slot_engine::DualSlotState::for_files(

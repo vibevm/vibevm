@@ -71,6 +71,48 @@ impl inventory::Node {
     }
 }
 impl Worktrees {
+    pub(in crate::commands::workspace_tui) fn capture_return_frame(
+        &self,
+        reason: return_stack::NavReturnReason,
+    ) -> return_stack::NavReturnFrame {
+        return_stack::NavReturnFrame {
+            screen: Screen::Worktrees,
+            reason,
+            dual: Some(self.dual.clone()),
+            filter: self.filter.clone(),
+            columns_mode: self.columns_mode,
+            common_dir: self.model.common.clone(),
+            selected_path: self.selected.as_ref().map(|k| k.path.clone()),
+            selected_branch: self
+                .cursor()
+                .and_then(|i| self.model.nodes[i].branch.clone()),
+            files_left: None,
+            files_right: None,
+            files_focus: 0,
+        }
+    }
+    pub(in crate::commands::workspace_tui) fn restore_return_frame(
+        &mut self,
+        frame: &return_stack::NavReturnFrame,
+    ) {
+        if let Some(dual) = &frame.dual {
+            self.dual = dual.clone();
+        }
+        self.filter = frame.filter.clone();
+        self.columns_mode = frame.columns_mode;
+        self.sync_focus();
+        self.selected = self
+            .model
+            .nodes
+            .iter()
+            .find(|n| Some(&n.key.path) == frame.selected_path.as_ref())
+            .map(|n| n.key.clone());
+        self.focus = if self.selected.is_none() {
+            frame.common_dir.clone().zip(frame.selected_path.clone())
+        } else {
+            None
+        };
+    }
     pub(super) fn marked_roots(&self) -> std::collections::BTreeSet<String> {
         slot_engine::marks::deduplicate_subtrees(self.dual.marks.ids(), |id| {
             let node = self.model.nodes.iter().find(|n| n.stable_id() == id)?;
@@ -189,6 +231,13 @@ impl Worktrees {
     }
 }
 impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn restore_worktrees_return_frame(
+        &mut self,
+        frame: &return_stack::NavReturnFrame,
+    ) {
+        self.worktrees.restore_return_frame(frame);
+        self.sync_embedded();
+    }
     pub(super) fn slot_key(&mut self, k: KeyEvent) -> Option<Control<AppEvent>> {
         if self.worktrees.overlay.is_some() {
             return self.slot_overlay_event(&Event::Key(k));
@@ -365,7 +414,11 @@ impl WorkspaceApp {
             {
                 let w = &mut self.worktrees;
                 if matches!(w.active_root_anchor(), Anchor::RepoRoot { .. }) {
-                    self.navigate(Screen::Repos, NavIntent::Plain);
+                    let frame =
+                        w.capture_return_frame(return_stack::NavReturnReason::AboveRepoToRepos);
+                    if self.navigate(Screen::Repos, NavIntent::Plain) {
+                        self.push_return_frame(frame);
+                    }
                 } else {
                     let parent = match w.active_root_anchor() {
                         Anchor::PlaceNode { path, .. } => w

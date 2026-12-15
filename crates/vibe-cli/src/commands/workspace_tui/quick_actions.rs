@@ -22,6 +22,18 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     };
     for (act, en, ru, keys) in [
         (
+            ReturnPrevious,
+            "Return to previous screen",
+            "Вернуться на предыдущий экран",
+            "Alt+Backspace",
+        ),
+        (
+            WorktreeRecover,
+            "Recover missing worktree (vwt recover)",
+            "Восстановить рабочее дерево (vwt recover)",
+            "[5] vwt recover",
+        ),
+        (
             KeyboardAssistant,
             "Keyboard Layout Assistant",
             "Помощник раскладки",
@@ -203,6 +215,14 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
         return Ok(app.inspection_only());
     }
     match action {
+        ReturnPrevious => {
+            if app.return_stack.is_empty() {
+                app.worktree_notice("Nothing to return to");
+            } else {
+                app.return_to_previous_frame();
+            }
+        }
+        WorktreeRecover => recover_worktree(app)?,
         KeyboardAssistant => app.keyboard_modal = Some(keyboard_modal::KeyboardModal::assistant()),
         TerminalKeyProbe => app.keyboard_modal = Some(keyboard_modal::KeyboardModal::key_probe()),
         SlotOpenDual | SlotRelabel | SlotPurge | SlotMoreColumns | SlotFewerColumns
@@ -313,4 +333,98 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
         }
     }
     Ok(Control::Changed)
+}
+
+fn recover_worktree(app: &mut WorkspaceApp) -> Result<()> {
+    use vibe_wt::{
+        WtCommand, WtEnv,
+        recover::{Verdict, resolve},
+    };
+    let common = app.worktrees.common_dir().cloned().or_else(|| {
+        app.checkouts
+            .containing(&app.root)
+            .map(|r| r.common.clone())
+    });
+    let missing = !app.root.is_dir();
+    let surviving = if missing {
+        common.as_ref().and_then(|common| {
+            let common_str = common.to_string_lossy();
+            let out = vibe_wt::git::run_git(
+                common,
+                &[
+                    "--git-dir",
+                    &common_str,
+                    "--no-optional-locks",
+                    "worktree",
+                    "list",
+                    "--porcelain",
+                    "-z",
+                ],
+                &[],
+                None,
+            )
+            .ok()?;
+            if !out.success {
+                return None;
+            }
+            // Git lists the primary first. Verify membership rather than trusting stale paths.
+            vibe_wt::parse_worktree_porcelain_z(&out.stdout)
+                .into_iter()
+                .find(|wt| {
+                    !wt.is_bare
+                        && wt.path.is_dir()
+                        && vibe_wt::git::run_git(
+                            &wt.path,
+                            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            &[],
+                            None,
+                        )
+                        .is_ok_and(|o| {
+                            o.success
+                                && std::fs::canonicalize(o.stdout_trimmed()).ok()
+                                    == std::fs::canonicalize(common).ok()
+                        })
+                })
+                .map(|wt| wt.path)
+        })
+    } else {
+        None
+    };
+    let mut hints = WtEnv::empty();
+    hints.shell_cwd = Some(app.root.clone());
+    hints.repo_root_hint = common.clone();
+    let result = if !missing {
+        resolve(
+            Some(&app.root),
+            &WtEnv::empty(),
+            common.as_deref(),
+            &WtCommand::Recover,
+            true,
+        )
+    } else if let Some(path) = &surviving {
+        resolve(
+            Some(path),
+            &WtEnv::empty(),
+            common.as_deref(),
+            &WtCommand::Recover,
+            true,
+        )
+    } else {
+        resolve(None, &hints, None, &WtCommand::Recover, true)
+    };
+    match result {
+        Ok(Verdict::Ready(p)) if !missing => {
+            app.worktree_notice(&format!("Worktree directory is healthy: {}", p.display()))
+        }
+        Ok(Verdict::Ready(_)) if surviving.is_none() => app
+            .worktree_notice("Current worktree directory is missing; no surviving worktree found"),
+        Ok(Verdict::Ready(p) | Verdict::Recovered(p) | Verdict::RecoverAndStop(p)) => {
+            app.rebind_removed_project(&p)?;
+            app.refresh_worktrees(None);
+            app.refresh_header_coords();
+            app.worktree_notice(&format!("Recovered to {}", p.display()));
+        }
+        Err(e) => app.worktree_notice(&format!("Worktree recovery failed: {e}")),
+    }
+    Ok(())
 }

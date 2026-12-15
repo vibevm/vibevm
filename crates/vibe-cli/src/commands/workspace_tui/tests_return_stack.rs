@@ -217,3 +217,240 @@ fn designer_remarks7_and_8_narrow_active_tab_and_clear_top_right_pills() {
         }
     }
 }
+
+#[test]
+fn p3b2_step0_cross_tab_return_and_recover_compile_red() {
+    let mut app = WorkspaceApp::new(
+        Screen::Worktrees,
+        None,
+        PathBuf::from("/tmp/demo"),
+        None,
+        true,
+    );
+    let _ = search_everywhere::Action::WorktreeRecover;
+    let _ = search_everywhere::Action::ReturnPrevious;
+    assert!(!app.return_to_previous_frame());
+}
+
+fn press_return(app: &mut WorkspaceApp, code: KeyCode, mods: M) -> Result<()> {
+    shell::handle(&Event::Key(KeyEvent::new(code, mods)), app).map(drop)
+}
+
+fn return_fixture(root: &std::path::Path) -> WorkspaceApp {
+    let mut a = WorkspaceApp::new(Screen::Worktrees, None, root.into(), None, true);
+    a.lang = UiLang::En;
+    a.worktree_prefs.default_view =
+        crate::commands::tree::tui::settings::ui_prefs::WorktreeViewMode::List;
+    a.worktrees.seed_test_checkout(root.into());
+    let mut frame = a
+        .worktrees
+        .capture_return_frame(NavReturnReason::OpenInFiles);
+    frame.filter = "pay".into();
+    frame.columns_mode = true;
+    frame.dual.as_mut().unwrap().marks.toggle("marked-place");
+    a.worktrees.restore_return_frame(&frame);
+    a
+}
+
+#[test]
+fn shift_f3_to_files_and_esc_or_alt_backspace_restores_worktrees_slots_marks_filter_and_columns()
+-> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for (code, mods) in [(KeyCode::Esc, M::NONE), (KeyCode::Backspace, M::ALT)] {
+        let mut a = return_fixture(tmp.path());
+        press_return(&mut a, KeyCode::Enter, M::NONE)?;
+        assert!(matches!(
+            a.worktrees.active_root_anchor(),
+            slot_engine::SlotRootAnchor::PlaceNode { .. }
+        ));
+        let before = a
+            .worktrees
+            .capture_return_frame(NavReturnReason::OpenInFiles);
+        let coords = a.header_coords.get().clone();
+        press_return(&mut a, KeyCode::F(3), M::SHIFT)?;
+        assert_eq!(a.active, Screen::Files);
+        assert_eq!(a.return_stack.len(), 1);
+        assert_eq!(a.return_stack.peek(), Some(&before));
+        // Disturb cached coordinates so the assertion proves return refreshed them.
+        a.set_slot_header_anchor(Some(slot_engine::SlotRootAnchor::RepoRoot {
+            common_dir: "/wrong/.git".into(),
+            repo_name: "wrong".into(),
+        }));
+        press_return(&mut a, code, mods)?;
+        assert_eq!(a.active, Screen::Worktrees);
+        assert!(a.return_stack.is_empty());
+        assert_eq!(
+            a.worktrees
+                .capture_return_frame(NavReturnReason::OpenInFiles),
+            before
+        );
+        assert_eq!(a.header_coords.get(), &coords);
+    }
+    Ok(())
+}
+
+#[test]
+fn backspace_at_repo_root_to_repos_and_esc_returns_exact_worktrees_context() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut a = return_fixture(tmp.path());
+    assert!(matches!(
+        a.worktrees.active_root_anchor(),
+        slot_engine::SlotRootAnchor::RepoRoot { .. }
+    ));
+    let before = a
+        .worktrees
+        .capture_return_frame(NavReturnReason::AboveRepoToRepos);
+    press_return(&mut a, KeyCode::Backspace, M::NONE)?;
+    assert_eq!(a.active, Screen::Repos);
+    assert_eq!(a.return_stack.peek(), Some(&before));
+    press_return(&mut a, KeyCode::Esc, M::NONE)?;
+    assert_eq!(a.active, Screen::Worktrees);
+    assert!(a.return_stack.is_empty());
+    assert_eq!(
+        a.worktrees
+            .capture_return_frame(NavReturnReason::AboveRepoToRepos),
+        before
+    );
+    Ok(())
+}
+
+#[test]
+fn f1_search_jump_single_push_no_push_on_return_previous_and_files_right_focus_roundtrip()
+-> Result<()> {
+    use search_everywhere::{Action, Target};
+    let tmp = tempfile::tempdir()?;
+    let left = tmp.path().to_path_buf();
+    let distinct = left.join("right");
+    std::fs::create_dir(&distinct)?;
+    for right in [&left, &distinct] {
+        let mut a = WorkspaceApp::new(Screen::Files, None, left.clone(), None, true);
+        assert!(a.files.retarget_dual(left.clone(), right.clone()));
+        a.files.set_focus_index(1);
+        assert_eq!(a.files.focus_index(), 1);
+        a.dir_cache.insert(tui_store::dir_meta_cache::DirMeta {
+            path: left.clone(),
+            git_common_dir: Some(left.join(".git")),
+            worktree_branch: Some("topic".into()),
+            ..Default::default()
+        });
+        press_return(&mut a, KeyCode::F(1), M::NONE)?;
+        a.omni.search.selected = a
+            .omni
+            .search
+            .matches
+            .iter()
+            .position(|m| {
+                m.item.target
+                    == Target::Worktree {
+                        common_dir: left.join(".git"),
+                        path: left.clone(),
+                    }
+            })
+            .expect("checkout in F1 search");
+        press_return(&mut a, KeyCode::Enter, M::NONE)?;
+        assert_eq!(a.active, Screen::Worktrees);
+        assert_eq!(a.return_stack.len(), 1);
+        assert_eq!(
+            a.return_stack.peek().unwrap().reason,
+            NavReturnReason::FileToWorktree
+        );
+        let _ = quick_actions::run(&mut a, Action::ReturnPrevious)?;
+        assert_eq!(a.active, Screen::Files);
+        assert_eq!(a.files.focus_index(), 1);
+        assert_eq!(
+            (a.files.root(0), a.files.root(1)),
+            (left.as_path(), right.as_path())
+        );
+        assert!(a.return_stack.is_empty());
+        assert!(a.navigate(
+            Screen::Worktrees,
+            NavIntent::FocusWorktree {
+                common_dir: left.join(".git"),
+                path: left.clone()
+            }
+        ));
+        let frame = a.return_stack.peek().cloned();
+        let coords = a.header_coords.get().clone();
+        a.files.set_busy_for_test();
+        assert!(!a.return_to_previous_frame());
+        assert_eq!(a.active, Screen::Worktrees);
+        assert_eq!(a.return_stack.peek(), frame.as_ref());
+        assert_eq!(a.header_coords.get(), &coords);
+    }
+    let mut a = WorkspaceApp::new(Screen::Files, None, left.clone(), None, true);
+    let frame = a.capture_current_return_frame(NavReturnReason::SearchJump);
+    a.push_return_frame(frame.clone());
+    assert!(a.navigate(Screen::Settings, NavIntent::Plain));
+    a.settings
+        .as_mut()
+        .unwrap()
+        .open_page_focused("vibe.prefs.appearance.language", "vibe.ui.language");
+    let _ = settings_screen::handle(&Event::Key(KeyEvent::new(KeyCode::Right, M::NONE)), &mut a)?;
+    assert!(a.settings.as_ref().unwrap().has_unsaved_changes());
+    assert!(!a.return_to_previous_frame());
+    assert_eq!(a.active, Screen::Settings);
+    assert_eq!(a.return_stack.peek(), Some(&frame));
+    Ok(())
+}
+
+#[test]
+fn quick_action_worktree_recover_healthy_and_missing_app_root_with_healthy_process_cwd()
+-> Result<()> {
+    use search_everywhere::Action;
+    let tmp = tempfile::tempdir()?;
+    let primary = tmp.path().join("primary");
+    let linked = tmp.path().join("linked");
+    std::fs::create_dir(&primary)?;
+    let git = |args: &[&str]| -> Result<()> {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&primary)
+            .args([
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .output()?;
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "-qb", "main"])?;
+    git(&["commit", "--allow-empty", "-qm", "base"])?;
+    git(&["worktree", "add", "-qb", "topic", linked.to_str().unwrap()])?;
+    let cwd = std::env::current_dir()?;
+    let mut a = WorkspaceApp::new(Screen::Worktrees, None, linked.clone(), None, true);
+    a.lang = UiLang::En;
+    let _ = quick_actions::run(&mut a, Action::WorktreeRecover)?;
+    assert!(snapshot_headless(&mut a, 200, 30, &[])?.contains("Worktree directory is healthy"));
+    a.refresh_worktrees(Some((primary.join(".git"), linked.clone())));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while a.worktrees.common_dir().is_none() {
+        a.probe_tick();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inventory load timed out"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(&linked)?;
+    assert!(cwd.is_dir());
+    let _ = quick_actions::run(&mut a, Action::WorktreeRecover)?;
+    assert_eq!(a.root, primary);
+    assert_eq!(std::env::current_dir()?, cwd);
+    assert!(snapshot_headless(&mut a, 200, 30, &[])?.contains("Recovered to"));
+    let mut unknown = WorkspaceApp::new(Screen::Worktrees, None, linked, None, true);
+    unknown.lang = UiLang::En;
+    let _ = quick_actions::run(&mut unknown, Action::WorktreeRecover)?;
+    assert!(
+        snapshot_headless(&mut unknown, 200, 30, &[])?
+            .contains("Current worktree directory is missing")
+    );
+    assert_eq!(std::env::current_dir()?, cwd);
+    Ok(())
+}

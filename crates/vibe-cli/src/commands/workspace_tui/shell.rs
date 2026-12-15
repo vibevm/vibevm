@@ -367,6 +367,9 @@ fn handle_input(
         {
             return Ok(Control::Quit);
         }
+        if let Some(result) = app.return_stack_key(*key, captures) {
+            return Ok(result);
+        }
         if !app.is_selector()
             && key.kind == KeyEventKind::Press
             && key.code == KeyCode::Char('C')
