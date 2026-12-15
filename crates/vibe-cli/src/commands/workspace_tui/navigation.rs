@@ -3,6 +3,12 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 use super::*;
 use crate::commands::tree::tui::ui::{Toast, ToastKind};
 impl WorkspaceApp {
+    pub(super) fn push_return_frame(&mut self, frame: return_stack::NavReturnFrame) {
+        self.return_stack.push(frame);
+    }
+    pub(super) fn pop_return_frame(&mut self) -> Option<return_stack::NavReturnFrame> {
+        self.return_stack.pop()
+    }
     pub(super) fn rebind_removed_project(&mut self, dst: &std::path::Path) -> Result<()> {
         if self.prepare_project(dst).is_err() {
             // Plain Git checkouts have no Tree model or project settings.

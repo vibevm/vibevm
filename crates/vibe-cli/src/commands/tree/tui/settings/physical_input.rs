@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,23 +156,46 @@ impl TerminalKeyProbe {
     }
 
     pub fn report_lines(&self) -> Vec<String> {
-        let mut lines = vec!["Test terminal keys / Проверить клавиши терминала".into()];
+        self.report_lines_for(UiLang::En)
+    }
+
+    pub fn report_lines_for(&self, lang: UiLang) -> Vec<String> {
+        self.report_entries(lang)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect()
+    }
+
+    pub fn report_entries(&self, lang: UiLang) -> Vec<(String, bool)> {
+        let mut lines = vec![(
+            lang.tr(
+                "Press each key combination below to verify delivery",
+                "Нажмите сочетания клавиш ниже для проверки доставки",
+            )
+            .into(),
+            false,
+        )];
         lines.extend(
             PROBE_CHORDS
                 .iter()
                 .zip(self.delivered)
                 .map(|(chord, received)| {
                     let status = if received {
-                        "received / получено"
+                        lang.tr("✓ received", "✓ получено")
                     } else {
-                        "not yet tested / ещё не проверено"
+                        lang.tr("· not yet tested", "· ещё не проверено")
                     };
-                    format!("{chord}: {status}")
+                    (format!("{chord:<14} {status}"), received)
                 }),
         );
-        lines.push(
-            "Menu fallback: F2/F9 or F1 search / Запасной способ: меню F2/F9 или поиск F1".into(),
-        );
+        lines.push((
+            lang.tr(
+                "Menu fallback: F2/F9 or F1 search",
+                "Запасной способ: меню F2/F9 или поиск F1",
+            )
+            .into(),
+            false,
+        ));
         lines
     }
 }

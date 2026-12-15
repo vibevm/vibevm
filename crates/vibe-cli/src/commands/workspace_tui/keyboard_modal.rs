@@ -13,6 +13,7 @@ use crate::commands::tree::tui::{
     },
     ui::Window,
 };
+use ratatui_core::style::Modifier;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as M};
 
 pub(super) enum KeyboardModal {
@@ -36,7 +37,7 @@ impl KeyboardModal {
     }
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let lines = match self {
-            Self::KeyProbe(probe) => probe.report_lines(),
+            Self::KeyProbe(probe) => probe.report_entries(lang),
             Self::Assistant(ui) => {
                 let mut lines = vec![
                     lang.tr("Keyboard Layout Assistant", "Помощник раскладки")
@@ -79,24 +80,40 @@ impl KeyboardModal {
                 if let Some(error) = &ui.error {
                     lines.push(error.clone());
                 }
-                lines
+                lines.into_iter().map(|line| (line, false)).collect()
             }
         };
         let inner = Window::centered(
             area,
             buf,
-            "Keyboard · Esc",
+            match self {
+                Self::KeyProbe(_) => lang.tr(
+                    "Terminal Key Probe · Esc: close",
+                    "Проба клавиш терминала · Esc: закрыть",
+                ),
+                Self::Assistant(_) => lang.tr(
+                    "Keyboard Layout Assistant · Esc: close",
+                    "Помощник раскладки · Esc: закрыть",
+                ),
+            },
             area.width.min(76),
             area.height.min(lines.len() as u16 + 2),
             theme,
         );
-        for (i, line) in lines.iter().take(inner.height as usize).enumerate() {
+        for (i, (line, received)) in lines.iter().take(inner.height as usize).enumerate() {
+            let style = if *received {
+                theme.success().add_modifier(Modifier::BOLD)
+            } else if matches!(self, Self::KeyProbe(_)) && (i == 0 || i + 1 == lines.len()) {
+                theme.dim()
+            } else {
+                theme.text()
+            };
             buf.set_stringn(
                 inner.x,
                 inner.y + i as u16,
                 line,
                 inner.width as usize,
-                theme.text(),
+                style,
             );
         }
     }

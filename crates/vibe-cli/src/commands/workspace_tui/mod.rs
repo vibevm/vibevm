@@ -19,6 +19,7 @@ mod published;
 mod quick_actions;
 pub(crate) mod repos;
 mod result_view;
+mod return_stack;
 mod runtime_project;
 mod search_everywhere;
 mod search_fts;
@@ -92,6 +93,7 @@ pub(crate) struct WorkspaceApp {
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
     tree_origin: Option<TreeOrigin>,
+    pub(super) return_stack: return_stack::NavReturnStack,
     checkouts: search_worktrees::CheckoutIndex,
     header_coords: header_coords::HeaderCoordsCache,
     keyboard_prefs: super::tree::tui::settings::ui_prefs::KeyboardPrefs,
@@ -189,6 +191,7 @@ impl WorkspaceApp {
             composer: Default::default(),
             layout: None,
             tree_origin: None,
+            return_stack: Default::default(),
             checkouts: Default::default(),
             header_coords: Default::default(),
             keyboard_prefs,
@@ -510,3 +513,6 @@ mod tests;
 
 #[cfg(test)]
 mod tests_header_and_shell;
+
+#[cfg(test)]
+mod tests_return_stack;

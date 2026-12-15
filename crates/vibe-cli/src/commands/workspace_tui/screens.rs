@@ -113,26 +113,14 @@ impl Screen {
     }
     pub fn stub_description(self, l: UiLang) -> Option<&'static str> {
         Some(match self {
-            Self::Projects => l.tr(
-                "Projects · planned: vwt-projects-2026-12",
-                "Проекты · запланировано: vwt-projects-2026-12",
-            ),
+            Self::Projects => l.tr("Projects — not available yet", "Проекты — пока недоступно"),
             Self::Bookmarks => l.tr(
-                "Bookmarks · planned: vwt-editor-bookmarks-2026-12",
-                "Закладки · запланировано: vwt-editor-bookmarks-2026-12",
+                "Bookmarks — not available yet",
+                "Закладки — пока недоступно",
             ),
-            Self::Commit => l.tr(
-                "Commit · planned: vwt-git-client-2026-12",
-                "Коммит · запланировано: vwt-git-client-2026-12",
-            ),
-            Self::Log => l.tr(
-                "Log · planned: vwt-git-client-2026-12",
-                "Журнал · запланировано: vwt-git-client-2026-12",
-            ),
-            Self::Branches => l.tr(
-                "Branches · planned: Wave 3",
-                "Ветки · запланировано: Волна 3",
-            ),
+            Self::Commit => l.tr("Commit — not available yet", "Коммит — пока недоступно"),
+            Self::Log => l.tr("Log — not available yet", "Журнал — пока недоступно"),
+            Self::Branches => l.tr("Branches — not available yet", "Ветки — пока недоступно"),
             _ => return None,
         })
     }

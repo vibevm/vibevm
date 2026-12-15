@@ -28,15 +28,26 @@ impl WorkspaceApp {
         let l = self.lang;
         let action = action_pill(theme);
         let running = self.tg.daemon_running();
-        let mut pills = vec![
-            (
-                if bar.width >= 80 { "FULL" } else { "F11" },
+        let mut pills = Vec::new();
+        if bar.width >= 116 {
+            pills.push((
+                l.tr("F11 Full screen", "F11 Полный экран"),
                 KeyCode::F(11),
                 action,
-            ),
-            ("?", KeyCode::Char('?'), action),
+            ));
+        }
+        pills.extend([
             (
-                if bar.width >= 116 {
+                if bar.width >= 80 {
+                    l.tr("? Help", "? Справка")
+                } else {
+                    "?"
+                },
+                KeyCode::Char('?'),
+                action,
+            ),
+            (
+                if bar.width >= 80 {
                     l.tr("F1 Search", "F1 Поиск")
                 } else {
                     "F1"
@@ -57,7 +68,7 @@ impl WorkspaceApp {
                     theme.dim()
                 },
             ),
-        ];
+        ]);
         if self.offline {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО"), KeyCode::Null, theme.warning()));
         }
@@ -183,7 +194,12 @@ impl WorkspaceApp {
                 let (end, _) = buf.set_stringn(
                     x,
                     bar.y + 1,
-                    if ascii { " | " } else { " │ " },
+                    match (narrow, ascii) {
+                        (true, true) => "|",
+                        (true, false) => "│",
+                        (false, true) => " | ",
+                        (false, false) => " │ ",
+                    },
                     bar.right().saturating_sub(x) as usize,
                     base,
                 );
@@ -195,8 +211,8 @@ impl WorkspaceApp {
             }
             let active = screen == self.active
                 || screen == Screen::Projects && self.active.block() == ScreenBlock::Projects;
-            let text = if narrow {
-                format!("{} ", screen.digit())
+            let text = if narrow && !active {
+                format!("{}", screen.digit())
             } else {
                 format!("{} {}", screen.digit(), label(screen, compact))
             };
@@ -224,7 +240,9 @@ impl WorkspaceApp {
             self.mouse
                 .hits
                 .push(Rect::new(x, bar.y + 1, end - x, 1), hit);
-            x = end.saturating_add(2).min(bar.right());
+            x = end
+                .saturating_add(if narrow { 1 } else { 2 })
+                .min(bar.right());
         }
         if bar.height < 3 || self.active.block() != ScreenBlock::Projects {
             return;
