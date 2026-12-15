@@ -170,17 +170,11 @@ pub(crate) fn restore_removed_family_node(
     let admin = crate::ops_remove::gates::verify_ownership_backlink(repo, &n.worktree_path)?;
     FamilyStore::new(&repo.git_common_dir).change(|d| {
         plan_removed_family_node(d, n, Some(format!("worktrees/{}", admin.reg_id)))?;
-        if let Some(id) = &n.node_id
-            && let Some(place) = d.places.get_mut(id)
-        {
-            place.head_cursor = Some(HeadCursor {
-                head_oid: n.head_oid.clone(),
-                attached_branch: n.branch.clone(),
-                reflog_tip_entry: None,
-            });
-        }
-        reconcile_branches::refresh(d, &repo.git_common_dir)?;
-        d.sync_legacy_nodes();
+        reconcile::overlay(
+            d,
+            inventory::read(&repo.git_common_dir)?,
+            &repo.git_common_dir,
+        )?;
         Ok(())
     })?;
     Ok(())

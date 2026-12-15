@@ -471,7 +471,11 @@ pub(super) fn restore(
                 false,
             )?;
         }
-        if extra.deferred_source_only || !extra.extra_deleted_branches.is_empty() {
+        if moving
+            || rewind.is_some()
+            || extra.deferred_source_only
+            || !extra.extra_deleted_branches.is_empty()
+        {
             family::reconcile(&family::FamilyStore::new(c))?;
         }
         m.extras_done = true;
