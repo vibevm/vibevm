@@ -1,0 +1,339 @@
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+use super::*;
+
+#[test]
+fn p3b1_step0_branches_tab_and_d4_viewer_compile_red() {
+    let state = BranchesState::new(std::path::PathBuf::from("/tmp/demo"));
+    let _: Option<BranchSnapshotViewer> = state.snapshot_viewer;
+    assert_eq!(state.dual.left.kind, slot_engine::SlotKind::Branches);
+    assert_eq!(state.dual.right.kind, slot_engine::SlotKind::Places);
+}
+
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::{
+    KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
+};
+use std::process::Command;
+fn git(path: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+fn repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-b", "main"]);
+    git(dir.path(), &["config", "user.name", "Branch Tester"]);
+    git(dir.path(), &["config", "user.email", "branch@example.test"]);
+    git(dir.path(), &["config", "commit.gpgsign", "false"]);
+    git(dir.path(), &["commit", "--allow-empty", "-m", "initial"]);
+    dir
+}
+fn select(state: &mut BranchesState, name: &str) {
+    state.selected_ref = Some(format!("refs/heads/{name}"));
+    assert!(state.selected_node().is_some(), "missing {name}");
+}
+fn press(state: &mut BranchesState, code: K, mods: M) -> BranchActionOutcome {
+    state.handle_key(KeyEvent::new(code, mods), false)
+}
+fn text(state: &mut BranchesState, value: &str) {
+    for c in value.chars() {
+        press(state, K::Char(c), M::NONE);
+    }
+}
+fn rendered(state: &BranchesState, width: u16) -> String {
+    let area = Rect::new(0, 0, width, 24);
+    let mut buf = Buffer::empty(area);
+    state.draw(area, &mut buf, &Theme::default(), UiLang::En);
+    state.draw_overlay(area, &mut buf, &Theme::default(), UiLang::En, 3, false);
+    (0..24)
+        .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
+        .collect()
+}
+fn create(path: &Path, name: &str, base: &str) {
+    vibe_wt::run_branch_create(
+        path,
+        &vibe_wt::WtEnv::empty(),
+        name,
+        Some(base),
+        None,
+        false,
+    )
+    .unwrap();
+}
+fn loaded(path: &Path) -> BranchesState {
+    let mut state = BranchesState::new(path.to_path_buf());
+    assert!(state.refresh_from_repo(path), "{:?}", state.last_error);
+    state
+}
+#[test]
+fn branches_tree_where_home_highlight_columns_b5_and_narrow_fallback() {
+    let dir = repo();
+    let p = dir.path();
+    create(p, "feat/base", "main");
+    create(p, "feat/child", "feat/base");
+    let wt = p.join("wt1");
+    git(p, &["worktree", "add", wt.to_str().unwrap(), "feat/base"]);
+    git(p, &["update-ref", "refs/remotes/origin/srv", "main"]);
+    let mut state = loaded(p);
+    select(&mut state, "feat/base");
+    let view = rendered(&state, 180);
+    for expected in [
+        "WHERE",
+        "open in wt1",
+        "shelved",
+        "remote (origin)",
+        "★ active",
+        "feat/child",
+    ] {
+        assert!(view.contains(expected), "{expected}\n{view}");
+    }
+    let area = Rect::new(0, 0, 180, 24);
+    let mut buf = Buffer::empty(area);
+    let theme = Theme::default();
+    state.draw(area, &mut buf, &theme, UiLang::En);
+    assert!((90..180).any(|x| {
+        (0..24).any(|y| buf[(x, y)].symbol() == "★" && Some(buf[(x, y)].bg) == theme.selection().bg)
+    }));
+    select(&mut state, "feat/child");
+    assert!(rendered(&state, 180).contains("shelved — no active place"));
+    for _ in 0..12 {
+        press(&mut state, K::Char('t'), M::CONTROL);
+        press(&mut state, K::Tab, M::NONE);
+        assert!(
+            !(state.dual.left.kind == slot_engine::SlotKind::Files
+                && state.dual.right.kind == slot_engine::SlotKind::Files)
+        );
+    }
+    state.dual = slot_engine::DualSlotState::for_branches(p.join(".git"), "repo".into());
+    press(&mut state, K::Char('v'), M::NONE);
+    let view = rendered(&state, 180);
+    assert!(view.contains("Columns ·") && view.contains('▌'));
+    assert!(rendered(&state, 58).lines().next().unwrap().trim() == "Tab: switch slot");
+    state.dual.marks.toggle("refs/heads/feat/child");
+    let frame = state.capture_return_frame(return_stack::NavReturnReason::OpenInFiles);
+    assert!(state.refresh_from_repo(p));
+    assert_eq!(frame.dual.as_ref().unwrap(), &state.dual);
+    state.restore_return_frame(&frame);
+    assert_eq!(state.capture_return_frame(frame.reason), frame);
+}
+#[test]
+fn d4_f3_on_deferred_and_shelved_opens_readonly_snapshot_without_foreign_dirty_leak() {
+    let dir = repo();
+    let p = dir.path();
+    create(p, "feat/deferred", "main");
+    let wt = p.join("wt1");
+    git(
+        p,
+        &["worktree", "add", wt.to_str().unwrap(), "feat/deferred"],
+    );
+    std::fs::write(wt.join("app.txt"), "deferred-committed").unwrap();
+    std::fs::create_dir(wt.join("sub")).unwrap();
+    std::fs::write(wt.join("sub/info.txt"), "nested-info").unwrap();
+    git(&wt, &["add", "."]);
+    git(&wt, &["commit", "-m", "snapshot"]);
+    create(p, "feat/shelved", "feat/deferred");
+    create(p, "hotfix/live", "feat/deferred");
+    vibe_wt::run_switch_in_place(
+        &wt,
+        &vibe_wt::WtEnv::empty(),
+        &vibe_wt::InPlaceSwitchOptions {
+            target: "hotfix/live".into(),
+            in_place: None,
+            create: false,
+            base: None,
+            execute: Vec::new(),
+            no_cd: true,
+            yes: false,
+            is_tty: false,
+        },
+    )
+    .unwrap();
+    std::fs::write(wt.join("app.txt"), "FOREIGN-DIRTY").unwrap();
+    std::fs::write(wt.join("secret.txt"), "SECRET").unwrap();
+    let mut state = loaded(p);
+    select(&mut state, "feat/deferred");
+    assert!(matches!(
+        state.selected_node().unwrap().home,
+        BranchHome::Deferred { .. }
+    ));
+    for branch in ["feat/deferred", "feat/shelved"] {
+        select(&mut state, branch);
+        assert_eq!(
+            press(&mut state, K::F(3), M::NONE),
+            BranchActionOutcome::Handled
+        );
+        assert!(state.snapshot_viewer.as_ref().unwrap().read_only);
+        let view = rendered(&state, 180);
+        for expected in ["read-only · branch snapshot", "app.txt", "sub/"] {
+            assert!(view.contains(expected), "{view}");
+        }
+        assert!(!view.contains("secret.txt"));
+        let viewer = state.snapshot_viewer.as_mut().unwrap();
+        viewer.cursor = viewer
+            .listing
+            .entries
+            .iter()
+            .position(|e| e.name == "app.txt")
+            .unwrap();
+        press(&mut state, K::Enter, M::NONE);
+        let view = rendered(&state, 180);
+        assert!(view.contains("deferred-committed") && !view.contains("FOREIGN-DIRTY"));
+        press(&mut state, K::Backspace, M::NONE);
+        let viewer = state.snapshot_viewer.as_mut().unwrap();
+        viewer.cursor = viewer
+            .listing
+            .entries
+            .iter()
+            .position(|e| e.name == "sub")
+            .unwrap();
+        press(&mut state, K::Enter, M::NONE);
+        press(&mut state, K::Enter, M::NONE);
+        assert!(rendered(&state, 180).contains("nested-info"));
+        press(&mut state, K::Esc, M::NONE);
+        press(&mut state, K::Esc, M::NONE);
+        assert!(state.snapshot_viewer.is_none());
+    }
+    assert_eq!(
+        std::fs::read_to_string(wt.join("secret.txt")).unwrap(),
+        "SECRET"
+    );
+    select(&mut state, "hotfix/live");
+    assert_eq!(
+        press(&mut state, K::F(3), M::NONE),
+        BranchActionOutcome::OpenLiveFiles(wt)
+    );
+}
+#[test]
+fn branch_f7_create_shift_f6_rename_f6_switch_f8_merged_vs_unmerged_and_ctrl_z_undo() {
+    let dir = repo();
+    let p = dir.path();
+    create(p, "feat/merged", "main");
+    create(p, "feat/unmerged", "main");
+    git(p, &["checkout", "feat/unmerged"]);
+    git(p, &["commit", "--allow-empty", "-m", "unmerged"]);
+    git(p, &["checkout", "main"]);
+    let mut state = loaded(p);
+    select(&mut state, "main");
+    press(&mut state, K::F(7), M::NONE);
+    text(&mut state, "feat/new");
+    assert_eq!(
+        press(&mut state, K::Enter, M::NONE),
+        BranchActionOutcome::RefreshAll
+    );
+    select(&mut state, "feat/new");
+    press(&mut state, K::F(6), M::SHIFT);
+    text(&mut state, "feat/renamed");
+    assert_eq!(
+        press(&mut state, K::Enter, M::NONE),
+        BranchActionOutcome::RefreshAll
+    );
+    select(&mut state, "feat/merged");
+    assert!(
+        matches!(press(&mut state, K::F(8), M::NONE), BranchActionOutcome::Notice(s) if s.contains("Ctrl+Z undo"))
+    );
+    assert!(state.overlay.is_none());
+    assert!(!git(p, &["branch", "--list", "feat/merged"]).contains("feat/merged"));
+    press(&mut state, K::Char('z'), M::CONTROL);
+    assert!(
+        matches!(&state.overlay, Some(BranchOverlay::UndoConfirm { state, .. }) if !state.confirmed_selected)
+    );
+    press(&mut state, K::Right, M::NONE);
+    assert_eq!(
+        press(&mut state, K::Enter, M::NONE),
+        BranchActionOutcome::RefreshAll
+    );
+    assert!(git(p, &["branch", "--list", "feat/merged"]).contains("feat/merged"));
+    select(&mut state, "feat/unmerged");
+    let mut repeat = KeyEvent::new(K::F(8), M::SHIFT);
+    repeat.kind = KeyEventKind::Repeat;
+    state.handle_key(repeat, false);
+    assert!(state.overlay.is_none());
+    press(&mut state, K::F(8), M::NONE);
+    assert!(
+        matches!(&state.overlay, Some(BranchOverlay::DeleteConfirm { state, .. }) if !state.confirmed_selected)
+    );
+    let view = rendered(&state, 100);
+    assert!(view.contains("[ Cancel ]") && view.contains("[ Delete branch ]"));
+    assert!(git(p, &["branch", "--list", "feat/unmerged"]).contains("feat/unmerged"));
+    press(&mut state, K::Enter, M::NONE);
+    assert!(state.overlay.is_none());
+    press(&mut state, K::F(6), M::NONE);
+    assert!(matches!(
+        state.overlay,
+        Some(BranchOverlay::SwitchInPlace { .. })
+    ));
+    press(&mut state, K::Enter, M::NONE);
+    assert!(matches!(
+        state.selected_node().unwrap().home,
+        BranchHome::Active { .. }
+    ));
+    press(&mut state, K::F(8), M::NONE);
+    press(&mut state, K::Right, M::NONE);
+    assert!(
+        matches!(press(&mut state, K::Enter, M::NONE), BranchActionOutcome::Notice(s) if s.contains("checked out"))
+    );
+    assert!(git(p, &["branch", "--list", "feat/unmerged"]).contains("feat/unmerged"));
+    for code in [
+        K::F(4),
+        K::F(5),
+        K::F(6),
+        K::F(7),
+        K::F(8),
+        K::Char('n'),
+        K::Char('d'),
+    ] {
+        assert_eq!(
+            state.handle_key(KeyEvent::new(code, M::NONE), true),
+            BranchActionOutcome::Notice("Selection mode: inspection only".into())
+        );
+    }
+    select(&mut state, "main");
+    press(&mut state, K::F(6), M::NONE);
+    assert_eq!(
+        press(&mut state, K::Enter, M::NONE),
+        BranchActionOutcome::RefreshAll
+    );
+    select(&mut state, "feat/unmerged");
+    press(&mut state, K::F(8), M::NONE);
+    assert!(matches!(
+        state.overlay,
+        Some(BranchOverlay::DeleteConfirm { .. })
+    ));
+    press(&mut state, K::Right, M::NONE);
+    assert_eq!(
+        press(&mut state, K::Enter, M::NONE),
+        BranchActionOutcome::RefreshAll
+    );
+    assert!(git(p, &["branch", "--list", "feat/unmerged"]).is_empty());
+}
+#[test]
+fn header_coords_resolves_branch_node_for_branches_screen() {
+    let dir = repo();
+    create(dir.path(), "topic", "main");
+    let mut app = super::super::WorkspaceApp::new(
+        Screen::Branches,
+        None,
+        dir.path().to_path_buf(),
+        None,
+        true,
+    );
+    assert!(app.branches.refresh_from_repo(dir.path()));
+    select(&mut app.branches, "topic");
+    press(&mut app.branches, K::Enter, M::NONE);
+    // Removing access to the repository proves header projection performs no Git/disk work.
+    std::fs::rename(dir.path().join(".git"), dir.path().join("hidden-git")).unwrap();
+    app.refresh_header_coords();
+    let line = app.header_coords.get().format_line(false, 160);
+    assert!(line.contains(" ▸ topic"), "{line}");
+}

@@ -1,6 +1,7 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+mod branches;
 mod cache_bridge;
 mod cache_ui;
 mod chrome;
@@ -124,6 +125,7 @@ pub(crate) struct WorkspaceApp {
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
     worktrees: worktrees::Worktrees,
+    pub(super) branches: branches::BranchesState,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
     workspace_worker: Option<tui_store::workspace_worker::WorkspaceWorker>,
@@ -222,6 +224,7 @@ impl WorkspaceApp {
             embedded_files: FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None)
                 .with_probe_owner(dir_prober::ProbeOwner::EmbeddedLeft, None),
             worktrees: Default::default(),
+            branches: branches::BranchesState::new(root.clone()),
             prober: Default::default(),
             dir_cache: Default::default(),
             workspace_worker: None,

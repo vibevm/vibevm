@@ -91,8 +91,11 @@ impl WorkspaceApp {
                 }
             }
         };
-        self.header_coords.coords = if self.active == Screen::Worktrees
+        self.header_coords.coords = if matches!(self.active, Screen::Worktrees | Screen::Branches)
             && let Some(anchor) = self.header_coords.slot_anchor.as_ref().or_else(|| {
+                if self.active == Screen::Branches {
+                    return self.branches.active_root_anchor();
+                }
                 self.worktrees
                     .common_dir()
                     .map(|_| self.worktrees.active_root_anchor())
