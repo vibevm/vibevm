@@ -313,8 +313,15 @@ impl ShelfStore {
         let staging = self.shelves_dir().join(format!(".staging-{shelf_id}"));
         directory(&staging)?;
         directory(&staging.join("blobs"))?;
+        let changelist_store = crate::git_client::ChangelistStore::new(&self.common_dir);
+        let (cl_rev, cl_snap) = match place_id {
+            Some(id) => changelist_store.snapshot_place_with_rev(id)?,
+            None => (0, None),
+        };
         let result = (|| {
             let mut m = ShelfManifest {
+                title: None,
+                changelists: cl_snap.clone(),
                 schema: 1,
                 shelf_id: shelf_id.clone(),
                 branch: branch.into(),
@@ -490,6 +497,9 @@ impl ShelfStore {
                     lock.commit_from_temp_index(&clean)
                 })();
                 clear.map_err(|e| recovery(&shelf_id, e))?;
+                if let (Some(id), Some(_)) = (place_id, cl_snap.as_ref()) {
+                    changelist_store.clear_place_checked(id, Some(cl_rev), cl_snap.as_ref())?;
+                }
             }
             Ok(Some(m))
         })();

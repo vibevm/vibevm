@@ -39,6 +39,16 @@ pub enum ChangeKind {
 /// ```
 #[derive(Debug, Clone)]
 pub struct ChangeEntry {
+    /// Original path of a rename or copy.
+    pub old_path: Option<String>,
+    /// HEAD mode.
+    pub old_mode: Option<u32>,
+    /// Working tree or index mode.
+    pub new_mode: Option<u32>,
+    /// Either side is a gitlink.
+    pub is_submodule: bool,
+    /// Mixed staging in the real index.
+    pub staged_outside_vwt: bool,
     /// Validated POSIX relative path.
     pub rel_path: String,
     /// Primary classification.
@@ -89,6 +99,7 @@ impl ChangeTree {
                     "--untracked-files=all",
                 ],
             )?;
+            let (head_modes, index_modes) = modes(repo, worktree_root)?;
             let mut records = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
             let mut tree = Self::default();
             while let Some(record) = records.next() {
@@ -100,11 +111,17 @@ impl ChangeTree {
                     .map_err(invalid)?
                     .trim_end_matches('/');
                 relative(path)?;
-                if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
-                    records
-                        .next()
-                        .ok_or_else(|| invalid("missing rename source"))?;
-                }
+                let old_path = if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
+                    let old = std::str::from_utf8(
+                        records
+                            .next()
+                            .ok_or_else(|| invalid("missing rename source"))?,
+                    )
+                    .map_err(invalid)?;
+                    Some(relative(old)?.to_owned())
+                } else {
+                    None
+                };
                 let kind = match (x, y) {
                     (b'?', b'?') => ChangeKind::Untracked,
                     (b'!', b'!') => ChangeKind::IgnoredOwn,
@@ -117,6 +134,18 @@ impl ChangeTree {
                 let mut e = entry(worktree_root, path, kind)?;
                 e.staged = !matches!(x, b' ' | b'?' | b'!');
                 e.unstaged = !matches!(y, b' ' | b'?' | b'!');
+                e.staged_outside_vwt = e.staged && e.unstaged;
+                e.old_mode = head_modes.get(old_path.as_deref().unwrap_or(path)).copied();
+                e.new_mode = index_modes.get(path).copied();
+                e.old_path = old_path;
+                e.is_submodule = e.old_mode == Some(0o160000) || e.new_mode == Some(0o160000);
+                if e.is_submodule {
+                    e.is_cache = false;
+                    e.cache_reason = None;
+                    e.kind = kind;
+                } else {
+                    e.new_mode = disk_mode(&safe_path(worktree_root, path)?, e.new_mode)?;
+                }
                 if e.is_cache {
                     let (leaves, truncated) = walk(worktree_root, path)?;
                     e.size_bytes = Some(
@@ -134,6 +163,81 @@ impl ChangeTree {
             tree.entries.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
             Ok(tree)
         })
+    }
+}
+type Modes = std::collections::BTreeMap<String, u32>;
+fn modes(repo: &RepoContext, root: &Path) -> WtResult<(Modes, Modes)> {
+    let mut old = Modes::new();
+    let mut new = Modes::new();
+    let staged = git(repo, root, &["ls-files", "--stage", "-z"])?;
+    for r in staged.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let (meta, path) = std::str::from_utf8(r)
+            .map_err(invalid)?
+            .split_once('\t')
+            .ok_or_else(|| invalid("malformed index mode"))?;
+        relative(path)?;
+        let mode = u32::from_str_radix(meta.split_whitespace().next().unwrap_or(""), 8)
+            .map_err(invalid)?;
+        new.insert(path.into(), mode);
+    }
+    if super::optional_git(
+        repo,
+        root,
+        &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+    )?
+    .is_some()
+    {
+        let raw = git(
+            repo,
+            root,
+            &["diff-index", "--raw", "-z", "--no-renames", "HEAD", "--"],
+        )?;
+        let mut records = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
+        while let Some(meta) = records.next() {
+            let path = std::str::from_utf8(
+                records
+                    .next()
+                    .ok_or_else(|| invalid("missing raw diff path"))?,
+            )
+            .map_err(invalid)?;
+            relative(path)?;
+            let meta = std::str::from_utf8(meta).map_err(invalid)?;
+            let mode = u32::from_str_radix(
+                meta.split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_start_matches(':'),
+                8,
+            )
+            .map_err(invalid)?;
+            if mode != 0 {
+                old.insert(path.into(), mode);
+            }
+        }
+    }
+    Ok((old, new))
+}
+fn disk_mode(path: &Path, index: Option<u32>) -> WtResult<Option<u32>> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => Ok(Some(0o120000)),
+        Ok(m) if m.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                Ok(Some(if m.permissions().mode() & 0o111 != 0 {
+                    0o100755
+                } else {
+                    0o100644
+                }))
+            }
+            #[cfg(not(unix))]
+            {
+                Ok(Some(index.unwrap_or(0o100644)))
+            }
+        }
+        Ok(_) => Ok(index),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(WtError::io(path, e)),
     }
 }
 fn entry(root: &Path, rel: &str, kind: ChangeKind) -> WtResult<ChangeEntry> {
@@ -161,6 +265,11 @@ fn entry(root: &Path, rel: &str, kind: ChangeKind) -> WtResult<ChangeEntry> {
         None
     };
     Ok(ChangeEntry {
+        old_path: None,
+        old_mode: None,
+        new_mode: None,
+        is_submodule: false,
+        staged_outside_vwt: false,
         rel_path: rel.into(),
         kind: if cache_reason.is_some() {
             ChangeKind::IgnoredCache

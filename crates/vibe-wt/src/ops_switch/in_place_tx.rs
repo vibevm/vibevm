@@ -408,6 +408,12 @@ pub(crate) fn drive_pending_in_place_state_machine(
                         m.to_dest.target_oid(),
                     ) {
                         Ok(crate::ShelfRestoreOutcome::Applied { restored_paths }) => {
+                            crate::git_client::changelists::restore_from_shelf_if_present(
+                                c,
+                                shelves,
+                                sid,
+                                &m.place_id,
+                            )?;
                             restored = restored_paths
                         }
                         Ok(crate::ShelfRestoreOutcome::Conflicted { conflicts }) => {
@@ -516,6 +522,14 @@ pub(crate) fn drive_pending_in_place_state_machine(
                             "source shelf `{sid}` could not be restored during rollback; resolve the working-tree obstruction and retry"
                         ),
                     ));
+                }
+                if let Some(sid) = m.captured_source_shelf_id() {
+                    crate::git_client::changelists::restore_from_shelf_if_present(
+                        c,
+                        shelves,
+                        &sid,
+                        &m.place_id,
+                    )?;
                 }
                 phase(c, m, CompensatingPublishRollback)?;
             }

@@ -3,6 +3,8 @@ specmark::scope!(
 );
 
 mod change_tree;
+pub mod changelists;
+pub use changelists::*;
 mod conflicts;
 mod diff_view;
 mod selection;
@@ -144,4 +146,209 @@ fn git(repo: &RepoContext, root: &Path, args: &[&str]) -> WtResult<Vec<u8>> {
         });
     }
     Ok(out.stdout)
+}
+
+/// Counts against a locally cached upstream, without fetching.
+/// ```
+/// let _: Option<vibe_wt::git_client::RemoteAheadBehind> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteAheadBehind {
+    /// Full cached tracking ref.
+    pub tracking_ref: String,
+    /// Commits present only locally.
+    pub ahead: usize,
+    /// Commits present only upstream.
+    pub behind: usize,
+}
+/// Inspect cached refs strictly offline, without audit or index writes.
+/// ```
+/// let _ = vibe_wt::git_client::inspect_remote_ahead_behind;
+/// ```
+pub fn inspect_remote_ahead_behind(
+    repo: &RepoContext,
+    worktree_root: &Path,
+    branch: Option<&str>,
+) -> WtResult<Option<RemoteAheadBehind>> {
+    crate::git::audit::without_preview_writes(|| {
+        let (branch, rev) = if let Some(b) = branch {
+            if !crate::is_valid_literal_branch_name(b) {
+                return Err(invalid("expected a literal local branch"));
+            }
+            (b.to_owned(), format!("refs/heads/{b}"))
+        } else {
+            let Some(b) = optional_git(
+                repo,
+                worktree_root,
+                &["symbolic-ref", "--quiet", "--short", "HEAD"],
+            )?
+            else {
+                return Ok(None);
+            };
+            (b, "HEAD".into())
+        };
+        if optional_git(
+            repo,
+            worktree_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ],
+        )?
+        .is_none()
+        {
+            return Ok(None);
+        }
+        let mut tracking = optional_git(
+            repo,
+            worktree_root,
+            &[
+                "rev-parse",
+                "--symbolic-full-name",
+                "--verify",
+                "--quiet",
+                &format!("{branch}@{{upstream}}"),
+            ],
+        )?;
+        if tracking.is_none() {
+            tracking = crate::family::FamilyStore::new(&repo.git_common_dir)
+                .read()?
+                .branches
+                .get(&format!("refs/heads/{branch}"))
+                .and_then(|b| b.remote_cache.as_ref())
+                .and_then(|c| c.tracking_ref.clone());
+        }
+        let Some(tracking_ref) = tracking else {
+            return Ok(None);
+        };
+        if optional_git(
+            repo,
+            worktree_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &format!("{tracking_ref}^{{commit}}"),
+            ],
+        )?
+        .is_none()
+        {
+            return Ok(None);
+        }
+        let raw = git(
+            repo,
+            worktree_root,
+            &[
+                "rev-list",
+                "--left-right",
+                "--count",
+                &format!("{rev}...{tracking_ref}"),
+                "--",
+            ],
+        )?;
+        let text = std::str::from_utf8(&raw).map_err(invalid)?;
+        let mut counts = text.split_whitespace();
+        let ahead = counts
+            .next()
+            .ok_or_else(|| invalid("missing ahead count"))?
+            .parse()
+            .map_err(invalid)?;
+        let behind = counts
+            .next()
+            .ok_or_else(|| invalid("missing behind count"))?
+            .parse()
+            .map_err(invalid)?;
+        Ok(Some(RemoteAheadBehind {
+            tracking_ref,
+            ahead,
+            behind,
+        }))
+    })
+}
+
+// Separate storage primitives keep the changelist model focused on transactions.
+mod changelist_io {
+    use super::{WtError, WtResult, invalid};
+    use std::{
+        fs::{self, File, OpenOptions},
+        path::Path,
+        time::{Duration, Instant},
+    };
+    pub(super) struct Lock(File);
+    impl Drop for Lock {
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
+    }
+    pub(super) fn check(p: &Path, dir: bool) -> WtResult<bool> {
+        match fs::symlink_metadata(p) {
+            Ok(m)
+                if !vibe_reflink::is_symlink_or_junction(&m)
+                    && if dir { m.is_dir() } else { m.is_file() } =>
+            {
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(WtError::io(p, e)),
+            _ => Err(invalid("unsafe changelist storage path")),
+        }
+    }
+    pub(super) fn options() -> OpenOptions {
+        let mut o = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            o.custom_flags(0x0020_0000);
+        }
+        o
+    }
+    pub(super) fn acquire(dir: &Path) -> WtResult<Lock> {
+        if !check(&dir, true)? {
+            match fs::create_dir(&dir) {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    check(&dir, true)?;
+                }
+                Err(e) => return Err(WtError::io(&dir, e)),
+            }
+        }
+        let p = dir.join("changelists.lock");
+        check(&p, false)?;
+        let f = options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&p)
+            .map_err(|e| WtError::io(&p, e))?;
+        let m = f.metadata().map_err(|e| WtError::io(&p, e))?;
+        if !m.is_file() || vibe_reflink::is_symlink_or_junction(&m) {
+            return Err(invalid("unsafe changelists lock"));
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut ms = 10;
+        loop {
+            match f.try_lock() {
+                Ok(()) => return Ok(Lock(f)),
+                Err(fs::TryLockError::Error(e)) => return Err(WtError::io(&p, e)),
+                Err(fs::TryLockError::WouldBlock) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(invalid("changelists lock contention: timed out"));
+                    }
+                    std::thread::sleep(left.min(Duration::from_millis(ms)));
+                    ms = (ms * 2).min(100);
+                }
+            }
+        }
+    }
 }

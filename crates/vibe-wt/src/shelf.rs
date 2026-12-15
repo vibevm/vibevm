@@ -57,6 +57,10 @@ pub struct ShelfLayerEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShelfManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changelists: Option<crate::git_client::changelists::ShelfChangelistSnapshot>,
     pub schema: u32,
     pub shelf_id: String,
     pub branch: String,
