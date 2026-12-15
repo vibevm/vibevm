@@ -113,6 +113,81 @@ impl Drop for CommitScreenState {
     }
 }
 impl CommitScreenState {
+    fn request_rollback(&mut self, selector: bool, lang: UiLang) {
+        if self.refuse_mutation(selector, lang) {
+            return;
+        }
+        let known_paths = self.all_paths();
+        let mut selection = self.selection.clone();
+        if selection.resolve_selected_paths(&known_paths).is_empty() {
+            selection.clear_all();
+            if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) {
+                if let Some(path) = self.current_path().filter(|p| known_paths.contains(p)) {
+                    selection.select_all(&[path]);
+                }
+            }
+        }
+        if selection.resolve_selected_paths(&known_paths).is_empty() {
+            self.notice = Some(
+                lang.tr(
+                    "Select changes or focus a file to roll back",
+                    "Выберите изменения или файл для отката",
+                )
+                .into(),
+            );
+            return;
+        }
+        if let Some(root) = self.root.clone() {
+            self.overlay = Some(Overlay::DangerConfirm(Confirmation {
+                root,
+                generation: self.generation,
+                action: DangerAction::Rollback {
+                    selection,
+                    known_paths,
+                },
+            }));
+        }
+    }
+    fn rollback_confirmation_text(
+        selection: &SelectionSet,
+        known_paths: &[String],
+        lang: UiLang,
+    ) -> String {
+        let paths = selection.resolve_selected_paths(known_paths);
+        format!(
+            "{}: {}\n{}\n{}\n{}\n{}",
+            lang.tr("Roll back files", "Откатить файлы"),
+            paths.len(),
+            paths
+                .iter()
+                .map(|p| clean_text(p))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            if selection.hunk_selections().is_empty() {
+                ""
+            } else {
+                lang.tr("Partial hunk rollback", "Частичный откат фрагментов")
+            },
+            lang.tr(
+                "Reversible via Ctrl+Z / vwt undo",
+                "Обратимо через Ctrl+Z / vwt undo"
+            ),
+            lang.tr(
+                "[ Rollback (Enter) ]  [ Cancel (Esc) ]",
+                "[ Откатить (Enter) ]  [ Отмена (Esc) ]"
+            ),
+        )
+    }
+    fn accept_rollback(&mut self, report: vibe_wt::git_client::SelectiveRollbackReport) {
+        self.selection.clear_all();
+        self.notice = Some(format!(
+            "Rolled back files / Откат файлов: {} · Undo: Ctrl+Z / vwt undo / Отмена: Ctrl+Z / vwt undo",
+            report.rolled_back_paths.len(),
+        ));
+        if let Some(root) = self.root.clone() {
+            self.activate(root);
+        }
+    }
     pub(super) fn context_line(&self, width: u16, theme: &Theme, lang: UiLang) -> String {
         let Some(s) = &self.snapshot else {
             return lang.tr("Loading…", "Загрузка…").into();

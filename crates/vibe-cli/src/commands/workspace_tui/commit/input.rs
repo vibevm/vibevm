@@ -171,6 +171,9 @@ impl CommitScreenState {
         }
         match (key.code, key.modifiers) {
             (K::Char('h'), M::ALT) => self.overlay = Some(Overlay::History(0)),
+            (K::F(8), M::NONE) if self.focus != CommitFocus::Message => {
+                self.request_rollback(selector, lang);
+            }
             (K::Down, M::ALT) | (K::Char('J'), M::SHIFT) => self.jump_file(true),
             (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
             (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),

@@ -33,7 +33,7 @@ fn deliver(state: &mut CommitScreenState, job: Job) -> Result<(), String> {
     let mutation = commit
         || matches!(
             job.command,
-            Command::RunUndo { .. } | Command::Mutate { .. }
+            Command::RunUndo { .. } | Command::RunRollback { .. } | Command::Mutate { .. }
         );
     let result = execute(&job.worktree_root, job.command).map_err(|e| e.to_string());
     let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
@@ -461,4 +461,127 @@ fn family_child(p: &Path) {
     fs::create_dir_all(c.join("vwt")).unwrap();
     fs::write(c.join("vwt/family.json"), serde_json::to_vec(&doc).unwrap()).unwrap();
     git(p, &["branch", "child"]);
+}
+
+#[test]
+fn g2c_f8_reversible_rollback_via_danger_confirm_and_ctrl_z_undo_roundtrip() {
+    use ratatui_crossterm::crossterm::event::{Event, KeyEvent};
+    let dir = fixture();
+    let root = dir.path();
+    let base = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n";
+    fs::write(root.join("a.txt"), base).unwrap();
+    git(root, &["add", "a.txt"]);
+    git(root, &["commit", "-qm", "rollback base"]);
+    let work = base.replace("two\n", "TWO\n").replace("five\n", "FIVE\n");
+    fs::write(root.join("a.txt"), &work).unwrap();
+    let (mut s, rx) = harness(root);
+    select(&mut s, "a.txt", None);
+    assert_eq!(s.raw_hunks["a.txt"].len(), 2);
+    s.focus = CommitFocus::Diff;
+    key(&mut s, K::Char(' '), M::NONE);
+    let before = bytes(root);
+    s.handle(
+        &Event::Key(KeyEvent::new(K::F(8), M::NONE)),
+        true,
+        UiLang::En,
+    );
+    assert!(s.notice.as_deref().unwrap().contains("inspection only"));
+    assert!(s.overlay.is_none() && rx.try_recv().is_err());
+    assert_eq!(before, bytes(root));
+    key(&mut s, K::F(8), M::NONE);
+    assert!(matches!(s.overlay, Some(Overlay::DangerConfirm(_))));
+    let modal = render(&s, UiLang::En, 160, 36, "Ctrl+S");
+    for text in [
+        "a.txt",
+        "Roll back files: 1",
+        "Partial hunk rollback",
+        "Reversible via Ctrl+Z / vwt undo",
+        "[ Rollback (Enter) ]",
+    ] {
+        assert!(modal.contains(text), "{modal}");
+    }
+    assert!(render(&s, UiLang::Ru, 160, 36, "Ctrl+S").contains("Обратимо через Ctrl+Z / vwt undo"));
+    key(&mut s, K::Esc, M::NONE);
+    assert!(s.overlay.is_none() && rx.try_recv().is_err());
+    assert_eq!(before, bytes(root));
+    key(&mut s, K::F(8), M::NONE);
+    key(&mut s, K::Enter, M::NONE);
+    assert!(s.busy);
+    let job = next(&rx);
+    assert!(matches!(job.command, Command::RunRollback { .. }));
+    let Reply::RolledBack(report) = execute(root, job.command).unwrap() else {
+        panic!()
+    };
+    let op_id = report.op_id.clone().unwrap();
+    assert_eq!(report.partial_paths, ["a.txt"]);
+    s.accept_response(Response {
+        generation: job.generation,
+        mutation: true,
+        commit: false,
+        result: Ok(Reply::RolledBack(report)),
+    });
+    assert!(!s.busy);
+    assert!(
+        s.selection
+            .resolve_selected_paths(&s.all_paths())
+            .is_empty()
+    );
+    assert!(
+        s.notice
+            .as_deref()
+            .unwrap()
+            .contains("Undo: Ctrl+Z / vwt undo")
+    );
+    assert_eq!(
+        fs::read(root.join("a.txt")).unwrap(),
+        base.replace("five\n", "FIVE\n").as_bytes()
+    );
+    let reload = next(&rx);
+    assert!(matches!(reload.command, Command::LoadSnapshot));
+    deliver(&mut s, reload).unwrap();
+    while let Ok(job) = rx.try_recv() {
+        deliver(&mut s, job).unwrap();
+    }
+    preview_undo(&mut s, &rx, root, &op_id);
+    confirmed_undo(&mut s, &rx, &op_id).unwrap();
+    assert_eq!(fs::read(root.join("a.txt")).unwrap(), work.as_bytes());
+}
+
+#[test]
+fn g2c_f8_focus_fallback_and_confirmation_guards() {
+    let dir = fixture();
+    let (mut s, rx) = harness(dir.path());
+    select(&mut s, "a.txt", None);
+    let before = bytes(dir.path());
+    s.focus = CommitFocus::Message;
+    key(&mut s, K::F(8), M::NONE);
+    assert!(s.overlay.is_none());
+    s.focus = CommitFocus::Buttons;
+    key(&mut s, K::F(8), M::NONE);
+    assert!(s.notice.as_deref().unwrap().contains("Select changes"));
+    for guard in 0..4 {
+        s.focus = CommitFocus::Tree;
+        key(&mut s, K::F(8), M::NONE);
+        let Some(Overlay::DangerConfirm(mut c)) = s.overlay.take() else {
+            panic!()
+        };
+        let DangerAction::Rollback {
+            selection,
+            known_paths,
+        } = &c.action
+        else {
+            panic!()
+        };
+        assert_eq!(selection.resolve_selected_paths(known_paths), ["a.txt"]);
+        match guard {
+            0 => c.generation = c.generation.wrapping_add(1),
+            1 => c.root = dir.path().join("other"),
+            2 => s.busy = true,
+            _ => {}
+        }
+        s.confirm(c, guard == 3, UiLang::En);
+        assert!(rx.try_recv().is_err());
+        s.busy = false;
+    }
+    assert_eq!(before, bytes(dir.path()));
 }

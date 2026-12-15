@@ -43,6 +43,10 @@ pub(crate) enum Command {
     RunUndo {
         op_id: String,
     },
+    RunRollback {
+        selection: SelectionSet,
+        known_paths: Vec<String>,
+    },
     Mutate {
         place: String,
         operation: Mutation,
@@ -205,6 +209,16 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
 }
 pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
     match command {
+        Command::RunRollback {
+            selection,
+            known_paths,
+        } => rollback_selected_changes(
+            root,
+            &selection,
+            &known_paths,
+            &SelectiveRollbackOptions { dry_run: false },
+        )
+        .map(Reply::RolledBack),
         Command::LoadSnapshot => load(root).map(|s| Reply::Snapshot(Box::new(s))),
         Command::LoadDiff {
             rel_path,

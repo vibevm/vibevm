@@ -112,8 +112,8 @@ impl CommitScreenState {
                 "{} · {}",
                 self.ctrl_z_hint(lang),
                 lang.tr(
-                    "Space: check · Ctrl+K: message · g: group · F2: menu · F4: files",
-                    "Пробел: отметить · Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы"
+                    "F8: Rollback · Space: check · Ctrl+K: message · g: group · F2: menu · F4: files",
+                    "F8: Откат · Пробел: отметить · Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы"
                 )
             )
         };
@@ -395,6 +395,13 @@ impl CommitScreenState {
                     .join("\n"),
             ),
             Overlay::DangerConfirm(c) => match &c.action {
+                ConfirmAction::Rollback {
+                    selection,
+                    known_paths,
+                } => (
+                    l.tr("Confirm Rollback", "Подтвердите откат"),
+                    Self::rollback_confirmation_text(selection, known_paths, l),
+                ),
                 ConfirmAction::Amend {
                     expected_amend: p, ..
                 } => (

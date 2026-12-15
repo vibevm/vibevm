@@ -28,6 +28,7 @@ pub(crate) enum Reply {
     },
     CommittedExt(SelectiveCommitExtReport),
     Undone(vibe_wt::UndoReport),
+    RolledBack(vibe_wt::git_client::SelectiveRollbackReport),
     Mutated,
 }
 pub(crate) struct Response {
@@ -54,6 +55,7 @@ impl CommitWorker {
                         job.command,
                         Command::RunCommitExt { .. }
                             | Command::RunUndo { .. }
+                            | Command::RunRollback { .. }
                             | Command::Mutate { .. }
                     );
                     let commit = matches!(job.command, Command::RunCommitExt { .. });
@@ -203,6 +205,7 @@ impl CommitScreenState {
                     self.activate(root);
                 }
             }
+            Ok(Reply::RolledBack(report)) => self.accept_rollback(report),
             Ok(Reply::Mutated) => {
                 if let Some(root) = self.root.clone() {
                     self.activate(root);
@@ -222,13 +225,17 @@ impl CommitScreenState {
         }
     }
 }
-
 pub(super) struct Confirmation {
     pub root: PathBuf,
     pub generation: u64,
     pub action: ConfirmAction,
 }
-pub(super) enum ConfirmAction {
+pub(super) type ConfirmAction = DangerAction;
+pub(super) enum DangerAction {
+    Rollback {
+        selection: SelectionSet,
+        known_paths: Vec<String>,
+    },
     Amend {
         req_id: u64,
         selection: SelectionSet,
@@ -350,6 +357,16 @@ impl CommitScreenState {
             return;
         }
         match confirmation.action {
+            DangerAction::Rollback {
+                selection,
+                known_paths,
+            } => {
+                self.busy = true;
+                self.enqueue(Command::RunRollback {
+                    selection,
+                    known_paths,
+                });
+            }
             ConfirmAction::Amend {
                 req_id,
                 selection,
