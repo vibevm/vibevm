@@ -8,17 +8,22 @@ mod render;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_w2b;
+#[cfg(test)]
 #[rustfmt::skip]
 mod tests_w2;
-use super::shell_dispatch::commit_jobs::*;
+mod jobs;
+mod ops;
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::tree::tui::theme::{Theme, Tier};
 pub(crate) use input::CommitAction;
 use input::CommitMessageBuf;
+use jobs::*;
+use ops::*;
 use ratatui_core::text::Line;
 use render::{Row, clean_text};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -27,8 +32,9 @@ use std::{
     },
 };
 use vibe_wt::git_client::{
-    ChangeKind, DEFAULT_CHANGELIST_ID, DiffView, PlaceChangelists, RemoteAheadBehind, RepoSnapshot,
-    SelectionSet, SelectiveCommitReport,
+    AmendPreview, ChangeKind, CheckState, DEFAULT_CHANGELIST_ID, DiffView, HunkSelection,
+    LineRange, PlaceChangelists, RawHunk, RawLineKind, RemoteAheadBehind, RepoSnapshot,
+    SelectionSet, SelectiveCommitExtReport, SelectiveCommitOptions,
 };
 use vibe_wt::shelf::ShelfManifest;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +66,12 @@ enum Overlay {
     Move(usize, String),
     Menu(usize),
     Properties(String),
+    DangerConfirm(Confirmation),
+    HookOutput {
+        title: String,
+        output: String,
+        scroll: u16,
+    },
 }
 #[derive(Default)]
 pub(crate) struct CommitScreenState {
@@ -78,6 +90,13 @@ pub(crate) struct CommitScreenState {
     reveal_secrets: bool,
     diff_scroll: u16,
     diff_mode: CommitDiffMode,
+    raw_hunks: BTreeMap<String, Vec<RawHunk>>,
+    expanded_hunks: BTreeSet<(String, usize)>,
+    diff_cursor: usize,
+    amend: bool,
+    amend_preview: Option<AmendPreview>,
+    amend_req_id: u64,
+    undo_req_id: u64,
     diff_width: std::cell::Cell<u16>,
     session_messages: Vec<String>,
     submitted_message: Option<String>,
@@ -165,12 +184,6 @@ impl CommitScreenState {
         }
         messages
     }
-    pub(crate) fn worktree_root(&self) -> Option<&Path> {
-        self.root.as_deref()
-    }
-    pub(crate) fn focus_message(&mut self) {
-        self.focus = CommitFocus::Message;
-    }
     pub(crate) fn ctrl_z_hint(&self, lang: UiLang) -> &'static str {
         if self.focus == CommitFocus::Message {
             lang.tr("Ctrl+Z: Undo typing", "Ctrl+Z: Отменить ввод")
@@ -183,6 +196,10 @@ impl CommitScreenState {
             return;
         }
         if self.root.as_ref() != Some(&root) {
+            self.amend_req_id = self.amend_req_id.wrapping_add(1);
+            self.undo_req_id = self.undo_req_id.wrapping_add(1);
+            self.amend = false;
+            self.amend_preview = None;
             self.snapshot = None;
             self.message = Default::default();
             self.selection.clear_all();
@@ -194,46 +211,15 @@ impl CommitScreenState {
         }
         self.root = Some(root);
         self.diff = None;
+        self.raw_hunks.clear();
+        self.expanded_hunks.clear();
+        self.diff_cursor = 0;
         self.diff_path = None;
         self.reveal_secrets = false;
         self.cancel.store(true, Ordering::Release);
         self.cancel = Arc::new(AtomicBool::new(false));
         self.generation = self.generation.wrapping_add(1);
         self.enqueue(Command::LoadSnapshot);
-    }
-    fn enqueue(&mut self, command: Command) {
-        let Some(root) = self.root.clone() else {
-            return;
-        };
-        if self.worker.is_none() {
-            match CommitWorker::start() {
-                Ok(worker) => self.worker = Some(worker),
-                Err(e) => {
-                    self.notice = Some(e.to_string());
-                    self.busy = false;
-                    return;
-                }
-            }
-        }
-        self.pending = Some(Job {
-            generation: self.generation,
-            worktree_root: root,
-            cancel: self.cancel.clone(),
-            command,
-        });
-        self.flush();
-    }
-    fn flush(&mut self) {
-        if let (Some(worker), Some(job)) = (&self.worker, self.pending.take()) {
-            match worker.tx.try_send(job) {
-                Err(TrySendError::Full(job)) => self.pending = Some(job),
-                Err(TrySendError::Disconnected(_)) => {
-                    self.busy = false;
-                    self.notice = Some("Worker disconnected".into());
-                }
-                Ok(()) => {}
-            }
-        }
     }
     pub(crate) fn poll(&mut self) -> bool {
         self.flush();
@@ -250,36 +236,7 @@ impl CommitScreenState {
         if reply.generation != self.generation {
             return false;
         }
-        match reply.result {
-            Err(e) => self.notice = Some(e),
-            Ok(Reply::Snapshot(snapshot)) => {
-                self.snapshot = Some(*snapshot);
-                self.request_diff(false);
-            }
-            Ok(Reply::Diff(path, reveal, diff))
-                if self.diff_path.as_ref() == Some(&path) && reveal == self.reveal_secrets =>
-            {
-                self.diff = Some(diff)
-            }
-            Ok(Reply::Committed(report)) => {
-                if let Some(message) = self.submitted_message.take() {
-                    self.session_messages.insert(0, message);
-                }
-                self.session_messages.truncate(20);
-                self.notice = Some(report.commit_oid);
-                self.message = Default::default();
-                self.selection.clear_all();
-                if let Some(root) = self.root.clone() {
-                    self.activate(root);
-                }
-            }
-            Ok(Reply::Mutated) => {
-                if let Some(root) = self.root.clone() {
-                    self.activate(root);
-                }
-            }
-            _ => {}
-        }
+        self.accept_response(reply);
         true
     }
     fn all_paths(&self) -> Vec<String> {
@@ -313,10 +270,23 @@ impl CommitScreenState {
         self.diff_path = path.clone();
         self.diff = None;
         self.diff_scroll = 0;
+        self.diff_cursor = 0;
         self.reveal_secrets = reveal;
         if let Some(rel_path) = path {
-            self.enqueue(Command::LoadDiff {
+            let old_path = self
+                .snapshot
+                .as_ref()
+                .and_then(|s| {
+                    s.repo
+                        .changes
+                        .entries
+                        .iter()
+                        .find(|e| e.rel_path == rel_path)
+                })
+                .and_then(|e| e.old_path.clone());
+            self.enqueue(Command::LoadDiffAndHunks {
                 rel_path,
+                old_path,
                 reveal_secrets: reveal,
             });
         }
@@ -493,89 +463,6 @@ impl CommitScreenState {
                     category: 0,
                 });
             }
-        }
-    }
-}
-
-pub(crate) struct Job {
-    pub(crate) generation: u64,
-    pub(crate) worktree_root: PathBuf,
-    pub(crate) cancel: Arc<AtomicBool>,
-    pub(crate) command: Command,
-}
-pub(crate) enum Reply {
-    Snapshot(Box<Snapshot>),
-    Diff(String, bool, DiffView),
-    Committed(SelectiveCommitReport),
-    Mutated,
-}
-pub(crate) struct Response {
-    pub(crate) generation: u64,
-    pub(crate) mutation: bool,
-    pub(crate) result: Result<Reply, String>,
-}
-pub(crate) struct CommitWorker {
-    pub(crate) tx: SyncSender<Job>,
-    pub(crate) rx: Arc<Mutex<Receiver<Response>>>,
-}
-impl CommitWorker {
-    pub(crate) fn start() -> std::io::Result<Self> {
-        let (tx, jobs) = mpsc::sync_channel::<Job>(1);
-        let (out, rx) = mpsc::sync_channel(1);
-        let rx = Arc::new(Mutex::new(rx));
-        let drain = rx.clone();
-        std::thread::Builder::new()
-            .name("vwt-commit-worker".into())
-            .spawn(move || {
-                while let Ok(job) = jobs.recv() {
-                    let mutation = matches!(
-                        job.command,
-                        Command::RunCommit { .. } | Command::Mutate { .. }
-                    );
-                    if !mutation && job.cancel.load(Ordering::Acquire) {
-                        continue;
-                    }
-                    let result =
-                        execute(&job.worktree_root, job.command).map_err(|e| e.to_string());
-                    if !mutation && job.cancel.load(Ordering::Acquire) {
-                        continue;
-                    }
-                    let response = Response {
-                        generation: job.generation,
-                        mutation,
-                        result,
-                    };
-                    // Discard the previous reply, never wait for an inactive UI to poll.
-                    if let Err(TrySendError::Full(response)) = out.try_send(response) {
-                        if let Ok(receiver) = drain.lock() {
-                            let _ = receiver.try_recv();
-                        }
-                        let _ = out.try_send(response);
-                    }
-                }
-            })?;
-        Ok(Self { tx, rx })
-    }
-}
-pub(crate) struct Snapshot {
-    pub(crate) repo: RepoSnapshot,
-    pub(crate) lists: PlaceChangelists,
-    pub(crate) place_id: String,
-    pub(crate) place_label: String,
-    pub(crate) merge_target: Option<String>,
-    pub(crate) target_counts: Option<(usize, usize)>,
-    pub(crate) remote: Option<RemoteAheadBehind>,
-    pub(crate) shelves: Vec<ShelfManifest>,
-    pub(crate) recent_messages: Vec<String>,
-}
-impl Snapshot {
-    fn context_place_label(&self) -> &str {
-        if self.place_label.is_empty()
-            || self.repo.branch.as_deref() == Some(self.place_label.as_str())
-        {
-            &self.place_id
-        } else {
-            &self.place_label
         }
     }
 }

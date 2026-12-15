@@ -3,7 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::changes::plural_files_for;
-use super::{CommitFocus, CommitScreenState, Overlay};
+use super::{CheckState, CommitFocus, CommitScreenState, ConfirmAction, Overlay};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
@@ -138,7 +138,7 @@ impl CommitScreenState {
             .constraints([
                 C::Min(6),
                 C::Length(self.message_height(area.height)),
-                C::Length(2),
+                C::Length(4),
             ])
             .split(area);
         let title = if narrow {
@@ -171,16 +171,21 @@ impl CommitScreenState {
             .take(inner.height.saturating_sub(1) as usize)
             .enumerate()
         {
-            let selected = row
+            let states: Vec<_> = row
                 .paths
                 .iter()
-                .filter(|p| self.selection.is_selected(p))
-                .count();
+                .map(|p| {
+                    self.raw_hunks.get(p).map_or_else(
+                        || self.selection.state_for(p, false),
+                        |h| self.selection.state_for_raw_hunks(p, h),
+                    )
+                })
+                .collect();
             let check = if row.category == 5 {
                 "   "
-            } else if selected == 0 {
+            } else if states.iter().all(|s| *s == CheckState::Unchecked) {
                 "[ ]"
-            } else if selected == row.paths.len() {
+            } else if states.iter().all(|s| *s == CheckState::Checked) {
                 "[x]"
             } else {
                 "[-]"
@@ -346,10 +351,31 @@ impl CommitScreenState {
             .as_deref()
             .or_else(|| self.disabled_reason(lang))
             .unwrap_or("");
+        let summary = self
+            .amend_preview()
+            .map(|p| {
+                format!(
+                    "{}: {} · {}: {} · {}: {}",
+                    lang.tr("Files", "Файлы"),
+                    p.changed_paths.len(),
+                    lang.tr("Pushed", "Опубликован"),
+                    p.pushed_to_refs.len(),
+                    lang.tr("Children", "Дочерние"),
+                    p.affected_children.len()
+                )
+            })
+            .unwrap_or_default();
         Paragraph::new(format!(
-            "[ {} ({submit_key}) ]\n{}",
-            lang.tr("Commit", "Коммит"),
-            clean_text(reason)
+            "[{}] {} (Alt+M)\n[ {} ({submit_key}) ]\n{}\n{}",
+            if self.amend_enabled() { "x" } else { " " },
+            lang.tr("Amend", "Дополнить последний"),
+            if self.amend_enabled() {
+                lang.tr("Amend", "Дополнить")
+            } else {
+                lang.tr("Commit", "Коммит")
+            },
+            clean_text(reason),
+            summary
         ))
         .style(theme.accent())
         .render(areas[2], buf);
@@ -359,6 +385,53 @@ impl CommitScreenState {
             return;
         };
         let (title, text) = match overlay {
+            Overlay::HookOutput { title, .. } => (
+                title.as_str(),
+                self.hook_output_open()
+                    .unwrap_or_default()
+                    .lines()
+                    .map(clean_text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Overlay::DangerConfirm(c) => match &c.action {
+                ConfirmAction::Amend {
+                    expected_amend: p, ..
+                } => (
+                    l.tr("Confirm Amend", "Подтвердите дополнение"),
+                    format!(
+                        "{}:\n{}\n{}:\n{}\n{}",
+                        l.tr("Pushed refs", "Опубликованные ссылки"),
+                        p.pushed_to_refs
+                            .iter()
+                            .map(|s| clean_text(s))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        l.tr("Affected children", "Затронутые дочерние ветки"),
+                        p.affected_children
+                            .iter()
+                            .map(|s| clean_text(s))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        l.tr(
+                            "[ Confirm (Enter) ]  [ Cancel (Esc) ]",
+                            "[ Подтвердить (Enter) ]  [ Отмена (Esc) ]"
+                        )
+                    ),
+                ),
+                ConfirmAction::Undo { op_id, summary } => (
+                    l.tr("Confirm Undo", "Подтвердите отмену"),
+                    format!(
+                        "{}\n{}\n{}",
+                        clean_text(op_id),
+                        clean_text(summary),
+                        l.tr(
+                            "[ Undo (Enter) ]  [ Cancel (Esc) ]",
+                            "[ Отменить (Enter) ]  [ Назад (Esc) ]"
+                        )
+                    ),
+                ),
+            },
             Overlay::History(index) => (
                 l.tr("Message History", "История сообщений"),
                 self.history()
@@ -435,10 +508,19 @@ impl CommitScreenState {
         let block = Block::bordered()
             .title(title)
             .style(theme.panel())
-            .border_style(theme.accent());
+            .border_style(if matches!(overlay, Overlay::DangerConfirm(_)) {
+                theme.danger()
+            } else {
+                theme.accent()
+            });
         let inner = block.inner(area);
         block.render(area, buf);
+        let scroll = match overlay {
+            Overlay::HookOutput { scroll, .. } => *scroll,
+            _ => 0,
+        };
         Paragraph::new(text)
+            .scroll((scroll, 0))
             .wrap(Wrap { trim: false })
             .render(inner, buf);
     }

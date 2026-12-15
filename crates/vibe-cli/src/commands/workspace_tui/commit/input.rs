@@ -8,7 +8,6 @@ use ratatui_crossterm::crossterm::event::{
 pub(crate) enum CommitAction {
     Handled,
     OpenInFiles(PathBuf),
-    RequestVwtUndo,
 }
 pub(super) struct CommitMessageBuf {
     pub lines: Vec<String>,
@@ -53,7 +52,7 @@ impl CommitMessageBuf {
             .nth(self.col)
             .map_or(self.lines[self.row].len(), |(i, _)| i)
     }
-    fn insert(&mut self, text: &str) {
+    pub(super) fn insert(&mut self, text: &str) {
         self.save();
         for ch in text.chars().filter(|c| *c == '\n' || !c.is_control()) {
             let byte = self.byte();
@@ -155,6 +154,17 @@ impl CommitScreenState {
         if key.kind != KeyEventKind::Press {
             return CommitAction::Handled;
         }
+        if key.code == K::Char('m') && key.modifiers == M::ALT {
+            self.toggle_amend(selector, lang);
+            return CommitAction::Handled;
+        }
+        if self.overlay.is_none()
+            && self.focus == CommitFocus::Diff
+            && key.modifiers == M::NONE
+            && self.diff_key(key.code)
+        {
+            return CommitAction::Handled;
+        }
         if self.overlay.is_some() {
             self.overlay_key(*key, selector, lang);
             return CommitAction::Handled;
@@ -169,7 +179,10 @@ impl CommitScreenState {
             (K::Char('s') | K::Enter, M::CONTROL) => self.submit(selector, lang),
             (K::Char('z'), M::CONTROL) if self.focus != CommitFocus::Message => {
                 if !self.refuse_mutation(selector, lang) {
-                    return CommitAction::RequestVwtUndo;
+                    self.undo_req_id = self.undo_req_id.wrapping_add(1);
+                    self.enqueue(Command::PreviewUndo {
+                        req_id: self.undo_req_id,
+                    });
                 }
             }
             (K::Tab, M::NONE) | (K::BackTab, M::SHIFT) => {
@@ -234,23 +247,6 @@ impl CommitScreenState {
         }
         CommitAction::Handled
     }
-    fn submit(&mut self, selector: bool, lang: UiLang) {
-        if self.refuse_mutation(selector, lang) {
-            return;
-        }
-        if let Some(reason) = self.disabled_reason(lang) {
-            self.notice = Some(reason.into());
-            return;
-        }
-        let command = Command::RunCommit {
-            selection: self.selection.clone(),
-            all_paths: self.all_paths(),
-            message: self.message.text(),
-        };
-        self.submitted_message = Some(self.message.text());
-        self.busy = true;
-        self.enqueue(command);
-    }
     fn jump_hunk(&mut self, next: bool) {
         let (_, jumps) = self.diff_rows(
             self.diff_width.get(),
@@ -308,10 +304,14 @@ impl CommitScreenState {
             .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
-        if self
-            .selection
-            .resolve_selected_paths(&self.all_paths())
-            .is_empty()
+        if self.amend && self.amend_preview.is_none() {
+            return Some(lang.tr("Loading last commit…", "Загрузка последнего коммита…"));
+        }
+        if !self.amend
+            && self
+                .selection
+                .resolve_selected_paths(&self.all_paths())
+                .is_empty()
         {
             Some(lang.tr("Select files to commit", "Выберите файлы для коммита"))
         } else if self.message.text().trim().is_empty() {
@@ -433,7 +433,32 @@ impl CommitScreenState {
             }
             return;
         }
+        if matches!(overlay, Overlay::DangerConfirm(_)) {
+            if key.code == K::Enter {
+                if let Overlay::DangerConfirm(confirmation) = overlay {
+                    self.confirm(confirmation, selector, lang);
+                }
+            } else {
+                self.overlay = Some(overlay);
+            }
+            return;
+        }
         match &mut overlay {
+            Overlay::DangerConfirm(_) => unreachable!(),
+            Overlay::HookOutput { scroll, output, .. } => match key.code {
+                K::Enter => return,
+                K::Up => *scroll = scroll.saturating_sub(1),
+                K::Down => {
+                    *scroll = scroll.saturating_add(1).min(
+                        output
+                            .lines()
+                            .count()
+                            .saturating_sub(1)
+                            .min(u16::MAX as usize) as u16,
+                    )
+                }
+                _ => {}
+            },
             Overlay::History(index) => {
                 let messages = self.history();
                 match key.code {

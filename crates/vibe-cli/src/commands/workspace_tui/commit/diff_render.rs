@@ -3,7 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::render::{cells, clean_text};
-use super::{CommitDiffMode, CommitFocus, CommitScreenState};
+use super::{CommitDiffMode, CommitFocus, CommitScreenState, DiffItem, RawLineKind};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
@@ -93,6 +93,9 @@ impl CommitScreenState {
                 vec![],
             );
         };
+        if self.selectable_hunks().is_some() {
+            return self.raw_rows(width, theme, lang);
+        }
         let mut rows = vec![Line::styled(
             lang.tr(
                 if theme.tier() == Tier::T0 {
@@ -168,6 +171,198 @@ impl CommitScreenState {
             }
         }
         if diff.truncated {
+            rows.push(Line::styled(
+                lang.tr("Diff truncated", "Различия сокращены"),
+                theme.dim(),
+            ));
+        }
+        (rows, jumps)
+    }
+    fn raw_projection(&self, width: u16) -> Vec<Vec<DiffItem>> {
+        let mut rows = vec![];
+        let Some((path, hunks)) = self.selectable_hunks() else {
+            return rows;
+        };
+        for h in hunks {
+            rows.push(vec![DiffItem::HunkHeader {
+                hunk_index: h.hunk_index,
+            }]);
+            if !self.expanded_hunks.contains(&(path.into(), h.hunk_index)) {
+                continue;
+            }
+            let item = |i| DiffItem::RawLine {
+                hunk_index: h.hunk_index,
+                raw_line_index: i,
+            };
+            if self.diff_mode == CommitDiffMode::SideBySide && width >= 72 {
+                let old: Vec<_> = h
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.kind == RawLineKind::Removed)
+                    .map(|(i, _)| i)
+                    .collect();
+                let new: Vec<_> = h
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.kind == RawLineKind::Added)
+                    .map(|(i, _)| i)
+                    .collect();
+                for n in 0..old.len().max(new.len()) {
+                    rows.push(
+                        old.get(n)
+                            .into_iter()
+                            .chain(new.get(n))
+                            .map(|i| item(*i))
+                            .collect(),
+                    );
+                }
+            } else {
+                rows.extend(
+                    h.lines
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| l.kind != RawLineKind::Context)
+                        .map(|(i, _)| vec![item(i)]),
+                );
+            }
+        }
+        rows
+    }
+    pub(super) fn raw_cursor_row(&self, width: u16) -> usize {
+        self.diff_items()
+            .get(self.diff_cursor)
+            .and_then(|item| {
+                self.raw_projection(width)
+                    .iter()
+                    .position(|row| row.contains(item))
+            })
+            .unwrap_or(0)
+            + 1
+    }
+    fn raw_rows(&self, width: u16, theme: &Theme, lang: UiLang) -> (Vec<Line<'static>>, Vec<u16>) {
+        let Some((path, hunks)) = self.selectable_hunks() else {
+            return (vec![], vec![]);
+        };
+        let mut rows = vec![Line::styled(
+            lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
+            theme.dim(),
+        )];
+        let mut jumps = vec![];
+        let items = self.diff_items();
+        let active = items.get(self.diff_cursor);
+        for row in self.raw_projection(width) {
+            let mut line = match row[0] {
+                DiffItem::HunkHeader { hunk_index } => {
+                    let Some(h) = hunks.iter().find(|h| h.hunk_index == hunk_index) else {
+                        continue;
+                    };
+                    jumps.push(rows.len() as u16);
+                    let selected = h
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, l)| {
+                            l.kind != RawLineKind::Context
+                                && self.line_selected(path, hunk_index, *i)
+                        })
+                        .count();
+                    let total = h
+                        .lines
+                        .iter()
+                        .filter(|l| l.kind != RawLineKind::Context)
+                        .count();
+                    let check = if selected == 0 {
+                        "[ ]"
+                    } else if selected == total {
+                        "[x]"
+                    } else {
+                        "[-]"
+                    };
+                    let expanded = self.expanded_hunks.contains(&(path.into(), hunk_index));
+                    let glyph = match (theme.tier() == Tier::T0, expanded) {
+                        (true, true) => "v",
+                        (true, false) => ">",
+                        (false, true) => "▾",
+                        _ => "▸",
+                    };
+                    Line::styled(
+                        format!(
+                            "{check} {glyph} @@ -{},{} +{},{} @@",
+                            h.old_start, h.old_count, h.new_start, h.new_count
+                        ),
+                        theme.dim(),
+                    )
+                }
+                DiffItem::RawLine { .. } => {
+                    let lines: Vec<_> = row
+                        .iter()
+                        .filter_map(|item| {
+                            let DiffItem::RawLine {
+                                hunk_index,
+                                raw_line_index,
+                            } = *item
+                            else {
+                                return None;
+                            };
+                            let raw = hunks
+                                .iter()
+                                .find(|h| h.hunk_index == hunk_index)?
+                                .lines
+                                .get(raw_line_index)?;
+                            let added = raw.kind == RawLineKind::Added;
+                            Some(DiffLine {
+                                eol: vibe_wt::git_client::DiffEol::None,
+                                kind: if added {
+                                    DiffLineKind::Added
+                                } else {
+                                    DiffLineKind::Removed
+                                },
+                                old_line: raw.old_line,
+                                new_line: raw.new_line,
+                                text: format!(
+                                    "[{}] {}{}",
+                                    if self.line_selected(path, hunk_index, raw_line_index) {
+                                        "x"
+                                    } else {
+                                        " "
+                                    },
+                                    if added { "+" } else { "-" },
+                                    clean_text(&String::from_utf8_lossy(&raw.raw_bytes))
+                                ),
+                            })
+                        })
+                        .collect();
+                    if self.diff_mode == CommitDiffMode::SideBySide && width >= 72 {
+                        pair(
+                            lines.iter().find(|l| l.kind == DiffLineKind::Removed),
+                            lines.iter().find(|l| l.kind == DiffLineKind::Added),
+                            width,
+                            theme,
+                        )
+                    } else {
+                        let Some(l) = lines.first() else {
+                            continue;
+                        };
+                        Line::styled(
+                            format!(
+                                "{:>4} {:>4} {}",
+                                number(l.old_line),
+                                number(l.new_line),
+                                l.text
+                            ),
+                            style(l.kind, theme),
+                        )
+                    }
+                }
+            };
+            if self.focus == CommitFocus::Diff && active.is_some_and(|item| row.contains(item)) {
+                line = line.style(theme.row_selection());
+            }
+            rows.push(line);
+        }
+        if self.diff.as_ref().is_some_and(|d| d.truncated) {
             rows.push(Line::styled(
                 lang.tr("Diff truncated", "Различия сокращены"),
                 theme.dim(),
