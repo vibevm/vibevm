@@ -43,7 +43,8 @@ pub(super) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &
 }
 pub(super) fn ellipsize(text: &str, width: u16, theme: &Theme) -> String {
     use ratatui_core::text::Line;
-    let text = repos::safe_text(text);
+    let indent = text.len() - text.trim_start_matches(' ').len();
+    let text = format!("{}{}", " ".repeat(indent), repos::safe_text(text));
     if Line::raw(&text).width() <= usize::from(width) {
         return text;
     }
