@@ -475,3 +475,14 @@ pub(crate) struct Snapshot {
     pub(crate) remote: Option<RemoteAheadBehind>,
     pub(crate) shelves: Vec<ShelfManifest>,
 }
+impl Snapshot {
+    fn context_place_label(&self) -> &str {
+        if self.place_label.is_empty()
+            || self.repo.branch.as_deref() == Some(self.place_label.as_str())
+        {
+            &self.place_id
+        } else {
+            &self.place_label
+        }
+    }
+}

@@ -118,7 +118,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(text.contains("Auth"), "{text}");
         assert!(text.contains(lang.tr("Changes", "Изменения")), "{text}");
         assert!(
-            text.contains(lang.tr("> Unversioned files", "> Неотслеживаемые файлы")),
+            text.contains(lang.tr("> Unversioned files", "> Неотслеживаемые")),
             "{text}"
         );
         assert!(!text.contains("new.txt") && !text.contains(".env.local"));
@@ -128,7 +128,11 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
             .collect::<Vec<_>>()
             .join("\n");
         assert!(compact(&diff_text).contains(warning), "{text}");
-        assert!(text.contains(lang.tr("2 files", "2 файла")), "{text}");
+        assert!(!text.contains("MM: "), "{text}");
+        assert!(
+            text.contains(lang.tr("Unversioned files (2)", "Неотслеживаемые (2)")),
+            "{text}"
+        );
         if lang == UiLang::Ru {
             for forbidden in [
                 "Commit selected",
@@ -438,4 +442,86 @@ fn g1b_unregistered_linked_worktree_has_separate_changelists() {
             .iter()
             .all(|l| l.name != "Linked only")
     );
+}
+
+#[test]
+fn g1c_visual_labels_preserve_token_text_and_clean_context() {
+    let dir = fixture();
+    fs::write(
+        dir.path().join("src/token.rs"),
+        "let token = refresh_token;\n",
+    )
+    .unwrap();
+    let mut state = CommitScreenState::default();
+    state.load_sync_for_test(dir.path());
+    state.grouping = CommitGrouping::Flat;
+    state.collapsed.remove("untracked");
+    state.message.lines = vec!["Reject expired refresh tokens.".into()];
+    let snapshot = state.snapshot.as_mut().unwrap();
+    snapshot.place_id = "wt1".into();
+    snapshot.repo.branch = Some("feat/auth".into());
+    snapshot.place_label = "feat/auth".into();
+    snapshot.merge_target = Some("refs/heads/main".into());
+    let Reply::Diff(_, _, diff) = execute(
+        dir.path(),
+        Command::LoadDiff {
+            rel_path: "src/token.rs".into(),
+            reveal_secrets: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    state.diff = Some(diff);
+    state.diff_path = Some("src/token.rs".into());
+    for lang in [UiLang::En, UiLang::Ru] {
+        let text = render(&state, lang, 160, 36, "Ctrl+S");
+        assert!(text.contains("wt1 : feat/auth → main"), "{text}");
+        assert!(!text.contains("refs/heads/") && !text.contains("feat/auth : feat/auth"));
+        for expected in [
+            "src/token.rs",
+            "Reject expired refresh tokens.",
+            "let token = refresh_token;",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        assert!(!text.contains("[redacted]"), "{text}");
+        assert!(text.contains(lang.tr("Diff · src/token.rs", "Различия · src/token.rs")));
+        assert!(!text.contains("HEAD.."));
+        assert_eq!(
+            text.matches("src/token.rs").count(),
+            2,
+            "tree and title only: {text}"
+        );
+        let shelf = text
+            .lines()
+            .find(|line| line.contains(lang.tr("Shelf (0)", "Полка (0)")))
+            .unwrap();
+        assert!(!shelf.contains("[ ]"), "{shelf}");
+        assert!(
+            text.contains(lang.tr("Unversioned files (3)", "Неотслеживаемые (3)")),
+            "{text}"
+        );
+        assert!(!text.contains("files 3 files") && !text.contains("файлы 3 файла"));
+        assert!(
+            text.contains(lang.tr("a.txt · partly staged", "a.txt · часть в индексе")),
+            "{text}"
+        );
+        state.focus = CommitFocus::Diff;
+        let narrow = render(&state, lang, 60, 24, "Ctrl+S");
+        assert!(
+            narrow.contains(lang.tr("Diff · src/token.rs", "Различия · src/token.rs")),
+            "{narrow}"
+        );
+        assert!(
+            narrow.contains(lang.tr("Tab: switch slot", "Tab: сменить слот")),
+            "{narrow}"
+        );
+    }
+    state.snapshot.as_mut().unwrap().place_label.clear();
+    assert!(render(&state, UiLang::En, 160, 36, "Ctrl+S").contains("wt1 : feat/auth"));
+    state.snapshot.as_mut().unwrap().place_label = "Auth worktree".into();
+    assert!(render(&state, UiLang::En, 160, 36, "Ctrl+S").contains("Auth worktree : feat/auth"));
+    state.diff = None;
+    assert!(render(&state, UiLang::Ru, 60, 24, "Ctrl+S").contains("Различия · Tab: сменить слот"));
 }

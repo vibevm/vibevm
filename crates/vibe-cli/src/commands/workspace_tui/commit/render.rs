@@ -7,7 +7,6 @@ use super::{CommitFocus, CommitScreenState, Overlay};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
-    workspace_tui::repos::safe_text,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -69,11 +68,15 @@ impl CommitScreenState {
         if let Some(s) = &self.snapshot {
             context = format!(
                 "{} : {}",
-                safe_text(&s.place_label),
-                safe_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
+                clean_text(s.context_place_label()),
+                clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
             );
             if let Some(target) = &s.merge_target {
-                context += &format!(" {} {}", if ascii { "->" } else { "→" }, safe_text(target));
+                context += &format!(
+                    " {} {}",
+                    if ascii { "->" } else { "→" },
+                    clean_text(target.strip_prefix("refs/heads/").unwrap_or(target))
+                );
             }
             if let Some((a, b)) = s.target_counts {
                 context += &if ascii {
@@ -202,7 +205,9 @@ impl CommitScreenState {
                 .iter()
                 .filter(|p| self.selection.is_selected(p))
                 .count();
-            let check = if selected == 0 {
+            let check = if row.category == 5 {
+                "   "
+            } else if selected == 0 {
                 "[ ]"
             } else if selected == row.paths.len() {
                 "[x]"
@@ -212,7 +217,7 @@ impl CommitScreenState {
             let label = match row.category {
                 1 => lang.tr("Conflicts", "Конфликты"),
                 2 => lang.tr("Changes", "Изменения"),
-                4 => lang.tr("Unversioned files", "Неотслеживаемые файлы"),
+                4 => lang.tr("Unversioned files", "Неотслеживаемые"),
                 5 => lang.tr("Shelf", "Полка"),
                 _ => &row.label,
             };
@@ -229,22 +234,36 @@ impl CommitScreenState {
                 .is_some_and(|s| row.list.as_ref() == Some(&s.lists.active_id))
                 && row.depth == 0;
             let count = if row.category == 5 {
-                self.snapshot
-                    .as_ref()
-                    .map_or(0, |s| s.shelves.len())
-                    .to_string()
+                format!(
+                    "({})",
+                    self.snapshot.as_ref().map_or(0, |s| s.shelves.len())
+                )
+            } else if row.category == 4 {
+                format!("({})", row.paths.len())
             } else if row.path.is_none() {
                 plural_files_for(row.paths.len(), lang)
             } else {
                 String::new()
             };
+            let partly_staged = self.snapshot.as_ref().is_some_and(|s| {
+                s.repo
+                    .changes
+                    .entries
+                    .iter()
+                    .any(|e| row.path.as_ref() == Some(&e.rel_path) && e.staged_outside_vwt)
+            });
+            let tag = if partly_staged {
+                lang.tr(" · partly staged", " · часть в индексе")
+            } else {
+                ""
+            };
             let label = format!(
-                "{}{} {} {}{} {}",
+                "{}{} {} {}{}{tag} {}",
                 "  ".repeat(row.depth),
                 check,
                 mark,
                 if active { "* " } else { "" },
-                safe_text(label),
+                clean_text(label),
                 count
             );
             buf.set_stringn(
@@ -295,7 +314,7 @@ impl CommitScreenState {
             lines
                 .into_iter()
                 .skip(offset)
-                .map(|s| Line::raw(safe_text(&s)))
+                .map(|s| Line::raw(clean_text(&s)))
                 .collect::<Vec<_>>(),
         )
         .render(inner, buf);
@@ -307,20 +326,19 @@ impl CommitScreenState {
         Paragraph::new(format!(
             "[ {} ({submit_key}) ]\n{}",
             lang.tr("Commit", "Коммит"),
-            safe_text(reason)
+            clean_text(reason)
         ))
         .style(theme.accent())
         .render(areas[2], buf);
     }
     fn draw_diff(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, narrow: bool) {
-        let title = if narrow {
-            lang.tr(
-                "HEAD..Worktree · Tab: switch slot",
-                "HEAD..Рабочее дерево · Tab: сменить слот",
-            )
-        } else {
-            lang.tr("HEAD..Worktree", "HEAD..Рабочее дерево")
-        };
+        let mut title = lang.tr("Diff", "Различия").to_owned();
+        if let Some(diff) = &self.diff {
+            title += &format!(" · {}", clean_text(&diff.rel_path));
+        }
+        if narrow {
+            title += lang.tr(" · Tab: switch slot", " · Tab: сменить слот");
+        }
         let block =
             Block::bordered()
                 .title(title)
@@ -349,14 +367,13 @@ impl CommitScreenState {
             .constraints([C::Length(warning_height), C::Min(0)])
             .split(inner);
         if mm {
-            Paragraph::new(format!("MM: {warning}"))
+            Paragraph::new(warning)
                 .wrap(Wrap { trim: false })
                 .style(theme.warning())
                 .render(areas[0], buf);
         }
         let mut lines = vec![];
         if let Some(diff) = &self.diff {
-            lines.push(Line::raw(safe_text(&diff.rel_path)));
             if diff.is_secret_masked {
                 lines.push(Line::raw(
                     lang.tr("Secret masked · r: reveal", "Секрет скрыт · r: показать"),
@@ -372,13 +389,9 @@ impl CommitScreenState {
                         "Submodule" => lang.tr("Submodule", "Подмодуль"),
                         other => other,
                     };
-                    lines.push(Line::styled(safe_text(header), theme.dim()));
+                    lines.push(Line::styled(clean_text(header), theme.dim()));
                     for line in &hunk.lines {
-                        let text = if self.reveal_secrets {
-                            line.text.chars().filter(|c| !c.is_control()).collect()
-                        } else {
-                            safe_text(&line.text)
-                        };
+                        let text = clean_text(&line.text);
                         lines.push(Line::styled(
                             text,
                             match line.kind {
@@ -414,7 +427,7 @@ impl CommitScreenState {
                 l.tr("Rename changelist", "Переименовать список"),
                 format!("{text}|\n[ {} ]", l.tr("Rename", "Переименовать")),
             ),
-            Overlay::Properties(text) => (l.tr("Properties", "Свойства"), safe_text(text)),
+            Overlay::Properties(text) => (l.tr("Properties", "Свойства"), clean_text(text)),
             Overlay::Move(index, _) => (
                 l.tr("Move to changelist", "Перенести в список"),
                 self.snapshot
@@ -483,4 +496,8 @@ fn cells(text: &str, width: u16) -> String {
         out = next;
     }
     out
+}
+
+fn clean_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
 }
