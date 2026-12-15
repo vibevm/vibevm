@@ -97,59 +97,79 @@ pub fn run_subtree_move_with_failpoint(
     run(cwd, env, opts, fp)
 }
 fn run(cwd: &Path, _env: &WtEnv, o: &SubtreeMoveOptions, fp: F) -> WtResult<SubtreeMoveReport> {
-    let repo = RepoContext::discover(cwd)?;
-    let c = &repo.git_common_dir;
-    pending(&repo)?;
-    let store = FamilyStore::new(c);
-    let doc = store.read()?;
-    let mut s =
-        resolve_subtree_selection(&repo, &doc, &o.selector, o.by, &o.to, o.include_dependents)?;
-    if !o.descendants_together {
-        if o.strategy == SubtreeStrategy::Accumulate && s.branches.len() > 1 {
-            return Err(err("accumulate requires descendants together"));
-        }
-        let root = if o.by == SubtreeBy::Branch {
-            s.root_id.clone()
-        } else {
-            branch_ref(
-                doc.places[&s.root_id]
-                    .attachment
-                    .attached_branch()
-                    .ok_or_else(|| err("root has no active branch"))?,
-            )
-        };
-        for b in &s.branches {
-            if b.full_ref != root && b.logical_parent.as_ref() == Some(&root) {
-                s.external_dependents.push(ExternalDependentBranch {
-                    full_ref: b.full_ref.clone(),
-                    name: b.name.clone(),
-                    parent_in_subtree: root.clone(),
+    let (repo, doc, s, preview, roots, active, destination_oid, guard_paths) =
+        crate::git::audit::without_preview_writes(|| {
+            let repo = RepoContext::discover(cwd)?;
+            let c = &repo.git_common_dir;
+            pending(&repo)?;
+            let doc = FamilyStore::new(c).read()?;
+            let mut s = resolve_subtree_selection(
+                &repo,
+                &doc,
+                &o.selector,
+                o.by,
+                &o.to,
+                o.include_dependents,
+            )?;
+            if !o.descendants_together {
+                if o.strategy == SubtreeStrategy::Accumulate && s.branches.len() > 1 {
+                    return Err(err("accumulate requires descendants together"));
+                }
+                let root = if o.by == SubtreeBy::Branch {
+                    s.root_id.clone()
+                } else {
+                    branch_ref(
+                        doc.places[&s.root_id]
+                            .attachment
+                            .attached_branch()
+                            .ok_or_else(|| err("root has no active branch"))?,
+                    )
+                };
+                for b in &s.branches {
+                    if b.full_ref != root && b.logical_parent.as_ref() == Some(&root) {
+                        s.external_dependents.push(ExternalDependentBranch {
+                            full_ref: b.full_ref.clone(),
+                            name: b.name.clone(),
+                            parent_in_subtree: root.clone(),
+                        });
+                    }
+                }
+                s.branches.retain(|b| b.full_ref == root);
+                s.places.retain(|p| {
+                    p.place_id == s.root_id
+                        || p.attached_branch
+                            .as_ref()
+                            .is_some_and(|b| branch_ref(b) == root)
                 });
             }
-        }
-        s.branches.retain(|b| b.full_ref == root);
-        s.places.retain(|p| {
-            p.place_id == s.root_id
-                || p.attached_branch
-                    .as_ref()
-                    .is_some_and(|b| branch_ref(b) == root)
-        });
-    }
-    let preview = build_subtree_preview(&repo, &doc, &s, &o.to, o.strategy)?;
-    let roots = parent_roots(&doc, &s);
-    let active = active(&repo)?;
-    let destination_oid = accumulate::live(&repo, &o.to)?;
-    let mut guard_paths: Vec<_> = s
-        .branches
-        .iter()
-        .filter_map(|b| active.get(&b.name).cloned())
-        .collect();
-    guard_paths.extend(s.places.iter().map(|p| p.path.clone()));
-    guard_paths.sort();
-    guard_paths.dedup();
-    for p in &guard_paths {
-        crate::lease::ensure_unleased_strict_readonly(c, p, "subtree move")?;
-    }
+            let preview = build_subtree_preview(&repo, &doc, &s, &o.to, o.strategy)?;
+            let roots = parent_roots(&doc, &s);
+            let active = active(&repo)?;
+            let destination_oid = accumulate::live(&repo, &o.to)?;
+            let mut guard_paths: Vec<_> = s
+                .branches
+                .iter()
+                .filter_map(|b| active.get(&b.name).cloned())
+                .collect();
+            guard_paths.extend(s.places.iter().map(|p| p.path.clone()));
+            guard_paths.sort();
+            guard_paths.dedup();
+            for p in &guard_paths {
+                crate::lease::ensure_unleased_strict_readonly(c, p, "subtree move")?;
+            }
+            Ok((
+                repo,
+                doc,
+                s,
+                preview,
+                roots,
+                active,
+                destination_oid,
+                guard_paths,
+            ))
+        })?;
+    let c = &repo.git_common_dir;
+    let store = FamilyStore::new(c);
     let mut moved_branches: Vec<_> = s
         .branches
         .iter()
