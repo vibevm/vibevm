@@ -105,7 +105,12 @@ pub struct MoveArgs {
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
-fn render(out: SubtreeReplayOutcome, verb: &str, policy: DisplayPolicy) -> WtResult<()> {
+fn render(
+    out: SubtreeReplayOutcome,
+    verb: &str,
+    policy: DisplayPolicy,
+    catch_up: bool,
+) -> WtResult<()> {
     if policy == DisplayPolicy::Quiet {
         return Ok(());
     }
@@ -158,6 +163,7 @@ fn render(out: SubtreeReplayOutcome, verb: &str, policy: DisplayPolicy) -> WtRes
     let strategy_name = match strategy {
         SubtreeStrategy::AsIs => "as-is",
         SubtreeStrategy::Accumulate => "accumulate",
+        SubtreeStrategy::Own if catch_up => "own, catch-up",
         SubtreeStrategy::Own => "own",
     };
     let root = names.first().copied().unwrap_or("subtree");
@@ -196,7 +202,7 @@ pub(super) fn run_copy(cwd: &Path, env: &WtEnv, a: CopyArgs, p: DisplayPolicy) -
         return Ok(());
     }
     if a.continuing {
-        return render(continue_subtree_own(cwd, env)?, "copy", p);
+        return render(continue_subtree_own(cwd, env)?, "copy", p, false);
     }
     let r = run_subtree_copy_own_outcome(
         cwd,
@@ -215,7 +221,7 @@ pub(super) fn run_copy(cwd: &Path, env: &WtEnv, a: CopyArgs, p: DisplayPolicy) -
             dry_run: a.dry_run,
         },
     )?;
-    render(r, "copy", p)
+    render(r, "copy", p, false)
 }
 pub(super) fn run_move(cwd: &Path, env: &WtEnv, a: MoveArgs, p: DisplayPolicy) -> WtResult<()> {
     if a.abort {
@@ -223,7 +229,19 @@ pub(super) fn run_move(cwd: &Path, env: &WtEnv, a: MoveArgs, p: DisplayPolicy) -
         return Ok(());
     }
     if a.continuing {
-        return render(continue_subtree_own(cwd, env)?, "move", p);
+        let r = continue_subtree_own(cwd, env)?;
+        let catch_up = if let SubtreeReplayOutcome::Completed(report) = &r {
+            let repo = crate::RepoContext::discover(cwd)?;
+            crate::ops_journal::list_entries(&repo.git_common_dir)?
+                .iter()
+                .any(|entry| {
+                    report.journal_op_id.as_ref() == Some(&entry.op_id)
+                        && entry.summary.ends_with("(own, catch-up)")
+                })
+        } else {
+            false
+        };
+        return render(r, "move", p, catch_up);
     }
     let r = run_subtree_move_with_catch_up(
         cwd,
@@ -241,5 +259,5 @@ pub(super) fn run_move(cwd: &Path, env: &WtEnv, a: MoveArgs, p: DisplayPolicy) -
             },
         },
     )?;
-    render(r, "move", p)
+    render(r, "move", p, a.catch_up)
 }

@@ -249,7 +249,7 @@ fn cli_human_json_preview_and_live() {
         "{}",
         String::from_utf8_lossy(&human.stderr)
     );
-    assert!(String::from_utf8_lossy(&human.stdout).contains("Would prune branch merged"));
+    assert!(String::from_utf8_lossy(&human.stdout).contains("Would prune merged"));
     let json = cli(
         root,
         &[
@@ -266,6 +266,7 @@ fn cli_human_json_preview_and_live() {
     assert!(value.get("candidates").is_some());
     assert_eq!(value["branches"]["pruned"][0]["branch"], "merged");
     assert_eq!(before, snapshot(&root.join(".git")));
+    assert_prune_sections(&String::from_utf8_lossy(&human.stdout), &value, true);
     let live = cli(root, &["prune", "--branches", "--min-age", "0s"]);
     assert!(
         live.status.success(),
@@ -273,5 +274,51 @@ fn cli_human_json_preview_and_live() {
         String::from_utf8_lossy(&live.stderr)
     );
     assert!(String::from_utf8_lossy(&live.stdout).contains("Undo: vwt undo"));
+    assert_prune_sections(&String::from_utf8_lossy(&live.stdout), &value, false);
     assert!(!git(root, &["branch", "--list"]).contains("merged"));
+}
+
+fn assert_prune_sections(output: &str, value: &serde_json::Value, dry: bool) {
+    assert!(!output.contains("Prune ("), "{output}");
+    let (worktrees, branches) = output.split_once("\n\n").expect(output);
+    let action = if dry { "to prune" } else { "pruned" };
+    for (section, report, label, rows, prefix) in [
+        (
+            worktrees,
+            value,
+            "Worktrees",
+            "candidates",
+            if dry { "Would remove " } else { "Removed " },
+        ),
+        (
+            branches,
+            &value["branches"],
+            "Branches",
+            "pruned",
+            if dry { "Would prune " } else { "Pruned " },
+        ),
+    ] {
+        let n = report[rows].as_array().unwrap().len();
+        let m = report["skipped"].as_array().unwrap().len();
+        assert_eq!(
+            section.lines().next().unwrap(),
+            format!("{label}: {n} {action}, {m} skipped")
+        );
+        assert_eq!(
+            section
+                .lines()
+                .filter(|l| l.trim_start().starts_with(prefix))
+                .count(),
+            n,
+            "{output}"
+        );
+        assert_eq!(
+            section
+                .lines()
+                .filter(|l| l.trim_start().starts_with("Skipped "))
+                .count(),
+            m,
+            "{output}"
+        );
+    }
 }

@@ -17,6 +17,8 @@ impl SubtreeModalState {
         } else {
             "Move"
         };
+        let width = area.width.min(120);
+        let content_width = usize::from(width.saturating_sub(2)).max(1);
         let mut rows = vec![
             Line::raw(format!("From: {}", safe_text(&self.source_label))),
             Line::raw(if self.by_place {
@@ -63,14 +65,19 @@ impl SubtreeModalState {
                             ),
                             style,
                         ));
-                        rows.push(Line::styled(
-                            format!("    {}", safe_text(&self.strategy_explanation(strategy))),
-                            if self.strategy == strategy {
-                                theme.text()
-                            } else {
-                                theme.dim()
-                            },
-                        ));
+                        for line in explanation_lines(
+                            &safe_text(&self.strategy_explanation(strategy)),
+                            content_width,
+                        ) {
+                            rows.push(Line::styled(
+                                line,
+                                if self.strategy == strategy {
+                                    theme.text()
+                                } else {
+                                    theme.dim()
+                                },
+                            ));
+                        }
                     }
                     continue;
                 }
@@ -104,7 +111,10 @@ impl SubtreeModalState {
                     )
                 }
                 Field::CatchUp => {
-                    format!("{} Catch up on target (--catch-up)", check(self.catch_up))
+                    format!(
+                        "{} Catch up on target — replay onto latest commits of the target",
+                        check(self.catch_up)
+                    )
                 }
                 Field::RunHooks => format!("{} Run hooks", check(self.run_hooks)),
                 Field::DescendantsTogether => format!(
@@ -112,7 +122,7 @@ impl SubtreeModalState {
                     check(self.descendants_together)
                 ),
                 Field::ExternalDependents => format!(
-                    "{} Include external dependents",
+                    "{} Include external dependents — also move branches branched off this subtree",
                     check(self.include_external_dependents)
                 ),
             };
@@ -166,8 +176,6 @@ impl SubtreeModalState {
             "Tab: field · ←/→: choice · Space: toggle · Enter: confirm · Esc: cancel",
             theme.dim(),
         ));
-        let width = area.width.min(120);
-        let content_width = usize::from(width.saturating_sub(2)).max(1);
         let height = (rows
             .iter()
             .map(|l| wrapped_height(l, content_width))
@@ -212,4 +220,23 @@ fn wrapped_height(line: &Line<'_>, width: usize) -> usize {
         };
     }
     height
+}
+
+fn explanation_lines(text: &str, width: usize) -> Vec<String> {
+    let indent = " ".repeat(4.min(width.saturating_sub(1)));
+    let mut rows = Vec::new();
+    let mut line = indent.clone();
+    for word in text.split_whitespace() {
+        let space = usize::from(line.len() > indent.len());
+        if space > 0 && Line::raw(&line).width() + 1 + Line::raw(word).width() > width {
+            rows.push(line);
+            line = indent.clone();
+        }
+        if line.len() > indent.len() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    rows.push(line);
+    rows
 }

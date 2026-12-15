@@ -52,6 +52,8 @@ pub(crate) struct SubtreeOwnSession {
     pub destination_oid: String,
     pub branches: Vec<OwnBranch>,
     pub copy: bool,
+    #[serde(default)]
+    pub(super) catch_up: bool,
     pub with_uncommitted: bool,
     pub run_hooks: bool,
     pub halted: Option<usize>,
@@ -411,11 +413,16 @@ impl SubtreeOwnSession {
             d.sync_legacy_nodes();
             Ok(())
         })?;
+        let strategy = if self.catch_up {
+            "own, catch-up"
+        } else {
+            "own"
+        };
         if self.payload.is_none() {
             self.payload = Some(if self.copy {
                 SubtreeUndoPayload::Copy {
                     target_branch: self.destination.clone(),
-                    strategy: "own".into(),
+                    strategy: strategy.into(),
                     copied: self
                         .branches
                         .iter()
@@ -434,7 +441,7 @@ impl SubtreeOwnSession {
             } else {
                 SubtreeUndoPayload::Move {
                     target_branch: self.destination.clone(),
-                    strategy: "own".into(),
+                    strategy: strategy.into(),
                     moved_places: self.moved_places.clone(),
                     moved_branches: self
                         .branches
@@ -470,7 +477,7 @@ impl SubtreeOwnSession {
             },
             self.idempotency_key.clone(),
             format!(
-                "{} {root} onto {} (own)",
+                "{} {root} onto {} ({strategy})",
                 if self.copy { "copied" } else { "moved" },
                 self.destination
             ),

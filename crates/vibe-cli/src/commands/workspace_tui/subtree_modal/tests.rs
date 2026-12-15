@@ -340,3 +340,32 @@ fn catch_up_is_last_move_toggle_and_rejects_accumulate() {
     };
     assert!(req.catch_up);
 }
+
+#[test]
+fn move_explanations_keep_hanging_indent_and_plain_english_options() {
+    let modal = SubtreeModalState::new(SubtreeModalKind::Move, "topic".into(), vec!["main".into()]);
+    let view = paint(&modal, 120, 30);
+    let lines: Vec<_> = view.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.contains("Work of the former parents"))
+        .unwrap();
+    let end = lines
+        .iter()
+        .position(|l| l.contains("3: Own work"))
+        .unwrap();
+    assert!(end > start + 1, "{view}");
+    for line in &lines[start..end] {
+        assert!(line.starts_with("│    "), "{line}");
+    }
+    assert!(lines[end - 1].starts_with("│    byte-identical."), "{view}");
+    assert!(!view.contains("--catch-up"), "{view}");
+    assert!(
+        view.contains("Include external dependents — also move branches branched off this subtree"),
+        "{view}"
+    );
+    assert!(
+        view.contains("Catch up on target — replay onto latest commits of the target"),
+        "{view}"
+    );
+}

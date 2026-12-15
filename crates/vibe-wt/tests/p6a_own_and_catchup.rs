@@ -498,3 +498,64 @@ fn own_copy_materializes_tracked_parent_links() {
     }
     undo(&f);
 }
+
+#[test]
+fn catch_up_cli_and_resumed_session_label_move_and_both_undo_outputs() {
+    for resume in [false, true] {
+        let f = if resume {
+            siblings(false)
+        } else {
+            Fixture::new()
+        };
+        let cli = |args: &[&str]| {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_vwt"))
+                .args(["-C", f.main.to_str().unwrap()])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let out = if resume {
+            let mut o = sibling_opts(&f);
+            o.catch_up = true;
+            let r = halted(run_subtree_move_with_catch_up(&f.main, &WtEnv::empty(), &o).unwrap());
+            assert_eq!(read_session(&f)["catch_up"], true);
+            resolve(&r);
+            cli(&["move", "--continue"])
+        } else {
+            diverge(&f);
+            cli(&[
+                "move",
+                "C",
+                "--to",
+                "main",
+                "--by",
+                "branch",
+                "--strategy",
+                "own",
+                "--catch-up",
+            ])
+        };
+        assert!(out.contains("(own, catch-up):"), "{out}");
+        if !resume {
+            assert!(
+                out.contains("Moved C onto main (own, catch-up): 1 branch, 1 commit rewritten"),
+                "{out}"
+            );
+        }
+        let entries = list_entries(&f.common).unwrap();
+        assert!(entries[0].summary.ends_with("(own, catch-up)"));
+        let listed = cli(&["undo", "--list"]);
+        assert!(listed.contains("(own, catch-up)"), "{listed}");
+        let undone = cli(&["undo"]);
+        assert!(
+            undone.contains("Undid: moved ") && undone.contains("(own, catch-up)"),
+            "{undone}"
+        );
+    }
+}

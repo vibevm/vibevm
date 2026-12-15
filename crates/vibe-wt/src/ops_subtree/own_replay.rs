@@ -39,7 +39,7 @@ pub fn run_subtree_move_with_catch_up(
     if !o.catch_up && o.base.strategy != SubtreeStrategy::Own {
         return run_subtree_move(cwd, env, &o.base).map(SubtreeReplayOutcome::Completed);
     }
-    start(cwd, &o.base, None)
+    start(cwd, &o.base, None, o.catch_up)
 }
 /// Copy using own replay, retaining conflict recovery state.
 /// ```
@@ -65,12 +65,14 @@ pub fn run_subtree_copy_own_outcome(
             dry_run: o.dry_run,
         },
         Some(o),
+        false,
     )
 }
 fn start(
     cwd: &Path,
     o: &SubtreeMoveOptions,
     copy: Option<&SubtreeCopyOptions>,
+    catch_up: bool,
 ) -> WtResult<SubtreeReplayOutcome> {
     let (repo, mut session, active) = without_preview_writes(|| {
         let repo = RepoContext::discover(cwd)?;
@@ -206,6 +208,7 @@ fn start(
             destination_oid: dst,
             branches,
             copy: copy.is_some(),
+            catch_up,
             with_uncommitted: copy.is_some_and(|o| o.with_uncommitted),
             run_hooks: copy.is_some_and(|o| o.run_hooks),
             halted: None,

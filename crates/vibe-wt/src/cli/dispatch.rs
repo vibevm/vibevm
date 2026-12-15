@@ -57,33 +57,7 @@ fn prune_command(
         },
     )?;
     let report = run_prune_observed(cwd, env, &opts, on_removed)?;
-    if policy == DisplayPolicy::Json {
-        let mut value = report_value(&report)?;
-        value["branches"] = report_value(&branches)?;
-        return print_json(&value);
-    }
-    render_w4::prune(&report, env, policy, footer)?;
-    if policy != DisplayPolicy::Quiet {
-        for b in &branches.pruned {
-            println!(
-                "{} branch {} (integrated into {})",
-                if b.removed { "Pruned" } else { "Would prune" },
-                safe_text(&b.branch),
-                safe_text(&b.target)
-            );
-        }
-        for b in &branches.skipped {
-            println!(
-                "Skipped branch {}: {}",
-                safe_text(&b.branch),
-                safe_text(&b.reason)
-            );
-        }
-        if branches.pruned.iter().any(|b| b.removed) {
-            println!("Undo: vwt undo");
-        }
-    }
-    Ok(())
+    render_w4::prune_with_branches(&report, &branches, env, policy, footer)
 }
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
