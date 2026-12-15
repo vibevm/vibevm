@@ -10,6 +10,9 @@ impl WorkspaceApp {
         if self.active == Screen::Worktrees {
             return self.worktrees.capture_return_frame(reason);
         }
+        if self.active == Screen::Branches {
+            return self.branches.capture_return_frame(reason);
+        }
         return_stack::NavReturnFrame {
             screen: self.active,
             reason,
@@ -69,6 +72,10 @@ impl WorkspaceApp {
             }
             Screen::Worktrees => {
                 self.restore_worktrees_return_frame(&frame);
+                self.header_coords.slot_anchor = None;
+            }
+            Screen::Branches => {
+                self.branches.restore_return_frame(&frame);
                 self.header_coords.slot_anchor = None;
             }
             Screen::Repos => self.repos.activate(),
@@ -170,6 +177,9 @@ impl WorkspaceApp {
                 NavIntent::FocusWorktree { .. } if self.active == Screen::Files => {
                     Some(R::FileToWorktree)
                 }
+                NavIntent::FocusWorktree { .. } if self.active == Screen::Branches => {
+                    Some(R::BranchPlaceSwitch)
+                }
                 NavIntent::FocusWorktree { .. } => Some(R::SearchJump),
                 NavIntent::Plain => None,
             }
@@ -207,6 +217,10 @@ impl WorkspaceApp {
             }
             (_, NavIntent::Plain) => match target {
                 Screen::Worktrees if cross => self.refresh_worktrees(None),
+                Screen::Branches => {
+                    let _ = self.branches.refresh_from_repo(&self.root);
+                    true
+                }
                 Screen::Settings => settings_screen::activate(self).is_ok(),
                 Screen::Repos => {
                     self.repos.activate();

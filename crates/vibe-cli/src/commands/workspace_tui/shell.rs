@@ -1,5 +1,4 @@
 //! Screen tabs and input arbitration, shared by live and headless rendering.
-
 use anyhow::Result;
 use rat_salsa::Control;
 use ratatui_core::{
@@ -55,8 +54,19 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.mouse.hits.block(area);
     }
     match app.active {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log | Screen::Branches => {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
+        }
+        Screen::Branches => {
+            app.branches.draw(content, buf, theme, app.lang);
+            app.branches.draw_overlay(
+                area,
+                buf,
+                theme,
+                app.lang,
+                app.chrome_height(),
+                app.is_selector(),
+            );
         }
         Screen::Worktrees => app.draw_worktrees(content, buf),
         Screen::Files => app.files.draw(
@@ -165,6 +175,7 @@ pub(super) fn handle_with_hint(
         app.embedded_focused(),
         app.root.clone(),
         app.worktrees.active_root_anchor().clone(),
+        app.branches.active_root_anchor().cloned(),
     );
     let action = handle_input(event, hint, app);
     let after = (
@@ -175,6 +186,7 @@ pub(super) fn handle_with_hint(
         app.embedded_focused(),
         app.root.clone(),
         app.worktrees.active_root_anchor().clone(),
+        app.branches.active_root_anchor().cloned(),
     );
     if before != after {
         app.refresh_header_coords();
@@ -460,6 +472,9 @@ fn handle_input(
         if app.active == Screen::Worktrees {
             return Ok(app.worktree_key(*key));
         }
+        if app.active == Screen::Branches {
+            return Ok(app.branches_key(*key));
+        }
         if app.active == Screen::Files {
             return Ok(app.file_input(event));
         }
@@ -550,10 +565,9 @@ fn handle_input(
 
 pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log | Screen::Branches => {
-            false
-        }
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
+        Screen::Branches => app.branches.captures(),
         Screen::Files => app.files.captures(),
         Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),

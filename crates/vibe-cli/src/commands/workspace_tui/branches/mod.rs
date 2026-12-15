@@ -1,7 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "Shell routing connects in serialized PKT-P3B-3 seam"
-)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -25,7 +21,15 @@ pub(crate) struct BranchPlaceItem {
     pub id: String,
     pub label: String,
     pub branch: Option<String>,
+    #[allow(
+        dead_code,
+        reason = "Reserved for Wave 4/5 Branches menu and place detail extensions"
+    )]
     pub path: PathBuf,
+    #[allow(
+        dead_code,
+        reason = "Reserved for Wave 4/5 Branches menu and place detail extensions"
+    )]
     pub is_primary: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +37,15 @@ pub(crate) enum BranchActionOutcome {
     Handled,
     OpenLiveFiles(PathBuf),
     OpenInFilesTab(PathBuf),
-    JumpToPlace { common_dir: PathBuf, path: PathBuf },
+    JumpToPlace {
+        common_dir: PathBuf,
+        path: PathBuf,
+    },
     JumpToRepos,
+    #[allow(
+        dead_code,
+        reason = "Reserved for Wave 4/5 Branches menu and place detail extensions"
+    )]
     SwitchScreen(Screen),
     RefreshAll,
     Notice(String),
@@ -253,5 +264,50 @@ impl BranchesState {
         self.filter.clone_from(&frame.filter);
         self.columns_mode = frame.columns_mode;
         self.selected_ref.clone_from(&frame.selected_branch);
+    }
+}
+
+impl super::WorkspaceApp {
+    pub(super) fn branches_key(
+        &mut self,
+        key: ratatui_crossterm::crossterm::event::KeyEvent,
+    ) -> rat_salsa::Control<super::AppEvent> {
+        use BranchActionOutcome::*;
+        match self.branches.handle_key(key, self.is_selector()) {
+            Handled => {}
+            OpenLiveFiles(path) | OpenInFilesTab(path) => {
+                self.navigate(
+                    Screen::Files,
+                    super::NavIntent::OpenFiles {
+                        left: path,
+                        right: None,
+                    },
+                );
+            }
+            JumpToPlace { common_dir, path } => {
+                self.navigate(
+                    Screen::Worktrees,
+                    super::NavIntent::FocusWorktree { common_dir, path },
+                );
+            }
+            JumpToRepos => {
+                let frame = self
+                    .branches
+                    .capture_return_frame(return_stack::NavReturnReason::AboveRepoToRepos);
+                if self.navigate(Screen::Repos, super::NavIntent::Plain) {
+                    self.push_return_frame(frame);
+                }
+            }
+            SwitchScreen(screen) => {
+                self.navigate(screen, super::NavIntent::Plain);
+            }
+            RefreshAll => {
+                self.refresh_worktrees(None);
+                self.branches.refresh_from_repo(&self.root);
+                self.refresh_header_coords();
+            }
+            Notice(msg) => self.worktree_notice(&msg),
+        }
+        rat_salsa::Control::Changed
     }
 }

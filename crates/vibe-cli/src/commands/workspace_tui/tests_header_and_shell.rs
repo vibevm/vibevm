@@ -11,7 +11,7 @@ fn p2b1_step0_header_blocks_and_plain_zero_settings() -> Result<()> {
     assert_eq!(Screen::Settings.digit(), '0');
     assert_eq!(Screen::Worktrees.digit(), '5');
     assert_eq!(Screen::Branches.block(), screens::ScreenBlock::Worktrees);
-    assert!(Screen::Projects.is_stub() && Screen::Branches.is_stub());
+    assert!(Screen::Projects.is_stub() && !Screen::Branches.is_stub());
     let _ = shell::handle(
         &Event::Key(KeyEvent::new(KeyCode::Char('0'), KeyModifiers::NONE)),
         &mut app,

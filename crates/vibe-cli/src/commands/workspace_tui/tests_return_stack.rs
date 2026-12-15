@@ -118,7 +118,6 @@ fn designer_remark5_stubs_never_expose_internal_campaign_ids() {
         Screen::Bookmarks,
         Screen::Commit,
         Screen::Log,
-        Screen::Branches,
     ] {
         assert!(screen.is_stub());
         for lang in [UiLang::En, UiLang::Ru] {
@@ -452,5 +451,114 @@ fn quick_action_worktree_recover_healthy_and_missing_app_root_with_healthy_proce
             .contains("Current worktree directory is missing")
     );
     assert_eq!(std::env::current_dir()?, cwd);
+    Ok(())
+}
+
+#[test]
+fn live_branches_tab_shell_routing_d4_snapshot_and_cross_tab_return() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("repo");
+    let wt = tmp.path().join("wt1");
+    std::fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> Result<()> {
+        let output = std::process::Command::new("git")
+            .current_dir(&root)
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "-b", "main"])?;
+    git(&["config", "user.name", "Test User"])?;
+    git(&["config", "user.email", "test@example.invalid"])?;
+    git(&["commit", "--allow-empty", "-m", "initial"])?;
+    git(&["checkout", "-b", "feat/shelved"])?;
+    std::fs::write(root.join("only_shelved.txt"), "shelved-ok")?;
+    git(&["add", "only_shelved.txt"])?;
+    git(&["commit", "-m", "shelved content"])?;
+    git(&["checkout", "main"])?;
+    git(&["worktree", "add", "-b", "feat/active", wt.to_str().unwrap()])?;
+    let mut app = WorkspaceApp::new(Screen::Worktrees, None, root, None, true);
+    app.lang = UiLang::En;
+    let press = |app: &mut WorkspaceApp, code, modifiers| -> Result<()> {
+        let _ = shell::handle(&Event::Key(KeyEvent::new(code, modifiers)), app)?;
+        Ok(())
+    };
+    let draw = |app: &mut WorkspaceApp| {
+        let area = Rect::new(0, 0, 180, 40);
+        let mut buf = Buffer::empty(area);
+        shell::draw(area, &mut buf, app);
+        (0..area.height)
+            .map(|y| row(&buf, y))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    press(&mut app, KeyCode::Char('6'), M::NONE)?;
+    assert_eq!(app.active, Screen::Branches);
+    assert!(!Screen::Branches.is_stub());
+    assert_eq!(Screen::Branches.stub_description(UiLang::En), None);
+    let rendered = draw(&mut app);
+    for expected in ["feat/active", "feat/shelved", "shelved"] {
+        assert!(rendered.contains(expected), "{rendered}");
+    }
+    app.branches.selected_ref = Some("refs/heads/feat/shelved".into());
+    press(&mut app, KeyCode::F(3), M::NONE)?;
+    let rendered = draw(&mut app);
+    assert!(
+        rendered.contains("read-only · branch snapshot"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("only_shelved.txt"), "{rendered}");
+    press(&mut app, KeyCode::Esc, M::NONE)?;
+    assert!(app.branches.snapshot_viewer.is_none());
+    press(&mut app, KeyCode::Enter, M::NONE)?;
+    assert_eq!(app.header_coords.get().branch, "feat/shelved");
+    press(&mut app, KeyCode::Char('/'), M::NONE)?;
+    for c in "feat/".chars() {
+        press(&mut app, KeyCode::Char(c), M::NONE)?;
+    }
+    press(&mut app, KeyCode::Enter, M::NONE)?;
+    assert_eq!(app.branches.filter, "feat/");
+    app.branches.selected_ref = Some("refs/heads/feat/active".into());
+    press(&mut app, KeyCode::Insert, M::NONE)?;
+    let before = app
+        .branches
+        .capture_return_frame(NavReturnReason::OpenInFiles);
+    press(&mut app, KeyCode::F(3), M::SHIFT)?;
+    assert_eq!(app.active, Screen::Files);
+    assert_eq!(app.files.root(0), wt.as_path());
+    assert_eq!(app.return_stack.peek(), Some(&before));
+    // Disturb the inactive state so the return must restore the saved frame.
+    app.branches.filter.clear();
+    app.branches.dual.marks.clear();
+    app.branches.selected_ref = None;
+    press(&mut app, KeyCode::Esc, M::NONE)?;
+    assert_eq!(app.active, Screen::Branches);
+    assert_eq!(
+        app.branches
+            .capture_return_frame(NavReturnReason::OpenInFiles),
+        before
+    );
+    let before = app
+        .branches
+        .capture_return_frame(NavReturnReason::BranchPlaceSwitch);
+    press(&mut app, KeyCode::F(4), M::NONE)?;
+    assert_eq!(app.active, Screen::Worktrees);
+    assert_eq!(app.return_stack.peek(), Some(&before));
+    app.branches.filter.clear();
+    app.branches.dual.marks.clear();
+    app.branches.selected_ref = None;
+    press(&mut app, KeyCode::Backspace, M::ALT)?;
+    assert_eq!(app.active, Screen::Branches);
+    assert_eq!(
+        app.branches
+            .capture_return_frame(NavReturnReason::BranchPlaceSwitch),
+        before
+    );
+    assert!(app.return_stack.is_empty());
     Ok(())
 }

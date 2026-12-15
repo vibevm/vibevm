@@ -65,7 +65,7 @@ impl Screen {
     pub fn is_stub(self) -> bool {
         matches!(
             self,
-            Self::Projects | Self::Bookmarks | Self::Commit | Self::Log | Self::Branches
+            Self::Projects | Self::Bookmarks | Self::Commit | Self::Log
         )
     }
     pub fn is_slot_screen(self) -> bool {
@@ -120,7 +120,6 @@ impl Screen {
             ),
             Self::Commit => l.tr("Commit — not available yet", "Коммит — пока недоступно"),
             Self::Log => l.tr("Log — not available yet", "Журнал — пока недоступно"),
-            Self::Branches => l.tr("Branches — not available yet", "Ветки — пока недоступно"),
             _ => return None,
         })
     }

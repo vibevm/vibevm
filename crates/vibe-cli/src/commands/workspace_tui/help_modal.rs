@@ -109,7 +109,7 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     let keybar;
     rows.extend(match s {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log | Screen::Branches => [
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => [
             s.label(l, false),
             s.stub_description(l).unwrap_or(""),
             "F1: Search · 0: Settings",
@@ -125,6 +125,17 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
                 ),
             ]
         }
+        Screen::Branches => [
+            l.tr("◆ [6] Branches", "◆ [6] Ветки"),
+            l.tr(
+                "F3: Snapshot/Files · F4: Open · F6: Place · F7: Create",
+                "F3: Снимок/Файлы · F4: Открыть · F6: Место · F7: Создать",
+            ),
+            l.tr(
+                "Shift+F6: Rename · F8: Delete · Ctrl+Z: Undo",
+                "Shift+F6: Переименовать · F8: Удалить · Ctrl+Z: Отменить",
+            ),
+        ],
         Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
         Screen::Tree => [
             l.tr(
