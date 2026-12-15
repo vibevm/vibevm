@@ -14,6 +14,8 @@ use vibe_reflink::LinkMode;
 mod branch;
 mod changelist;
 pub use changelist::{ChangelistArgs, ChangelistSubcommand};
+mod shelf_conflicts;
+pub use shelf_conflicts::{ConflictsArgs, ConflictsSubcommand, ShelfArgs, ShelfSubcommand};
 mod commit_rollback;
 pub use commit_rollback::{CommitArgs, RollbackArgs};
 mod subtree;
@@ -170,6 +172,10 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum WtCommand {
+    /// Save and restore selected local changes.
+    Shelf(ShelfArgs),
+    /// Inspect and resolve in-progress Git conflicts.
+    Conflicts(ConflictsArgs),
     /// Copy a subtree.
     Copy(CopyArgs),
     /// Move a subtree.

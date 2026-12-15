@@ -107,7 +107,7 @@ fn parse(spec: &str) -> WtResult<(&str, HunkSelection)> {
         },
     ))
 }
-fn select(
+pub(super) fn select(
     cwd: &Path,
     all: bool,
     paths: &[String],
@@ -194,7 +194,7 @@ fn select(
         Ok((repo, root, selection, known))
     })
 }
-fn plural_files(n: usize) -> String {
+pub(super) fn plural_files(n: usize) -> String {
     if n == 1 {
         "1 file".into()
     } else {

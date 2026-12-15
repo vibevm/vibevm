@@ -1,6 +1,7 @@
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 mod commands;
+pub(super) mod preview;
 mod render_w1;
 use render_w1::*;
 mod render_w2;
@@ -160,7 +161,7 @@ fn run(
         _ => None,
     };
     let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
-    if commands::is_preview_command(&args.command) {
+    if preview::is_preview_command(&args.command) {
         if !matches!(args.command, WtCommand::Doctor(_)) {
             args.offline = true;
             effective_env.offline = true;
@@ -168,7 +169,7 @@ fn run(
         return crate::hooks::with_scheduling(schedule, quiet_hooks, || {
             crate::git::audit::without_preview_writes(|| {
                 let cwd = startup::resolve_readonly_cwd(&args)?;
-                commands::dispatch_dry_run(
+                preview::dispatch_dry_run(
                     args.command,
                     args.yes,
                     args.verbose,
@@ -199,6 +200,8 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
+        WtCommand::Conflicts(c) => super::shelf_conflicts::conflicts(&cwd, c, policy),
         WtCommand::Commit(c) => super::commit_rollback::commit(&cwd, c, policy),
         WtCommand::Rollback(c) => super::commit_rollback::rollback(&cwd, c, policy),
         WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
