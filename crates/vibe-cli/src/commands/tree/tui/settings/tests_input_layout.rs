@@ -201,10 +201,11 @@ fn foreign_hint_is_suppressed_by_delivery_dismissal_or_mapping() {
 #[test]
 fn terminal_probe_records_all_chords_and_single_language_status() {
     let mut probe = TerminalKeyProbe::new();
+    assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+S");
     let assert_status = |probe: &TerminalKeyProbe, en: &str, ru: &str| {
         for (lang, expected, absent) in [(UiLang::En, en, ru), (UiLang::Ru, ru, en)] {
             let lines = probe.report_lines_for(lang);
-            assert_eq!(lines.iter().filter(|s| s.contains(expected)).count(), 10);
+            assert_eq!(lines.iter().filter(|s| s.contains(expected)).count(), 15);
             assert!(!lines.iter().any(|s| s.contains(absent)));
             assert!(lines.last().unwrap().contains("F2/F9"));
         }
@@ -227,7 +228,26 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
         KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
         None,
     );
-    assert_eq!(probe.observations.len(), 10);
+    for (code, mods) in [
+        (KeyCode::Enter, KeyModifiers::CONTROL),
+        (
+            KeyCode::Char('K'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        (KeyCode::F(7), KeyModifiers::SHIFT),
+        (KeyCode::Up, KeyModifiers::ALT),
+        (KeyCode::Down, KeyModifiers::ALT),
+    ] {
+        let mut rejected = TerminalKeyProbe::new();
+        let mut release = KeyEvent::new(code, mods);
+        release.kind = KeyEventKind::Release;
+        rejected.record(release, None);
+        assert!(PROBE_CHORDS.iter().all(|c| !rejected.received(c)));
+        assert_eq!(rejected.preferred_commit_submit_key(), "Ctrl+S");
+        probe.record(KeyEvent::new(code, mods), None);
+    }
+    assert_eq!(probe.observations.len(), 15);
+    assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+Enter");
     for chord in PROBE_CHORDS {
         assert!(probe.received(chord), "{chord}");
     }

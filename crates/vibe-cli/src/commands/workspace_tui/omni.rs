@@ -256,10 +256,7 @@ impl WorkspaceApp {
             }
             return Ok(Some(Control::Changed));
         }
-        let trigger = matches!(
-            (k.code, k.modifiers),
-            (KeyCode::F(1), KeyModifiers::NONE) | (KeyCode::Char('k' | 'K'), KeyModifiers::CONTROL)
-        );
+        let trigger = matches!((k.code, k.modifiers), (KeyCode::F(1), KeyModifiers::NONE));
         let trigger = trigger
             || (matches!(k.code, KeyCode::Char('p' | 'P'))
                 && (k.modifiers == KeyModifiers::CONTROL

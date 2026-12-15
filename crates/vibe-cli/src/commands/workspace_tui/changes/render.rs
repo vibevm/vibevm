@@ -2,7 +2,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
-use super::{ChangesMode, ChangesProviderState, descendant, plural_files};
+use super::{ChangesMode, ChangesProviderState, descendant, plural_files_for};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme, workspace_tui::repos::safe_text};
 use ratatui_core::{
     buffer::Buffer,
@@ -12,22 +12,34 @@ use ratatui_core::{
     widgets::Widget,
 };
 use ratatui_widgets::{block::Block, paragraph::Paragraph};
-use vibe_wt::git_client::{CheckState, DiffLineKind};
+use vibe_wt::git_client::{CheckState, DiffLineKind, RevisionSource};
 
 impl ChangesProviderState {
-    pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, _lang: UiLang) {
+    pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let title = match &self.mode {
             ChangesMode::CarryOutsideGit {
                 source_label,
                 target_label,
             } => format!(
-                " Carry files outside Git: {} → {} ",
+                " {}: {} → {} ",
+                lang.tr("Carry files outside Git", "Перенос файлов вне Git"),
                 safe_text(source_label),
                 safe_text(target_label)
             ),
             ChangesMode::CommitSelected => self.branch.as_ref().map_or_else(
-                || " Commit selected changes ".into(),
-                |branch| format!(" Commit selected changes · {} ", safe_text(branch)),
+                || {
+                    format!(
+                        " {} ",
+                        lang.tr("Commit selected changes", "Коммит выбранных изменений")
+                    )
+                },
+                |branch| {
+                    format!(
+                        " {} · {} ",
+                        lang.tr("Commit selected changes", "Коммит выбранных изменений"),
+                        safe_text(branch)
+                    )
+                },
             ),
         };
         let frame = Block::bordered()
@@ -55,10 +67,14 @@ impl ChangesProviderState {
                 vec![Constraint::Percentage(100)]
             })
             .split(areas[0]);
-        self.draw_tree(panes[0], buf, theme);
+        self.draw_tree(panes[0], buf, theme, lang);
         if let Some(diff) = &self.diff_preview {
             let block = Block::bordered()
-                .title(format!("Diff · {}", safe_text(&diff.rel_path)))
+                .title(format!(
+                    "{} · {}",
+                    lang.tr("Diff", "Различия"),
+                    safe_text(&diff.rel_path)
+                ))
                 .border_style(theme.border());
             let content = block.inner(panes[1]);
             block.render(panes[1], buf);
@@ -71,18 +87,39 @@ impl ChangesProviderState {
                         .next()
                         .is_some_and(|p| p.starts_with(".env"))
                     {
-                        "Hidden: the file name matches .env* · r: reveal"
+                        lang.tr(
+                            "Hidden: the file name matches .env* · r: reveal",
+                            "Скрыто: имя файла соответствует .env* · r: показать",
+                        )
                     } else {
-                        "Hidden: protected secret or key file · r: reveal"
+                        lang.tr(
+                            "Hidden: protected secret or key file · r: reveal",
+                            "Скрыто: защищённый файл секрета или ключа · r: показать",
+                        )
                     },
                     theme.warning(),
                 ));
             }
             if diff.is_binary && !diff.is_secret_masked {
-                lines.push(Line::styled("Binary file", theme.dim()));
+                lines.push(Line::styled(
+                    lang.tr("Binary file", "Двоичный файл"),
+                    theme.dim(),
+                ));
             }
             for hunk in diff.hunks.iter().filter(|_| !diff.is_secret_masked) {
-                lines.push(Line::styled(safe_text(&hunk.header), theme.dim()));
+                let header = if hunk.header == format!("{:?}", diff.source) {
+                    match &diff.source {
+                        RevisionSource::Worktree => lang.tr("Worktree", "Рабочее дерево").into(),
+                        RevisionSource::Index => lang.tr("Index", "Индекс").into(),
+                        RevisionSource::Head => lang.tr("Head", "Текущий коммит").into(),
+                        RevisionSource::Shelf(id) => {
+                            format!("{}: {}", lang.tr("Shelf", "Полка"), safe_text(id))
+                        }
+                    }
+                } else {
+                    safe_text(&hunk.header)
+                };
+                lines.push(Line::styled(header, theme.dim()));
                 for line in &hunk.lines {
                     let style = match line.kind {
                         DiffLineKind::Added => theme.success(),
@@ -101,7 +138,10 @@ impl ChangesProviderState {
                 }
             }
             if diff.truncated && !diff.is_secret_masked {
-                lines.push(Line::styled("[preview truncated]", theme.warning()));
+                lines.push(Line::styled(
+                    lang.tr("[preview truncated]", "[просмотр сокращён]"),
+                    theme.warning(),
+                ));
             }
             Paragraph::new(lines).render(content, buf);
         }
@@ -113,58 +153,79 @@ impl ChangesProviderState {
         );
         let (selected, bytes, left, left_bytes) = self.selected_summary();
         let summary = if let Some(msg) = &self.commit_message {
-            format!("Commit message: {}_", safe_text(msg))
+            format!(
+                "{}: {}_",
+                lang.tr("Commit message", "Сообщение коммита"),
+                safe_text(msg)
+            )
         } else {
             match self.mode {
                 ChangesMode::CarryOutsideGit { .. } => format!(
-                    "carried: {}, {} · left behind: {}, {} (to trash)",
-                    plural_files(selected),
-                    size(bytes),
-                    plural_files(left),
-                    size(left_bytes)
+                    "{}: {}, {} · {}: {}, {} ({})",
+                    lang.tr("carried", "переносится"),
+                    plural_files_for(selected, lang),
+                    size(bytes, lang),
+                    lang.tr("left behind", "остаётся"),
+                    plural_files_for(left, lang),
+                    size(left_bytes, lang),
+                    lang.tr("to trash", "в корзину")
                 ),
                 ChangesMode::CommitSelected => format!(
-                    "selected: {}, {} · uncommitted: {}",
-                    plural_files(selected),
-                    size(bytes),
-                    plural_files(left)
+                    "{}: {}, {} · {}: {}",
+                    lang.tr("selected", "выбрано"),
+                    plural_files_for(selected, lang),
+                    size(bytes, lang),
+                    lang.tr("uncommitted", "без коммита"),
+                    plural_files_for(left, lang)
                 ),
             }
         };
         text(areas[2], buf, &summary, theme.text());
-        let notice = self.error.as_deref().map(safe_text).unwrap_or_else(|| {
-            if self.filter_active || !self.filter.is_empty() {
-                format!(
-                    "Filter: {}{}",
-                    safe_text(&self.filter),
-                    if self.filter_active { "_" } else { "" }
-                )
-            } else {
-                String::new()
-            }
-        });
+        let notice = self
+            .error
+            .as_deref()
+            .map(|error| localized_notice(error, lang))
+            .unwrap_or_else(|| {
+                if self.filter_active || !self.filter.is_empty() {
+                    format!(
+                        "{}: {}{}",
+                        lang.tr("Filter", "Фильтр"),
+                        safe_text(&self.filter),
+                        if self.filter_active { "_" } else { "" }
+                    )
+                } else {
+                    String::new()
+                }
+            });
         text(areas[3], buf, &notice, theme.warning());
         let buttons = match self.mode {
             ChangesMode::CarryOutsideGit { .. } => format!(
-                "[ Carry {} ]   [ All ]   [ None ]   [ Cancel ]",
+                "[ {} {} ]   [ {} ]   [ {} ]   [ {} ]",
+                lang.tr("Carry", "Перенести"),
                 if selected == 0 {
-                    "none".into()
+                    lang.tr("none", "ничего").into()
                 } else {
-                    plural_files(selected)
-                }
+                    plural_files_for(selected, lang)
+                },
+                lang.tr("All", "Всё"),
+                lang.tr("None", "Ничего"),
+                lang.tr("Cancel", "Отмена")
             ),
-            ChangesMode::CommitSelected if self.commit_message.is_some() => {
-                "[ Commit ]   [ Back ]".into()
-            }
-            ChangesMode::CommitSelected => {
-                "[ Next: message ]   [ All ]   [ None ]   [ Cancel ]".into()
-            }
+            ChangesMode::CommitSelected if self.commit_message.is_some() => lang
+                .tr("[ Commit ]   [ Back ]", "[ Коммит ]   [ Назад ]")
+                .into(),
+            ChangesMode::CommitSelected => lang
+                .tr(
+                    "[ Next: message ]   [ All ]   [ None ]   [ Cancel ]",
+                    "[ Далее: сообщение ]   [ Всё ]   [ Ничего ]   [ Отмена ]",
+                )
+                .into(),
         };
         text(areas[4], buf, &buttons, theme.accent());
-        text(areas[5], buf, self.hint(), theme.dim());
+        text(areas[5], buf, self.hint(lang), theme.dim());
     }
 
-    fn draw_tree(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn draw_tree(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let size_w = area.width.min(8);
         // The full-width view reserves room for the complete cache explanation.
         // With a diff, give filenames a larger share of the narrower tree pane.
@@ -176,14 +237,24 @@ impl ChangesProviderState {
             (
                 area.x,
                 name_w,
-                truncate_cells("File", usize::from(name_w.saturating_sub(1))),
+                truncate_cells(
+                    lang.tr("File", "Файл"),
+                    usize::from(name_w.saturating_sub(1)),
+                ),
             ),
             (
                 area.x + name_w,
                 status_w,
-                truncate_cells("Status", usize::from(status_w.saturating_sub(1))),
+                truncate_cells(
+                    lang.tr("Status", "Статус"),
+                    usize::from(status_w.saturating_sub(1)),
+                ),
             ),
-            (area.right() - size_w, size_w, right_aligned("Size", size_w)),
+            (
+                area.right() - size_w,
+                size_w,
+                right_aligned(lang.tr("Size", "Размер"), size_w),
+            ),
         ] {
             text(
                 Rect::new(x, area.y, width, area.height.min(1)),
@@ -226,8 +297,12 @@ impl ChangesProviderState {
             };
             let detail = if row.is_cache {
                 format!(
-                    "{} · build cache · not carried by default · removed with the worktree",
-                    plural_files(row.collapsed_file_count.unwrap_or(0))
+                    "{} · {}",
+                    plural_files_for(row.collapsed_file_count.unwrap_or(0), lang),
+                    lang.tr(
+                        "build cache · not carried by default · removed with the worktree",
+                        "кэш сборки · по умолчанию не переносится · удаляется с рабочим деревом"
+                    )
                 )
             } else if row.is_dir {
                 let leaves: Vec<_> = self
@@ -240,12 +315,25 @@ impl ChangesProviderState {
                     .filter(|p| self.selection.is_selected(p))
                     .count();
                 if selected == 0 {
-                    plural_files(leaves.len())
+                    plural_files_for(leaves.len(), lang)
                 } else {
-                    format!("{selected} of {}", leaves.len())
+                    format!("{selected} {} {}", lang.tr("of", "из"), leaves.len())
                 }
             } else {
-                safe_text(&row.status_tag)
+                safe_text(if lang == UiLang::Ru {
+                    match row.status_tag.as_str() {
+                        "cache" => "кэш",
+                        "new" => "новый",
+                        "changed" => "изменён",
+                        "staged" => "в индексе",
+                        "deleted" => "удалён",
+                        "untracked" => "неотслеживаемый",
+                        "modified" => "изменён",
+                        other => other,
+                    }
+                } else {
+                    &row.status_tag
+                })
             };
             let marker = if row.is_dir {
                 if self.collapsed_dirs.contains(&row.rel_path) {
@@ -273,7 +361,7 @@ impl ChangesProviderState {
             };
             let label = truncate_cells(&label, usize::from(name_w.saturating_sub(1)));
             let detail = truncate_cells(&detail, usize::from(status_w.saturating_sub(1)));
-            let bytes = right_aligned(&size(row.size_bytes), size_w);
+            let bytes = right_aligned(&size(row.size_bytes, lang), size_w);
             let y = area.y + screen_y as u16;
             text(Rect::new(area.x, y, name_w, 1), buf, &label, style);
             text(
@@ -319,14 +407,85 @@ fn right_aligned(value: &str, width: u16) -> String {
 fn text(area: Rect, buf: &mut Buffer, value: &str, style: Style) {
     Paragraph::new(value).style(style).render(area, buf);
 }
-fn size(bytes: u64) -> String {
+fn size(bytes: u64, lang: UiLang) -> String {
     if bytes >= 1024 * 1024 * 1024 {
-        format!("{:.1} G", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+        format!(
+            "{:.1} {}",
+            bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+            lang.tr("G", "Г")
+        )
     } else if bytes >= 1024 * 1024 {
-        format!("{:.1} M", bytes as f64 / (1024.0 * 1024.0))
+        format!(
+            "{:.1} {}",
+            bytes as f64 / (1024.0 * 1024.0),
+            lang.tr("M", "М")
+        )
     } else if bytes >= 1024 {
-        format!("{:.0} K", bytes as f64 / 1024.0)
+        format!("{:.0} {}", bytes as f64 / 1024.0, lang.tr("K", "К"))
     } else {
-        format!("{bytes} B")
+        format!("{bytes} {}", lang.tr("B", "Б"))
     }
+}
+
+fn localized_notice(error: &str, lang: UiLang) -> String {
+    if lang == UiLang::Ru {
+        // Match complete generated errors, never replace words in paths or Git output.
+        for (reason, translated) in [
+            (
+                "commit message must not be empty",
+                "Сообщение коммита не должно быть пустым",
+            ),
+            (
+                "hunk commits are reserved; select whole files",
+                "Коммит фрагментов пока недоступен; выберите файлы целиком",
+            ),
+            ("no selected leaf paths", "Нет выбранных файлов"),
+            (
+                "directory prefixes cannot be committed",
+                "Нельзя включить каталог целиком; выберите файлы",
+            ),
+            (
+                "git index is locked (index.lock exists)",
+                "Индекс Git заблокирован (существует index.lock)",
+            ),
+            (
+                "diff requires a regular file or symlink",
+                "Для просмотра нужен обычный файл или символическая ссылка",
+            ),
+            ("path absent from shelf", "Путь отсутствует на полке"),
+            ("a working tree is required", "Требуется рабочее дерево"),
+            (
+                "expected a safe relative leaf path",
+                "Требуется безопасный относительный путь к файлу",
+            ),
+            (
+                "path ancestor is not a real directory",
+                "Родитель пути не является обычным каталогом",
+            ),
+        ] {
+            if error
+                == (vibe_wt::WtError::MergePrecondition {
+                    reason: reason.into(),
+                })
+                .to_string()
+            {
+                return translated.into();
+            }
+        }
+    }
+    safe_text(if lang == UiLang::Ru {
+        match error {
+            "cache excluded from file carry (rebuilt in target; subject to trash cache-eviction quota)" => {
+                "Кэш не переносится (будет создан заново; в корзине действует квота очистки кэша)"
+            }
+            "Ignored cache excluded from commit" => "Игнорируемый кэш исключён из коммита",
+            "No selectable regular files in this row" => {
+                "В этой строке нет доступных для выбора обычных файлов"
+            }
+            "Select at least one file to commit" => "Выберите хотя бы один файл для коммита",
+            other => other,
+        }
+    } else {
+        error
+    })
 }

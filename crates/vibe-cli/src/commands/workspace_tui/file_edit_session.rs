@@ -417,7 +417,7 @@ mod tests {
         assert!(a.file_edit_open() && !a.file_edit_is_dirty());
         assert_eq!(fs::read_to_string(&path)?, saved);
         let _ = shell::handle(&Event::Paste("line1\r\nline2".into()), &mut a)?;
-        for e in [key(K::F(1)), ctrl('k')] {
+        for e in [key(K::F(1)), ctrl('p')] {
             let _ = shell::handle(&e, &mut a)?;
             assert!(a.navigation_open());
             let _ = shell::handle(&key(K::Esc), &mut a)?;

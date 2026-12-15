@@ -1,0 +1,198 @@
+//! Active screen rendering, event dispatch, and input capture.
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+use super::{AppEvent, Screen, WorkspaceApp};
+use crate::commands::tree::tui;
+use anyhow::Result;
+use rat_salsa::Control;
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::Event;
+
+pub(super) fn draw_active_screen(
+    area: Rect,
+    content: Rect,
+    buf: &mut Buffer,
+    app: &mut WorkspaceApp,
+) {
+    let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
+    match app.active {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => {
+            super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
+        }
+        Screen::Branches => {
+            app.branches.draw(content, buf, theme, app.lang);
+            app.branches.draw_overlay(
+                area,
+                buf,
+                theme,
+                app.lang,
+                app.chrome_height(),
+                app.is_selector(),
+            );
+        }
+        Screen::Worktrees => app.draw_worktrees(content, buf),
+        Screen::Files => app.files.draw(
+            content,
+            buf,
+            theme,
+            &app.color_policy,
+            &mut app.dir_cache,
+            app.lang,
+        ),
+        Screen::Tree => {
+            if let Some(tree) = &mut app.tree {
+                tui::render::draw_with_hits(content, buf, tree, &mut app.mouse.hits)
+            }
+        }
+        Screen::Network => {
+            app.tg
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits)
+        }
+        Screen::Repos => {
+            app.repos.update_local_hint(theme);
+            app.repos
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits);
+            if app.repos.draw_editor_overlay(area, buf, theme, app.lang) {
+                app.mouse.hits.block(area);
+            }
+        }
+        Screen::Contribute => {
+            app.contrib
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits)
+        }
+        Screen::Settings => {
+            if let Some(settings) = &mut app.settings {
+                super::super::prefs::tui::render::draw_with_hits(
+                    content,
+                    buf,
+                    settings,
+                    &mut app.mouse.hits,
+                )
+            }
+        }
+    }
+}
+
+pub(super) fn handle_active_screen_event(
+    event: &Event,
+    app: &mut WorkspaceApp,
+) -> Result<Control<AppEvent>> {
+    if let Event::Key(key) = event {
+        if app.active == Screen::Worktrees {
+            return Ok(app.worktree_key(*key));
+        }
+        if app.active == Screen::Branches {
+            return Ok(app.branches_key(*key));
+        }
+        if app.active == Screen::Files {
+            return Ok(app.file_input(event));
+        }
+        if app.active == Screen::Contribute {
+            return app.contrib_key(*key);
+        }
+        if app.active == Screen::Settings {
+            return super::settings_screen::handle(event, app);
+        }
+        if app.active == Screen::Network {
+            use super::tg::Outcome;
+            match app.tg.handle(*key, app.lang) {
+                Outcome::None => {}
+                Outcome::Quit => {
+                    app.quit = true;
+                    return Ok(Control::Quit);
+                }
+                Outcome::Jump(repo) => app.jump_to_repo(&repo),
+                Outcome::CreateSpot(alias) => {
+                    app.navigate(Screen::Repos, super::NavIntent::Plain);
+                    app.repos.create_for_account(&alias, app.lang);
+                }
+                Outcome::RepoToggle(repo, enabled) => {
+                    if let Some(a) = app.repos.network_action(&repo, Some(enabled)) {
+                        return Ok(app.submit(super::PendingAction::Repo(a)));
+                    }
+                    app.unavailable();
+                }
+                Outcome::RepoInfo(repo) => {
+                    if let Some(a) = app.repos.network_action(&repo, None) {
+                        return Ok(app.submit(super::PendingAction::Repo(a)));
+                    }
+                    app.unavailable();
+                }
+                Outcome::Action(a) => {
+                    return Ok(app.submit(super::PendingAction::Tg(a)));
+                }
+            }
+            return Ok(Control::Changed);
+        }
+        if app.active == Screen::Repos {
+            if let Some((screen, intent)) = app.repos.local_jump(*key) {
+                app.navigate(screen, intent);
+                return Ok(Control::Changed);
+            }
+            let quit = app.repos.handle(*key, app.lang);
+            if let Some(plan) = app.repos.take_copy_plan() {
+                if let Some(layout) = &app.layout {
+                    return Ok(app.submit(super::PendingAction::Copy(
+                        layout.settings_dir().into(),
+                        Box::new(plan),
+                    )));
+                }
+                app.unavailable();
+                return Ok(Control::Changed);
+            }
+            if let Some(batch) = app.repos.take_profile_batch() {
+                return Ok(app.submit(super::PendingAction::ProfileBatch(batch)));
+            }
+            if let Some(action) = app.repos.take_action() {
+                return Ok(app.submit(super::PendingAction::Repo(action)));
+            }
+            if quit {
+                app.quit = true;
+                return Ok(Control::Quit);
+            }
+            return Ok(Control::Changed);
+        }
+    }
+    if app.active == Screen::Tree
+        && let Some(tree) = &mut app.tree
+    {
+        return Ok(match tui::input::handle(event, tree)? {
+            Control::Quit => {
+                app.quit = true;
+                Control::Quit
+            }
+            Control::Changed => Control::Changed,
+            Control::Unchanged => Control::Unchanged,
+            Control::Event(tui::AppEvent::Event(event)) => {
+                Control::Event(AppEvent::Terminal(event))
+            }
+            _ => Control::Continue,
+        });
+    }
+    Ok(Control::Continue)
+}
+
+pub(super) fn captures(app: &WorkspaceApp) -> bool {
+    match app.active {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => false,
+        Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
+        Screen::Branches => app.branches.captures(),
+        Screen::Files => app.files.captures(),
+        Screen::Contribute => app.contrib.captures_keys(),
+        Screen::Network => app.tg.captures_keys(),
+        Screen::Repos => app.repos.captures_keys(),
+        Screen::Settings => app
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.captures_keys()),
+        Screen::Tree => app.tree.as_ref().is_some_and(|tree| {
+            tree.modal_open
+                || tree.search.is_some()
+                || tree.menu.is_some()
+                || tree.copy_settings.is_some()
+                || tree.file_dest.is_some()
+                || tree.confirm_quit
+        }),
+    }
+}

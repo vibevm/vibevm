@@ -33,6 +33,7 @@ mod search_worktrees;
 mod settings_screen;
 mod share_modal;
 mod shell;
+mod shell_dispatch;
 mod shortcut;
 pub(crate) mod slot_engine;
 mod subshell;
@@ -104,6 +105,8 @@ pub(crate) struct WorkspaceApp {
     layout_map: super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap,
     keyboard_modal: Option<keyboard_modal::KeyboardModal>,
     physical_supported: bool,
+    pub(crate) ctrl_enter_confirmed: bool,
+    pub(crate) ctrl_shift_k_confirmed: bool,
     keyboard_hint_shown: bool,
     inventory_gen: u64,
     search_fts: search_fts::Provider,
@@ -141,6 +144,13 @@ pub(crate) struct WorkspaceApp {
 }
 
 impl WorkspaceApp {
+    pub(crate) fn commit_submit_key_label(&self) -> &'static str {
+        if self.ctrl_enter_confirmed {
+            "Ctrl+Enter"
+        } else {
+            "Ctrl+S"
+        }
+    }
     pub(crate) fn active_files_cwd(&self) -> PathBuf {
         if self.embedded_focused() {
             self.embedded_files.active_root()
@@ -203,6 +213,8 @@ impl WorkspaceApp {
             layout_map,
             keyboard_modal: None,
             physical_supported: false,
+            ctrl_enter_confirmed: false,
+            ctrl_shift_k_confirmed: false,
             keyboard_hint_shown: false,
             inventory_gen: 0,
             search_fts: Default::default(),

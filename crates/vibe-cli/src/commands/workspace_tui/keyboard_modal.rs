@@ -127,10 +127,18 @@ pub(super) fn handle(event: &Event, hint: Option<PhysicalKeyHint>, app: &mut Wor
         return true;
     };
     if key.code == KeyCode::Esc && key.kind == KeyEventKind::Press {
+        if let KeyboardModal::KeyProbe(probe) = &modal {
+            app.ctrl_enter_confirmed |= probe.received("Ctrl+Enter");
+            app.ctrl_shift_k_confirmed |= probe.received("Ctrl+Shift+K");
+        }
         return true;
     }
     match &mut modal {
-        KeyboardModal::KeyProbe(probe) => probe.record(*key, hint),
+        KeyboardModal::KeyProbe(probe) => {
+            probe.record(*key, hint);
+            app.ctrl_enter_confirmed |= probe.received("Ctrl+Enter");
+            app.ctrl_shift_k_confirmed |= probe.received("Ctrl+Shift+K");
+        }
         KeyboardModal::Assistant(ui) if key.kind == KeyEventKind::Press => {
             if app.is_selector() {
                 let _ = app.inspection_only();
@@ -216,7 +224,7 @@ pub(super) fn resolve_header_screen(
     key: KeyEvent,
     hint: Option<PhysicalKeyHint>,
 ) -> Option<Screen> {
-    if super::shell::captures(app)
+    if super::shell_dispatch::captures(app)
         || app.navigation_open()
         || app.keyboard_modal.is_some()
         || key.kind != KeyEventKind::Press
