@@ -184,19 +184,61 @@ export const Runpm = component$<RunpmProps>((props) => {
           </h1>
           <p class="rp-sub">{t.sub}</p>
           <p class="rp-tag">{t.tag}</p>
-          <div class="rp-steps" id="install-line">
-            <InstallLine
-              command={REMOVE_COMMAND}
-              copy={t.copy}
-              copied={t.copied}
-              quiet={true}
-            />
-            <InstallLine
-              command={INSTALL_COMMAND}
-              copy={t.copy}
-              copied={t.copied}
-              quiet={false}
-            />
+          {/* The deck: what to type on the left, where the code lives
+              on the right. Two columns of two rows each, so a command
+              and a repository face one another across the block. */}
+          <div class="rp-deck">
+            <div class="rp-deck-col" id="install-line">
+              <p class="rp-deck-label">{t.navInstall}</p>
+              <div class="rp-steps">
+                <InstallLine
+                  command={REMOVE_COMMAND}
+                  copy={t.copy}
+                  copied={t.copied}
+                  quiet={true}
+                />
+                <InstallLine
+                  command={INSTALL_COMMAND}
+                  copy={t.copy}
+                  copied={t.copied}
+                  quiet={false}
+                />
+              </div>
+            </div>
+            <div class="rp-deck-col" id="source">
+              <p class="rp-deck-label">{t.sourceEyebrow}</p>
+              <div class="rp-plates">
+                {(
+                  [
+                    ["base", t.sourceBase],
+                    ["patch", t.sourcePatch],
+                  ] as const
+                ).map(([which, name]) => [
+                  <a
+                    class="rp-plate"
+                    key={`${which}-github`}
+                    href={RUNPM_SOURCES[which].github}
+                  >
+                    <GithubMark />
+                    <span>
+                      <small>{name}</small>
+                      <b>GitHub</b>
+                    </span>
+                  </a>,
+                  <a
+                    class="rp-plate"
+                    key={`${which}-gitverse`}
+                    href={RUNPM_SOURCES[which].gitverse}
+                  >
+                    <GitverseMark />
+                    <span>
+                      <small>{name}</small>
+                      <b>GitVerse</b>
+                    </span>
+                  </a>,
+                ])}
+              </div>
+            </div>
           </div>
           <p class="rp-links">
             <a href={NPM_URL}>{t.npm}</a>
@@ -218,42 +260,6 @@ export const Runpm = component$<RunpmProps>((props) => {
                 <p>{card.body}</p>
               </div>
             ))}
-          </div>
-
-          {/* The source plates. Two repositories — the whole tree and
-              the patchset alone — each on the two forges the project
-              mirrors to. A plate is a link and nothing else. */}
-          <div class="rp-source" id="source">
-            <p class="rp-eyebrow">{t.sourceEyebrow}</p>
-            <div class="rp-source-grid">
-              {(
-                [
-                  ["base", t.sourceBase, t.sourceBaseNote],
-                  ["patch", t.sourcePatch, t.sourcePatchNote],
-                ] as const
-              ).map(([which, head, note]) => (
-                <div class="rp-source-one" key={which}>
-                  <h3>{head}</h3>
-                  <p>{note}</p>
-                  <div class="rp-plates">
-                    <a class="rp-plate" href={RUNPM_SOURCES[which].github}>
-                      <GithubMark />
-                      <span>
-                        <small>{t.sourceOn}</small>
-                        <b>GitHub</b>
-                      </span>
-                    </a>
-                    <a class="rp-plate" href={RUNPM_SOURCES[which].gitverse}>
-                      <GitverseMark />
-                      <span>
-                        <small>{t.sourceOn}</small>
-                        <b>GitVerse</b>
-                      </span>
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
       </section>

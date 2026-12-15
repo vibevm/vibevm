@@ -67,15 +67,12 @@ export type RunpmStrings = {
   readonly manifestoEyebrow: string;
   readonly manifestoTitle: string;
   readonly manifesto: readonly RunpmSection[];
-  /** The source plates: the section's label, the two repositories and
-   *  the small line a plate carries above the forge's name. */
+  /** The source plates: the column's label and the names of the two
+   *  repositories, which a plate carries above the forge's name. */
   readonly navSource: string;
   readonly sourceEyebrow: string;
   readonly sourceBase: string;
-  readonly sourceBaseNote: string;
   readonly sourcePatch: string;
-  readonly sourcePatchNote: string;
-  readonly sourceOn: string;
   /** The signature, which carries a link and is therefore HTML. */
   readonly footHtml: string;
 };
@@ -101,11 +98,7 @@ const RU: RunpmStrings = {
   navSource: "Код",
   sourceEyebrow: "Исходный код",
   sourceBase: "База",
-  sourceBaseNote: "Основной код runpm. Лицензия MIT.",
   sourcePatch: "Патчсет",
-  sourcePatchNote:
-    "Наши изменения поверх pnpm, отдельным репозиторием. Лицензия UPL-1.0.",
-  sourceOn: "Исходный код на",
   sub: "Run Package Manager",
   tag: "Пакетный менеджер на основе pnpm. Без политики.",
   copy: "Скопировать",
@@ -194,11 +187,7 @@ const EN: RunpmStrings = {
   navSource: "Source",
   sourceEyebrow: "Source code",
   sourceBase: "Base",
-  sourceBaseNote: "The main code of runpm. MIT licence.",
   sourcePatch: "Patchset",
-  sourcePatchNote:
-    "Our changes on top of pnpm, in a repository of their own. UPL-1.0 licence.",
-  sourceOn: "Source code on",
   sub: "Run Package Manager",
   tag: "A package manager based on pnpm. No politics.",
   copy: "Copy",
@@ -293,11 +282,7 @@ const UA: RunpmStrings = {
   navSource: "Код",
   sourceEyebrow: "Вихідний код",
   sourceBase: "База",
-  sourceBaseNote: "Основний код runpm. Ліцензія MIT.",
   sourcePatch: "Патчсет",
-  sourcePatchNote:
-    "Наші зміни поверх pnpm, окремим репозиторієм. Ліцензія UPL-1.0.",
-  sourceOn: "Вихідний код на",
   sub: "Run Package Manager",
   tag: "Пакетний менеджер на основі pnpm. Без політики.",
   copy: "Скопіювати",

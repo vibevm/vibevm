@@ -239,11 +239,94 @@ body:has(.runpm) {
   max-width: 22em;
   text-wrap: balance;
 }
-.runpm .rp-steps {
+/* ---- The deck: install on the left, source on the right ----------- */
+
+.runpm .rp-deck {
   margin-top: clamp(22px, 2.4vw, 36px);
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  /* Both columns are as tall as the taller one, so a command and the
+     repository beside it share a row to the pixel. */
+  align-items: stretch;
+  gap: 0 clamp(22px, 3vw, 44px);
+  text-align: left;
+}
+.runpm .rp-deck-col {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+  scroll-margin-top: 96px;
+}
+.runpm .rp-deck-label {
+  font: 500 11.5px/1 var(--rp-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rp-soft);
+  margin: 0 0 2px 4px;
+}
+.runpm .rp-steps {
   display: grid;
   gap: 10px;
   justify-items: stretch;
+}
+.runpm .rp-steps .rp-install,
+.runpm .rp-plate {
+  min-height: 54px;
+  box-sizing: border-box;
+}
+
+/* The source plates: two repositories on two forges, a row each, so the
+   base faces the removal line and the patchset the install line. */
+.runpm .rp-plates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
+}
+.runpm .rp-plate {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 20px 0 14px;
+  border-radius: 16px;
+  background: var(--rp-text);
+  color: #fff;
+  text-decoration: none;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease;
+}
+.runpm .rp-plate:hover {
+  background: #000;
+  transform: translateY(-1px);
+}
+.runpm .rp-plate:focus-visible {
+  outline: 3px solid var(--rp-accent);
+  outline-offset: 3px;
+}
+.runpm .rp-plate svg {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.runpm .rp-plate span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.runpm .rp-plate small {
+  font:
+    500 10.5px/1 "Inter",
+    sans-serif;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+.runpm .rp-plate b {
+  font:
+    650 18px/1 "Inter",
+    sans-serif;
+  letter-spacing: -0.02em;
 }
 
 /* ---- The two install lines, each its own copy ---------------------- */
@@ -333,7 +416,7 @@ body:has(.runpm) {
 .runpm .rp-hero .rp-logo,
 .runpm .rp-hero .rp-sub,
 .runpm .rp-hero .rp-tag,
-.runpm .rp-hero .rp-steps,
+.runpm .rp-hero .rp-deck,
 .runpm .rp-hero .rp-links {
   opacity: 0;
   animation: rp-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
@@ -347,7 +430,7 @@ body:has(.runpm) {
 .runpm .rp-hero .rp-tag {
   animation-delay: 0.45s;
 }
-.runpm .rp-hero .rp-steps {
+.runpm .rp-hero .rp-deck {
   animation-delay: 0.6s;
 }
 .runpm .rp-hero .rp-links {
@@ -511,98 +594,14 @@ body:has(.runpm) {
   color: inherit;
 }
 
-/* ---- The source plates ------------------------------------------- */
-
-.runpm .rp-source {
-  margin-top: clamp(48px, 6vw, 88px);
-  scroll-margin-top: 24px;
-}
-.runpm .rp-source-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px clamp(24px, 4vw, 56px);
-  margin-top: 22px;
-}
-.runpm .rp-source-one {
-  display: flex;
-  flex-direction: column;
-}
-.runpm .rp-source-one h3 {
-  font: 700 clamp(21px, 1.9vw, 28px) / 1.15 var(--rp-display);
-  letter-spacing: -0.03em;
-  margin: 0 0 10px;
-}
-.runpm .rp-source-one p {
-  font-size: clamp(15px, 1.15vw, 17px);
-  line-height: 1.5;
-  letter-spacing: -0.011em;
-  color: #424245;
-  margin: 0;
-  max-width: 30em;
-}
-.runpm .rp-plates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  /* The two notes differ in length; the plates of both columns stand on
-     one line all the same. */
-  margin-top: auto;
-  padding-top: 20px;
-}
-.runpm .rp-plate {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 196px;
-  padding: 10px 22px 10px 16px;
-  border-radius: 16px;
-  background: var(--rp-text);
-  color: #fff;
-  text-decoration: none;
-  transition:
-    transform 0.18s ease,
-    background 0.18s ease;
-}
-.runpm .rp-plate:hover {
-  background: #000;
-  transform: translateY(-1px);
-}
-.runpm .rp-plate:focus-visible {
-  outline: 3px solid var(--rp-accent);
-  outline-offset: 3px;
-}
-.runpm .rp-plate svg {
-  width: 36px;
-  height: 36px;
-  flex: none;
-}
-.runpm .rp-plate span {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  text-align: left;
-}
-.runpm .rp-plate small {
-  font:
-    500 11px/1 "Inter",
-    sans-serif;
-  letter-spacing: 0.01em;
-  opacity: 0.72;
-}
-.runpm .rp-plate b {
-  font:
-    650 21px/1 "Inter",
-    sans-serif;
-  letter-spacing: -0.02em;
-}
-
 @media (width <= 760px) {
-  .runpm .rp-source-grid {
-    grid-template-columns: 1fr;
-    gap: 34px;
+  .runpm .rp-deck {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 420px);
+    gap: 26px;
   }
   .runpm .rp-plate {
-    flex: 1 1 196px;
+    padding: 0 12px;
   }
   .runpm .rp-nav {
     justify-content: flex-start;
@@ -633,7 +632,7 @@ body:has(.runpm) {
   .runpm .rp-hero .rp-logo,
   .runpm .rp-hero .rp-sub,
   .runpm .rp-hero .rp-tag,
-  .runpm .rp-hero .rp-steps,
+  .runpm .rp-hero .rp-deck,
   .runpm .rp-hero .rp-links {
     animation: none;
     opacity: 1;
