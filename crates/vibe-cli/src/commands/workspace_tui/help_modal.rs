@@ -106,13 +106,22 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             "?   Справка       Esc / Ctrl+W   Назад       q   Выход",
         ),
     ];
+    rows.push(l.tr(
+        "Ctrl+K: open Commit in Worktrees block; focus message in Commit",
+        "Ctrl+K: открыть Коммит в блоке рабочих деревьев; перейти к сообщению в Коммите",
+    ));
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     let keybar;
     rows.extend(match s {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => [
+        Screen::Projects | Screen::Bookmarks | Screen::Log => [
             s.label(l, false),
             s.stub_description(l).unwrap_or(""),
             "F1: Search · 0: Settings",
+        ],
+        Screen::Commit => [
+            l.tr("◆ [3] Commit", "◆ [3] Коммит"),
+            l.tr("Space: check · g: group · F2/F9: menu · F4: files · i: Properties", "Space: выбрать · g: группы · F2/F9: меню · F4: файлы · i: Свойства"),
+            l.tr("Ctrl+K: message · Ctrl+S/Ctrl+Enter: Commit · Ctrl+Z: undo text / vwt", "Ctrl+K: сообщение · Ctrl+S/Ctrl+Enter: Коммит · Ctrl+Z: отмена ввода / vwt"),
         ],
         Screen::Worktrees => {
             keybar = super::worktrees::format_keybar(false, l, false);

@@ -7,6 +7,7 @@ mod cache_ui;
 mod changes;
 mod chrome;
 mod clipboard;
+pub(crate) mod commit;
 pub(crate) mod contrib;
 mod contrib_bridge;
 mod header_coords;
@@ -94,6 +95,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    commit: commit::CommitScreenState,
     contrib: contrib::ContribState,
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
@@ -200,6 +202,7 @@ impl WorkspaceApp {
         }
         let mut app = Self {
             purpose: Purpose::Browse,
+            commit: Default::default(),
             active,
             last_screen: None,
             contrib: Default::default(),
@@ -252,6 +255,9 @@ impl WorkspaceApp {
         };
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
+        }
+        if active == Screen::Commit {
+            app.commit.activate(app.root.clone());
         }
         app.refresh_header_coords();
         app
@@ -469,6 +475,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
         }
         AppEvent::Tick => {
             let changed = match app.active {
+                Screen::Commit => app.commit.poll(),
                 Screen::Repos => app.repos.poll(),
                 Screen::Network => app.tg.poll(),
                 _ => false,

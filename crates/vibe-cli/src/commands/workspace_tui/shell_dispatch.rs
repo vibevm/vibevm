@@ -17,7 +17,11 @@ pub(super) fn draw_active_screen(
 ) {
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
     match app.active {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => {
+        Screen::Commit => {
+            app.commit
+                .draw(content, buf, theme, app.lang, app.commit_submit_key_label())
+        }
+        Screen::Projects | Screen::Bookmarks | Screen::Log => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
         Screen::Branches => {
@@ -78,6 +82,18 @@ pub(super) fn handle_active_screen_event(
     event: &Event,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
+    if app.active == Screen::Commit {
+        let selector = app.is_selector();
+        match app.commit.handle(event, selector, app.lang) {
+            super::commit::CommitAction::Handled => {}
+            super::commit::CommitAction::OpenInFiles(path) => {
+                let left = path.parent().unwrap_or(&path).to_owned();
+                app.navigate(Screen::Files, super::NavIntent::OpenFiles { left, right: None });
+            }
+            super::commit::CommitAction::RequestVwtUndo => app.worktree_notice(app.lang.tr("Use vwt undo in this worktree to review and undo the last operation", "Для просмотра и отмены последней операции выполните vwt undo в этом рабочем дереве")),
+        }
+        return Ok(Control::Changed);
+    }
     if let Event::Key(key) = event {
         if app.active == Screen::Worktrees {
             return Ok(app.worktree_key(*key));
@@ -175,7 +191,8 @@ pub(super) fn handle_active_screen_event(
 
 pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => false,
+        Screen::Commit => app.commit.captures(),
+        Screen::Projects | Screen::Bookmarks | Screen::Log => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
         Screen::Branches => app.branches.captures(),
         Screen::Files => app.files.captures(),
@@ -194,5 +211,218 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
                 || tree.file_dest.is_some()
                 || tree.confirm_quit
         }),
+    }
+}
+
+// Bounded background dispatch for the Commit slot.
+pub(super) mod commit_jobs {
+    use super::super::commit::{Reply, Snapshot};
+    use std::{collections::BTreeSet, path::Path};
+    use vibe_wt::{RepoContext, WtResult, family::FamilyStore, git_client::*, shelf::ShelfStore};
+
+    pub(crate) enum Mutation {
+        Create(String),
+        Rename(String, String),
+        Delete(String),
+        Active(String),
+        Move(String, String),
+        Continue,
+        Abort,
+    }
+    pub(crate) enum Command {
+        LoadSnapshot,
+        LoadDiff {
+            rel_path: String,
+            reveal_secrets: bool,
+        },
+        RunCommit {
+            selection: SelectionSet,
+            all_paths: Vec<String>,
+            message: String,
+        },
+        Mutate {
+            place: String,
+            operation: Mutation,
+        },
+    }
+    pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
+        vibe_wt::git::audit::without_preview_writes(|| {
+            let context = RepoContext::discover(root)?;
+            let repo = inspect_repo_snapshot(root)?;
+            let family = FamilyStore::new(&context.git_common_dir).read()?;
+            let place = family
+                .places
+                .values()
+                .find(|p| Path::new(&p.path) == repo.worktree_root);
+            let place_id = place.map_or_else(
+                || {
+                    if context.git_common_dir.parent() == Some(repo.worktree_root.as_path()) {
+                        "wt0".into()
+                    } else {
+                        repo.worktree_root.to_string_lossy().into_owned()
+                    }
+                },
+                |p| p.id.clone(),
+            );
+            let place_label = place.map_or_else(|| "wt0".into(), |p| p.label.clone());
+            let mut lists = ChangelistStore::new(&context.git_common_dir).read_place(&place_id)?;
+            let live: BTreeSet<_> = repo
+                .changes
+                .entries
+                .iter()
+                .filter(|e| {
+                    !e.is_dir
+                        && !matches!(
+                            e.kind,
+                            ChangeKind::Untracked
+                                | ChangeKind::IgnoredOwn
+                                | ChangeKind::IgnoredCache
+                        )
+                })
+                .map(|e| e.rel_path.clone())
+                .collect();
+            let mut seen = BTreeSet::new();
+            for list in &mut lists.lists {
+                list.paths
+                    .retain(|p| live.contains(p) && seen.insert(p.clone()));
+            }
+            if let Some(active) = lists.lists.iter_mut().find(|l| l.id == lists.active_id) {
+                active.paths.extend(live.difference(&seen).cloned());
+            }
+            lists
+                .lists
+                .sort_by_key(|l| (l.id != DEFAULT_CHANGELIST_ID, l.name.clone()));
+            let branch = repo
+                .branch
+                .as_ref()
+                .and_then(|b| family.branches.get(&format!("refs/heads/{b}")));
+            let merge_target = branch.and_then(|b| b.merge_target.clone());
+            let mut target_counts = None;
+            if let Some(target) = &merge_target {
+                let range = format!("HEAD...{target}");
+                let out = context.git(
+                    &repo.worktree_root,
+                    &[
+                        "--no-optional-locks",
+                        "rev-list",
+                        "--left-right",
+                        "--count",
+                        &range,
+                        "--",
+                    ],
+                )?;
+                if out.success {
+                    let counts: Vec<usize> = out
+                        .stdout_trimmed()
+                        .split_whitespace()
+                        .filter_map(|s| s.parse().ok())
+                        .collect();
+                    if counts.len() == 2 {
+                        target_counts = Some((counts[0], counts[1]));
+                    }
+                }
+            }
+            let remote =
+                inspect_remote_ahead_behind(&context, &repo.worktree_root, repo.branch.as_deref())?;
+            let store = ShelfStore::new(&context.git_common_dir);
+            let mut shelves = vec![];
+            for p in [context.git_common_dir.join("vwt"), store.shelves_dir()] {
+                match std::fs::symlink_metadata(&p) {
+                    Ok(m) if m.is_symlink() || !m.is_dir() => {
+                        return Err(vibe_wt::WtError::MergePrecondition {
+                            reason: "unsafe shelves directory".into(),
+                        });
+                    }
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(vibe_wt::WtError::MergePrecondition {
+                            reason: format!("{}: {e}", p.display()),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            match std::fs::read_dir(store.shelves_dir()) {
+                Ok(entries) => {
+                    for entry in entries {
+                        let entry = entry.map_err(|e| vibe_wt::WtError::MergePrecondition {
+                            reason: format!("{}: {e}", store.shelves_dir().display()),
+                        })?;
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if entry
+                            .file_type()
+                            .map_err(|e| vibe_wt::WtError::MergePrecondition {
+                                reason: e.to_string(),
+                            })?
+                            .is_symlink()
+                        {
+                            return Err(vibe_wt::WtError::MergePrecondition {
+                                reason: "unsafe shelf symlink".into(),
+                            });
+                        }
+                        if name.starts_with(".staging-") {
+                            continue;
+                        }
+                        shelves.push(store.read_manifest(&name)?);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(vibe_wt::WtError::MergePrecondition {
+                        reason: format!("{}: {e}", store.shelves_dir().display()),
+                    });
+                }
+            }
+            shelves.sort_by(|a, b| a.branch.cmp(&b.branch));
+            Ok(Snapshot {
+                repo,
+                lists,
+                place_id,
+                place_label,
+                merge_target,
+                target_counts,
+                remote,
+                shelves,
+            })
+        })
+    }
+    pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
+        match command {
+            Command::LoadSnapshot => load(root).map(|s| Reply::Snapshot(Box::new(s))),
+            Command::LoadDiff {
+                rel_path,
+                reveal_secrets,
+            } => vibe_wt::git::audit::without_preview_writes(|| {
+                let repo = RepoContext::discover(root)?;
+                let diff =
+                    build_head_to_worktree_diff_view(&repo, root, &rel_path, reveal_secrets)?;
+                Ok(Reply::Diff(rel_path, reveal_secrets, diff))
+            }),
+            Command::RunCommit {
+                selection,
+                all_paths,
+                message,
+            } => commit_selected_changes(root, &selection, &all_paths, &message)
+                .map(Reply::Committed),
+            Command::Mutate { place, operation } => {
+                let repo = RepoContext::discover(root)?;
+                let store = ChangelistStore::new(&repo.git_common_dir);
+                match operation {
+                    Mutation::Create(name) => {
+                        store.create(&place, &name)?;
+                    }
+                    Mutation::Rename(id, name) => store.rename(&place, &id, &name)?,
+                    Mutation::Delete(id) => store.delete(&place, &id)?,
+                    Mutation::Active(id) => store.set_active(&place, &id)?,
+                    Mutation::Move(id, path) => store.move_paths(&place, &id, &[path])?,
+                    Mutation::Continue => {
+                        continue_in_progress_op(root)?;
+                    }
+                    Mutation::Abort => {
+                        abort_in_progress_op(root)?;
+                    }
+                }
+                Ok(Reply::Mutated)
+            }
+        }
     }
 }

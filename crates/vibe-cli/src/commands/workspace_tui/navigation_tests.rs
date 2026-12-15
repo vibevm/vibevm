@@ -26,7 +26,7 @@ fn universal_keys_open_and_close_on_every_screen() -> Result<()> {
 }
 
 #[test]
-fn ctrl_k_reaches_worktrees_commit_picker_through_live_shell() -> Result<()> {
+fn ctrl_k_opens_commit_screen_and_returns_through_live_shell() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().canonicalize()?;
     assert!(
@@ -54,7 +54,16 @@ fn ctrl_k_reaches_worktrees_commit_picker_through_live_shell() -> Result<()> {
         &mut a,
     )?;
     assert!(!a.omni.search.is_open());
-    assert!(a.worktrees.commit_modal.is_some());
+    assert_eq!(a.active, Screen::Commit);
+    assert!(a.worktrees.commit_modal.is_none());
+    assert_eq!(a.return_stack.peek().unwrap().screen, Screen::Worktrees);
+    let _ = shell::handle(
+        &Event::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        &mut a,
+    )?;
+    assert_eq!(a.active, Screen::Worktrees);
+    assert!(a.return_stack.is_empty());
+    assert!(!a.omni.search.is_open());
     Ok(())
 }
 #[test]

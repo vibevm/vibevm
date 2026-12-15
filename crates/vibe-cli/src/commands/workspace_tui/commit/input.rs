@@ -1,0 +1,452 @@
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+use super::*;
+use ratatui_crossterm::crossterm::event::{
+    Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
+};
+pub(crate) enum CommitAction {
+    Handled,
+    OpenInFiles(PathBuf),
+    RequestVwtUndo,
+}
+pub(super) struct CommitMessageBuf {
+    pub lines: Vec<String>,
+    pub row: usize,
+    pub col: usize,
+    undo_stack: Vec<(Vec<String>, usize, usize)>,
+}
+impl Default for CommitMessageBuf {
+    fn default() -> Self {
+        Self {
+            lines: vec![String::new()],
+            row: 0,
+            col: 0,
+            undo_stack: vec![],
+        }
+    }
+}
+impl CommitMessageBuf {
+    pub fn text(&self) -> String {
+        self.lines.join("\n")
+    }
+    pub fn subject_len(&self) -> usize {
+        ratatui_core::text::Line::raw(&self.lines[0]).width()
+    }
+    fn save(&mut self) {
+        if self.undo_stack.len() == 100 {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack
+            .push((self.lines.clone(), self.row, self.col));
+    }
+    pub fn undo(&mut self) {
+        if let Some((lines, row, col)) = self.undo_stack.pop() {
+            self.lines = lines;
+            self.row = row;
+            self.col = col;
+        }
+    }
+    fn byte(&self) -> usize {
+        self.lines[self.row]
+            .char_indices()
+            .nth(self.col)
+            .map_or(self.lines[self.row].len(), |(i, _)| i)
+    }
+    fn insert(&mut self, text: &str) {
+        self.save();
+        for ch in text.chars().filter(|c| *c == '\n' || !c.is_control()) {
+            let byte = self.byte();
+            if ch == '\n' {
+                let tail = self.lines[self.row].split_off(byte);
+                self.row += 1;
+                self.col = 0;
+                self.lines.insert(self.row, tail);
+            } else {
+                self.lines[self.row].insert(byte, ch);
+                self.col += 1;
+            }
+        }
+    }
+    fn key(&mut self, key: KeyEvent) {
+        if key.modifiers == M::CONTROL && key.code == K::Char('z') {
+            self.undo();
+            return;
+        }
+        match (key.code, key.modifiers) {
+            (K::Char(c), M::NONE | M::SHIFT) => self.insert(&c.to_string()),
+            (K::Enter, M::NONE) => self.insert("\n"),
+            (K::Backspace, M::NONE) => {
+                self.save();
+                if self.col > 0 {
+                    self.col -= 1;
+                    let b = self.byte();
+                    self.lines[self.row].remove(b);
+                } else if self.row > 0 {
+                    let tail = self.lines.remove(self.row);
+                    self.row -= 1;
+                    self.col = self.lines[self.row].chars().count();
+                    self.lines[self.row].push_str(&tail);
+                }
+            }
+            (K::Delete, M::NONE) => {
+                self.save();
+                let b = self.byte();
+                if b < self.lines[self.row].len() {
+                    self.lines[self.row].remove(b);
+                } else if self.row + 1 < self.lines.len() {
+                    let tail = self.lines.remove(self.row + 1);
+                    self.lines[self.row].push_str(&tail);
+                }
+            }
+            (K::Left, M::NONE) if self.col > 0 => self.col -= 1,
+            (K::Left, M::NONE) if self.row > 0 => {
+                self.row -= 1;
+                self.col = self.lines[self.row].chars().count();
+            }
+            (K::Right, M::NONE) if self.col < self.lines[self.row].chars().count() => self.col += 1,
+            (K::Right, M::NONE) if self.row + 1 < self.lines.len() => {
+                self.row += 1;
+                self.col = 0;
+            }
+            (K::Up, M::NONE) => self.row = self.row.saturating_sub(1),
+            (K::Down, M::NONE) => self.row = (self.row + 1).min(self.lines.len() - 1),
+            (K::Home, M::NONE) => self.col = 0,
+            (K::End, M::NONE) => self.col = self.lines[self.row].chars().count(),
+            _ => {}
+        }
+        self.col = self.col.min(self.lines[self.row].chars().count());
+    }
+}
+impl CommitScreenState {
+    pub(super) fn conflict_active(&self) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|s| s.repo.conflicts.in_progress.is_some())
+    }
+
+    pub(crate) fn focus(&self) -> CommitFocus {
+        self.focus
+    }
+    pub(crate) fn grouping(&self) -> CommitGrouping {
+        self.grouping
+    }
+
+    pub(crate) fn captures(&self) -> bool {
+        self.focus == CommitFocus::Message || self.overlay.is_some()
+    }
+    pub(crate) fn handle(&mut self, event: &Event, selector: bool, lang: UiLang) -> CommitAction {
+        if let Event::Paste(text) = event {
+            match &mut self.overlay {
+                Some(Overlay::New(s) | Overlay::Rename(_, s)) => {
+                    s.extend(text.chars().filter(|c| !c.is_control()))
+                }
+                Some(Overlay::Filter) => {
+                    self.filter.extend(text.chars().filter(|c| !c.is_control()))
+                }
+                None if self.focus == CommitFocus::Message => self.message.insert(text),
+                _ => {}
+            }
+            return CommitAction::Handled;
+        }
+        let Event::Key(key) = event else {
+            return CommitAction::Handled;
+        };
+        if key.kind != KeyEventKind::Press {
+            return CommitAction::Handled;
+        }
+        if self.overlay.is_some() {
+            self.overlay_key(*key, selector, lang);
+            return CommitAction::Handled;
+        }
+        match (key.code, key.modifiers) {
+            (K::Char('k'), M::CONTROL) => self.focus_message(),
+            (K::Char('s') | K::Enter, M::CONTROL) => self.submit(selector, lang),
+            (K::Char('z'), M::CONTROL) if self.focus != CommitFocus::Message => {
+                if !self.refuse_mutation(selector, lang) {
+                    return CommitAction::RequestVwtUndo;
+                }
+            }
+            (K::Tab, M::NONE) | (K::BackTab, M::SHIFT) => {
+                let order = [
+                    CommitFocus::Tree,
+                    CommitFocus::Diff,
+                    CommitFocus::Message,
+                    CommitFocus::Buttons,
+                ];
+                let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+                self.focus = order[(i + if key.modifiers == M::SHIFT { 3 } else { 1 }) % 4];
+            }
+            (K::Esc, M::NONE) => self.focus = CommitFocus::Tree,
+            (K::Char('r'), M::CONTROL) => {
+                if let Some(root) = self.root.clone() {
+                    self.activate(root);
+                }
+            }
+            (K::F(2) | K::F(9), M::NONE) => self.overlay = Some(Overlay::Menu(0)),
+            _ if self.focus == CommitFocus::Message => self.message.key(*key),
+            (K::Char('g'), M::NONE)
+                if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
+            {
+                self.grouping = match self.grouping {
+                    CommitGrouping::Directory => CommitGrouping::Flat,
+                    CommitGrouping::Flat => CommitGrouping::Module,
+                    CommitGrouping::Module => CommitGrouping::Directory,
+                };
+                self.cursor = 0;
+                self.request_diff(false);
+            }
+            (K::Char('r'), M::NONE) if self.focus == CommitFocus::Diff => self.request_diff(true),
+            (K::Up | K::PageUp, M::NONE) if self.focus == CommitFocus::Diff => {
+                self.diff_scroll =
+                    self.diff_scroll
+                        .saturating_sub(if key.code == K::Up { 1 } else { 10 })
+            }
+            (K::Down | K::PageDown, M::NONE) if self.focus == CommitFocus::Diff => {
+                self.diff_scroll =
+                    self.diff_scroll
+                        .saturating_add(if key.code == K::Down { 1 } else { 10 })
+            }
+            (K::Enter, M::NONE) if self.focus == CommitFocus::Buttons => {
+                self.submit(selector, lang)
+            }
+            _ if self.focus == CommitFocus::Tree => return self.tree_key(*key, selector, lang),
+            _ => {}
+        }
+        CommitAction::Handled
+    }
+    fn submit(&mut self, selector: bool, lang: UiLang) {
+        if self.refuse_mutation(selector, lang) {
+            return;
+        }
+        if let Some(reason) = self.disabled_reason(lang) {
+            self.notice = Some(reason.into());
+            return;
+        }
+        let command = Command::RunCommit {
+            selection: self.selection.clone(),
+            all_paths: self.all_paths(),
+            message: self.message.text(),
+        };
+        self.busy = true;
+        self.enqueue(command);
+    }
+    pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
+        if self
+            .selection
+            .resolve_selected_paths(&self.all_paths())
+            .is_empty()
+        {
+            Some(lang.tr("Select files to commit", "Выберите файлы для коммита"))
+        } else if self.message.text().trim().is_empty() {
+            Some(lang.tr("Enter a commit message", "Введите сообщение коммита"))
+        } else {
+            None
+        }
+    }
+    fn tree_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) -> CommitAction {
+        if key.modifiers != M::NONE {
+            return CommitAction::Handled;
+        }
+        let rows = self.rows();
+        let row = rows.get(self.cursor);
+        match key.code {
+            K::Up => self.cursor = self.cursor.saturating_sub(1),
+            K::Down => self.cursor = (self.cursor + 1).min(rows.len().saturating_sub(1)),
+            K::PageUp => self.cursor = self.cursor.saturating_sub(10),
+            K::PageDown => self.cursor = (self.cursor + 10).min(rows.len().saturating_sub(1)),
+            K::Home => self.cursor = 0,
+            K::End => self.cursor = rows.len().saturating_sub(1),
+            K::Char(' ') | K::Insert => {
+                if let Some(row) = row.filter(|r| r.category < 5) {
+                    let checked = row.paths.iter().all(|p| self.selection.is_selected(p));
+                    for path in &row.paths {
+                        if self.selection.is_selected(path) == checked {
+                            self.selection.toggle_path(path, false, &row.paths);
+                        }
+                    }
+                }
+            }
+            K::Left | K::Right | K::Enter => {
+                if let Some(row) = row.filter(|r| r.path.is_none()) {
+                    if key.code == K::Left
+                        || key.code == K::Enter && !self.collapsed.contains(&row.key)
+                    {
+                        self.collapsed.insert(row.key.clone());
+                    } else {
+                        self.collapsed.remove(&row.key);
+                    }
+                }
+            }
+            K::Char('a' | 'n') => {
+                if let Some(s) = &self.snapshot {
+                    if let Some(list) = s.lists.lists.iter().find(|l| l.id == s.lists.active_id) {
+                        for p in &list.paths {
+                            if self.selection.is_selected(p) != (key.code == K::Char('a')) {
+                                self.selection.toggle_path(p, false, &list.paths);
+                            }
+                        }
+                    }
+                }
+            }
+            K::Char('/') => self.overlay = Some(Overlay::Filter),
+            K::F(7) if !self.refuse_mutation(selector, lang) => {
+                self.overlay = Some(Overlay::New(String::new()))
+            }
+            K::F(6) if !self.refuse_mutation(selector, lang) => self.open_move(),
+            K::F(4) => {
+                if let (Some(root), Some(path)) = (&self.root, self.current_path()) {
+                    return CommitAction::OpenInFiles(root.join(path));
+                }
+            }
+            K::Char('i') => {
+                if let Some(path) = self.current_path() {
+                    if let Some(e) = self
+                        .snapshot
+                        .as_ref()
+                        .and_then(|s| s.repo.changes.entries.iter().find(|e| e.rel_path == path))
+                    {
+                        self.overlay = Some(Overlay::Properties(format!(
+                            "{}\n{}: {}\n{}: {}\n{}: {:o}\nMM: {}",
+                            path,
+                            lang.tr("Status", "Статус"),
+                            render::status(e.kind, lang),
+                            lang.tr("Size", "Размер"),
+                            e.size_bytes.unwrap_or(0),
+                            lang.tr("Mode", "Режим"),
+                            e.new_mode.unwrap_or(0),
+                            e.staged_outside_vwt
+                        )));
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.request_diff(false);
+        CommitAction::Handled
+    }
+    fn open_move(&mut self) {
+        if let Some(path) = self.current_path() {
+            if self
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.lists.lists.iter().any(|l| l.paths.contains(&path)))
+            {
+                self.overlay = Some(Overlay::Move(0, path));
+            }
+        }
+    }
+    fn current_list(&self) -> Option<String> {
+        self.rows()
+            .get(self.cursor)
+            .and_then(|r| r.list.clone())
+            .or_else(|| self.snapshot.as_ref().map(|s| s.lists.active_id.clone()))
+    }
+    fn overlay_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) {
+        if key.modifiers != M::NONE
+            && !(key.modifiers == M::SHIFT && matches!(key.code, K::Char(_)))
+        {
+            return;
+        }
+        let Some(mut overlay) = self.overlay.take() else {
+            return;
+        };
+        if key.code == K::Esc && key.modifiers == M::NONE {
+            if matches!(overlay, Overlay::Filter) {
+                self.filter.clear();
+            }
+            return;
+        }
+        match &mut overlay {
+            Overlay::Filter => match key.code {
+                K::Char(c) => self.filter.push(c),
+                K::Backspace => {
+                    self.filter.pop();
+                }
+                K::Enter => return,
+                _ => {}
+            },
+            Overlay::New(text) | Overlay::Rename(_, text) if key.code != K::Enter => match key.code
+            {
+                K::Char(c) => text.push(c),
+                K::Backspace => {
+                    text.pop();
+                }
+                _ => {}
+            },
+            Overlay::New(text) => {
+                self.mutate(Mutation::Create(text.clone()), selector, lang);
+                return;
+            }
+            Overlay::Rename(id, text) => {
+                self.mutate(Mutation::Rename(id.clone(), text.clone()), selector, lang);
+                return;
+            }
+            Overlay::Move(index, path) => {
+                let lists = self.snapshot.as_ref().map(|s| &s.lists.lists);
+                let count = lists.map_or(0, Vec::len);
+                if key.code == K::Down {
+                    *index = (*index + 1).min(count.saturating_sub(1));
+                }
+                if key.code == K::Up {
+                    *index = index.saturating_sub(1);
+                }
+                if key.code == K::Enter {
+                    if let Some(list) = lists.and_then(|l| l.get(*index)) {
+                        self.mutate(
+                            Mutation::Move(list.id.clone(), path.clone()),
+                            selector,
+                            lang,
+                        );
+                    }
+                    return;
+                }
+            }
+            Overlay::Menu(index) => {
+                if key.code == K::Down {
+                    *index = if *index == 4 && !self.conflict_active() {
+                        7
+                    } else {
+                        (*index + 1).min(7)
+                    };
+                }
+                if key.code == K::Up {
+                    *index = if *index == 7 && !self.conflict_active() {
+                        4
+                    } else {
+                        index.saturating_sub(1)
+                    };
+                }
+                if key.code == K::Enter {
+                    if *index != 7 && self.refuse_mutation(selector, lang) {
+                        return;
+                    }
+                    let id = self.current_list().unwrap_or_default();
+                    match *index {
+                        0 => self.overlay = Some(Overlay::New(String::new())),
+                        1 => self.overlay = Some(Overlay::Rename(id, String::new())),
+                        2 => self.mutate(Mutation::Delete(id), selector, lang),
+                        3 => self.mutate(Mutation::Active(id), selector, lang),
+                        4 => self.open_move(),
+                        5 => self.mutate(Mutation::Continue, selector, lang),
+                        6 => self.mutate(Mutation::Abort, selector, lang),
+                        _ => {
+                            if let Some(root) = self.root.clone() {
+                                self.activate(root);
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            Overlay::Properties(_) => {
+                if key.code == K::Enter {
+                    return;
+                }
+            }
+        }
+        self.cursor = self.cursor.min(self.rows().len().saturating_sub(1));
+        self.overlay = Some(overlay);
+        self.request_diff(false);
+    }
+}

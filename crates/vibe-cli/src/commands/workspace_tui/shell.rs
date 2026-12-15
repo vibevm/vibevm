@@ -273,6 +273,46 @@ fn handle_input(
     if app.active == Screen::Files && matches!(event, Event::Paste(_)) && !app.navigation_open() {
         return Ok(app.file_input(event));
     }
+    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('k') && k.modifiers == KeyModifiers::CONTROL)
+        && !app.navigation_open()
+        && !app.help.open
+        && !app.jobs_open()
+        && !app.cache_open()
+        && !app.composer_open()
+        && app.project_picker.is_none()
+        && app.keyboard_modal.is_none()
+        && !super::shell_dispatch::captures(app)
+    {
+        if app.active == Screen::Commit {
+            app.commit.focus_message();
+            return Ok(Control::Changed);
+        }
+        if matches!(
+            app.active,
+            Screen::Files | Screen::Worktrees | Screen::Branches | Screen::Log
+        ) && !app.worktrees.has_blocking_overlay()
+            && !app.file_edit_open()
+        {
+            let target = match app.active {
+                Screen::Files => Some(app.active_files_cwd()),
+                Screen::Worktrees => app.worktrees.selected_worktree_path(),
+                Screen::Branches => app.branches.selected_node().and_then(|n| {
+                    let vibe_wt::family::BranchHome::Active { place_id } = &n.home else {
+                        return None;
+                    };
+                    app.branches
+                        .places
+                        .iter()
+                        .find(|p| &p.id == place_id)
+                        .map(|p| p.path.clone())
+                }),
+                _ => None,
+            }
+            .unwrap_or_else(|| app.root.clone());
+            app.navigate(Screen::Commit, super::NavIntent::OpenCommit(target));
+            return Ok(Control::Changed);
+        }
+    }
     let captures = super::shell_dispatch::captures(app);
     // Modal editors and search fields retain literal input. Only the command layer uses physical keys.
     let command_event;

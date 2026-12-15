@@ -11,6 +11,7 @@ pub(crate) const MAX_RETURN_DEPTH: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NavReturnReason {
     OpenInFiles,
+    OpenCommit,
     OpenProjectTree,
     AboveRepoToRepos,
     SearchJump,

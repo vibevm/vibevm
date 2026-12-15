@@ -63,13 +63,13 @@ impl Screen {
         }
     }
     pub fn is_stub(self) -> bool {
-        matches!(
-            self,
-            Self::Projects | Self::Bookmarks | Self::Commit | Self::Log
-        )
+        matches!(self, Self::Projects | Self::Bookmarks | Self::Log)
     }
     pub fn is_slot_screen(self) -> bool {
-        matches!(self, Self::Files | Self::Worktrees | Self::Branches)
+        matches!(
+            self,
+            Self::Files | Self::Commit | Self::Worktrees | Self::Branches
+        )
     }
     pub fn digit(self) -> char {
         match self {
@@ -118,7 +118,6 @@ impl Screen {
                 "Bookmarks — not available yet",
                 "Закладки — пока недоступно",
             ),
-            Self::Commit => l.tr("Commit — not available yet", "Коммит — пока недоступно"),
             Self::Log => l.tr("Log — not available yet", "Журнал — пока недоступно"),
             _ => return None,
         })
@@ -172,6 +171,7 @@ pub(crate) enum NavIntent {
     #[default]
     Plain,
     SingleFiles(PathBuf),
+    OpenCommit(PathBuf),
     OpenFiles {
         left: PathBuf,
         right: Option<PathBuf>,

@@ -17,10 +17,18 @@ impl WorkspaceApp {
             screen: self.active,
             reason,
             dual: None,
-            filter: String::new(),
+            filter: if self.active == Screen::Commit {
+                self.commit.filter.clone()
+            } else {
+                String::new()
+            },
             columns_mode: false,
             common_dir: self.worktrees.common_dir().cloned(),
-            selected_path: Some(self.root.clone()),
+            selected_path: Some(if self.active == Screen::Commit {
+                self.commit.worktree_root().unwrap_or(&self.root).to_owned()
+            } else {
+                self.root.clone()
+            }),
             selected_branch: None,
             files_left: (self.active == Screen::Files).then(|| self.files.root(0).to_owned()),
             files_right: (self.active == Screen::Files).then(|| self.files.root(1).to_owned()),
@@ -53,6 +61,15 @@ impl WorkspaceApp {
             return false;
         }
         match frame.screen {
+            Screen::Commit => {
+                self.commit.activate(
+                    frame
+                        .selected_path
+                        .clone()
+                        .unwrap_or_else(|| self.root.clone()),
+                );
+                self.commit.filter.clone_from(&frame.filter);
+            }
             Screen::Files => {
                 if let (Some(left), Some(right)) = (&frame.files_left, &frame.files_right) {
                     if !self.files.retarget_dual(left.clone(), right.clone()) {
@@ -181,6 +198,7 @@ impl WorkspaceApp {
                     Some(R::BranchPlaceSwitch)
                 }
                 NavIntent::FocusWorktree { .. } => Some(R::SearchJump),
+                NavIntent::OpenCommit(_) => Some(R::OpenCommit),
                 NavIntent::Plain => None,
             }
         } else {
@@ -188,6 +206,10 @@ impl WorkspaceApp {
         };
         let auto_frame = reason.map(|r| self.capture_current_return_frame(r));
         let prepared = match (target, intent) {
+            (Screen::Commit, NavIntent::OpenCommit(path)) => {
+                self.commit.activate(path);
+                true
+            }
             (_, NavIntent::Select(item)) => search_providers::select(self, target, item),
             (Screen::Files, NavIntent::OpenFiles { left, right }) => {
                 let right = right.unwrap_or_else(|| left.clone());
@@ -219,6 +241,10 @@ impl WorkspaceApp {
                 Screen::Worktrees if cross => self.refresh_worktrees(None),
                 Screen::Branches => {
                     let _ = self.branches.refresh_from_repo(&self.root);
+                    true
+                }
+                Screen::Commit => {
+                    self.commit.activate(self.root.clone());
                     true
                 }
                 Screen::Settings => settings_screen::activate(self).is_ok(),

@@ -6,6 +6,7 @@ use super::*;
 
 pub(super) fn resolve_subshell_dir(app: &WorkspaceApp) -> PathBuf {
     let selected = match app.active {
+        Screen::Commit => return app.commit.worktree_root().unwrap_or(&app.root).to_owned(),
         Screen::Files => return app.active_files_cwd(),
         Screen::Worktrees => app.worktrees.selected_worktree_path(),
         Screen::Branches => app.branches.selected_node().and_then(|n| {
@@ -27,8 +28,9 @@ pub(super) fn resolve_subshell_dir(app: &WorkspaceApp) -> PathBuf {
 pub(super) fn handle_ctrl_o(app: &mut WorkspaceApp) -> Option<Control<AppEvent>> {
     if !matches!(
         app.active,
-        Screen::Files | Screen::Worktrees | Screen::Branches
-    ) || app.cache_open()
+        Screen::Files | Screen::Commit | Screen::Worktrees | Screen::Branches
+    ) || (app.active == Screen::Commit && app.commit.captures())
+        || app.cache_open()
         || app.help.open
         || app.navigation_open()
         || app.file_edit_open()
