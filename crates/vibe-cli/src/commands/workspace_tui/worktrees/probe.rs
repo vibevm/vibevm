@@ -30,10 +30,6 @@ impl WorkspaceApp {
         if self.active == Screen::Files {
             self.files.visible_probe_requests(&mut self.prober);
         }
-        if self.embedded_visible() {
-            self.sync_embedded();
-            self.embedded_files.visible_probe_requests(&mut self.prober);
-        }
         let w = &mut self.worktrees;
         changed |= self
             .prober
@@ -49,6 +45,10 @@ impl WorkspaceApp {
                 },
                 _ => self.files.apply_probe_updates(owner, event),
             });
+        if self.active == Screen::Worktrees {
+            self.sync_embedded();
+            self.embedded_files.visible_probe_requests(&mut self.prober);
+        }
         if changed {
             self.update_checkout_index();
         }

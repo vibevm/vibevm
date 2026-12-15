@@ -22,61 +22,106 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     };
     for (act, en, ru, keys) in [
         (
+            ReturnPrevious,
+            "Return to previous screen",
+            "Вернуться на предыдущий экран",
+            "Alt+Backspace",
+        ),
+        (
+            WorktreeRecover,
+            "Recover missing worktree (vwt recover)",
+            "Восстановить рабочее дерево (vwt recover)",
+            "[5] vwt recover",
+        ),
+        (
+            KeyboardAssistant,
+            "Keyboard Layout Assistant",
+            "Помощник раскладки",
+            "KeyboardAssistant · 0 Settings",
+        ),
+        (
+            TerminalKeyProbe,
+            "Test terminal keys",
+            "Проверить клавиши терминала",
+            "TerminalKeyProbe · 0 Settings",
+        ),
+        (
+            SlotOpenDual,
+            "Open in Files",
+            "Открыть в Файлах",
+            "Shift+F3",
+        ),
+        (SlotRelabel, "Rename / relabel", "Имя / метка", "Shift+F6"),
+        (
+            SlotPurge,
+            "Purge permanently",
+            "Удалить навсегда",
+            "Shift+F8 / Shift+Delete",
+        ),
+        (SlotMoreColumns, "More columns", "Больше колонок", "Alt+>"),
+        (SlotFewerColumns, "Fewer columns", "Меньше колонок", "Alt+<"),
+        (
+            SlotVirtualPlaces,
+            "Virtual places",
+            "Виртуальные места",
+            "Ctrl+\\",
+        ),
+        (
             ToggleShellMode,
             "Toggle Zen / Full",
             "Полный режим / Дзен",
             "F11",
         ),
-        (Publish, "Publish package", "Опубликовать пакет", "[4] p"),
+        (Publish, "Publish package", "Опубликовать пакет", "[8] p"),
         (
             Create,
             "Create Spot repository",
             "Создать Spot-репозиторий",
-            "[4] c",
+            "[8] c",
         ),
-        (Add, "Add repository", "Добавить репозиторий", "[4] +"),
+        (Add, "Add repository", "Добавить репозиторий", "[8] +"),
         (
             Gc,
             "Inspect orphaned Spot posts (GC dry-run)",
             "Предпросмотр очистки Spot (GC)",
-            "[4] g",
+            "[8] g",
         ),
         (
             Sync,
             "Sync Git registries",
             "Синхронизировать Git-реестры",
-            "[4] S",
+            "[8] S",
         ),
         (
             Refresh,
             "Refresh repositories",
             "Обновить репозитории",
-            "[4] r",
+            "[8] r",
         ),
-        (Login, "Telegram login", "Войти в Telegram", "[5] l"),
+        (Login, "Telegram login", "Войти в Telegram", "[9] l"),
         (
             StartDaemon,
             "Start Telegram daemon",
             "Запустить демон Telegram",
-            "[5] D",
+            "[9] D",
         ),
         (
             StopDaemon,
             "Stop Telegram daemon",
             "Остановить демон Telegram",
-            "[5] K",
+            "[9] K",
         ),
         (
             Palette,
             "Switch color palette",
             "Сменить цветовую палитру",
-            "[7]",
+            "[0]",
         ),
         (
             Language,
             "Toggle EN/RU language",
             "Переключить язык EN/RU",
-            "[7]",
+            "[0]",
         ),
     ] {
         add(act, en, ru, keys);
@@ -119,12 +164,17 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "Создать дочернее дерево",
         ),
     ] {
-        add(act, en, ru, "[2]");
+        add(act, en, ru, "[5]");
     }
     for screen in Screen::ORDER {
         let en = format!("Open {}", screen.label(UiLang::En, false));
         let ru = format!("Открыть {}", screen.label(UiLang::Ru, false));
-        let key = screen.digit().to_string();
+        let key = match screen {
+            Screen::Projects => "Shift+1".into(),
+            Screen::Bookmarks => "Shift+2".into(),
+            Screen::Contribute => "Shift+3".into(),
+            _ => screen.digit().to_string(),
+        };
         if screen != Screen::Tree || app.tree.is_some() {
             add(
                 Open(screen),
@@ -165,6 +215,32 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
         return Ok(app.inspection_only());
     }
     match action {
+        ReturnPrevious => {
+            if app.return_stack.is_empty() {
+                app.worktree_notice("Nothing to return to");
+            } else {
+                app.return_to_previous_frame();
+            }
+        }
+        WorktreeRecover => recover_worktree(app)?,
+        KeyboardAssistant => app.keyboard_modal = Some(keyboard_modal::KeyboardModal::assistant()),
+        TerminalKeyProbe => app.keyboard_modal = Some(keyboard_modal::KeyboardModal::key_probe()),
+        SlotOpenDual | SlotRelabel | SlotPurge | SlotMoreColumns | SlotFewerColumns
+        | SlotVirtualPlaces => {
+            if !app.active.is_slot_screen() {
+                app.worktree_notice("Open Files or Worktrees first");
+            } else {
+                let (code, mods) = match action {
+                    SlotOpenDual => (KeyCode::F(3), KeyModifiers::SHIFT),
+                    SlotRelabel => (KeyCode::F(6), KeyModifiers::SHIFT),
+                    SlotPurge => (KeyCode::F(8), KeyModifiers::SHIFT),
+                    SlotMoreColumns => (KeyCode::Char('>'), KeyModifiers::ALT),
+                    SlotFewerColumns => (KeyCode::Char('<'), KeyModifiers::ALT),
+                    _ => (KeyCode::Char('\\'), KeyModifiers::CONTROL),
+                };
+                return shell::handle(&key(code, mods), app);
+            }
+        }
         Publish | Create | Add | Gc | Sync | Refresh => {
             if !app.navigate(Screen::Repos, NavIntent::Plain) {
                 return Ok(Control::Changed);
@@ -257,4 +333,98 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
         }
     }
     Ok(Control::Changed)
+}
+
+fn recover_worktree(app: &mut WorkspaceApp) -> Result<()> {
+    use vibe_wt::{
+        WtCommand, WtEnv,
+        recover::{Verdict, resolve},
+    };
+    let common = app.worktrees.common_dir().cloned().or_else(|| {
+        app.checkouts
+            .containing(&app.root)
+            .map(|r| r.common.clone())
+    });
+    let missing = !app.root.is_dir();
+    let surviving = if missing {
+        common.as_ref().and_then(|common| {
+            let common_str = common.to_string_lossy();
+            let out = vibe_wt::git::run_git(
+                common,
+                &[
+                    "--git-dir",
+                    &common_str,
+                    "--no-optional-locks",
+                    "worktree",
+                    "list",
+                    "--porcelain",
+                    "-z",
+                ],
+                &[],
+                None,
+            )
+            .ok()?;
+            if !out.success {
+                return None;
+            }
+            // Git lists the primary first. Verify membership rather than trusting stale paths.
+            vibe_wt::parse_worktree_porcelain_z(&out.stdout)
+                .into_iter()
+                .find(|wt| {
+                    !wt.is_bare
+                        && wt.path.is_dir()
+                        && vibe_wt::git::run_git(
+                            &wt.path,
+                            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            &[],
+                            None,
+                        )
+                        .is_ok_and(|o| {
+                            o.success
+                                && std::fs::canonicalize(o.stdout_trimmed()).ok()
+                                    == std::fs::canonicalize(common).ok()
+                        })
+                })
+                .map(|wt| wt.path)
+        })
+    } else {
+        None
+    };
+    let mut hints = WtEnv::empty();
+    hints.shell_cwd = Some(app.root.clone());
+    hints.repo_root_hint = common.clone();
+    let result = if !missing {
+        resolve(
+            Some(&app.root),
+            &WtEnv::empty(),
+            common.as_deref(),
+            &WtCommand::Recover,
+            true,
+        )
+    } else if let Some(path) = &surviving {
+        resolve(
+            Some(path),
+            &WtEnv::empty(),
+            common.as_deref(),
+            &WtCommand::Recover,
+            true,
+        )
+    } else {
+        resolve(None, &hints, None, &WtCommand::Recover, true)
+    };
+    match result {
+        Ok(Verdict::Ready(p)) if !missing => {
+            app.worktree_notice(&format!("Worktree directory is healthy: {}", p.display()))
+        }
+        Ok(Verdict::Ready(_)) if surviving.is_none() => app
+            .worktree_notice("Current worktree directory is missing; no surviving worktree found"),
+        Ok(Verdict::Ready(p) | Verdict::Recovered(p) | Verdict::RecoverAndStop(p)) => {
+            app.rebind_removed_project(&p)?;
+            app.refresh_worktrees(None);
+            app.refresh_header_coords();
+            app.worktree_notice(&format!("Recovered to {}", p.display()));
+        }
+        Err(e) => app.worktree_notice(&format!("Worktree recovery failed: {e}")),
+    }
+    Ok(())
 }

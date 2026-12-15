@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-2fbaf797eeabbd55a1ac8415dbf8c9de"
+delta_identity = "sha256:b7a690c13193f436a12e239b334dbcf5d1d4fbca387e008c620322f442205564"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+base = "absent"
+result = "sha256:bbc16570768796582867cf8e2a835f117aa1189235545b3562bcccd283b634cf"

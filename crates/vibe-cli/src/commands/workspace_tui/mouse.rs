@@ -297,7 +297,13 @@ fn focus(app: &mut WorkspaceApp, pane: u8) -> bool {
         return app.omni.search.is_open();
     }
     match app.active {
-        Screen::Files | Screen::Worktrees => false,
+        Screen::Files
+        | Screen::Worktrees
+        | Screen::Projects
+        | Screen::Bookmarks
+        | Screen::Commit
+        | Screen::Log
+        | Screen::Branches => false,
         Screen::Repos => app.repos.mouse_focus(pane),
         Screen::Network => app.tg.mouse_focus(pane),
         Screen::Contribute => app.contrib.mouse_focus(pane),
@@ -334,7 +340,13 @@ fn select(app: &mut WorkspaceApp, pane: u8, index: usize) -> bool {
         return false;
     }
     match app.active {
-        Screen::Files | Screen::Worktrees => false,
+        Screen::Files
+        | Screen::Worktrees
+        | Screen::Projects
+        | Screen::Bookmarks
+        | Screen::Commit
+        | Screen::Log
+        | Screen::Branches => false,
         Screen::Repos => app.repos.mouse_select(pane, index),
         Screen::Network => app.tg.mouse_select(pane, index),
         Screen::Contribute => app.contrib.mouse_select(pane, index),

@@ -155,8 +155,8 @@ fn wtw4_chrome_badge_breadcrumb_hits_and_bilingual_zen_shortcut() -> Result<()> 
         })
     );
     for (tier, crumb, badge) in [
-        (Tier::T3, "← [2] Worktrees", "▎⎇ topic界"),
-        (Tier::T0, "<- [2] Worktrees", "| WT topic界"),
+        (Tier::T3, "← [5] Worktrees", "▎⎇ topic界"),
+        (Tier::T0, "<- [5] Worktrees", "| WT topic界"),
     ] {
         app.tree.as_mut().unwrap().theme = Theme::new(PaletteName::RosePine, tier);
         let (buf, text) = draw(&mut app, 240, 26);
@@ -189,7 +189,7 @@ fn wtw4_chrome_badge_breadcrumb_hits_and_bilingual_zen_shortcut() -> Result<()> 
             .unwrap() as u16;
         assert_eq!(
             app.mouse.hits.hit(c, 0),
-            Some(HitTarget::Key(KeyCode::Char('2'), M::ALT))
+            Some(HitTarget::Key(KeyCode::Char('5'), M::ALT))
         );
         let (_, tiny) = draw(&mut app, 9, 10);
         assert!(!tiny.contains(badge));
@@ -199,7 +199,7 @@ fn wtw4_chrome_badge_breadcrumb_hits_and_bilingual_zen_shortcut() -> Result<()> 
                     != Some(HitTarget::Key(KeyCode::Char('w'), M::ALT)))
         );
     }
-    key(&mut app, KeyCode::Char('2'), M::ALT)?;
+    key(&mut app, KeyCode::Char('5'), M::ALT)?;
     assert_eq!(app.worktrees.pending_focus(), Some(&focus));
     for mode in [ShellMode::Full, ShellMode::Zen] {
         for letter in ['w', 'ц'] {

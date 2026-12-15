@@ -96,3 +96,47 @@ pub struct StatuslineArgs {
     #[arg(long, value_enum, default_value = "ansi")]
     pub format: StatuslineFormat,
 }
+
+use clap::Args;
+/// Arguments for `vwt df`.
+///
+/// ```
+/// use clap::Parser;
+/// use vibe_wt::cli::WtCli;
+///
+/// let cli = WtCli::try_parse_from(["vwt", "df", "--all", "--json"]).unwrap();
+/// assert!(cli.json);
+/// ```
+#[derive(Debug, Clone, Args)]
+#[command(long_about = None)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub struct DfArgs {
+    /// Aggregate disk usage across all registered repositories.
+    #[arg(long = "all")]
+    pub all: bool,
+}
+
+/// Arguments for `vwt for-each`.
+///
+/// ```
+/// use clap::Parser;
+/// use vibe_wt::cli::WtCli;
+///
+/// let cli = WtCli::try_parse_from(["vwt", "for-each", "--", "echo", "hi"]).unwrap();
+/// assert!(!cli.json);
+/// ```
+#[derive(Debug, Clone, Args)]
+#[command(long_about = None)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub struct ForEachArgs {
+    /// Capture bounded output for each worktree.
+    #[arg(long)]
+    pub capture_output: bool,
+    /// Direct argv executed inside each live worktree (JSON context written on stdin).
+    #[arg(last = true, required = true)]
+    pub argv: Vec<String>,
+}

@@ -379,6 +379,14 @@ exit 0
                 _ => assert_eq!(code, 0, "{name}: {err}"),
             }
             match name {
+                "default" => {
+                    assert!(!path.exists());
+                    assert!(
+                        err.contains("Auto-cleaned unchanged agent worktree"),
+                        "{err}"
+                    );
+                    continue;
+                }
                 "seam-merge" | "seam-rm" => continue,
                 "keep" | "failed-keep" => {
                     retained();

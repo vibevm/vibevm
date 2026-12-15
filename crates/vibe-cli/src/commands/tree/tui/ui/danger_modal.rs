@@ -92,6 +92,8 @@ pub struct DangerModal {
     summary: Vec<String>,
     footer: String,
     lang: UiLang,
+    cancel_label: Option<String>,
+    confirm_label: Option<String>,
 }
 
 impl DangerModal {
@@ -107,7 +109,16 @@ impl DangerModal {
             summary,
             footer: footer.into(),
             lang,
+            cancel_label: None,
+            confirm_label: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_buttons(mut self, cancel: impl Into<String>, confirm: impl Into<String>) -> Self {
+        self.cancel_label = Some(cancel.into());
+        self.confirm_label = Some(confirm.into());
+        self
     }
 
     /// Draws a centered dialog. Content is clipped safely in small areas.
@@ -139,7 +150,18 @@ impl DangerModal {
             return;
         }
         let width = area.width.min(76);
-        let height = area.height.min(18);
+        let w = width.saturating_sub(2 + 2 * PAD_X).max(1) as usize;
+        let rows = |s: &str| Line::raw(s).width().div_ceil(w).max(1);
+        let body_rows = rows(&self.headline)
+            + 1
+            + self
+                .summary
+                .iter()
+                .take(4)
+                .map(|s| rows(&format!("• {s}")))
+                .sum::<usize>();
+        let needed = body_rows + 4 + 2 * PAD_Y as usize + 2;
+        let height = area.height.min(needed.clamp(10, 18) as u16);
         let popup = Rect::new(
             area.x + (area.width - width) / 2,
             area.y + (area.height - height) / 2,
@@ -193,6 +215,8 @@ impl DangerModal {
             UiLang::En => ("[ No ]", "[ Yes, delete ]"),
             UiLang::Ru => ("[ Нет ]", "[ Да, удалить ]"),
         };
+        let no = self.cancel_label.as_deref().unwrap_or(no);
+        let yes = self.confirm_label.as_deref().unwrap_or(yes);
         let no_style = if state.confirmed_selected {
             theme.surface()
         } else {
@@ -307,6 +331,36 @@ mod tests {
             assert!(!next.mouse_focus(prompt, true));
             assert!(!next.confirmed_selected);
         }
+    }
+
+    #[test]
+    fn custom_button_labels_have_exact_hit_regions() {
+        let area = Rect::new(0, 0, 120, 30);
+        let state = DangerModalState::new();
+        let mut buf = Buffer::empty(area);
+        let mut hits = HitMap::default();
+        DangerModal::new("Purge?", vec![], "Permanent", UiLang::En)
+            .with_buttons("[ Cancel ]", "[ Purge permanently ]")
+            .render_with_hits(area, &mut buf, &Theme::default(), &state, &mut hits);
+        for (approve, label) in [(false, "[ Cancel ]"), (true, "[ Purge permanently ]")] {
+            let cells: Vec<_> = (0..30)
+                .flat_map(|y| (0..120).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    hits.hit(x, y)
+                        == Some(HitTarget::Danger {
+                            prompt: state.id,
+                            approve,
+                        })
+                })
+                .collect();
+            assert_eq!(cells.len(), label.len());
+            let rendered: String = cells.iter().map(|&p| buf[p].symbol()).collect();
+            assert_eq!(rendered, label);
+            let (x, y) = cells[0];
+            assert_eq!(hits.hit(x - 1, y), Some(HitTarget::Block));
+            assert_eq!(hits.hit(x + label.len() as u16, y), Some(HitTarget::Block));
+        }
+        assert!(!state.confirmed_selected);
     }
 
     #[test]

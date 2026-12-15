@@ -19,6 +19,10 @@ pub(in super::super) enum FileManagerAction {
     RequestShellCmd(PathBuf, String),
     RequestFsOp(FsOp),
     Notify(String),
+    DispatchShellKey(
+        ratatui_crossterm::crossterm::event::KeyCode,
+        ratatui_crossterm::crossterm::event::KeyModifiers,
+    ),
     OpenSearchEverywhere,
     Quit,
 }
@@ -35,6 +39,7 @@ pub(super) enum Modal {
         reply_tx: Reply,
         selected: usize,
     },
+    Panelize(panelize::PanelizeModal),
     Filter,
     Chord,
     Menu(usize, usize, Vec<PathBuf>),

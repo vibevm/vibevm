@@ -1,5 +1,6 @@
 //! Modal consent is local UI state, not Git force or hook approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
+use super::super::changes::{ChangesOverlayAction, ChangesProviderState};
 use super::{actions::*, *};
 use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome};
 use ratatui_core::widgets::Widget;
@@ -17,13 +18,68 @@ enum Page {
 }
 pub(super) struct Dialog {
     pub(super) job: WorktreeJobRequest,
+    pub(super) merge_modal: Option<merge_modal::MergeModalModel>,
+    pub(super) carry_picker: Option<Box<ChangesProviderState>>,
     page: Page,
     error: Option<String>,
 }
 impl WorkspaceApp {
+    pub(super) fn open_purge(&mut self) {
+        match self.lifecycle_request(WorktreeCommand::Remove) {
+            Ok(mut job) => {
+                job.operation = Operation::PurgeNow;
+                self.worktrees.dialog = Some(Dialog {
+                    job,
+                    merge_modal: None,
+                    carry_picker: None,
+                    page: Page::Danger(Default::default()),
+                    error: None,
+                });
+            }
+            Err(e) => self.worktree_notice(&e.to_string()),
+        }
+    }
     pub(super) fn open_lifecycle(&mut self, cmd: WorktreeCommand) {
+        if let Err(e) = merge_modal::inspect_readonly(|| {
+            self.open_lifecycle_inner(cmd);
+            Ok(())
+        }) {
+            self.worktree_notice(&e.to_string());
+        }
+    }
+    fn open_lifecycle_inner(&mut self, cmd: WorktreeCommand) {
         match self.lifecycle_request(cmd) {
-            Ok(job) => {
+            Ok(mut job) => {
+                let merge_modal = if matches!(job.operation, Operation::Merge { .. }) {
+                    let inspected = if self.worktrees.dual.marks.ids().len() >= 2 {
+                        merge_modal::MergeModalModel::inspect_batch(self, &mut job)
+                    } else {
+                        merge_modal::MergeModalModel::inspect_single(
+                            &job.target.canonical_path,
+                            job.target.expected_branch.as_deref().unwrap_or_default(),
+                            &self
+                                .worktrees
+                                .model
+                                .nodes
+                                .iter()
+                                .find(|n| n.key.path == job.target.canonical_path)
+                                .map(inventory::Node::display_coordinate)
+                                .unwrap_or_else(|| job.target.canonical_path.display().to_string()),
+                        )
+                    };
+                    match inspected {
+                        Ok(m) => {
+                            m.apply(&mut job);
+                            Some(m)
+                        }
+                        Err(e) => {
+                            self.worktree_notice(&e.to_string());
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let page = match job.operation {
                     Operation::Remove(_) if !job.descendants.is_empty() => Page::Choose,
                     Operation::Remove(_) => Page::Danger(Default::default()),
@@ -31,6 +87,8 @@ impl WorkspaceApp {
                 };
                 self.worktrees.dialog = Some(Dialog {
                     job,
+                    merge_modal,
+                    carry_picker: None,
                     page,
                     error: None,
                 });
@@ -43,6 +101,55 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if let Some((repo_hint, selector, mut modal)) = self.worktrees.subtree_modal.take() {
+            use super::super::subtree_modal::{SubtreeModalAction::*, exec::*};
+            let action = match event {
+                Event::Key(k) if k.kind == KeyEventKind::Press => modal.handle_key(*k),
+                _ => Continue,
+            };
+            let result = match action {
+                Continue => {
+                    self.worktrees.subtree_modal = Some((repo_hint, selector, modal));
+                    return Some(Control::Changed);
+                }
+                Cancelled => return Some(Control::Changed),
+                ConfirmCopy(req) => execute_copy(&repo_hint, &selector, &req),
+                ConfirmMove(req) => execute_move(&repo_hint, &selector, &req),
+            };
+            match result {
+                Ok(msg) => {
+                    self.refresh_worktrees(None);
+                    self.worktree_notice(&msg);
+                }
+                Err(msg) => {
+                    self.refresh_worktrees(None);
+                    self.worktree_notice(&msg);
+                }
+            }
+            return Some(Control::Changed);
+        }
+        if let Some(mut picker) = self.worktrees.commit_modal.take() {
+            let action = match event {
+                Event::Key(k) => picker.handle_key(*k),
+                _ => ChangesOverlayAction::Continue,
+            };
+            match action {
+                ChangesOverlayAction::Cancelled => {}
+                ChangesOverlayAction::Committed(rep) => {
+                    self.worktree_notice(&format!(
+                        "Committed {} ({} files)",
+                        &rep.commit_oid[..7.min(rep.commit_oid.len())],
+                        rep.committed_paths.len()
+                    ));
+                    self.refresh_worktrees(None);
+                }
+                _ => self.worktrees.commit_modal = Some(picker),
+            }
+            return Some(Control::Changed);
+        }
+        if self.worktrees.overlay.is_some() {
+            return self.slot_overlay_event(event);
+        }
         if let Some((mut branch, mut err)) = self.worktrees.selector_prompt.take() {
             use super::super::SelectorChoice;
             match event {
@@ -88,6 +195,24 @@ impl WorkspaceApp {
             return Some(Control::Changed);
         }
         let mut d = self.worktrees.dialog.take()?;
+        if let Some(mut picker) = d.carry_picker.take() {
+            let action = match event {
+                Event::Key(k) => picker.handle_key(*k),
+                _ => ChangesOverlayAction::Continue,
+            };
+            match action {
+                ChangesOverlayAction::Cancelled => {}
+                ChangesOverlayAction::ConfirmedCarry(paths) => {
+                    if let Some(m) = &mut d.merge_modal {
+                        m.carry_paths = paths;
+                        m.apply(&mut d.job);
+                    }
+                }
+                _ => d.carry_picker = Some(picker),
+            }
+            self.worktrees.dialog = Some(d);
+            return Some(Control::Changed);
+        }
         let mut launch = false;
         if let Event::Key(k) = event
             && k.kind == KeyEventKind::Press
@@ -95,57 +220,91 @@ impl WorkspaceApp {
             if k.code == K::Esc {
                 return Some(Control::Changed);
             }
-            match &mut d.page {
-                Page::Danger(s) => match s.handle_key(*k) {
-                    DangerOutcome::Cancelled => return Some(Control::Changed),
-                    DangerOutcome::Confirmed => launch = true,
-                    _ => {}
-                },
-                Page::Choose => match k.code {
-                    K::Char('r' | 'к') | K::Char('s' | 'ы') => {
-                        d.job.operation =
-                            Operation::Remove(if matches!(k.code, K::Char('r' | 'к')) {
-                                Removal::Reparent
-                            } else {
-                                Removal::Recursive
-                            });
-                        d.page = Page::Danger(Default::default());
+            if let Some(m) = &mut d.merge_modal {
+                match k.code {
+                    K::Char('c') if m.outside_git_count > 0 && m.batch_items.is_empty() => {
+                        match vibe_wt::git::audit::without_preview_writes(|| {
+                            let repo = vibe_wt::RepoContext::discover(&m.source_path)?;
+                            ChangesProviderState::for_carry(
+                                &repo,
+                                &m.source_path,
+                                m.target_worktree_path.as_deref(),
+                                m.source_label.clone(),
+                                m.selected_target().to_owned(),
+                            )
+                        }) {
+                            Ok(picker) => {
+                                d.carry_picker = Some(Box::new(picker));
+                                d.error = None;
+                            }
+                            Err(e) => d.error = Some(e.to_string()),
+                        }
                     }
-                    K::Enter => return Some(Control::Changed),
+                    K::Left | K::Right | K::Char('t') => {
+                        if let Err(e) = m.switch_target(k.code != K::Left) {
+                            d.error = Some(e.to_string());
+                        }
+                    }
+                    K::Tab => m.toggle_keep(),
+                    K::Enter => launch = true,
                     _ => {}
-                },
-                Page::Edit => match &mut d.job.operation {
-                    Operation::Create {
-                        branch,
-                        child,
-                        no_stash,
-                    } => match k.code {
-                        K::Tab => *child = !*child,
-                        K::F(2) => *no_stash = !*no_stash,
-                        K::Backspace => {
-                            branch.pop();
-                        }
-                        K::Char(c)
-                            if !c.is_control()
-                                && !k
-                                    .modifiers
-                                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                        {
-                            branch.push(c);
-                            d.error = None;
-                        }
-                        K::Enter if vibe_wt::is_valid_literal_branch_name(branch) => launch = true,
-                        K::Enter => d.error = Some("Enter a valid literal branch name".into()),
+                }
+                m.apply(&mut d.job);
+            } else {
+                match &mut d.page {
+                    Page::Danger(s) => match s.handle_key(*k) {
+                        DangerOutcome::Cancelled => return Some(Control::Changed),
+                        DangerOutcome::Confirmed => launch = true,
                         _ => {}
                     },
-                    Operation::Merge { keep, .. } => match k.code {
-                        K::Tab => *keep = !*keep,
-                        K::Enter if !*keep => d.page = Page::Danger(Default::default()),
-                        K::Enter => launch = true,
+                    Page::Choose => match k.code {
+                        K::Char('r' | 'к') | K::Char('s' | 'ы') => {
+                            d.job.operation =
+                                Operation::Remove(if matches!(k.code, K::Char('r' | 'к')) {
+                                    Removal::Reparent
+                                } else {
+                                    Removal::Recursive
+                                });
+                            d.page = Page::Danger(Default::default());
+                        }
+                        K::Enter => return Some(Control::Changed),
                         _ => {}
                     },
-                    _ => {}
-                },
+                    Page::Edit => match &mut d.job.operation {
+                        Operation::Create {
+                            branch,
+                            child,
+                            no_stash,
+                        } => match k.code {
+                            K::Tab => *child = !*child,
+                            K::F(2) => *no_stash = !*no_stash,
+                            K::Backspace => {
+                                branch.pop();
+                            }
+                            K::Char(c)
+                                if !c.is_control()
+                                    && !k
+                                        .modifiers
+                                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                            {
+                                branch.push(c);
+                                d.error = None;
+                            }
+                            K::Enter if vibe_wt::is_valid_literal_branch_name(branch) => {
+                                launch = true
+                            }
+                            K::Enter => d.error = Some("Enter a valid literal branch name".into()),
+                            _ => {}
+                        },
+                        Operation::Merge { keep, .. } => match k.code {
+                            K::Tab => *keep = !*keep,
+                            K::Enter if !*keep => d.page = Page::Danger(Default::default()),
+                            K::Enter => launch = true,
+                            _ => {}
+                        },
+                        _ => {}
+                    },
+                }
             }
         } else if let Event::Paste(text) = event
             && matches!(d.page, Page::Edit)
@@ -160,6 +319,19 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
+        if let Some((_, _, modal)) = &self.worktrees.subtree_modal {
+            modal.draw(area, buf, &self.theme);
+            return;
+        }
+        if let Some(picker) = &self.worktrees.commit_modal {
+            Clear.render(area, buf);
+            picker.draw(area, buf, &self.theme, self.lang);
+            return;
+        }
+        if self.worktrees.overlay.is_some() {
+            self.draw_slot_overlay(area, buf);
+            return;
+        }
         if let Some((branch, err)) = &self.worktrees.selector_prompt {
             let w = area.width.min(76);
             let h = area.height.min(8);
@@ -181,6 +353,15 @@ impl WorkspaceApp {
         let Some(d) = &self.worktrees.dialog else {
             return;
         };
+        if let Some(picker) = &d.carry_picker {
+            Clear.render(area, buf);
+            picker.draw(area, buf, &self.theme, self.lang);
+            return;
+        }
+        if let Some(m) = &d.merge_modal {
+            merge_modal::draw_merge_modal(m, area, buf, &self.theme, d.error.as_deref());
+            return;
+        }
         let path = repos::safe_text(&d.job.target.canonical_path.display().to_string());
         let op = match &d.job.operation {
             Operation::Create {
@@ -196,7 +377,7 @@ impl WorkspaceApp {
                     "Dirty transfer"
                 }
             ),
-            Operation::Merge { target, keep } => format!(
+            Operation::Merge { target, keep, .. } => format!(
                 "{} -> {} @ {}\nTab: {}",
                 d.job
                     .target
@@ -211,18 +392,65 @@ impl WorkspaceApp {
                     "Remove source"
                 }
             ),
+            Operation::MergeBatch(items) => format!("Batch merge: {} worktrees", items.len()),
+            Operation::PurgeNow => "Permanent purge; cannot undo".into(),
             Operation::Remove(mode) => {
                 format!("Remove ({mode:?}); {} descendants", d.job.descendants.len())
             }
         };
         if let Page::Danger(state) = &d.page {
-            DangerModal::new(
-                "Confirm worktree action",
-                vec![path, op],
-                "Git safety checks remain enabled",
+            let purge = matches!(d.job.operation, Operation::PurgeNow);
+            let headline = if purge {
+                self.lang.tr(
+                    "Purge worktree permanently?",
+                    "Удалить рабочее дерево навсегда?",
+                )
+            } else if matches!(d.job.operation, Operation::Remove(_)) {
+                self.lang.tr("Remove worktree?", "Удалить рабочее дерево?")
+            } else {
+                self.lang
+                    .tr("Confirm worktree action", "Подтвердите действие")
+            };
+            let summary = if purge {
+                vec![
+                    format!(
+                        "Branch: {}",
+                        repos::safe_text(
+                            d.job
+                                .target
+                                .expected_branch
+                                .as_deref()
+                                .unwrap_or("detached")
+                        )
+                    ),
+                    format!("Path: {path}"),
+                    self.lang
+                        .tr(
+                            "Permanent purge; cannot undo",
+                            "Удаление навсегда; отменить нельзя",
+                        )
+                        .into(),
+                ]
+            } else {
+                vec![path, op]
+            };
+            let mut modal = DangerModal::new(
+                headline,
+                summary,
+                self.lang.tr(
+                    "Git safety checks remain enabled",
+                    "Проверки безопасности Git остаются включены",
+                ),
                 self.lang,
-            )
-            .render(area, buf, &self.theme, state);
+            );
+            if purge {
+                modal = modal.with_buttons(
+                    self.lang.tr("[ Cancel ]", "[ Отмена ]"),
+                    self.lang
+                        .tr("[ Purge permanently ]", "[ Удалить навсегда ]"),
+                );
+            }
+            modal.render(area, buf, &self.theme, state);
             return;
         }
         let w = area.width.min(84);

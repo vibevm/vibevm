@@ -3,6 +3,122 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 use super::*;
 use crate::commands::tree::tui::ui::{Toast, ToastKind};
 impl WorkspaceApp {
+    pub(super) fn capture_current_return_frame(
+        &self,
+        reason: return_stack::NavReturnReason,
+    ) -> return_stack::NavReturnFrame {
+        if self.active == Screen::Worktrees {
+            return self.worktrees.capture_return_frame(reason);
+        }
+        if self.active == Screen::Branches {
+            return self.branches.capture_return_frame(reason);
+        }
+        return_stack::NavReturnFrame {
+            screen: self.active,
+            reason,
+            dual: None,
+            filter: String::new(),
+            columns_mode: false,
+            common_dir: self.worktrees.common_dir().cloned(),
+            selected_path: Some(self.root.clone()),
+            selected_branch: None,
+            files_left: (self.active == Screen::Files).then(|| self.files.root(0).to_owned()),
+            files_right: (self.active == Screen::Files).then(|| self.files.root(1).to_owned()),
+            files_focus: if self.active == Screen::Files {
+                self.files.focus_index()
+            } else {
+                0
+            },
+        }
+    }
+    pub(super) fn return_to_previous_frame(&mut self) -> bool {
+        let Some(frame) = self.pop_return_frame() else {
+            return false;
+        };
+        if self.active == Screen::Settings
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.has_unsaved_changes())
+        {
+            self.push_return_frame(frame);
+            self.flash = Some(Toast::new(
+                self.lang.tr(
+                    "Save or discard settings before switching",
+                    "Сохраните или отмените изменения перед переходом",
+                ),
+                ToastKind::Warning,
+                Duration::from_secs(4),
+            ));
+            return false;
+        }
+        match frame.screen {
+            Screen::Files => {
+                if let (Some(left), Some(right)) = (&frame.files_left, &frame.files_right) {
+                    if !self.files.retarget_dual(left.clone(), right.clone()) {
+                        self.push_return_frame(frame);
+                        self.worktree_notice("Files is busy; return cancelled");
+                        return false;
+                    }
+                    self.files.set_focus_index(frame.files_focus);
+                }
+            }
+            Screen::Settings => {
+                if settings_screen::activate(self).is_err() {
+                    self.push_return_frame(frame);
+                    self.unavailable();
+                    return false;
+                }
+            }
+            Screen::Worktrees => {
+                self.restore_worktrees_return_frame(&frame);
+                self.header_coords.slot_anchor = None;
+            }
+            Screen::Branches => {
+                self.branches.restore_return_frame(&frame);
+                self.header_coords.slot_anchor = None;
+            }
+            Screen::Repos => self.repos.activate(),
+            Screen::Network => self.tg.activate(),
+            Screen::Contribute => self.activate_contrib(),
+            _ => {}
+        }
+        self.active = frame.screen;
+        self.mouse.invalidate();
+        self.refresh_header_coords();
+        true
+    }
+    pub(super) fn return_stack_key(
+        &mut self,
+        key: ratatui_crossterm::crossterm::event::KeyEvent,
+        captures: bool,
+    ) -> Option<Control<AppEvent>> {
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers as M};
+        use return_stack::NavReturnReason as R;
+        if key.kind != KeyEventKind::Press || captures || self.is_selector() {
+            return None;
+        }
+        let back = key.code == KeyCode::Backspace && key.modifiers == M::ALT;
+        let escape = key.code == KeyCode::Esc
+            && key.modifiers == M::NONE
+            && self.return_stack.peek().is_some_and(|f| {
+                self.active == Screen::Files && f.reason == R::OpenInFiles && !self.files.captures()
+                    || self.active == Screen::Repos
+                        && f.reason == R::AboveRepoToRepos
+                        && !self.repos.captures_keys()
+            });
+        if (back || escape) && self.return_to_previous_frame() {
+            Some(Control::Changed)
+        } else {
+            None
+        }
+    }
+    pub(super) fn push_return_frame(&mut self, frame: return_stack::NavReturnFrame) {
+        self.return_stack.push(frame);
+    }
+    pub(super) fn pop_return_frame(&mut self) -> Option<return_stack::NavReturnFrame> {
+        self.return_stack.pop()
+    }
     pub(super) fn rebind_removed_project(&mut self, dst: &std::path::Path) -> Result<()> {
         if self.prepare_project(dst).is_err() {
             // Plain Git checkouts have no Tree model or project settings.
@@ -52,6 +168,25 @@ impl WorkspaceApp {
             ));
             return false;
         }
+        use return_stack::NavReturnReason as R;
+        let reason = if cross {
+            match &intent {
+                NavIntent::OpenFiles { .. } | NavIntent::SingleFiles(_) => Some(R::OpenInFiles),
+                NavIntent::OpenProject(_) => Some(R::OpenProjectTree),
+                NavIntent::Select(_) => Some(R::SearchJump),
+                NavIntent::FocusWorktree { .. } if self.active == Screen::Files => {
+                    Some(R::FileToWorktree)
+                }
+                NavIntent::FocusWorktree { .. } if self.active == Screen::Branches => {
+                    Some(R::BranchPlaceSwitch)
+                }
+                NavIntent::FocusWorktree { .. } => Some(R::SearchJump),
+                NavIntent::Plain => None,
+            }
+        } else {
+            None
+        };
+        let auto_frame = reason.map(|r| self.capture_current_return_frame(r));
         let prepared = match (target, intent) {
             (_, NavIntent::Select(item)) => search_providers::select(self, target, item),
             (Screen::Files, NavIntent::OpenFiles { left, right }) => {
@@ -82,6 +217,10 @@ impl WorkspaceApp {
             }
             (_, NavIntent::Plain) => match target {
                 Screen::Worktrees if cross => self.refresh_worktrees(None),
+                Screen::Branches => {
+                    let _ = self.branches.refresh_from_repo(&self.root);
+                    true
+                }
                 Screen::Settings => settings_screen::activate(self).is_ok(),
                 Screen::Repos => {
                     self.repos.activate();
@@ -102,6 +241,9 @@ impl WorkspaceApp {
         if !prepared {
             self.unavailable();
             return false;
+        }
+        if let Some(frame) = auto_frame {
+            self.push_return_frame(frame);
         }
         self.active = target;
         if cross {

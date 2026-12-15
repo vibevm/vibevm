@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vibe_wt::{RepoContext, WtEnv};
-fn git(path: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn git(path: &Path, args: &[&str]) -> Result<String> {
     let o = Command::new("git").current_dir(path).args(args).output()?;
     ensure!(
         o.status.success(),
@@ -16,14 +16,14 @@ fn git(path: &Path, args: &[&str]) -> Result<String> {
     );
     Ok(String::from_utf8(o.stdout)?.trim().into())
 }
-struct Fixture {
+pub(super) struct Fixture {
     _dir: tempfile::TempDir,
-    a: PathBuf,
-    b: PathBuf,
-    env: WtEnv,
+    pub(super) a: PathBuf,
+    pub(super) b: PathBuf,
+    pub(super) env: WtEnv,
 }
 impl Fixture {
-    fn new() -> Result<Self> {
+    pub(super) fn new() -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let a = dir.path().join("a");
         let b = dir.path().join("b");
@@ -54,12 +54,12 @@ impl Fixture {
             env,
         })
     }
-    fn app(&self, selected: &Path) -> Result<WorkspaceApp> {
+    pub(super) fn app(&self, selected: &Path) -> Result<WorkspaceApp> {
         let mut a = WorkspaceApp::new(Screen::Worktrees, None, self.a.clone(), None, true);
         select(&mut a, selected)?;
         Ok(a)
     }
-    fn child(&self, parent: &Path, branch: &str, dirty: bool) -> Result<PathBuf> {
+    pub(super) fn child(&self, parent: &Path, branch: &str, dirty: bool) -> Result<PathBuf> {
         let a = self.app(parent)?;
         let mut j = a.lifecycle_request(WorktreeCommand::Create)?;
         j.operation = Operation::Create {
@@ -76,7 +76,7 @@ impl Fixture {
             .context("missing child")
     }
 }
-fn select(app: &mut WorkspaceApp, p: &Path) -> Result<()> {
+pub(super) fn select(app: &mut WorkspaceApp, p: &Path) -> Result<()> {
     let c = RepoContext::discover(p)?.git_common_dir.canonicalize()?;
     ensure!(app.refresh_worktrees(Some((c, p.into()))));
     let start = Instant::now();
@@ -111,6 +111,7 @@ fn wtw3_views_bind_b_refuse_same_branch_path_aba_and_ignore_row_order() -> Resul
             c.to_str().context("path")?,
         ],
     )?;
+    git(&f.b, &["commit", "--allow-empty", "-qm", "unmerged"])?;
     let mut a = f.app(&f.b)?;
     let mut captured = vec![];
     for (view, ch) in [(View::List, 'd'), (View::Bricks, 'в'), (View::Treemap, 'd')] {
@@ -250,7 +251,9 @@ fn wtw3_dirty_child_preserves_parent_index_and_bytes_parent_default_merge() -> R
     let mut a = f.app(&c)?;
     let j = a.lifecycle_request(WorktreeCommand::Merge)?;
     let before = git(&f.b, &["rev-parse", "HEAD"])?;
-    assert!(matches!(&j.operation,Operation::Merge{target,keep:true} if target=="topic"));
+    assert!(
+        matches!(&j.operation,Operation::Merge{target,keep:true,carry_paths} if target=="topic" && carry_paths.is_empty())
+    );
     assert_eq!(
         j.target.expected_target_oid.as_deref(),
         Some(before.as_str())

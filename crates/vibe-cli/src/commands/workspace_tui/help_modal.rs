@@ -94,8 +94,8 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
     let mut rows = vec![
         l.tr("◆ Workspace", "◆ Рабочая область"),
         l.tr(
-            "1–7 / F4   Switch screens       F9   Settings",
-            "1–7 / F4   Сменить экран       F9   Настройки",
+            "1 Projects · Shift+1..3 · 2–9 Screens · 0 Settings",
+            "1 Проекты · Shift+1..3 · 2–9 Экраны · 0 Настройки",
         ),
         l.tr(
             "F1 / Ctrl+P / Ctrl+Shift+P / Shift twice   Search everywhere",
@@ -109,6 +109,11 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     let keybar;
     rows.extend(match s {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => [
+            s.label(l, false),
+            s.stub_description(l).unwrap_or(""),
+            "F1: Search · 0: Settings",
+        ],
         Screen::Worktrees => {
             keybar = super::worktrees::format_keybar(false, l, false);
             [
@@ -120,6 +125,17 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
                 ),
             ]
         }
+        Screen::Branches => [
+            l.tr("◆ [6] Branches", "◆ [6] Ветки"),
+            l.tr(
+                "F3: Snapshot/Files · F4: Open · F6: Place · F7: Create",
+                "F3: Снимок/Файлы · F4: Открыть · F6: Место · F7: Создать",
+            ),
+            l.tr(
+                "Shift+F6: Rename · F8: Delete · Ctrl+Z: Undo\n○ clean · ✎ dirty/shelved · ☁ remote · ! missing",
+                "Shift+F6: Переименовать · F8: Удалить · Ctrl+Z: Отменить\n○ чисто · ✎ правки/полка · ☁ сервер · ! нет",
+            ),
+        ],
         Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
         Screen::Tree => [
             l.tr(
@@ -158,7 +174,7 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             ),
         ],
         Screen::Contribute => [
-            l.tr("◆ Contribute", "◆ Контрибьютор"),
+            l.tr("◆ Contributions", "◆ Вклад"),
             l.tr(
                 "Tab   Panes     Space   Stage     +   Add package",
                 "Tab   Панели     Пробел   Выбрать     +   Добавить пакет",
@@ -211,5 +227,17 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             "Alt+Q   Цитата      Alt+G   Изображение",
         ),
     ]);
-    rows.into_iter().map(String::from).collect()
+    rows.into_iter()
+        .flat_map(str::lines)
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn branches_help_includes_a_separate_glyph_legend() {
+    let rows = lines(UiLang::En, Screen::Branches);
+    assert!(
+        rows.iter()
+            .any(|r| r == "○ clean · ✎ dirty/shelved · ☁ remote · ! missing")
+    );
 }

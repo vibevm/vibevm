@@ -328,7 +328,9 @@ impl Plan {
                     true
                 }
             };
-            if preview && filtered {
+            if is_active_autoclean_for(path) {
+                verify_pre_stage_autoclean(path)?;
+            } else if preview && filtered {
                 if !opts.force {
                     block(gate("external-filter","external git clean/process filters; pass --force to preview forced removal".into()))?
                 }

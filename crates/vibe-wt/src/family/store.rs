@@ -35,16 +35,25 @@ impl FamilyStore {
     /// assert!(FamilyStore::new(dir.path()).read().unwrap().nodes.is_empty());
     /// ```
     pub fn read(&self) -> WtResult<FamilyDocument> {
-        if let Some(db) = self.existing()? {
-            return Ok(backend::snapshot(&db)?.1);
-        }
-        Ok(self.legacy()?.map(|(doc, _)| doc).unwrap_or_default())
+        let mut doc = if let Some(db) = self.existing()? {
+            backend::snapshot(&db)?.1
+        } else {
+            self.legacy()?.map(|(doc, _)| doc).unwrap_or_default()
+        };
+        migration::upgrade_v1_to_v2(&mut doc, Some(&self.common))?;
+        Ok(doc)
     }
-    pub(super) fn change<T>(
+    pub(crate) fn change<T>(
         &self,
         edit: impl FnOnce(&mut FamilyDocument) -> WtResult<T>,
     ) -> WtResult<(T, FamilyDocument)> {
         let _guard = lock::acquire(&self.common, Instant::now() + Duration::from_secs(2))?;
+        if self.existing()?.is_none()
+            && let Some((doc, bytes)) = self.legacy()?
+            && doc.schema == 1
+        {
+            migration::write_v1_backup_once(&self.common, &bytes)?;
+        }
         let mut db = self.writer()?;
         self.migrate(&mut db)?;
         let (engine, before) = if backend::marked(&db)? {
@@ -53,11 +62,32 @@ impl FamilyStore {
             (0, FamilyDocument::default())
         };
         let mut after = before.clone();
+        let upgraded = migration::upgrade_v1_to_v2(&mut after, Some(&self.common))?;
         let result = edit(&mut after)?;
         if before == after {
             return Ok((result, after));
         }
         after.validate()?;
+        if upgraded {
+            if db.revision().map_err(backend::db_error)? != engine {
+                return Err(invalid("family.db: revision conflict before backup"));
+            }
+            let raw = if let Some((doc, bytes)) = self.legacy()?
+                && doc.schema == 1
+            {
+                bytes
+            } else {
+                let mut value =
+                    serde_json::to_value(&before).map_err(|e| invalid(e.to_string()))?;
+                let object = value
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("invalid family document"))?;
+                object.remove("places");
+                object.remove("branches");
+                serde_json::to_vec_pretty(&value).map_err(|e| invalid(e.to_string()))?
+            };
+            migration::write_v1_backup_once(&self.common, &raw)?;
+        }
         after.revision = before
             .revision
             .checked_add(1)

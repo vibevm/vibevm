@@ -18,8 +18,9 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#r
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
-    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE, MONOCHROME_ROLE,
-    RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREEMAP_METRIC,
+    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE,
+    KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS, MONOCHROME_ROLE,
+    RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREE_COLUMNS, TREEMAP_METRIC,
 };
 
 // ── the group ids (stable, #stable-id-law) ───────────────────────────────────
@@ -130,6 +131,22 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_keys(&[DEFAULT_MODE])
         .with_body(default_body),
         PageDecl::new(
+            "vibe.prefs.appearance.keyboard",
+            l.tr("Keyboard & Terminal Keys", "Клавиатура и клавиши"),
+            l.tr(
+                "Keyboard layouts and terminal key preferences.",
+                "Раскладки и настройки клавиш терминала.",
+            ),
+        )
+        .with_parent(GROUP_APPEARANCE)
+        .with_weight(60)
+        .with_keys(&[
+            KEYBOARD_LAYOUTS,
+            KEYBOARD_CUSTOM_SHIFT_DIGITS,
+            KEYBOARD_HINT_DISMISSED,
+        ])
+        .with_body(default_body),
+        PageDecl::new(
             GROUP_WORKTREES,
             "Worktrees",
             l.tr(
@@ -167,6 +184,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             SPLIT_PERCENT,
             AUTO_THRESHOLD,
             TREEMAP_METRIC,
+            TREE_COLUMNS,
         ])
         .with_body(default_body),
         // ── Tree group ──────────────────────────────────────────────────────
@@ -285,6 +303,9 @@ pub(crate) fn localized_page_name<'a>(
         ("vibe.prefs.worktrees.color", "Color" | "Цвет") => lang.tr("Color", "Цвет"),
         ("vibe.prefs.worktrees.view", "View" | "Вид") => lang.tr("View", "Вид"),
 
+        ("vibe.prefs.appearance.keyboard", "Keyboard & Terminal Keys" | "Клавиатура и клавиши") => {
+            lang.tr("Keyboard & Terminal Keys", "Клавиатура и клавиши")
+        }
         ("vibe.prefs.appearance.editor", "Editor") => lang.tr("Editor", "Редактор"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
         ("vibe.prefs.appearance.language", "Language / Язык") => {
@@ -349,12 +370,12 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_four_groups_and_fifteen_leaf_pages() {
+    fn builtin_registry_has_four_groups_and_sixteen_leaf_pages() {
         let r = builtin_registry();
-        // Four groups + fifteen leaf pages.
-        assert_eq!(r.pages().len(), 19);
+        // Four groups + sixteen leaf pages.
+        assert_eq!(r.pages().len(), 20);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 15);
+        assert_eq!(leaves, 16);
     }
 
     #[test]
@@ -374,7 +395,7 @@ mod tests {
         // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 5);
+        assert_eq!(appearance.children.len(), 6);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let worktrees = roots.iter().find(|n| n.id == GROUP_WORKTREES).unwrap();
@@ -415,6 +436,7 @@ mod tests {
                     SPLIT_PERCENT,
                     AUTO_THRESHOLD,
                     TREEMAP_METRIC,
+                    TREE_COLUMNS,
                 ],
             ),
         ] {
@@ -424,7 +446,7 @@ mod tests {
             for (field, key) in form.fields.iter().zip(keys) {
                 assert_eq!(&field.key, key);
                 match *key {
-                    SPLIT_PERCENT | AUTO_THRESHOLD => {
+                    SPLIT_PERCENT | AUTO_THRESHOLD | TREE_COLUMNS => {
                         assert!(matches!(field.control, FieldControl::Text { .. }))
                     }
                     DEFAULT_MODE | MONOCHROME_ROLE | DEFAULT_VIEW | TREEMAP_METRIC => {

@@ -18,6 +18,7 @@ pub mod error;
 pub mod family;
 pub mod forge;
 pub mod git;
+pub mod git_client;
 pub mod hooks;
 pub mod hydrate;
 pub mod lease;
@@ -25,6 +26,11 @@ pub mod lifetime;
 pub mod list;
 pub mod lock_guard;
 pub mod ops_advance;
+pub mod ops_branch;
+pub use ops_branch::{
+    BranchActionReport, BranchListEntry, BranchListReport, run_branch_adopt, run_branch_create,
+    run_branch_delete, run_branch_list, run_branch_rename, run_branch_set_target,
+};
 pub mod ops_dry_run;
 pub mod ops_inspect;
 pub mod ops_journal;
@@ -33,12 +39,14 @@ pub mod ops_promote;
 pub mod ops_relocate;
 pub mod ops_remove;
 pub mod ops_sleep;
+pub mod ops_subtree;
 pub mod ops_switch;
 pub mod ops_trash;
 pub mod petname;
 pub mod picker;
 pub mod recover;
 pub mod selector;
+pub mod shelf;
 pub mod shell;
 pub mod slots;
 pub mod step;
@@ -53,6 +61,7 @@ pub use config::{
 };
 pub use env::WtEnv;
 pub use error::{WtError, WtResult};
+pub use family::{PlaceRelabelReport, run_place_relabel};
 pub use git::audit::{AUDIT_ROTATE_BYTES, AuditEntry, CommandAuditLog};
 pub use git::integration::{
     IntegrationCheck, IntegrationReason, MAX_PATCH_ID_COMMITS, branch_oid,
@@ -77,14 +86,23 @@ pub use ops_inspect::{
     ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each,
     run_for_each_with_capture, run_list,
 };
+pub use ops_inspect::{
+    BranchSnapshotEntry, BranchSnapshotEntryKind, BranchSnapshotFile, BranchSnapshotListing,
+    BranchStatusGlyph, BranchTreeInventory, BranchTreeNode, inspect_branch_tree_inventory,
+    list_branch_snapshot_dir, read_branch_snapshot_file,
+};
+pub use ops_inspect::{PlaceQuickPreview, QuickPreviewCommit, inspect_place_quick_preview};
 pub use ops_merge::{MergeOptions, MergeReport, run_merge};
+pub use ops_remove::{CleanLeafVerdict, classify_clean_leaf_place};
 pub use ops_remove::{
     DEFAULT_PRUNE_MIN_AGE_SECS, PruneCandidate, PruneOptions, PruneReport, PruneSkipped,
     RemoveOptions, RemoveReport, parse_duration_secs, run_prune, run_remove,
 };
 pub use ops_switch::{
-    InitHydratedEntry, InitOptions, InitReport, SwitchOptions, SwitchReport,
-    finalize_pending_child, mark_pending_child_partial, run_init, run_switch,
+    InPlaceSwitchDryRunReport, InPlaceSwitchOptions, InPlaceSwitchReport, InitHydratedEntry,
+    InitOptions, InitReport, ResourcesRecreateReport, SwitchOptions, SwitchReport,
+    finalize_pending_child, mark_pending_child_partial, preview_switch_in_place, run_init,
+    run_resources_recreate, run_switch, run_switch_in_place,
 };
 pub use ops_trash::{
     DrainReport, StagedTrash, drain_trash, drain_trash_with_placeholder, remove_tree_nofollow,
@@ -104,3 +122,12 @@ pub use slots::{
 mod ops_undo;
 pub use ops_inspect::{StatusReport, run_status};
 pub use ops_undo::*;
+pub use shelf::{
+    SHELF_SCHEMA_VERSION, ShelfCaptureHooks, ShelfConflict, ShelfConflictKind, ShelfEntryKind,
+    ShelfLayerEntry, ShelfManifest, ShelfRestoreOutcome, ShelfStore,
+};
+
+pub use ops_remove::{
+    PruneBranchSkipped, PruneBranchesOptions, PruneBranchesReport, PrunedBranchEntry,
+    run_prune_branches,
+};

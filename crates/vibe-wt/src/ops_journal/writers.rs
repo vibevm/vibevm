@@ -3,6 +3,73 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
 use super::*;
+pub(crate) fn record_subtree_journal_idempotent(
+    common: &Path,
+    verb: JournalVerb,
+    idempotency_key: String,
+    summary: String,
+    payload: SubtreeUndoPayload,
+    backup_refs: Vec<String>,
+    group_id: Option<String>,
+    after_append: impl FnOnce() -> WtResult<()>,
+) -> WtResult<String> {
+    let guard = acquire_journal_lock(common)?;
+    let mut e = JournalEntry::new(verb, true, summary);
+    e.idempotency_key = Some(idempotency_key);
+    e.subtree_payload = Some(payload);
+    e.backup_refs = backup_refs;
+    e.group_id = group_id;
+    let op_id = append_entry_locked(common, &guard, &e)?;
+    drop(guard);
+    after_append()?;
+    Ok(op_id)
+}
+pub(crate) enum JournalDurableState {
+    Durable(String),
+    NotPublished,
+    Unknown(String),
+}
+pub(crate) fn probe_subtree_journal_durable(common: &Path, key: &str) -> JournalDurableState {
+    let read = || {
+        let _guard = acquire_journal_lock(common)?;
+        list_entries(common)
+    };
+    match read() {
+        Ok(entries) => match entries
+            .iter()
+            .find(|e| e.idempotency_key.as_deref() == Some(key))
+        {
+            Some(e) => JournalDurableState::Durable(e.op_id.clone()),
+            None => JournalDurableState::NotPublished,
+        },
+        Err(e) => JournalDurableState::Unknown(e.to_string()),
+    }
+}
+/// Append the whole subtree operation atomically as one undo step.
+/// ```
+/// let _ = vibe_wt::ops_journal::record_subtree_journal;
+/// ```
+pub fn record_subtree_journal(
+    common: &Path,
+    verb: JournalVerb,
+    summary: String,
+    payload: SubtreeUndoPayload,
+    backup_refs: Vec<String>,
+    group_id: Option<String>,
+) -> WtResult<String> {
+    if !matches!(
+        (&verb, &payload),
+        (JournalVerb::SubtreeCopy, SubtreeUndoPayload::Copy { .. })
+            | (JournalVerb::SubtreeMove, SubtreeUndoPayload::Move { .. })
+    ) {
+        return Err(invalid("subtree verb/payload mismatch"));
+    }
+    let mut e = JournalEntry::new(verb, true, summary);
+    e.subtree_payload = Some(payload);
+    e.backup_refs = backup_refs;
+    e.group_id = group_id;
+    append_entry(common, &e)
+}
 use std::sync::atomic::{AtomicU64, Ordering};
 const DIR: &str = "vwt/in-flight-backups";
 #[derive(Serialize, Deserialize)]
@@ -161,8 +228,10 @@ pub(crate) fn record_merge_journal(
     r: &crate::MergeReport,
     source: PathBuf,
     before: String,
+    after: String,
     target_backup: Option<String>,
     removed: &[crate::ops_remove::RemovedNodeSummary],
+    extra: MergeUndoExtra,
 ) -> WtResult<String> {
     let mut e = JournalEntry::new(
         JournalVerb::Merge,
@@ -170,16 +239,51 @@ pub(crate) fn record_merge_journal(
         format!("merged {} into {}", r.source_branch, r.target_branch),
     );
     e.branch = Some(r.source_branch.clone());
+    e.group_id = r.group_id.clone();
+    e.backup_refs.extend(
+        extra
+            .extra_deleted_branches
+            .iter()
+            .map(|b| b.backup_ref.clone()),
+    );
+    e.merge_extra = Some(extra);
     e.worktree_path = Some(source);
+    e.after_oid = Some(after);
     e.before_oid = Some(before);
-    e.after_oid = Some(r.new_target_oid.clone());
     e.target_before_oid = Some(r.old_target_oid.clone());
-    e.target_after_oid = e.after_oid.clone();
+    e.target_after_oid = Some(r.new_target_oid.clone());
     e.target_branch = Some(r.target_branch.clone());
     e.target_worktree_path = r.target_worktree_synced.clone();
     e.backup_refs.extend(r.backup_ref.clone());
     e.backup_refs.extend(target_backup);
     nodes(&mut e, removed)?;
+    record(common, &e)
+}
+pub(crate) fn record_deferred_merge_journal(
+    common: &Path,
+    r: &crate::MergeReport,
+    source_oid: String,
+    target_backup: String,
+) -> WtResult<String> {
+    let mut e = JournalEntry::new(
+        JournalVerb::Merge,
+        true,
+        format!("merged {} into {}", r.source_branch, r.target_branch),
+    );
+    e.branch = Some(r.source_branch.clone());
+    e.before_oid = Some(source_oid.clone());
+    e.after_oid = Some(source_oid);
+    e.target_branch = Some(r.target_branch.clone());
+    e.target_before_oid = Some(r.old_target_oid.clone());
+    e.target_after_oid = Some(r.new_target_oid.clone());
+    e.target_worktree_path = r.target_worktree_synced.clone();
+    e.backup_refs.extend(r.backup_ref.clone());
+    e.backup_refs.push(target_backup);
+    e.group_id = r.group_id.clone();
+    e.merge_extra = Some(MergeUndoExtra {
+        deferred_source_only: true,
+        ..Default::default()
+    });
     record(common, &e)
 }
 pub(crate) fn record_publish_journal(
@@ -349,4 +453,74 @@ pub(crate) fn linked_fixture() -> (tempfile::TempDir, RepoContext, PathBuf) {
     })
     .unwrap();
     (t, repo, linked)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingEndpointView {
+    root: PathBuf,
+    admin: PathBuf,
+    branch: String,
+    oid: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingPromoteView {
+    id: String,
+    a: PendingEndpointView,
+    b: PendingEndpointView,
+    phase: String,
+    #[serde(default)]
+    undo_of_op_id: Option<String>,
+}
+pub(crate) struct PendingPromoteProtection {
+    pub(crate) idempotency_key: String,
+    pub(crate) undo_of_op_id: Option<String>,
+    pub(crate) exchange_refs: Vec<String>,
+}
+pub(crate) fn read_pending_promote_readonly(
+    common: &Path,
+) -> WtResult<Option<PendingPromoteProtection>> {
+    let bad = |reason: String| WtError::InvalidInput {
+        field: "promote-journal".into(),
+        reason,
+    };
+    let Some(bytes) = read_optional(common, "vwt/journal/promote.json", 1024 * 1024)
+        .map_err(|e| bad(e.to_string()))?
+    else {
+        return Ok(None);
+    };
+    let v: PendingPromoteView = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
+    if v.undo_of_op_id
+        .as_ref()
+        .is_some_and(|s| s.trim().is_empty())
+        || backup_refs::parse_promote_exchange_id(&v.id).is_none()
+        || !matches!(
+            v.phase.as_str(),
+            "planned" | "detach-b" | "switch-a" | "switch-b" | "done"
+        )
+        || v.a.root == v.b.root
+        || v.a.branch == v.b.branch
+        || [&v.a, &v.b].iter().any(|e| {
+            !e.root.is_absolute()
+                || !e.admin.is_absolute()
+                || e.branch.trim().is_empty()
+                || crate::git::validate_branch_name(&e.branch).is_err()
+                || !backup_refs::valid_oid(&e.oid)
+        })
+    {
+        return Err(bad("invalid promotion state".into()));
+    }
+    if v.phase == "done" {
+        return Ok(None);
+    }
+    let mut refs = Vec::new();
+    for (side, e) in [("a", v.a), ("b", v.b)] {
+        refs.extend(backup_refs::exchange_names(&e.branch, &v.id, side));
+    }
+    Ok(Some(PendingPromoteProtection {
+        idempotency_key: format!("promote:{}", v.id),
+        undo_of_op_id: v.undo_of_op_id,
+        exchange_refs: refs,
+    }))
 }

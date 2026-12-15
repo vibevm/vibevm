@@ -1,5 +1,6 @@
 //! Schema v1. The pending map is intentionally separate from live edges.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
+pub use super::places_branches::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -104,6 +105,10 @@ pub struct FamilyDocument {
     #[serde(deserialize_with = "Option::deserialize")]
     pub prev_sha256: Option<String>,
     pub next_id: u64,
+    #[serde(default, deserialize_with = "super::validate::unique_map")]
+    pub places: BTreeMap<String, PlaceRecord>,
+    #[serde(default, deserialize_with = "super::validate::unique_map")]
+    pub branches: BTreeMap<String, BranchRecord>,
     #[serde(deserialize_with = "super::validate::unique_map")]
     pub nodes: BTreeMap<String, FamilyNode>,
     #[serde(deserialize_with = "super::validate::unique_map")]
@@ -112,13 +117,31 @@ pub struct FamilyDocument {
 impl Default for FamilyDocument {
     fn default() -> Self {
         Self {
-            schema: 1,
+            schema: FAMILY_SCHEMA_VERSION,
             revision: 0,
             prev_sha256: None,
             next_id: 1,
+            places: BTreeMap::new(),
+            branches: BTreeMap::new(),
             nodes: BTreeMap::new(),
             pending: BTreeMap::new(),
         }
+    }
+}
+
+impl FamilyDocument {
+    /// Rebuild the legacy view from the authoritative physical places.
+    /// ```
+    /// let mut d = vibe_wt::family::FamilyDocument::default();
+    /// d.sync_legacy_nodes();
+    /// assert!(d.nodes.is_empty());
+    /// ```
+    pub fn sync_legacy_nodes(&mut self) {
+        self.nodes = self
+            .places
+            .iter()
+            .map(|(id, p)| (id.clone(), p.to_legacy_node()))
+            .collect();
     }
 }
 

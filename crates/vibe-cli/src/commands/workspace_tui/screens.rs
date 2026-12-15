@@ -1,6 +1,7 @@
 //! Workspace navigation catalogue. Text input never passes through the command matcher.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{PathBuf, UiLang};
+use crate::commands::tree::tui::{settings::keyboard_layout::EffectiveLayoutMap, theme::Role};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as M};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -10,28 +11,117 @@ pub(crate) enum Screen {
     Files,
     Repos,
     Network,
+    #[serde(rename = "contributions", alias = "contribute")]
     Contribute,
     Settings,
+    Projects,
+    Bookmarks,
+    Commit,
+    Log,
+    Branches,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScreenBlock {
+    Projects,
+    Worktrees,
+    Packages,
+    Settings,
+}
+impl ScreenBlock {
+    pub(crate) fn role(self) -> Role {
+        match self {
+            Self::Projects => Role::Gold,
+            Self::Worktrees => Role::Foam,
+            Self::Packages => Role::Accent,
+            Self::Settings => Role::Rose,
+        }
+    }
 }
 impl Screen {
-    pub const ORDER: [Self; 7] = [
-        Self::Tree,
-        Self::Worktrees,
+    pub const ORDER: [Self; 12] = [
+        Self::Projects,
+        Self::Bookmarks,
+        Self::Contribute,
         Self::Files,
+        Self::Commit,
+        Self::Log,
+        Self::Worktrees,
+        Self::Branches,
+        Self::Tree,
         Self::Repos,
         Self::Network,
-        Self::Contribute,
         Self::Settings,
     ];
-    pub fn digit(self) -> char {
-        (b'1'
-            + Self::ORDER
-                .iter()
-                .position(|v| *v == self)
-                .unwrap_or_default() as u8) as char
+    pub fn block(self) -> ScreenBlock {
+        match self {
+            Self::Projects | Self::Bookmarks | Self::Contribute => ScreenBlock::Projects,
+            Self::Files | Self::Commit | Self::Log | Self::Worktrees | Self::Branches => {
+                ScreenBlock::Worktrees
+            }
+            Self::Tree | Self::Repos | Self::Network => ScreenBlock::Packages,
+            Self::Settings => ScreenBlock::Settings,
+        }
     }
-    pub fn from_digit(c: char) -> Option<Self> {
+    pub fn is_stub(self) -> bool {
+        matches!(
+            self,
+            Self::Projects | Self::Bookmarks | Self::Commit | Self::Log
+        )
+    }
+    pub fn is_slot_screen(self) -> bool {
+        matches!(self, Self::Files | Self::Worktrees | Self::Branches)
+    }
+    pub fn digit(self) -> char {
+        match self {
+            Self::Projects | Self::Bookmarks | Self::Contribute => '1',
+            Self::Files => '2',
+            Self::Commit => '3',
+            Self::Log => '4',
+            Self::Worktrees => '5',
+            Self::Branches => '6',
+            Self::Tree => '7',
+            Self::Repos => '8',
+            Self::Network => '9',
+            Self::Settings => '0',
+        }
+    }
+    pub fn from_unshifted_digit(c: char, active: Self) -> Option<Self> {
+        if c == '1' {
+            return Some(match active {
+                Self::Contribute => Self::Projects,
+                Self::Projects => Self::Bookmarks,
+                _ => Self::Contribute,
+            });
+        }
         Self::ORDER.iter().copied().find(|s| s.digit() == c)
+    }
+    pub fn from_shift_digit(digit: u8) -> Option<Self> {
+        match digit {
+            1 => Some(Self::Projects),
+            2 => Some(Self::Bookmarks),
+            3 => Some(Self::Contribute),
+            _ => None,
+        }
+    }
+    pub fn key_badge(self, layout: &EffectiveLayoutMap) -> String {
+        match self {
+            Self::Projects => layout.badge_for_projects_tab(1),
+            Self::Bookmarks => layout.badge_for_projects_tab(2),
+            Self::Contribute => layout.badge_for_projects_tab(3),
+            _ => self.digit().to_string(),
+        }
+    }
+    pub fn stub_description(self, l: UiLang) -> Option<&'static str> {
+        Some(match self {
+            Self::Projects => l.tr("Projects — not available yet", "Проекты — пока недоступно"),
+            Self::Bookmarks => l.tr(
+                "Bookmarks — not available yet",
+                "Закладки — пока недоступно",
+            ),
+            Self::Commit => l.tr("Commit — not available yet", "Коммит — пока недоступно"),
+            Self::Log => l.tr("Log — not available yet", "Журнал — пока недоступно"),
+            _ => return None,
+        })
     }
     pub fn available(self, project: bool) -> bool {
         self != Self::Tree || project
@@ -60,7 +150,12 @@ impl Screen {
             (Self::Network, true) => l.tr("Net", "Сеть"),
             (Self::Network, false) => l.tr("Network", "Сеть"),
             (Self::Contribute, true) => l.tr("Contrib", "Вклад"),
-            (Self::Contribute, false) => l.tr("Contribute", "Контрибьютор"),
+            (Self::Contribute, false) => l.tr("Contributions", "Вклад"),
+            (Self::Projects, _) => l.tr("Projects", "Проекты"),
+            (Self::Bookmarks, _) => l.tr("Bookmarks", "Закладки"),
+            (Self::Commit, _) => l.tr("Commit", "Коммит"),
+            (Self::Log, _) => l.tr("Log", "Журнал"),
+            (Self::Branches, _) => l.tr("Branches", "Ветки"),
             (Self::Settings, true) => l.tr("Prefs", "Настр."),
             (Self::Settings, false) => l.tr("Settings", "Настройки"),
         }

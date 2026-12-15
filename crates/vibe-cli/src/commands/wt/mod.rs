@@ -138,7 +138,7 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         {
             if !ctx.is_quiet() {
                 eprintln!(
-                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap, sleep, wake\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each\n\nRun `vibe wt --help` for all commands and options."
+                    "Usage: vibe wt <command>\n\n  Worktrees:             switch, init, remove, relocate, swap, sleep, wake, branch\n  Changes & Integration: diff, squash, rebase, advance, merge, publish\n  Inspection & Recovery: status, list, family, undo, trash, df, doctor\n  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each\n\nRun `vibe wt --help` for all commands and options."
                 );
             }
             return Ok(2);
@@ -237,7 +237,42 @@ fn run_inner(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
                     })
                     .collect::<String>()
             };
-            if report.get("worktree_path").is_some() {
+            if report["in_place"].as_bool() == Some(true) {
+                let dry = report["dry_run"].as_bool() == Some(true);
+                let label = text("place_label");
+                let id = text("place_id");
+                let place_ref = if label.is_empty() || label == id {
+                    id
+                } else {
+                    format!("{label} ({id})")
+                };
+                println!(
+                    "{} place {} to branch {}\n  path: {}",
+                    if dry { "Would switch" } else { "Switched" },
+                    place_ref,
+                    text("branch"),
+                    text("target_path")
+                );
+                if let Some(warning) = report["resource_state_warning"].as_str() {
+                    for (i, line) in warning.lines().enumerate() {
+                        let line: String = line
+                            .chars()
+                            .flat_map(|ch| {
+                                if ch.is_control() {
+                                    ch.escape_default().collect::<Vec<_>>()
+                                } else {
+                                    vec![ch]
+                                }
+                            })
+                            .collect();
+                        eprintln!(
+                            "{}{}",
+                            if i == 0 { "Warning: " } else { "" },
+                            line.replace("vwt resources recreate ", "vibe wt resources recreate ")
+                        );
+                    }
+                }
+            } else if report.get("worktree_path").is_some() {
                 println!(
                     "{} {} (slot {})",
                     if report["dry_run"].as_bool() == Some(true) {

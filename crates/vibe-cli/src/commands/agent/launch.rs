@@ -1,22 +1,17 @@
 //! Resolve launchers and compose PROP-076 delivery independently of the child working directory.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH");
-
-use std::path::{Path, PathBuf};
-
+use super::launchers;
+use crate::commands::app::global;
+use crate::commands::prompt;
+use crate::output;
 use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
 use vibe_app::{AgentsConfig, AppError};
 use vibe_core::manifest::TargetOs;
 use vibe_workspace::boot_artifacts::build_node_prompt;
 use vibe_workspace::system_prompt::{
     CodexProfile, HarnessKind, build_remedy, host_mismatch_warning, worker_prefix_flags,
 };
-
-use crate::commands::app::global;
-use crate::commands::prompt;
-use crate::output;
-
-use super::launchers;
-
 #[path = "launch/agent_types.rs"]
 mod agent_types;
 #[path = "launch/prefix_flags.rs"]
@@ -133,6 +128,41 @@ pub(crate) fn launch_at(
     disposition: LaunchDisposition,
     lease_owners: Option<&str>,
 ) -> Result<ChildOutcome> {
+    launch_at_with_hook(
+        ctx,
+        target_dir,
+        source_root,
+        source_kind,
+        pending_donor,
+        request,
+        disposition,
+        lease_owners,
+        None,
+    )
+}
+
+pub(crate) fn launch_at_with_hook(
+    ctx: &output::Context,
+    target_dir: &Path,
+    source_root: &Path,
+    source_kind: &str,
+    pending_donor: Option<&Path>,
+    request: Request,
+    disposition: LaunchDisposition,
+    lease_owners: Option<&str>,
+    before_exec: Option<&mut dyn FnMut() -> Result<()>>,
+) -> Result<ChildOutcome> {
+    let hook = std::cell::RefCell::new(before_exec);
+    let fire = || -> Result<()> {
+        if let Some(f) = hook.borrow_mut().take() {
+            f()?;
+        }
+        Ok(())
+    };
+    let launch_sel = |s: super::native::hermes_selected::Selection, p: Option<&Path>| {
+        fire()?;
+        s.launch(p)
+    };
     let Request {
         name,
         prefix: options,
@@ -157,6 +187,7 @@ pub(crate) fn launch_at(
         lease_owners,
     };
     let exec = |kind, command: &[String], env: &[_], scrub: &[&str]| {
+        fire()?;
         process::execute(disposition, &child_env, kind, command, env, scrub)
     };
     let mut native_arguments = launcher.command[1..].to_vec();
@@ -225,6 +256,7 @@ pub(crate) fn launch_at(
             super::program::locate(launcher.command.first().context("empty Hermes launcher")?)?;
         // Explicit transport is not prompt delivery: never compose, bind a
         // plugin, or silently enter this route after a delivery failure.
+        fire()?;
         return super::native::hermes_ready_session::run(
             settings.path(),
             &program,
@@ -266,7 +298,7 @@ pub(crate) fn launch_at(
                 ctx.diagnostic(&format!(
                     "selected Hermes project prefix unavailable; native read delivery only ({error})"
                 ));
-                return selection.launch(None);
+                return launch_sel(selection, None);
             }
             return soft(
                 &launcher,
@@ -283,7 +315,7 @@ pub(crate) fn launch_at(
     if let Some(note) = policy.read_note() {
         hints(ctx, &[note]);
         if let Some(selection) = native_selection {
-            return selection.launch(None);
+            return launch_sel(selection, None);
         }
         agent_types::withdraw(ctx, launcher.kind, &selected);
         return exec(
@@ -307,7 +339,7 @@ pub(crate) fn launch_at(
             ctx.diagnostic(&format!(
                 "selected Hermes project prefix could not be built; native read delivery only ({error})"
             ));
-            return selection.launch(None);
+            return launch_sel(selection, None);
         }
         agent_types::withdraw(ctx, launcher.kind, &selected);
         return soft(
@@ -332,7 +364,7 @@ pub(crate) fn launch_at(
                 ctx.diagnostic(&format!(
                     "selected Hermes project prefix unavailable; native read delivery only ({error})"
                 ));
-                return selection.launch(None);
+                return launch_sel(selection, None);
             }
             agent_types::withdraw(ctx, launcher.kind, &selected);
             return soft(
@@ -356,11 +388,12 @@ pub(crate) fn launch_at(
                 policy.carrier,
                 settings.path(),
                 &rest,
+                &fire,
                 exec,
             );
         }
         if let Some(selection) = native_selection {
-            return selection.launch(None);
+            return launch_sel(selection, None);
         }
         hints(
             ctx,
@@ -376,7 +409,7 @@ pub(crate) fn launch_at(
 
     if let Some(selection) = native_selection {
         let prefix = prompt::native_launch_lane(ctx, &selected)?;
-        return selection.launch(Some(&prefix));
+        return launch_sel(selection, Some(&prefix));
     }
 
     if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {

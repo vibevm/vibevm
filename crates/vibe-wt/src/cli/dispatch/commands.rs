@@ -5,7 +5,6 @@ use crate::cli::{EvalArgs, HooksSubcommand, ListArgs, StepSubcommand, TrashSubco
 use crate::{RepoContext, ResolvedConfig, ops_relocate};
 use serde_json::{Value, json};
 use std::time::Duration;
-
 fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
     match crate::family::ensure_initialized(&repo.git_common_dir) {
         Ok(_) => Ok(()),
@@ -18,8 +17,10 @@ fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
         Err(e) => Err(e),
     }
 }
-
 pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResult<()> {
+    if matches!(command, WtCommand::Undo(_)) {
+        crate::family::FamilyStore::new(&RepoContext::discover(cwd)?.git_common_dir).read()?;
+    }
     let all = match command {
         WtCommand::List(c) => Some(c.all),
         _ => None,
@@ -50,7 +51,8 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         WtCommand::Publish(c) => !c.dry_run,
         WtCommand::Swap(c) => !c.dry_run,
         WtCommand::Relocate(c) => !c.dry_run,
-        WtCommand::Status(_)
+        WtCommand::Branch(_)
+        | WtCommand::Status(_)
         | WtCommand::Undo(_)
         | WtCommand::Resources(_)
         | WtCommand::Sleep(_)
@@ -393,6 +395,9 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
 
 pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
     match cmd {
+        WtCommand::Branch(b) => b.is_preview(),
+        WtCommand::Copy(a) => a.dry_run,
+        WtCommand::Move(a) => a.dry_run,
         WtCommand::Trash(c) => matches!(
             c.action,
             TrashSubcommand::Empty { dry_run: true, .. }
@@ -411,7 +416,11 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         WtCommand::Sleep(c) => c.dry_run,
         WtCommand::Prune(c) => c.dry_run,
         WtCommand::Resources(c) => {
-            matches!(c.action, crate::cli::ResourcesSubcommand::Status { .. })
+            matches!(
+                c.action,
+                crate::cli::ResourcesSubcommand::Status { .. }
+                    | crate::cli::ResourcesSubcommand::Recreate { dry_run: true, .. }
+            )
         }
         WtCommand::Undo(c) => c.dry_run || c.list,
         WtCommand::Merge(c) => c.dry_run,
@@ -452,24 +461,25 @@ pub(super) fn dispatch_dry_run(
         }
     }
     match command {
+        WtCommand::Branch(b) => crate::cli::branch::run(cwd, env, b, policy),
+        WtCommand::Copy(a) => crate::cli::subtree::run_copy(cwd, env, a, policy),
+        WtCommand::Move(a) => crate::cli::subtree::run_move(cwd, env, a, policy),
+        WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
+            let r = crate::preview_switch_in_place(
+                cwd,
+                env,
+                &crate::cli::branch::options(c, yes, false)?,
+            )?;
+            if let Some(f) = ready {
+                f(Some(cwd), None, None, &report_value(&r)?)
+            } else {
+                crate::cli::branch::print_preview(&r, policy)
+            }
+        }
         WtCommand::Init(c) => render_w4::init_preview(cwd, env, c, yes, policy, ready),
         WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
-        WtCommand::Prune(c) => {
-            let r = run_prune_observed(
-                cwd,
-                env,
-                &PruneOptions {
-                    dry_run: true,
-                    min_age_secs: parse_duration_secs(&c.min_age)?,
-                    foreground: c.foreground,
-                    yes,
-                    is_tty: false,
-                },
-                None,
-            )?;
-            render_w4::prune(&r, env, policy, false)
-        }
+        WtCommand::Prune(c) => prune_command(cwd, env, c, yes, false, policy, false, None),
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
         WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),
         WtCommand::Rebase(c) => verbs::rebase(cwd, env, c, policy, false),
@@ -547,6 +557,9 @@ pub(super) fn dispatch_dry_run(
             })
         }
         WtCommand::Merge(c) => {
+            if render_w1::print_special_merge_preview(cwd, env, &c, policy)? {
+                return Ok(());
+            }
             let opts = MergeOptions {
                 target: c.target.or(c.named_target),
                 rebase: c.rebase,
@@ -563,5 +576,13 @@ pub(super) fn dispatch_dry_run(
             })
         }
         _ => unreachable!(),
+    }
+}
+
+pub(super) fn exit_status(result: WtResult<()>) -> WtResult<i32> {
+    match result {
+        Ok(()) => Ok(0),
+        Err(WtError::CommandExit { code, .. }) => Ok(code.unwrap_or(1)),
+        Err(e) => Err(e),
     }
 }

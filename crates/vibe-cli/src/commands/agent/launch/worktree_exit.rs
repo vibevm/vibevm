@@ -344,87 +344,204 @@ pub(crate) fn finish(
     mods: &WorktreeMods,
     child: ChildOutcome,
     active_agent_lease: vibe_wt::lease::ActiveAgentLease,
+    fanout: Option<&crate::commands::wt::agent::agent_fanout::LaunchedFanoutContext>,
 ) -> Result<i32> {
-    let interactive = is_interactive_session(ctx);
-    let mut strategy = mods.strategy;
-    let mut effective_choice_made = mods.explicit_strategy && strategy != Strategy::Ask;
-    if child.interrupted
-        || (child.code != 0 && !(mods.force_remove && strategy == Strategy::Remove))
-    {
-        if strategy != Strategy::Keep {
+    use crate::commands::wt::agent::agent_fanout::{
+        HeldSessionGuard, default_cleanup, persist_terminal,
+    };
+    use vibe_wt::ops_inspect::{
+        AgentFanoutState as S, UnchangedVerdict as V, evaluate_unchanged_for_autoclean,
+    };
+    let mut session_guard = HeldSessionGuard::Agent(active_agent_lease);
+    let mut ledger_finalized = false;
+    let result: Result<i32> = (|| {
+        let mut precomputed_changed_reason = None;
+        let mut force_keep_after_cleanup_err = false;
+        if child.code == 0
+            && !child.interrupted
+            && !mods.explicit_strategy
+            && lease.owned()
+            && let Some(code) = default_cleanup(
+                ctx,
+                repo,
+                env,
+                lease,
+                yes,
+                fanout,
+                &mut session_guard,
+                &mut ledger_finalized,
+                &mut precomputed_changed_reason,
+                &mut force_keep_after_cleanup_err,
+            )?
+        {
+            return Ok(code);
+        }
+        let interactive = is_interactive_session(ctx);
+        let mut strategy = mods.strategy;
+        let mut effective_choice_made = mods.explicit_strategy && strategy != Strategy::Ask;
+        if child.interrupted
+            || (child.code != 0 && !(mods.force_remove && strategy == Strategy::Remove))
+        {
+            if strategy != Strategy::Keep {
+                effective_choice_made = false;
+            }
+            strategy = Strategy::Keep;
+        }
+        if let Err(e) = lease.verify(repo) {
             effective_choice_made = false;
+            if strategy != Strategy::Keep {
+                let clean = crate::commands::wt::sanitize_wt_anyhow(e);
+                eprintln!("Worktree retained: {clean}");
+            }
+            strategy = Strategy::Keep;
         }
-        strategy = Strategy::Keep;
-    }
-    if let Err(e) = lease.verify(repo) {
-        effective_choice_made = false;
-        if strategy != Strategy::Keep {
-            let clean = crate::commands::wt::sanitize_wt_anyhow(e);
-            eprintln!("Worktree retained: {clean}");
+        if force_keep_after_cleanup_err {
+            strategy = Strategy::Keep;
         }
-        strategy = Strategy::Keep;
-    }
-    if strategy == Strategy::Ask {
-        strategy = Strategy::Keep;
-        if interactive {
-            let mut options = vec![("Keep", Strategy::Keep)];
-            if !lease.is_primary
-                && lease.branch != lease.launch_base_branch
-                && !lease.dirty(repo)?
-                && branch_oid(repo, &lease.launch_base_branch)? == lease.launch_base_oid
-                && vibe_wt::is_branch_integrated_into(
+        if strategy == Strategy::Ask {
+            strategy = Strategy::Keep;
+            if interactive {
+                let mut options = vec![("Keep", Strategy::Keep)];
+                if !lease.is_primary
+                    && lease.branch != lease.launch_base_branch
+                    && !lease.dirty(repo)?
+                    && branch_oid(repo, &lease.launch_base_branch)? == lease.launch_base_oid
+                    && vibe_wt::is_branch_integrated_into(
+                        repo,
+                        &lease.launch_base_branch,
+                        &lease.branch,
+                    )?
+                {
+                    options.push(("Merge", Strategy::Merge));
+                }
+                if lease.owned() {
+                    options.push(("Remove", Strategy::Remove));
+                }
+                let names = options.iter().map(|(name, _)| name).collect::<Vec<_>>();
+                if let Some(i) =
+                    dialoguer::Select::with_theme(&dialoguer::theme::ColorfulTheme::default())
+                        .with_prompt("After agent exit")
+                        .items(&names)
+                        .default(0)
+                        .interact_opt()?
+                    && lease.verify(repo).is_ok()
+                {
+                    effective_choice_made = true;
+                    strategy = options[i].1;
+                }
+            }
+        }
+        if lease.owned() && effective_choice_made && lease.verify(repo).is_ok() {
+            vibe_wt::lifetime::mark_agent_exit_choice_recorded(&repo.git_common_dir, &lease.path)?;
+        }
+        let verdict = if fanout.is_some()
+            && !child.interrupted
+            && child.code == 0
+            && precomputed_changed_reason.is_none()
+        {
+            fanout.and_then(|f| {
+                evaluate_unchanged_for_autoclean(
                     repo,
-                    &lease.launch_base_branch,
-                    &lease.branch,
-                )?
-            {
-                options.push(("Merge", Strategy::Merge));
+                    env,
+                    &f.baseline,
+                    lease.child_family_id.as_deref(),
+                )
+                .ok()
+            })
+        } else {
+            None
+        };
+        let (state, detail) = if child.interrupted || child.code != 0 {
+            (
+                S::Interrupted,
+                Some(format!(
+                    "child exited with code {} (interrupted: {})",
+                    child.code, child.interrupted
+                )),
+            )
+        } else {
+            (
+                S::Changed,
+                match strategy {
+                    Strategy::Keep | Strategy::Ask => {
+                        precomputed_changed_reason.or_else(|| match &verdict {
+                            Some(V::Changed { reason }) => Some(reason.clone()),
+                            _ => Some("retained by explicit strategy without file changes".into()),
+                        })
+                    }
+                    Strategy::Merge => Some("merging on exit".into()),
+                    Strategy::Remove => Some("removing on exit".into()),
+                },
+            )
+        };
+        debug_assert!(session_guard.is_held());
+        persist_terminal(repo, fanout, &mut ledger_finalized, state, detail);
+        session_guard.release();
+        match strategy {
+            Strategy::Ask | Strategy::Keep => {
+                if mods.strategy != Strategy::Keep || child.interrupted {
+                    eprintln!(
+                        "Worktree retained{}: {} (review with vwt merge or vwt remove)",
+                        if child.interrupted {
+                            " (run interrupted)"
+                        } else {
+                            ""
+                        },
+                        lease.path.display()
+                    );
+                }
             }
-            if lease.owned() {
-                options.push(("Remove", Strategy::Remove));
-            }
-            let names = options.iter().map(|(name, _)| name).collect::<Vec<_>>();
-            if let Some(i) =
-                dialoguer::Select::with_theme(&dialoguer::theme::ColorfulTheme::default())
-                    .with_prompt("After agent exit")
-                    .items(&names)
-                    .default(0)
-                    .interact_opt()?
-                && lease.verify(repo).is_ok()
-            {
-                effective_choice_made = true;
-                strategy = options[i].1;
+            Strategy::Merge => lease.merge(
+                repo,
+                env,
+                yes,
+                mods.force_merge,
+                mods.strategy == Strategy::Ask,
+                interactive,
+            )?,
+            Strategy::Remove => {
+                let integrated =
+                    is_branch_integrated_into_oid(repo, &lease.branch, &lease.launch_base_oid)?;
+                if let Err(e) = lease.remove(repo, env, yes, mods.force_remove, integrated) {
+                    persist_terminal(
+                        repo,
+                        fanout,
+                        &mut ledger_finalized,
+                        S::Changed,
+                        Some(format!("explicit remove retained: {e:#}")),
+                    );
+                    return Err(e);
+                }
+                if matches!(verdict, Some(V::Unchanged)) {
+                    persist_terminal(
+                        repo,
+                        fanout,
+                        &mut ledger_finalized,
+                        S::UnchangedRemoved,
+                        Some("removed unchanged worktree".into()),
+                    );
+                }
             }
         }
-    }
-    if lease.owned() && effective_choice_made && lease.verify(repo).is_ok() {
-        vibe_wt::lifetime::mark_agent_exit_choice_recorded(&repo.git_common_dir, &lease.path)?;
-    }
-    active_agent_lease.release();
-    match strategy {
-        Strategy::Ask | Strategy::Keep => {
-            if mods.strategy != Strategy::Keep || child.interrupted {
-                eprintln!(
-                    "Worktree retained: {} (review with vwt merge or vwt remove)",
-                    lease.path.display()
-                );
-            }
-        }
-        Strategy::Merge => lease.merge(
+        Ok(child.code)
+    })();
+    if let Err(e) = &result
+        && !ledger_finalized
+    {
+        persist_terminal(
             repo,
-            env,
-            yes,
-            mods.force_merge,
-            mods.strategy == Strategy::Ask,
-            interactive,
-        )?,
-        Strategy::Remove => {
-            let integrated =
-                is_branch_integrated_into_oid(repo, &lease.branch, &lease.launch_base_oid)?;
-            lease.remove(repo, env, yes, mods.force_remove, integrated)?;
-        }
+            fanout,
+            &mut ledger_finalized,
+            if child.interrupted || child.code != 0 {
+                S::Interrupted
+            } else {
+                S::Changed
+            },
+            Some(format!("exit handler error: {e:#}")),
+        );
     }
-    Ok(child.code)
+    session_guard.release();
+    result
 }
 
 // A child which exits abnormally can leave the controlling terminal in raw mode.

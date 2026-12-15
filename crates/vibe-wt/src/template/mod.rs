@@ -95,5 +95,8 @@ pub(crate) fn hook_vars(ctx: &HookContext, phase: HookPhase, common: Option<&str
             vars.insert(key.into(), val);
         }
     }
+    if let Some(reason) = crate::hooks::current_switch_reason() {
+        vars.insert("switch_reason".into(), json!(reason));
+    }
     Value::Object(vars)
 }

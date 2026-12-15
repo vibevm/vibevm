@@ -1,5 +1,4 @@
 //! Screen tabs and input arbitration, shared by live and headless rendering.
-
 use anyhow::Result;
 use rat_salsa::Control;
 use ratatui_core::{
@@ -10,6 +9,7 @@ use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModif
 
 use super::{AppEvent, Screen, WorkspaceApp};
 use crate::commands::tree::tui;
+use tui::settings::physical_input::PhysicalKeyHint;
 
 pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
     let Some(worker) = &mut app.workspace_worker else {
@@ -40,7 +40,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     } else {
         let r = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(1), Constraint::Min(0)])
+            .constraints([Constraint::Length(app.chrome_height()), Constraint::Min(0)])
             .split(area);
         app.draw_chrome(r[0], buf);
         r[1]
@@ -54,6 +54,20 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.mouse.hits.block(area);
     }
     match app.active {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => {
+            super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
+        }
+        Screen::Branches => {
+            app.branches.draw(content, buf, theme, app.lang);
+            app.branches.draw_overlay(
+                area,
+                buf,
+                theme,
+                app.lang,
+                app.chrome_height(),
+                app.is_selector(),
+            );
+        }
         Screen::Worktrees => app.draw_worktrees(content, buf),
         Screen::Files => app.files.draw(
             content,
@@ -130,6 +144,10 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     let mut hits = std::mem::take(&mut app.mouse.hits);
     app.draw_jobs_with_hits(area, buf, &mut hits);
     app.mouse.hits = hits;
+    if let Some(modal) = &app.keyboard_modal {
+        app.mouse.hits.block(area);
+        modal.draw(area, buf, &app.theme, app.lang);
+    }
     if let Some(toast) = &app.flash
         && !toast.is_expired()
         && !area.is_empty()
@@ -142,14 +160,51 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
-    let action = handle_input(event, app)?;
+    handle_with_hint(event, None, app)
+}
+pub(super) fn handle_with_hint(
+    event: &Event,
+    hint: Option<PhysicalKeyHint>,
+    app: &mut WorkspaceApp,
+) -> Result<Control<AppEvent>> {
+    let before = (
+        app.active,
+        app.inventory_gen,
+        app.files.active_root().to_owned(),
+        app.embedded_files.active_root().to_owned(),
+        app.embedded_focused(),
+        app.root.clone(),
+        app.worktrees.active_root_anchor().clone(),
+        app.branches.active_root_anchor().cloned(),
+    );
+    let action = handle_input(event, hint, app);
+    let after = (
+        app.active,
+        app.inventory_gen,
+        app.files.active_root().to_owned(),
+        app.embedded_files.active_root().to_owned(),
+        app.embedded_focused(),
+        app.root.clone(),
+        app.worktrees.active_root_anchor().clone(),
+        app.branches.active_root_anchor().cloned(),
+    );
+    if before != after {
+        app.refresh_header_coords();
+    }
     if app.sync_fts() && app.omni.search.is_open() {
         app.refresh_search_items();
     }
-    Ok(action)
+    action
 }
 
-fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+fn handle_input(
+    event: &Event,
+    hint: Option<PhysicalKeyHint>,
+    app: &mut WorkspaceApp,
+) -> Result<Control<AppEvent>> {
+    if super::keyboard_modal::handle(event, hint, app) {
+        return Ok(Control::Changed);
+    }
     if app.is_selector()
         && matches!(event, Event::Paste(_))
         && !matches!(app.active, Screen::Worktrees | Screen::Files)
@@ -183,16 +238,11 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
             app.edit_event(event, app.worktree_job_running());
             return Ok(Control::Changed);
         }
-        if matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && k.code==KeyCode::Char('o')&& k.modifiers==KeyModifiers::CONTROL)
-        {
-            if app.worktree_job_running() {
-                app.worktree_notice("Worktree operation in progress; subshell refused");
-                return Ok(Control::Changed);
-            }
-            return Ok(
-                app.request_foreground(super::ForegroundRequest::Subshell(app.active_files_cwd()))
-            );
-        }
+    }
+    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('o') && k.modifiers == KeyModifiers::CONTROL)
+        && let Some(result) = super::subshell::handle_ctrl_o(app)
+    {
+        return Ok(result);
     }
     if let Event::Mouse(mouse) = event
         && !app.jobs_open()
@@ -324,6 +374,9 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
         {
             return Ok(Control::Quit);
         }
+        if let Some(result) = app.return_stack_key(*key, captures) {
+            return Ok(result);
+        }
         if !app.is_selector()
             && key.kind == KeyEventKind::Press
             && key.code == KeyCode::Char('C')
@@ -348,7 +401,7 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
         }
         if !captures && key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::ALT {
             let intent = match key.code {
-                KeyCode::Char('2') if app.active == Screen::Tree => match &app.tree_origin {
+                KeyCode::Char('5') if app.active == Screen::Tree => match &app.tree_origin {
                     Some(super::TreeOrigin::Worktrees { common_dir, path }) => {
                         Some(super::NavIntent::FocusWorktree {
                             common_dir: common_dir.clone(),
@@ -384,20 +437,25 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
                 app.project_picker = Some(Default::default());
                 return Ok(Control::Changed);
             }
-            let target = match (key.code, key.modifiers) {
-                (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::ALT) => Screen::from_digit(c),
-                (KeyCode::F(9), KeyModifiers::NONE)
-                    if app.active != Screen::Files && !app.embedded_focused() =>
-                {
-                    Some(Screen::Settings)
-                }
-                (KeyCode::F(4), KeyModifiers::NONE)
-                    if app.active != Screen::Files && !app.embedded_focused() =>
-                {
-                    Some(app.active.next(app.tree.is_some()))
-                }
-                _ => None,
-            };
+            let target =
+                super::keyboard_modal::resolve_header_screen(app, *key, hint).or_else(|| {
+                    match (key.code, key.modifiers) {
+                        (KeyCode::Char(c), KeyModifiers::ALT) => {
+                            Screen::from_unshifted_digit(c, app.active)
+                        }
+                        (KeyCode::F(9), KeyModifiers::NONE)
+                            if !app.active.is_slot_screen() && !app.embedded_focused() =>
+                        {
+                            Some(Screen::Settings)
+                        }
+                        (KeyCode::F(4), KeyModifiers::NONE)
+                            if !app.active.is_slot_screen() && !app.embedded_focused() =>
+                        {
+                            Some(app.active.next(app.tree.is_some()))
+                        }
+                        _ => None,
+                    }
+                });
             if let Some(target) = target {
                 app.navigate(target, super::NavIntent::Plain);
                 return Ok(Control::Changed);
@@ -408,6 +466,9 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
         }
         if app.active == Screen::Worktrees {
             return Ok(app.worktree_key(*key));
+        }
+        if app.active == Screen::Branches {
+            return Ok(app.branches_key(*key));
         }
         if app.active == Screen::Files {
             return Ok(app.file_input(event));
@@ -497,9 +558,11 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
     Ok(Control::Continue)
 }
 
-fn captures(app: &WorkspaceApp) -> bool {
+pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
+        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
+        Screen::Branches => app.branches.captures(),
         Screen::Files => app.files.captures(),
         Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),

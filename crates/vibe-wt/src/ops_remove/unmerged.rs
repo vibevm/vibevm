@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
@@ -318,4 +319,59 @@ pub struct RemovedNodeSummary {
     pub created_from_oid: Option<String>,
     #[serde(default)]
     pub transfer_mode: Option<crate::family::TransferMode>,
+}
+
+pub(crate) fn resolve_remove_target(
+    repo: &RepoContext,
+    cwd: &Path,
+    target: Option<&str>,
+) -> WtResult<WorktreeInfo> {
+    crate::resolve_worktree_selector(repo, cwd, target)
+}
+
+pub(crate) struct PreStageAutocleanCheck {
+    pub(crate) canon_wt: PathBuf,
+    pub(crate) repo: RepoContext,
+    pub(crate) env: WtEnv,
+    pub(crate) baseline: crate::ops_inspect::AgentLaunchBaseline,
+    pub(crate) child_place_id: Option<String>,
+}
+thread_local! {
+    static PRE_STAGE_AUTOCLEAN: std::cell::RefCell<Option<PreStageAutocleanCheck>> = const { std::cell::RefCell::new(None) };
+}
+pub(crate) fn with_pre_stage_autoclean<T>(
+    ctx: PreStageAutocleanCheck,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<PreStageAutocleanCheck>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PRE_STAGE_AUTOCLEAN.with_borrow_mut(|v| *v = self.0.take());
+        }
+    }
+    let _restore = Restore(PRE_STAGE_AUTOCLEAN.replace(Some(ctx)));
+    run()
+}
+pub(crate) fn is_active_autoclean_for(canon_wt: &Path) -> bool {
+    PRE_STAGE_AUTOCLEAN.with_borrow(|v| v.as_ref().is_some_and(|c| c.canon_wt == canon_wt))
+}
+pub(crate) fn verify_pre_stage_autoclean(canon_wt: &Path) -> WtResult<()> {
+    PRE_STAGE_AUTOCLEAN.with_borrow(|v| {
+        if let Some(c) = v.as_ref().filter(|c| c.canon_wt == canon_wt)
+            && let crate::ops_inspect::UnchangedVerdict::Changed { reason } =
+                crate::ops_inspect::evaluate_unchanged_for_autoclean(
+                    &c.repo,
+                    &c.env,
+                    &c.baseline,
+                    c.child_place_id.as_deref(),
+                )?
+        {
+            return Err(WtError::SafetyGate {
+                gate: "autoclean-changed-at-commit-boundary".into(),
+                path: canon_wt.into(),
+                reason,
+            });
+        }
+        Ok(())
+    })
 }

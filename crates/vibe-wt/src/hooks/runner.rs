@@ -294,7 +294,9 @@ fn run_pipeline_inner(
             s.command = ordinal;
             ledger::publish(&h, &mut s, "running")?;
             let step_phase = step.phase.unwrap_or(env.phase);
-            let mut cmd = exec::hook_command(&step.command, step_phase, &env.ctx);
+            let mut cmd = super::with_switch_reason(env.switch_reason.as_deref(), || {
+                exec::hook_command(&step.command, step_phase, &env.ctx)
+            });
             for var in [
                 "VWT_DIRECTIVE_CD_FILE",
                 "VWT_DIRECTIVE_EXEC_FILE",

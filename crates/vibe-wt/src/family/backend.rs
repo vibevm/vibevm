@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 pub(crate) const FAMILY_INIT_MARKER: &str = "vwt_family_v1";
 
-pub(super) fn family_specs() -> [CollectionSpec; 2] {
+pub(super) fn family_specs() -> [CollectionSpec; 4] {
     fn spec(name: &str, index: &[&str], fts: &[&str]) -> CollectionSpec {
         CollectionSpec {
             name: name.into(),
@@ -16,6 +16,16 @@ pub(super) fn family_specs() -> [CollectionSpec; 2] {
         }
     }
     [
+        spec(
+            "places",
+            &["git_id", "parent_place", "label", "path"],
+            &["label", "path", "id"],
+        ),
+        spec(
+            "branches",
+            &["full_ref", "name", "logical_parent", "merge_target"],
+            &["name", "full_ref"],
+        ),
         spec(
             "nodes",
             &["git_id", "parent_id", "branch", "path"],
@@ -73,6 +83,36 @@ pub(super) fn initialize(db: &mut Store, bytes: &[u8]) -> WtResult<u64> {
 }
 
 impl FamilyStore {
+    /// Search physical labels without creating storage.
+    /// ```
+    /// let d = tempfile::tempdir().unwrap();
+    /// assert!(vibe_wt::family::FamilyStore::new(d.path()).search_places("topic", 10).unwrap().is_empty());
+    /// ```
+    pub fn search_places(&self, query: &str, limit: usize) -> WtResult<Vec<super::PlaceRecord>> {
+        let Some(db) = self.existing()? else {
+            return Ok(vec![]);
+        };
+        db.search("places", query, limit)
+            .map_err(db_error)?
+            .into_iter()
+            .map(|v| serde_json::from_value(v).map_err(|e| invalid(e.to_string())))
+            .collect()
+    }
+    /// Search canonical branch records without creating storage.
+    /// ```
+    /// let d = tempfile::tempdir().unwrap();
+    /// assert!(vibe_wt::family::FamilyStore::new(d.path()).search_branches("topic", 10).unwrap().is_empty());
+    /// ```
+    pub fn search_branches(&self, query: &str, limit: usize) -> WtResult<Vec<super::BranchRecord>> {
+        let Some(db) = self.existing()? else {
+            return Ok(vec![]);
+        };
+        db.search("branches", query, limit)
+            .map_err(db_error)?
+            .into_iter()
+            .map(|v| serde_json::from_value(v).map_err(|e| invalid(e.to_string())))
+            .collect()
+    }
     /// Location of the authoritative SQLite document.
     pub fn db_path(&self) -> PathBuf {
         self.common.join("vwt/family-store/family.db")

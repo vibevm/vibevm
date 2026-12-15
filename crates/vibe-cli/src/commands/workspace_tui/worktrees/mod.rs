@@ -11,11 +11,18 @@ use std::collections::{HashMap, HashSet};
 use worktree_identity::ColorToken;
 mod accent;
 mod actions;
+mod columns_view;
 mod dialogs;
 mod executor;
+pub(super) mod merge_modal;
+mod modals;
+mod preview;
 mod recovery;
+mod slot_bridge;
 #[cfg(test)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_merge_modal;
 pub(super) use actions::{WorktreeJobRequest, format_keybar};
 mod bricks;
 mod embedded;
@@ -27,15 +34,18 @@ mod probe;
 mod render;
 mod squarify;
 #[cfg(test)]
+mod tests_d10;
+#[cfg(test)]
 mod tests_embedded;
 #[cfg(test)]
 mod tests_views;
 mod treemap;
-#[derive(Default)]
 pub(super) struct Worktrees {
     pub(crate) selector_prompt: Option<(String, Option<String>)>,
     pub(crate) selector_create: Option<super::SelectorChoice>,
     dialog: Option<dialogs::Dialog>,
+    pub(super) commit_modal: Option<Box<super::changes::ChangesProviderState>>,
+    pub(super) subtree_modal: Option<(PathBuf, String, super::subtree_modal::SubtreeModalState)>,
     model: WorktreeModel,
     selected: Option<SelectionKey>,
     remember: HashMap<PathBuf, PathBuf>,
@@ -47,12 +57,20 @@ pub(super) struct Worktrees {
     embedded_target: Option<SelectionKey>,
     files_focus: bool,
     layout: Layout,
+    dual: slot_engine::DualSlotState,
+    repo_memory: slot_engine::history::RepoSlotMemoryMap,
+    overlay: Option<modals::WorktreeOverlay>,
+    preview_cache: Option<preview::CachedPreview>,
+    columns_mode: bool,
+    filter: String,
 }
 #[derive(Default)]
 struct Layout {
     view: View,
     area: Rect,
     right: Rect,
+    places_rect: Rect,
+    files_rect: Rect,
     tiles: Vec<Tile>,
     order: Vec<usize>,
     pills: Vec<(Rect, char)>,
@@ -67,6 +85,17 @@ struct Tile {
     token: ColorToken,
 }
 impl Worktrees {
+    pub(crate) fn selected_worktree_path(&self) -> Option<PathBuf> {
+        self.cursor().map(|i| self.model.nodes[i].key.path.clone())
+    }
+    pub(crate) fn has_blocking_overlay(&self) -> bool {
+        self.selector_prompt.is_some()
+            || self.selector_create.is_some()
+            || self.dialog.is_some()
+            || self.overlay.is_some()
+            || self.commit_modal.is_some()
+            || self.subtree_modal.is_some()
+    }
     pub(super) fn clear_geometry(&mut self) {
         self.layout = Layout::default();
     }
@@ -80,6 +109,18 @@ impl Worktrees {
     }
     pub(super) fn common_dir(&self) -> Option<&PathBuf> {
         self.model.common.as_ref()
+    }
+    pub(super) fn place_labels(&self) -> impl Iterator<Item = (PathBuf, String)> + '_ {
+        self.model
+            .nodes
+            .iter()
+            .filter(|n| !n.place_label.is_empty())
+            .map(|n| {
+                (
+                    search_worktrees::normalize(&n.key.path),
+                    n.place_label.clone(),
+                )
+            })
     }
     pub(super) fn checkouts(&self) -> impl Iterator<Item = search_worktrees::Checkout> + '_ {
         self.model.nodes.iter().filter_map(|n| {
@@ -122,10 +163,22 @@ impl Worktrees {
             self.zoom.clear();
         }
         self.zoom.retain(|(k, _, _)| model.resolve(k).is_some());
+        self.install_slots(
+            &model,
+            self.model.common.is_some() && same && explicit.is_none(),
+        );
         self.model = model;
         self.selected = None;
         if !stale {
             self.select(selected);
+        }
+        if self.dual.link.linked
+            && let Some(key) = &self.selected
+        {
+            let path = key.path.clone();
+            if !same || explicit.is_some() {
+                self.files_anchor(path);
+            }
         }
         let mut ancestor = self.model.nodes.get(selected).and_then(|n| n.parent);
         while let Some(i) = ancestor {
@@ -254,5 +307,17 @@ impl Worktrees {
         });
         model.finish();
         self.install(model);
+    }
+}
+
+#[cfg(test)]
+mod tests_slot_engine_ui;
+
+#[cfg(test)]
+impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn parity_invalid_create_request(
+        &self,
+    ) -> Result<WorktreeJobRequest> {
+        self.lifecycle_request(actions::WorktreeCommand::Create)
     }
 }

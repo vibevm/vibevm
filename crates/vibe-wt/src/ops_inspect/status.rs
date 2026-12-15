@@ -101,6 +101,8 @@ pub struct StatusTrashSummary {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct StatusReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_fanout: Option<super::AgentFanoutSummary>,
     #[serde(skip)]
     pub unambiguous_selector: Option<String>,
     #[serde(default)]
@@ -186,6 +188,7 @@ fn inspect(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<StatusRepo
     let wt = crate::resolve_worktree_selector(&repo, cwd, target)?;
     let path = git::canonicalize_with_parents(&wt.path);
     s.worktree_path = Some(path.clone());
+    s.agent_fanout = super::read_parent_fanout_summary_readonly(common, &path)?;
     s.is_selected_current = s.caller_worktree_path == s.worktree_path;
     s.is_primary = gates::is_main_worktree(&repo, &path);
     let default = repo.default_branch_with_offline(true)?.branch;

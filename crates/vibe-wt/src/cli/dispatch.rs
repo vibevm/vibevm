@@ -27,6 +27,39 @@ use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use vibe_reflink::LinkMode;
 
+fn prune_command(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::PruneArgs,
+    yes: bool,
+    is_tty: bool,
+    policy: DisplayPolicy,
+    footer: bool,
+    on_removed: Option<&crate::ops_remove::OnRemoved>,
+) -> WtResult<()> {
+    let opts = PruneOptions {
+        dry_run: c.dry_run,
+        min_age_secs: parse_duration_secs(&c.min_age)?,
+        foreground: c.foreground,
+        yes,
+        is_tty,
+    };
+    if !c.branches {
+        let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+        return render_w4::prune(&report, env, policy, footer);
+    }
+    let branches = crate::run_prune_branches(
+        cwd,
+        env,
+        &crate::PruneBranchesOptions {
+            dry_run: opts.dry_run,
+            min_age_secs: opts.min_age_secs,
+        },
+    )?;
+    let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+    render_w4::prune_with_branches(&report, &branches, env, policy, footer)
+}
+
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
 /// ```
@@ -89,7 +122,7 @@ impl HostHooks<'_> {
         env: &WtEnv,
         ready: &ReadyCallback<'_>,
     ) -> WtResult<i32> {
-        exit_status(run(args, env, self, Some(ready)))
+        commands::exit_status(run(args, env, self, Some(ready)))
     }
 }
 
@@ -102,14 +135,7 @@ impl HostHooks<'_> {
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_from_args_with_host(args: WtCli, env: &WtEnv, host: &HostHooks<'_>) -> WtResult<i32> {
-    exit_status(run(args, env, host, None))
-}
-fn exit_status(result: WtResult<()>) -> WtResult<i32> {
-    match result {
-        Ok(()) => Ok(0),
-        Err(WtError::CommandExit { code, .. }) => Ok(code.unwrap_or(1)),
-        Err(e) => Err(e),
-    }
+    commands::exit_status(run(args, env, host, None))
 }
 fn run(
     mut args: WtCli,
@@ -173,6 +199,25 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
+        WtCommand::Move(a) => super::subtree::run_move(&cwd, effective_env, a, policy),
+        WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),
+        WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
+            let opts = super::branch::options(c, args.yes, is_tty)?;
+            let report = crate::run_switch_in_place(&cwd, effective_env, &opts)?;
+            if let Some(f) = ready {
+                f(Some(&cwd), None, None, &report_value(&report)?)?;
+            } else {
+                super::branch::print_switch(&report, policy)?;
+            }
+            if let Some(code) = report.executed_exit_code.filter(|c| *c != 0) {
+                return Err(WtError::CommandExit {
+                    command: opts.execute.first().cloned().unwrap_or_default(),
+                    code: Some(code),
+                });
+            }
+            Ok(())
+        }
         WtCommand::Sleep(c) => render_w4::sleep(&cwd, effective_env, c, policy),
         WtCommand::Wake(c) => render_w4::wake(&cwd, effective_env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(
@@ -316,7 +361,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, policy, args.plain),
+        WtCommand::Family(cmd) => super::family::run(&cwd, effective_env, cmd, policy, args.plain),
         WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
@@ -358,20 +403,28 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Prune(cmd) => {
-            let min_age_secs = parse_duration_secs(&cmd.min_age)?;
-            let opts = PruneOptions {
-                dry_run: cmd.dry_run,
-                min_age_secs,
-                foreground: cmd.foreground,
-                yes: args.yes,
-                is_tty,
-            };
-            let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
-            render_w4::prune(&report, effective_env, policy, footer)
-        }
+        WtCommand::Prune(cmd) => prune_command(
+            &cwd,
+            effective_env,
+            cmd,
+            args.yes,
+            is_tty,
+            policy,
+            footer,
+            host.on_removed,
+        ),
         WtCommand::Merge(cmd) => {
+            crate::ops_merge::target_resolve::validate_branch_merge_cli_flags(
+                cmd.branch.as_deref(),
+                cmd.rebase,
+                cmd.squash,
+                cmd.message.as_deref(),
+                &cmd.carry,
+                cmd.purge_now,
+            )?;
             let opts = MergeOptions {
+                carry_paths: cmd.carry,
+                group_id: None,
                 expected_target_oid: None,
                 target: cmd.target.or(cmd.named_target),
                 rebase: cmd.rebase,
@@ -382,7 +435,23 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?;
+            let report = if let Some(branch) = cmd.branch {
+                crate::ops_merge::run_merge_branch(
+                    &cwd,
+                    effective_env,
+                    &crate::ops_merge::MergeBranchOptions {
+                        source_branch: branch,
+                        target: opts.target.clone(),
+                        expected_target_oid: None,
+                        keep_branch: opts.keep,
+                        group_id: None,
+                        yes: args.yes,
+                        is_tty,
+                    },
+                )?
+            } else {
+                run_merge_with_purge(&cwd, effective_env, &opts, cmd.purge_now)?
+            };
             if policy != DisplayPolicy::Quiet {
                 crate::ops_switch::resources::maybe_auto_prune_after_cli_command(
                     &cwd,

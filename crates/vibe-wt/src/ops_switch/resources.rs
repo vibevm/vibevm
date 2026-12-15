@@ -1,9 +1,118 @@
 #![deny(unsafe_code)]
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
 use super::*;
 use crate::{
     display::DisplayPolicy,
     hooks::{ApprovedHookPlan, resources::*},
 };
+/// Explicit resource teardown and recreation receipt.
+/// ```
+/// use vibe_wt::ResourcesRecreateReport;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ResourcesRecreateReport {
+    pub worktree_path: PathBuf,
+    pub branch: String,
+    pub slot: Option<u32>,
+    pub planned_down: Vec<PlannedResourceCommand>,
+    pub planned_up: Vec<PlannedResourceCommand>,
+    pub unreleased_count: usize,
+    pub dry_run: bool,
+}
+/// Recreate resources explicitly, approving both phases before teardown.
+/// ```
+/// let _ = vibe_wt::run_resources_recreate;
+/// ```
+pub fn run_resources_recreate(
+    cwd: &Path,
+    env: &WtEnv,
+    target: Option<&str>,
+    dry: bool,
+    yes: bool,
+    tty: bool,
+    machine: bool,
+) -> WtResult<ResourcesRecreateReport> {
+    let (repo, path, branch, cfg, slot) = crate::git::audit::without_preview_writes(|| {
+        let r = RepoContext::discover(cwd)?;
+        let wt = crate::resolve_worktree_selector(&r, cwd, target)?;
+        let path = canonicalize_with_parents(&wt.path);
+        let cfg = ResolvedConfig::load(&r, Some(&path), env, &CliConfigOverrides::default())?;
+        let slots = crate::SlotAllocator::new(&r.git_common_dir, &r.repo_name, cfg.port_stride)
+            .list_unlocked()?
+            .into_iter()
+            .map(|s| (s.path, s.slot))
+            .collect();
+        let slot = crate::resolve_effective_port_slot(&r, &slots, &path);
+        Ok((
+            r,
+            path,
+            wt.branch.unwrap_or_else(|| "HEAD".into()),
+            cfg,
+            slot,
+        ))
+    })?;
+    let run = || {
+        let _lease = if dry {
+            crate::lease::ensure_unleased_or_owned_readonly(
+                &repo.git_common_dir,
+                &path,
+                env,
+                "wait for the active agent to finish",
+            )?;
+            None
+        } else {
+            Some(crate::lease::acquire_owner_serialized_lease_guard(
+                &repo.git_common_dir,
+                &path,
+                env,
+                crate::lease::OWNER_SYNC_WAIT,
+                "wait for the active agent to finish",
+            )?)
+        };
+        let default = repo.default_branch_with_offline(true)?.branch;
+        let ctx = context(&repo, &cfg, &path, &branch, &default, slot);
+        let key = repo.git_common_dir.to_string_lossy();
+        let (down, up, count) = if dry {
+            (
+                preview_resources(&cfg.resources, &ctx, Some(&key), true)?,
+                preview_resources(&cfg.resources, &ctx, Some(&key), false)?,
+                0,
+            )
+        } else {
+            let approved = collect_approved_resources(
+                &repo,
+                &cfg.resources,
+                &load_approvals(env)?,
+                yes,
+                tty,
+                true,
+                true,
+            )?;
+            let down = approved.run_down_recording_failures(&repo.git_common_dir, &ctx, machine)?;
+            (
+                down.released,
+                approved.run_up(&ctx, machine)?,
+                down.unreleased.len(),
+            )
+        };
+        Ok(ResourcesRecreateReport {
+            worktree_path: path.clone(),
+            branch: branch.clone(),
+            slot,
+            planned_down: down,
+            planned_up: up,
+            unreleased_count: count,
+            dry_run: dry,
+        })
+    };
+    if dry {
+        crate::git::audit::without_preview_writes(run)
+    } else {
+        run()
+    }
+}
 pub(crate) fn preview_child_protection(
     repo: &RepoContext,
     opts: &SwitchOptions,

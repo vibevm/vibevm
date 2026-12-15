@@ -1,14 +1,18 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+mod branches;
 mod cache_bridge;
 mod cache_ui;
+mod changes;
 mod chrome;
 mod clipboard;
 pub(crate) mod contrib;
 mod contrib_bridge;
+mod header_coords;
 mod help_modal;
 mod jobs;
+mod keyboard_modal;
 mod mouse;
 mod omni;
 mod persistence;
@@ -17,6 +21,7 @@ mod published;
 mod quick_actions;
 pub(crate) mod repos;
 mod result_view;
+mod return_stack;
 mod runtime_project;
 mod search_everywhere;
 mod search_fts;
@@ -29,6 +34,9 @@ mod settings_screen;
 mod share_modal;
 mod shell;
 mod shortcut;
+pub(crate) mod slot_engine;
+mod subshell;
+mod subtree_modal;
 mod task_render;
 mod task_runner;
 #[cfg(test)]
@@ -89,7 +97,14 @@ pub(crate) struct WorkspaceApp {
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
     tree_origin: Option<TreeOrigin>,
+    pub(super) return_stack: return_stack::NavReturnStack,
     checkouts: search_worktrees::CheckoutIndex,
+    header_coords: header_coords::HeaderCoordsCache,
+    keyboard_prefs: super::tree::tui::settings::ui_prefs::KeyboardPrefs,
+    layout_map: super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap,
+    keyboard_modal: Option<keyboard_modal::KeyboardModal>,
+    physical_supported: bool,
+    keyboard_hint_shown: bool,
     inventory_gen: u64,
     search_fts: search_fts::Provider,
     cache: cache_bridge::CachePanel,
@@ -113,6 +128,7 @@ pub(crate) struct WorkspaceApp {
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
     worktrees: worktrees::Worktrees,
+    pub(super) branches: branches::BranchesState,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
     workspace_worker: Option<tui_store::workspace_worker::WorkspaceWorker>,
@@ -149,6 +165,11 @@ impl WorkspaceApp {
         let settings = TreeSettings::new();
         let prefs = settings.load();
         let (_, worktree_prefs) = read_ui_prefs(&prefs);
+        let keyboard_prefs = super::tree::tui::settings::ui_prefs::read_keyboard_prefs(&prefs);
+        let layout_map = super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap::from_ids(
+            &keyboard_prefs.layouts,
+            keyboard_prefs.custom_shift_digits,
+        );
         let theme = settings.theme(&prefs);
         let tree = tree.map(|tree| {
             let mut app = TreeApp::new(tree);
@@ -175,7 +196,14 @@ impl WorkspaceApp {
             composer: Default::default(),
             layout: None,
             tree_origin: None,
+            return_stack: Default::default(),
             checkouts: Default::default(),
+            header_coords: Default::default(),
+            keyboard_prefs,
+            layout_map,
+            keyboard_modal: None,
+            physical_supported: false,
+            keyboard_hint_shown: false,
             inventory_gen: 0,
             search_fts: Default::default(),
             cache: Default::default(),
@@ -199,6 +227,7 @@ impl WorkspaceApp {
             embedded_files: FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None)
                 .with_probe_owner(dir_prober::ProbeOwner::EmbeddedLeft, None),
             worktrees: Default::default(),
+            branches: branches::BranchesState::new(root.clone()),
             prober: Default::default(),
             dir_cache: Default::default(),
             workspace_worker: None,
@@ -212,6 +241,7 @@ impl WorkspaceApp {
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
         }
+        app.refresh_header_coords();
         app
     }
 }
@@ -486,3 +516,9 @@ mod settings_screen_tests;
 #[cfg(test)]
 #[path = "shell_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod tests_header_and_shell;
+
+#[cfg(test)]
+mod tests_return_stack;

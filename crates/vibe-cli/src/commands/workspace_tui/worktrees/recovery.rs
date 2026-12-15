@@ -7,7 +7,16 @@ use vibe_wt::RepoContext;
 
 impl WorktreeJobRequest {
     pub(super) fn victims(&self) -> Vec<&WorktreeTargetRef> {
-        match self.operation {
+        match &self.operation {
+            Operation::MergeBatch(items) => self
+                .batch_targets
+                .iter()
+                .filter(|t| {
+                    items
+                        .iter()
+                        .any(|i| !i.keep && i.worktree_path.as_ref() == Some(&t.canonical_path))
+                })
+                .collect(),
             Operation::Create { .. } | Operation::Merge { keep: true, .. } => vec![],
             Operation::Remove(Removal::Recursive) => std::iter::once(&self.target)
                 .chain(&self.descendants)

@@ -45,12 +45,27 @@ fn line(a: &mut Rect) -> Rect {
     a.height -= r.height;
     r
 }
+fn coordinate(node: &inventory::Node) -> String {
+    let mut coord = if node.place_label.is_empty() {
+        node.label.clone()
+    } else {
+        node.display_coordinate()
+    };
+    if node.label.contains("[locked]") && !coord.contains("[locked]") {
+        coord.push_str(" [locked]");
+    }
+    repos::safe_text(&coord)
+}
 impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn draw_worktrees(
         &mut self,
         mut a: Rect,
         buf: &mut Buffer,
     ) {
+        if self.worktrees.columns_mode {
+            self.draw_worktree_columns(a, buf);
+            return;
+        }
         let selector = self.is_selector();
         let p = self.worktree_prefs;
         let w = &mut self.worktrees;
@@ -143,9 +158,40 @@ impl WorkspaceApp {
                 buf.set_stringn(r.x, r.y, msg, r.width.into(), self.theme.dim());
             }
         }
-        let right = Rect::new(a.x + width, a.y, a.width - width, a.height);
-        l.right = right;
+        let full = a;
+        let mut right = Rect::new(a.x + width, a.y, a.width - width, a.height);
         a.width = width;
+        if w.places_slot_index() == Some(1) {
+            right.x = full.x;
+            a.x = right.right();
+        }
+        if p.right_pane_visible && full.width < 64 {
+            if w.is_files_focused() {
+                right = full;
+                a = Rect::default();
+            } else {
+                a = full;
+                right = Rect::default();
+            }
+            l.pills.clear();
+            buf.set_stringn(
+                bar.x,
+                bar.y,
+                " ".repeat(bar.width as usize),
+                bar.width as usize,
+                self.theme.status_bar(),
+            );
+            buf.set_stringn(
+                bar.x,
+                bar.y,
+                "Tab: switch slot",
+                bar.width as usize,
+                self.theme.status_bar(),
+            );
+        }
+        l.right = right;
+        l.files_rect = right;
+        l.places_rect = a;
         let ascii = self.theme.tier() == Tier::T0;
         let mut info = Rect::default();
         if l.view == View::Treemap {
@@ -252,12 +298,7 @@ impl WorkspaceApp {
                     body.add_modifier(Modifier::BOLD)
                 };
                 let node = &w.model.nodes[tile.id];
-                let title_name = node
-                    .branch
-                    .as_deref()
-                    .map(repos::safe_text)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| node.label.clone());
+                let title_name = coordinate(node);
                 let marker = if active { ">" } else { " " };
                 let title = format!("{marker}{}#{} {title_name}", tile.prefix, node.slot);
                 let Rect {
@@ -304,7 +345,7 @@ impl WorkspaceApp {
                 "{}{}{}",
                 if current && !w.files_focus { ">" } else { " " },
                 tile.prefix,
-                w.model.nodes[tile.id].label
+                coordinate(&w.model.nodes[tile.id])
             );
             buf.set_stringn(r.x, r.y, text, r.width.into(), style);
         }
@@ -318,8 +359,11 @@ impl WorkspaceApp {
             );
         }
         w.layout = l;
-        if self.embedded_visible() {
-            self.sync_embedded();
+        if self.worktrees.dual.quick_preview {
+            if let Some(p) = &self.worktrees.preview_cache {
+                p.draw_quick(right, buf, &self.theme, self.lang);
+            }
+        } else if self.embedded_visible() {
             self.embedded_files
                 .set_host_focused(self.worktrees.files_focus);
             self.embedded_files.draw(

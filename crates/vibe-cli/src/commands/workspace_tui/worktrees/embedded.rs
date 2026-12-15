@@ -2,7 +2,13 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WOR
 use super::*;
 impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn set_embedded_focus(&mut self, focused: bool) {
-        self.worktrees.files_focus = focused;
+        let w = &mut self.worktrees;
+        w.dual.focus = if focused {
+            w.files_slot_index().unwrap_or(0)
+        } else {
+            w.places_slot_index().unwrap_or(0)
+        };
+        w.sync_focus();
     }
     #[cfg(test)]
     pub(in crate::commands::workspace_tui) fn test_files_focus(&self) -> bool {
@@ -19,12 +25,47 @@ impl WorkspaceApp {
     }
     pub(super) fn sync_embedded(&mut self) {
         let w = &mut self.worktrees;
-        if w.selected != w.embedded_target
-            && let Some(key) = &w.selected
-            && self.embedded_files.retarget_left(key.path.clone())
+        if w.dual.link.linked
+            && w.selected != w.embedded_target
+            && let Some(key) = w.selected.clone()
+            && let Some(path) = w.dual.link.follow_place(&key.path, |p| p.is_dir())
+            && self.embedded_files.retarget_left(path.clone())
         {
-            w.embedded_target = Some(key.clone());
+            w.files_anchor(path);
+            w.embedded_target = Some(key);
         }
+        let banner = w.cursor().map(|i| {
+            format!(
+                "{} [{}]",
+                w.model.nodes[i].display_coordinate(),
+                if w.dual.link.linked {
+                    "linked"
+                } else {
+                    "unlinked · F3 relink"
+                }
+            )
+        });
+        self.embedded_files.set_owner_banner(banner);
+        if w.dual.quick_preview && w.preview_cache.as_ref().map(|p| &p.key) != w.selected.as_ref() {
+            self.refresh_place_preview();
+        }
+    }
+    pub(in crate::commands::workspace_tui) fn notify_embedded_navigated(
+        &mut self,
+        _old: PathBuf,
+        new: PathBuf,
+    ) {
+        let w = &mut self.worktrees;
+        if let Some(key) = &w.selected {
+            let root = key.path.clone();
+            w.dual.link.manual_navigation(
+                &root,
+                if new.starts_with(&root) { &root } else { &new },
+                &new,
+            );
+        }
+        w.files_anchor(new);
+        self.sync_embedded();
     }
     pub(in crate::commands::workspace_tui) fn open_worktree_compare(&mut self) {
         let Some(key) = &self.worktrees.selected else {

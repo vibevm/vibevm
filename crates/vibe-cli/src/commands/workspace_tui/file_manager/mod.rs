@@ -1,5 +1,6 @@
 //! File browsing state, independent of the enclosing terminal and shell.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+mod compare_nodes;
 mod hotlist;
 mod input;
 mod menu;
@@ -9,6 +10,7 @@ mod ops;
 mod ops_guard;
 mod pane;
 mod panel_view;
+mod panelize;
 mod render;
 mod viewer;
 use super::{
@@ -25,6 +27,7 @@ use std::{
     sync::mpsc::Receiver,
     time::Instant,
 };
+mod slot_view;
 mod state;
 use ops::dialogs::SingleLinePrompt as Prompt;
 use state::Modal;
@@ -40,6 +43,11 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    slot_state: super::slot_engine::DualSlotState,
+    owner_banner: Option<String>,
+    columns_mode: bool,
+    tree_columns: u8,
+    column_cache: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, bool)>>,
     dir_sizes: std::collections::HashMap<PathBuf, u64>,
     sizing: Option<(PathBuf, std::thread::JoinHandle<anyhow::Result<u64>>)>,
     shell: Option<(String, Receiver<anyhow::Result<Vec<u8>>>)>,
@@ -62,8 +70,32 @@ pub(super) struct FileManagerWidget {
     compare: Option<Receiver<anyhow::Result<PathBuf>>>,
 }
 impl FileManagerWidget {
+    pub(crate) fn focus_index(&self) -> usize {
+        self.focus
+    }
+    pub(crate) fn set_focus_index(&mut self, index: usize) {
+        self.focus = if self.mode == FileManagerMode::DualPane {
+            index.min(1)
+        } else {
+            0
+        };
+        self.sync_slots();
+    }
+    #[cfg(test)]
+    pub(crate) fn set_busy_for_test(&mut self) {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        self.op = Some(rx);
+    }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            slot_state: super::slot_engine::DualSlotState::for_files(
+                left.clone(),
+                right.clone().unwrap_or_else(|| left.clone()),
+            ),
+            owner_banner: None,
+            columns_mode: false,
+            tree_columns: 2,
+            column_cache: Default::default(),
             dir_sizes: Default::default(),
             sizing: None,
             shell: None,
@@ -121,6 +153,7 @@ impl FileManagerWidget {
         self.hits.clear();
         self.last_click = None;
         self.status.clear();
+        self.sync_slots();
         true
     }
     pub(crate) fn retarget_dual(&mut self, left: PathBuf, right: PathBuf) -> bool {
@@ -129,6 +162,7 @@ impl FileManagerWidget {
         }
         self.panes[1].enter(right);
         self.mode = FileManagerMode::DualPane;
+        self.sync_slots();
         true
     }
     pub(super) fn active_root(&self) -> &Path {
@@ -345,6 +379,7 @@ impl FileManagerWidget {
             };
             changed = true
         }
+        self.sync_slots();
         changed
     }
 }
@@ -385,3 +420,6 @@ fn wtw1_busy_retarget_keeps_receiver_and_both_roots() {
     files.apply_probe_updates(ProbeOwner::EmbeddedLeft, Update::Error("embedded".into()));
     assert_eq!(files.status, "embedded");
 }
+
+#[cfg(test)]
+mod tests_parity;

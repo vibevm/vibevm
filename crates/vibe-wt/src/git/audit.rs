@@ -25,9 +25,21 @@ static PREVIEW_HOOKS_DIR:std::cell::RefCell<Option<PathBuf>>=const{std::cell::Re
     static PREVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// A prune preview must not create repository state, even during discovery.
-/// Restore the caller's policy for nested calls and on unwind.
-pub(crate) fn without_preview_writes<T>(f: impl FnOnce() -> WtResult<T>) -> WtResult<T> {
+/// Suppress audit and discovery writes while running read-only inspection on this thread.
+/// Restores the caller's policy for nested calls and on unwind; callers must not
+/// perform explicit mutations inside the closure.
+///
+/// ```
+/// use vibe_wt::git::audit::{without_preview_writes, AuditEntry, CommandAuditLog};
+/// let dir = tempfile::tempdir().unwrap();
+/// let log = CommandAuditLog::new(dir.path());
+/// let entry = AuditEntry::new("/repo", &["status"], Some(0), 0, false);
+/// without_preview_writes(|| without_preview_writes(|| log.record(&entry))).unwrap();
+/// assert!(!log.path().exists());
+/// log.record(&entry).unwrap();
+/// assert!(log.path().exists());
+/// ```
+pub fn without_preview_writes<T>(f: impl FnOnce() -> WtResult<T>) -> WtResult<T> {
     if is_preview() {
         return f();
     }

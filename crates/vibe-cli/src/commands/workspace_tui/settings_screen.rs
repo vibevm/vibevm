@@ -35,13 +35,33 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    if app.settings.as_ref().is_some_and(|s| {
+        s.form_focused
+            && !s.captures_keys()
+            && !s.has_unsaved_changes()
+            && s.open_page.as_deref() == Some("vibe.prefs.appearance.keyboard")
+    }) && let Event::Key(k) = event
+        && k.kind == KeyEventKind::Press
+        && k.modifiers.is_empty()
+        && matches!(k.code, KeyCode::Enter | KeyCode::Char('a' | 't'))
+    {
+        if k.code != KeyCode::Char('t') && app.is_selector() {
+            return Ok(app.inspection_only());
+        }
+        app.keyboard_modal = Some(if k.code == KeyCode::Char('t') {
+            super::keyboard_modal::KeyboardModal::key_probe()
+        } else {
+            super::keyboard_modal::KeyboardModal::assistant()
+        });
+        return Ok(Control::Changed);
+    }
     if app.is_selector() && !matches!(event, Event::Key(k) if app.allow_tab_key(*k)) {
         return Ok(app.inspection_only());
     }
     let Some(settings) = &mut app.settings else {
         return Ok(Control::Continue);
     };
-    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
     if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE)
         && settings.form_focused
         && !settings.captures_keys()
@@ -82,6 +102,13 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             Default::default(),
         );
         app.apply_worktree_prefs(super::read_ui_prefs(&resolved).1);
+        app.keyboard_prefs =
+            crate::commands::tree::tui::settings::ui_prefs::read_keyboard_prefs(&resolved);
+        app.layout_map =
+            crate::commands::tree::tui::settings::keyboard_layout::EffectiveLayoutMap::from_ids(
+                &app.keyboard_prefs.layouts,
+                app.keyboard_prefs.custom_shift_digits,
+            );
     }
     Ok(match result {
         Control::Quit => {

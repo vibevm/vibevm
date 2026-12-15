@@ -91,16 +91,6 @@ pub(super) fn prune(
 ) -> WtResult<()> {
     out(r, p, || {
         use crate::display::count_noun;
-        let retention_label = match crate::config::load_user_prefs(env)
-            .map(|u| u.trash_retention_secs)
-            .unwrap_or(86_400)
-        {
-            0 => "purged immediately".to_owned(),
-            s if s % 86_400 == 0 && s != 86_400 => format!("in trash for {}d", s / 86_400),
-            s if s % 3_600 == 0 => format!("in trash for {}h", s / 3_600),
-            s if s % 60 == 0 => format!("in trash for {}m", s / 60),
-            s => format!("in trash for {s}s"),
-        };
         let mut parts = vec![
             count_noun(r.candidates.len(), "candidate", "candidates"),
             format!("{} skipped", r.skipped.len()),
@@ -126,34 +116,97 @@ pub(super) fn prune(
             if r.dry_run { "dry-run" } else { "applied" },
             parts.join(", ")
         );
-        for c in &r.candidates {
-            if r.dry_run {
-                println!("Would remove {}", safe_text(&c.branch));
-                planned(&c.planned_resources);
-            } else {
-                println!("Removed {} ({retention_label})", safe_text(&c.branch));
-            }
-        }
-        for s in &r.skipped {
-            let label = s
-                .branch
-                .as_deref()
-                .map(safe_text)
-                .unwrap_or_else(|| safe_text(&s.worktree_path.to_string_lossy()));
-            if let Some(cmd) = &s.remedy {
-                println!(
-                    "Skipped {label}: {}; {}",
-                    safe_text(&s.reason),
-                    safe_text(cmd)
-                );
-            } else {
-                println!("Skipped {label}: {}", safe_text(&s.reason));
-            }
-        }
+        prune_rows(r, env);
         if !r.dry_run && footer && r.candidates.iter().any(|c| c.undo_id.is_some()) {
             println!("Undo: vwt undo");
         }
     })
+}
+fn prune_rows(r: &crate::ops_remove::PruneReport, env: &WtEnv) {
+    let retention_label = match crate::config::load_user_prefs(env)
+        .map(|u| u.trash_retention_secs)
+        .unwrap_or(86_400)
+    {
+        0 => "purged immediately".to_owned(),
+        s if s % 86_400 == 0 && s != 86_400 => format!("in trash for {}d", s / 86_400),
+        s if s % 3_600 == 0 => format!("in trash for {}h", s / 3_600),
+        s if s % 60 == 0 => format!("in trash for {}m", s / 60),
+        s => format!("in trash for {s}s"),
+    };
+    for c in &r.candidates {
+        if r.dry_run {
+            println!("Would remove {}", safe_text(&c.branch));
+            planned(&c.planned_resources);
+        } else {
+            println!("Removed {} ({retention_label})", safe_text(&c.branch));
+        }
+    }
+    for s in &r.skipped {
+        let label = s
+            .branch
+            .as_deref()
+            .map(safe_text)
+            .unwrap_or_else(|| safe_text(&s.worktree_path.to_string_lossy()));
+        if let Some(cmd) = &s.remedy {
+            println!(
+                "Skipped {label}: {}; {}",
+                safe_text(&s.reason),
+                safe_text(cmd)
+            );
+        } else {
+            println!("Skipped {label}: {}", safe_text(&s.reason));
+        }
+    }
+}
+pub(super) fn prune_with_branches(
+    r: &crate::ops_remove::PruneReport,
+    branches: &crate::PruneBranchesReport,
+    env: &WtEnv,
+    p: DisplayPolicy,
+    footer: bool,
+) -> WtResult<()> {
+    if p == DisplayPolicy::Json {
+        let mut value = report_value(r)?;
+        value["branches"] = report_value(branches)?;
+        return print_json(&value);
+    }
+    if p == DisplayPolicy::Quiet {
+        return Ok(());
+    }
+    let action = if r.dry_run { "to prune" } else { "pruned" };
+    println!(
+        "Worktrees: {} {action}, {} skipped",
+        r.candidates.len(),
+        r.skipped.len()
+    );
+    prune_rows(r, env);
+    println!(
+        "\nBranches: {} {action}, {} skipped",
+        branches.pruned.len(),
+        branches.skipped.len()
+    );
+    for b in &branches.pruned {
+        println!(
+            "  {} {} (integrated into {})",
+            if b.removed { "Pruned" } else { "Would prune" },
+            safe_text(&b.branch),
+            safe_text(&b.target)
+        );
+    }
+    for b in &branches.skipped {
+        println!(
+            "  Skipped {}: {}",
+            safe_text(&b.branch),
+            safe_text(&b.reason)
+        );
+    }
+    if !r.dry_run
+        && footer
+        && (r.candidates.iter().any(|c| c.removed) || branches.pruned.iter().any(|b| b.removed))
+    {
+        println!("Undo: vwt undo");
+    }
+    Ok(())
 }
 pub(super) fn sleep(cwd: &Path, env: &WtEnv, c: SleepArgs, p: DisplayPolicy) -> WtResult<()> {
     let r = crate::ops_sleep::run_sleep(
@@ -206,6 +259,30 @@ pub(super) fn resources(
     p: DisplayPolicy,
 ) -> WtResult<()> {
     match c.action {
+        ResourcesSubcommand::Recreate { target, dry_run } => {
+            let r = crate::run_resources_recreate(
+                cwd,
+                env,
+                target.as_deref(),
+                dry_run,
+                yes,
+                tty,
+                matches!(p, DisplayPolicy::Json | DisplayPolicy::Quiet),
+            )?;
+            out(&r, p, || {
+                planned(&r.planned_down);
+                planned(&r.planned_up);
+                println!(
+                    "{} resources at {}",
+                    if dry_run {
+                        "Would recreate"
+                    } else {
+                        "Recreated"
+                    },
+                    safe_text(&r.worktree_path.display().to_string())
+                );
+            })
+        }
         ResourcesSubcommand::Status { target } => {
             let r = run_resources_status(cwd, env, target.as_deref())?;
             out(&r, p, || {

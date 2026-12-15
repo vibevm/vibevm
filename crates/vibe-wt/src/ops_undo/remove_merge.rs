@@ -14,6 +14,8 @@ struct UndoMergeMarker {
     pre_restore_source_branch_oid: Option<String>,
     target_checkout: Option<Checkout>,
     kept_source_checkout: Option<Checkout>,
+    #[serde(default)]
+    extras_done: bool,
 }
 fn ready(c: &Path, n: &RemovedNodeRecord) -> WtResult<bool> {
     Ok(matches!(
@@ -202,6 +204,37 @@ pub(super) fn restore(
         return Err(err("invalid merge marker"));
     }
     commit(repo, src.to)?;
+    let extra = e.merge_extra.clone().unwrap_or_default();
+    if !m.extras_done {
+        for b in &extra.extra_deleted_branches {
+            commit(repo, &b.tip_oid)?;
+            if tip(repo, &b.branch)?.is_some() || open(repo, &b.branch)?.is_some() {
+                return Err(err(format!(
+                    "deleted branch {} has been recreated",
+                    b.branch
+                )));
+            }
+        }
+        if extra.deferred_source_only {
+            unattached(repo, src.b, src.to, src.to)?;
+        }
+        if let Some(b) = &extra.switched_to_branch {
+            let p = need(e.worktree_path.as_deref())?;
+            if open(repo, b)?.as_deref() != Some(p)
+                || !crate::ops_remove::gates::dirty_files_porcelain_z(repo, p)?.is_empty()
+            {
+                return Err(err("retained source checkout changed or is dirty"));
+            }
+        }
+        if !extra.carried_files.is_empty() {
+            crate::ops_merge::place_fate::restore_carry(
+                repo,
+                need(e.target_worktree_path.as_deref())?,
+                &extra,
+                true,
+            )?;
+        }
+    }
     let rewind = (src.from != src.to).then_some(src.to);
     let mut fresh = None;
     if !resume {
@@ -241,7 +274,11 @@ pub(super) fn restore(
             r.expired_trash_paths.push(n.worktree_path.clone());
         }
         r.restored_branches.push(src.b.into());
-    } else if rewind.is_some() && !resume {
+    } else if rewind.is_some()
+        && !resume
+        && extra.switched_to_branch.is_none()
+        && !extra.deferred_source_only
+    {
         m.kept_source_checkout = src.preflight(repo, paths, !r.dry_run)?;
     }
     let probe = |n: &RemovedNodeRecord, tid: &str, id, proof, save| {
@@ -377,7 +414,8 @@ pub(super) fn restore(
                 return compensate(e);
             }
         }
-    } else if rewind.is_some() {
+    } else if rewind.is_some() && extra.switched_to_branch.is_none() && !extra.deferred_source_only
+    {
         let mut rolled = false;
         if let Err(e) = src.apply(
             repo,
@@ -392,6 +430,56 @@ pub(super) fn restore(
             }
             return Err(e);
         }
+    }
+    if !m.extras_done {
+        for b in &extra.extra_deleted_branches {
+            let oid = if b.branch == src.b {
+                src.to
+            } else {
+                &b.tip_oid
+            };
+            cas(repo, &b.branch, "", oid)?;
+            r.restored_branches.push(b.branch.clone());
+        }
+        if extra.deferred_source_only && tip(repo, src.b)?.is_none() {
+            cas(repo, src.b, "", src.to)?;
+            r.restored_branches.push(src.b.into());
+        }
+        if let Some(previous) = &extra.switched_to_branch {
+            let p = need(e.worktree_path.as_deref())?;
+            if !paths.contains(&canonicalize_with_parents(p)) {
+                return Err(err("source not leased"));
+            }
+            repo.git_checked(p, &["switch", "--", src.b])?;
+            crate::family::record_in_place_switch(
+                &family::FamilyStore::new(c),
+                p,
+                src.b,
+                src.to,
+                Some(previous),
+                None,
+                None,
+                None,
+                None,
+            )?;
+        }
+        if !extra.carried_files.is_empty() {
+            crate::ops_merge::place_fate::restore_carry(
+                repo,
+                need(e.target_worktree_path.as_deref())?,
+                &extra,
+                false,
+            )?;
+        }
+        if moving
+            || rewind.is_some()
+            || extra.deferred_source_only
+            || !extra.extra_deleted_branches.is_empty()
+        {
+            family::reconcile(&family::FamilyStore::new(c))?;
+        }
+        m.extras_done = true;
+        journal::json(&marker, &m)?;
     }
     stamp(c, l, e)?;
     if fps.stop_stamped_before_done {

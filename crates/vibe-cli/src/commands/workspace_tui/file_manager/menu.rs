@@ -4,19 +4,24 @@ use super::{
     pane::{PaneViewMode::*, SortKey::*},
     *,
 };
-use ratatui_crossterm::crossterm::event::KeyCode as K;
+use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyModifiers as M};
+pub(super) enum MenuDispatch {
+    Key(K, M),
+    Shell(K, M),
+}
+use super::super::slot_engine::actions::{ActionContext, resolve_actions};
 const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
 const ITEMS: [&str; 8] = [
     PANEL,
     "View Edit Copy RenMov Mkdir Delete Chmod Symlink Hardlink",
-    "History Hotlist Refresh QuickView Info Compare Find",
+    "History Hotlist Refresh QuickView Info Compare Find Panelize DiffPair",
     "Hidden Reverse ExternalMd",
     PANEL,
     "View Edit Agent Refresh",
     "",
     "Add",
 ];
-pub(super) const TITLES: [&str; 8] = [
+pub(super) const TITLES: [&str; 9] = [
     "Left",
     "File",
     "Command",
@@ -25,12 +30,34 @@ pub(super) const TITLES: [&str; 8] = [
     "User Menu",
     "History",
     "Hotlist",
+    "Slot",
 ];
 pub(super) fn labels(tab: usize, paths: &[PathBuf]) -> Vec<String> {
+    labels_for_lang(tab, paths, crate::commands::tg_i18n::UiLang::En)
+}
+pub(super) fn labels_for_lang(
+    tab: usize,
+    paths: &[PathBuf],
+    lang: crate::commands::tg_i18n::UiLang,
+) -> Vec<String> {
+    if tab == 8 {
+        return resolve_actions(ActionContext::default())
+            .iter()
+            .map(|a| {
+                format!(
+                    "{} {} {}",
+                    a.shortcut,
+                    lang.tr(a.label_en, a.label_ru),
+                    a.vwt_rule_note.unwrap_or("")
+                )
+            })
+            .collect();
+    }
     ITEMS[tab]
         .split_whitespace()
         .map(String::from)
         .chain(paths.iter().map(|p| p.display().to_string()))
+        .chain((tab < 6).then_some("Slot".into()))
         .collect()
 }
 impl FileManagerWidget {
@@ -42,7 +69,7 @@ impl FileManagerWidget {
         };
         self.modal = Modal::Menu(tab, 0, paths);
     }
-    pub(super) fn menu_key(&mut self, key: K) -> Option<K> {
+    pub(super) fn menu_key(&mut self, key: K) -> Option<MenuDispatch> {
         let Modal::Menu(tab, row, paths) = &mut self.modal else {
             return None;
         };
@@ -66,7 +93,18 @@ impl FileManagerWidget {
                 }];
                 let path = paths.get(r.saturating_sub(usize::from(t == 7))).cloned();
                 self.modal = Modal::None;
+                if t == 8 {
+                    let key = resolve_actions(ActionContext::default())[r].id.key();
+                    return Some(
+                        if key.modifiers == M::SHIFT && matches!(key.code, K::Char('1'..='3')) {
+                            MenuDispatch::Shell(key.code, key.modifiers)
+                        } else {
+                            MenuDispatch::Key(key.code, key.modifiers)
+                        },
+                    );
+                }
                 match items[r].as_str() {
+                    "Slot" => self.menu(8),
                     _ if t == 6 || t == 7 && r > 0 => p.enter(path?),
                     "Add" => {
                         if let Err(e) =
@@ -97,14 +135,16 @@ impl FileManagerWidget {
                     }
                     "Chmod" | "Symlink" | "Hardlink" => self.attributes(['c', 's', 'l'][r - 6]),
                     "Find" => self.find(),
+                    "Panelize" => self.open_panelize(),
+                    "DiffPair" => self.open_diff_for_selected_pair(),
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),
                     "Compare" => self.run_compare(viewer::viewer_diff::CompareMode::Quick),
                     "Refresh" => self.refresh(),
                     "QuickView" | "Info" => self.preview = Some(if r == 3 { 'q' } else { 'i' }),
-                    "Hidden" => return Some(K::Char('.')),
-                    "Agent" => return Some(K::Char('a')),
-                    _ => return Some(K::F(3 + r as u8)),
+                    "Hidden" => return Some(MenuDispatch::Key(K::Char('.'), M::NONE)),
+                    "Agent" => return Some(MenuDispatch::Key(K::Char('a'), M::NONE)),
+                    _ => return Some(MenuDispatch::Key(K::F(3 + r as u8), M::NONE)),
                 }
             }
             _ => {}

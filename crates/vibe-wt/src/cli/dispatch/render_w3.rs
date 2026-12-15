@@ -64,10 +64,14 @@ pub(crate) fn print_status_human(r: &crate::StatusReport) {
     } else {
         println!("Bare repository")
     }
-    println!(
-        "Hooks:      {} active; trash: {} ready",
-        r.hooks.active_recorded_count, r.trash.ready_entries
-    );
+    println!("Hooks:      {} active", r.hooks.active_recorded_count);
+    println!("Trash:      {} ready", r.trash.ready_entries);
+    if let Some(f) = &r.agent_fanout {
+        println!(
+            "Fan-out:    {} running, {} changed, {} unchanged (removed), {} interrupted",
+            f.running, f.changed, f.unchanged_removed, f.interrupted
+        );
+    }
     if let Some(s) = &r.recent_undo {
         println!("Undo:       {}", safe_text(s))
     }
