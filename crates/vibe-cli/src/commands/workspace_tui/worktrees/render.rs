@@ -162,6 +162,14 @@ impl WorkspaceApp {
                 a = full;
                 right = Rect::default();
             }
+            l.pills.clear();
+            buf.set_stringn(
+                bar.x,
+                bar.y,
+                " ".repeat(bar.width as usize),
+                bar.width as usize,
+                self.theme.status_bar(),
+            );
             buf.set_stringn(
                 bar.x,
                 bar.y,
