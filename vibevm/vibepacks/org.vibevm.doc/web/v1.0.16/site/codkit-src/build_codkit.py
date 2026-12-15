@@ -248,6 +248,7 @@ section{padding:clamp(72px,9vw,140px) 0}
 .install:hover{background:#000}.install span{white-space:nowrap}.install i{font-style:normal;color:#a99cff}
 .install em{font:600 11.5px/1 "Inter",sans-serif;font-style:normal;background:rgba(255,255,255,.16);padding:8px 12px;border-radius:99px}
 .install.done em{background:#a99cff;color:#12103a}
+.official{grid-column:1/-1;margin:16px 0 0;text-align:center;color:var(--soft);font-size:15.5px;line-height:1.4;text-wrap:balance}.official a{color:var(--accent-ink);text-decoration:none}.official a:hover{text-decoration:underline}
 .plates{display:grid;grid-row:2/4;grid-template-rows:1fr 1fr;gap:10px}
 .plate{display:flex;align-items:center;gap:11px;min-height:58px;padding:0 22px 0 15px;border-radius:16px;background:var(--text);color:#fff;text-decoration:none;transition:transform .18s,background .18s}
 .plate:hover{background:#000;transform:translateY(-1px)}
@@ -341,7 +342,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 }
 @media (width<=760px){
   .nav{justify-content:flex-start;padding-left:20px}.nav a:not(.home){display:none}
-  .deck{grid-template-columns:minmax(0,1fr);width:min(100%,420px);gap:26px}
+  .deck{grid-template-columns:minmax(0,1fr);width:min(100%,420px);gap:26px}.deck .col:first-child{order:1}.official{order:2;margin:-12px 0 0;text-align:left;padding-left:4px}.deck .col{order:3}
   .mom{grid-template-columns:1fr;gap:8px}.mom time{text-align:left;padding-top:8px}.mom .dot,.line::before{display:none}
   .stack text{font-size:26px}.stack text.note{font-size:21px}
   .install{font-size:13.5px;gap:10px;padding:0 12px 0 16px;min-width:0}.install em{font-size:0;padding:8px 10px}.install em::before{content:"⧉";font-size:14px;line-height:1}.install.done em::before{content:"✓"}.links{flex-direction:column;gap:8px;align-items:center}
@@ -435,6 +436,7 @@ def deck(t):
       <div class="col"><p class="label">{t['source']}</p>
         <div class="plates"><a class="plate" href="{GH}">{GH_MARK}<span><small>{t['source']}</small><b>GitHub</b></span></a>
         <a class="plate" href="{GV}">{GV_MARK}<span><small>{t['source']}</small><b>GitVerse</b></span></a></div></div>
+      <p class="official">{esc(t['official'][0])}<a href="https://vibevm.org/">{esc(t['official'][1])}</a>{esc(t['official'][2])}</p>
     </div>"""
 
 

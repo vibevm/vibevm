@@ -115,6 +115,7 @@ LIC = dict(
     ru=dict(
         tag="Ваш набор патчей — это продукт сам по себе",
         or_="или через npm",
+        official=("Официальным основным способом устанавливать Codkit является ", "VibeVM Package Manager", "."),
         lic_eye="Лицензии", lic_title="Патч — это отдельный продукт",
         lic_lead="У исходного проекта в апстриме есть своя лицензия — например, MIT у VS Code. Но ваш набор патчей может быть самостоятельным продуктом, и лицензия у него может быть своя, не совпадающая с лицензией апстрима.",
         lic=[
@@ -129,6 +130,7 @@ LIC = dict(
     en=dict(
         tag="Your patch set is a product in its own right",
         or_="or with npm",
+        official=("The official, primary way to install Codkit is the ", "VibeVM Package Manager", "."),
         lic_eye="Licences", lic_title="A patch is a separate product",
         lic_lead="The upstream project has its own licence — MIT for VS Code, for example. But your patch set can be a product of its own, with its own licence that does not have to match the upstream one.",
         lic=[
@@ -143,6 +145,7 @@ LIC = dict(
     ua=dict(
         tag="Ваш набір патчів — це продукт сам по собі",
         or_="або через npm",
+        official=("Офіційним основним способом встановлювати Codkit є ", "VibeVM Package Manager", "."),
         lic_eye="Ліцензії", lic_title="Патч — це окремий продукт",
         lic_lead="У вихідного проєкту в апстримі є своя ліцензія — наприклад, MIT у VS Code. Але ваш набір патчів може бути самостійним продуктом, і ліцензія в нього може бути своя, що не збігається з ліцензією апстриму.",
         lic=[
