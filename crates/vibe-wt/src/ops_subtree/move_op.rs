@@ -45,7 +45,7 @@ impl Default for SubtreeMoveOptions {
 /// ```
 /// use vibe_wt::ops_subtree::MovedBranchEntry;
 /// ```
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct MovedBranchEntry {
     pub branch: String,
     pub before_oid: String,
@@ -58,7 +58,7 @@ pub struct MovedBranchEntry {
 /// ```
 /// use vibe_wt::ops_subtree::SubtreeMoveReport;
 /// ```
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct SubtreeMoveReport {
     pub dry_run: bool,
     pub by: SubtreeBy,
@@ -91,6 +91,20 @@ pub fn run_subtree_move_with_failpoint(
     opts: &SubtreeMoveOptions,
     fp: F,
 ) -> WtResult<SubtreeMoveReport> {
+    if opts.strategy == SubtreeStrategy::Own {
+        return match run_subtree_move_with_catch_up(
+            cwd,
+            env,
+            &SubtreeCatchUpOptions {
+                base: opts.clone(),
+                catch_up: false,
+            },
+        )? {
+            SubtreeReplayOutcome::Completed(r) => Ok(r),
+            SubtreeReplayOutcome::HaltedOnConflict(r) => Err(own_session::halted_error(r)),
+            _ => Err(err("unexpected replay outcome")),
+        };
+    }
     if opts.dry_run {
         return crate::git::audit::without_preview_writes(|| run(cwd, env, opts, fp));
     }
@@ -364,11 +378,22 @@ fn run(cwd: &Path, _env: &WtEnv, o: &SubtreeMoveOptions, fp: F) -> WtResult<Subt
                     before_logical_parent: b.logical_parent.clone(),
                     before_merge_target: b.merge_target.clone(),
                     before_fork_frontier: b.fork_frontier.clone(),
+                    before_fork_confidence: None,
+                    restored_dirty_fingerprint: None,
                     worktree_path: e.worktree_path.clone(),
                 })
                 .collect(),
         };
-        journal(&repo, &m, payload, fp)
+        journal(
+            &repo,
+            &m,
+            payload,
+            s.branches
+                .first()
+                .map(|b| b.name.as_str())
+                .unwrap_or("subtree"),
+            fp,
+        )
     })();
     let id = finish(&repo, &mut m, result, fp)?;
     Ok(SubtreeMoveReport {

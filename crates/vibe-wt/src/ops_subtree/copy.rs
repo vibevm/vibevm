@@ -54,7 +54,7 @@ impl Default for SubtreeCopyOptions {
 /// ```
 /// use vibe_wt::ops_subtree::CopiedBranchEntry;
 /// ```
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct CopiedBranchEntry {
     pub source_branch: String,
     pub new_branch: String,
@@ -69,7 +69,7 @@ pub struct CopiedBranchEntry {
 /// ```
 /// use vibe_wt::ops_subtree::SubtreeCopyReport;
 /// ```
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct SubtreeCopyReport {
     pub dry_run: bool,
     pub by: SubtreeBy,
@@ -100,6 +100,13 @@ pub fn run_subtree_copy_with_failpoint(
     opts: &SubtreeCopyOptions,
     fp: F,
 ) -> WtResult<SubtreeCopyReport> {
+    if opts.strategy == SubtreeStrategy::Own {
+        return match run_subtree_copy_own_outcome(cwd, env, opts)? {
+            SubtreeReplayOutcome::CopyCompleted(r) => Ok(r),
+            SubtreeReplayOutcome::HaltedOnConflict(r) => Err(own_session::halted_error(r)),
+            _ => Err(err("unexpected replay outcome")),
+        };
+    }
     if opts.dry_run {
         return crate::git::audit::without_preview_writes(|| run(cwd, env, opts, fp));
     }
@@ -386,7 +393,16 @@ fn run(cwd: &Path, _env: &WtEnv, o: &SubtreeCopyOptions, fp: F) -> WtResult<Subt
                 })
                 .collect(),
         };
-        journal(&repo, &m, payload, fp)
+        journal(
+            &repo,
+            &m,
+            payload,
+            s.branches
+                .first()
+                .map(|b| b.name.as_str())
+                .unwrap_or("subtree"),
+            fp,
+        )
     })();
     let id = finish(&repo, &mut m, result, fp)?;
     Ok(SubtreeCopyReport {

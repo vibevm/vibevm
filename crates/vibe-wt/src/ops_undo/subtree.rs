@@ -13,6 +13,8 @@ use crate::{family::*, ops_remove::gates};
 pub enum SubtreeUndoFailpoint {
     #[default]
     None,
+    AfterDirtyCaptureClear,
+    AfterDirtyRefRewind,
     AfterWorktreeRemoveBeforePersist,
     AfterWorktreeRemoveBeforeSlotRelease,
     AfterFirstCopyDeletion,
@@ -68,27 +70,6 @@ fn clean(repo: &RepoContext, p: &Path) -> WtResult<()> {
     }
     Ok(())
 }
-fn ignored(repo: &RepoContext, p: &Path) -> WtResult<()> {
-    let out = repo.git_checked(
-        p,
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--ignored=matching",
-        ],
-    )?;
-    for row in out.split('\0').filter_map(|s| s.strip_prefix("!! ")) {
-        if !matches!(
-            row.trim_end_matches('/'),
-            "target" | "node_modules" | ".cache"
-        ) {
-            return Err(err(format!("unexpected ignored file: {row}")));
-        }
-    }
-    Ok(())
-}
 fn tree(repo: &RepoContext, oid: &str) -> WtResult<String> {
     repo.git_checked(
         &repo.git_common_dir,
@@ -114,6 +95,9 @@ fn sync_attached(
     final_only: bool,
 ) -> WtResult<()> {
     checkout(repo, paths, p, &b.branch)?;
+    if b.restored_dirty_fingerprint.is_some() {
+        return Ok(());
+    }
     let before = tree(repo, &b.before_oid)?;
     let after = tree(repo, &b.after_oid)?;
     let done = index_is(repo, p, &before, dry)?;
@@ -150,7 +134,7 @@ fn copy_checkout(
         return Err(err("cannot remove primary checkout"));
     }
     clean(repo, p)?;
-    ignored(repo, p)
+    super::subtree_own::ignored(repo, p)
 }
 fn preflight(repo: &RepoContext, paths: &Paths, payload: &SubtreeUndoPayload) -> WtResult<()> {
     match payload {
@@ -185,7 +169,7 @@ fn preflight(repo: &RepoContext, paths: &Paths, payload: &SubtreeUndoPayload) ->
                 }
                 if let Some(p) = checkouts::open(repo, &b.branch)? {
                     checkout(repo, paths, &p, &b.branch)?;
-                    if b.before_oid != b.after_oid {
+                    if !super::subtree_own::preflight(repo, &p, b)? && b.before_oid != b.after_oid {
                         clean(repo, &p)?;
                     }
                     // Validation only: never synchronize a fresh preflight.
@@ -332,6 +316,13 @@ fn move_refs(
 ) -> WtResult<()> {
     let c = &repo.git_common_dir;
     for b in branches {
+        if b.restored_dirty_fingerprint.is_some() {
+            let p = checkouts::open(repo, &b.branch)?
+                .ok_or_else(|| err("dirty undo checkout missing"))?;
+            checkout(repo, paths, &p, &b.branch)?;
+            super::subtree_own::rewind(repo, b, &p, m, dry, fp)?;
+            continue;
+        }
         let cur = checkouts::tip(repo, &b.branch)?;
         let p = checkouts::open(repo, &b.branch)?;
         let completed = m.completed_refs.contains(&b.branch);
@@ -441,13 +432,19 @@ fn family_edit(d: &mut FamilyDocument, payload: &SubtreeUndoPayload, verify: boo
                 if verify
                     && (record.logical_parent != b.before_logical_parent
                         || record.merge_target != b.before_merge_target
-                        || record.fork_frontier != b.before_fork_frontier)
+                        || record.fork_frontier != b.before_fork_frontier
+                        || b.before_fork_confidence
+                            .as_ref()
+                            .is_some_and(|c| &record.fork_confidence != c))
                 {
                     return Err(err("restored branch lineage drift"));
                 }
                 record.logical_parent = b.before_logical_parent.clone();
                 record.merge_target = b.before_merge_target.clone();
                 record.fork_frontier = b.before_fork_frontier.clone();
+                if let Some(c) = &b.before_fork_confidence {
+                    record.fork_confidence = c.clone();
+                }
                 record.last_tip = Some(b.before_oid.clone());
             }
         }
@@ -543,6 +540,8 @@ pub(super) fn undo_subtree(
             completed_refs: BTreeSet::new(),
             family_published: false,
             journal_stamped: false,
+            dirty_undo_shelves: Default::default(),
+            dirty_undo_restored: Default::default(),
         };
         save(c, &m, false)?;
         m
@@ -557,6 +556,7 @@ pub(super) fn undo_subtree(
         m.journal_stamped = true;
         final_state(repo, paths, payload, dry)?;
         if !dry {
+            super::subtree_own::cleanup(repo, &mut m)?;
             clear_pending_subtree_undo(c)?;
         }
         return Ok(());
@@ -589,5 +589,6 @@ pub(super) fn undo_subtree(
     m.journal_stamped = true;
     save(c, &m, false)?;
     stop(fp, F::AfterMarkerPersistBeforeClear)?;
+    super::subtree_own::cleanup(repo, &mut m)?;
     clear_pending_subtree_undo(c)
 }

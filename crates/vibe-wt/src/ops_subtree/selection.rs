@@ -16,7 +16,7 @@ use std::{
 /// use vibe_wt::ops_subtree::SelectedBranch;
 /// fn tip(b: &SelectedBranch) -> &str { &b.tip_oid }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SelectedBranch {
     pub full_ref: String,
     pub name: String,
@@ -33,7 +33,7 @@ pub struct SelectedBranch {
 /// use vibe_wt::ops_subtree::SelectedPlace;
 /// fn busy(p: &SelectedPlace) -> bool { p.is_leased }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SelectedPlace {
     pub place_id: String,
     pub label: String,
@@ -47,7 +47,7 @@ pub struct SelectedPlace {
 /// use vibe_wt::ops_subtree::ExternalDependentBranch;
 /// fn parent(b: &ExternalDependentBranch) -> &str { &b.parent_in_subtree }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalDependentBranch {
     pub full_ref: String,
     pub name: String,
@@ -58,7 +58,7 @@ pub struct ExternalDependentBranch {
 /// use vibe_wt::ops_subtree::ExternalMergeEdge;
 /// fn parent(e: &ExternalMergeEdge) -> &str { &e.external_parent_oid }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalMergeEdge {
     pub merge_commit_oid: String,
     pub external_parent_oid: String,
@@ -69,7 +69,7 @@ pub struct ExternalMergeEdge {
 /// use vibe_wt::ops_subtree::SubtreeSelection;
 /// fn count(s: &SubtreeSelection) -> usize { s.branches.len() }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SubtreeSelection {
     pub by: SubtreeBy,
     pub root_id: String,
@@ -83,7 +83,7 @@ pub struct SubtreeSelection {
 /// use vibe_wt::ops_subtree::SubtreePreview;
 /// fn count(p: &SubtreePreview) -> usize { p.commit_count }
 /// ```
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SubtreePreview {
     pub place_count: usize,
     pub branch_count: usize,
@@ -372,7 +372,7 @@ pub fn build_subtree_preview(
         let graph = owned_graph(repo, selection, &live(repo, destination_branch)?)?;
         let accumulate = strategy == SubtreeStrategy::Accumulate;
         let mut signed = false;
-        if accumulate {
+        if matches!(strategy, SubtreeStrategy::Accumulate | SubtreeStrategy::Own) {
             for c in &graph.commits {
                 let raw = git(repo, &["cat-file", "commit", c])?;
                 signed |= raw

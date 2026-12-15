@@ -5,6 +5,7 @@ specmark::scope!(
 mod branch_verbs;
 mod checkouts;
 mod subtree;
+pub(crate) mod subtree_own;
 pub use subtree::SubtreeUndoFailpoint;
 mod switch_in_place;
 use crate::ops_journal::branch_payload::*;
@@ -175,6 +176,11 @@ fn need<T: ?Sized>(v: Option<&T>) -> WtResult<&T> {
     v.ok_or_else(|| err("incomplete journal entry"))
 }
 fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
+    if read_pending_subtree_own_gc_guard_readonly(c)?.is_some() {
+        return Err(err(
+            "finish own replay with --continue or --abort before undo",
+        ));
+    }
     if let Some(b) = read_pending_branch_op_readonly(c)? {
         return Err(err(format!(
             "unfinished branch operation `{}`; re-run `{}` to finish recovery before running `vwt undo`",

@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use std::collections::BTreeMap;
 
 /// A branch created by subtree copy.
 /// ```
@@ -29,6 +30,10 @@ pub struct SubtreeBranchMoveUndo {
     pub before_logical_parent: Option<String>,
     pub before_merge_target: Option<String>,
     pub before_fork_frontier: Vec<String>,
+    #[serde(default)]
+    pub before_fork_confidence: Option<crate::family::ForkConfidence>,
+    #[serde(default)]
+    pub restored_dirty_fingerprint: Option<String>,
     pub worktree_path: Option<PathBuf>,
 }
 /// Physical parent edge changed by a move.
@@ -83,6 +88,10 @@ pub struct PendingSubtreeUndoMarker {
     pub completed_refs: BTreeSet<String>,
     pub family_published: bool,
     pub journal_stamped: bool,
+    #[serde(default)]
+    pub dirty_undo_shelves: BTreeMap<String, String>,
+    #[serde(default)]
+    pub dirty_undo_restored: BTreeSet<String>,
 }
 /// Inspect recovery without creating directories or locks.
 /// ```
@@ -178,4 +187,30 @@ pub(crate) fn clear_pending_subtree_op_for(common: &Path, op_id: &str) -> WtResu
         return Err(invalid("different subtree operation owns recovery marker"));
     }
     branch_payload::clear(common, "subtree-op")
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PendingSubtreeOwnGcGuard {
+    pub op_id: String,
+    pub idempotency_key: String,
+    pub backup_refs: Vec<String>,
+}
+pub(crate) fn read_pending_subtree_own_gc_guard_readonly(
+    common: &Path,
+) -> WtResult<Option<PendingSubtreeOwnGcGuard>> {
+    branch_payload::read(common, "subtree-own-session")
+}
+pub(crate) fn read_own_session(
+    common: &Path,
+) -> WtResult<Option<crate::ops_subtree::own_session::SubtreeOwnSession>> {
+    branch_payload::read(common, "subtree-own-session")
+}
+pub(crate) fn write_own_session(
+    common: &Path,
+    session: &crate::ops_subtree::own_session::SubtreeOwnSession,
+) -> WtResult<()> {
+    branch_payload::write(common, "subtree-own-session", session)
+}
+pub(crate) fn clear_own_session(common: &Path) -> WtResult<()> {
+    branch_payload::clear(common, "subtree-own-session")
 }

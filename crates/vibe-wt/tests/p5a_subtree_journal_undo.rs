@@ -126,6 +126,8 @@ impl Fixture {
                         before_logical_parent: None,
                         before_merge_target: None,
                         before_fork_frontier: vec![before.clone()],
+                        before_fork_confidence: None,
+                        restored_dirty_fingerprint: None,
                         worktree_path: (name == "b").then(|| wt.clone()),
                     }
                 })

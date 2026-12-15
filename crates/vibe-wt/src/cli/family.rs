@@ -153,8 +153,11 @@ pub(super) fn run(
             cwd,
             env,
             crate::cli::MoveArgs {
-                target: target.clone(),
-                to: onto.clone(),
+                target: Some(target.clone()),
+                to: Some(onto.clone()),
+                continuing: false,
+                abort: false,
+                catch_up: false,
                 by: crate::cli::CliSubtreeBy::Place,
                 strategy: *strategy,
                 only_root: false,

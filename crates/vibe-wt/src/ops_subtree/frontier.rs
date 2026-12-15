@@ -29,6 +29,12 @@ pub(super) fn stop(fp: F, at: F) -> WtResult<()> {
     }
 }
 pub(super) fn pending(repo: &RepoContext) -> WtResult<()> {
+    if read_pending_subtree_own_gc_guard_readonly(&repo.git_common_dir)
+        .map_err(|e| err(format!("{e}; run --continue or --abort")))?
+        .is_some()
+    {
+        return Err(err("pending own replay; run --continue or --abort"));
+    }
     if read_pending_subtree_op_readonly(&repo.git_common_dir)?.is_some() {
         return Err(err(
             "pending subtree forward recovery; recover before another operation",
@@ -515,6 +521,7 @@ pub(super) fn journal(
     repo: &RepoContext,
     m: &PendingSubtreeOpMarker,
     payload: SubtreeUndoPayload,
+    root_name: &str,
     fp: F,
 ) -> WtResult<String> {
     if matches!(
@@ -527,6 +534,25 @@ pub(super) fn journal(
     ) {
         return Err(err(format!("injected {fp:?}")));
     }
+    let (verb, dst, strategy) = match &payload {
+        SubtreeUndoPayload::Copy {
+            target_branch,
+            strategy,
+            ..
+        } => ("copied", target_branch, strategy),
+        SubtreeUndoPayload::Move {
+            target_branch,
+            strategy,
+            ..
+        } => ("moved", target_branch, strategy),
+    };
+    let strategy = match strategy.as_str() {
+        "AsIs" => "as-is",
+        "Accumulate" => "accumulate",
+        "Own" => "own",
+        s => s,
+    };
+    let summary = format!("{verb} {root_name} onto {dst} ({strategy})");
     record_subtree_journal_idempotent(
         &repo.git_common_dir,
         if m.kind == SubtreeUndoRecoveryKind::Copy {
@@ -535,7 +561,7 @@ pub(super) fn journal(
             JournalVerb::SubtreeMove
         },
         m.idempotency_key.clone(),
-        "subtree operation".into(),
+        summary,
         payload,
         m.backup_refs.clone(),
         None,

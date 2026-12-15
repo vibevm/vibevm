@@ -29,12 +29,14 @@ impl From<CliSubtreeBy> for SubtreeBy {
 pub enum CliSubtreeStrategy {
     AsIs,
     Accumulate,
+    Own,
 }
 impl From<CliSubtreeStrategy> for SubtreeStrategy {
     fn from(v: CliSubtreeStrategy) -> Self {
         match v {
             CliSubtreeStrategy::AsIs => Self::AsIs,
             CliSubtreeStrategy::Accumulate => Self::Accumulate,
+            CliSubtreeStrategy::Own => Self::Own,
         }
     }
 }
@@ -45,9 +47,14 @@ impl From<CliSubtreeStrategy> for SubtreeStrategy {
 #[derive(Debug, Clone, Args)]
 #[command(long_about = None)]
 pub struct CopyArgs {
-    pub target: String,
-    #[arg(long = "to", alias = "onto")]
-    pub to: String,
+    #[arg(required_unless_present_any = ["continue", "abort"])]
+    pub target: Option<String>,
+    #[arg(long = "to", alias = "onto", required_unless_present_any = ["continue", "abort"])]
+    pub to: Option<String>,
+    #[arg(long = "continue", id = "continue", conflicts_with = "abort")]
+    pub continuing: bool,
+    #[arg(long)]
+    pub abort: bool,
     #[arg(long, value_enum, default_value_t = CliSubtreeBy::Place)]
     pub by: CliSubtreeBy,
     #[arg(long, value_enum, default_value_t = CliSubtreeStrategy::AsIs)]
@@ -74,9 +81,16 @@ pub struct CopyArgs {
 #[derive(Debug, Clone, Args)]
 #[command(long_about = None)]
 pub struct MoveArgs {
-    pub target: String,
-    #[arg(long = "to", alias = "onto")]
-    pub to: String,
+    #[arg(long)]
+    pub catch_up: bool,
+    #[arg(required_unless_present_any = ["continue", "abort"])]
+    pub target: Option<String>,
+    #[arg(long = "to", alias = "onto", required_unless_present_any = ["continue", "abort"])]
+    pub to: Option<String>,
+    #[arg(long = "continue", id = "continue", conflicts_with = "abort")]
+    pub continuing: bool,
+    #[arg(long)]
+    pub abort: bool,
     #[arg(long, value_enum, default_value_t = CliSubtreeBy::Place)]
     pub by: CliSubtreeBy,
     #[arg(long, value_enum, default_value_t = CliSubtreeStrategy::AsIs)]
@@ -88,36 +102,96 @@ pub struct MoveArgs {
     #[arg(long = "dry-run")]
     pub dry_run: bool,
 }
-fn render(
-    value: &impl serde::Serialize,
-    count: usize,
-    verb: &str,
-    dry: bool,
-    policy: DisplayPolicy,
-) -> WtResult<()> {
-    match policy {
-        DisplayPolicy::Json => println!(
-            "{}",
-            serde_json::to_string(value).map_err(|e| crate::WtError::InvalidInput {
-                field: "subtree-output".into(),
-                reason: e.to_string()
-            })?
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+fn render(out: SubtreeReplayOutcome, verb: &str, policy: DisplayPolicy) -> WtResult<()> {
+    if policy == DisplayPolicy::Quiet {
+        return Ok(());
+    }
+    if policy == DisplayPolicy::Json {
+        let value = match &out {
+            SubtreeReplayOutcome::Completed(r) => serde_json::to_value(r),
+            SubtreeReplayOutcome::CopyCompleted(r) => serde_json::to_value(r),
+            SubtreeReplayOutcome::HaltedOnConflict(r) => serde_json::to_value(r),
+        }
+        .map_err(|e| crate::WtError::InvalidInput {
+            field: "subtree-output".into(),
+            reason: e.to_string(),
+        })?;
+        println!("{value}");
+        return Ok(());
+    }
+    let (dry, strategy, dst, preview, names) = match &out {
+        SubtreeReplayOutcome::Completed(r) => (
+            r.dry_run,
+            r.strategy,
+            &r.destination_branch,
+            &r.preview,
+            r.moved_branches
+                .iter()
+                .map(|b| b.branch.as_str())
+                .collect::<Vec<_>>(),
         ),
-        DisplayPolicy::Quiet => (),
-        _ => println!(
-            "{} {verb}: {count} branches",
-            if dry { "Preview" } else { "Completed" }
+        SubtreeReplayOutcome::CopyCompleted(r) => (
+            r.dry_run,
+            r.strategy,
+            &r.destination_branch,
+            &r.preview,
+            r.copied.iter().map(|b| b.source_branch.as_str()).collect(),
         ),
+        SubtreeReplayOutcome::HaltedOnConflict(r) => {
+            println!(
+                "Halted on {} in {}",
+                r.halted_branch,
+                r.halted_worktree.display()
+            );
+            for e in &r.conflicts {
+                println!("Conflict: {}", e.rel_path);
+            }
+            println!("Completed siblings: {}", r.completed_branches.join(", "));
+            println!("Skipped descendants: {}", r.skipped_descendants.join(", "));
+            println!("vwt {verb} --continue / vwt {verb} --abort");
+            return Ok(());
+        }
+    };
+    let strategy_name = match strategy {
+        SubtreeStrategy::AsIs => "as-is",
+        SubtreeStrategy::Accumulate => "accumulate",
+        SubtreeStrategy::Own => "own",
+    };
+    let root = names.first().copied().unwrap_or("subtree");
+    let past = if verb == "copy" { "Copied" } else { "Moved" };
+    let count = plural(names.len(), "branch", "branches");
+    let commits = plural(preview.commit_count, "commit", "commits");
+    let history = if strategy == SubtreeStrategy::AsIs {
+        "history unchanged".into()
+    } else {
+        format!("{commits} rewritten")
+    };
+    println!("{past} {root} onto {dst} ({strategy_name}): {count}, {history}");
+    if dry {
+        println!("Branches: {}", names.join(", "));
+        println!("Nothing was changed (dry run)");
+    } else {
+        println!("Undo: vwt undo");
     }
     Ok(())
 }
 pub(super) fn run_copy(cwd: &Path, env: &WtEnv, a: CopyArgs, p: DisplayPolicy) -> WtResult<()> {
-    let r = run_subtree_copy(
+    if a.abort {
+        abort_subtree_own(cwd, env)?;
+        return Ok(());
+    }
+    if a.continuing {
+        return render(continue_subtree_own(cwd, env)?, "copy", p);
+    }
+    let r = run_subtree_copy_own_outcome(
         cwd,
         env,
         &SubtreeCopyOptions {
-            selector: a.target,
-            to: a.to,
+            selector: a.target.unwrap_or_default(),
+            to: a.to.unwrap_or_default(),
             by: a.by.into(),
             strategy: a.strategy.into(),
             name_template: a.name,
@@ -129,21 +203,31 @@ pub(super) fn run_copy(cwd: &Path, env: &WtEnv, a: CopyArgs, p: DisplayPolicy) -
             dry_run: a.dry_run,
         },
     )?;
-    render(&r, r.copied.len(), "copy", r.dry_run, p)
+    render(r, "copy", p)
 }
 pub(super) fn run_move(cwd: &Path, env: &WtEnv, a: MoveArgs, p: DisplayPolicy) -> WtResult<()> {
-    let r = run_subtree_move(
+    if a.abort {
+        abort_subtree_own(cwd, env)?;
+        return Ok(());
+    }
+    if a.continuing {
+        return render(continue_subtree_own(cwd, env)?, "move", p);
+    }
+    let r = run_subtree_move_with_catch_up(
         cwd,
         env,
-        &SubtreeMoveOptions {
-            selector: a.target,
-            to: a.to,
-            by: a.by.into(),
-            strategy: a.strategy.into(),
-            descendants_together: !a.only_root,
-            include_dependents: a.include_dependents,
-            dry_run: a.dry_run,
+        &SubtreeCatchUpOptions {
+            catch_up: a.catch_up,
+            base: SubtreeMoveOptions {
+                selector: a.target.unwrap_or_default(),
+                to: a.to.unwrap_or_default(),
+                by: a.by.into(),
+                strategy: a.strategy.into(),
+                descendants_together: !a.only_root,
+                include_dependents: a.include_dependents,
+                dry_run: a.dry_run,
+            },
         },
     )?;
-    render(&r, r.moved_branches.len(), "move", r.dry_run, p)
+    render(r, "move", p)
 }

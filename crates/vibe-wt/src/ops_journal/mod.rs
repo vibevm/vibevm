@@ -487,6 +487,7 @@ pub(super) fn gc_expired_history_with_hook(
         let merge = writers::read_pending_merge_undo_readonly(common)?;
         let subtree = read_pending_subtree_undo_readonly(common)?;
         let subtree_op = read_pending_subtree_op_readonly(common)?;
+        let own = read_pending_subtree_own_gc_guard_readonly(common)?;
         let floor = writers::floor(common, dry_run)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -508,6 +509,9 @@ pub(super) fn gc_expired_history_with_hook(
                 || subtree_op.as_ref().is_some_and(|m| {
                     e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
                 })
+                || own.as_ref().is_some_and(|m| {
+                    e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
+                })
                 || !expired(e.created_at_ms / 1000)
         });
         report.expired_journal_entries = total - entries.len();
@@ -516,6 +520,9 @@ pub(super) fn gc_expired_history_with_hook(
             .flat_map(|e| e.backup_refs.iter().cloned())
             .collect();
         protected.extend(in_place.and_then(|m| m.backup_ref));
+        if let Some(m) = own {
+            protected.extend(m.backup_refs);
+        }
         if let Some(op) = subtree_op {
             protected.extend(op.backup_refs);
         }
