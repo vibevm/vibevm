@@ -114,17 +114,25 @@ fn p4b1_carry_mode_defaults_unchecked_supports_tristate_folder_and_collapsed_cac
     assert!(initial.contains("[ ]"));
     assert!(!initial.contains("[x]"));
     assert!(initial.contains("▸ target/"));
-    assert!(initial.contains("cache · trash eviction quota"));
+    assert!(initial.contains("build cache · not carried by default · removed with the worktree"));
     focus(&mut state, "notes");
     press(&mut state, KeyCode::Char(' '));
     assert_eq!(folder_state(&state), CheckState::Checked);
-    assert!(paint(&state).contains("[x] ▾ notes/  3 of 3"));
+    assert!(
+        paint(&state)
+            .lines()
+            .any(|l| l.contains("[x] ▾ notes/") && l.contains("3 of 3"))
+    );
     focus(&mut state, "notes/scratch.txt");
     press(&mut state, KeyCode::Insert);
     assert_eq!(folder_state(&state), CheckState::Partial);
     assert_eq!(state.selected_summary(), (2, 7, 3, 27));
     let painted = paint(&state);
-    assert!(painted.contains("[-] ▾ notes/  2 of 3"));
+    assert!(
+        painted
+            .lines()
+            .any(|l| l.contains("[-] ▾ notes/") && l.contains("2 of 3"))
+    );
     assert!(painted.contains("carried: 2 files, 7 B · left behind: 3 files, 27 B (to trash)"));
     focus(&mut state, "target");
     press(&mut state, KeyCode::Char(' '));
@@ -168,8 +176,10 @@ fn p4b1_diff_preview_masks_env_secrets_by_default_and_reveals_on_r() {
     press(&mut state, KeyCode::Char('d'));
     assert!(state.diff_preview.as_ref().unwrap().is_secret_masked);
     let masked = paint(&state);
-    assert!(masked.contains("[secret masked — press r to reveal]"));
+    assert!(masked.contains("Hidden: the file name matches .env* · r: reveal"));
     assert!(!masked.contains("xyz-999"));
+    assert_eq!(masked.matches("Hidden:").count(), 1);
+    assert!(!masked.contains("Protected content") && !masked.contains("Content hidden"));
     press(&mut state, KeyCode::Char('r'));
     assert!(state.reveal_secrets);
     assert!(paint(&state).contains("xyz-999"));
@@ -288,4 +298,51 @@ fn carry_revalidates_leaf_and_ancestor_links_at_confirmation() {
     fs::rename(dir.path().join("notes"), dir.path().join("moved")).unwrap();
     symlink("moved", dir.path().join("notes")).unwrap();
     assert!(state.selected_carry_paths().is_empty());
+}
+
+#[test]
+fn polish_headers_singular_summaries_and_action_buttons() {
+    let dir = repo();
+    fs::write(dir.path().join("a"), "aaa").unwrap();
+    fs::write(dir.path().join("b"), "bbb").unwrap();
+    let mut state = carry(dir.path());
+    assert!(state.branch.is_none());
+    let view = paint(&state);
+    assert!(
+        view.lines()
+            .any(|l| l.contains("File") && l.contains("Status") && l.contains("Size"))
+    );
+    assert!(view.contains("[ Carry none ]"));
+    focus(&mut state, "a");
+    press(&mut state, KeyCode::Char(' '));
+    let view = paint(&state);
+    assert!(view.contains("carried: 1 file, 3 B · left behind: 1 file, 3 B"));
+    assert!(view.contains("[ Carry 1 file ]"));
+    let mut state = ChangesProviderState::for_commit(dir.path()).unwrap();
+    let branch = git(dir.path(), &["branch", "--show-current"]);
+    assert_eq!(state.branch.as_deref(), Some(branch.trim()));
+    assert!(paint(&state).contains(&format!("Commit selected changes · {}", branch.trim())));
+    assert!(paint(&state).contains("[ Next: message ]"));
+    focus(&mut state, "a");
+    press(&mut state, KeyCode::Char(' '));
+    assert!(paint(&state).contains("selected: 1 file, 3 B · uncommitted: 1 file"));
+    press(&mut state, KeyCode::Enter);
+    assert!(paint(&state).contains("[ Commit ]   [ Back ]"));
+    state.branch = None;
+    assert!(!paint(&state).contains("Commit selected changes ·"));
+}
+#[test]
+fn key_file_mask_has_one_plain_notice() {
+    let dir = repo();
+    fs::write(dir.path().join("private.pem"), "PRIVATE KEY").unwrap();
+    let mut state = carry(dir.path());
+    focus(&mut state, "private.pem");
+    press(&mut state, KeyCode::Char('d'));
+    let view = paint(&state);
+    assert!(
+        view.contains("Hidden: protected secret or key file · r: reveal"),
+        "{view}"
+    );
+    assert_eq!(view.matches("Hidden:").count(), 1);
+    assert!(!view.contains("Protected content") && !view.contains("Content hidden"));
 }

@@ -77,7 +77,7 @@ fn p4b4_merge_modal_c_opens_carry_picker_checks_file_and_carries_on_merge() -> R
     std::fs::write(child.join("notes/plan.md"), "plan\n")?;
     let mut app = f.app(&child)?;
     press(&mut app, K::Char('m'));
-    assert!(rendered(&app).contains("c: carry"));
+    assert!(rendered(&app).contains("c: choose files"));
     let before = files_under(&f.a.join(".git"))?;
     press(&mut app, K::Char('c'));
     assert_eq!(files_under(&f.a.join(".git"))?, before);
@@ -130,7 +130,10 @@ fn p4b4_merge_modal_c_opens_carry_picker_checks_file_and_carries_on_merge() -> R
         d.merge_modal.as_ref().unwrap().carry_paths,
         vec![PathBuf::from(".env.local")]
     );
-    assert!(rendered(&app).contains("1 selected"));
+    assert!(rendered(&app).contains(&format!(
+        "1 of {} files selected to carry",
+        d.merge_modal.as_ref().unwrap().outside_git_count
+    )));
     let job = app.worktrees.dialog.take().unwrap().job;
     job.execute(&f.env)?;
     assert_eq!(std::fs::read(f.a.join(".env.local"))?, b"private=source\n");
@@ -229,14 +232,55 @@ fn p4b3_worktrees_merge_modal_shows_b2_diverged_targets_outside_git_and_executes
     assert_eq!(modal.target_options.len(), 2);
     assert!(modal.outside_git_count >= 1);
     assert!(modal.outside_git_preview.iter().any(|p| p == ".env.local"));
+    let outside_count = modal.outside_git_count;
     let text = rendered(&app);
     assert!(
         text.lines()
-            .any(|l| l.contains("parent worktree's branch") && l.contains("parent branch")),
+            .any(|l| l.contains("(*) physical — parent of this worktree")),
         "{text}"
     );
     assert!(
-        text.contains("Outside Git") && text.contains(".env.local"),
+        text.contains("Outside Git:") && text.contains(&format!("{outside_count} files differ")),
+        "{text}"
+    );
+    for label in [
+        "From:",
+        "Into:",
+        "After merge:",
+        "[ Merge ]",
+        "The worktree and the branch have different parents",
+        "( ) topic — parent of the branch",
+        "go to trash",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    for label in [
+        "From:        ",
+        "Into:        ",
+        "Outside Git: ",
+        "After merge: ",
+        "[ Merge ]   [ Cancel ]",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    let place_id = super::merge_modal::inspect_readonly(|| {
+        let repo = vibe_wt::RepoContext::discover(&f.b)?;
+        let doc = vibe_wt::family::overlay_live_inventory(&vibe_wt::family::FamilyStore::new(
+            &repo.git_common_dir,
+        ))?;
+        Ok(doc
+            .places
+            .values()
+            .find(|p| PathBuf::from(&p.path) == f.b)
+            .context("target place")?
+            .id
+            .clone())
+    })?;
+    assert!(
+        text.contains(&format!(
+            "physical is open in {}; its files will be updated",
+            place_id
+        )),
         "{text}"
     );
     assert_eq!(git(&f.a, &["show-ref"])?, before);
@@ -247,6 +291,47 @@ fn p4b3_worktrees_merge_modal_shows_b2_diverged_targets_outside_git_and_executes
         .filter(|p| metadata_before.get(*p) != metadata_after.get(*p))
         .collect();
     assert!(changed.is_empty(), "Modal inspection wrote {changed:?}");
+    {
+        let modal = app
+            .worktrees
+            .dialog
+            .as_mut()
+            .unwrap()
+            .merge_modal
+            .as_mut()
+            .unwrap();
+        modal.toggle_keep();
+        modal.outside_git_count = 1;
+    }
+    assert!(rendered(&app).contains("1 file differs; none selected to carry"));
+    assert!(rendered(&app).contains("stay in the source worktree"));
+    {
+        let modal = app
+            .worktrees
+            .dialog
+            .as_mut()
+            .unwrap()
+            .merge_modal
+            .as_mut()
+            .unwrap();
+        modal.keep_worktree = false;
+        modal.keep_reason = Some("living child".into());
+        modal.outside_git_count = 1;
+        modal.carry_paths = vec![PathBuf::from(".env.local")];
+    }
+    assert!(
+        rendered(&app)
+            .contains("1 of 1 file selected to carry; the rest stay in the source worktree")
+    );
+    app.worktrees
+        .dialog
+        .as_mut()
+        .unwrap()
+        .merge_modal
+        .as_mut()
+        .unwrap()
+        .carry_paths
+        .clear();
     press(&mut app, K::Right);
     let mut job = app.worktrees.dialog.take().context("dialog")?.job;
     assert!(matches!(&job.operation, Operation::Merge { target, .. } if target == "topic"));
@@ -303,7 +388,35 @@ fn p4b3_worktrees_batch_merge_executes_multiple_marked_skips_failure_and_recover
         .collect();
     app.worktrees.dual.marks.extend_range(ids);
     press(&mut app, K::Char('m'));
-    assert!(rendered(&app).contains("Batch merge: 2 marked worktrees"));
+    let text = rendered(&app);
+    assert!(text.contains("Batch merge: 2 marked worktrees"));
+    assert!(
+        text.contains("[ Merge 2 items ]") && text.contains("go to trash"),
+        "{text}"
+    );
+    assert!(!text.contains("c: choose files"));
+    app.worktrees
+        .dialog
+        .as_mut()
+        .unwrap()
+        .merge_modal
+        .as_mut()
+        .unwrap()
+        .toggle_keep();
+    let retained = rendered(&app);
+    assert!(
+        retained.contains("stay in the source worktree") && !retained.contains("go to trash"),
+        "{retained}"
+    );
+    assert!(!retained.contains("c: choose files"));
+    app.worktrees
+        .dialog
+        .as_mut()
+        .unwrap()
+        .merge_modal
+        .as_mut()
+        .unwrap()
+        .toggle_keep();
     let job = app.worktrees.dialog.take().context("batch dialog")?.job;
     assert!(matches!(&job.operation, Operation::MergeBatch(i) if i.len() == 2));
     assert_eq!(job.batch_targets.len(), 2);

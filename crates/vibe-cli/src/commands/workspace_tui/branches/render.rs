@@ -242,8 +242,9 @@ impl BranchesState {
             } else {
                 String::new()
             };
+            let prefix = super::tree_label(prefix.clone(), theme);
             let text = format!(
-                "{prefix}{glyph} {}{delta}{}",
+                "{prefix}{glyph} {}{}",
                 n.name,
                 if n.needs_alignment {
                     " [needs alignment]"
@@ -251,12 +252,18 @@ impl BranchesState {
                     ""
                 }
             );
+            let delta_w = ratatui_core::text::Line::raw(&delta).width() as u16;
+            let text = if !delta.is_empty() && branch_w > delta_w + 4 {
+                format!("{}{delta}", ellipsize(&text, branch_w - delta_w, theme))
+            } else {
+                ellipsize(&format!("{text}{delta}"), branch_w, theme)
+            };
             line(
                 Rect::new(inner.x, inner.y, branch_w, inner.height),
                 row as u16 + 1,
                 buf,
                 style,
-                &ellipsize(&text, branch_w, theme),
+                &text,
             );
             let where_text = format!(
                 "{}{}",

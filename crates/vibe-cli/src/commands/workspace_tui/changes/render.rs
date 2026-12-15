@@ -2,7 +2,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
-use super::{ChangesMode, ChangesProviderState, descendant};
+use super::{ChangesMode, ChangesProviderState, descendant, plural_files};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme, workspace_tui::repos::safe_text};
 use ratatui_core::{
     buffer::Buffer,
@@ -25,7 +25,10 @@ impl ChangesProviderState {
                 safe_text(source_label),
                 safe_text(target_label)
             ),
-            ChangesMode::CommitSelected => " Commit selected changes ".into(),
+            ChangesMode::CommitSelected => self.branch.as_ref().map_or_else(
+                || " Commit selected changes ".into(),
+                |branch| format!(" Commit selected changes · {} ", safe_text(branch)),
+            ),
         };
         let frame = Block::bordered()
             .title(title)
@@ -62,14 +65,23 @@ impl ChangesProviderState {
             let mut lines = Vec::new();
             if diff.is_secret_masked {
                 lines.push(Line::styled(
-                    "[secret masked — press r to reveal]",
+                    if diff
+                        .rel_path
+                        .rsplit('/')
+                        .next()
+                        .is_some_and(|p| p.starts_with(".env"))
+                    {
+                        "Hidden: the file name matches .env* · r: reveal"
+                    } else {
+                        "Hidden: protected secret or key file · r: reveal"
+                    },
                     theme.warning(),
                 ));
             }
-            if diff.is_binary {
+            if diff.is_binary && !diff.is_secret_masked {
                 lines.push(Line::styled("Binary file", theme.dim()));
             }
-            for hunk in &diff.hunks {
+            for hunk in diff.hunks.iter().filter(|_| !diff.is_secret_masked) {
                 lines.push(Line::styled(safe_text(&hunk.header), theme.dim()));
                 for line in &hunk.lines {
                     let style = match line.kind {
@@ -88,7 +100,7 @@ impl ChangesProviderState {
                     lines.push(Line::styled(content, style));
                 }
             }
-            if diff.truncated {
+            if diff.truncated && !diff.is_secret_masked {
                 lines.push(Line::styled("[preview truncated]", theme.warning()));
             }
             Paragraph::new(lines).render(content, buf);
@@ -105,13 +117,17 @@ impl ChangesProviderState {
         } else {
             match self.mode {
                 ChangesMode::CarryOutsideGit { .. } => format!(
-                    "carried: {selected} files, {} · left behind: {left} files, {} (to trash)",
+                    "carried: {}, {} · left behind: {}, {} (to trash)",
+                    plural_files(selected),
                     size(bytes),
+                    plural_files(left),
                     size(left_bytes)
                 ),
                 ChangesMode::CommitSelected => format!(
-                    "selected: {selected} files, {} · uncommitted: {left} files",
-                    size(bytes)
+                    "selected: {}, {} · uncommitted: {}",
+                    plural_files(selected),
+                    size(bytes),
+                    plural_files(left)
                 ),
             }
         };
@@ -128,12 +144,23 @@ impl ChangesProviderState {
             }
         });
         text(areas[3], buf, &notice, theme.warning());
-        text(
-            areas[4],
-            buf,
-            "[< OK >]   [ All ]   [ None ]   [ Cancel ]",
-            theme.accent(),
-        );
+        let buttons = match self.mode {
+            ChangesMode::CarryOutsideGit { .. } => format!(
+                "[ Carry {} ]   [ All ]   [ None ]   [ Cancel ]",
+                if selected == 0 {
+                    "none".into()
+                } else {
+                    plural_files(selected)
+                }
+            ),
+            ChangesMode::CommitSelected if self.commit_message.is_some() => {
+                "[ Commit ]   [ Back ]".into()
+            }
+            ChangesMode::CommitSelected => {
+                "[ Next: message ]   [ All ]   [ None ]   [ Cancel ]".into()
+            }
+        };
+        text(areas[4], buf, &buttons, theme.accent());
         text(
             areas[5],
             buf,
@@ -143,6 +170,27 @@ impl ChangesProviderState {
     }
 
     fn draw_tree(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        let name_w = (area.width / 4).min(40);
+        let size_w = area.width.saturating_sub(name_w).min(8);
+        let status_w = area.width.saturating_sub(name_w + size_w);
+        for (x, width, label) in [
+            (area.x, name_w, "File"),
+            (area.x + name_w, status_w, "Status"),
+            (area.right() - size_w, size_w, "Size"),
+        ] {
+            text(
+                Rect::new(x, area.y, width, area.height.min(1)),
+                buf,
+                label,
+                theme.dim(),
+            );
+        }
+        let area = Rect::new(
+            area.x,
+            area.y.saturating_add(area.height.min(1)),
+            area.width,
+            area.height.saturating_sub(1),
+        );
         let visible = self.visible_rows();
         let cursor = self.cursor.min(visible.len().saturating_sub(1));
         let offset = cursor.saturating_sub(usize::from(area.height).saturating_sub(1));
@@ -171,9 +219,8 @@ impl ChangesProviderState {
             };
             let detail = if row.is_cache {
                 format!(
-                    "{} files · {} · cache · trash eviction quota",
-                    row.collapsed_file_count.unwrap_or(0),
-                    safe_text(row.cache_reason.as_deref().unwrap_or("cache"))
+                    "{} · build cache · not carried by default · removed with the worktree",
+                    plural_files(row.collapsed_file_count.unwrap_or(0))
                 )
             } else if row.is_dir {
                 let leaves: Vec<_> = self
@@ -186,7 +233,7 @@ impl ChangesProviderState {
                     .filter(|p| self.selection.is_selected(p))
                     .count();
                 if selected == 0 {
-                    format!("{} files", leaves.len())
+                    plural_files(leaves.len())
                 } else {
                     format!("{selected} of {}", leaves.len())
                 }
@@ -203,13 +250,12 @@ impl ChangesProviderState {
                 ""
             };
             let label = format!(
-                "{}{} {}{}{}  {}",
+                "{}{} {}{}{}",
                 " ".repeat(row.depth.saturating_mul(4)),
                 check,
                 marker,
                 safe_text(&row.name),
-                if row.is_dir { "/" } else { "" },
-                detail
+                if row.is_dir { "/" } else { "" }
             );
             let style = if row.is_cache {
                 theme.dim()
@@ -219,16 +265,16 @@ impl ChangesProviderState {
                 theme.text()
             };
             let bytes = size(row.size_bytes);
-            let size_width = (bytes.len() as u16).min(area.width);
             let y = area.y + screen_y as u16;
+            text(Rect::new(area.x, y, name_w, 1), buf, &label, style);
             text(
-                Rect::new(area.x, y, area.width.saturating_sub(size_width + 1), 1),
+                Rect::new(area.x + name_w, y, status_w, 1),
                 buf,
-                &label,
+                &detail,
                 style,
             );
             text(
-                Rect::new(area.right().saturating_sub(size_width), y, size_width, 1),
+                Rect::new(area.right() - size_w, y, size_w, 1),
                 buf,
                 &bytes,
                 style,

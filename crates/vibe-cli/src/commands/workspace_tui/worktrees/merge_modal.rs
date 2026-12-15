@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+use super::super::changes::plural_files;
 use super::{actions::*, *};
 use anyhow::{Context, ensure};
 use ratatui_core::widgets::Widget;
@@ -142,12 +143,21 @@ impl MergeModalModel {
             .into_iter()
             .find(|w| !w.is_prunable && w.branch.as_deref() == Some(self.selected_target()))
             .map(|w| w.path);
+        let doc = overlay_live_inventory(&FamilyStore::new(&repo.git_common_dir))?;
         self.target_impact_summary = match &self.target_worktree_path {
-            Some(p) => format!(
-                "In {} (target is open there): target worktree will sync",
-                p.display()
-            ),
-            None => "Target branch is not checked out: only ref advances".into(),
+            Some(path) => {
+                let place = doc
+                    .places
+                    .values()
+                    .find(|p| Path::new(&p.path) == path)
+                    .context("Target worktree has no place record")?;
+                format!(
+                    "{} is open in {}; its files will be updated",
+                    self.selected_target(),
+                    place.id
+                )
+            }
+            None => "Target branch is not open; its saved history will be updated".into(),
         };
         let entries = vibe_wt::git_client::diff_outside_git_against_target(
             &repo,
@@ -254,11 +264,11 @@ impl MergeModalModel {
             .enumerate()
             .map(|(i, o)| {
                 let (kind, name) = match o {
-                    MergeTargetOption::PlaceParent(s) => ("parent worktree's branch", s),
-                    MergeTargetOption::BranchParent(s) => ("parent branch", s),
+                    MergeTargetOption::PlaceParent(s) => ("parent of this worktree", s),
+                    MergeTargetOption::BranchParent(s) => ("parent of the branch", s),
                 };
                 format!(
-                    "({}) {kind} ({name})",
+                    "({}) {name} — {kind}",
                     if i == self.selected_target_idx {
                         "*"
                     } else {
@@ -267,7 +277,7 @@ impl MergeModalModel {
                 )
             })
             .collect::<Vec<_>>()
-            .join("   ")
+            .join("\n")
     }
 }
 pub(crate) fn batch_summary(r: &MergeBatchReport) -> String {
@@ -299,68 +309,132 @@ pub(super) fn draw_merge_modal(
     error: Option<&str>,
 ) {
     let mut rows = vec![
-        format!("from: {}", m.source_label),
-        format!("to: {}", m.selected_target()),
+        format!("From:        {}", m.source_label),
+        format!("Into:        {}", m.selected_target()),
     ];
     if m.target_options.len() > 1 {
-        rows.push(m.target_row());
+        rows.push("The worktree and the branch have different parents".into());
+        rows.extend(m.target_row().lines().map(str::to_owned));
     }
     rows.push(m.target_impact_summary.clone());
-    if !m.batch_items.is_empty() {
+    if m.batch_items.is_empty() {
+        rows.push(format!(
+            "Outside Git: {}",
+            outside_git_row(
+                m.outside_git_count,
+                m.carry_paths.len(),
+                m.keep_worktree || m.keep_reason.is_some(),
+                true
+            )
+        ));
+    } else {
         rows.push(format!(
             "Batch merge: {} marked worktrees (sequential, independent failures skipped)",
             m.batch_items.len()
         ));
-        for i in &m.batch_items {
-            rows.push(format!(
-                "{} -> {}",
-                i.worktree_path
-                    .as_deref()
-                    .unwrap_or(&m.source_path)
-                    .display(),
-                i.target.as_deref().unwrap_or("default")
-            ));
-        }
-        for model in &m.batch_models {
-            if model.target_options.len() > 1 {
-                rows.push(model.target_row());
+        for item in &m.batch_items {
+            if let Some(model) = m
+                .batch_models
+                .iter()
+                .find(|model| item.worktree_path.as_ref() == Some(&model.source_path))
+            {
+                rows.push(format!(
+                    "{} -> {}",
+                    model.source_label,
+                    item.target.as_deref().unwrap_or("default")
+                ));
+                rows.push(format!(
+                    "Outside Git: {}",
+                    outside_git_row(
+                        model.outside_git_count,
+                        item.carry_paths.len(),
+                        item.keep || model.keep_reason.is_some(),
+                        false
+                    )
+                ));
+                rows.push(format!(
+                    "After merge: branch {} deleted · worktree {}",
+                    model.source_branch,
+                    if item.keep || model.keep_reason.is_some() {
+                        "kept"
+                    } else {
+                        "removed"
+                    }
+                ));
+                if model.target_options.len() > 1 {
+                    rows.extend(model.target_row().lines().map(str::to_owned));
+                }
             }
         }
-    }
-    if m.outside_git_count > 0 {
-        rows.push(format!(
-            "Outside Git, differs from target: {} (+{} more) · {} selected",
-            m.outside_git_preview.join(", "),
-            m.outside_git_count
-                .saturating_sub(m.outside_git_preview.len()),
-            m.carry_paths.len()
-        ));
     }
     if let Some(s) = &m.remote_notice {
         rows.push(s.clone());
     }
-    rows.push(format!(
-        "After merge: branch {} (*) delete · worktree ({}) remove / ({}) keep",
-        m.source_branch,
-        if m.keep_worktree { " " } else { "*" },
-        if m.keep_worktree { "*" } else { " " }
-    ));
-    if let Some(reason) = &m.keep_reason {
-        rows.push(format!("Retained when required: {reason}"));
+    if m.batch_items.is_empty() {
+        let retained = m.keep_worktree || m.keep_reason.is_some();
+        rows.push(format!(
+            "After merge: branch {} deleted · worktree {}",
+            m.source_branch,
+            if retained { "kept" } else { "removed" }
+        ));
+        if let Some(reason) = &m.keep_reason {
+            rows.push(format!("Worktree kept: {reason}"));
+        }
     }
-    rows.push("[< OK >]   [ Cancel ]".into());
+    rows.push(if m.batch_items.is_empty() {
+        "[ Merge ]   [ Cancel ]".into()
+    } else {
+        format!("[ Merge {} items ]   [ Cancel ]", m.batch_items.len())
+    });
     rows.push("Left/Right: target · Tab: keep · Enter: merge · Esc: cancel".into());
-    if m.outside_git_count > 0 && m.batch_items.is_empty() {
-        rows.push("c: carry picker".into());
-    }
     if let Some(e) = error {
         rows.push(e.into());
     }
     draw_rows(rows, area, buf, theme);
 }
+fn outside_git_row(count: usize, selected: usize, retained: bool, picker: bool) -> String {
+    let mut text = if selected == 0 {
+        let fate = if retained {
+            " (they stay in the source worktree)"
+        } else {
+            ", they go to trash with the worktree"
+        };
+        format!(
+            "{} {}; none selected to carry{fate}",
+            plural_files(count),
+            if count == 1 { "differs" } else { "differ" }
+        )
+    } else {
+        format!(
+            "{selected} of {} selected to carry; the rest {}",
+            plural_files(count),
+            if retained {
+                "stay in the source worktree"
+            } else {
+                "go to trash"
+            }
+        )
+    };
+    if picker {
+        text.push_str(" · c: choose files");
+    }
+    text
+}
 pub(crate) fn draw_rows(rows: Vec<String>, area: Rect, buf: &mut Buffer, theme: &Theme) {
     let width = area.width.min(120);
-    let height = area.height.min((rows.len() + 5) as u16);
+    let cells = usize::from(width.saturating_sub(2)).max(1);
+    let height = area.height.min(
+        (rows
+            .iter()
+            .map(|s| {
+                ratatui_core::text::Line::raw(s)
+                    .width()
+                    .max(1)
+                    .div_ceil(cells)
+            })
+            .sum::<usize>()
+            + 3) as u16,
+    );
     let r = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
@@ -370,7 +444,16 @@ pub(crate) fn draw_rows(rows: Vec<String>, area: Rect, buf: &mut Buffer, theme: 
     Clear.render(r, buf);
     Paragraph::new(
         rows.iter()
-            .map(|s| repos::safe_text(s))
+            .map(|s| {
+                let safe = repos::safe_text(s);
+                if !s.chars().any(char::is_control)
+                    && safe == s.split_whitespace().collect::<Vec<_>>().join(" ")
+                {
+                    s.clone()
+                } else {
+                    safe
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n"),
     )

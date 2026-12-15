@@ -37,7 +37,6 @@ pub(crate) struct ChangeNodeRow {
     pub depth: usize,
     pub is_dir: bool,
     pub is_cache: bool,
-    pub cache_reason: Option<String>,
     pub collapsed_file_count: Option<usize>,
     pub status_tag: String,
     pub size_bytes: u64,
@@ -47,6 +46,7 @@ pub(crate) struct ChangeNodeRow {
 pub(crate) struct ChangesProviderState {
     pub worktree_root: PathBuf,
     pub mode: ChangesMode,
+    pub branch: Option<String>,
     pub selection: SelectionSet,
     pub rows: Vec<ChangeNodeRow>,
     /// Cache directories are display-only: carry accepts regular leaf files.
@@ -79,7 +79,6 @@ impl ChangesProviderState {
                 rel_path: e.rel_path,
                 is_dir: e.is_dir,
                 is_cache: e.is_cache,
-                cache_reason: e.cache_reason,
                 collapsed_file_count: e.collapsed_file_count,
                 status_tag: if e.is_cache {
                     "cache"
@@ -117,7 +116,6 @@ impl ChangesProviderState {
                 rel_path: e.rel_path,
                 is_dir: e.is_dir,
                 is_cache: e.is_cache,
-                cache_reason: e.cache_reason,
                 collapsed_file_count: e.collapsed_file_count,
                 status_tag: match e.kind {
                     ChangeKind::Staged => "staged",
@@ -132,11 +130,9 @@ impl ChangesProviderState {
                 is_symlink: e.is_symlink,
             })
             .collect();
-        Ok(Self::from_rows(
-            worktree_root,
-            ChangesMode::CommitSelected,
-            rows,
-        ))
+        let mut state = Self::from_rows(worktree_root, ChangesMode::CommitSelected, rows);
+        state.branch = snapshot.branch;
+        Ok(state)
     }
 
     fn from_rows(root: &Path, mode: ChangesMode, rows: Vec<ChangeNodeRow>) -> Self {
@@ -151,7 +147,6 @@ impl ChangesProviderState {
                     depth: p.matches('/').count(),
                     is_dir: true,
                     is_cache: false,
-                    cache_reason: None,
                     collapsed_file_count: None,
                     status_tag: String::new(),
                     size_bytes: 0,
@@ -192,6 +187,7 @@ impl ChangesProviderState {
         Self {
             worktree_root: root.into(),
             mode,
+            branch: None,
             selection: SelectionSet::default(),
             rows,
             leaf_paths,
@@ -295,4 +291,8 @@ fn regular_leaf(root: &Path, rel: &str) -> bool {
         }
     }
     true
+}
+
+pub(super) fn plural_files(n: usize) -> String {
+    format!("{n} file{}", if n == 1 { "" } else { "s" })
 }

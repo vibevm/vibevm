@@ -174,24 +174,47 @@ impl BranchesState {
         let Some(inv) = &self.inventory else {
             return vec![];
         };
-        let mut rows = vec![];
-        let mut stack: Vec<_> = inv.roots.iter().rev().map(|i| (*i, 0)).collect();
         let filter = self.filter.to_lowercase();
-        while let Some((i, depth)) = stack.pop() {
-            let n = &inv.nodes[i];
+        let mut included = HashSet::new();
+        for (i, n) in inv.nodes.iter().enumerate() {
             if n.name.to_lowercase().contains(&filter) {
-                rows.push((
-                    i,
-                    depth,
-                    if depth == 0 {
-                        String::new()
-                    } else {
-                        format!("{}└─", "  ".repeat(depth - 1))
-                    },
-                ));
+                let mut ancestor = Some(i);
+                while let Some(i) = ancestor {
+                    if !included.insert(i) {
+                        break;
+                    }
+                    ancestor = inv.nodes[i].parent_index;
+                }
             }
+        }
+        let mut rows = vec![];
+        let mut stack: Vec<_> = inv
+            .roots
+            .iter()
+            .rev()
+            .filter(|i| included.contains(i))
+            .map(|i| (*i, Vec::<bool>::new()))
+            .collect();
+        while let Some((i, ancestry)) = stack.pop() {
+            let n = &inv.nodes[i];
+            let mut prefix = String::new();
+            for (depth, last) in ancestry.iter().enumerate() {
+                prefix.push_str(if depth + 1 == ancestry.len() {
+                    if *last { "└─" } else { "├─" }
+                } else if *last {
+                    "  "
+                } else {
+                    "│ "
+                });
+            }
+            rows.push((i, ancestry.len(), prefix));
             if !self.collapsed.contains(&n.full_ref) {
-                stack.extend(n.children.iter().rev().map(|i| (*i, depth + 1)));
+                let children: Vec<_> = n.children.iter().filter(|i| included.contains(i)).collect();
+                for (pos, child) in children.iter().enumerate().rev() {
+                    let mut path = ancestry.clone();
+                    path.push(pos + 1 == children.len());
+                    stack.push((**child, path));
+                }
             }
         }
         rows
@@ -313,5 +336,137 @@ impl super::WorkspaceApp {
             Notice(msg) => self.worktree_notice(&msg),
         }
         rat_salsa::Control::Changed
+    }
+}
+
+fn tree_label(text: String, theme: &Theme) -> String {
+    if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+        text.replace('├', "|")
+            .replace('└', "`")
+            .replace('│', "|")
+            .replace('─', "-")
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests_connectors {
+    use super::*;
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    fn fixture() -> (tempfile::TempDir, BranchesState) {
+        let dir = tempfile::tempdir().unwrap();
+        for args in [
+            vec!["init", "-qb", "main"],
+            vec![
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "init",
+            ],
+        ] {
+            assert!(
+                std::process::Command::new("git")
+                    .current_dir(dir.path())
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+        }
+        for (name, parent) in [
+            ("alpha", "main"),
+            ("alpha-leaf", "alpha"),
+            ("beta", "main"),
+            ("beta-leaf", "beta"),
+        ] {
+            vibe_wt::run_branch_create(
+                dir.path(),
+                &vibe_wt::WtEnv::empty(),
+                name,
+                Some(parent),
+                None,
+                false,
+            )
+            .unwrap();
+        }
+        let mut state = BranchesState::new(dir.path().into());
+        assert!(state.refresh_from_repo(dir.path()));
+        (dir, state)
+    }
+    fn prefixes(state: &BranchesState) -> Vec<(String, String)> {
+        state
+            .visible_rows()
+            .into_iter()
+            .map(|(i, _, prefix)| {
+                (
+                    state.inventory.as_ref().unwrap().nodes[i].name.clone(),
+                    prefix,
+                )
+            })
+            .collect()
+    }
+    #[test]
+    fn sibling_connectors_survive_filter_and_collapse() {
+        let (_dir, mut state) = fixture();
+        let rows = prefixes(&state);
+        for (name, prefix) in [
+            ("alpha", "├─"),
+            ("alpha-leaf", "│ └─"),
+            ("beta", "└─"),
+            ("beta-leaf", "  └─"),
+        ] {
+            assert!(rows.contains(&(name.into(), prefix.into())), "{rows:?}");
+        }
+        state.collapsed.insert("refs/heads/alpha".into());
+        assert!(!prefixes(&state).iter().any(|(n, _)| n == "alpha-leaf"));
+        assert!(prefixes(&state).contains(&("alpha".into(), "├─".into())));
+        state.filter = "beta-leaf".into();
+        assert_eq!(
+            prefixes(&state),
+            vec![
+                ("main".into(), "".into()),
+                ("beta".into(), "└─".into()),
+                ("beta-leaf".into(), "  └─".into())
+            ]
+        );
+    }
+    #[test]
+    fn long_branch_keeps_delta_and_narrow_buffers_are_safe() {
+        let (_dir, mut state) = fixture();
+        let n = state
+            .inventory
+            .as_mut()
+            .unwrap()
+            .nodes
+            .iter_mut()
+            .find(|n| n.name == "alpha")
+            .unwrap();
+        n.name = "feat/billing-ui-with-a-very-long-name".into();
+        n.ahead_of_target = 1;
+        let theme = Theme::default();
+        for width in [0, 1, 8, 24, 58, 120, 180] {
+            let area = Rect::new(0, 0, width, 24);
+            let mut buf = Buffer::empty(area);
+            state.draw(area, &mut buf, &theme, UiLang::En);
+            let view: String = (0..24)
+                .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
+                .collect();
+            if width >= 58 {
+                assert!(view.contains("[+1/-0]"), "{view}");
+            }
+        }
+        let ascii = Theme::new(
+            crate::commands::tree::tui::theme::PaletteName::RosePine,
+            crate::commands::tree::tui::theme::Tier::T0,
+        );
+        assert_eq!(tree_label("│ ├─x └─y".into(), &ascii), "| |-x `-y");
     }
 }

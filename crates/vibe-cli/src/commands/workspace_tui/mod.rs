@@ -35,6 +35,7 @@ mod share_modal;
 mod shell;
 mod shortcut;
 pub(crate) mod slot_engine;
+mod subtree_modal;
 mod task_render;
 mod task_runner;
 #[cfg(test)]
