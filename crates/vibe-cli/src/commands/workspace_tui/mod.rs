@@ -4,6 +4,7 @@ pub(crate) use super::tree::tui::ui::image_view;
 mod branches;
 mod cache_bridge;
 mod cache_ui;
+mod changes;
 mod chrome;
 mod clipboard;
 pub(crate) mod contrib;
