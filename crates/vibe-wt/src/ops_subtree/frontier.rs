@@ -66,7 +66,15 @@ pub(super) fn compute_rewritten_frontiers(
             let entry = chain
                 .lines()
                 .find_map(|oid| plan.entries.iter().find(|e| e.accumulated_oid == oid));
-            entry.map(|e| e.parent_oids.clone()).unwrap_or_default()
+            entry
+                .map(|e| {
+                    if e.reused_identity {
+                        vec![e.accumulated_oid.clone()]
+                    } else {
+                        e.parent_oids.clone()
+                    }
+                })
+                .unwrap_or_default()
         };
         if !internal
             && plan
