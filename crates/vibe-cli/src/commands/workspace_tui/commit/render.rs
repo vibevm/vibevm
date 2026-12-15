@@ -18,7 +18,7 @@ use ratatui_widgets::{
     block::Block,
     paragraph::{Paragraph, Wrap},
 };
-use vibe_wt::git_client::{ChangeKind, DEFAULT_CHANGELIST_ID, DiffLineKind};
+use vibe_wt::git_client::{ChangeKind, DEFAULT_CHANGELIST_ID};
 pub(super) struct Row {
     pub key: String,
     pub label: String,
@@ -28,17 +28,15 @@ pub(super) struct Row {
     pub paths: Vec<String>,
     pub category: u8,
 }
-pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
-    match kind {
-        ChangeKind::Staged => l.tr("staged", "в индексе"),
-        ChangeKind::Added => l.tr("added", "добавлен"),
-        ChangeKind::Deleted => l.tr("deleted", "удалён"),
-        ChangeKind::Renamed => l.tr("renamed", "переименован"),
-        ChangeKind::Untracked => l.tr("untracked", "неотслеживаемый"),
-        _ => l.tr("modified", "изменён"),
-    }
-}
 impl CommitScreenState {
+    pub(super) fn message_height(&self, height: u16) -> u16 {
+        if height < 20 {
+            return 6.min(height.saturating_sub(8));
+        }
+        (self.message.lines.len().min(u16::MAX as usize) as u16 + 2)
+            .clamp(7, (height / 3).max(7))
+            .min(height.saturating_sub(8))
+    }
     pub(crate) fn draw(
         &self,
         area: Rect,
@@ -63,44 +61,12 @@ impl CommitScreenState {
                 C::Length(1),
             ])
             .split(area);
-        let ascii = theme.tier() == Tier::T0;
-        let mut context = lang.tr("Loading…", "Загрузка…").to_owned();
-        if let Some(s) = &self.snapshot {
-            context = format!(
-                "{} : {}",
-                clean_text(s.context_place_label()),
-                clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
-            );
-            if let Some(target) = &s.merge_target {
-                context += &format!(
-                    " {} {}",
-                    if ascii { "->" } else { "→" },
-                    clean_text(target.strip_prefix("refs/heads/").unwrap_or(target))
-                );
-            }
-            if let Some((a, b)) = s.target_counts {
-                context += &if ascii {
-                    format!(" +{a} -{b}")
-                } else {
-                    format!(" ↑{a} ↓{b}")
-                };
-            }
-            if let Some(r) = &s.remote {
-                context += &if ascii {
-                    format!(
-                        " {} +{} -{}",
-                        lang.tr("remote", "сервер"),
-                        r.ahead,
-                        r.behind
-                    )
-                } else {
-                    format!(" ☁ ↑{} ↓{}", r.ahead, r.behind)
-                };
-            }
-        }
-        Paragraph::new(cells(&context, areas[0].width))
-            .style(theme.title())
-            .render(areas[0], buf);
+        Paragraph::new(cells(
+            &self.context_line(area.width, theme, lang),
+            areas[0].width,
+        ))
+        .style(theme.title())
+        .render(areas[0], buf);
         if let (Some(op), Some(s)) = (conflict, &self.snapshot) {
             let name = match op {
                 vibe_wt::git_client::ConflictOpKind::Merge => lang.tr("Merge", "Слияние"),
@@ -147,7 +113,7 @@ impl CommitScreenState {
                 self.ctrl_z_hint(lang),
                 lang.tr(
                     "Space: check · Ctrl+K: message · g: group · F2: menu · F4: files",
-                    "Space: выбрать · Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы"
+                    "Пробел: отметить · Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы"
                 )
             )
         };
@@ -169,7 +135,11 @@ impl CommitScreenState {
     ) {
         let areas = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([C::Min(6), C::Length(6), C::Length(2)])
+            .constraints([
+                C::Min(6),
+                C::Length(self.message_height(area.height)),
+                C::Length(2),
+            ])
             .split(area);
         let title = if narrow {
             lang.tr(
@@ -190,14 +160,15 @@ impl CommitScreenState {
         let inner = block.inner(areas[0]);
         block.render(areas[0], buf);
         let rows = self.rows();
+        let mut legend = false;
         let start = self
             .cursor
-            .saturating_sub(inner.height.saturating_sub(1) as usize);
+            .saturating_sub(inner.height.saturating_sub(2) as usize);
         for (y, (i, row)) in rows
             .iter()
             .enumerate()
             .skip(start)
-            .take(inner.height as usize)
+            .take(inner.height.saturating_sub(1) as usize)
             .enumerate()
         {
             let selected = row
@@ -221,51 +192,89 @@ impl CommitScreenState {
                 5 => lang.tr("Shelf", "Полка"),
                 _ => &row.label,
             };
-            let mark = if row.path.is_some() {
+            let empty_shelf =
+                row.category == 5 && self.snapshot.as_ref().is_none_or(|s| s.shelves.is_empty());
+            let mark = if row.path.is_some() || empty_shelf {
                 " "
             } else if self.collapsed.contains(&row.key) {
-                ">"
-            } else {
+                if theme.tier() == Tier::T0 {
+                    ">"
+                } else {
+                    theme.glyphs().fold_collapsed
+                }
+            } else if theme.tier() == Tier::T0 {
                 "v"
+            } else {
+                theme.glyphs().fold_expanded
             };
-            let active = self
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| row.list.as_ref() == Some(&s.lists.active_id))
-                && row.depth == 0;
+            let active = row.depth == 0
+                && self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| row.list.as_ref() == Some(&s.lists.active_id));
             let count = if row.category == 5 {
                 format!(
-                    "({})",
+                    " ({})",
                     self.snapshot.as_ref().map_or(0, |s| s.shelves.len())
                 )
-            } else if row.category == 4 {
-                format!("({})", row.paths.len())
             } else if row.path.is_none() {
-                plural_files_for(row.paths.len(), lang)
+                format!(" ({})", plural_files_for(row.paths.len(), lang))
             } else {
                 String::new()
             };
-            let partly_staged = self.snapshot.as_ref().is_some_and(|s| {
+            let entry = self.snapshot.as_ref().and_then(|s| {
                 s.repo
                     .changes
                     .entries
                     .iter()
-                    .any(|e| row.path.as_ref() == Some(&e.rel_path) && e.staged_outside_vwt)
+                    .find(|e| row.path.as_ref() == Some(&e.rel_path))
             });
-            let tag = if partly_staged {
-                lang.tr(" · partly staged", " · часть в индексе")
+            let (kind, color) = entry.map_or(("", theme.text()), |e| match e.kind {
+                _ if e.old_path.is_some() => ("R ", theme.accent()),
+                ChangeKind::Added => ("A ", theme.success()),
+                ChangeKind::Deleted => ("D ", theme.danger()),
+                ChangeKind::Renamed => ("R ", theme.accent()),
+                ChangeKind::Untracked => ("? ", theme.dim()),
+                _ => ("M ", theme.warning()),
+            });
+            let name = entry.and_then(|e| e.old_path.as_ref()).map_or_else(
+                || clean_text(label),
+                |old| {
+                    format!(
+                        "{} {} {}",
+                        clean_text(old.rsplit('/').next().unwrap_or(old)),
+                        if theme.tier() == Tier::T0 {
+                            "->"
+                        } else {
+                            "→"
+                        },
+                        clean_text(label)
+                    )
+                },
+            );
+            let prefix = format!("{}{} {} {}", "  ".repeat(row.depth), check, mark, kind);
+            let active = if active {
+                lang.tr(" · active", " · активный")
             } else {
                 ""
             };
-            let label = format!(
-                "{}{} {} {}{}{tag} {}",
-                "  ".repeat(row.depth),
-                check,
-                mark,
-                if active { "* " } else { "" },
-                clean_text(label),
-                count
-            );
+            let mut suffix = format!("{active}{count}");
+            if entry.is_some_and(|e| e.staged_outside_vwt) {
+                suffix = lang.tr(" · partly staged", " · часть в индексе").into();
+                if Line::raw(format!("{prefix}{name}{suffix}")).width() > inner.width as usize {
+                    suffix = lang.tr(" [P]", " [И]").into();
+                    legend = true;
+                }
+            }
+            let available = inner
+                .width
+                .saturating_sub(Line::raw(format!("{prefix}{suffix}")).width() as u16);
+            let name = if Line::raw(&name).width() > available as usize && row.path.is_some() {
+                format!("{}…", cells(&name, available.saturating_sub(1)))
+            } else {
+                name
+            };
+            let label = format!("{prefix}{name}{suffix}");
             buf.set_stringn(
                 inner.x,
                 inner.y + y as u16,
@@ -277,6 +286,20 @@ impl CommitScreenState {
                     theme.text()
                 },
             );
+            if !kind.is_empty() {
+                let x = inner.x + Line::raw(&prefix).width() as u16 - 2;
+                if x < inner.right() {
+                    buf.set_stringn(x, inner.y + y as u16, kind, 1, color);
+                }
+            }
+        }
+        if legend && inner.height > 0 {
+            Paragraph::new(lang.tr(
+                "[P] Partly staged outside vwt",
+                "[И] Часть в индексе вне vwt",
+            ))
+            .style(theme.dim())
+            .render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
         }
         let count = self.message.subject_len();
         let block = Block::bordered()
@@ -331,90 +354,23 @@ impl CommitScreenState {
         .style(theme.accent())
         .render(areas[2], buf);
     }
-    fn draw_diff(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, narrow: bool) {
-        let mut title = lang.tr("Diff", "Различия").to_owned();
-        if let Some(diff) = &self.diff {
-            title += &format!(" · {}", clean_text(&diff.rel_path));
-        }
-        if narrow {
-            title += lang.tr(" · Tab: switch slot", " · Tab: сменить слот");
-        }
-        let block =
-            Block::bordered()
-                .title(title)
-                .border_style(if self.focus == CommitFocus::Diff {
-                    theme.accent()
-                } else {
-                    theme.border()
-                });
-        let inner = block.inner(area);
-        block.render(area, buf);
-        let mm = self.snapshot.as_ref().is_some_and(|s| {
-            s.repo
-                .changes
-                .entries
-                .iter()
-                .any(|e| Some(&e.rel_path) == self.diff_path.as_ref() && e.staged_outside_vwt)
-        });
-        let warning = lang.tr("Partly staged outside vwt. Committing a selection resets what was staged; your files are not changed.", "Часть изменений проиндексирована вне vwt. Коммит выбранного сбросит прежнюю индексацию; файлы на диске не изменятся.");
-        let warning_height = if mm {
-            (Line::raw(warning).width() as u16 / inner.width.max(1) + 2).min(inner.height)
-        } else {
-            0
-        };
-        let areas = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([C::Length(warning_height), C::Min(0)])
-            .split(inner);
-        if mm {
-            Paragraph::new(warning)
-                .wrap(Wrap { trim: false })
-                .style(theme.warning())
-                .render(areas[0], buf);
-        }
-        let mut lines = vec![];
-        if let Some(diff) = &self.diff {
-            if diff.is_secret_masked {
-                lines.push(Line::raw(
-                    lang.tr("Secret masked · r: reveal", "Секрет скрыт · r: показать"),
-                ));
-            }
-            if diff.is_binary {
-                lines.push(Line::raw(lang.tr("Binary file", "Двоичный файл")));
-            }
-            if !diff.is_secret_masked {
-                for hunk in &diff.hunks {
-                    let header = match hunk.header.as_str() {
-                        "Worktree" => lang.tr("Worktree", "Рабочее дерево"),
-                        "Submodule" => lang.tr("Submodule", "Подмодуль"),
-                        other => other,
-                    };
-                    lines.push(Line::styled(clean_text(header), theme.dim()));
-                    for line in &hunk.lines {
-                        let text = clean_text(&line.text);
-                        lines.push(Line::styled(
-                            text,
-                            match line.kind {
-                                DiffLineKind::Added => theme.success(),
-                                DiffLineKind::Removed => theme.danger(),
-                                _ => theme.text(),
-                            },
-                        ));
-                    }
-                }
-            }
-        } else {
-            lines.push(Line::raw(lang.tr("Select a file", "Выберите файл")));
-        }
-        Paragraph::new(lines)
-            .scroll((self.diff_scroll, 0))
-            .render(areas[1], buf);
-    }
     fn draw_overlay(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
         let Some(overlay) = &self.overlay else {
             return;
         };
         let (title, text) = match overlay {
+            Overlay::History(index) => (
+                l.tr("Message History", "История сообщений"),
+                self.history()
+                    .iter()
+                    .enumerate()
+                    .skip(index.saturating_sub(area.height.saturating_sub(3) as usize))
+                    .map(|(i, m)| {
+                        format!("{} {}", if i == *index { ">" } else { " " }, clean_text(m))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             Overlay::Filter => (
                 l.tr("Filter", "Фильтр"),
                 format!("{}|\nEsc: {}", self.filter, l.tr("Clear", "Очистить")),
@@ -465,10 +421,12 @@ impl CommitScreenState {
                     l.tr("Continue conflict operation", "Продолжить операцию"),
                     l.tr("Abort conflict operation", "Прервать операцию"),
                     l.tr("Refresh", "Обновить"),
+                    l.tr("Add to .gitignore", "Добавить в .gitignore"),
+                    l.tr("Add to .git/info/exclude", "Добавить в .git/info/exclude"),
                 ]
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| !matches!(i, 5 | 6) || self.conflict_active())
+                .filter(|(i, _)| self.menu_indices().contains(i))
                 .map(|(i, text)| format!("{} {text}", if i == *index { ">" } else { " " }))
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -485,7 +443,7 @@ impl CommitScreenState {
             .render(inner, buf);
     }
 }
-fn cells(text: &str, width: u16) -> String {
+pub(super) fn cells(text: &str, width: u16) -> String {
     let mut out = String::new();
     for ch in text.chars() {
         let mut next = out.clone();
@@ -497,7 +455,6 @@ fn cells(text: &str, width: u16) -> String {
     }
     out
 }
-
-fn clean_text(s: &str) -> String {
+pub(super) fn clean_text(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }

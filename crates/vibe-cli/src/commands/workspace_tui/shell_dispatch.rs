@@ -228,6 +228,7 @@ pub(super) mod commit_jobs {
         Move(String, String),
         Continue,
         Abort,
+        AddIgnore { path: String, local_exclude: bool },
     }
     pub(crate) enum Command {
         LoadSnapshot,
@@ -373,6 +374,22 @@ pub(super) mod commit_jobs {
                 }
             }
             shelves.sort_by(|a, b| a.branch.cmp(&b.branch));
+            let recent_messages = context
+                .git(
+                    &repo.worktree_root,
+                    &["--no-optional-locks", "log", "-n", "20", "--format=%B%x1e"],
+                )
+                .ok()
+                .filter(|out| out.success)
+                .map(|out| {
+                    out.stdout_trimmed()
+                        .split('\u{1e}')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
             Ok(Snapshot {
                 repo,
                 lists,
@@ -382,6 +399,7 @@ pub(super) mod commit_jobs {
                 target_counts,
                 remote,
                 shelves,
+                recent_messages,
             })
         })
     }
@@ -420,9 +438,86 @@ pub(super) mod commit_jobs {
                     Mutation::Abort => {
                         abort_in_progress_op(root)?;
                     }
+                    Mutation::AddIgnore {
+                        path,
+                        local_exclude,
+                    } => {
+                        add_ignore(root, &repo.git_common_dir, &path, local_exclude)?;
+                    }
                 }
                 Ok(Reply::Mutated)
             }
         }
+    }
+    fn add_ignore(root: &Path, common: &Path, path: &str, local: bool) -> WtResult<()> {
+        use std::{
+            fs,
+            io::{Read, Write},
+        };
+        let invalid = |reason: &str| vibe_wt::WtError::MergePrecondition {
+            reason: reason.into(),
+        };
+        if path.is_empty()
+            || path.contains(['\n', '\r'])
+            || Path::new(path).is_absolute()
+            || path
+                .split('/')
+                .any(|p| p.is_empty() || matches!(p, "." | "..") || p.eq_ignore_ascii_case(".git"))
+        {
+            return Err(invalid("unsafe ignore path"));
+        }
+        let parent = if local {
+            common.join("info")
+        } else {
+            root.to_path_buf()
+        };
+        match fs::symlink_metadata(&parent) {
+            Ok(m) if m.is_symlink() || !m.is_dir() => return Err(invalid("unsafe ignore parent")),
+            Err(e) if local && e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&parent)
+                .map_err(|e| invalid(&format!("{}: {e}", parent.display())))?,
+            Err(e) => return Err(invalid(&format!("{}: {e}", parent.display()))),
+            _ => {}
+        }
+        let target = parent.join(if local { "exclude" } else { ".gitignore" });
+        match fs::symlink_metadata(&target) {
+            Ok(m) if m.is_symlink() || !m.is_file() => return Err(invalid("unsafe ignore target")),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(invalid(&format!("{}: {e}", target.display())));
+            }
+            _ => {}
+        }
+        let mut pattern = String::from("/");
+        for ch in path.chars() {
+            if matches!(ch, '!' | '#' | '*' | '?' | '[' | ']' | '\\' | ' ') {
+                pattern.push('\\');
+            }
+            pattern.push(ch);
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true).append(true).create(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = options
+            .open(&target)
+            .map_err(|e| invalid(&format!("{}: {e}", target.display())))?;
+        let mut existing = String::new();
+        file.read_to_string(&mut existing)
+            .map_err(|e| invalid(&format!("{}: {e}", target.display())))?;
+        if !existing.lines().any(|line| line == pattern) {
+            let addition = format!(
+                "{}{pattern}\n",
+                if existing.is_empty() || existing.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                }
+            );
+            file.write_all(addition.as_bytes())
+                .map_err(|e| invalid(&format!("{}: {e}", target.display())))?;
+        }
+        Ok(())
     }
 }

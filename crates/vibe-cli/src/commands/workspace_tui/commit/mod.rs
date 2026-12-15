@@ -2,15 +2,21 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod diff_render;
 mod input;
 mod render;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[rustfmt::skip]
+mod tests_w2;
 use super::shell_dispatch::commit_jobs::*;
 use crate::commands::tg_i18n::UiLang;
+use crate::commands::tree::tui::theme::{Theme, Tier};
 pub(crate) use input::CommitAction;
 use input::CommitMessageBuf;
-use render::Row;
+use ratatui_core::text::Line;
+use render::{Row, clean_text};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -40,7 +46,14 @@ pub(crate) enum CommitGrouping {
     Flat,
     Module,
 }
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommitDiffMode {
+    #[default]
+    Unified,
+    SideBySide,
+}
 enum Overlay {
+    History(usize),
     Filter,
     New(String),
     Rename(String, String),
@@ -64,6 +77,10 @@ pub(crate) struct CommitScreenState {
     diff_path: Option<String>,
     reveal_secrets: bool,
     diff_scroll: u16,
+    diff_mode: CommitDiffMode,
+    diff_width: std::cell::Cell<u16>,
+    session_messages: Vec<String>,
+    submitted_message: Option<String>,
     notice: Option<String>,
     worker: Option<CommitWorker>,
     pending: Option<Job>,
@@ -77,6 +94,77 @@ impl Drop for CommitScreenState {
     }
 }
 impl CommitScreenState {
+    pub(super) fn context_line(&self, width: u16, theme: &Theme, lang: UiLang) -> String {
+        let Some(s) = &self.snapshot else {
+            return lang.tr("Loading…", "Загрузка…").into();
+        };
+        let ascii = theme.tier() == Tier::T0;
+        let base = format!(
+            "{} : {}",
+            clean_text(s.context_place_label()),
+            clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
+        );
+        let (mut full, mut short) = (base.clone(), base);
+        if let Some(target) = &s.merge_target {
+            let target = clean_text(target.strip_prefix("refs/heads/").unwrap_or(target));
+            full += &format!(" · {} {target}", lang.tr("into", "в"));
+            short += &format!(" {} {target}", if ascii { "->" } else { "→" });
+            if let Some((a, b)) = s.target_counts {
+                full += &format!(
+                    ": {a} {}, {b} {}",
+                    lang.tr("ahead", "впереди"),
+                    lang.tr("behind", "позади")
+                );
+                short += &if ascii {
+                    format!(" +{a} -{b}")
+                } else {
+                    format!(" ↑{a} ↓{b}")
+                };
+            }
+        }
+        if let Some(r) = &s.remote {
+            let remote = r
+                .tracking_ref
+                .strip_prefix("refs/remotes/")
+                .unwrap_or(&r.tracking_ref)
+                .split('/')
+                .next()
+                .unwrap_or("origin");
+            full += &format!(
+                " · {}: {} {}, {} {}",
+                clean_text(remote),
+                r.ahead,
+                lang.tr("to push", "к отправке"),
+                r.behind,
+                lang.tr("to pull", "к получению")
+            );
+            short += &if ascii {
+                format!(" remote +{} -{}", r.ahead, r.behind)
+            } else {
+                format!(" ☁ ↑{} ↓{}", r.ahead, r.behind)
+            };
+        }
+        if Line::raw(&full).width() <= width as usize {
+            full
+        } else {
+            short
+        }
+    }
+
+    pub(crate) fn diff_mode(&self) -> CommitDiffMode {
+        self.diff_mode
+    }
+    fn history(&self) -> Vec<String> {
+        let mut messages = self.session_messages.clone();
+        if let Some(s) = &self.snapshot {
+            for message in &s.recent_messages {
+                if !messages.contains(message) {
+                    messages.push(message.clone());
+                }
+            }
+        }
+        messages
+    }
     pub(crate) fn worktree_root(&self) -> Option<&Path> {
         self.root.as_deref()
     }
@@ -85,9 +173,9 @@ impl CommitScreenState {
     }
     pub(crate) fn ctrl_z_hint(&self, lang: UiLang) -> &'static str {
         if self.focus == CommitFocus::Message {
-            lang.tr("Ctrl+Z: Undo text", "Ctrl+Z: Отмена ввода")
+            lang.tr("Ctrl+Z: Undo typing", "Ctrl+Z: Отменить ввод")
         } else {
-            lang.tr("Ctrl+Z: Undo vwt", "Ctrl+Z: Отменить vwt")
+            lang.tr("Ctrl+Z: Undo last operation", "Ctrl+Z: Отменить операцию")
         }
     }
     pub(crate) fn activate(&mut self, root: PathBuf) {
@@ -174,6 +262,10 @@ impl CommitScreenState {
                 self.diff = Some(diff)
             }
             Ok(Reply::Committed(report)) => {
+                if let Some(message) = self.submitted_message.take() {
+                    self.session_messages.insert(0, message);
+                }
+                self.session_messages.truncate(20);
                 self.notice = Some(report.commit_oid);
                 self.message = Default::default();
                 self.selection.clear_all();
@@ -474,6 +566,7 @@ pub(crate) struct Snapshot {
     pub(crate) target_counts: Option<(usize, usize)>,
     pub(crate) remote: Option<RemoteAheadBehind>,
     pub(crate) shelves: Vec<ShelfManifest>,
+    pub(crate) recent_messages: Vec<String>,
 }
 impl Snapshot {
     fn context_place_label(&self) -> &str {
@@ -484,5 +577,16 @@ impl Snapshot {
         } else {
             &self.place_label
         }
+    }
+}
+
+pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
+    match kind {
+        ChangeKind::Staged => l.tr("staged", "в индексе"),
+        ChangeKind::Added => l.tr("added", "добавлен"),
+        ChangeKind::Deleted => l.tr("deleted", "удалён"),
+        ChangeKind::Renamed => l.tr("renamed", "переименован"),
+        ChangeKind::Untracked => l.tr("untracked", "неотслеживаемый"),
+        _ => l.tr("modified", "изменён"),
     }
 }

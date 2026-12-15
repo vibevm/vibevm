@@ -160,6 +160,11 @@ impl CommitScreenState {
             return CommitAction::Handled;
         }
         match (key.code, key.modifiers) {
+            (K::Char('h'), M::ALT) => self.overlay = Some(Overlay::History(0)),
+            (K::Down, M::ALT) | (K::Char('J'), M::SHIFT) => self.jump_file(true),
+            (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
+            (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),
+            (K::F(7), M::NONE) if self.focus == CommitFocus::Diff => self.jump_hunk(true),
             (K::Char('k'), M::CONTROL) => self.focus_message(),
             (K::Char('s') | K::Enter, M::CONTROL) => self.submit(selector, lang),
             (K::Char('z'), M::CONTROL) if self.focus != CommitFocus::Message => {
@@ -185,6 +190,20 @@ impl CommitScreenState {
             }
             (K::F(2) | K::F(9), M::NONE) => self.overlay = Some(Overlay::Menu(0)),
             _ if self.focus == CommitFocus::Message => self.message.key(*key),
+            (K::Char('v'), M::NONE)
+                if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
+            {
+                self.diff_mode = match self.diff_mode {
+                    CommitDiffMode::Unified => CommitDiffMode::SideBySide,
+                    CommitDiffMode::SideBySide => CommitDiffMode::Unified,
+                };
+                self.diff_scroll = 0;
+            }
+            (K::Char(']' | '['), M::NONE)
+                if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
+            {
+                self.jump_hunk(key.code == K::Char(']'))
+            }
             (K::Char('g'), M::NONE)
                 if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
             {
@@ -228,8 +247,65 @@ impl CommitScreenState {
             all_paths: self.all_paths(),
             message: self.message.text(),
         };
+        self.submitted_message = Some(self.message.text());
         self.busy = true;
         self.enqueue(command);
+    }
+    fn jump_hunk(&mut self, next: bool) {
+        let (_, jumps) = self.diff_rows(
+            self.diff_width.get(),
+            &crate::commands::tree::tui::theme::Theme::default(),
+            UiLang::En,
+        );
+        let found = if next {
+            jumps.iter().find(|r| **r > self.diff_scroll)
+        } else {
+            jumps.iter().rev().find(|r| **r < self.diff_scroll)
+        };
+        if let Some(row) = found {
+            self.diff_scroll = *row;
+        }
+    }
+    fn jump_file(&mut self, next: bool) {
+        if !matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) {
+            return;
+        }
+        let paths = self.all_paths();
+        let current = self.current_path();
+        let at = current
+            .as_ref()
+            .and_then(|p| paths.iter().position(|v| v == p));
+        let index = if next {
+            at.map_or(0, |i| (i + 1).min(paths.len().saturating_sub(1)))
+        } else {
+            at.unwrap_or(paths.len()).saturating_sub(1)
+        };
+        if let Some(path) = paths.get(index) {
+            self.collapsed.clear();
+            self.filter.clear();
+            if let Some(i) = self
+                .rows()
+                .iter()
+                .position(|r| r.path.as_ref() == Some(path))
+            {
+                self.cursor = i;
+                self.request_diff(false);
+            }
+        }
+    }
+    pub(super) fn menu_indices(&self) -> Vec<usize> {
+        let untracked = self.current_path().is_some_and(|p| {
+            self.snapshot.as_ref().is_some_and(|s| {
+                s.repo
+                    .changes
+                    .entries
+                    .iter()
+                    .any(|e| e.rel_path == p && e.kind == ChangeKind::Untracked)
+            })
+        });
+        (0..10)
+            .filter(|i| (!matches!(i, 5 | 6) || self.conflict_active()) && (*i < 8 || untracked))
+            .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
         if self
@@ -310,7 +386,7 @@ impl CommitScreenState {
                             "{}\n{}: {}\n{}: {}\n{}: {:o}\nMM: {}",
                             path,
                             lang.tr("Status", "Статус"),
-                            render::status(e.kind, lang),
+                            status(e.kind, lang),
                             lang.tr("Size", "Размер"),
                             e.size_bytes.unwrap_or(0),
                             lang.tr("Mode", "Режим"),
@@ -358,6 +434,21 @@ impl CommitScreenState {
             return;
         }
         match &mut overlay {
+            Overlay::History(index) => {
+                let messages = self.history();
+                match key.code {
+                    K::Up => *index = index.saturating_sub(1),
+                    K::Down => *index = (*index + 1).min(messages.len().saturating_sub(1)),
+                    K::Enter => {
+                        if let Some(message) = messages.get(*index) {
+                            self.message.insert(message);
+                            self.focus = CommitFocus::Message;
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             Overlay::Filter => match key.code {
                 K::Char(c) => self.filter.push(c),
                 K::Backspace => {
@@ -403,19 +494,13 @@ impl CommitScreenState {
                 }
             }
             Overlay::Menu(index) => {
+                let indices = self.menu_indices();
+                let at = indices.iter().position(|i| i == index).unwrap_or(0);
                 if key.code == K::Down {
-                    *index = if *index == 4 && !self.conflict_active() {
-                        7
-                    } else {
-                        (*index + 1).min(7)
-                    };
+                    *index = indices[(at + 1).min(indices.len() - 1)];
                 }
                 if key.code == K::Up {
-                    *index = if *index == 7 && !self.conflict_active() {
-                        4
-                    } else {
-                        index.saturating_sub(1)
-                    };
+                    *index = indices[at.saturating_sub(1)];
                 }
                 if key.code == K::Enter {
                     if *index != 7 && self.refuse_mutation(selector, lang) {
@@ -430,6 +515,20 @@ impl CommitScreenState {
                         4 => self.open_move(),
                         5 => self.mutate(Mutation::Continue, selector, lang),
                         6 => self.mutate(Mutation::Abort, selector, lang),
+                        8 | 9 => {
+                            if let Some(path) =
+                                self.current_path().filter(|_| indices.contains(index))
+                            {
+                                self.mutate(
+                                    Mutation::AddIgnore {
+                                        path,
+                                        local_exclude: *index == 9,
+                                    },
+                                    selector,
+                                    lang,
+                                );
+                            }
+                        }
                         _ => {
                             if let Some(root) = self.root.clone() {
                                 self.activate(root);

@@ -18,7 +18,7 @@ use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModi
 use std::{collections::BTreeMap, fs, process::Command as Process};
 use vibe_wt::git_client::ChangelistStore;
 
-fn git(root: &Path, args: &[&str]) -> String {
+pub(super) fn git(root: &Path, args: &[&str]) -> String {
     let out = Process::new("git")
         .current_dir(root)
         .args(args)
@@ -31,7 +31,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     );
     String::from_utf8_lossy(&out.stdout).trim().into()
 }
-fn fixture() -> tempfile::TempDir {
+pub(super) fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-qb", "main"]);
@@ -51,7 +51,13 @@ fn fixture() -> tempfile::TempDir {
     fs::write(root.join(".env.local"), "TOKEN=never-show-this\n").unwrap();
     dir
 }
-fn render(state: &CommitScreenState, lang: UiLang, width: u16, height: u16, key: &str) -> String {
+pub(super) fn render(
+    state: &CommitScreenState,
+    lang: UiLang,
+    width: u16,
+    height: u16,
+    key: &str,
+) -> String {
     let area = Rect::new(0, 0, width, height);
     let mut buffer = Buffer::empty(area);
     state.draw(area, &mut buffer, &Theme::default(), lang, key);
@@ -67,7 +73,7 @@ fn render(state: &CommitScreenState, lang: UiLang, width: u16, height: u16, key:
 fn event(code: K, modifiers: M) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }
-fn key(state: &mut CommitScreenState, code: K, modifiers: M) -> CommitAction {
+pub(super) fn key(state: &mut CommitScreenState, code: K, modifiers: M) -> CommitAction {
     state.handle(&event(code, modifiers), false, UiLang::En)
 }
 fn screen_key(app: &mut WorkspaceApp, code: K, modifiers: M) {
@@ -118,7 +124,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(text.contains("Auth"), "{text}");
         assert!(text.contains(lang.tr("Changes", "Изменения")), "{text}");
         assert!(
-            text.contains(lang.tr("> Unversioned files", "> Неотслеживаемые")),
+            text.contains(lang.tr("▸ Unversioned files", "▸ Неотслеживаемые")),
             "{text}"
         );
         assert!(!text.contains("new.txt") && !text.contains(".env.local"));
@@ -130,7 +136,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(compact(&diff_text).contains(warning), "{text}");
         assert!(!text.contains("MM: "), "{text}");
         assert!(
-            text.contains(lang.tr("Unversioned files (2)", "Неотслеживаемые (2)")),
+            text.contains(lang.tr("Unversioned files (2 files)", "Неотслеживаемые (2 файла)")),
             "{text}"
         );
         if lang == UiLang::Ru {
@@ -188,7 +194,7 @@ fn g1b_commit_narrow_layout_and_dynamic_ctrl_z_hint_and_keyprobe_button() {
         text.contains("Tab: switch slot") && !text.contains("HEAD..Worktree"),
         "{text}"
     );
-    assert!(text.contains("Ctrl+Z: Undo vwt"));
+    assert!(text.contains("Ctrl+Z: Undo last operation"));
     key(&mut state, K::Char('k'), M::CONTROL);
     key(&mut state, K::Char('ж'), M::NONE);
     key(&mut state, K::Enter, M::NONE);
@@ -199,7 +205,7 @@ fn g1b_commit_narrow_layout_and_dynamic_ctrl_z_hint_and_keyprobe_button() {
     key(&mut state, K::Char('z'), M::CONTROL);
     assert_eq!(state.message.text(), "ж");
     let text = render(&state, UiLang::En, 60, 24, "Ctrl+Enter");
-    assert!(text.contains("Ctrl+Z: Undo text") && text.contains("[ Commit (Ctrl+Enter) ]"));
+    assert!(text.contains("Ctrl+Z: Undo typing") && text.contains("[ Commit (Ctrl+Enter) ]"));
     assert!(render(&state, UiLang::En, 60, 24, "Ctrl+S").contains("[ Commit (Ctrl+S) ]"));
     let mut app = WorkspaceApp::new(Screen::Commit, None, dir.path().into(), None, true);
     app.ctrl_enter_confirmed = true;
@@ -476,7 +482,10 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
     state.diff_path = Some("src/token.rs".into());
     for lang in [UiLang::En, UiLang::Ru] {
         let text = render(&state, lang, 160, 36, "Ctrl+S");
-        assert!(text.contains("wt1 : feat/auth → main"), "{text}");
+        assert!(
+            text.contains(lang.tr("wt1 : feat/auth · into main", "wt1 : feat/auth · в main")),
+            "{text}"
+        );
         assert!(!text.contains("refs/heads/") && !text.contains("feat/auth : feat/auth"));
         for expected in [
             "src/token.rs",
@@ -499,7 +508,7 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
             .unwrap();
         assert!(!shelf.contains("[ ]"), "{shelf}");
         assert!(
-            text.contains(lang.tr("Unversioned files (3)", "Неотслеживаемые (3)")),
+            text.contains(lang.tr("Unversioned files (3 files)", "Неотслеживаемые (3 файла)")),
             "{text}"
         );
         assert!(!text.contains("files 3 files") && !text.contains("файлы 3 файла"));
