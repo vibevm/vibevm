@@ -85,6 +85,17 @@ struct Tile {
     token: ColorToken,
 }
 impl Worktrees {
+    pub(crate) fn selected_worktree_path(&self) -> Option<PathBuf> {
+        self.cursor().map(|i| self.model.nodes[i].key.path.clone())
+    }
+    pub(crate) fn has_blocking_overlay(&self) -> bool {
+        self.selector_prompt.is_some()
+            || self.selector_create.is_some()
+            || self.dialog.is_some()
+            || self.overlay.is_some()
+            || self.commit_modal.is_some()
+            || self.subtree_modal.is_some()
+    }
     pub(super) fn clear_geometry(&mut self) {
         self.layout = Layout::default();
     }
@@ -301,3 +312,12 @@ impl Worktrees {
 
 #[cfg(test)]
 mod tests_slot_engine_ui;
+
+#[cfg(test)]
+impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn parity_invalid_create_request(
+        &self,
+    ) -> Result<WorktreeJobRequest> {
+        self.lifecycle_request(actions::WorktreeCommand::Create)
+    }
+}

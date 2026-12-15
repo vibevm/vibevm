@@ -263,6 +263,9 @@ impl FileManagerWidget {
             );
         }
         self.draw_dialog(area, buf, theme);
+        if let Modal::Panelize(panelize) = &self.modal {
+            panelize.draw(area, buf, theme);
+        }
         if let Modal::Find(find) = &self.modal {
             self.hits.clear();
             find.draw(area, buf, theme, &mut self.hits);

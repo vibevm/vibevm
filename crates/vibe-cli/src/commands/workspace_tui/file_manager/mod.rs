@@ -1,5 +1,6 @@
 //! File browsing state, independent of the enclosing terminal and shell.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+mod compare_nodes;
 mod hotlist;
 mod input;
 mod menu;
@@ -9,6 +10,7 @@ mod ops;
 mod ops_guard;
 mod pane;
 mod panel_view;
+mod panelize;
 mod render;
 mod viewer;
 use super::{
@@ -418,3 +420,6 @@ fn wtw1_busy_retarget_keeps_receiver_and_both_roots() {
     files.apply_probe_updates(ProbeOwner::EmbeddedLeft, Update::Error("embedded".into()));
     assert_eq!(files.status, "embedded");
 }
+
+#[cfg(test)]
+mod tests_parity;

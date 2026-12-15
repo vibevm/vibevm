@@ -479,21 +479,7 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Init(c) => render_w4::init_preview(cwd, env, c, yes, policy, ready),
         WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
-        WtCommand::Prune(c) => {
-            let r = run_prune_observed(
-                cwd,
-                env,
-                &PruneOptions {
-                    dry_run: true,
-                    min_age_secs: parse_duration_secs(&c.min_age)?,
-                    foreground: c.foreground,
-                    yes,
-                    is_tty: false,
-                },
-                None,
-            )?;
-            render_w4::prune(&r, env, policy, false)
-        }
+        WtCommand::Prune(c) => prune_command(cwd, env, c, yes, false, policy, false, None),
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
         WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),
         WtCommand::Rebase(c) => verbs::rebase(cwd, env, c, policy, false),
@@ -590,5 +576,13 @@ pub(super) fn dispatch_dry_run(
             })
         }
         _ => unreachable!(),
+    }
+}
+
+pub(super) fn exit_status(result: WtResult<()>) -> WtResult<i32> {
+    match result {
+        Ok(()) => Ok(0),
+        Err(WtError::CommandExit { code, .. }) => Ok(code.unwrap_or(1)),
+        Err(e) => Err(e),
     }
 }

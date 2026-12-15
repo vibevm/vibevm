@@ -7,7 +7,7 @@ use ratatui_crossterm::crossterm::event::KeyEvent;
 use ratatui_crossterm::crossterm::event::{
     Event, KeyCode as K, KeyEventKind, KeyModifiers as M, MouseButton, MouseEventKind,
 };
-use viewer::viewer_diff::{CompareMode, DiffViewer, compare_directories, preserve_relative_subdir};
+use viewer::viewer_diff::{CompareMode, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
         self.sync_slots();
@@ -142,6 +142,10 @@ impl FileManagerWidget {
         if matches!(self.modal, Modal::None) && self.slot_key(*k) {
             return None;
         }
+        if matches!(self.modal, Modal::Panelize(_)) {
+            self.panelize_key(*k);
+            return None;
+        }
         let p = &mut self.panes[self.focus];
         match &mut self.modal {
             Modal::Archive(browser) => {
@@ -189,6 +193,7 @@ impl FileManagerWidget {
                 } else {
                     match k.code {
                         K::Char(c @ ('c' | 's' | 'l')) => self.attributes(c),
+                        K::Char('!') => self.open_panelize(),
                         K::Char('d') => self.run_compare(CompareMode::Quick),
                         K::Char('z') => self.run_compare(CompareMode::SizeOnly),
                         K::Char('D') => self.run_compare(CompareMode::ThoroughSha256),
@@ -353,18 +358,7 @@ impl FileManagerWidget {
         let p = &mut self.panes[self.focus];
         let last = p.visible().count().saturating_sub(1);
         match k.code {
-            K::Char('d') if dual => {
-                let [left, right] = self
-                    .panes
-                    .each_ref()
-                    .map(|pane| pane.selected().filter(|(_, dir)| !pane.up() && !dir));
-                if let (Some((a, _)), Some((b, _))) = (left, right) {
-                    match DiffViewer::open(a, b) {
-                        Ok(d) => self.modal = Modal::Diff(d),
-                        Err(e) => self.status = e.to_string(),
-                    }
-                }
-            }
+            K::Char('d') if dual => self.open_diff_for_selected_pair(),
             K::Home => p.cursor = 0,
             K::End => p.cursor = last,
             K::PageDown => p.cursor = (p.cursor + p.page.max(1)).min(last),
@@ -453,16 +447,6 @@ impl FileManagerWidget {
             _ => {}
         }
         None
-    }
-    pub(super) fn run_compare(&mut self, mode: CompareMode) {
-        match compare_directories(self.root(0), self.root(1), mode) {
-            Ok((left, right)) => {
-                self.status = format!("Compared: {} left, {} right", left.len(), right.len());
-                self.panes[0].marks = left;
-                self.panes[1].marks = right;
-            }
-            Err(e) => self.status = e.to_string(),
-        }
     }
     pub(super) fn find(&mut self) {
         self.modal = Modal::Find(viewer::viewer_find::FindFileModal::new(

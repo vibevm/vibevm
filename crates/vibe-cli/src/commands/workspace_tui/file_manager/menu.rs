@@ -14,7 +14,7 @@ const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
 const ITEMS: [&str; 8] = [
     PANEL,
     "View Edit Copy RenMov Mkdir Delete Chmod Symlink Hardlink",
-    "History Hotlist Refresh QuickView Info Compare Find",
+    "History Hotlist Refresh QuickView Info Compare Find Panelize DiffPair",
     "Hidden Reverse ExternalMd",
     PANEL,
     "View Edit Agent Refresh",
@@ -135,6 +135,8 @@ impl FileManagerWidget {
                     }
                     "Chmod" | "Symlink" | "Hardlink" => self.attributes(['c', 's', 'l'][r - 6]),
                     "Find" => self.find(),
+                    "Panelize" => self.open_panelize(),
+                    "DiffPair" => self.open_diff_for_selected_pair(),
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),
                     "Compare" => self.run_compare(viewer::viewer_diff::CompareMode::Quick),

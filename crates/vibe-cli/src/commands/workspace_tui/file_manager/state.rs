@@ -39,6 +39,7 @@ pub(super) enum Modal {
         reply_tx: Reply,
         selected: usize,
     },
+    Panelize(panelize::PanelizeModal),
     Filter,
     Chord,
     Menu(usize, usize, Vec<PathBuf>),

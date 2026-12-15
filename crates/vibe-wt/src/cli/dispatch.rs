@@ -27,6 +27,65 @@ use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use vibe_reflink::LinkMode;
 
+fn prune_command(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::PruneArgs,
+    yes: bool,
+    is_tty: bool,
+    policy: DisplayPolicy,
+    footer: bool,
+    on_removed: Option<&crate::ops_remove::OnRemoved>,
+) -> WtResult<()> {
+    let opts = PruneOptions {
+        dry_run: c.dry_run,
+        min_age_secs: parse_duration_secs(&c.min_age)?,
+        foreground: c.foreground,
+        yes,
+        is_tty,
+    };
+    if !c.branches {
+        let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+        return render_w4::prune(&report, env, policy, footer);
+    }
+    let branches = crate::run_prune_branches(
+        cwd,
+        env,
+        &crate::PruneBranchesOptions {
+            dry_run: opts.dry_run,
+            min_age_secs: opts.min_age_secs,
+        },
+    )?;
+    let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+    if policy == DisplayPolicy::Json {
+        let mut value = report_value(&report)?;
+        value["branches"] = report_value(&branches)?;
+        return print_json(&value);
+    }
+    render_w4::prune(&report, env, policy, footer)?;
+    if policy != DisplayPolicy::Quiet {
+        for b in &branches.pruned {
+            println!(
+                "{} branch {} (integrated into {})",
+                if b.removed { "Pruned" } else { "Would prune" },
+                safe_text(&b.branch),
+                safe_text(&b.target)
+            );
+        }
+        for b in &branches.skipped {
+            println!(
+                "Skipped branch {}: {}",
+                safe_text(&b.branch),
+                safe_text(&b.reason)
+            );
+        }
+        if branches.pruned.iter().any(|b| b.removed) {
+            println!("Undo: vwt undo");
+        }
+    }
+    Ok(())
+}
+
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
 /// ```
@@ -89,7 +148,7 @@ impl HostHooks<'_> {
         env: &WtEnv,
         ready: &ReadyCallback<'_>,
     ) -> WtResult<i32> {
-        exit_status(run(args, env, self, Some(ready)))
+        commands::exit_status(run(args, env, self, Some(ready)))
     }
 }
 
@@ -102,14 +161,7 @@ impl HostHooks<'_> {
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_from_args_with_host(args: WtCli, env: &WtEnv, host: &HostHooks<'_>) -> WtResult<i32> {
-    exit_status(run(args, env, host, None))
-}
-fn exit_status(result: WtResult<()>) -> WtResult<i32> {
-    match result {
-        Ok(()) => Ok(0),
-        Err(WtError::CommandExit { code, .. }) => Ok(code.unwrap_or(1)),
-        Err(e) => Err(e),
-    }
+    commands::exit_status(run(args, env, host, None))
 }
 fn run(
     mut args: WtCli,
@@ -377,18 +429,16 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Prune(cmd) => {
-            let min_age_secs = parse_duration_secs(&cmd.min_age)?;
-            let opts = PruneOptions {
-                dry_run: cmd.dry_run,
-                min_age_secs,
-                foreground: cmd.foreground,
-                yes: args.yes,
-                is_tty,
-            };
-            let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
-            render_w4::prune(&report, effective_env, policy, footer)
-        }
+        WtCommand::Prune(cmd) => prune_command(
+            &cwd,
+            effective_env,
+            cmd,
+            args.yes,
+            is_tty,
+            policy,
+            footer,
+            host.on_removed,
+        ),
         WtCommand::Merge(cmd) => {
             crate::ops_merge::target_resolve::validate_branch_merge_cli_flags(
                 cmd.branch.as_deref(),

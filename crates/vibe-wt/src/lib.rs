@@ -126,3 +126,8 @@ pub use shelf::{
     SHELF_SCHEMA_VERSION, ShelfCaptureHooks, ShelfConflict, ShelfConflictKind, ShelfEntryKind,
     ShelfLayerEntry, ShelfManifest, ShelfRestoreOutcome, ShelfStore,
 };
+
+pub use ops_remove::{
+    PruneBranchSkipped, PruneBranchesOptions, PruneBranchesReport, PrunedBranchEntry,
+    run_prune_branches,
+};

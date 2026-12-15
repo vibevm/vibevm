@@ -19,6 +19,8 @@ use branch_delete::maybe_delete_branch;
 pub use unmerged::{RemovedNodeSummary, ReparentMissingNotice, UnmergedBranchNotice};
 pub(crate) mod gates;
 mod prune;
+mod prune_branches;
+pub use prune_branches::*;
 pub(crate) mod prune_lifecycle;
 
 use std::path::{Path, PathBuf};

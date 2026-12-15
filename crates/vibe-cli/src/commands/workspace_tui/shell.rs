@@ -238,16 +238,11 @@ fn handle_input(
             app.edit_event(event, app.worktree_job_running());
             return Ok(Control::Changed);
         }
-        if matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && k.code==KeyCode::Char('o')&& k.modifiers==KeyModifiers::CONTROL)
-        {
-            if app.worktree_job_running() {
-                app.worktree_notice("Worktree operation in progress; subshell refused");
-                return Ok(Control::Changed);
-            }
-            return Ok(
-                app.request_foreground(super::ForegroundRequest::Subshell(app.active_files_cwd()))
-            );
-        }
+    }
+    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('o') && k.modifiers == KeyModifiers::CONTROL)
+        && let Some(result) = super::subshell::handle_ctrl_o(app)
+    {
+        return Ok(result);
     }
     if let Event::Mouse(mouse) = event
         && !app.jobs_open()

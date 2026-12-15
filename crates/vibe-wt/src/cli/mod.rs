@@ -475,6 +475,9 @@ pub struct RemoveArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct PruneArgs {
+    /// Also prune integrated local branches without a checkout.
+    #[arg(long)]
+    pub branches: bool,
     /// Preview integrated worktrees without deleting them.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
