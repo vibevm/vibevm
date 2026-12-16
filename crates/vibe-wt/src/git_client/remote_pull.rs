@@ -230,15 +230,16 @@ impl PendingPullOp {
                 .remote_ref
                 .strip_prefix("refs/remotes/")
                 .unwrap_or(&self.remote_ref);
+            let short_branch = self
+                .branch
+                .strip_prefix("refs/heads/")
+                .unwrap_or(&self.branch);
             let before = &self.before_oid[..7.min(self.before_oid.len())];
             log::record_git_client_journal(
                 c,
                 self.op_id.clone(),
                 self.payload()?,
-                format!(
-                    "pull ({strategy}) of {short_ref} into {} (back to {before})",
-                    self.branch
-                ),
+                format!("pull ({strategy}) of {short_ref} into {short_branch} (back to {before})"),
             )?;
         }
         log::clear_session(c, SESSION)
