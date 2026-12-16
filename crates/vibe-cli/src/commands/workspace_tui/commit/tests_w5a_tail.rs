@@ -272,3 +272,143 @@ fn shelf_and_stash_context_actions() {
         "{text}"
     );
 }
+
+fn tracked_repo() -> tempfile::TempDir {
+    let dir = repo();
+    let root = dir.path();
+    std::fs::write(root.join("a.txt"), "base\n").unwrap();
+    git(root, &["add", "a.txt"]);
+    git(root, &["commit", "-qm", "base"]);
+    dir
+}
+
+#[test]
+fn empty_default_changelist_is_hidden_clean_filtered_and_shelf_only() {
+    let dir = tracked_repo();
+    let root = dir.path();
+    let (mut s, _rx) = harness(root);
+    let clean = screen(&s);
+    assert!(s.rows().is_empty());
+    assert!(!clean.contains("(0 files)") && clean.contains("No local changes"));
+    assert!(render(&s, UiLang::Ru, 160, 38, "Ctrl+S").contains("Нет локальных изменений"));
+    s.snapshot = None;
+    assert!(!screen(&s).contains("No local changes"));
+
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    std::fs::write(root.join("new.txt"), "new\n").unwrap();
+    s.load_sync_for_test(root);
+    assert!(s.rows().iter().any(|r| r.category == 2));
+    assert!(s.rows().iter().any(|r| r.category == 4));
+    s.filter = "absent".into();
+    let filtered = screen(&s);
+    assert!(s.rows().is_empty());
+    assert!(!filtered.contains("Unversioned") && !filtered.contains("(0 files)"));
+    assert!(filtered.contains("No files match the filter"));
+    assert!(render(&s, UiLang::Ru, 160, 38, "Ctrl+S").contains("Нет файлов по фильтру"));
+    s.filter.clear();
+    git(root, &["stash", "push", "-u", "-m", "stash only"]);
+    s.load_sync_for_test(root);
+    let stash = screen(&s);
+    assert!(stash.contains("Shelf (0)") && stash.contains("git stash (1)"));
+    assert!(!stash.contains("(0 files)") && !stash.contains("No local changes"));
+
+    let shelf_dir = tracked_repo();
+    let root = shelf_dir.path();
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    let known_paths = vec!["a.txt".to_owned()];
+    let mut selection = SelectionSet::default();
+    selection.select_all(&known_paths);
+    execute(
+        root,
+        Command::RunShelveSelected {
+            selection,
+            known_paths,
+            title: Some("shelf only".into()),
+            keep_local: false,
+        },
+    )
+    .unwrap();
+    let (s, _rx) = harness(root);
+    let shelf = screen(&s);
+    assert!(shelf.contains("Shelf (1)") && !shelf.contains("git stash"));
+    assert!(!shelf.contains("(0 files)") && !shelf.contains("No local changes"));
+}
+
+#[test]
+fn halted_interactive_rebase_shows_place_branch_rebasing_and_step_subject() {
+    use vibe_wt::replay_core::*;
+    for edit in [false, true] {
+        let dir = tracked_repo();
+        let root = dir.path();
+        let base = git(root, &["rev-parse", "HEAD"]);
+        git(root, &["checkout", "-qb", "feat/rebase-demo"]);
+        let subject = "Adjust the connection timeout";
+        std::fs::write(root.join("a.txt"), "feature\n").unwrap();
+        git(root, &["commit", "-qam", subject]);
+        let oid = git(root, &["rev-parse", "HEAD"]);
+        let onto_oid = if edit {
+            base
+        } else {
+            git(root, &["checkout", "-qb", "other", &base]);
+            std::fs::write(root.join("a.txt"), "other\n").unwrap();
+            git(root, &["commit", "-qam", "other"]);
+            let onto = git(root, &["rev-parse", "HEAD"]);
+            git(root, &["checkout", "-q", "feat/rebase-demo"]);
+            onto
+        };
+        let plan = RebasePlan {
+            onto_oid,
+            steps: vec![RebaseStep {
+                oid,
+                action: if edit {
+                    RebaseAction::Edit
+                } else {
+                    RebaseAction::Pick
+                },
+                new_message: None,
+            }],
+            allow_pushed: false,
+        };
+        let result = start_interactive_rebase(root, &plan).unwrap();
+        assert_eq!(matches!(result, RebaseOutcome::HaltedEdit { .. }), edit);
+        let (mut s, _rx) = harness(root);
+        if !edit {
+            focus(&mut s, 1, None);
+        }
+        let snapshot = s.snapshot.as_mut().unwrap();
+        assert_eq!(snapshot.rebase_step_subject(), Some(subject));
+        assert_eq!(snapshot.place_id, "wt0");
+        snapshot.place_label = "Custom workspace".into();
+        let text = screen(&s);
+        assert!(
+            text.starts_with("wt0 : feat/rebase-demo · rebasing"),
+            "{text}"
+        );
+        assert!(!text.contains(" : HEAD"));
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .contains("F2: continue / abort")
+        );
+        let ru = render(&s, UiLang::Ru, 160, 38, "Ctrl+S");
+        assert!(ru.starts_with("wt0 : feat/rebase-demo · перебазирование"));
+        assert!(
+            ru.lines()
+                .last()
+                .unwrap()
+                .contains("F2: продолжить / прервать")
+        );
+        for width in 20..56 {
+            let text = render(&s, UiLang::En, width, 24, "Ctrl+S");
+            let hint = text.lines().last().unwrap().trim_end();
+            assert!(!hint.ends_with(['·', '|']), "{hint}");
+        }
+    }
+}
+
+#[test]
+fn step0_wave6a_commit_tail_witness() {
+    let _subject: fn(&super::ops::Snapshot) -> Option<&str> =
+        super::ops::Snapshot::rebase_step_subject;
+}

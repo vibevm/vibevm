@@ -93,6 +93,7 @@ impl CommitWorker {
     }
 }
 pub(crate) struct Snapshot {
+    pub(super) rebase_step_subject: Option<String>,
     pub interactive_rebase: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     pub(crate) repo: RepoSnapshot,
     pub(crate) lists: PlaceChangelists,
@@ -106,6 +107,10 @@ pub(crate) struct Snapshot {
     pub(crate) recent_messages: Vec<String>,
 }
 impl Snapshot {
+    pub(crate) fn rebase_step_subject(&self) -> Option<&str> {
+        self.rebase_step_subject.as_deref()
+    }
+
     pub(super) fn context_place_label(&self) -> &str {
         if self.place_label.is_empty()
             || self.repo.branch.as_deref() == Some(self.place_label.as_str())

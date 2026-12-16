@@ -246,7 +246,33 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                 Some(s) => super::super::log::rebase_modal::owned(&repo.worktree_root, s)?,
                 None => None,
             };
+        let rebase_step_subject = interactive_rebase.as_ref().and_then(|state| {
+            use vibe_wt::replay_core::RebasePhase::*;
+            let index = match state.phase {
+                HaltedConflict => state.next_index,
+                HaltedEdit => state.next_index.checked_sub(1)?,
+                _ => return None,
+            };
+            let step = state.steps.get(index)?;
+            context
+                .git_checked(
+                    &repo.worktree_root,
+                    &["log", "-1", "--format=%s", &step.oid],
+                )
+                .ok()
+                .map(|out| out.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    step.new_message
+                        .as_deref()?
+                        .lines()
+                        .map(str::trim)
+                        .find(|s| !s.is_empty())
+                        .map(str::to_owned)
+                })
+        });
         Ok(Snapshot {
+            rebase_step_subject,
             interactive_rebase,
             stashes,
             repo,

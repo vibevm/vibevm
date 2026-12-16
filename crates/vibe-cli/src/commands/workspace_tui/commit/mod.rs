@@ -184,6 +184,20 @@ impl CommitScreenState {
             return lang.tr("Loading…", "Загрузка…").into();
         };
         let ascii = theme.tier() == Tier::T0;
+        if let Some(rebase) = self.interactive() {
+            let place = if s.place_id.is_empty() {
+                s.context_place_label()
+            } else {
+                &s.place_id
+            };
+            return format!(
+                "{} : {} {} {}",
+                clean_text(place),
+                clean_text(&rebase.branch),
+                if ascii { "|" } else { "·" },
+                lang.tr("rebasing", "перебазирование")
+            );
+        }
         let base = format!(
             "{} : {}",
             clean_text(s.context_place_label()),
@@ -464,7 +478,9 @@ impl CommitScreenState {
         if !paths.is_empty() {
             self.group_rows(&mut rows, "untracked", "", None, paths, 4);
         }
-        self.shelf_rows(&mut rows);
+        if !rows.is_empty() || !s.shelves.is_empty() || !s.stashes.is_empty() {
+            self.shelf_rows(&mut rows);
+        }
         rows
     }
     fn group_rows(
@@ -476,8 +492,12 @@ impl CommitScreenState {
         mut paths: Vec<String>,
         category: u8,
     ) {
+        let filter = self.filter.to_lowercase();
+        paths.retain(|p| p.to_lowercase().contains(&filter));
+        if matches!(category, 2 | 4) && paths.is_empty() {
+            return;
+        }
         paths.sort_by(|a, b| a.split('/').cmp(b.split('/')));
-        paths.retain(|p| p.to_lowercase().contains(&self.filter.to_lowercase()));
         rows.push(Row {
             key: key.into(),
             label: label.into(),

@@ -86,8 +86,8 @@ impl CommitScreenState {
             return;
         }
         let ascii = theme.tier() == Tier::T0;
-        let conflict = self
-            .interactive()
+        let interactive = self.interactive();
+        let conflict = interactive
             .map(|s| {
                 let text = super::super::log::rebase_modal::banner(s, lang, true);
                 if ascii {
@@ -114,7 +114,11 @@ impl CommitScreenState {
         .render(areas[0], buf);
         if let Some(banner) = conflict {
             Paragraph::new(banner)
-                .style(theme.warning())
+                .style(if interactive.is_some() {
+                    theme.danger()
+                } else {
+                    theme.warning()
+                })
                 .render(areas[1], buf);
         }
         if self.conflict_resolver_open() {
@@ -150,6 +154,25 @@ impl CommitScreenState {
         } else if category == Some(8) {
             lang.tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
                 .into()
+        } else if self.overlay.is_none()
+            && self.focus != CommitFocus::Message
+            && interactive.is_some_and(super::super::log::rebase_modal::halted)
+        {
+            let sep = if ascii { " | " } else { " · " };
+            let mut hint = lang
+                .tr("F2: continue / abort", "F2: продолжить / прервать")
+                .to_owned();
+            for part in [
+                lang.tr("Tab: next pane", "Tab: следующая панель"),
+                lang.tr("Esc: back", "Esc: назад"),
+            ] {
+                let next = format!("{hint}{sep}{part}");
+                if Line::raw(&next).width() > area.width as usize {
+                    break;
+                }
+                hint = next;
+            }
+            hint
         } else if category == Some(6) {
             lang.tr(
                 "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
@@ -241,6 +264,14 @@ impl CommitScreenState {
         let inner = block.inner(areas[0]);
         block.render(areas[0], buf);
         let rows = self.rows();
+        if self.snapshot.is_some() && rows.is_empty() {
+            let empty = if self.filter.is_empty() {
+                lang.tr("No local changes", "Нет локальных изменений")
+            } else {
+                lang.tr("No files match the filter", "Нет файлов по фильтру")
+            };
+            Paragraph::new(empty).style(theme.dim()).render(inner, buf);
+        }
         let mut legend = false;
         let start = self
             .cursor
