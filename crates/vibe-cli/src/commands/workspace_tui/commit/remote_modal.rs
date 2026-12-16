@@ -113,7 +113,11 @@ impl CommitPushModal {
         );
         if force {
             let oid = p.expected_remote_oid.as_deref().unwrap_or("unknown");
-            text.push_str(&format!("Remote {dest} is ahead by {} — force push will rewrite remote history\nExpected remote OID: {oid}\n", p.behind));
+            let noun = if p.behind == 1 { "commit" } else { "commits" };
+            text.push_str(&format!(
+                "Remote {dest} is ahead by {} {noun} — force push will rewrite remote history\nExpected remote commit: {oid}\n",
+                p.behind
+            ));
         }
         for c in &p.outgoing_commits {
             text.push_str(&format!("{} {}\n", c.short_oid, clean_text(&c.subject)));
@@ -168,9 +172,24 @@ impl CommitPushModal {
             theme.text()
         };
         lines.push(Line::from(vec![
-            Span::styled("[ Cancel ]", cancel),
+            Span::styled(
+                if self.confirm {
+                    "[ Cancel ]"
+                } else {
+                    "> [ Cancel ]"
+                },
+                cancel,
+            ),
             Span::raw("  "),
-            Span::styled(if force { "[ Force push ]" } else { "[ Push ]" }, push),
+            Span::styled(
+                match (force, self.confirm) {
+                    (true, true) => "> [ Force push ]",
+                    (true, false) => "[ Force push ]",
+                    (false, true) => "> [ Push ]",
+                    (false, false) => "[ Push ]",
+                },
+                push,
+            ),
         ]));
         Paragraph::new(lines).render(footer, buf);
     }

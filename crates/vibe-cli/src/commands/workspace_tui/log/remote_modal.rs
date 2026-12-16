@@ -138,14 +138,21 @@ impl PushModalState {
             t.text(),
         );
         if force {
+            let en_behind = if p.behind == 1 { "commit" } else { "commits" };
+            let ru_behind = match (p.behind % 100, p.behind % 10) {
+                (11..=14, _) => "коммитов",
+                (_, 1) => "коммит",
+                (_, 2..=4) => "коммита",
+                _ => "коммитов",
+            };
             row(
                 &l.tr(
                     &format!(
-                        "Remote {dest} is ahead by {} — force push will rewrite remote history",
+                        "Remote {dest} is ahead by {} {en_behind} — force push will rewrite remote history",
                         p.behind
                     ),
                     &format!(
-                        "Ветка {dest} впереди на {} — отправка перепишет удалённую историю",
+                        "Ветка {dest} впереди на {} {ru_behind} — отправка перепишет удалённую историю",
                         p.behind
                     ),
                 )
@@ -183,12 +190,19 @@ impl PushModalState {
                 t.dim(),
             );
         } else {
+            let en_out = if p.ahead == 1 {
+                "outgoing commit"
+            } else {
+                "outgoing commits"
+            };
+            let ru_out = match (p.ahead % 100, p.ahead % 10) {
+                (11..=14, _) => "коммитов для отправки",
+                (_, 1) => "коммит для отправки",
+                (_, 2..=4) => "коммита для отправки",
+                _ => "коммитов для отправки",
+            };
             row(
-                &format!(
-                    "{} {}:",
-                    p.ahead,
-                    l.tr("outgoing commits", "коммитов для отправки")
-                ),
+                &format!("{} {}:", p.ahead, l.tr(en_out, ru_out)),
                 t.accent(),
             );
         }
@@ -238,12 +252,18 @@ impl PushModalState {
                 );
             }
         }
-        let action = if force {
-            l.tr("[ Force push ]", "[ Отправить принудительно ]")
+        let cancel = if self.confirm {
+            l.tr("[ Cancel ]", "[ Отмена ]")
         } else {
-            l.tr("[ Push ]", "[ Отправить ]")
+            l.tr("> [ Cancel ]", "> [ Отмена ]")
         };
-        let (left, right) = render::split(inner, 12);
+        let action = match (force, self.confirm) {
+            (true, true) => l.tr("> [ Force push ]", "> [ Отправить с заменой ]"),
+            (true, false) => l.tr("[ Force push ]", "[ Отправить с заменой ]"),
+            (false, true) => l.tr("> [ Push ]", "> [ Отправить ]"),
+            (false, false) => l.tr("[ Push ]", "[ Отправить ]"),
+        };
+        let (left, right) = render::split(inner, if self.confirm { 12 } else { 14 });
         line(
             left,
             last,
@@ -253,7 +273,7 @@ impl PushModalState {
             } else {
                 t.selection()
             },
-            l.tr("[ Cancel ]", "[ Отмена ]"),
+            cancel,
         );
         line(
             right,

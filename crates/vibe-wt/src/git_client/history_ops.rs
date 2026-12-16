@@ -110,7 +110,11 @@ pub(crate) fn attachment(r: &RepoContext, p: &Path) -> WtResult<Option<String>> 
                 && w.branch.as_deref() == Some(crate::family::display_branch_name(b))
         })
     {
-        return Err(invalid("branch checked out in sibling worktree"));
+        return Err(WtError::SafetyGate {
+            gate: "sibling-worktree".into(),
+            path: p.to_path_buf(),
+            reason: "branch checked out in sibling worktree".into(),
+        });
     }
     Ok(branch)
 }

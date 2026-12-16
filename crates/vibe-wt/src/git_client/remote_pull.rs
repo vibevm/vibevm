@@ -222,11 +222,23 @@ impl PendingPullOp {
         }
         refresh(r)?;
         if !recorded {
+            let strategy = match self.mode {
+                PullMode::Merge => "merge",
+                PullMode::Rebase => "rebase",
+            };
+            let short_ref = self
+                .remote_ref
+                .strip_prefix("refs/remotes/")
+                .unwrap_or(&self.remote_ref);
+            let before = &self.before_oid[..7.min(self.before_oid.len())];
             log::record_git_client_journal(
                 c,
                 self.op_id.clone(),
                 self.payload()?,
-                format!("pull {}", self.remote_ref),
+                format!(
+                    "pull ({strategy}) of {short_ref} into {} (back to {before})",
+                    self.branch
+                ),
             )?;
         }
         log::clear_session(c, SESSION)
