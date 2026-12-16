@@ -62,19 +62,10 @@ fn g3b_nontext_controls_and_request_binding() {
                 ResolverAction::Handled
             );
         }
-        for (code, resolution) in [
-            ('1', ConflictResolution::AcceptOurs),
-            ('2', ConflictResolution::AcceptTheirs),
-        ] {
+        for code in ['1', '2', 'd'] {
             assert_eq!(
                 modal.handle_key(KeyEvent::new(K::Char(code), M::NONE), UiLang::En),
-                ResolverAction::ChooseWhole(resolution)
-            );
-        }
-        if matches!(kind, ConflictFileKind::ModifyDelete { .. }) {
-            assert_eq!(
-                modal.handle_key(KeyEvent::new(K::Char('d'), M::NONE), UiLang::En),
-                ResolverAction::ChooseWhole(ConflictResolution::DeleteFile)
+                ResolverAction::Handled
             );
         }
     }
@@ -95,7 +86,7 @@ fn g3b_nontext_controls_and_request_binding() {
     }
 }
 
-fn repo() -> tempfile::TempDir {
+pub(super) fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-qb", "main"]);
@@ -109,7 +100,7 @@ fn repo() -> tempfile::TempDir {
     }
     dir
 }
-fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {
+pub(super) fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {
     let (tx, rx) = mpsc::sync_channel(32);
     let (_, replies) = mpsc::sync_channel(32);
     let mut state = CommitScreenState::default();
@@ -140,7 +131,7 @@ fn drain(s: &mut CommitScreenState, rx: &Receiver<Job>) {
         deliver(s, job).unwrap();
     }
 }
-fn focus(s: &mut CommitScreenState, category: u8, path: Option<&str>) {
+pub(super) fn focus(s: &mut CommitScreenState, category: u8, path: Option<&str>) {
     s.focus = CommitFocus::Tree;
     s.cursor = s
         .rows()
@@ -148,7 +139,7 @@ fn focus(s: &mut CommitScreenState, category: u8, path: Option<&str>) {
         .position(|r| r.category == category && path.is_none_or(|p| r.path.as_deref() == Some(p)))
         .unwrap();
 }
-fn menu(s: &mut CommitScreenState, index: usize) {
+pub(super) fn menu(s: &mut CommitScreenState, index: usize) {
     key(s, K::F(2), M::NONE);
     let indices = s.menu_indices();
     assert!(indices.contains(&index), "menu lacks {index}: {indices:?}");
@@ -191,7 +182,7 @@ fn bytes(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     scan(root, root, &mut result);
     result
 }
-fn merge_repo() -> tempfile::TempDir {
+pub(super) fn merge_repo() -> tempfile::TempDir {
     let dir = repo();
     let root = dir.path();
     let base = "start\none\ntwo\nthree\nfour\nfive\nsix\nseven\nend\n";
@@ -242,7 +233,10 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
     ] {
         let text = render(&s, lang, 160, 38, "Ctrl+S");
         assert!(text.contains(group) && text.contains(banner), "{text}");
-        assert!(text.contains("U a.txt") && text.contains(lang.tr("markers", "маркеры")));
+        assert!(
+            text.contains("U a.txt")
+                && text.contains(lang.tr("both modified", "изменён с обеих сторон"))
+        );
     }
     focus(&mut s, 8, Some("a.txt"));
     key(&mut s, K::Enter, M::NONE);
@@ -319,7 +313,7 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
     let abort = merge_repo();
     let (mut s, rx) = harness(abort.path());
     menu(&mut s, 6);
-    check_danger(&s, "Abort merge", "Abort operation");
+    check_danger(&s, "Abort merge", "Abort merge");
     key(&mut s, K::Enter, M::NONE);
     assert!(s.overlay.is_none() && rx.try_recv().is_err());
     assert!(abort.path().join(".git/MERGE_HEAD").exists());
@@ -381,7 +375,7 @@ fn special_conflict() {
         key(&mut s, code, mods);
         assert!(s.conflict_resolver_open() && rx.try_recv().is_err());
     }
-    key(&mut s, K::Char('2'), M::NONE);
+    key(&mut s, K::Char('b'), M::NONE);
     let job = next(&rx);
     assert!(matches!(
         job.command,

@@ -16,7 +16,7 @@ fn short_ref(s: &str) -> String {
             .unwrap_or(s),
     )
 }
-fn menu_labels(l: UiLang) -> [&'static str; 17] {
+fn menu_labels(l: UiLang) -> [&'static str; 18] {
     [
         l.tr("New changelist", "Новый список"),
         l.tr("Rename changelist", "Переименовать список"),
@@ -30,11 +30,15 @@ fn menu_labels(l: UiLang) -> [&'static str; 17] {
         l.tr("Add to .git/info/exclude", "Добавить в .git/info/exclude"),
         l.tr("Shelve selected changes", "Отложить выбранное"),
         l.tr("Unshelve", "Вернуть с полки"),
-        l.tr("Unshelve (keep copy)", "Вернуть с полки (сохранить копию)"),
+        l.tr(
+            "Unshelve and keep on shelf",
+            "Вернуть с полки (сохранить копию)",
+        ),
         l.tr("Delete shelf", "Удалить полку"),
         l.tr("Apply stash", "Применить stash"),
         l.tr("Pop stash", "Извлечь stash"),
         l.tr("Drop stash", "Удалить stash"),
+        l.tr("Rename", "Переименовать"),
     ]
 }
 pub(super) fn hook_name(error: &str) -> &str {
@@ -122,21 +126,57 @@ impl CommitScreenState {
             fallback.into()
         }
     }
+    #[rustfmt::skip]
+    fn abort_lines(&self, l: UiLang) -> Vec<String> {
+        use vibe_wt::git_client::ConflictOpKind::*;
+        let Some(repo) = self.snapshot.as_ref().map(|s| &s.repo) else { return vec![] };
+        let ru = matches!(l, UiLang::Ru);
+        let op = repo.conflicts.in_progress;
+        let mut lines = vec![];
+        if let (Some(Merge), false, Some(branch), Some(oid)) = (op, repo.is_detached, &repo.branch, &repo.head_oid) {
+            let branch = clean_text(branch);
+            let oid: String = oid.chars().take(7).collect();
+            let incoming = clean_text(repo.conflicts.incoming_label.as_deref().unwrap_or(l.tr("incoming changes", "входящие изменения")));
+            lines.push(if ru { format!("Прервать слияние {incoming} в {branch}?") } else { format!("Abort the merge of {incoming} into {branch}?") });
+            lines.push(if ru { format!("{branch} вернётся к {oid}") } else { format!("{branch} returns to {oid}") });
+            let conflicts = conflict_paths(repo);
+            let n = repo.changes.entries.iter().filter(|e| !e.is_dir && !conflicts.contains(e.rel_path.as_str())
+                && (e.kind == ChangeKind::Staged || e.staged_outside_vwt)).count();
+            let count = super::super::changes::plural_files_for(n, l);
+            lines.push(if n == 0 { l.tr("In-progress merge state will be discarded", "Состояние незавершённого слияния будет отброшено").into() }
+                else if ru { format!("Обнаруженные изменения в индексе ({count}) будут отброшены") }
+                else { format!("Observed staged changes in {count} will be discarded") });
+        } else {
+            let name = match op { Some(Merge)=>"merge", Some(Rebase)=>"rebase", Some(CherryPick)=>"cherry-pick", Some(Revert)=>"revert", None=>return lines };
+            lines.push(if ru { format!("{}?",self.abort_label(l)) } else { format!("Abort the in-progress {name}?") });
+            lines.push(l.tr("The worktree returns to its pre-operation state.", "Рабочее дерево вернётся в состояние до операции.").into());
+        }
+        lines.push(l.tr("Kept: untracked files and shelves", "Сохранятся: неотслеживаемые файлы и полки").into());
+        lines.push(l.tr("Not reversible with Ctrl+Z / vwt undo.", "Нельзя отменить через Ctrl+Z / vwt undo.").into());
+        lines
+    }
     #[rustfmt::skip] // Keep bilingual presentation expressions together.
     fn danger_text(&self, c: &Confirmation, l: UiLang) -> (&'static str, &'static str, String) {
         let (action, button, text) = match &c.action {
-            DangerAction::Abort => (
-                self.abort_label(l), l.tr("Abort operation", "Прервать операцию"),
-                vec![l.tr("Changes from the in-progress operation will be discarded.", "Изменения незавершённой операции будут отброшены.").into()],
-            ),
-            DangerAction::DeleteShelf { .. } => (
-                l.tr("Delete shelf", "Удалить полку"), l.tr("Delete shelf", "Удалить полку"),
-                vec![l.tr("The saved shelf will be deleted.", "Сохранённая полка будет удалена.").into()],
-            ),
-            DangerAction::DropStash { index } => (
-                l.tr("Drop stash", "Удалить stash"), l.tr("Drop stash", "Удалить stash"),
-                vec![format!("stash@{{{index}}}"), l.tr("A backup ref is kept.", "Резервная ссылка сохраняется.").into()],
-            ),
+            DangerAction::Abort => (self.abort_label(l), self.abort_label(l), self.abort_lines(l)),
+            DangerAction::DeleteShelf { shelf_id } => {
+                let action = l.tr("Delete shelf", "Удалить полку");
+                let mut question = format!("{action} {}?", clean_text(shelf_id));
+                if let Some((i, shelf)) = self.snapshot.as_ref().and_then(|s| s.shelves.iter().enumerate().find(|(_, m)| &m.shelf_id == shelf_id)) {
+                    let name = shelf.title.as_deref().filter(|t| !t.trim().is_empty())
+                        .map_or_else(|| format!("#{}", i+1), |t| format!("“{}”", clean_text(t)));
+                    let n = shelf.staged_entries.iter().chain(&shelf.working_entries).chain(&shelf.untracked_entries)
+                        .map(|e| &e.path).collect::<BTreeSet<_>>().len();
+                    question = format!("{action} {name} ({})?", super::super::changes::plural_files_for(n,l));
+                }
+                (action, action, vec![question, l.tr("Permanent — cannot be undone with Ctrl+Z.", "Необратимо — нельзя вернуть через Ctrl+Z.").into()])
+            }
+            DangerAction::DropStash { index } => {
+                let action = l.tr("Drop stash", "Удалить stash");
+                let name = self.snapshot.as_ref().and_then(|s| s.stashes.iter().find(|m| m.index == *index))
+                    .filter(|m| !m.message.trim().is_empty()).map_or_else(|| format!("stash@{{{index}}}"), |m| format!("“{}”", clean_text(&m.message)));
+                (action, action, vec![format!("{action} {name}?"), l.tr("Can be restored with Ctrl+Z / vwt undo.", "Можно вернуть через Ctrl+Z / vwt undo.").into()])
+            }
             ConfirmAction::Rollback { selection, known_paths } => {
                 let paths = selection.resolve_selected_paths(known_paths);
                 let count = super::super::changes::plural_files_for(paths.len(), l);
@@ -195,6 +235,10 @@ impl CommitScreenState {
         };
         let (title, text) = match overlay {
             Overlay::ConflictResolver(modal) => { modal.draw(area, buf, theme, l); return; }
+            Overlay::RenameShelf { input, .. } => (
+                l.tr("Rename shelf", "Переименовать полку").into(),
+                format!("{}|\n[ {} ]", clean_text(input), l.tr("Rename", "Переименовать")),
+            ),
             Overlay::ShelveTitle(text) => (
                 l.tr("Shelf title (optional)", "Название полки (необязательно)").into(),
                 format!("{}|\n[ {} ]", clean_text(text), l.tr("Shelve", "Отложить")),
@@ -258,10 +302,7 @@ impl CommitScreenState {
             Overlay::Menu(index) => (
                 l.tr("Context actions", "Действия").into(),
                 numbered(
-                    menu_labels(l)
-                        .into_iter()
-                        .enumerate()
-                        .filter(|(i, _)| self.menu_indices().contains(i)),
+                    self.menu_indices().into_iter().map(|i| (i, menu_labels(l)[i])),
                     *index,
                     0,
                 ),
@@ -371,12 +412,19 @@ impl CommitScreenState {
                     _ => {}
                 }
             }
-            Overlay::Filter | Overlay::New(_) | Overlay::Rename(_, _) | Overlay::ShelveTitle(_)
+            Overlay::Filter
+            | Overlay::New(_)
+            | Overlay::Rename(_, _)
+            | Overlay::ShelveTitle(_)
+            | Overlay::RenameShelf { .. }
                 if key.code != K::Enter =>
             {
                 let text = match &mut overlay {
                     Overlay::Filter => &mut self.filter,
-                    Overlay::New(s) | Overlay::Rename(_, s) | Overlay::ShelveTitle(s) => s,
+                    Overlay::New(s)
+                    | Overlay::Rename(_, s)
+                    | Overlay::ShelveTitle(s)
+                    | Overlay::RenameShelf { input: s, .. } => s,
                     _ => unreachable!(),
                 };
                 match key.code {
@@ -386,6 +434,17 @@ impl CommitScreenState {
                     }
                     _ => {}
                 }
+            }
+            Overlay::RenameShelf { shelf_id, input } => {
+                self.run_shelf_command(
+                    Command::RunRenameShelf {
+                        shelf_id: shelf_id.clone(),
+                        title: input.clone(),
+                    },
+                    selector,
+                    lang,
+                );
+                return;
             }
             Overlay::ShelveTitle(text) => {
                 self.shelve_title(text.clone(), selector, lang);

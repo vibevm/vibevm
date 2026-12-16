@@ -161,7 +161,7 @@ fn g3a_hook_failure_clean_copy_and_unversioned_no_duplicate_files() {
     }
 }
 
-fn chunk(id: usize, kind: ResolverChunkKind) -> ResolverChunk {
+pub(super) fn chunk(id: usize, kind: ResolverChunkKind) -> ResolverChunk {
     ResolverChunk {
         id,
         kind,
@@ -171,13 +171,18 @@ fn chunk(id: usize, kind: ResolverChunkKind) -> ResolverChunk {
         resolved: false,
     }
 }
-fn resolver(chunks: Vec<ResolverChunk>) -> ConflictResolverModal {
+pub(super) fn resolver(chunks: Vec<ResolverChunk>) -> ConflictResolverModal {
     ConflictResolverModal::new("src/file.rs".into(), "main".into(), "topic".into(), chunks)
 }
-fn press(r: &mut ConflictResolverModal, code: K, modifiers: M) -> ResolverAction {
+pub(super) fn press(r: &mut ConflictResolverModal, code: K, modifiers: M) -> ResolverAction {
     r.handle_key(KeyEvent::new(code, modifiers), UiLang::En)
 }
-fn resolver_render(r: &ConflictResolverModal, lang: UiLang, width: u16, height: u16) -> String {
+pub(super) fn resolver_render(
+    r: &ConflictResolverModal,
+    lang: UiLang,
+    width: u16,
+    height: u16,
+) -> String {
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     for cell in &mut buf.content {
@@ -219,17 +224,18 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
     let text = resolver_render(&r, UiLang::En, 72, 24);
     assert!(text.contains("theirs0") && !text.contains("   1 theirs0"));
     let text = resolver_render(&r, UiLang::En, 58, 24);
-    assert!(text.contains("[1:Ours] [2:Result*] [3:Theirs]"));
-    assert!(text.contains("1/2/3: pane n/p a: ours b: theirs"));
-    press(&mut r, K::Char('1'), M::NONE);
-    assert!(resolver_render(&r, UiLang::En, 58, 24).contains("[1:Ours*]"));
-    press(&mut r, K::Char('3'), M::NONE);
-    assert!(resolver_render(&r, UiLang::Ru, 58, 24).contains("[3:Их*]"));
+    assert!(text.contains("[Ours] [Result*] [Theirs] · Tab: pane"));
+    assert!(text.contains("Tab: pane · a: ours · b: theirs"));
+    press(&mut r, K::Tab, M::NONE);
+    assert!(resolver_render(&r, UiLang::Ru, 58, 24).contains("[Их*]"));
+    press(&mut r, K::Char('s'), M::NONE);
+    assert!(resolver_render(&r, UiLang::En, 58, 24).contains("[Ours*]"));
     assert_eq!(r.unresolved_chunks(), 4);
     assert!(
-        resolver_render(&r, UiLang::En, 100, 12).contains("Terminal too short (need >= 14 rows)")
+        resolver_render(&r, UiLang::En, 100, 12)
+            .contains("Window is too small: make it at least 14 rows high · Esc: close")
     );
-    assert!(resolver_render(&r, UiLang::Ru, 100, 12).contains("Экран слишком низкий"));
+    assert!(resolver_render(&r, UiLang::Ru, 100, 12).contains("Окно слишком маленькое"));
     assert_eq!(press(&mut r, K::Enter, M::NONE), ResolverAction::Handled);
     assert!(resolver_render(&r, UiLang::En, 140, 38).contains("Resolve remaining changes first"));
     press(&mut r, K::Char('A'), M::SHIFT);
@@ -374,18 +380,14 @@ fn g4a_resolution_words_alignment_and_scrolling() {
     let text = resolver_render(&r, UiLang::En, 180, 30);
     for label in [
         "1 · conflict",
-        "2 · pending auto",
-        "unresolved — choose Ours (a), Theirs (b), or both (3)",
+        "2 · can be merged automatically (A)",
+        "unresolved — a: ours · b: theirs · 3: both",
         "base original",
         "a: ours · b: theirs · 3: both",
     ] {
         assert_eq!(
             text.matches(label).count(),
-            if label.starts_with("unresolved") {
-                2
-            } else {
-                1
-            },
+            if label.starts_with("a: ours") { 2 } else { 1 },
             "{text}"
         );
     }
@@ -412,7 +414,7 @@ fn g4a_resolution_words_alignment_and_scrolling() {
     assert!(text.contains("1 · resolved: ours") && text.contains("2 · resolved: theirs"));
     assert!(text.contains("Chunks: 2 · all resolved · Ctrl+S: save"));
     assert!(resolver_render(&r, UiLang::Ru, 180, 30).contains("1 · решено: наше"));
-    for width in [58, 90] {
+    for width in [64, 90] {
         let text = resolver_render(&r, UiLang::En, width, 30);
         assert!(text.contains("n/p") && text.contains("Esc: close"));
     }

@@ -41,6 +41,10 @@ pub(crate) enum Command {
         shelf_id: String,
         keep_shelf: bool,
     },
+    RunRenameShelf {
+        shelf_id: String,
+        title: String,
+    },
     RunDeleteShelf {
         shelf_id: String,
     },
@@ -85,6 +89,13 @@ pub(crate) enum Command {
         operation: Mutation,
     },
 }
+pub(super) fn conflict_paths(repo: &RepoSnapshot) -> BTreeSet<&str> {
+    repo.conflicts
+        .entries
+        .iter()
+        .map(|e| e.rel_path.as_str())
+        .collect()
+}
 pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
     vibe_wt::git::audit::without_preview_writes(|| {
         let context = RepoContext::discover(root)?;
@@ -106,12 +117,14 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
         );
         let place_label = place.map_or_else(|| "wt0".into(), |p| p.label.clone());
         let mut lists = ChangelistStore::new(&context.git_common_dir).read_place(&place_id)?;
+        let conflicts = conflict_paths(&repo);
         let live: BTreeSet<_> = repo
             .changes
             .entries
             .iter()
             .filter(|e| {
                 !e.is_dir
+                    && !conflicts.contains(e.rel_path.as_str())
                     && !matches!(
                         e.kind,
                         ChangeKind::Untracked | ChangeKind::IgnoredOwn | ChangeKind::IgnoredCache
@@ -296,6 +309,12 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             },
         )
         .map(Reply::Unshelved),
+        Command::RunRenameShelf {
+            shelf_id: _,
+            title: _,
+        } => Err(vibe_wt::WtError::MergePrecondition {
+            reason: "Rename shelf awaits Wave 5A integration".into(),
+        }),
         Command::RunDeleteShelf { shelf_id } => {
             delete_shelf_safe(root, &shelf_id, false)?;
             Ok(Reply::Mutated)

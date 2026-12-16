@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 pub(crate) mod conflict_resolver;
+mod conflict_whole;
 mod modals;
 mod shelf_view;
 use shelf_view::{Preview, RequestedTarget};
@@ -10,6 +11,8 @@ use shelf_view::{Preview, RequestedTarget};
 mod tests_w3a;
 #[cfg(test)]
 mod tests_w3b;
+#[cfg(test)]
+mod tests_w5a_tail;
 use modals::*;
 mod diff_render;
 mod input;
@@ -69,6 +72,10 @@ pub(crate) enum CommitDiffMode {
 }
 enum Overlay {
     ConflictResolver(conflict_resolver::ConflictResolverModal),
+    RenameShelf {
+        shelf_id: String,
+        input: String,
+    },
     ShelveTitle(String),
     History(usize),
     Filter,
@@ -272,7 +279,11 @@ impl CommitScreenState {
         self.preview = None;
         if matches!(
             self.overlay,
-            Some(Overlay::ConflictResolver(_) | Overlay::ShelveTitle(_))
+            Some(
+                Overlay::ConflictResolver(_)
+                    | Overlay::ShelveTitle(_)
+                    | Overlay::RenameShelf { .. }
+            )
         ) {
             self.overlay = None;
         }
@@ -310,12 +321,14 @@ impl CommitScreenState {
         self.snapshot
             .as_ref()
             .map(|s| {
+                let conflicts = conflict_paths(&s.repo);
                 s.repo
                     .changes
                     .entries
                     .iter()
                     .filter(|e| {
                         !e.is_dir
+                            && !conflicts.contains(e.rel_path.as_str())
                             && !matches!(e.kind, ChangeKind::IgnoredOwn | ChangeKind::IgnoredCache)
                     })
                     .map(|e| e.rel_path.clone())
@@ -447,8 +460,10 @@ impl CommitScreenState {
             .iter()
             .filter(|e| e.kind == ChangeKind::Untracked && !e.is_dir)
             .map(|e| e.rel_path.clone())
-            .collect();
-        self.group_rows(&mut rows, "untracked", "", None, paths, 4);
+            .collect::<Vec<_>>();
+        if !paths.is_empty() {
+            self.group_rows(&mut rows, "untracked", "", None, paths, 4);
+        }
         self.shelf_rows(&mut rows);
         rows
     }
@@ -499,7 +514,11 @@ impl CommitScreenState {
                             .filter(|p| p.starts_with(&format!("{folder}/")))
                             .cloned()
                             .collect(),
-                        category: if category == 7 { 7 } else { 0 },
+                        category: match category {
+                            1 => 11,
+                            7 => 7,
+                            _ => 0,
+                        },
                     });
                 }
                 if self.collapsed.contains(&folder_key) {

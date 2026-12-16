@@ -59,13 +59,18 @@ pub(super) enum ChunkResolutionState {
     ResolvedBoth,
     ResolvedEdited,
 }
-use super::render::{ellipsis, resolver_hint, resolver_status};
+use super::{
+    conflict_whole::resolver_hint,
+    render::{ellipsis, resolver_status},
+};
 use ChunkResolutionState::*;
 pub struct ConflictResolverModal {
     states: Vec<ChunkResolutionState>,
     horiz_scroll: usize,
     pub(super) rel_path: String,
-    kind: ConflictFileKind,
+    pub(super) kind: ConflictFileKind,
+    pub(crate) ours_size: Option<u64>,
+    pub(crate) theirs_size: Option<u64>,
     eol: String,
     has_trailing_eol: bool,
     pub(super) ours_label: String,
@@ -86,6 +91,8 @@ impl ConflictResolverModal {
         chunks: Vec<ResolverChunk>,
     ) -> Self {
         Self {
+            ours_size: None,
+            theirs_size: None,
             kind: ConflictFileKind::BothModified,
             eol: String::from("\n"),
             has_trailing_eol: false,
@@ -241,22 +248,8 @@ impl ConflictResolverModal {
         if key.kind != KeyEventKind::Press {
             return ResolverAction::Handled;
         }
-        if super::render::whole_description(self.kind, lang).is_some() {
-            return match (key.code, key.modifiers) {
-                (K::Esc, M::NONE) => ResolverAction::Close,
-                (K::Char('1'), M::NONE) => {
-                    ResolverAction::ChooseWhole(ConflictResolution::AcceptOurs)
-                }
-                (K::Char('2'), M::NONE) => {
-                    ResolverAction::ChooseWhole(ConflictResolution::AcceptTheirs)
-                }
-                (K::Char('d'), M::NONE)
-                    if matches!(self.kind, ConflictFileKind::ModifyDelete { .. }) =>
-                {
-                    ResolverAction::ChooseWhole(ConflictResolution::DeleteFile)
-                }
-                _ => ResolverAction::Handled,
-            };
+        if let Some(action) = self.whole_key(key) {
+            return action;
         }
         if let Some(mut editor) = self.editor.take() {
             if key.code == K::Esc || (key.code == K::Char('e') && key.modifiers == M::CONTROL) {
@@ -322,8 +315,8 @@ impl ConflictResolverModal {
             K::Char('s') if self.last_layout.get() == ResolverLayout::TwoColumn => {
                 self.compare_theirs = !self.compare_theirs
             }
-            K::Char(c @ '1'..='3') if self.last_layout.get() == ResolverLayout::OneColumn => {
-                self.pane = c as usize - '1' as usize
+            K::Tab | K::Char('s') if self.last_layout.get() == ResolverLayout::OneColumn => {
+                self.pane = (self.pane + 1) % 3
             }
             K::Char('1' | 'a') => self.choose(0),
             K::Char('2' | 'b') => self.choose(1),
@@ -354,67 +347,55 @@ impl ConflictResolverModal {
         self.last_layout.set(layout);
         if area.height < 14 {
             Paragraph::new(lang.tr(
-                "Terminal too short (need >= 14 rows)",
-                "Экран слишком низкий (нужно >= 14 строк)",
+                "Window is too small: make it at least 14 rows high · Esc: close",
+                "Окно слишком маленькое: нужно не меньше 14 строк · Esc: закрыть",
             ))
+            .wrap(ratatui_widgets::paragraph::Wrap { trim: true })
             .style(theme.warning())
             .render(area, buf);
             return;
         }
-        let mut header = clean_text(&self.rel_path);
-        if super::render::whole_description(self.kind, lang).is_none() {
-            let remaining = self.unresolved_chunks();
-            let status = if remaining == 0 {
-                lang.tr(
-                    "all resolved · Ctrl+S: save",
-                    "все решены · Ctrl+S: сохранить",
-                )
-                .into()
-            } else {
-                format!("{}: {remaining}", lang.tr("unresolved", "нерешённых"))
-            };
-            header = format!(
-                "{header} · {}: {} · {status}",
-                lang.tr("Chunks", "Фрагментов"),
-                self.total_changed_chunks()
-            );
+        if self.draw_whole(area, buf, theme, lang) {
+            return;
         }
+        let path = clean_text(&self.rel_path);
+        let remaining = self.unresolved_chunks();
+        let status = if remaining == 0 {
+            lang.tr(
+                "all resolved · Ctrl+S: save",
+                "все решены · Ctrl+S: сохранить",
+            )
+            .into()
+        } else {
+            let word = if self.unresolved_conflicts() == 0 {
+                lang.tr("pending", "ожидают")
+            } else {
+                lang.tr("unresolved", "нерешённых")
+            };
+            format!("{word}: {remaining}")
+        };
+        let header = format!(
+            "{path} · {}: {} · {status}",
+            lang.tr("Chunks", "Фрагментов"),
+            self.total_changed_chunks()
+        );
         Paragraph::new(header)
             .style(theme.title())
             .render(Rect::new(area.x, area.y, area.width, 1), buf);
-        if let Some(description) = super::render::whole_description(self.kind, lang) {
-            let mut lines = vec![
-                Line::raw(description),
-                Line::raw(lang.tr(
-                    "1: Keep ours · 2: Keep theirs · Esc: close",
-                    "1: Оставить наше · 2: Оставить их · Esc: закрыть",
-                )),
-            ];
-            if matches!(self.kind, ConflictFileKind::ModifyDelete { .. }) {
-                lines.push(Line::raw(lang.tr("d: Delete file", "d: Удалить файл")));
-            }
-            Paragraph::new(lines).render(
-                Rect::new(area.x, area.y + 2, area.width, area.height - 2),
-                buf,
-            );
-            return;
-        }
         let one = layout == ResolverLayout::OneColumn;
         if one {
-            let labels = [
-                lang.tr("Ours", "Наше"),
-                lang.tr("Result", "Результат"),
-                lang.tr("Theirs", "Их"),
-            ];
-            let tabs = labels
-                .iter()
-                .enumerate()
-                .map(|(i, s)| format!("[{}:{s}{}]", i + 1, if self.pane == i { "*" } else { "" }))
-                .collect::<Vec<_>>()
-                .join(" ");
+            let tabs = super::conflict_whole::pane_tabs(self.pane, lang);
             Paragraph::new(tabs).render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
         }
-        let top = 1 + u16::from(one);
+        let mut top = 1 + u16::from(one);
+        if self.editor.is_none()
+            && self
+                .chunks
+                .get(self.cursor)
+                .is_some_and(|c| !c.resolved && c.kind == ResolverChunkKind::Conflict)
+        {
+            top += super::conflict_whole::prompt(area, top, buf, theme, lang);
+        }
         let body = Rect::new(area.x, area.y + top, area.width, area.height - top - 2);
         let panes = match layout {
             ResolverLayout::ThreeColumn => vec![0, 1, 2],
@@ -508,7 +489,9 @@ impl ConflictResolverModal {
                     selected_row = lines.len();
                 }
                 let pointer = if selected { ">" } else { " " };
-                let label = if pane == 1 {
+                let label = if pane == 1
+                    || (self.last_layout.get() == ResolverLayout::OneColumn && state == Unresolved)
+                {
                     let status = resolver_status(state, c.kind, theme, lang);
                     format!("{pointer}{} {changed} · {}", status.0, status.1)
                 } else {
@@ -522,20 +505,6 @@ impl ConflictResolverModal {
                         style
                     },
                 ));
-                if base {
-                    let warning = if pane == 1 {
-                        lang.tr(
-                            "unresolved — choose Ours (a), Theirs (b), or both (3)",
-                            "не решено — выберите Наше (a), Их (b) или оба (3)",
-                        )
-                    } else {
-                        ""
-                    };
-                    lines.push(Line::styled(
-                        ellipsis(warning, inner.width, theme),
-                        theme.warning(),
-                    ));
-                }
             }
             if let Some(e) = editor {
                 selected_row = lines.len() + e.row;

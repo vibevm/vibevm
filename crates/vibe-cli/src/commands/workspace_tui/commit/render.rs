@@ -130,7 +130,16 @@ impl CommitScreenState {
         } else {
             None
         };
-        let hint = if category == Some(6) {
+        let hint = if matches!(self.overlay, Some(Overlay::Menu(_))) {
+            lang.tr(
+                "Up/Down: select · Enter: run · Esc: close",
+                "↑/↓: выбор · Enter: выполнить · Esc: закрыть",
+            )
+            .into()
+        } else if category == Some(8) {
+            lang.tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
+                .into()
+        } else if category == Some(6) {
             lang.tr(
                 "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
                 "Enter: вернуть · Del: удалить · F2: меню · Tab: diff · Esc: назад",
@@ -244,7 +253,7 @@ impl CommitScreenState {
                 .collect();
             let check = if row.category == 7 {
                 "[x]"
-            } else if matches!(row.category, 5 | 6 | 9 | 10) {
+            } else if matches!(row.category, 1 | 5 | 6 | 8..=11) {
                 "   "
             } else if states.iter().all(|s| *s == CheckState::Unchecked) {
                 "[ ]"
@@ -345,7 +354,7 @@ impl CommitScreenState {
                         .any(|e| row.path.as_ref() == Some(&e.rel_path) && e.has_markers)
                 })
             {
-                suffix.push_str(lang.tr(" · markers", " · маркеры"));
+                suffix.push_str(lang.tr(" · both modified", " · изменён с обеих сторон"));
             }
             if row.category != 8 && entry.is_some_and(|e| e.staged_outside_vwt) {
                 suffix = lang.tr(" · partly staged", " · часть в индексе").into();
@@ -494,35 +503,6 @@ pub(super) fn ellipsis(text: &str, width: u16, theme: &Theme) -> String {
     prefix + dots
 }
 
-pub(super) fn resolver_hint(
-    layout: super::conflict_resolver::ResolverLayout,
-    width: u16,
-    l: UiLang,
-) -> &'static str {
-    use super::conflict_resolver::ResolverLayout::*;
-    let full = match layout {
-        ThreeColumn => l.tr("n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · ←/→: scroll · Ctrl+S: save · Esc: close", "n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · ←/→: прокрутка · Ctrl+S: сохранить · Esc: закрыть"),
-        TwoColumn => l.tr("s: side · n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S: save · Esc: close", "s: сторона · n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S: сохранить · Esc: закрыть"),
-        OneColumn => l.tr("1/2/3: pane n/p a: ours b: theirs e:edit Ctrl+S Esc: close", "1/2/3: панель n/p a: наше b: их e Ctrl+S Esc: закрыть"),
-    };
-    let medium = l.tr(
-        "s: side · n/p · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S · Esc: close",
-        "s: сторона · n/p · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S · Esc: закрыть",
-    );
-    let compact = if layout == OneColumn {
-        l.tr("1/2/3 · n/p · Esc: close", "1/2/3 · n/p · Esc: закрыть")
-    } else {
-        l.tr(
-            "s: side · n/p · a: ours · b: theirs · 3: both · Esc: close",
-            "s: сторона · n/p · a: наше · b: их · 3: оба · Esc: закрыть",
-        )
-    };
-    [full, medium, compact]
-        .into_iter()
-        .find(|s| Line::raw(*s).width() <= width as usize)
-        .unwrap_or(l.tr("Esc: close", "Esc: закрыть"))
-}
-
 pub(super) fn resolver_status(
     state: super::conflict_resolver::ChunkResolutionState,
     kind: super::conflict_resolver::ResolverChunkKind,
@@ -533,40 +513,17 @@ pub(super) fn resolver_status(
     let mark = if theme.tier() == Tier::T0 { "+" } else { "✓" };
     match state {
         Unresolved if kind == ResolverChunkKind::Conflict => ("!", l.tr("conflict", "конфликт")),
-        Unresolved => ("!", l.tr("pending auto", "ждёт авто")),
+        Unresolved => (
+            "",
+            l.tr(
+                "can be merged automatically (A)",
+                "можно слить автоматически (A)",
+            ),
+        ),
         AutoMerged => ("~", l.tr("merged automatically", "слито автоматически")),
         ResolvedOurs => (mark, l.tr("resolved: ours", "решено: наше")),
         ResolvedTheirs => (mark, l.tr("resolved: theirs", "решено: их")),
         ResolvedBoth => (mark, l.tr("resolved: both", "решено: оба")),
         ResolvedEdited => (mark, l.tr("resolved: edited", "решено: вручную")),
     }
-}
-pub(super) fn whole_description(
-    kind: vibe_wt::git_client::ConflictFileKind,
-    l: UiLang,
-) -> Option<&'static str> {
-    use vibe_wt::git_client::{ConflictFileKind, ConflictSide};
-    Some(match kind {
-        ConflictFileKind::ModifyDelete {
-            kept_side: ConflictSide::Ours,
-        } => l.tr(
-            "Modify/delete: theirs deleted the file",
-            "Изменение/удаление: их сторона удалила файл",
-        ),
-        ConflictFileKind::ModifyDelete {
-            kept_side: ConflictSide::Theirs,
-        } => l.tr(
-            "Modify/delete: ours deleted the file",
-            "Изменение/удаление: наша сторона удалила файл",
-        ),
-        ConflictFileKind::Binary => l.tr(
-            "Binary conflict: choose a whole file",
-            "Двоичный конфликт: выберите файл целиком",
-        ),
-        ConflictFileKind::Special => l.tr(
-            "Special conflict (symlink or submodule): choose a side",
-            "Особый конфликт (ссылка или подмодуль): выберите сторону",
-        ),
-        _ => return None,
-    })
 }

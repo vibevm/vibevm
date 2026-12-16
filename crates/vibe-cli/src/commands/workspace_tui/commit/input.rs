@@ -229,7 +229,9 @@ impl CommitScreenState {
                     self.activate(root);
                 }
             }
-            (K::F(2) | K::F(9), M::NONE) => self.overlay = Some(Overlay::Menu(0)),
+            (K::F(2) | K::F(9), M::NONE) => {
+                self.overlay = Some(Overlay::Menu(self.menu_indices()[0]))
+            }
             _ if self.focus == CommitFocus::Message => self.message.key(*key),
             (K::Char('v'), M::NONE)
                 if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
@@ -318,6 +320,9 @@ impl CommitScreenState {
         }
     }
     pub(super) fn menu_indices(&self) -> Vec<usize> {
+        if let Some(indices) = self.shelf_menu_indices() {
+            return indices;
+        }
         let untracked = self.current_path().is_some_and(|p| {
             self.snapshot.as_ref().is_some_and(|s| {
                 s.repo
@@ -329,7 +334,7 @@ impl CommitScreenState {
         });
         (0..10)
             .filter(|i| (!matches!(i, 5 | 6) || self.conflict_active()) && (*i < 8 || untracked))
-            .chain(self.shelf_menu_indices())
+            .chain([10])
             .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
@@ -378,7 +383,7 @@ impl CommitScreenState {
             K::Home => self.cursor = 0,
             K::End => self.cursor = rows.len().saturating_sub(1),
             K::Char(' ') | K::Insert => {
-                if let Some(row) = row.filter(|r| r.category < 5) {
+                if let Some(row) = row.filter(|r| matches!(r.category, 0 | 2..=4)) {
                     let checked = row.paths.iter().all(|p| self.selection.is_selected(p));
                     for path in &row.paths {
                         if self.selection.is_selected(path) == checked {
@@ -478,7 +483,7 @@ impl CommitScreenState {
             4 => self.open_move(),
             5 if self.conflict_active() => self.mutate(Mutation::Continue, selector, lang),
             6 if self.conflict_active() => self.danger(DangerAction::Abort, selector, lang),
-            10..=16 => self.shelf_menu(index, selector, lang),
+            10..=17 => self.shelf_menu(index, selector, lang),
             8 | 9 => {
                 if let Some(path) = self.current_path().filter(|_| indices.contains(&index)) {
                     self.mutate(

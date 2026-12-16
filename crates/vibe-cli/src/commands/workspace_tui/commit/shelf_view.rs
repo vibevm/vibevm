@@ -35,6 +35,7 @@ impl Command {
                 | Self::SaveConflict { .. }
                 | Self::RunShelveSelected { .. }
                 | Self::RunUnshelve { .. }
+                | Self::RunRenameShelf { .. }
                 | Self::RunDeleteShelf { .. }
                 | Self::RunStashApply { .. }
                 | Self::RunStashDrop { .. }
@@ -53,7 +54,7 @@ impl CommitScreenState {
             Some(Rebase) => l.tr("Abort rebase", "Прервать перебазирование"),
             Some(CherryPick) => l.tr("Abort cherry-pick", "Прервать перенос коммита"),
             Some(Revert) => l.tr("Abort revert", "Прервать обратный коммит"),
-            None => l.tr("Abort operation", "Прервать операцию"),
+            None => l.tr("No operation in progress", "Нет активной операции"),
         }
     }
     pub(super) fn conflict_banner(&self, l: UiLang, ascii: bool) -> Option<String> {
@@ -308,14 +309,12 @@ impl CommitScreenState {
             }));
         }
     }
-    pub(super) fn shelf_menu_indices(&self) -> Vec<usize> {
-        let mut indices = vec![10];
+    pub(super) fn shelf_menu_indices(&self) -> Option<Vec<usize>> {
         match self.row_target() {
-            Some(Target::Shelf(_)) => indices.extend([11, 12, 13]),
-            Some(Target::Stash(_)) => indices.extend([14, 15, 16]),
-            _ => {}
+            Some(Target::Shelf(_)) => Some(vec![11, 12, 17, 13]),
+            Some(Target::Stash(_)) => Some(vec![14, 15, 16]),
+            _ => None,
         }
-        indices
     }
     pub(super) fn shelf_menu(&mut self, index: usize, selector: bool, lang: UiLang) {
         match (index, self.row_target()) {
@@ -328,6 +327,15 @@ impl CommitScreenState {
                 selector,
                 lang,
             ),
+            (17, Some(Target::Shelf(shelf_id))) => {
+                let input = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.shelves.iter().find(|m| m.shelf_id == shelf_id))
+                    .and_then(|m| m.title.clone())
+                    .unwrap_or_default();
+                self.overlay = Some(Overlay::RenameShelf { shelf_id, input });
+            }
             (13, Some(Target::Shelf(shelf_id))) => {
                 self.danger(DangerAction::DeleteShelf { shelf_id }, selector, lang)
             }
