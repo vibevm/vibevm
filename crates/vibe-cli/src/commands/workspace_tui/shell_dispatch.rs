@@ -18,10 +18,14 @@ pub(super) fn draw_active_screen(
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
     match app.active {
         Screen::Commit => {
+            app.commit.set_ctrl_shift_k(app.ctrl_shift_k_confirmed);
             app.commit
                 .draw(content, buf, theme, app.lang, app.commit_submit_key_label())
         }
-        Screen::Log => app.log.draw(content, buf, theme, app.lang),
+        Screen::Log => {
+            app.log.set_ctrl_shift_k(app.ctrl_shift_k_confirmed);
+            app.log.draw(content, buf, theme, app.lang)
+        }
         Screen::Projects | Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
@@ -85,13 +89,19 @@ pub(super) fn handle_active_screen_event(
 ) -> Result<Control<AppEvent>> {
     if app.active == Screen::Log {
         let selector = app.is_selector();
-        if let super::log::LogAction::OpenInFiles(path) = app.log.handle(event, selector, app.lang)
-        {
-            let left = path.parent().unwrap_or(&path).to_owned();
-            app.navigate(
-                Screen::Files,
-                super::NavIntent::OpenFiles { left, right: None },
-            );
+        match app.log.handle(event, selector, app.lang) {
+            super::log::LogAction::Handled => {}
+            super::log::LogAction::OpenInFiles(path) => {
+                let left = path.parent().unwrap_or(&path).to_owned();
+                app.navigate(
+                    Screen::Files,
+                    super::NavIntent::OpenFiles { left, right: None },
+                );
+            }
+            super::log::LogAction::OpenCommit => {
+                let target = app.root.clone();
+                app.navigate(Screen::Commit, super::NavIntent::OpenCommit(target));
+            }
         }
         return Ok(Control::Changed);
     }

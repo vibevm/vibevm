@@ -482,7 +482,16 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
         }
         AppEvent::Tick => {
             let changed = match app.active {
-                Screen::Log => app.log.poll(),
+                Screen::Log => {
+                    let polled = app.log.poll();
+                    if app.log.take_open_commit() {
+                        let target = app.root.clone();
+                        app.navigate(Screen::Commit, NavIntent::OpenCommit(target));
+                        true
+                    } else {
+                        polled
+                    }
+                }
                 Screen::Commit => app.commit.poll(),
                 Screen::Repos => app.repos.poll(),
                 Screen::Network => app.tg.poll(),
