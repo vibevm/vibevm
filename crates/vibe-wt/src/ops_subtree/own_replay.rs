@@ -18,7 +18,6 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
-    ffi::OsStr,
     path::{Path, PathBuf},
 };
 
@@ -318,26 +317,11 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
             let b = &s.branches[i];
             let commit = &b.commits[b.cursor];
             let base = b.tip.as_ref().ok_or_else(|| err("missing replay tip"))?;
-            let ps = git(repo, &["show", "-s", "--format=%P", commit])?;
-            let parent = match ps.split_whitespace().next() {
-                Some(p) => p.to_owned(),
-                None => {
-                    let empty = git(repo, &["mktree"])?;
-                    git(repo, &["commit-tree", &empty, "-m", "Empty replay base"])?
-                }
-            };
-            let tree = {
-                let out = repo.git(
-                    &repo.git_common_dir,
-                    &[
-                        "merge-tree",
-                        "--write-tree",
-                        &format!("--merge-base={parent}"),
-                        base,
-                        commit,
-                    ],
-                )?;
-                if out.status_code == Some(1) {
+            let tip = match crate::replay_core::replay_commit_object_only(repo, base, commit, None)
+                .map_err(|e| err(e.to_string()))?
+            {
+                crate::replay_core::ReplayStepResult::Committed { new_oid, .. } => new_oid,
+                crate::replay_core::ReplayStepResult::Conflict => {
                     if s.halted.is_none() {
                         materialize(repo, s, i)?;
                     } else {
@@ -346,44 +330,7 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
                     write_own_session(&repo.git_common_dir, s)?;
                     break;
                 }
-                if !out.success {
-                    return Err(err(String::from_utf8_lossy(&out.stderr)));
-                }
-                out.stdout_trimmed()
-                    .lines()
-                    .next()
-                    .ok_or_else(|| err("merge-tree omitted tree"))?
-                    .to_owned()
             };
-            let message = git(repo, &["show", "-s", "--format=%B", commit])?;
-            let author = git(repo, &["show", "-s", "--format=%an%x1f%ae%x1f%aI", commit])?;
-            let parts: Vec<_> = author.split('\u{1f}').collect();
-            let [author_name, author_email, author_date] = parts.as_slice() else {
-                return Err(err("missing source commit author metadata"));
-            };
-            let out = crate::git::run_git(
-                &repo.repo_root,
-                &[
-                    "-c",
-                    "commit.gpgSign=false",
-                    "commit-tree",
-                    &tree,
-                    "-p",
-                    base,
-                    "-m",
-                    &message,
-                ],
-                &[
-                    ("GIT_AUTHOR_NAME", OsStr::new(author_name)),
-                    ("GIT_AUTHOR_EMAIL", OsStr::new(author_email)),
-                    ("GIT_AUTHOR_DATE", OsStr::new(author_date)),
-                ],
-                None,
-            )?;
-            if !out.success {
-                return Err(err(String::from_utf8_lossy(&out.stderr)));
-            }
-            let tip = out.stdout_trimmed();
             s.branches[i].tip = Some(tip);
             s.branches[i].cursor += 1;
             write_own_session(&repo.git_common_dir, s)?;
