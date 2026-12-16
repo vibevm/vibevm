@@ -36,6 +36,9 @@ fn g3b_nontext_controls_and_request_binding() {
             base_text: None,
             ours_text: None,
             theirs_text: None,
+            base_size: None,
+            ours_size: None,
+            theirs_size: None,
             chunks: vec![],
         };
         let mut modal = ConflictResolverModal::from_three_way(&file, "main".into(), "topic".into());

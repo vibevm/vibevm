@@ -144,6 +144,8 @@ impl ConflictResolverModal {
         modal.kind = file.kind;
         modal.eol = file.eol.clone();
         modal.has_trailing_eol = file.has_trailing_eol;
+        modal.ours_size = file.ours_size;
+        modal.theirs_size = file.theirs_size;
         modal
     }
     pub(super) fn resolved_bytes(&self, lines: &[String]) -> Vec<u8> {

@@ -309,12 +309,10 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             },
         )
         .map(Reply::Unshelved),
-        Command::RunRenameShelf {
-            shelf_id: _,
-            title: _,
-        } => Err(vibe_wt::WtError::MergePrecondition {
-            reason: "Rename shelf awaits Wave 5A integration".into(),
-        }),
+        Command::RunRenameShelf { shelf_id, title } => {
+            vibe_wt::shelf::rename_shelf(root, &shelf_id, &title)?;
+            Ok(Reply::Mutated)
+        }
         Command::RunDeleteShelf { shelf_id } => {
             delete_shelf_safe(root, &shelf_id, false)?;
             Ok(Reply::Mutated)
