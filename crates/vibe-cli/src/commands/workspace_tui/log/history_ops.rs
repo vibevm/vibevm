@@ -53,7 +53,11 @@ pub(super) fn warnings(s: &RewriteSafetyReport, l: UiLang) -> Vec<String> {
             )
             .into(),
         );
-        rows.extend(s.pushed_refs.iter().cloned());
+        rows.extend(s.pushed_refs.iter().map(|name| {
+            name.strip_prefix("refs/remotes/")
+                .unwrap_or(name)
+                .to_owned()
+        }));
     }
     if !s.child_branches.is_empty() {
         rows.push(
@@ -64,9 +68,10 @@ pub(super) fn warnings(s: &RewriteSafetyReport, l: UiLang) -> Vec<String> {
             .into(),
         );
         for c in &s.child_branches {
+            let branch = c.branch.strip_prefix("refs/heads/").unwrap_or(&c.branch);
             rows.push(match &c.place_badge {
-                Some(b) => format!("{} ({b})", c.branch),
-                None => c.branch.clone(),
+                Some(b) => format!("{branch} ({b})"),
+                None => branch.to_owned(),
             });
         }
     }

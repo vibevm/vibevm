@@ -60,8 +60,8 @@ fn panes(r: Rect, g: Geometry, open: bool, focus: Pane) -> [Rect; 3] {
     let branch_width = (w.saturating_mul(22) / 100).clamp(24, 34);
     match LogLayoutMode::for_size(w, g.height, open) {
         ThreePane => {
-            let (tree, rest) = split(r, if open { 24 } else { 0 });
-            let (table, d) = split(rest, rest.width.saturating_sub(38));
+            let (tree, rest) = split(r, if open { 22 } else { 0 });
+            let (table, d) = split(rest, rest.width.saturating_sub(34));
             [tree, table, d]
         }
         TwoPane => {
@@ -277,7 +277,7 @@ impl LogScreenState {
         parts.join(" · ")
     }
     fn badges(&self, oid: &str, width: u16, t: &Theme) -> String {
-        let budget = if width >= 30 { width - 24 } else { width / 3 };
+        let budget = width.saturating_sub(24);
         let Some(snapshot) = &self.refs else {
             return String::new();
         };
@@ -324,6 +324,12 @@ impl LogScreenState {
             for name in &labels[..count] {
                 out.push_str(&format!("[{name}] "));
             }
+            if count == 1
+                && Line::raw(&out).width() <= budget as usize
+                && Line::raw(&out).width() + suffix.len() > budget as usize
+            {
+                return out;
+            }
             out.push_str(&suffix);
             if Line::raw(&out).width() <= budget as usize {
                 return out;
@@ -354,7 +360,6 @@ impl LogScreenState {
             .unwrap_or(2)
             .min(14) as u16;
         let (mark, rest) = split(inner, 1);
-        let (graph, rest) = split(rest, graph_width);
         let aw = match inner.width {
             66.. => 16,
             54.. => 12,
@@ -366,7 +371,15 @@ impl LogScreenState {
             38.. => 11,
             _ => 0,
         };
-        let (subject, rest) = split(rest, rest.width.saturating_sub(aw + dw + 8));
+        // Leave room for a 16-cell branch badge, 24 subject cells and an ellipsis.
+        let available = rest.width.saturating_sub(aw + dw + 8);
+        let graph_width = if inner.width >= 82 {
+            graph_width.min(available.saturating_sub(41).max(2))
+        } else {
+            graph_width
+        };
+        let (graph, rest) = split(rest, graph_width);
+        let (subject, rest) = split(rest, available.saturating_sub(graph_width));
         let (author, rest) = split(rest, aw);
         let (when, hash) = split(rest, dw);
         for (area, label) in [

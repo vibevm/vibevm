@@ -39,11 +39,11 @@ fn safety() -> RewriteSafetyReport {
         affected_oids: vec![],
         sibling_conflict: None,
         child_branches: vec![AffectedChildBranch {
-            branch: "feat/auth-ui".into(),
+            branch: "refs/heads/feat/auth-ui".into(),
             place_badge: Some("wt2".into()),
             worktree_path: None,
         }],
-        pushed_refs: vec!["origin/feat/auth".into()],
+        pushed_refs: vec!["refs/remotes/origin/feat/auth".into()],
         needs_force_push: true,
     }
 }
@@ -74,6 +74,7 @@ fn danger_defaults_and_refusals() {
         ] {
             assert!(text.contains(label), "{text}");
         }
+        assert!(!text.contains("refs/"), "{text}");
         assert_eq!(text.contains("wt3"), blocked);
         let Some(Overlay::HistoryDanger(m)) = &mut s.overlay else {
             panic!()

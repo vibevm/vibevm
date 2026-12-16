@@ -78,9 +78,11 @@ pub struct DropArgs {
 
 fn evidence(pushed: &[String], children: &[String]) {
     for name in pushed {
+        let name = name.strip_prefix("refs/remotes/").unwrap_or(name);
         println!("Warning: pushed to {}", safe_text(name));
     }
     for name in children {
+        let name = name.strip_prefix("refs/heads/").unwrap_or(name);
         println!("Child needs alignment: {}", safe_text(name));
     }
 }
@@ -115,12 +117,13 @@ fn history(
         println!("{verb} halted on conflict — resolve and run vwt conflicts continue or abort");
         return Ok(());
     }
+    let noun = if count == 1 { "commit" } else { "commits" };
     let summary = if let Some((mode, target)) = reset {
         format!("Reset {branch} ({mode:?}) to {}", safe_text(&target))
     } else if pick {
-        format!("Cherry-picked {count} commit(s) onto {branch}")
+        format!("Cherry-picked {count} {noun} onto {branch}")
     } else {
-        format!("Reverted {count} commit(s) on {branch}")
+        format!("Reverted {count} {noun} on {branch}")
     };
     if r.dry_run {
         println!("Preview: {summary}");
@@ -132,8 +135,8 @@ fn history(
         );
     }
     evidence(&r.pushed_refs, &r.aligned_children);
-    if let Some(shelf) = r.shelf_id {
-        println!("Saved shelf: {}", safe_text(&shelf));
+    if r.shelf_id.is_some() {
+        println!("Working tree changes saved to shelf (restored by vwt undo)");
     }
     if !r.dry_run {
         println!("Undo: vwt undo");

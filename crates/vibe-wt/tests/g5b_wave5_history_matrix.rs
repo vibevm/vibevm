@@ -214,7 +214,8 @@ fn matrix(args: &[&str]) {
                 "{args:?}: {out}"
             );
             if args.contains(&"--hard") {
-                assert!(out.contains("Saved shelf"));
+                assert!(out.contains("Working tree changes saved to shelf (restored by vwt undo)"));
+                assert!(!out.contains("shelf-"));
             }
         }
         assert_ne!(oid(p, "HEAD"), tip);

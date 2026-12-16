@@ -342,7 +342,7 @@ fn inspect_branch_rewrite_safety(
         doc.places
             .values()
             .find(|x| Path::new(&x.path) == path)
-            .map(|x| x.display_coordinate())
+            .map(|x| x.id.clone())
     };
     let mut sibling_conflict = None;
     for w in &worktrees {

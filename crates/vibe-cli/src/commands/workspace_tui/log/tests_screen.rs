@@ -413,7 +413,7 @@ fn log_table_and_details_at_140_columns() {
         En,
     );
     assert!(
-        b[(103, 2)]
+        b[(107, 2)]
             .modifier
             .contains(ratatui_core::style::Modifier::BOLD)
     );
@@ -423,10 +423,11 @@ fn log_table_and_details_at_140_columns() {
     assert!(
         lines[2]
             .chars()
-            .skip(28)
+            .skip(26)
             .collect::<String>()
             .starts_with("Subject")
     );
+    assert!(lines[3].contains("[main wt0]"));
     assert!(lines[3].contains("Oleg Chirukhin") && lines[3].contains("2 h ago"));
     assert!(lines[4].contains("token"), "{view}");
     for bad in [
@@ -440,7 +441,7 @@ fn log_table_and_details_at_140_columns() {
     ] {
         assert!(!view.contains(bad), "{view}");
     }
-    assert!(view.contains("Oleg Chirukhin · 1970-01-01 00:00"));
+    assert!(view.contains("Oleg Chirukh… · 1970-01-01 00:00"), "{view}");
     assert!(view.contains("body line"));
     assert!(view.contains(&format!("Commit: {}", short(&s.commits[0].oid))));
     assert!(view.contains("Changed files (1)"));
@@ -468,6 +469,11 @@ fn badges_and_location_while_streaming() {
     }
     s.accept(s.query_gen, Reply::Refs(refs));
     s.commits[0].subject = "123456789012345678901234567890".into();
+    s.commits[0].author_name = "Oleg Chirukhin".into();
+    let simple = snapshot(&s, 140, 38, En, Tier::T3);
+    assert!(simple.contains("[feat/auth wt1] +3 123456789012345678901234"));
+    let cells = &mut s.graph_rows[1].cells;
+    cells.resize(7, cells[0].clone());
     for _ in 0..3 {
         s.commits.push(s.commits[1].clone());
         s.graph_rows.push(s.graph_rows[1].clone());
@@ -478,7 +484,11 @@ fn badges_and_location_while_streaming() {
         !view.contains("Loaded:") && !view.contains(&p.file_name().unwrap().to_string_lossy()[..])
     );
     let row = view.lines().nth(3).unwrap();
-    assert!(row.contains("12345678901234567890123"));
+    assert!(
+        row.contains("[feat/auth wt1] 123456789012345678901234"),
+        "{row}"
+    );
+    assert!(row.contains("Oleg Chirukhin"));
     assert!(!row.contains("[HEAD]"));
     for (tier, tag, tree) in [(Tier::T3, "[◇ a]", "◇ a"), (Tier::T0, "[#a]", "# a")] {
         let wide = snapshot(&s, 180, 38, En, tier);
