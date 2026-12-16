@@ -320,6 +320,7 @@ impl ShelfStore {
         };
         let result = (|| {
             let mut m = ShelfManifest {
+                partial_hunk_notes: BTreeMap::new(),
                 title: None,
                 changelists: cl_snap.clone(),
                 schema: 1,

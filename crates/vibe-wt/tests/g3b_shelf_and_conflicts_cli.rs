@@ -151,7 +151,7 @@ fn g3b_cli_shelf_list_save_show_unshelve_delete_and_readonly_dry_run() {
     let list: Value = serde_json::from_str(&readonly(p, &["shelf", "list", "--json"])).unwrap();
     assert_eq!(list["shelves"][0]["shelf_id"], id);
     let human = readonly(p, &["shelf", "list"]);
-    assert!(human.contains(id) && human.contains("wip") && human.contains("1 file"));
+    assert!(!human.contains(id) && human.contains("wip") && human.contains("1 file"));
     let show = readonly(p, &["shelf", "show", id]);
     assert!(show.contains("a.txt") && show.contains("+ONE"));
     assert!(readonly(p, &["shelf", "unshelve", "--dry-run", id]).contains("Would unshelve 1 file"));
@@ -233,7 +233,7 @@ fn g3b_cli_conflicts_list_resolve_continue_and_abort_dry_run_and_live() {
     assert!(
         human.contains("Merge")
             && human.contains("both modified")
-            && human.contains("modified vs deleted")
+            && human.contains("modified vs deleted (ours kept) — whole-file choice")
             && !human.contains("\"BothModified\"")
     );
     let out: Value = serde_json::from_str(&readonly(p, &["--json", "conflicts", "list"])).unwrap();

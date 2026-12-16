@@ -8,11 +8,38 @@ use crate::{git::audit::without_preview_writes, git_client::*};
 use index_lock::RealIndexLock;
 use std::collections::BTreeSet;
 
+fn plural_hunks(n: usize) -> String {
+    if n == 1 {
+        "1 hunk".into()
+    } else {
+        format!("{n} hunks")
+    }
+}
+pub(crate) fn hunk_summary(selections: &[HunkSelection], total: usize) -> String {
+    let mut details = vec![];
+    let whole = selections.iter().filter(|h| h.lines.is_none()).count();
+    if whole > 0 {
+        details.push(format!("{whole} of {}", plural_hunks(total)));
+    }
+    for h in selections {
+        for r in h.lines.iter().flatten() {
+            let (s, e, n) = (r.start + 1, r.end + 1, h.hunk_index + 1);
+            details.push(if s == e {
+                format!("line {s} of hunk {n}")
+            } else {
+                format!("lines {s}–{e} of hunk {n}")
+            });
+        }
+    }
+    details.join(", ")
+}
+
 fn validate(
     repo: &RepoContext,
     root: &Path,
     selection: &SelectionSet,
     paths: &[String],
+    details: &mut BTreeMap<String, String>,
 ) -> WtResult<Vec<ChangeEntry>> {
     head(root)?;
     no_unmerged(root)?;
@@ -54,6 +81,7 @@ fn validate(
                     return Err(invalid("partial shelving refuses binary content"));
                 }
                 synthesize_partial_bytes(&a, &b, &hunks, hs)?;
+                details.insert(p.clone(), hunk_summary(hs, hunks.len()));
             }
             Ok(e.clone())
         })
@@ -79,6 +107,7 @@ pub fn shelve_selected(
     }
     let mut report = SelectiveShelfReport {
         shelf_id: None,
+        hunk_details: BTreeMap::new(),
         title: opts.title.clone(),
         partial_paths: paths
             .iter()
@@ -98,7 +127,7 @@ pub fn shelve_selected(
         return without_preview_writes(|| {
             let (repo, root) = selected_context(worktree_root)?;
             ensure_unleased_strict_readonly(&repo.git_common_dir, &root, "retry shelve")?;
-            validate(&repo, &root, selection, &paths)?;
+            validate(&repo, &root, selection, &paths, &mut report.hunk_details)?;
             Ok(report)
         });
     }
@@ -107,7 +136,7 @@ pub fn shelve_selected(
     let store = ShelfStore::new(&repo.git_common_dir);
     let _shelves = store.acquire_shelves_lock()?;
     let lock = RealIndexLock::acquire(&root)?;
-    let entries = validate(&repo, &root, selection, &paths)?;
+    let entries = validate(&repo, &root, selection, &paths, &mut report.hunk_details)?;
     let base_oid = head(&root)?;
     let base = tree(&root, &base_oid, None)?;
     let tmp = tempfile::tempdir().map_err(|e| WtError::io(&root, e))?;
@@ -130,6 +159,7 @@ pub fn shelve_selected(
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
     )?;
     let mut m = ShelfManifest {
+        partial_hunk_notes: report.hunk_details.clone(),
         title: opts.title.clone(),
         changelists: Some(ShelfChangelistSnapshot {
             active_id: cl.active_id,

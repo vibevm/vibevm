@@ -265,7 +265,7 @@ fn g3a_wave2_cli_remarks_4_to_8_human_and_undo_summaries() {
     let oid = short_head(p);
     assert!(
         out.starts_with(&format!(
-            "Committed {oid} on main: feat: part (1 file, 1 of 2 hunks)\nUndo: vwt undo\n"
+            "Committed {oid} on main: feat: part (1 file, 1 of 2 hunks)\n  f (1 of 2 hunks)\nUndo: vwt undo\n"
         )),
         "{out}"
     );
@@ -279,11 +279,13 @@ fn g3a_wave2_cli_remarks_4_to_8_human_and_undo_summaries() {
             p,
             &["commit", "--amend", "--dry-run", "-m", "feat: amended"]
         )
-        .contains("Would amend HEAD with 0 files")
+        .contains("Would amend HEAD (message only)")
     );
     let out = cli(p, &["commit", "--amend", "-m", "feat: amended"]);
     let oid = short_head(p);
-    assert!(out.starts_with(&format!("Amended {oid} on main: feat: amended (0 files)")));
+    assert!(out.starts_with(&format!(
+        "Amended {oid} on main: feat: amended (message only)"
+    )));
     assert!(cli(p, &["undo", "--dry-run"]).contains(&format!("amended {oid} on main")));
     let out = cli(p, &["rollback", "--dry-run", "--hunks", "f:0"]);
     assert!(
@@ -463,7 +465,7 @@ fn g3a_symlink_safety_special_kind_and_multiline_hook_output() {
     );
     assert!(
         out.starts_with(&format!(
-            "Committed {}: feat: subject (1 file)\nUndo: vwt undo\n",
+            "Committed {}: feat: subject (1 file)\n  f\n",
             short_head(p)
         )),
         "{out}"

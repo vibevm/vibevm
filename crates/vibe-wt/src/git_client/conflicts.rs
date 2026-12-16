@@ -14,7 +14,7 @@ use std::{
 /// ```
 /// let _ = vibe_wt::git_client::ConflictOpKind::Merge;
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ConflictOpKind {
     /// Merge in progress.
     Merge,
@@ -54,12 +54,64 @@ pub struct ConflictEntry {
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct ConflictSet {
+    /// Current branch, including the original branch during a rebase.
+    pub current_branch: Option<String>,
+    /// Merge source, rebase target, or commit being applied.
+    pub incoming_label: Option<String>,
     /// Recognized operation.
     pub in_progress: Option<ConflictOpKind>,
     /// Unsupported operation such as bisect.
     pub other_in_progress_op: Option<String>,
     /// Unique sorted unmerged paths.
     pub entries: Vec<ConflictEntry>,
+}
+fn labels(admin: &Path, op: Option<ConflictOpKind>) -> (Option<String>, Option<String>) {
+    use std::io::Read;
+    let read = |name: &str| -> Option<String> {
+        let file = crate::ops_trash::open_regular_nofollow(&admin.join(name), false, None).ok()?;
+        let mut line = String::new();
+        BufReader::new(file.take(4096)).read_line(&mut line).ok()?;
+        (line.len() < 4096 && !line.trim().is_empty()).then(|| line.trim().to_owned())
+    };
+    let oid = |name: &str| {
+        read(name)
+            .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(|s| s[..7].to_owned())
+    };
+    let branch = read("HEAD").and_then(|s| s.strip_prefix("ref: refs/heads/").map(str::to_owned));
+    let incoming = match op {
+        Some(ConflictOpKind::Rebase) => {
+            for dir in ["rebase-merge", "rebase-apply"] {
+                if admin.join(dir).symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                    let original = read(&format!("{dir}/head-name"))
+                        .and_then(|s| s.strip_prefix("refs/heads/").map(str::to_owned));
+                    return (original.or(branch), oid(&format!("{dir}/onto")));
+                }
+            }
+            None
+        }
+        Some(ConflictOpKind::Merge) => read("MERGE_MSG")
+            .and_then(|line| {
+                [
+                    "Merge branch '",
+                    "Merge remote-tracking branch '",
+                    "Merge tag '",
+                ]
+                .iter()
+                .find_map(|prefix| {
+                    let (name, rest) = line.strip_prefix(prefix)?.rsplit_once('\'')?;
+                    (!name.is_empty()
+                        && !name.contains(' ')
+                        && (rest.is_empty() || rest.starts_with(" into ")))
+                    .then(|| name.to_owned())
+                })
+            })
+            .or_else(|| oid("MERGE_HEAD")),
+        Some(ConflictOpKind::CherryPick) => oid("CHERRY_PICK_HEAD"),
+        Some(ConflictOpKind::Revert) => oid("REVERT_HEAD"),
+        None => None,
+    };
+    (branch, incoming)
 }
 impl ConflictSet {
     /// Inspect conflict state in this worktree's admin directory.
@@ -69,7 +121,23 @@ impl ConflictSet {
     pub fn inspect(repo: &RepoContext, worktree_root: &Path) -> WtResult<Self> {
         crate::git::audit::without_preview_writes(|| {
             let admin = crate::ops_remove::gates::resolve_worktree_git_dir(repo, worktree_root)?;
-            let op = crate::ops_remove::gates::git_operation_in_progress(&admin);
+            // Git can leave REBASE_HEAD after a successful --continue. Only a
+            // sequencer directory represents a rebase that can still continue.
+            let op = match crate::ops_remove::gates::git_operation_in_progress(&admin) {
+                Some("rebase")
+                    if !admin.join("rebase-merge").is_dir()
+                        && !admin.join("rebase-apply").is_dir() =>
+                {
+                    [
+                        ("CHERRY_PICK_HEAD", "cherry-pick"),
+                        ("REVERT_HEAD", "revert"),
+                        ("BISECT_LOG", "bisect"),
+                    ]
+                    .into_iter()
+                    .find_map(|(file, kind)| admin.join(file).exists().then_some(kind))
+                }
+                other => other,
+            };
             let in_progress = match op {
                 Some("merge") => Some(ConflictOpKind::Merge),
                 Some("rebase") => Some(ConflictOpKind::Rebase),
@@ -77,7 +145,10 @@ impl ConflictSet {
                 Some("revert") => Some(ConflictOpKind::Revert),
                 _ => None,
             };
+            let (current_branch, incoming_label) = labels(&admin, in_progress);
             let mut out = Self {
+                current_branch,
+                incoming_label,
                 in_progress,
                 other_in_progress_op: op.filter(|_| in_progress.is_none()).map(str::to_owned),
                 entries: vec![],
@@ -140,6 +211,54 @@ pub fn check_markers_cleared(worktree_root: &Path, rel_path: &str) -> WtResult<V
 pub fn continue_in_progress_op(worktree_root: &Path) -> WtResult<ConflictOpKind> {
     finish(worktree_root, true, true)
 }
+/// State observed under the lease after continuing an operation.
+/// ```
+/// let _: Option<vibe_wt::git_client::ConflictContinueOutcome> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ConflictContinueOutcome {
+    pub operation: ConflictOpKind,
+    pub completed: bool,
+    pub head_oid: Option<String>,
+    pub branch: Option<String>,
+    pub remaining_conflicts: usize,
+}
+/// Continue, distinguishing a later conflicting rebase step from a Git error.
+/// ```
+/// let _ = vibe_wt::git_client::continue_in_progress_op_outcome;
+/// ```
+pub fn continue_in_progress_op_outcome(worktree_root: &Path) -> WtResult<ConflictContinueOutcome> {
+    run_operation(
+        worktree_root,
+        true,
+        true,
+        |repo, root, operation, result| {
+            let after = match result {
+                Ok(()) => ConflictSet::inspect(repo, root)?,
+                Err(e) if operation == ConflictOpKind::Rebase => {
+                    match ConflictSet::inspect(repo, root) {
+                        Ok(set)
+                            if set.in_progress == Some(operation) && !set.entries.is_empty() =>
+                        {
+                            set
+                        }
+                        _ => return Err(e),
+                    }
+                }
+                Err(e) => return Err(e),
+            };
+            let head = repo.git(root, &["rev-parse", "--short=7", "HEAD"])?;
+            let branch = repo.git(root, &["symbolic-ref", "--short", "-q", "HEAD"])?;
+            Ok(ConflictContinueOutcome {
+                operation,
+                completed: after.in_progress.is_none() && after.entries.is_empty(),
+                head_oid: head.success.then(|| head.stdout_trimmed()),
+                branch: branch.success.then(|| branch.stdout_trimmed()),
+                remaining_conflicts: after.entries.len(),
+            })
+        },
+    )
+}
 /// Abort the recognized operation; unsupported operations are rejected.
 /// ```
 /// let _ = vibe_wt::git_client::abort_in_progress_op;
@@ -158,6 +277,19 @@ pub(crate) fn abort_in_progress_op_with_held_lease(
     finish(worktree_root, false, false)
 }
 fn finish(worktree_root: &Path, continuing: bool, acquire_lease: bool) -> WtResult<ConflictOpKind> {
+    run_operation(
+        worktree_root,
+        continuing,
+        acquire_lease,
+        |_, _, op, result| result.map(|()| op),
+    )
+}
+fn run_operation<T>(
+    worktree_root: &Path,
+    continuing: bool,
+    acquire_lease: bool,
+    report: impl FnOnce(&RepoContext, &Path, ConflictOpKind, WtResult<()>) -> WtResult<T>,
+) -> WtResult<T> {
     let repo = RepoContext::discover(worktree_root)?;
     let root = root(&repo)?;
     let _lease = if acquire_lease {
@@ -207,8 +339,10 @@ fn finish(worktree_root: &Path, continuing: bool, acquire_lease: bool) -> WtResu
         &[("GIT_EDITOR", std::ffi::OsStr::new("true"))],
         Some(&repo.audit),
     )?;
-    if !out.success {
-        return Err(WtError::Git {
+    let result = if out.success {
+        Ok(())
+    } else {
+        Err(WtError::Git {
             args: format!(
                 "{} {}",
                 op.command(),
@@ -216,9 +350,9 @@ fn finish(worktree_root: &Path, continuing: bool, acquire_lease: bool) -> WtResu
             ),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             code: out.status_code,
-        });
-    }
-    Ok(op)
+        })
+    };
+    report(&repo, &root, op, result)
 }
 
 use super::merge_3way::{ChunkKind, ThreeWayChunk, bad};

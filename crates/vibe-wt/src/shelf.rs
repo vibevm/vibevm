@@ -5,6 +5,9 @@ mod capture;
 mod git_stash;
 mod idempotent;
 mod index_lock;
+mod preview;
+pub(crate) use preview::list_shelves_newest_first;
+pub use preview::{inspect_shelf_preview, resolve_shelf_selector};
 mod restore;
 mod selective;
 mod storage;
@@ -61,6 +64,8 @@ pub struct ShelfLayerEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShelfManifest {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub partial_hunk_notes: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -387,6 +392,7 @@ fn manifest_paths(m: &ShelfManifest) -> std::collections::BTreeSet<String> {
         .collect()
 }
 fn filter_manifest(m: &mut ShelfManifest, paths: &std::collections::BTreeSet<String>) {
+    m.partial_hunk_notes.retain(|p, _| paths.contains(p));
     for layer in [
         &mut m.staged_entries,
         &mut m.working_entries,
@@ -435,57 +441,6 @@ fn save_residual(store: &ShelfStore, m: &ShelfManifest) -> WtResult<()> {
 
 use crate::git::audit::without_preview_writes;
 use crate::lease::{acquire_mutation_lease_guard, ensure_unleased_strict_readonly};
-/// Inspect saved payloads without creating locks, metadata, or Git objects.
-/// ```
-/// let _ = vibe_wt::shelf::inspect_shelf_preview;
-/// ```
-pub fn inspect_shelf_preview(common_dir: &Path, shelf_id: &str) -> WtResult<Vec<ShelfPreviewFile>> {
-    without_preview_writes(|| {
-        let store = ShelfStore::new(common_dir);
-        let m = store.read_manifest(shelf_id)?;
-        let dir = store.shelves_dir().join(shelf_id);
-        let base = tree(common_dir, &m.base_oid, None)?;
-        let mut out = vec![];
-        for (layer, entries) in [
-            ("staged", &m.staged_entries),
-            ("working", &m.working_entries),
-            ("untracked", &m.untracked_entries),
-        ] {
-            for e in entries {
-                let diff_text =
-                    if crate::ops_trash::is_protected_secret_or_config_path(Path::new(&e.path)) {
-                        "[protected]".into()
-                    } else {
-                        let b = blob(&dir, &e.entry)?;
-                        let (_, a) = tree_bytes(common_dir, base.get(&e.path), None)?;
-                        if a.contains(&0) || b.contains(&0) {
-                            "[binary]".into()
-                        } else {
-                            format!(
-                                "--- a/{}\n+++ b/{}\n{}{}",
-                                e.path,
-                                e.path,
-                                String::from_utf8_lossy(&a)
-                                    .lines()
-                                    .map(|l| format!("-{l}\n"))
-                                    .collect::<String>(),
-                                String::from_utf8_lossy(&b)
-                                    .lines()
-                                    .map(|l| format!("+{l}\n"))
-                                    .collect::<String>()
-                            )
-                        }
-                    };
-                out.push(ShelfPreviewFile {
-                    rel_path: e.path.clone(),
-                    layer: layer.into(),
-                    diff_text,
-                });
-            }
-        }
-        Ok(out)
-    })
-}
 /// Delete a private shelf under mutation exclusion, or validate without writes.
 /// ```
 /// let _ = vibe_wt::shelf::delete_shelf_safe;
@@ -520,6 +475,8 @@ pub struct ShelveSelectedOptions {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SelectiveShelfReport {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hunk_details: BTreeMap<String, String>,
     pub shelf_id: Option<String>,
     pub title: Option<String>,
     pub shelved_paths: Vec<String>,
@@ -546,4 +503,6 @@ pub struct ShelfPreviewFile {
     pub rel_path: String,
     pub layer: String,
     pub diff_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunk_summary: Option<String>,
 }

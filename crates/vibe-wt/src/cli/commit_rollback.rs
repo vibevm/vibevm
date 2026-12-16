@@ -201,13 +201,6 @@ pub(super) fn plural_files(n: usize) -> String {
         format!("{n} files")
     }
 }
-fn plural_hunks(n: usize) -> String {
-    if n == 1 {
-        "1 hunk".into()
-    } else {
-        format!("{n} hunks")
-    }
-}
 fn selection_details(
     repo: &RepoContext,
     root: &Path,
@@ -232,27 +225,15 @@ fn selection_details(
                 .and_then(|e| e.old_path.as_deref());
             let (_, _, hunks) =
                 inspect_raw_hunks(repo, root, head.success.then_some("HEAD"), old, path)?;
-            let mut details = vec![];
-            let whole = selections.iter().filter(|h| h.lines.is_none()).count();
-            if whole > 0 {
-                details.push(format!("{whole} of {}", plural_hunks(hunks.len())));
-            }
-            for h in selections {
-                for r in h.lines.iter().flatten() {
-                    let (s, e, n) = (r.start + 1, r.end + 1, h.hunk_index + 1);
-                    details.push(if s == e {
-                        format!("line {s} of hunk {n}")
-                    } else {
-                        format!("lines {s}–{e} of hunk {n}")
-                    });
-                }
-            }
-            out.insert(path.clone(), details.join(", "));
+            out.insert(
+                path.clone(),
+                crate::shelf::hunk_summary(selections, hunks.len()),
+            );
         }
         Ok(out)
     })
 }
-fn print_paths(paths: &[String], details: &std::collections::BTreeMap<String, String>) {
+pub(super) fn print_paths(paths: &[String], details: &std::collections::BTreeMap<String, String>) {
     for path in paths {
         let suffix = details
             .get(path)
@@ -358,15 +339,19 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
             "affected_children":r.affected_children,"amended":r.amended,"dry_run":r.dry_run,"hook_output":r.hook_output})
         );
     } else if r.dry_run {
-        println!(
-            "{} {}",
-            if r.amended {
-                "Would amend HEAD with"
-            } else {
-                "Would commit"
-            },
-            plural_files(r.committed_paths.len())
-        );
+        if r.amended && r.committed_paths.is_empty() {
+            println!("Would amend HEAD (message only)");
+        } else {
+            println!(
+                "{} {}",
+                if r.amended {
+                    "Would amend HEAD with"
+                } else {
+                    "Would commit"
+                },
+                plural_files(r.committed_paths.len())
+            );
+        }
         print_paths(&r.committed_paths, &details);
         if let Some(p) = preview {
             for reference in p.pushed_to_refs {
@@ -381,19 +366,24 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
         let branch = branch
             .map(|b| format!(" on {}", safe_text(&b)))
             .unwrap_or_default();
-        let mut scope = plural_files(r.committed_paths.len());
+        let mut scope = if r.amended && r.committed_paths.is_empty() {
+            String::from("message only")
+        } else {
+            plural_files(r.committed_paths.len())
+        };
         if r.committed_paths.len() == 1 {
             if let Some(detail) = details.get(&r.committed_paths[0]) {
                 scope.push_str(&format!(", {detail}"));
             }
         }
         println!(
-            "{} {}{branch}: {subject} ({scope})\nUndo: vwt undo",
+            "{} {}{branch}: {subject} ({scope})",
             if r.amended { "Amended" } else { "Committed" },
             &oid[..oid.len().min(7)],
         );
         print_paths(&r.committed_paths, &details);
         print_hook_lines(&r.hook_output);
+        println!("Undo: vwt undo");
     }
     Ok(())
 }

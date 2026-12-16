@@ -131,6 +131,7 @@ fn g3a_shelve_selected_whole_and_partial_hunk_preserves_unselected_and_unshelve_
     assert_eq!(before, bytes(&common));
     assert!(!common.join("vwt").exists());
     assert_eq!(report.partial_paths, ["a.txt"]);
+    assert_eq!(report.hunk_details["a.txt"], "1 of 2 hunks");
     assert_eq!(report.shelved_paths, ["a.txt", "u.txt"]);
     let report = shelve_selected(
         p,
@@ -183,6 +184,7 @@ fn g3a_shelve_selected_whole_and_partial_hunk_preserves_unselected_and_unshelve_
     assert_eq!(staged_b, git(p, &["rev-parse", ":b.txt"]));
     let residual = ShelfStore::new(&common).read_manifest(&id).unwrap();
     assert!(residual.working_entries.is_empty());
+    assert!(residual.partial_hunk_notes.is_empty());
     assert_eq!(residual.untracked_entries[0].path, "u.txt");
     assert!(
         unshelve_selected(p, &id, &UnshelveSelectedOptions::default())

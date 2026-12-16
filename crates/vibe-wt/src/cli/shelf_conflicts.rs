@@ -2,7 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-use super::commit_rollback::{plural_files, select};
+use super::commit_rollback::{plural_files, print_paths, select};
 use crate::{
     RepoContext, WtError, WtResult,
     display::{DisplayPolicy, safe_text},
@@ -164,6 +164,16 @@ fn verb(dry_run: bool, preview: &str, live: &str) -> String {
         live.into()
     }
 }
+fn relative_age(ms: u64) -> String {
+    let age = (chrono::Utc::now().timestamp_millis().max(0) as u64).saturating_sub(ms) / 1000;
+    match age {
+        0..=4 => "just now".into(),
+        5..=59 => format!("{age}s ago"),
+        60..=3599 => format!("{} min ago", age / 60),
+        3600..=86399 => format!("{}h ago", age / 3600),
+        _ => format!("{}d ago", age / 86400),
+    }
+}
 fn print_stashes(stashes: &[GitStashEntry]) {
     for s in stashes {
         say(format!("{}: {}", s.selector, s.message));
@@ -178,11 +188,10 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
     use ShelfSubcommand::*;
     match args.action {
         List { include_stash } => {
-            let shelves =
-                super::dispatch::preview::read_shelves(&ShelfStore::new(&repo.git_common_dir))?;
+            let shelves = list_shelves_newest_first(&repo.git_common_dir)?;
             let stashes = list_git_stashes(root)?;
             emit(&json!({"shelves": shelves, "stashes": stashes}), p, || {
-                for s in &shelves {
+                for (i, s) in shelves.iter().enumerate() {
                     let paths: BTreeSet<_> = s
                         .staged_entries
                         .iter()
@@ -191,10 +200,14 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                         .map(|e| &e.path)
                         .collect();
                     say(format!(
-                        "{}: {}{}",
-                        s.shelf_id,
+                        "{}  {} · {} · {}",
+                        i + 1,
+                        s.title
+                            .as_deref()
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or(&s.branch),
                         plural_files(paths.len()),
-                        title_suffix(&s.title)
+                        relative_age(s.created_at_ms)
                     ));
                 }
                 if include_stash || !stashes.is_empty() {
@@ -204,6 +217,7 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             })
         }
         Show { shelf_id } => {
+            let shelf_id = resolve_shelf_selector(&repo.git_common_dir, &shelf_id)?;
             let files = inspect_shelf_preview(&repo.git_common_dir, &shelf_id)?;
             emit(&files, p, || {
                 for f in &files {
@@ -236,11 +250,14 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                     plural_files(r.shelved_paths.len()),
                     title_suffix(&r.title)
                 ));
+                print_paths(&r.shelved_paths, &r.hunk_details);
                 if let Some(id) = &r.shelf_id {
-                    say(format!("Shelf: {id}"));
-                }
-                for path in &r.shelved_paths {
-                    say(format!("  {path}"));
+                    let suffix = list_shelves_newest_first(&repo.git_common_dir)
+                        .ok()
+                        .and_then(|list| list.iter().position(|s| &s.shelf_id == id))
+                        .map(|i| format!(" {}", i + 1))
+                        .unwrap_or_default();
+                    say(format!("Restore: vwt shelf unshelve{suffix}"));
                 }
             })
         }
@@ -250,6 +267,7 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             keep_shelf,
             dry_run,
         } => {
+            let shelf_id = resolve_shelf_selector(&repo.git_common_dir, &shelf_id)?;
             match unshelve_selected(
                 root,
                 &shelf_id,
@@ -283,11 +301,12 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             }
         }
         Delete { shelf_id, dry_run } => {
+            let shelf_id = resolve_shelf_selector(&repo.git_common_dir, &shelf_id)?;
             delete_shelf_safe(root, &shelf_id, dry_run)?;
             message(
                 &json!({"shelf_id": shelf_id, "dry_run": dry_run}),
                 p,
-                format!("{} shelf {shelf_id}", verb(dry_run, "delete", "Deleted")),
+                format!("{} shelf", verb(dry_run, "delete", "Deleted")),
             )
         }
         StashList => {
@@ -382,35 +401,53 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
             let mut human_rows = vec![];
             for entry in &set.entries {
                 let file = inspect_three_way_conflict(&repo, root, &entry.rel_path)?;
-                let unresolved = file.chunks.iter().filter(|c| !c.resolved).count();
-                human_rows.push((
-                    entry.rel_path.clone(),
-                    human_conflict_kind(&file.kind),
-                    entry.marker_lines.len(),
-                    unresolved,
+                let chunks = file.chunks.iter().filter(|c| c.kind != ChunkKind::Common);
+                let total = chunks.clone().count();
+                let unresolved = chunks.filter(|c| !c.resolved).count();
+                let detail = if matches!(
+                    file.kind,
+                    ConflictFileKind::BothModified | ConflictFileKind::BothAdded
+                ) {
+                    format!(
+                        "{total} {}, {unresolved} unresolved",
+                        if total == 1 { "chunk" } else { "chunks" }
+                    )
+                } else {
+                    "whole-file choice".into()
+                };
+                human_rows.push(format!(
+                    "{}: {} — {detail}",
+                    entry.rel_path,
+                    human_conflict_kind(&file.kind)
                 ));
                 entries.push(json!({"rel_path": entry.rel_path, "kind": file.kind,
                     "has_markers": entry.has_markers, "marker_lines": entry.marker_lines,
-                    "unresolved_chunks": unresolved}));
+                    "total_chunks":total,"unresolved_chunks": unresolved}));
             }
             let operation = set.in_progress.map(|op| format!("{op:?}"));
             emit(
                 &json!({"in_progress": operation, "other_in_progress_op": set.other_in_progress_op, "entries": entries}),
                 p,
                 || {
-                    say(format!(
-                        "Operation: {}",
-                        operation
-                            .as_deref()
-                            .or(set.other_in_progress_op.as_deref())
-                            .unwrap_or("none")
-                    ));
-                    for (rel_path, kind, markers, chunks) in &human_rows {
-                        say(format!(
-                            "{rel_path}: {kind} — {markers} {}, {chunks} unresolved {}",
-                            if *markers == 1 { "marker" } else { "markers" },
-                            if *chunks == 1 { "chunk" } else { "chunks" }
-                        ));
+                    let name = operation.as_deref().or(set.other_in_progress_op.as_deref());
+                    let mut header = name.map_or_else(
+                        || "No operation in progress".into(),
+                        |n| format!("{n} in progress"),
+                    );
+                    if let (Some(branch), Some(incoming)) =
+                        (&set.current_branch, &set.incoming_label)
+                    {
+                        if branch != incoming {
+                            header.push_str(&if set.in_progress == Some(ConflictOpKind::Rebase) {
+                                format!(": {branch} onto {incoming}")
+                            } else {
+                                format!(": {incoming} into {branch}")
+                            });
+                        }
+                    }
+                    say(header);
+                    for row in human_rows {
+                        say(row)
                     }
                 },
             )
@@ -432,15 +469,20 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
                 )?;
             }
             let file = inspect_three_way_conflict(&repo, root, &path)?;
-            let (strategy, resolution) = if ours {
-                ("ours", ConflictResolution::AcceptOurs)
+            let (strategy, description, resolution) = if ours {
+                ("ours", "keeping ours", ConflictResolution::AcceptOurs)
             } else if theirs {
-                ("theirs", ConflictResolution::AcceptTheirs)
+                ("theirs", "keeping theirs", ConflictResolution::AcceptTheirs)
             } else if delete {
-                ("delete", ConflictResolution::DeleteFile)
+                ("delete", "deleting file", ConflictResolution::DeleteFile)
             } else {
                 (
                     if both { "both" } else { "auto-nonconflicting" },
+                    if both {
+                        "keeping both sides, ours first"
+                    } else {
+                        "applying non-conflicting changes"
+                    },
                     text_resolution(file, both)?,
                 )
             };
@@ -451,7 +493,7 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
                 &json!({"path": path, "strategy": strategy, "dry_run": dry_run}),
                 p,
                 format!(
-                    "{} {path} ({strategy})",
+                    "{} {path} ({description})",
                     verb(dry_run, "resolve", "Resolved")
                 ),
             )
@@ -477,7 +519,30 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
                 }
                 op
             } else if continuing {
-                continue_in_progress_op(root)?
+                let result = continue_in_progress_op_outcome(root)?;
+                let op = result.operation;
+                let n = result.remaining_conflicts;
+                let text = if result.completed {
+                    let branch = result
+                        .branch
+                        .as_ref()
+                        .map(|b| format!(" on {b}"))
+                        .unwrap_or_default();
+                    format!(
+                        "{op:?} completed: {}{branch}",
+                        result.head_oid.as_deref().unwrap_or("HEAD")
+                    )
+                } else {
+                    format!(
+                        "{op:?} continues: {n} {} left",
+                        if n == 1 { "conflict" } else { "conflicts" }
+                    )
+                };
+                return message(
+                    &json!({"operation":op,"continuing":true,"dry_run":false,"completed":result.completed,"head_oid":result.head_oid,"branch":result.branch,"remaining_conflicts":n}),
+                    p,
+                    text,
+                );
             } else {
                 abort_in_progress_op(root)?
             };
