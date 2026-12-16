@@ -221,22 +221,19 @@ fn real_conflict_and_edit_commit_menu_abort() {
         let id = start(p, edit);
         let s = loaded(p);
         let text = log(&s);
-        let label = "Interactive rebase halted for edit · step 1 of 1";
+        let label = if edit {
+            "Rebase halted for edit · step 1 of 1: "
+        } else {
+            "Rebase halted · step 1 of 1: "
+        };
         assert!(
-            text.contains(if edit {
-                label
-            } else {
-                "Rebase halted on conflict · step 1 of 1"
-            }) && text.contains(short(&id)),
+            text.contains(&format!("{label}tip · F2: continue / abort")),
             "{text}"
         );
         let mut c = commit(
             p,
-            if edit {
-                label
-            } else {
-                "Interactive rebase halted · step 1 of 1"
-            },
+            // Commit has no subject cache and falls back to the step hash.
+            &format!("{label}{} · F2: continue / abort", short(&id)),
         );
         press(&mut c, K::F(2));
         let menu = commit_text(&c);

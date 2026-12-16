@@ -12,53 +12,12 @@ pub(super) enum Overlay {
     RebaseEditor(rebase_modal::RebaseEditorModal),
     Filter([String; 5], bool, usize),
     Jump(String),
-    CreateTag(String, [String; 2], usize),
-    DeleteTag(String, bool),
+    CreateTag(String, String, [String; 2], usize),
+    DeleteTag(String, String, bool),
     UndoConfirm(String, String, bool),
     Menu(usize),
     Diff(String, usize),
 }
-const ACTIONS: [(&str, &str, K, M); 9] = [
-    ("t: Create tag", "t: Создать тег", K::Char('t'), M::NONE),
-    (
-        "F8: Delete tag (Branches)",
-        "F8: Удалить тег (Ветки)",
-        K::F(8),
-        M::NONE,
-    ),
-    ("y: Copy hash", "y: Копировать хеш", K::Char('y'), M::NONE),
-    (
-        "F3: View commit diff",
-        "F3: Изменения коммита",
-        K::F(3),
-        M::NONE,
-    ),
-    (
-        "f: Filter by family",
-        "f: Только семья",
-        K::Char('f'),
-        M::NONE,
-    ),
-    (
-        "Ctrl+U: Clear filters",
-        "Ctrl+U: Сбросить фильтры",
-        K::Char('u'),
-        M::CONTROL,
-    ),
-    (
-        "Ctrl+G: Go to commit",
-        "Ctrl+G: Перейти к коммиту",
-        K::Char('g'),
-        M::CONTROL,
-    ),
-    (
-        "Ctrl+R: Refresh",
-        "Ctrl+R: Обновить",
-        K::Char('r'),
-        M::CONTROL,
-    ),
-    ("Ctrl+Z: Undo", "Ctrl+Z: Отменить", K::Char('z'), M::CONTROL),
-];
 #[derive(Clone, Copy)]
 pub(super) enum History {
     Cherry,
@@ -73,21 +32,6 @@ pub(super) enum History {
     Continue,
     Abort,
     Recover,
-}
-#[rustfmt::skip]
-fn history_actions(s:&LogScreenState,l:UiLang)->Vec<(History,&'static str)>{
-    use History::*;
-    let mut list=vec![
-        (Cherry,l.tr("c: Cherry-pick","c: Перенести коммиты")),(Revert,l.tr("Revert","Обратный коммит")),
-        (Reset,l.tr("x: Reset branch here...","x: Сбросить ветку сюда...")),(Reword,l.tr("Reword commit","Изменить сообщение коммита")),
-        (Squash,l.tr("Squash selected commits","Объединить отмеченные коммиты")),(Drop,l.tr("Drop commit","Удалить коммит")),
-        (Interactive,l.tr("Interactive rebase from here...","Интерактивное перебазирование отсюда...")),
-        (Working,l.tr("Compare with working tree","Сравнить с рабочим деревом")),(Compare,l.tr("Compare 2 selected commits","Сравнить 2 отмеченных коммита")),
-    ];
-    if let Some(state)=&s.rebase_state {
-        if rebase_modal::halted(state){list.push((Continue,l.tr("Continue rebase","Продолжить перебазирование")));list.push((Abort,l.tr("Abort rebase","Прервать перебазирование")));}
-        else{list.push((Recover,l.tr("Recover rebase","Восстановить перебазирование")));}
-    }list
 }
 pub(super) fn edit(value: &mut String, k: KeyEvent) {
     match (k.code, k.modifiers) {
@@ -183,7 +127,7 @@ impl LogScreenState {
                 }
                 edit(q, k);
             }
-            CreateTag(oid, values, i) => {
+            CreateTag(oid, _, values, i) => {
                 if enter {
                     if self.refuse(selector) {
                         return;
@@ -201,7 +145,8 @@ impl LogScreenState {
                     edit(&mut values[*i], k);
                 }
             }
-            DeleteTag(_, yes) | UndoConfirm(_, _, yes) => match (k.code, k.modifiers) {
+            DeleteTag(_, _, yes) | UndoConfirm(_, _, yes) => match (k.code, k.modifiers) {
+                (K::Tab | K::BackTab, M::NONE | M::SHIFT) => *yes = !*yes,
                 (K::Left, M::NONE) => *yes = false,
                 (K::Right, M::NONE) => *yes = true,
                 (K::Enter, M::NONE) => {
@@ -209,7 +154,7 @@ impl LogScreenState {
                         return;
                     }
                     match o {
-                        DeleteTag(name, _) => self.enqueue(Request::DeleteTag(name)),
+                        DeleteTag(name, _, _) => self.enqueue(Request::DeleteTag(name)),
                         UndoConfirm(id, _, _) if !id.trim().is_empty() => {
                             self.enqueue(Request::RunUndo(id))
                         }
@@ -220,30 +165,8 @@ impl LogScreenState {
                 _ => {}
             },
             Menu(i) => {
-                if enter {
-                    if *i >= ACTIONS.len() {
-                        if let Some((a, _)) = history_actions(self, l).get(*i - ACTIONS.len()) {
-                            self.history(*a, selector);
-                        }
-                        return;
-                    }
-                    if *i == 1 && self.focus != Pane::Branches {
-                        return self.say("Select a tag in Branches", "Выберите тег в панели веток");
-                    }
-                    let (_, _, code, m) = ACTIONS[*i];
-                    if code == K::Char('u') {
-                        return self.clear_filters();
-                    }
-                    self.action(code, m, selector, l);
+                if modals_menu::key(self, i, k, selector, l) {
                     return;
-                }
-                if k.modifiers == M::NONE {
-                    *i = moved(
-                        *i,
-                        k.code,
-                        5,
-                        ACTIONS.len() + history_actions(self, l).len(),
-                    );
                 }
             }
             Diff(text, i) => {
@@ -273,49 +196,46 @@ impl Overlay {
     pub fn bar(&self, l: UiLang) -> &'static str {
         match self {
             HistoryDanger(..) => l.tr(
-                "Left/Right: choose | Enter: confirm | PgUp/PgDn: warnings | Esc: cancel",
-                "←/→: выбор | Enter: подтвердить | PgUp/PgDn: предупреждения | Esc: отмена",
+                "Space: toggle · Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel",
+                "Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена",
             ),
             RebaseEditor(..) => l.tr(
-                "Tab: preview | Ctrl+S: review and start | Esc: cancel",
-                "Tab: просмотр | Ctrl+S: проверка и запуск | Esc: отмена",
+                "Tab: preview · Ctrl+S: review and start · Esc: cancel",
+                "Tab: просмотр · Ctrl+S: проверка и запуск · Esc: отмена",
             ),
             RewordInput(..) => l.tr(
-                "Ctrl+U: clear | Enter: review | Esc: cancel",
-                "Ctrl+U: очистить | Enter: проверить | Esc: отмена",
+                "Ctrl+U: clear · Enter: review · Esc: cancel",
+                "Ctrl+U: очистить · Enter: проверить · Esc: отмена",
             ),
             Filter(..) => l.tr(
-                "Enter: apply | Esc: cancel | Ctrl+U: clear | Tab: field | Space: family",
-                "Enter: применить | Esc: отмена | Ctrl+U: сброс | Tab: поле | Space: семья",
+                "Enter: apply · Esc: cancel · Ctrl+U: clear · Tab: field · Space: family",
+                "Enter: применить · Esc: отмена · Ctrl+U: сброс · Tab: поле · Space: семья",
             ),
             Diff(..) => l.tr(
-                "Esc: close | PgUp/PgDn: scroll",
-                "Esc: закрыть | PgUp/PgDn: прокрутка",
+                "Esc: close · PgUp/PgDn: scroll",
+                "Esc: закрыть · PgUp/PgDn: прокрутка",
             ),
             DeleteTag(..) | UndoConfirm(..) => l.tr(
-                "Esc: cancel | Left/Right: choose | Enter: confirm",
-                "Esc: отмена | Влево/вправо: выбор | Enter: подтвердить",
+                "Esc: cancel · Left/Right: choose · Enter: confirm",
+                "Esc: отмена · Влево/вправо: выбор · Enter: подтвердить",
             ),
-            _ => l.tr(
-                "Enter: select | Esc: cancel | Tab: field",
-                "Enter: выбрать | Esc: отмена | Tab: поле",
+            Menu(..)=>l.tr("Up/Down: select · Enter: run · Esc: close","Вверх/вниз: выбор · Enter: выполнить · Esc: закрыть"),
+            Jump(..)=>l.tr("Enter: go · Esc: cancel","Enter: перейти · Esc: отмена"),
+            CreateTag(..) => l.tr(
+                "Enter: create · Tab: field · Esc: cancel",
+                "Enter: создать · Tab: поле · Esc: отмена",
             ),
         }
     }
     pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang, state: &LogScreenState) {
+        let danger_title;
         let (title, mut lines, selected) = match self {
             HistoryDanger(m) => {
-                let (rows, i) = m.rows(l, area.height.saturating_sub(2) as usize);
-                (l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"), rows, i)
+                let (rows, i, label) = m.rows(l, area.height.saturating_sub(2) as usize);
+                danger_title = format!("{} · {label}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"));
+                (danger_title.as_str(), rows, i)
             }
-            RebaseEditor(m) => {
-                let (rows, i) = m.rows(l, area.height as usize);
-                (
-                    l.tr("Interactive rebase", "Интерактивное перебазирование"),
-                    rows,
-                    i,
-                )
-            }
+            RebaseEditor(m) => return m.draw(area, b, t, l),
             RewordInput(_, msg) => (
                 l.tr("Commit message", "Сообщение коммита"),
                 msg.split('\n').map(str::to_owned).collect(),
@@ -346,22 +266,22 @@ impl Overlay {
                 vec![s.clone()],
                 0,
             ),
-            CreateTag(oid, v, i) => (
+            CreateTag(oid, subject, v, i) => (
                 l.tr("Create tag", "Создать тег"),
                 vec![
                     format!("{}: {}", l.tr("Name", "Имя"), v[0]),
                     format!("{}: {}", l.tr("Message", "Сообщение"), v[1]),
-                    short(oid).into(),
+                    format!("{}: {} {subject}", l.tr("At", "На"), short(oid)),
                 ],
                 *i,
             ),
-            DeleteTag(name, _) => (
-                l.tr("DANGER ZONE · Delete tag", "ОПАСНАЯ ЗОНА · Удаление тега"),
+            DeleteTag(name, oid, _) => (
+                l.tr("DANGER ZONE · Delete tag", "ОПАСНАЯ ЗОНА · Удалить тег"),
                 vec![
-                    name.clone(),
+                    format!("{} {name} ({oid})?", l.tr("Delete tag", "Удалить тег")),
                     l.tr(
-                        "A backup ref is kept. Ctrl+Z restores the tag.",
-                        "Останется резервная ссылка. Ctrl+Z вернёт тег.",
+                        "Can be restored with Ctrl+Z / vwt undo",
+                        "Можно восстановить через Ctrl+Z / vwt undo",
                     )
                     .into(),
                 ],
@@ -375,15 +295,11 @@ impl Overlay {
                 vec![summary.clone()],
                 usize::MAX,
             ),
-            Menu(i) => (
-                l.tr("Actions", "Действия"),
-                ACTIONS
-                    .iter()
-                    .map(|(en, ru, _, _)| l.tr(en, ru).into())
-                    .chain(history_actions(state, l).into_iter().map(|(_, x)| x.into()))
-                    .collect(),
-                *i,
-            ),
+            Menu(i) => {
+                let (rows, selected) =
+                    modals_menu::rows(state, l, t, area.width.min(68).saturating_sub(2), *i);
+                (l.tr("Actions", "Действия"), rows, selected)
+            }
             Diff(s, i) => (
                 l.tr("Commit Diff", "Изменения коммита"),
                 s.lines()
@@ -408,7 +324,28 @@ impl Overlay {
             h,
         );
         Clear.render(r, b);
-        let inner = frame(r, b, t, &render::caption(title, t));
+        let mut inner = frame(r, b, t, &render::caption(title, t));
+        if r.is_empty() || inner.is_empty() {
+            return;
+        }
+        if matches!(self, DeleteTag(..) | UndoConfirm(..) | HistoryDanger(..)) {
+            for y in [r.y, r.y + r.height - 1] {
+                b.set_style(Rect::new(r.x, y, r.width, 1), t.danger());
+            }
+            for x in [r.x, r.x + r.width - 1] {
+                b.set_style(Rect::new(x, r.y, 1, r.height), t.danger());
+            }
+        }
+        if let DeleteTag(_, _, yes) | UndoConfirm(_, _, yes) = self {
+            let action = if matches!(self, DeleteTag(..)) {
+                l.tr("[ Delete tag ]", "[ Удалить тег ]")
+            } else {
+                l.tr("[ Undo ]", "[ Отменить ]")
+            };
+            buttons(inner, inner.height - 1, b, t, l, action, *yes, true);
+            inner.height -= 1;
+        }
+
         let skip = if selected == usize::MAX {
             0
         } else {
@@ -420,45 +357,58 @@ impl Overlay {
             .skip(skip)
             .take(inner.height as usize)
         {
-            line(
-                inner,
-                (i - skip) as u16,
-                b,
-                if i == selected {
-                    t.selection()
-                } else {
-                    t.text()
-                },
-                &ellipsize(&s, inner.width, t),
-            );
-        }
-        if let DeleteTag(_, yes) | UndoConfirm(_, _, yes) = self {
-            let action = if matches!(self, DeleteTag(..)) {
-                l.tr("[ Delete tag ]", "[ Удалить тег ]")
-            } else {
-                l.tr("[ Undo ]", "[ Отменить ]")
-            };
-            let y = inner.height.saturating_sub(1);
-            line(
-                inner,
-                y,
-                b,
-                if *yes { t.text() } else { t.selection() },
-                l.tr("[ Cancel ]", "[ Назад ]"),
-            );
-            if inner.width > 12 {
-                line(
-                    Rect {
-                        x: inner.x + 12,
-                        width: inner.width - 12,
-                        ..inner
-                    },
-                    y,
-                    b,
-                    if *yes { t.selection() } else { t.danger() },
-                    action,
-                );
+            let y = (i - skip) as u16;
+            if let HistoryDanger(m) = self
+                && i == selected
+            {
+                buttons(inner, y, b, t, l, &s, m.yes, m.enabled());
+                continue;
             }
+            let style = if i == selected {
+                t.selection()
+            } else {
+                t.text()
+            };
+            let text = if matches!(self, HistoryDanger(..)) {
+                render::caption(&s, t)
+            } else {
+                s
+            };
+            line(inner, y, b, style, &ellipsize(&text, inner.width, t));
         }
     }
+}
+fn buttons(
+    r: Rect,
+    y: u16,
+    b: &mut Buffer,
+    t: &Theme,
+    l: UiLang,
+    action: &str,
+    yes: bool,
+    enabled: bool,
+) {
+    let (left, right) = render::split(r, 14);
+    let cancel = l.tr("[ Cancel ]", "[ Отмена ]");
+    let cursor = |active| if active { ">" } else { " " };
+    line(
+        left,
+        y,
+        b,
+        if yes { t.text() } else { t.selection() },
+        &format!("{} {cancel}", cursor(!yes)),
+    );
+    line(
+        right,
+        y,
+        b,
+        if !enabled {
+            t.dim()
+        } else if yes {
+            t.selection()
+        } else {
+            t.danger()
+        },
+        &format!("{} {action}", cursor(yes)),
+    );
 }

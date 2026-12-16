@@ -7,6 +7,7 @@ pub(crate) mod graph;
 mod history_ops;
 mod input;
 mod modals;
+mod modals_menu;
 pub(super) mod rebase_modal;
 mod render;
 #[cfg(test)]
@@ -15,6 +16,8 @@ mod tests_graph;
 mod tests_screen;
 #[cfg(test)]
 mod tests_w5b;
+#[cfg(test)]
+mod tests_w6a_polish;
 mod worker;
 use super::{Theme, UiLang, branch_tree::*};
 use graph::*;
@@ -26,7 +29,7 @@ use ratatui_crossterm::crossterm::event::{
 pub(crate) use render::LogLayoutMode;
 use std::{
     cell::Cell,
-    collections::{HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -90,6 +93,8 @@ pub(crate) struct LogScreenState {
     scroll: usize,
     focus: Pane,
     editor_epoch: u64,
+    rebase_step_subjects: BTreeMap<String, String>,
+    rebase_place_badge: Option<String>,
     rebase_state: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     overlay: Option<Overlay>,
     notice: Option<(String, String)>,
@@ -175,6 +180,8 @@ impl LogScreenState {
         self.details_cache.clear();
         self.refs = None;
         self.rebase_state = None;
+        self.rebase_step_subjects.clear();
+        self.rebase_place_badge = None;
         self.branch_tree_model = None;
         self.marks.clear();
         self.cursor = 0;
@@ -258,7 +265,11 @@ impl LogScreenState {
             return;
         }
         match reply {
-            Reply::RebaseState(s) => self.rebase_state = s,
+            Reply::RebaseState(s, subjects, badge) => {
+                self.rebase_state = s;
+                self.rebase_step_subjects = subjects;
+                self.rebase_place_badge = badge;
+            }
             Reply::Danger(m) => {
                 if match (&m.op, &self.overlay) {
                     (

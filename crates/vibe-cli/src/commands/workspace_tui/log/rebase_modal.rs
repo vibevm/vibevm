@@ -20,25 +20,40 @@ pub(crate) fn owned(
 pub(crate) fn halted(s: &InteractiveRebaseState) -> bool {
     matches!(s.phase, HaltedEdit | HaltedConflict)
 }
-pub(crate) fn banner(s: &InteractiveRebaseState, l: UiLang, commit: bool) -> String {
-    let (label, i) = match s.phase {
-        HaltedConflict => (
-            if commit {
-                l.tr(
-                    "Interactive rebase halted",
-                    "Интерактивное перебазирование остановлено",
-                )
-            } else {
-                l.tr("Rebase halted on conflict", "Конфликт при перебазировании")
-            },
-            s.next_index,
-        ),
-        HaltedEdit => (
-            l.tr(
-                "Interactive rebase halted for edit",
-                "Перебазирование остановлено для правки",
-            ),
-            s.next_index.saturating_sub(1),
+pub(super) fn halt_index(s: &InteractiveRebaseState) -> Option<usize> {
+    match s.phase {
+        HaltedConflict => Some(s.next_index),
+        HaltedEdit => s.next_index.checked_sub(1),
+        _ => None,
+    }
+}
+pub(super) fn marker(s: &InteractiveRebaseState, oid: &str, ascii: bool) -> &'static str {
+    let Some(i) = s.steps.iter().position(|x| x.oid == oid) else {
+        return " ";
+    };
+    if Some(i) == halt_index(s) {
+        "!"
+    } else if i < s.next_index {
+        if ascii { "+" } else { "✓" }
+    } else if ascii {
+        "."
+    } else {
+        "·"
+    }
+}
+pub(crate) fn banner(s: &InteractiveRebaseState, l: UiLang, _commit: bool) -> String {
+    banner_with_subject(s, l, None)
+}
+pub(crate) fn banner_with_subject(
+    s: &InteractiveRebaseState,
+    l: UiLang,
+    subject: Option<&str>,
+) -> String {
+    let label = match s.phase {
+        HaltedConflict => l.tr("Rebase halted", "Перебазирование остановлено"),
+        HaltedEdit => l.tr(
+            "Rebase halted for edit",
+            "Перебазирование остановлено для правки",
         ),
         Finalizing | RestoringShelf => {
             return l
@@ -57,18 +72,22 @@ pub(crate) fn banner(s: &InteractiveRebaseState, l: UiLang, commit: bool) -> Str
                 .into();
         }
     };
-    let oid = s.steps.get(i).map_or("?", |x| short(&x.oid));
+    let i = halt_index(s).unwrap_or_default();
+    let oid = subject
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| s.steps.get(i).map_or("?", |x| short(&x.oid)));
     format!(
-        "{label} · {} {} {} {} · {oid} · F2: {}",
+        "{label} · {} {} {} {}: {oid} · F2: {}",
         l.tr("step", "шаг"),
         i.saturating_add(1).min(s.steps.len()),
         l.tr("of", "из"),
         s.steps.len(),
-        l.tr("Continue / Abort", "Продолжить / Прервать")
+        l.tr("continue / abort", "продолжить / прервать")
     )
 }
 
 pub(super) struct RebaseEditorModal {
+    pub onto_subject: String,
     plan: RebasePlan,
     branch: String,
     messages: Vec<String>,
@@ -88,6 +107,7 @@ impl RebaseEditorModal {
     ) -> Self {
         messages.resize(steps.len(), String::new());
         Self {
+            onto_subject: String::new(),
             plan: RebasePlan {
                 onto_oid,
                 steps,
@@ -193,11 +213,95 @@ impl RebaseEditorModal {
         self.invalidate();
         None
     }
-    pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, usize) {
-        let mut rows = vec![format!("{} → {}", self.branch, short(&self.plan.onto_oid))];
-        let limit = (height / 3).max(1);
+    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+        use ratatui_core::widgets::Widget;
+        ratatui_widgets::clear::Clear.render(area, b);
+        let title = format!(
+            "{} {}: {} {} {} {}",
+            l.tr("Rebase", "Перебазирование"),
+            self.branch,
+            history_ops::count(self.steps().len(), l),
+            l.tr("after", "после"),
+            short(&self.plan.onto_oid),
+            self.onto_subject
+        );
+        let inner = frame(area, b, t, &title);
+        if inner.is_empty() {
+            return;
+        }
+        let mut bottom = inner.height - 1;
+        line(
+            inner,
+            bottom,
+            b,
+            t.accent(),
+            &render::caption(
+                l.tr(
+                    "Space: pick → reword → squash → fixup → edit → drop",
+                    "Пробел: взять → изменить → объединить → добавить → правка → удалить",
+                ),
+                t,
+            ),
+        );
+        if let Some(msg) = &self.editing {
+            bottom = bottom.saturating_sub(1);
+            line(
+                inner,
+                bottom,
+                b,
+                t.selection(),
+                &format!(
+                    "{}: {}_",
+                    l.tr("Message", "Сообщение"),
+                    msg.replace('\n', " / ")
+                ),
+            );
+        }
+        if let Some(p) = &self.cached_preview {
+            let warnings = history_ops::warnings(&p.safety, l);
+            if !warnings.is_empty() {
+                let n = warnings.len().min(bottom.saturating_sub(5) as usize);
+                bottom = bottom.saturating_sub(n as u16 + 1);
+                line(
+                    inner,
+                    bottom,
+                    b,
+                    t.danger(),
+                    l.tr("Warnings:", "Предупреждения:"),
+                );
+                for (i, w) in warnings.iter().take(n).enumerate() {
+                    line(
+                        inner,
+                        bottom + 1 + i as u16,
+                        b,
+                        t.warning(),
+                        &render::caption(w, t),
+                    );
+                }
+            }
+        }
+        let body = Rect {
+            height: bottom,
+            ..inner
+        };
+        let (left, right) = if area.width >= 100 {
+            render::split(body, body.width / 2)
+        } else {
+            let height = bottom / 2;
+            (
+                Rect { height, ..body },
+                Rect {
+                    y: body.y + height,
+                    height: bottom - height,
+                    ..body
+                },
+            )
+        };
+        line(left, 0, b, t.accent(), l.tr("Plan:", "План:"));
+        let limit = left.height.saturating_sub(1) as usize;
         let start = (self.cursor + 1).saturating_sub(limit);
-        for (i, s) in self.steps().iter().enumerate().skip(start).take(limit) {
+        let mut dropped = vec![];
+        for (i, s) in self.steps().iter().enumerate() {
             let badge = match s.action {
                 Pick => l.tr("pick", "взять"),
                 Reword => l.tr("reword", "изменить"),
@@ -207,51 +311,96 @@ impl RebaseEditorModal {
                 Drop => l.tr("drop", "удалить"),
             };
             let msg = s.new_message.as_ref().unwrap_or(&self.messages[i]);
-            rows.push(format!(
-                "[{}] {badge} {} {}",
-                i + 1,
+            let description = format!(
+                "{} {}",
                 short(&s.oid),
                 msg.lines().next().unwrap_or_default()
-            ));
+            );
+            let sign = if s.action == Drop {
+                dropped.push(description.clone());
+                "× "
+            } else {
+                ""
+            };
+            if !(start..start + limit).contains(&i) {
+                continue;
+            }
+            let (cursor, style) = if i == self.cursor {
+                (">", t.selection())
+            } else {
+                (" ", t.text())
+            };
+            let row = format!("{cursor} {sign}[{}] {badge} {description}", i + 1);
+            line(
+                left,
+                (i - start + 1) as u16,
+                b,
+                style,
+                &ellipsize(&render::caption(&row, t), left.width, t),
+            );
         }
-        if let Some(msg) = &self.editing {
-            rows.push(format!(
-                "{}: {}_",
-                l.tr("Message", "Сообщение"),
-                msg.replace('\n', " / ")
-            ));
-        }
-        rows.push(
-            l.tr(
-                "Space: action · Alt+Up/Down: move · m: message · PgUp/PgDn: results",
-                "Пробел: действие · Alt+↑/↓: сдвиг · m: текст · PgUp/PgDn: итог",
-            )
-            .into(),
-        );
-        rows.push(l.tr("Result Preview", "Результат").into());
         if let Some(p) = &self.cached_preview {
-            rows.extend(history_ops::warnings(&p.safety, l));
             let mut result = vec![];
             for s in &p.steps {
                 if let Some(msg) = &s.resulting_subject {
                     if matches!(s.action, Squash | Fixup) {
                         result.pop();
                     }
-                    result.push(msg.clone());
+                    result.push(msg.as_str());
                 }
             }
-            rows.extend(result.into_iter().skip(self.preview_offset));
+            line(
+                right,
+                0,
+                b,
+                t.accent(),
+                &format!(
+                    "{}: {}",
+                    l.tr("Result", "Итог"),
+                    history_ops::count(result.len(), l)
+                ),
+            );
+            let mut rows = result
+                .into_iter()
+                .map(|msg| (msg, t.text()))
+                .collect::<Vec<_>>();
+            if !dropped.is_empty() {
+                rows.push((l.tr("Dropped:", "Удалены:"), t.danger()));
+                rows.extend(dropped.iter().map(|s| (s.as_str(), t.danger())));
+            }
+            for (i, (msg, style)) in rows
+                .into_iter()
+                .skip(self.preview_offset)
+                .take(right.height.saturating_sub(1) as usize)
+                .enumerate()
+            {
+                line(
+                    right,
+                    i as u16 + 1,
+                    b,
+                    style,
+                    &ellipsize(msg, right.width, t),
+                );
+            }
         } else if self.error {
-            rows.push(
+            line(
+                right,
+                0,
+                b,
+                t.danger(),
                 l.tr(
-                    "Invalid plan — check messages and fold order",
+                    "Invalid plan - check messages and fold order",
                     "Проверьте сообщения и порядок объединения",
-                )
-                .into(),
+                ),
             );
         } else {
-            rows.push(l.tr("Tab: preview", "Tab: просмотр").into());
+            line(
+                right,
+                0,
+                b,
+                t.dim(),
+                l.tr("Result: preview pending", "Итог: нужен просмотр"),
+            );
         }
-        (rows, self.cursor - start + 1)
     }
 }

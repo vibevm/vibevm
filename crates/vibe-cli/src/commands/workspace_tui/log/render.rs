@@ -27,7 +27,12 @@ impl LogLayoutMode {
 }
 pub(super) fn caption(s: &str, t: &Theme) -> String {
     if t.tier() == Tier::T0 {
-        s.replace('·', "|").replace('…', "...")
+        s.replace('·', "|")
+            .replace('…', "...")
+            .replace('→', "->")
+            .replace('—', "-")
+            .replace('•', "*")
+            .replace('×', "x")
     } else {
         s.to_owned()
     }
@@ -134,7 +139,17 @@ impl LogScreenState {
                 1,
                 b,
                 t.danger(),
-                &caption(&rebase_modal::banner(s, l, false), t),
+                &caption(
+                    &rebase_modal::banner_with_subject(
+                        s,
+                        l,
+                        rebase_modal::halt_index(s)
+                            .and_then(|i| s.steps.get(i))
+                            .and_then(|step| self.rebase_step_subjects.get(&step.oid))
+                            .map(String::as_str),
+                    ),
+                    t,
+                ),
             );
         }
         let content = Rect {
@@ -186,6 +201,11 @@ impl LogScreenState {
         let bar = if let Some(o) = &self.overlay {
             o.draw(content, b, t, l, self);
             o.bar(l)
+        } else if self.rebase_state.as_ref().is_some_and(rebase_modal::halted) {
+            l.tr(
+                "F2: continue / abort · F3: diff",
+                "F2: продолжить / прервать · F3: изменения",
+            )
         } else if self.focus == Pane::Branches {
             l.tr(
                 "Enter: filter/fold · b: hide · Tab: panes · F8: delete tag · F2: menu",
@@ -198,15 +218,36 @@ impl LogScreenState {
             )
         } else if r.width < 84 {
             l.tr(
-                "b: branches | /: filter | Tab: panes | F2: menu",
-                "b: ветки | /: фильтр | Tab: панели | F2: меню",
+                "b: branches · /: filter · Tab: panes · F2: menu",
+                "b: ветки · /: фильтр · Tab: панели · F2: меню",
             )
         } else {
             l.tr("b: branches · f: family · /: filter · Ctrl+G: go to · t: tag · F2: menu · F3: diff · Ctrl+Z: undo","b: ветки · f: семья · /: фильтр · Ctrl+G: перейти · t: тег · F2: меню · F3: изменения · Ctrl+Z: отмена")
         };
-        line(r, r.height - 1, b, t.status_bar(), &caption(bar, t));
+        let bar = caption(bar, t);
+        let sep = caption(" · ", t);
+        let segments = bar.split(&sep).collect::<Vec<_>>();
+        line(
+            r,
+            r.height - 1,
+            b,
+            t.status_bar(),
+            &fit_hint_bar(&segments, &sep, r.width),
+        );
     }
     fn strip(&self, l: UiLang) -> String {
+        if let Some(s) = &self.rebase_state {
+            let place = self
+                .rebase_place_badge
+                .as_ref()
+                .map(|p| format!("{p} : "))
+                .unwrap_or_default();
+            return format!(
+                "{place}{} · {}",
+                s.branch,
+                l.tr("rebasing", "перебазирование")
+            );
+        }
         if let Some((en, ru)) = &self.notice {
             return l.tr(en, ru).to_owned();
         }
@@ -231,21 +272,10 @@ impl LogScreenState {
                 .into_owned()
         };
         let n = self.commits.len();
-        let count = if self.streaming {
-            format!("{n} · {}", l.tr("loading", "загрузка"))
-        } else {
-            let ru = match (n % 100, n % 10) {
-                (11..=14, _) => "коммитов",
-                (_, 1) => "коммит",
-                (_, 2..=4) => "коммита",
-                _ => "коммитов",
-            };
-            format!(
-                "{n} {}",
-                l.tr(if n == 1 { "commit" } else { "commits" }, ru)
-            )
-        };
-        let mut parts = vec![location, count];
+        let mut parts = vec![location, history_ops::count(n, l)];
+        if self.streaming {
+            parts.push(l.tr("loading more", "догрузка").into());
+        }
         if !self.marks.is_empty() {
             parts.push(format!(
                 "{} {}",
@@ -276,8 +306,7 @@ impl LogScreenState {
         }
         parts.join(" · ")
     }
-    fn badges(&self, oid: &str, width: u16, t: &Theme) -> String {
-        let budget = width.saturating_sub(24);
+    fn badges(&self, oid: &str, budget: u16, extra: bool, t: &Theme) -> String {
         let Some(snapshot) = &self.refs else {
             return String::new();
         };
@@ -293,7 +322,21 @@ impl LogScreenState {
                     })
             });
         let mut labels = Vec::new();
-        for r in refs {
+        let mut ordered: Vec<_> = refs.iter().collect();
+        ordered.sort_by_key(|r| match r.kind {
+            LogRefKind::LocalBranch
+                if snapshot.head_branch.as_ref() == Some(&r.short_name)
+                    || head.is_some_and(|h| {
+                        h.place_badge.is_some() && h.place_badge == r.place_badge
+                    }) =>
+            {
+                0
+            }
+            LogRefKind::LocalBranch => 1,
+            LogRefKind::Head => 3,
+            _ => 2,
+        });
+        for r in ordered {
             let name = &r.short_name;
             let label = match r.kind {
                 LogRefKind::Head if attached => continue,
@@ -313,7 +356,7 @@ impl LogScreenState {
             };
             labels.push(label);
         }
-        for count in (0..=labels.len().min(2)).rev() {
+        for count in (1..=labels.len().min(if extra { 2 } else { 1 })).rev() {
             let more = labels.len() - count;
             let suffix = if more == 0 {
                 String::new()
@@ -323,12 +366,6 @@ impl LogScreenState {
             let mut out = String::new();
             for name in &labels[..count] {
                 out.push_str(&format!("[{name}] "));
-            }
-            if count == 1
-                && Line::raw(&out).width() <= budget as usize
-                && Line::raw(&out).width() + suffix.len() > budget as usize
-            {
-                return out;
             }
             out.push_str(&suffix);
             if Line::raw(&out).width() <= budget as usize {
@@ -360,24 +397,39 @@ impl LogScreenState {
             .unwrap_or(2)
             .min(14) as u16;
         let (mark, rest) = split(inner, 1);
-        let aw = match inner.width {
-            66.. => 16,
-            54.. => 12,
-            _ if author => 10,
-            _ => 0,
-        };
-        let dw = match inner.width {
-            85.. => 16,
-            38.. => 11,
-            _ => 0,
-        };
-        // Leave room for a 16-cell branch badge, 24 subject cells and an ellipsis.
-        let available = rest.width.saturating_sub(aw + dw + 8);
-        let graph_width = if inner.width >= 82 {
-            graph_width.min(available.saturating_sub(41).max(2))
+        if self.commits.is_empty() && !self.streaming {
+            let msg = if self.filter != LogFilter::default() {
+                l.tr(
+                    "No commits match the filter · Ctrl+U: clear",
+                    "Нет коммитов по фильтру · Ctrl+U: сбросить",
+                )
+            } else {
+                l.tr("No commits", "Нет коммитов")
+            };
+            line(inner, 0, b, t.dim(), &caption(msg, t));
+            return;
+        }
+        let min_subject = if inner.width >= 66 { 16 } else { 10 };
+        let reserve = graph_width + min_subject + 15;
+        let dw = if inner.width >= 85 {
+            16
+        } else if rest.width >= reserve + 19 {
+            11
         } else {
-            graph_width
+            0
         };
+        let hash_width = if rest.width >= reserve + 8 { 8 } else { 0 };
+        let space = rest.width.saturating_sub(dw + hash_width);
+        let aw = if author {
+            [16, 12, 8]
+                .into_iter()
+                .find(|w| space >= reserve + w)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let available = space.saturating_sub(aw);
+        let graph_width = graph_width.min(available.saturating_sub(min_subject + 15).max(2));
         let (graph, rest) = split(rest, graph_width);
         let (subject, rest) = split(rest, available.saturating_sub(graph_width));
         let (author, rest) = split(rest, aw);
@@ -409,12 +461,14 @@ impl LogScreenState {
                 if self.marks.contains(&c.oid) {
                     "*"
                 } else {
-                    " "
+                    self.rebase_state.as_ref().map_or(" ", |s| {
+                        rebase_modal::marker(s, &c.oid, t.tier() == Tier::T0)
+                    })
                 },
             );
             let g = &self.graph_rows[i];
             let ascii = t.tier() == Tier::T0;
-            for (j, cell) in g.cells.iter().enumerate().take(graph.width as usize) {
+            for (j, cell) in g.visible(graph.width as usize).enumerate() {
                 let role = match cell.lane_color {
                     0 => Role::Accent,
                     1 => Role::Foam,
@@ -424,19 +478,21 @@ impl LogScreenState {
                     5 => Role::Text,
                     _ => Role::Border,
                 };
-                let clipped = j + 1 == graph.width as usize && g.cells.len() > j + 1;
-                let ch = match (clipped, ascii) {
-                    (true, true) => '>',
-                    (true, false) => '…',
-                    (_, true) => cell.ch_ascii,
-                    _ => cell.ch_unicode,
+                let ch = if ascii {
+                    cell.ch_ascii
+                } else {
+                    cell.ch_unicode
                 };
                 b[(graph.x + j as u16, graph.y + y)]
                     .set_char(ch)
                     .set_style(t.text())
                     .set_fg(t.color(role));
             }
-            let prefix = self.badges(&c.oid, subject.width, t);
+            let actual = Line::raw(&c.subject).width();
+            let budget = subject
+                .width
+                .saturating_sub(actual.min(min_subject as usize) as u16);
+            let prefix = self.badges(&c.oid, budget, subject.width >= 50, t);
             let label = format!("{prefix}{}", c.subject);
             line(subject, y, b, style, &ellipsize(&label, subject.width, t));
             line(
@@ -456,4 +512,30 @@ impl LogScreenState {
             line(hash, y, b, style, short(&c.oid));
         }
     }
+}
+
+pub(crate) fn fit_hint_bar(segments: &[&str], sep: &str, max_width: u16) -> String {
+    let mut result = String::new();
+    let mut used = 0;
+    for segment in segments.iter().filter(|s| !s.is_empty()) {
+        let join = if result.is_empty() { "" } else { sep };
+        used += Line::raw(join).width() + Line::raw(*segment).width();
+        if used > usize::from(max_width) {
+            break;
+        }
+        result.push_str(join);
+        result.push_str(segment);
+    }
+    result
+}
+pub(crate) fn format_thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut result = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            result.push(' ');
+        }
+        result.push(c);
+    }
+    result
 }

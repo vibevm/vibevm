@@ -112,7 +112,7 @@ impl LogScreenState {
         }
         LogAction::Handled
     }
-    fn tag(&self, l: UiLang) -> Option<String> {
+    fn tag(&self, l: UiLang) -> Option<(String, String)> {
         if self.focus == Branches
             && let Some(BranchTreeRow {
                 kind: BranchTreeRowKind::Item(item),
@@ -120,7 +120,7 @@ impl LogScreenState {
             }) = self.rows(l).get(self.branch)
             && item.group == BranchTreeGroup::Tags
         {
-            return Some(item.label.clone());
+            return Some((item.label.clone(), item.where_label.clone()));
         }
         None
     }
@@ -233,7 +233,12 @@ impl LogScreenState {
             }
             (K::Char('t'), M::NONE) => {
                 if let Some(oid) = self.oid() {
-                    self.overlay = Some(Overlay::CreateTag(oid.into(), Default::default(), 0));
+                    self.overlay = Some(Overlay::CreateTag(
+                        oid.into(),
+                        self.commits[self.cursor].subject.clone(),
+                        Default::default(),
+                        0,
+                    ));
                 } else {
                     self.say("No commit selected", "Не выбран коммит");
                 }
@@ -244,8 +249,8 @@ impl LogScreenState {
                 self.history(modals::History::Drop, selector)
             }
             (K::F(8), M::NONE) => {
-                if let Some(name) = self.tag(l) {
-                    self.overlay = Some(Overlay::DeleteTag(name, false));
+                if let Some((name, oid)) = self.tag(l) {
+                    self.overlay = Some(Overlay::DeleteTag(name, oid, false));
                 } else {
                     self.say("No tag selected", "Не выбран тег");
                 }
@@ -262,7 +267,9 @@ impl LogScreenState {
             }
             (K::Char('z'), M::CONTROL) => self.enqueue(Request::PreviewUndo),
             (K::Char('r'), M::CONTROL) => self.reload(),
-            (K::F(2) | K::F(9), M::NONE) => self.overlay = Some(Overlay::Menu(0)),
+            (K::F(2) | K::F(9), M::NONE) => {
+                self.overlay = Some(Overlay::Menu(modals_menu::initial(self, l)))
+            }
             (K::Char('n') | K::F(7), M::NONE) => self.say(
                 "Open [6] Branches (F7) to create a branch",
                 "Для создания ветки откройте [6] Ветки (F7)",

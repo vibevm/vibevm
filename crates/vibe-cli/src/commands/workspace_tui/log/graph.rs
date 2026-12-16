@@ -19,6 +19,27 @@ pub(crate) struct GraphRow {
     pub cells: Vec<GraphCell>,
 }
 impl GraphRow {
+    // Remap the node even when the logical layouter has already folded its lane.
+    pub(super) fn visible(&self, width: usize) -> impl Iterator<Item = GraphCell> + '_ {
+        let node = 2 * self.commit_lane;
+        let clipped = self.cells.len() > width || self.overflowed;
+        let last = width.saturating_sub(1);
+        let at = node.min(last.saturating_sub(usize::from(clipped)));
+        self.cells
+            .iter()
+            .take(width)
+            .enumerate()
+            .map(move |(j, c)| {
+                if j == at {
+                    cell(self.commit_lane, ('●', '*'))
+                } else if clipped && j == last {
+                    cell(self.commit_lane, ('…', '>'))
+                } else {
+                    c.clone()
+                }
+            })
+    }
+
     pub(crate) fn render_text(&self, ascii: bool) -> String {
         self.cells
             .iter()

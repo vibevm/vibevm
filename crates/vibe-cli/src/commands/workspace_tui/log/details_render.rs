@@ -14,7 +14,16 @@ impl LogScreenState {
         }
         let Some(d) = self.details() else {
             if let Some(oid) = self.oid() {
-                line(inner, 0, b, t.dim(), short(oid));
+                line(
+                    inner,
+                    0,
+                    b,
+                    t.dim(),
+                    &render::caption(
+                        &format!("{} · {}", short(oid), l.tr("Loading…", "Загрузка…")),
+                        t,
+                    ),
+                );
             }
             return 0;
         };

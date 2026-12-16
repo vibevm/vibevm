@@ -42,7 +42,11 @@ pub(super) enum Request {
 }
 pub(super) enum Reply {
     Refs(LogRefsSnapshot),
-    RebaseState(Option<InteractiveRebaseState>),
+    RebaseState(
+        Option<InteractiveRebaseState>,
+        BTreeMap<String, String>,
+        Option<String>,
+    ),
     Danger(HistoryDangerModal),
     Editor(rebase_modal::RebaseEditorModal),
     Message(Rewrite, String),
@@ -227,10 +231,45 @@ pub(super) fn stream(
     send: &dyn Fn(Reply) -> bool,
 ) -> Result<(), String> {
     let state = session(root).map_err(|e| e.to_string())?;
-    if cancel.load(Ordering::Acquire) || !send(Reply::RebaseState(state)) {
+    let refs = git::load_log_refs(root).map_err(|e| e.to_string())?;
+    let mut subjects = BTreeMap::new();
+    let mut badge = None;
+    if let Some(s) = &state {
+        if let Ok(repo) = vibe_wt::RepoContext::discover(root) {
+            // Detached HEAD has no branch badge: match the owning checkout by path.
+            if let Ok(path) = s.worktree_path.canonicalize() {
+                badge = vibe_wt::family::FamilyStore::new(&repo.git_common_dir)
+                    .read()
+                    .ok()
+                    .and_then(|doc| {
+                        doc.nodes
+                            .values()
+                            .find(|n| {
+                                Path::new(&n.path).canonicalize().ok().as_ref() == Some(&path)
+                            })
+                            .map(|n| n.id.clone())
+                    })
+                    .or_else(|| {
+                        repo.list_worktrees()
+                            .ok()?
+                            .iter()
+                            .position(|w| w.path.canonicalize().ok().as_ref() == Some(&path))
+                            .map(|i| format!("wt{i}"))
+                    });
+            }
+            for step in &s.steps {
+                if cancel.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                if let Ok(subject) = commit_subject(&repo, &step.oid) {
+                    subjects.insert(step.oid.clone(), subject);
+                }
+            }
+        }
+    }
+    if cancel.load(Ordering::Acquire) || !send(Reply::RebaseState(state, subjects, badge)) {
         return Ok(());
     }
-    let refs = git::load_log_refs(root).map_err(|e| e.to_string())?;
     if cancel.load(Ordering::Acquire) || !send(Reply::Refs(refs)) {
         return Ok(());
     }
@@ -358,4 +397,13 @@ fn history(r: git::HistoryOpReport, n: usize, pick: bool) -> Reply {
             history_ops::count(n, UiLang::Ru)
         ),
     )
+}
+
+pub(super) fn commit_subject(repo: &vibe_wt::RepoContext, oid: &str) -> WtResult<String> {
+    Ok(read_commit_meta(repo, oid)?
+        .message
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .into())
 }

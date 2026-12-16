@@ -24,7 +24,8 @@ pub(super) fn count(n: usize, l: UiLang) -> String {
         _ => "коммитов",
     };
     format!(
-        "{n} {}",
+        "{} {}",
+        render::format_thousands(n),
         l.tr(if n == 1 { "commit" } else { "commits" }, ru)
     )
 }
@@ -46,34 +47,30 @@ pub(super) fn warnings(s: &RewriteSafetyReport, l: UiLang) -> Vec<String> {
         });
     }
     if s.needs_force_push {
-        rows.push(
-            l.tr(
-                "Already pushed — force push with lease will be required.",
-                "Уже опубликовано — потребуется защищённая принудительная отправка.",
-            )
-            .into(),
-        );
-        rows.extend(s.pushed_refs.iter().map(|name| {
-            name.strip_prefix("refs/remotes/")
-                .unwrap_or(name)
-                .to_owned()
-        }));
-    }
-    if !s.child_branches.is_empty() {
-        rows.push(
-            l.tr(
-                "Child branches will need alignment; sibling worktrees are not modified.",
-                "Дочерние ветки потребуют выравнивания; соседние деревья не изменятся.",
-            )
-            .into(),
-        );
-        for c in &s.child_branches {
-            let branch = c.branch.strip_prefix("refs/heads/").unwrap_or(&c.branch);
-            rows.push(match &c.place_badge {
-                Some(b) => format!("{branch} ({b})"),
-                None => branch.to_owned(),
-            });
+        for name in &s.pushed_refs {
+            rows.push(format!(
+                "{} {} — {}",
+                l.tr("Pushed to", "Отправлено в"),
+                name.strip_prefix("refs/remotes/").unwrap_or(name),
+                l.tr(
+                    "a force push will be needed",
+                    "потребуется принудительная отправка"
+                )
+            ));
         }
+    }
+    for c in &s.child_branches {
+        let branch = c.branch.strip_prefix("refs/heads/").unwrap_or(&c.branch);
+        let place = c
+            .place_badge
+            .as_ref()
+            .map(|b| format!(" ({b})"))
+            .unwrap_or_default();
+        rows.push(format!(
+            "{}: {branch}{place} — {}",
+            l.tr("Based on it", "Основана на ней"),
+            l.tr("will need alignment", "потребуется выравнивание")
+        ));
     }
     rows
 }
@@ -86,6 +83,8 @@ pub(super) struct HistoryDangerModal {
     pub yes: bool,
     allow: bool,
     offset: usize,
+    target_subject: String,
+    leaving: Vec<String>,
 }
 impl HistoryDangerModal {
     pub fn new(op: Rewrite, safety: Option<RewriteSafetyReport>, plan: Option<RebasePlan>) -> Self {
@@ -97,6 +96,8 @@ impl HistoryDangerModal {
             yes: false,
             allow: false,
             offset: 0,
+            target_subject: String::new(),
+            leaving: vec![],
         }
     }
     fn blocked(&self) -> bool {
@@ -107,7 +108,7 @@ impl HistoryDangerModal {
     fn pushed(&self) -> bool {
         self.safety.as_ref().is_some_and(|s| s.needs_force_push)
     }
-    fn enabled(&self) -> bool {
+    pub fn enabled(&self) -> bool {
         !self.blocked() && (!self.pushed() || self.allow)
     }
     pub fn key(&mut self, k: K) {
@@ -137,7 +138,12 @@ impl HistoryDangerModal {
                     K::Char('1' | 's') => Soft,
                     K::Char('2' | 'm') => Mixed,
                     K::Char('3' | 'h') => Hard,
-                    K::Tab => match self.mode {
+                    K::Up => match self.mode {
+                        Soft => Hard,
+                        Mixed => Soft,
+                        Hard => Mixed,
+                    },
+                    K::Tab | K::Down => match self.mode {
                         Soft => Mixed,
                         Mixed => Hard,
                         Hard => Soft,
@@ -169,18 +175,48 @@ impl HistoryDangerModal {
         plan.allow_pushed = self.allow;
         Some(Request::StartRebase(plan, safety))
     }
-    pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, usize) {
+    pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, usize, String) {
         let mut rows = vec![];
         let label: String = match &self.op {
             Reset(id) => {
-                rows.push(format!("{} {}", l.tr("Reset to", "Сброс до"), short(id)));
-                rows.push(
-                    l.tr(
-                        "Tab: 1 Soft / 2 Mixed / 3 Hard",
-                        "Tab: 1 Мягкий / 2 Смешанный / 3 Жёсткий",
-                    )
-                    .into(),
+                let branch = self
+                    .safety
+                    .as_ref()
+                    .and_then(|s| s.current_branch.as_deref())
+                    .unwrap_or("HEAD");
+                rows.push(format!(
+                    "{} {branch} {} {} {}?",
+                    l.tr("Reset", "Сбросить"),
+                    l.tr("to", "до"),
+                    short(id),
+                    self.target_subject
+                ));
+                let n = self.leaving.len();
+                let verb = l.tr(
+                    if n == 1 {
+                        "leaves the branch"
+                    } else {
+                        "leave the branch"
+                    },
+                    if n % 10 == 1 && n % 100 != 11 {
+                        "покидает ветку"
+                    } else {
+                        "покидают ветку"
+                    },
                 );
+                let summary = if n == 0 {
+                    String::new()
+                } else {
+                    format!(": {}", self.leaving.join(", "))
+                };
+                rows.push(format!("{} {verb}{summary}", count(n, l)));
+                let radio = |mode| if self.mode == mode { "(•)" } else { "( )" };
+                rows.push(format!(
+                    "{} Soft  {} Mixed  {} Hard",
+                    radio(Soft),
+                    radio(Mixed),
+                    radio(Hard)
+                ));
                 rows.push(
                     match self.mode {
                         Soft => l.tr(
@@ -192,7 +228,7 @@ impl HistoryDangerModal {
                             "Смешанный: сбросить индекс, сохранить рабочие изменения",
                         ),
                         Hard => l.tr(
-                            "Hard: reset working tree; save dirty changes to shelf for undo",
+                            "Hard: working changes are saved to a shelf for undo",
                             "Жёсткий: сбросить дерево; сохранить изменения на полке для отмены",
                         ),
                     }
@@ -234,17 +270,12 @@ impl HistoryDangerModal {
             }
         }
         if let Some(s) = &self.safety {
-            rows.push(format!(
-                "{} · {}",
-                s.current_branch.as_deref().unwrap_or("HEAD"),
-                short(&s.head_oid)
-            ));
             let room = height.saturating_sub(rows.len() + 3);
             rows.extend(warnings(s, l).into_iter().skip(self.offset).take(room));
             rows.push(
                 l.tr(
-                    "A backup ref is saved; reversible with Ctrl+Z / vwt undo.",
-                    "Сохранится резервная ссылка; отмена: Ctrl+Z / vwt undo.",
+                    "Reversible with Ctrl+Z / vwt undo",
+                    "Можно отменить через Ctrl+Z / vwt undo.",
                 )
                 .into(),
             );
@@ -253,23 +284,35 @@ impl HistoryDangerModal {
                     "[{}] {}",
                     if self.allow { "x" } else { " " },
                     l.tr(
-                        "Space: accept force push",
-                        "Пробел: согласен на принудительную отправку"
+                        "I understand a force push will be needed",
+                        "Я понимаю, что потребуется принудительная отправка"
                     )
                 ));
             }
         }
         rows.truncate(height.saturating_sub(1));
-        let cancel = l.tr("[ Cancel ]", "[ Отмена ]");
-        rows.push(if !self.enabled() {
-            cancel.into()
-        } else if self.yes {
-            format!("{cancel}   > [ {label} ]")
+        let reason = if self.blocked() {
+            l.tr(
+                " — blocked by sibling worktree",
+                " — блокирует соседнее дерево",
+            )
+        } else if !self.enabled() {
+            l.tr(
+                " — confirm force push above to enable",
+                " — подтвердите принудительную отправку выше",
+            )
         } else {
-            format!("> {cancel}    [ {label} ]")
-        });
+            ""
+        };
+        rows.push(format!("[ {label} ]{reason}"));
+        let title = if matches!(self.op, Start(..)) {
+            l.tr("Interactive rebase", "Интерактивное перебазирование")
+                .into()
+        } else {
+            label
+        };
         let selected = rows.len() - 1;
-        (rows, selected)
+        (rows, selected, title)
     }
 }
 
@@ -285,7 +328,19 @@ pub(super) fn prepare(root: &Path, op: Rewrite, message: Option<String>) -> WtRe
     let ids = match &op {
         Reset(id) => {
             let s = inspect_rewrite_safety(&repo, root, id)?;
-            return Ok(Reply::Danger(HistoryDangerModal::new(op, Some(s), None)));
+            let subject = worker::commit_subject(&repo, id)?;
+            let mut leaving = vec![];
+            for oid in &s.affected_oids {
+                leaving.push(format!(
+                    "{} {}",
+                    short(oid),
+                    worker::commit_subject(&repo, oid)?
+                ));
+            }
+            let mut modal = HistoryDangerModal::new(op, Some(s), None);
+            modal.target_subject = subject;
+            modal.leaving = leaving;
+            return Ok(Reply::Danger(modal));
         }
         Start(plan, branch, _) => {
             let p = preview_interactive_rebase(root, plan)?;
@@ -358,9 +413,10 @@ pub(super) fn prepare(root: &Path, op: Rewrite, message: Option<String>) -> WtRe
         return Ok(invalid());
     }
     if matches!(op, Interactive(_)) {
-        return Ok(Reply::Editor(rebase_modal::RebaseEditorModal::new(
-            onto, branch, steps, msgs,
-        )));
+        let subject = worker::commit_subject(&repo, &onto)?;
+        let mut editor = rebase_modal::RebaseEditorModal::new(onto, branch, steps, msgs);
+        editor.onto_subject = subject;
+        return Ok(Reply::Editor(editor));
     }
     if found != ids.len() {
         return Ok(invalid());

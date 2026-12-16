@@ -248,7 +248,7 @@ fn tag_lifecycle_and_selector_guards() {
         .position(|row| row.key == "refs/tags/release")
         .unwrap();
     key(&mut s, K::F(8));
-    assert!(matches!(s.overlay, Some(Overlay::DeleteTag(_, false))));
+    assert!(matches!(s.overlay, Some(Overlay::DeleteTag(_, _, false))));
     let dialog = snapshot(&s, 140, 38, En, Tier::T3);
     assert!(dialog.contains("DANGER ZONE · Delete tag") && dialog.contains("[ Cancel ]"));
     key(&mut s, K::Enter);
@@ -485,7 +485,7 @@ fn badges_and_location_while_streaming() {
     );
     let row = view.lines().nth(3).unwrap();
     assert!(
-        row.contains("[feat/auth wt1] 123456789012345678901234"),
+        row.contains("[feat/auth wt1] +3 123456789012345678…"),
         "{row}"
     );
     assert!(row.contains("Oleg Chirukhin"));
@@ -504,5 +504,8 @@ fn badges_and_location_while_streaming() {
     }
     assert!(snapshot(&s, 140, 38, Ru, Tier::T3).contains("5 коммитов"));
     s.streaming = true;
-    assert!(snapshot(&s, 140, 38, En, Tier::T3).starts_with("wt1 : feat/auth · 5 · loading"));
+    assert!(
+        snapshot(&s, 140, 38, En, Tier::T3)
+            .starts_with("wt1 : feat/auth · 5 commits · loading more")
+    );
 }
