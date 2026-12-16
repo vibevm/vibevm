@@ -424,7 +424,7 @@ fn run(
             )?;
         } else if matches!(e.verb, SubtreeCopy | SubtreeMove) {
             subtree::undo_subtree(&repo, &paths, &e, lock.as_ref(), o.dry_run, subtree_fp)?;
-        } else if matches!(e.verb, Commit | Amend | Rollback) {
+        } else if matches!(e.verb, Commit | Amend | Rollback | TagCreate | TagDelete) {
             self::git_client::undo_git_client(&repo, &paths, &e, lock.as_ref(), o.dry_run)?;
         } else {
             checkouts::rewind(&repo, &paths, &e, o.dry_run)?;

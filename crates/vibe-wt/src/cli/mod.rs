@@ -14,7 +14,9 @@ use vibe_reflink::LinkMode;
 mod branch;
 mod changelist;
 pub use changelist::{ChangelistArgs, ChangelistSubcommand};
+mod log_tag;
 mod shelf_conflicts;
+pub use log_tag::{LogArgs, TagArgs, TagSubcommand};
 pub use shelf_conflicts::{ConflictsArgs, ConflictsSubcommand, ShelfArgs, ShelfSubcommand};
 mod commit_rollback;
 pub use commit_rollback::{CommitArgs, RollbackArgs};
@@ -174,6 +176,10 @@ pub struct WtCli {
 pub enum WtCommand {
     /// Save and restore selected local changes.
     Shelf(ShelfArgs),
+    /// Inspect commit history.
+    Log(LogArgs),
+    /// List, create or delete local tags.
+    Tag(TagArgs),
     /// Inspect and resolve in-progress Git conflicts.
     Conflicts(ConflictsArgs),
     /// Copy a subtree.

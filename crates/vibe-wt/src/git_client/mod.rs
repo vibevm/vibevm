@@ -20,6 +20,10 @@ pub use commit_op::*;
 pub use conflicts::*;
 pub use diff_view::*;
 pub use selection::*;
+mod log_stream;
+pub(crate) mod tags;
+pub use log_stream::*;
+pub use tags::*;
 
 use crate::{RepoContext, WtError, WtResult};
 use serde::{Deserialize, Serialize};

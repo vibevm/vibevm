@@ -86,6 +86,8 @@ pub enum JournalVerb {
     Commit,
     Amend,
     Rollback,
+    TagCreate,
+    TagDelete,
     Other(String),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

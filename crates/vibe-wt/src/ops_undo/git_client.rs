@@ -14,6 +14,14 @@ pub(super) fn undo_git_client(
         .git_client_payload
         .as_ref()
         .ok_or_else(|| err("missing git client payload"))?;
+    if let GitClientUndoPayload::TagCreate { worktree_path, .. }
+    | GitClientUndoPayload::TagDelete { worktree_path, .. } = payload
+    {
+        if !paths.contains(&canonicalize_with_parents(worktree_path)) || (!dry && lock.is_none()) {
+            return Err(err("missing existing tag undo lock context"));
+        }
+        return undo_tag(repo, worktree_path, e, payload, dry);
+    }
     if let GitClientUndoPayload::Rollback {
         rollback_id,
         worktree_path,
@@ -108,6 +116,68 @@ pub(super) fn undo_git_client(
                 ],
             )?;
             return Err(error);
+        }
+    }
+    Ok(())
+}
+fn undo_tag(
+    repo: &RepoContext,
+    root: &Path,
+    e: &JournalEntry,
+    payload: &GitClientUndoPayload,
+    dry: bool,
+) -> WtResult<()> {
+    let (name, reference, oid, remove) = match (&e.verb, payload) {
+        (
+            TagCreate,
+            GitClientUndoPayload::TagCreate {
+                name,
+                ref_name,
+                target_oid,
+                ..
+            },
+        ) => (name, ref_name, target_oid, true),
+        (
+            TagDelete,
+            GitClientUndoPayload::TagDelete {
+                name,
+                ref_name,
+                object_oid,
+                backup_ref,
+                ..
+            },
+        ) => {
+            if !backup_ref.starts_with("refs/vwt/backup/") || !e.backup_refs.contains(backup_ref) {
+                return Err(err("missing recorded tag backup"));
+            }
+            (name, ref_name, object_oid, false)
+        }
+        _ => return Err(err("tag verb/payload mismatch")),
+    };
+    if oid.len() != 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(err("invalid tag OID"));
+    }
+    let context = RepoContext::discover(root)?;
+    if canonicalize_with_parents(&context.git_common_dir)
+        != canonicalize_with_parents(&repo.git_common_dir)
+    {
+        return Err(err("tag repository changed"));
+    }
+    let state = crate::git_client::tags::tag_state(repo, root, name, reference)?;
+    if remove {
+        if state.as_ref() != Some(oid) {
+            return Err(err("tag changed since creation"));
+        }
+        if !dry {
+            repo.git_checked(root, &["update-ref", "--no-deref", "-d", reference, oid])?;
+        }
+    } else {
+        if state.is_some() {
+            return Err(err("tag has been recreated"));
+        }
+        repo.git_checked(root, &["--no-optional-locks", "cat-file", "-e", oid])?;
+        if !dry {
+            repo.git_checked(root, &["update-ref", "--no-deref", reference, oid, ""])?;
         }
     }
     Ok(())

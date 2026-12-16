@@ -16,6 +16,19 @@ pub enum GitClientUndoPayload {
         backup_ref: Option<String>,
         amended: bool,
     },
+    TagCreate {
+        name: String,
+        ref_name: String,
+        target_oid: String,
+        worktree_path: PathBuf,
+    },
+    TagDelete {
+        name: String,
+        ref_name: String,
+        object_oid: String,
+        backup_ref: String,
+        worktree_path: PathBuf,
+    },
     Rollback {
         rollback_id: String,
         worktree_path: PathBuf,
@@ -34,12 +47,22 @@ fn validate_git_client(e: &JournalEntry) -> WtResult<()> {
         ) | (
             JournalVerb::Rollback,
             Some(GitClientUndoPayload::Rollback { .. })
+        ) | (
+            JournalVerb::TagCreate,
+            Some(GitClientUndoPayload::TagCreate { .. })
+        ) | (
+            JournalVerb::TagDelete,
+            Some(GitClientUndoPayload::TagDelete { .. })
         )
     );
     if (e.git_client_payload.is_some()
         || matches!(
             e.verb,
-            JournalVerb::Commit | JournalVerb::Amend | JournalVerb::Rollback
+            JournalVerb::Commit
+                | JournalVerb::Amend
+                | JournalVerb::Rollback
+                | JournalVerb::TagCreate
+                | JournalVerb::TagDelete
         ))
         && !agrees
     {
@@ -55,6 +78,8 @@ pub(crate) fn record_git_client_journal(
 ) -> WtResult<String> {
     let mut e = JournalEntry::new(
         match &payload {
+            GitClientUndoPayload::TagCreate { .. } => JournalVerb::TagCreate,
+            GitClientUndoPayload::TagDelete { .. } => JournalVerb::TagDelete,
             GitClientUndoPayload::Commit { amended: true, .. } => JournalVerb::Amend,
             GitClientUndoPayload::Commit { .. } => JournalVerb::Commit,
             GitClientUndoPayload::Rollback { .. } => JournalVerb::Rollback,
@@ -78,7 +103,16 @@ pub(crate) fn record_git_client_journal(
             e.worktree_path = Some(worktree_path.clone());
             e.backup_refs.extend(backup_ref.clone());
         }
-        GitClientUndoPayload::Rollback { worktree_path, .. } => {
+        GitClientUndoPayload::TagDelete {
+            worktree_path,
+            backup_ref,
+            ..
+        } => {
+            e.worktree_path = Some(worktree_path.clone());
+            e.backup_refs.push(backup_ref.clone());
+        }
+        GitClientUndoPayload::TagCreate { worktree_path, .. }
+        | GitClientUndoPayload::Rollback { worktree_path, .. } => {
             e.worktree_path = Some(worktree_path.clone())
         }
     }

@@ -9,6 +9,8 @@ use std::fs;
 
 pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
     match cmd {
+        WtCommand::Log(_) => true,
+        WtCommand::Tag(c) => c.is_preview(),
         WtCommand::Shelf(c) => c.is_preview(),
         WtCommand::Conflicts(c) => c.is_preview(),
         WtCommand::Commit(c) => c.dry_run,
@@ -80,6 +82,8 @@ pub(super) fn dispatch_dry_run(
         }
     }
     match command {
+        WtCommand::Log(c) => crate::cli::log_tag::log(cwd, c, policy),
+        WtCommand::Tag(c) => crate::cli::log_tag::tag(cwd, c, policy),
         WtCommand::Shelf(c) => crate::cli::shelf_conflicts::shelf(cwd, c, policy),
         WtCommand::Conflicts(c) => crate::cli::shelf_conflicts::conflicts(cwd, c, policy),
         WtCommand::Commit(c) => crate::cli::commit_rollback::commit(cwd, c, policy),

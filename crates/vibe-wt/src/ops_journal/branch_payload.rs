@@ -31,6 +31,8 @@ impl Serialize for JournalVerb {
             Commit => "commit",
             Amend => "amend",
             Rollback => "rollback",
+            TagCreate => "tag_create",
+            TagDelete => "tag_delete",
             Other(s) => s,
         })
     }
@@ -59,6 +61,8 @@ impl<'de> Deserialize<'de> for JournalVerb {
             "commit" => Commit,
             "amend" => Amend,
             "rollback" => Rollback,
+            "tag_create" => TagCreate,
+            "tag_delete" => TagDelete,
             _ if !s.is_empty()
                 && s.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') =>

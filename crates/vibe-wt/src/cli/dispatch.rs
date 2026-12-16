@@ -200,6 +200,8 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Log(c) => super::log_tag::log(&cwd, c, policy),
+        WtCommand::Tag(c) => super::log_tag::tag(&cwd, c, policy),
         WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
         WtCommand::Conflicts(c) => super::shelf_conflicts::conflicts(&cwd, c, policy),
         WtCommand::Commit(c) => super::commit_rollback::commit(&cwd, c, policy),
@@ -569,7 +571,7 @@ fn report_value(report: &impl Serialize) -> WtResult<serde_json::Value> {
     })
 }
 
-fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
+pub(super) fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
     let encoded = serde_json::to_string_pretty(value).map_err(|err| WtError::ConfigSerialize {
         path: PathBuf::from("<stdout>"),
         message: err.to_string(),
