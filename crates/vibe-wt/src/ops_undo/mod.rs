@@ -178,6 +178,7 @@ fn need<T: ?Sized>(v: Option<&T>) -> WtResult<&T> {
 fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
     if read_pending_interactive_rebase_gc_guard_readonly(c)?.is_some()
         || read_pending_history_op_gc_guard_readonly(c)?.is_some()
+        || read_pending_pull_op_gc_guard_readonly(c)?.is_some()
     {
         return Err(err(
             "finish interactive rebase or history operation before undo",
@@ -440,6 +441,7 @@ fn run(
                 | TagDelete
                 | CherryPick
                 | Revert
+                | Pull
                 | Reset
                 | StashDrop
         ) {

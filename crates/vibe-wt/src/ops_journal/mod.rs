@@ -92,6 +92,8 @@ pub enum JournalVerb {
     CherryPick,
     /// Undo a revert operation.
     Revert,
+    /// Local integration of a fetched commit.
+    Pull,
     /// Undo a reset operation.
     Reset,
     /// Undo a stash_drop operation.

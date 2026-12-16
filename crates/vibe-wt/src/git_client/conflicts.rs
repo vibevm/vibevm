@@ -318,6 +318,16 @@ fn run_operation<T>(
         None
     };
     let set = ConflictSet::inspect(&repo, &root)?;
+    let pull = super::remote_pull::PendingPullOp::load(&repo, &root, &set, acquire_lease)?;
+    if let Some(m) = &pull
+        && set.in_progress.is_none()
+    {
+        m.recover(&repo, &root, continuing)?;
+        return report(&repo, &root, m.kind, Ok(()));
+    }
+    if !continuing && let Some(m) = &pull {
+        m.check_abort(&repo, &root)?;
+    }
     if let Some(m) = &pending
         && set.in_progress != Some(m.kind)
     {
@@ -386,6 +396,10 @@ fn run_operation<T>(
             code: out.status_code,
         })
     };
+    if let Some(mut m) = pull {
+        let after = ConflictSet::inspect(&repo, &root)?;
+        m.transition(&repo, &root, &after, continuing, result.is_ok())?;
+    }
     if let Some(m) = pending {
         let after = ConflictSet::inspect(&repo, &root)?;
         if result.is_ok() && after.in_progress.is_none() && after.entries.is_empty() {

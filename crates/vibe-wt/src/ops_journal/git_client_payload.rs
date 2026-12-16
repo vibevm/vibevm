@@ -24,6 +24,16 @@ pub enum GitClientUndoPayload {
         worktree_path: PathBuf,
         backup_ref: String,
     },
+    /// Local pull endpoints and the observed upstream.
+    Pull {
+        before_oid: String,
+        after_oid: String,
+        branch: Option<String>,
+        worktree_path: PathBuf,
+        backup_ref: String,
+        strategy: String,
+        remote_ref: String,
+    },
     /// Durable reset recovery data.
     Reset {
         before_oid: String,
@@ -78,7 +88,8 @@ fn validate_git_client(e: &JournalEntry) -> WtResult<()> {
         ) | (
             JournalVerb::Revert,
             Some(GitClientUndoPayload::Revert { .. })
-        ) | (JournalVerb::Reset, Some(GitClientUndoPayload::Reset { .. }))
+        ) | (JournalVerb::Pull, Some(GitClientUndoPayload::Pull { .. }))
+            | (JournalVerb::Reset, Some(GitClientUndoPayload::Reset { .. }))
             | (
                 JournalVerb::StashDrop,
                 Some(GitClientUndoPayload::StashDrop { .. })
@@ -109,6 +120,7 @@ fn validate_git_client(e: &JournalEntry) -> WtResult<()> {
             e.verb,
             JournalVerb::CherryPick
                 | JournalVerb::Revert
+                | JournalVerb::Pull
                 | JournalVerb::Reset
                 | JournalVerb::StashDrop
                 | JournalVerb::Commit
@@ -151,6 +163,14 @@ fn validate_git_client(e: &JournalEntry) -> WtResult<()> {
                 worktree_path,
                 branch,
                 backup_ref,
+            }
+            | P::Pull {
+                before_oid,
+                after_oid,
+                worktree_path,
+                branch,
+                backup_ref,
+                ..
             }
             | P::Reset {
                 before_oid,
@@ -203,6 +223,7 @@ pub(crate) fn record_git_client_journal(
         match &payload {
             GitClientUndoPayload::CherryPick { .. } => JournalVerb::CherryPick,
             GitClientUndoPayload::Revert { .. } => JournalVerb::Revert,
+            GitClientUndoPayload::Pull { .. } => JournalVerb::Pull,
             GitClientUndoPayload::Reset { .. } => JournalVerb::Reset,
             GitClientUndoPayload::StashDrop { .. } => JournalVerb::StashDrop,
 
@@ -226,6 +247,14 @@ pub(crate) fn record_git_client_journal(
             ..
         }
         | GitClientUndoPayload::Revert {
+            before_oid,
+            after_oid,
+            worktree_path,
+            branch,
+            backup_ref,
+            ..
+        }
+        | GitClientUndoPayload::Pull {
             before_oid,
             after_oid,
             worktree_path,
@@ -386,6 +415,11 @@ pub(crate) fn read_pending_history_op_gc_guard_readonly(
 ) -> WtResult<Option<PendingInteractiveRebaseGcGuard>> {
     read_session(c, "pending-history-op")
 }
+pub(crate) fn read_pending_pull_op_gc_guard_readonly(
+    c: &Path,
+) -> WtResult<Option<PendingInteractiveRebaseGcGuard>> {
+    read_session(c, "pending-pull-op")
+}
 pub(crate) fn read_reset_undo(c: &Path) -> WtResult<Option<PendingResetUndoMarker>> {
     read_session(c, "pending-reset-undo")
 }
@@ -396,6 +430,7 @@ pub(super) fn history_guards(
     let mut guards: Vec<_> = read_pending_interactive_rebase_gc_guard_readonly(c)?
         .into_iter()
         .chain(read_pending_history_op_gc_guard_readonly(c)?)
+        .chain(read_pending_pull_op_gc_guard_readonly(c)?)
         .collect();
     if let Some(m) = read_reset_undo(c)? {
         // Reset always has a durable journal entry. Retaining it also retains all its backup refs.

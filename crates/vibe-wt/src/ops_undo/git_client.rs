@@ -14,7 +14,7 @@ pub(super) fn undo_git_client(
         .git_client_payload
         .as_ref()
         .ok_or_else(|| err("missing git client payload"))?;
-    if matches!(e.verb, CherryPick | Revert | Reset | StashDrop) {
+    if matches!(e.verb, CherryPick | Pull | Revert | Reset | StashDrop) {
         let p = need(e.worktree_path.as_deref())?;
         if !paths.contains(&canonicalize_with_parents(p))
             || (!dry && lock.is_none())
@@ -245,9 +245,9 @@ fn undo_history(
             prior_index_tree.clone(),
             backup_ref,
         ),
-        P::CherryPick { backup_ref, .. } | P::Revert { backup_ref, .. } => {
-            ("hard", None, None, backup_ref)
-        }
+        P::Pull { backup_ref, .. }
+        | P::CherryPick { backup_ref, .. }
+        | P::Revert { backup_ref, .. } => ("hard", None, None, backup_ref),
         _ => return Err(err("invalid history payload")),
     };
     backup(reference, before)?;
