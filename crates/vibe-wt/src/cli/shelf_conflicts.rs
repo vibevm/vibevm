@@ -354,6 +354,20 @@ fn text_resolution(mut file: ThreeWayFile, both: bool) -> WtResult<ConflictResol
         &file,
     )?))
 }
+fn human_conflict_kind(kind: &ConflictFileKind) -> &'static str {
+    match kind {
+        ConflictFileKind::BothModified => "both modified",
+        ConflictFileKind::BothAdded => "both added",
+        ConflictFileKind::ModifyDelete {
+            kept_side: ConflictSide::Ours,
+        } => "modified vs deleted (ours kept)",
+        ConflictFileKind::ModifyDelete {
+            kept_side: ConflictSide::Theirs,
+        } => "modified vs deleted (theirs kept)",
+        ConflictFileKind::Binary => "binary",
+        ConflictFileKind::Special => "special",
+    }
+}
 pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> WtResult<()> {
     let repo = RepoContext::discover(cwd)?;
     let root = repo
@@ -365,11 +379,19 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
         List => {
             let set = ConflictSet::inspect(&repo, root)?;
             let mut entries = vec![];
+            let mut human_rows = vec![];
             for entry in &set.entries {
                 let file = inspect_three_way_conflict(&repo, root, &entry.rel_path)?;
+                let unresolved = file.chunks.iter().filter(|c| !c.resolved).count();
+                human_rows.push((
+                    entry.rel_path.clone(),
+                    human_conflict_kind(&file.kind),
+                    entry.marker_lines.len(),
+                    unresolved,
+                ));
                 entries.push(json!({"rel_path": entry.rel_path, "kind": file.kind,
                     "has_markers": entry.has_markers, "marker_lines": entry.marker_lines,
-                    "unresolved_chunks": file.chunks.iter().filter(|c| !c.resolved).count()}));
+                    "unresolved_chunks": unresolved}));
             }
             let operation = set.in_progress.map(|op| format!("{op:?}"));
             emit(
@@ -383,15 +405,11 @@ pub(super) fn conflicts(cwd: &Path, args: ConflictsArgs, p: DisplayPolicy) -> Wt
                             .or(set.other_in_progress_op.as_deref())
                             .unwrap_or("none")
                     ));
-                    for e in &entries {
-                        let markers = e["marker_lines"].as_array().map_or(0, Vec::len);
-                        let chunks = e["unresolved_chunks"].as_u64().unwrap_or(0);
+                    for (rel_path, kind, markers, chunks) in &human_rows {
                         say(format!(
-                            "{}: {} — {markers} {}, {chunks} unresolved {}",
-                            e["rel_path"].as_str().unwrap_or(""),
-                            e["kind"],
-                            if markers == 1 { "marker" } else { "markers" },
-                            if chunks == 1 { "chunk" } else { "chunks" }
+                            "{rel_path}: {kind} — {markers} {}, {chunks} unresolved {}",
+                            if *markers == 1 { "marker" } else { "markers" },
+                            if *chunks == 1 { "chunk" } else { "chunks" }
                         ));
                     }
                 },

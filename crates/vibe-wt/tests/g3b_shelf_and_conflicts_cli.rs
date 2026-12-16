@@ -231,7 +231,10 @@ fn g3b_cli_conflicts_list_resolve_continue_and_abort_dry_run_and_live() {
     let p = d.path();
     let human = readonly(p, &["conflicts", "list"]);
     assert!(
-        human.contains("Merge") && human.contains("BothModified") && human.contains("ModifyDelete")
+        human.contains("Merge")
+            && human.contains("both modified")
+            && human.contains("modified vs deleted")
+            && !human.contains("\"BothModified\"")
     );
     let out: Value = serde_json::from_str(&readonly(p, &["--json", "conflicts", "list"])).unwrap();
     assert_eq!(out["in_progress"], "Merge");
@@ -248,7 +251,7 @@ fn g3b_cli_conflicts_list_resolve_continue_and_abort_dry_run_and_live() {
     );
     #[cfg(unix)]
     {
-        assert!(human.contains("Special"));
+        assert!(human.contains("special"));
         assert!(
             entries
                 .iter()

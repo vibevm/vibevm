@@ -127,6 +127,18 @@ impl CommitScreenState {
                 "↑/↓: прокрутка · Esc: закрыть",
             )
             .into()
+        } else if matches!(self.overlay, Some(Overlay::DangerConfirm(_))) {
+            lang.tr(
+                "Left/Right: choose · Enter: confirm · Esc: cancel",
+                "←/→: выбор · Enter: подтвердить · Esc: отмена",
+            )
+            .into()
+        } else if matches!(self.overlay, Some(Overlay::History(_))) {
+            lang.tr(
+                "Up/Down: select · Enter: insert · Esc: close",
+                "↑/↓: выбрать · Enter: вставить · Esc: закрыть",
+            )
+            .into()
         } else if self.focus == CommitFocus::Message {
             format!(
                 "{} · {submit_key}: {} · Tab: {} · Esc: {}",
