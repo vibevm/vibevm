@@ -10,6 +10,9 @@ mod tests;
 #[cfg(test)]
 mod tests_merge;
 
+use super::branch_tree::{
+    BranchTreeGroup, BranchTreeItem, BranchTreeModel, BranchTreeRow, draw_rows,
+};
 use super::{Screen, Theme, UiLang, repos, return_stack, slot_engine};
 use crate::commands::tree::tui::ui::DangerModalState;
 pub(crate) use snapshot_view::BranchSnapshotViewer;
@@ -18,6 +21,44 @@ use std::{
     path::{Path, PathBuf},
 };
 use vibe_wt::family::BranchHome;
+#[derive(Debug, Clone)]
+pub(crate) struct BranchTagItem {
+    pub name: String,
+    pub full_ref: String,
+    pub target_oid: String,
+    pub annotated: bool,
+}
+fn load_tags(root: &Path) -> vibe_wt::WtResult<Vec<BranchTagItem>> {
+    vibe_wt::git::audit::without_preview_writes(|| {
+        let repo = vibe_wt::RepoContext::discover(root)?;
+        let out = repo.git(root, &[
+            "--no-optional-locks","for-each-ref","--sort=-creatordate",
+            "--format=%(refname:short)%09%(refname)%09%(objecttype)%09%(objectname)%09%(*objectname)",
+            "refs/tags",
+        ])?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|row| {
+                let mut fields = row.split("\t");
+                let name = fields.next()?.into();
+                let full_ref = fields.next()?.into();
+                let annotated = fields.next()? == "tag";
+                let oid = fields.next()?;
+                let target_oid = fields
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(oid)
+                    .into();
+                Some(BranchTagItem {
+                    name,
+                    full_ref,
+                    target_oid,
+                    annotated,
+                })
+            })
+            .collect())
+    })
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct BranchPlaceItem {
@@ -94,6 +135,7 @@ pub(crate) enum BranchOverlay {
 pub(crate) struct BranchesState {
     pub(crate) dual: slot_engine::DualSlotState,
     pub(crate) inventory: Option<vibe_wt::BranchTreeInventory>,
+    pub(crate) tags: Vec<BranchTagItem>,
     pub(crate) places: Vec<BranchPlaceItem>,
     pub(crate) selected_ref: Option<String>,
     pub(crate) collapsed: HashSet<String>,
@@ -111,6 +153,7 @@ impl BranchesState {
             dual: slot_engine::DualSlotState::for_branches(PathBuf::new(), String::new()),
             inventory: None,
             places: vec![],
+            tags: vec![],
             selected_ref: None,
             collapsed: HashSet::new(),
             filter: String::new(),
@@ -123,6 +166,7 @@ impl BranchesState {
         }
     }
     pub(crate) fn refresh_from_repo(&mut self, repo_hint: &Path) -> bool {
+        self.tags.clear();
         let result = vibe_wt::inspect_branch_tree_inventory(repo_hint, &vibe_wt::WtEnv::empty())
             .and_then(|inv| {
                 let doc = vibe_wt::family::overlay_live_inventory(
@@ -163,15 +207,8 @@ impl BranchesState {
             .collect();
         self.repo_root = repo_hint.to_path_buf();
         self.inventory = Some(inv);
-        if self.selected_node().is_none() {
-            self.selected_ref = self.visible_rows().first().and_then(|(i, _, _)| {
-                self.inventory
-                    .as_ref()?
-                    .nodes
-                    .get(*i)
-                    .map(|n| n.full_ref.clone())
-            });
-        }
+        self.tags = load_tags(repo_hint).unwrap_or_default();
+        self.move_selection(0);
         self.last_error = None;
         true
     }
@@ -223,6 +260,52 @@ impl BranchesState {
             }
         }
         rows
+    }
+    fn move_selection(&mut self, delta: isize) {
+        let (rows, _) = self.list_rows();
+        let index = rows
+            .iter()
+            .position(|row| Some(&row.key) == self.selected_ref.as_ref())
+            .unwrap_or_default();
+        self.selected_ref = rows
+            .get(
+                index
+                    .saturating_add_signed(delta)
+                    .min(rows.len().saturating_sub(1)),
+            )
+            .map(|row| row.key.clone());
+    }
+    fn tag_key(&mut self, code: ratatui_crossterm::crossterm::event::KeyCode) -> bool {
+        use ratatui_crossterm::crossterm::event::KeyCode as K;
+        let group = BranchTreeGroup::Tags.key();
+        let header = self.selected_ref.as_ref() == Some(&group);
+        if !header
+            && !self
+                .selected_ref
+                .as_deref()
+                .is_some_and(|s| s.starts_with("refs/tags/"))
+        {
+            return false;
+        }
+        match code {
+            K::Left if !header => self.selected_ref = Some(group),
+            K::Left => {
+                self.collapsed.insert(group);
+            }
+            K::Right if header => {
+                if !self.collapsed.remove(&group) {
+                    self.move_selection(1);
+                }
+            }
+            K::Enter if header => {
+                if !self.collapsed.remove(&group) {
+                    self.collapsed.insert(group);
+                }
+            }
+            K::Right | K::Enter | K::Insert | K::F(3..=8) | K::Char('d' | 'n' | 'M' | 'm') => {}
+            _ => return false,
+        }
+        true
     }
     pub(crate) fn selected_node(&self) -> Option<&vibe_wt::BranchTreeNode> {
         self.inventory

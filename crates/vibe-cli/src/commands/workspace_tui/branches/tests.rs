@@ -574,3 +574,26 @@ fn branch_delete_copy_is_human_and_names_merge_target_and_shelf() {
         press(&mut state, K::Esc, M::NONE);
     }
 }
+#[test]
+fn g4a_frozen_branch_tree_and_graph_exports_exist() {
+    use super::super::branch_tree::{BranchTreeGroup, BranchTreeItem, BranchTreeModel};
+    use super::super::log::graph::{GraphCommitInput, GraphLayouter, GraphRow};
+    let mut layouter = GraphLayouter::new();
+    let rows: Vec<GraphRow> = layouter.push_batch(&[GraphCommitInput {
+        oid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        parents: vec![],
+    }]);
+    assert_eq!(rows.len(), 1);
+    let model = BranchTreeModel::from_items(vec![BranchTreeItem {
+        id: "refs/tags/v1.0.0".into(),
+        group: BranchTreeGroup::Tags,
+        label: "v1.0.0".into(),
+        badge: None,
+        delta: None,
+        where_label: "aaaaaaa".into(),
+        glyph_ascii: "t",
+        glyph_unicode: "🏷",
+        needs_alignment: false,
+    }]);
+    assert!(!model.is_empty());
+}

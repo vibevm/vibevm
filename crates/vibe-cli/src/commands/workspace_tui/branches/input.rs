@@ -69,6 +69,9 @@ impl BranchesState {
             }
             return Handled;
         }
+        if self.tag_key(key.code) {
+            return Handled;
+        }
         match key.code {
             K::F(5) => return subtree_exec::open_branch(self, SubtreeModalKind::Copy),
             K::Char('M') => return subtree_exec::open_branch(self, SubtreeModalKind::Move),
@@ -92,8 +95,12 @@ impl BranchesState {
                 );
                 self.dual.tree_columns = self.tree_columns;
                 self.columns_mode = true;
+                self.move_selection(0);
             }
-            K::Char('v') => self.columns_mode = !self.columns_mode,
+            K::Char('v') => {
+                self.columns_mode = !self.columns_mode;
+                self.move_selection(0);
+            }
             K::Char('/') => self.overlay = Some(BranchOverlay::Filter),
             K::Esc => {
                 self.filter.clear();
@@ -225,23 +232,6 @@ impl BranchesState {
             _ => {}
         }
         Handled
-    }
-    fn move_selection(&mut self, delta: isize) {
-        let rows = self.visible_rows();
-        let Some(inv) = &self.inventory else {
-            return;
-        };
-        let current = rows
-            .iter()
-            .position(|(i, _, _)| Some(&inv.nodes[*i].full_ref) == self.selected_ref.as_ref())
-            .unwrap_or(0);
-        if let Some((i, _, _)) = rows.get(
-            current
-                .saturating_add_signed(delta)
-                .min(rows.len().saturating_sub(1)),
-        ) {
-            self.selected_ref = Some(inv.nodes[*i].full_ref.clone());
-        }
     }
     fn go_up(&mut self) -> BranchActionOutcome {
         let anchor = self.active_slot_mut().root_anchor.clone();

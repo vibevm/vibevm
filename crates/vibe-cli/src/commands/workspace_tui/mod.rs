@@ -1,6 +1,7 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+pub(crate) mod branch_tree;
 mod branches;
 mod cache_bridge;
 mod cache_ui;
@@ -14,6 +15,7 @@ mod header_coords;
 mod help_modal;
 mod jobs;
 mod keyboard_modal;
+pub(crate) mod log;
 mod mouse;
 mod omni;
 mod persistence;
