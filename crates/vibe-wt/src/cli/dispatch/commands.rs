@@ -5,6 +5,40 @@ use crate::cli::{EvalArgs, HooksSubcommand, ListArgs, StepSubcommand, TrashSubco
 use crate::{RepoContext, ResolvedConfig, ops_relocate};
 use serde_json::{Value, json};
 use std::time::Duration;
+
+pub(super) fn prune_command(
+    cwd: &Path,
+    env: &WtEnv,
+    c: crate::cli::PruneArgs,
+    yes: bool,
+    is_tty: bool,
+    policy: DisplayPolicy,
+    footer: bool,
+    on_removed: Option<&crate::ops_remove::OnRemoved>,
+) -> WtResult<()> {
+    let opts = PruneOptions {
+        dry_run: c.dry_run,
+        min_age_secs: parse_duration_secs(&c.min_age)?,
+        foreground: c.foreground,
+        yes,
+        is_tty,
+    };
+    if !c.branches {
+        let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+        return render_w4::prune(&report, env, policy, footer);
+    }
+    let branches = crate::run_prune_branches(
+        cwd,
+        env,
+        &crate::PruneBranchesOptions {
+            dry_run: opts.dry_run,
+            min_age_secs: opts.min_age_secs,
+        },
+    )?;
+    let report = run_prune_observed(cwd, env, &opts, on_removed)?;
+    render_w4::prune_with_branches(&report, &branches, env, policy, footer)
+}
+
 fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
     match crate::family::ensure_initialized(&repo.git_common_dir) {
         Ok(_) => Ok(()),
@@ -51,7 +85,10 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         WtCommand::Publish(c) => !c.dry_run,
         WtCommand::Swap(c) => !c.dry_run,
         WtCommand::Relocate(c) => !c.dry_run,
-        WtCommand::Shelf(_)
+        WtCommand::Fetch(_)
+        | WtCommand::Pull(_)
+        | WtCommand::Push(_)
+        | WtCommand::Shelf(_)
         | WtCommand::Conflicts(_)
         | WtCommand::Branch(_)
         | WtCommand::Changelist(_)

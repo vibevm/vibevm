@@ -28,6 +28,9 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         WtCommand::Squash(c) => c.dry_run,
         WtCommand::CherryPick(c) => c.dry_run,
         WtCommand::Revert(c) => c.dry_run,
+        WtCommand::Fetch(c) => c.dry_run,
+        WtCommand::Pull(c) => c.dry_run,
+        WtCommand::Push(c) => c.dry_run,
         WtCommand::Reset(c) => c.dry_run,
         WtCommand::Reword(c) => c.dry_run,
         WtCommand::Drop(c) => c.dry_run,
@@ -112,10 +115,15 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Init(c) => render_w4::init_preview(cwd, env, c, yes, policy, ready),
         WtCommand::Sleep(c) => render_w4::sleep(cwd, env, c, policy),
         WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
-        WtCommand::Prune(c) => prune_command(cwd, env, c, yes, false, policy, false, None),
+        WtCommand::Prune(c) => {
+            commands::prune_command(cwd, env, c, yes, false, policy, false, None)
+        }
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
         WtCommand::CherryPick(c) => history_ops::cherry_pick(cwd, c, policy),
         WtCommand::Revert(c) => history_ops::revert(cwd, c, policy),
+        WtCommand::Fetch(c) => crate::cli::remote::fetch(cwd, c, env.offline, policy),
+        WtCommand::Pull(c) => crate::cli::remote::pull(cwd, c, env.offline, policy),
+        WtCommand::Push(c) => crate::cli::remote::push(cwd, c, env.offline, policy),
         WtCommand::Reset(c) => history_ops::reset(cwd, c, policy),
         WtCommand::Reword(c) => history_ops::reword(cwd, c, policy),
         WtCommand::Drop(c) => history_ops::drop_cli(cwd, c, policy),

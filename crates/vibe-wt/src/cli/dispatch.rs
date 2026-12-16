@@ -29,39 +29,6 @@ use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use vibe_reflink::LinkMode;
 
-fn prune_command(
-    cwd: &Path,
-    env: &WtEnv,
-    c: crate::cli::PruneArgs,
-    yes: bool,
-    is_tty: bool,
-    policy: DisplayPolicy,
-    footer: bool,
-    on_removed: Option<&crate::ops_remove::OnRemoved>,
-) -> WtResult<()> {
-    let opts = PruneOptions {
-        dry_run: c.dry_run,
-        min_age_secs: parse_duration_secs(&c.min_age)?,
-        foreground: c.foreground,
-        yes,
-        is_tty,
-    };
-    if !c.branches {
-        let report = run_prune_observed(cwd, env, &opts, on_removed)?;
-        return render_w4::prune(&report, env, policy, footer);
-    }
-    let branches = crate::run_prune_branches(
-        cwd,
-        env,
-        &crate::PruneBranchesOptions {
-            dry_run: opts.dry_run,
-            min_age_secs: opts.min_age_secs,
-        },
-    )?;
-    let report = run_prune_observed(cwd, env, &opts, on_removed)?;
-    render_w4::prune_with_branches(&report, &branches, env, policy, footer)
-}
-
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
 /// ```
@@ -412,7 +379,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Prune(cmd) => prune_command(
+        WtCommand::Prune(cmd) => commands::prune_command(
             &cwd,
             effective_env,
             cmd,
@@ -535,6 +502,9 @@ fn dispatch(
         WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
         WtCommand::CherryPick(c) => history_ops::cherry_pick(&cwd, c, policy),
         WtCommand::Revert(c) => history_ops::revert(&cwd, c, policy),
+        WtCommand::Fetch(c) => crate::cli::remote::fetch(&cwd, c, effective_env.offline, policy),
+        WtCommand::Pull(c) => crate::cli::remote::pull(&cwd, c, effective_env.offline, policy),
+        WtCommand::Push(c) => crate::cli::remote::push(&cwd, c, effective_env.offline, policy),
         WtCommand::Reset(c) => history_ops::reset(&cwd, c, policy),
         WtCommand::Reword(c) => history_ops::reword(&cwd, c, policy),
         WtCommand::Drop(c) => history_ops::drop_cli(&cwd, c, policy),
