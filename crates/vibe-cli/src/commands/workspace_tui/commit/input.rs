@@ -140,10 +140,19 @@ impl CommitScreenState {
         }
     }
 
+    pub(super) fn interactive(&self) -> Option<&vibe_wt::replay_core::InteractiveRebaseState> {
+        self.snapshot.as_ref()?.interactive_rebase.as_ref()
+    }
+    pub(super) fn can_abort(&self) -> bool {
+        self.interactive().map_or_else(
+            || self.conflict_active(),
+            super::super::log::rebase_modal::halted,
+        )
+    }
     pub(super) fn conflict_active(&self) -> bool {
-        self.snapshot
-            .as_ref()
-            .is_some_and(|s| s.repo.conflicts.in_progress.is_some())
+        self.snapshot.as_ref().is_some_and(|s| {
+            s.interactive_rebase.is_some() || s.repo.conflicts.in_progress.is_some()
+        })
     }
 
     pub(crate) fn focus(&self) -> CommitFocus {
@@ -333,7 +342,11 @@ impl CommitScreenState {
             })
         });
         (0..10)
-            .filter(|i| (!matches!(i, 5 | 6) || self.conflict_active()) && (*i < 8 || untracked))
+            .filter(|i| {
+                (*i != 5 || self.conflict_active())
+                    && (*i != 6 || self.can_abort())
+                    && (*i < 8 || untracked)
+            })
             .chain([10])
             .collect()
     }
@@ -482,7 +495,7 @@ impl CommitScreenState {
             3 => self.mutate(Mutation::Active(id), selector, lang),
             4 => self.open_move(),
             5 if self.conflict_active() => self.mutate(Mutation::Continue, selector, lang),
-            6 if self.conflict_active() => self.danger(DangerAction::Abort, selector, lang),
+            6 if self.can_abort() => self.danger(DangerAction::Abort, selector, lang),
             10..=17 => self.shelf_menu(index, selector, lang),
             8 | 9 => {
                 if let Some(path) = self.current_path().filter(|_| indices.contains(&index)) {

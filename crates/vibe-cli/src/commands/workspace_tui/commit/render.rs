@@ -85,7 +85,18 @@ impl CommitScreenState {
         if area.is_empty() {
             return;
         }
-        let conflict = self.conflict_banner(lang, theme.tier() == Tier::T0);
+        let ascii = theme.tier() == Tier::T0;
+        let conflict = self
+            .interactive()
+            .map(|s| {
+                let text = super::super::log::rebase_modal::banner(s, lang, true);
+                if ascii {
+                    text.replace('·', "|").replace('—', "-")
+                } else {
+                    text
+                }
+            })
+            .or_else(|| self.conflict_banner(lang, ascii));
         let areas = Layout::default()
             .direction(Direction::Vertical)
             .constraints([

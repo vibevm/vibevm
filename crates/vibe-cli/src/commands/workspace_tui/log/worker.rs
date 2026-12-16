@@ -3,15 +3,31 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use history_ops::{HistoryDangerModal, Rewrite};
 use std::{
     io::Read,
     process::{Command, Stdio},
     sync::mpsc,
 };
-use vibe_wt::git_client as git;
+use vibe_wt::{WtResult, git_client as git, replay_core::*};
 
 pub(super) enum Request {
     Query(LogFilter),
+    CherryPick(Vec<String>),
+    Revert(Vec<String>),
+    Reset(String, git::ResetMode, bool, RewriteSafetyReport),
+    InspectRewriteSafety(Rewrite),
+    WithMessage(Rewrite, String),
+    PreviewRebase {
+        preview_rev: u64,
+        plan: RebasePlan,
+    },
+    StartRebase(RebasePlan, RewriteSafetyReport),
+    ContinueRebase,
+    AbortRebase,
+    RecoverRebase,
+    DiffTwoCommits(String, String),
+    DiffCommitVsWt(String),
     LoadDetails(String),
     JumpRef(String),
     LoadCommitDiff(String),
@@ -26,6 +42,14 @@ pub(super) enum Request {
 }
 pub(super) enum Reply {
     Refs(LogRefsSnapshot),
+    RebaseState(Option<InteractiveRebaseState>),
+    Danger(HistoryDangerModal),
+    Editor(rebase_modal::RebaseEditorModal),
+    Message(Rewrite, String),
+    RebasePreview {
+        preview_rev: u64,
+        preview: Option<RebasePreview>,
+    },
     Batch(Vec<LogCommitRow>),
     Done,
     Details(CommitDetails),
@@ -71,6 +95,44 @@ impl LogWorker {
                             send(Reply::Done);
                             continue;
                         }
+                        Request::DiffTwoCommits(a, b) => {
+                            git::diff_two_commits(root, &a, &b).map(diff)
+                        }
+                        Request::DiffCommitVsWt(a) => {
+                            git::diff_commit_vs_worktree(root, &a).map(diff)
+                        }
+                        Request::InspectRewriteSafety(op) => {
+                            vibe_wt::git::audit::without_preview_writes(|| {
+                                history_ops::prepare(root, op, None)
+                            })
+                        }
+                        Request::WithMessage(op, msg) => {
+                            vibe_wt::git::audit::without_preview_writes(|| {
+                                history_ops::prepare(root, op, Some(msg))
+                            })
+                        }
+                        Request::PreviewRebase { preview_rev, plan } => Ok(Reply::RebasePreview {
+                            preview_rev,
+                            preview: preview_interactive_rebase(root, &plan).ok(),
+                        }),
+                        Request::CherryPick(ids) => git::cherry_pick_commits(root, &ids, false)
+                            .map(|r| history(r, ids.len(), true)),
+                        Request::Revert(ids) => git::revert_commits(root, &ids, false)
+                            .map(|r| history(r, ids.len(), false)),
+                        Request::Reset(id, mode, allow, safety) => verify(root, &id, &safety)
+                            .and_then(|_| git::reset_branch(root, &id, mode, allow, false))
+                            .map(|_| {
+                                Reply::Changed(
+                                    "Branch reset · Ctrl+Z: undo".into(),
+                                    "Ветка сброшена · Ctrl+Z: отменить".into(),
+                                )
+                            }),
+                        Request::StartRebase(plan, safety) => verify(root, &plan.onto_oid, &safety)
+                            .and_then(|_| start_interactive_rebase(root, &plan))
+                            .map(|_| changed()),
+                        action @ (Request::ContinueRebase
+                        | Request::AbortRebase
+                        | Request::RecoverRebase) => resume(root, action),
                         Request::LoadDetails(oid) => {
                             error =
                                 Reply::Error("Cannot load details", "Не удалось загрузить детали");
@@ -164,6 +226,10 @@ pub(super) fn stream(
     cancel: &AtomicBool,
     send: &dyn Fn(Reply) -> bool,
 ) -> Result<(), String> {
+    let state = session(root).map_err(|e| e.to_string())?;
+    if cancel.load(Ordering::Acquire) || !send(Reply::RebaseState(state)) {
+        return Ok(());
+    }
     let refs = git::load_log_refs(root).map_err(|e| e.to_string())?;
     if cancel.load(Ordering::Acquire) || !send(Reply::Refs(refs)) {
         return Ok(());
@@ -216,4 +282,80 @@ fn patch(root: &Path, oid: &str) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn session(root: &Path) -> WtResult<Option<InteractiveRebaseState>> {
+    match read_interactive_rebase_state(root)? {
+        Some(s) => rebase_modal::owned(root, s),
+        None => Ok(None),
+    }
+}
+fn changed() -> Reply {
+    Reply::Changed("Rebase updated".into(), "Перебазирование обновлено".into())
+}
+fn resume(root: &Path, action: Request) -> WtResult<Reply> {
+    let Some(s) = session(root)? else {
+        return Ok(Reply::Error(
+            "No local rebase",
+            "Нет местного перебазирования",
+        ));
+    };
+    match (action, rebase_modal::halted(&s)) {
+        (Request::ContinueRebase, true) => {
+            continue_interactive_rebase(root)?;
+        }
+        (Request::AbortRebase, true) => abort_interactive_rebase(root)?,
+        (Request::RecoverRebase, false) => {
+            recover_interactive_rebase(root)?;
+        }
+        _ => {
+            return Ok(Reply::Error(
+                "Refresh rebase state",
+                "Обновите состояние перебазирования",
+            ));
+        }
+    }
+    Ok(changed())
+}
+fn verify(root: &Path, onto: &str, expected: &RewriteSafetyReport) -> WtResult<()> {
+    let repo = vibe_wt::RepoContext::discover(root)?;
+    if inspect_rewrite_safety(&repo, root, onto)? != *expected {
+        return Err(vibe_wt::WtError::MergePrecondition {
+            reason: "Rewrite targets changed".into(),
+        });
+    }
+    Ok(())
+}
+fn diff(report: git::CommitDiffReport) -> Reply {
+    Reply::Diff(
+        report
+            .files
+            .into_iter()
+            .map(|f| f.patch)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+fn history(r: git::HistoryOpReport, n: usize, pick: bool) -> Reply {
+    let (en, ru) = if pick {
+        ("Cherry-pick", "Перенос")
+    } else {
+        ("Revert", "Обратный коммит")
+    };
+    if r.halted_conflict {
+        return Reply::Changed(
+            format!("{en} halted on conflict — open [3] Commit to resolve"),
+            format!("{ru}: конфликт — откройте [3] Коммит"),
+        );
+    }
+    Reply::Changed(
+        format!(
+            "{en}ed {} · Ctrl+Z: undo",
+            history_ops::count(n, UiLang::En)
+        ),
+        format!(
+            "{ru}: {} · Ctrl+Z: отменить",
+            history_ops::count(n, UiLang::Ru)
+        ),
+    )
 }

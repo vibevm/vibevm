@@ -4,13 +4,17 @@ specmark::scope!(
 );
 mod details_render;
 pub(crate) mod graph;
+mod history_ops;
 mod input;
 mod modals;
+pub(super) mod rebase_modal;
 mod render;
 #[cfg(test)]
 mod tests_graph;
 #[cfg(test)]
 mod tests_screen;
+#[cfg(test)]
+mod tests_w5b;
 mod worker;
 use super::{Theme, UiLang, branch_tree::*};
 use graph::*;
@@ -85,6 +89,8 @@ pub(crate) struct LogScreenState {
     file: usize,
     scroll: usize,
     focus: Pane,
+    editor_epoch: u64,
+    rebase_state: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     overlay: Option<Overlay>,
     notice: Option<(String, String)>,
     geometry: Cell<Geometry>,
@@ -168,6 +174,7 @@ impl LogScreenState {
         self.lanes.0.clear();
         self.details_cache.clear();
         self.refs = None;
+        self.rebase_state = None;
         self.branch_tree_model = None;
         self.marks.clear();
         self.cursor = 0;
@@ -251,6 +258,43 @@ impl LogScreenState {
             return;
         }
         match reply {
+            Reply::RebaseState(s) => self.rebase_state = s,
+            Reply::Danger(m) => {
+                if match (&m.op, &self.overlay) {
+                    (
+                        history_ops::Rewrite::Start(_, _, rev),
+                        Some(Overlay::RebaseEditor(editor)),
+                    ) => editor.preview_rev == *rev,
+                    (history_ops::Rewrite::Start(..), _) => false,
+                    (_, other) => other.is_none(),
+                } {
+                    self.overlay = Some(Overlay::HistoryDanger(m));
+                }
+            }
+            Reply::Message(op, msg) => {
+                if self.overlay.is_none() {
+                    self.overlay = Some(Overlay::RewordInput(op, msg));
+                }
+            }
+            Reply::Editor(mut m) => {
+                if self.overlay.is_none() {
+                    self.editor_epoch += 1;
+                    m.preview_rev = self.editor_epoch << 32;
+                    self.enqueue(m.preview());
+                    self.overlay = Some(Overlay::RebaseEditor(m));
+                }
+            }
+            Reply::RebasePreview {
+                preview_rev,
+                preview,
+            } => {
+                if let Some(Overlay::RebaseEditor(m)) = &mut self.overlay
+                    && preview_rev == m.preview_rev
+                {
+                    m.error = preview.is_none();
+                    m.cached_preview = preview;
+                }
+            }
             Reply::Refs(refs) => {
                 let items = refs
                     .by_oid

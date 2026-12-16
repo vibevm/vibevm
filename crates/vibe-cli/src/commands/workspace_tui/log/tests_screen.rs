@@ -6,7 +6,7 @@ use super::*;
 use crate::commands::tree::tui::theme::{PaletteName, Tier};
 use UiLang::*;
 use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-fn git(root: &Path, args: &[&str]) -> String {
+pub(super) fn git(root: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .current_dir(root)
         .args(args)
@@ -20,7 +20,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     );
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
-fn repo() -> tempfile::TempDir {
+pub(super) fn repo() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path();
     git(p, &["init", "-qb", "main"]);
@@ -35,15 +35,15 @@ fn repo() -> tempfile::TempDir {
     git(p, &["commit", "-qm", "tip", "-m", "body line"]);
     tmp
 }
-fn loaded(p: &Path) -> LogScreenState {
+pub(super) fn loaded(p: &Path) -> LogScreenState {
     let mut s = LogScreenState::default();
     s.load_sync_for_test(p);
     s
 }
-fn event(k: K, m: M) -> Event {
+pub(super) fn event(k: K, m: M) -> Event {
     Event::Key(KeyEvent::new(k, m))
 }
-fn key(s: &mut LogScreenState, k: K) {
+pub(super) fn key(s: &mut LogScreenState, k: K) {
     s.handle(&event(k, M::NONE), false, En);
 }
 fn ctrl(s: &mut LogScreenState, c: char) {
@@ -54,7 +54,7 @@ fn type_in(s: &mut LogScreenState, text: &str) {
         key(s, K::Char(c));
     }
 }
-fn wait(s: &mut LogScreenState, done: impl Fn(&LogScreenState) -> bool) {
+pub(super) fn wait(s: &mut LogScreenState, done: impl Fn(&LogScreenState) -> bool) {
     let start = Instant::now();
     while !done(s) {
         assert!(start.elapsed() < Duration::from_secs(12), "{:?}", s.notice);
@@ -62,7 +62,7 @@ fn wait(s: &mut LogScreenState, done: impl Fn(&LogScreenState) -> bool) {
         std::thread::yield_now();
     }
 }
-fn snapshot(s: &LogScreenState, w: u16, h: u16, l: UiLang, t: Tier) -> String {
+pub(super) fn snapshot(s: &LogScreenState, w: u16, h: u16, l: UiLang, t: Tier) -> String {
     let r = Rect::new(0, 0, w, h);
     let mut b = Buffer::empty(r);
     s.draw(r, &mut b, &Theme::new(PaletteName::RosePine, t), l);
@@ -240,6 +240,13 @@ fn tag_lifecycle_and_selector_guards() {
     wait(&mut s, |s| !s.streaming && s.notice.is_some());
     assert_eq!(git(p, &["tag"]), "release", "{:?}", s.notice);
     let original = git(p, &["rev-parse", "refs/tags/release"]);
+    s.focus = Pane::Branches;
+    s.branches_open = Some(true);
+    s.branch = s
+        .rows(En)
+        .iter()
+        .position(|row| row.key == "refs/tags/release")
+        .unwrap();
     key(&mut s, K::F(8));
     assert!(matches!(s.overlay, Some(Overlay::DeleteTag(_, false))));
     let dialog = snapshot(&s, 140, 38, En, Tier::T3);

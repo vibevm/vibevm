@@ -122,13 +122,54 @@ impl LogScreenState {
         {
             return Some(item.label.clone());
         }
-        self.refs
-            .as_ref()?
-            .by_oid
-            .get(self.oid()?)?
-            .iter()
-            .find(|r| r.kind == LogRefKind::Tag)
-            .map(|r| r.short_name.clone())
+        None
+    }
+    pub(super) fn history(&mut self, action: modals::History, selector: bool) {
+        use history_ops::Rewrite;
+        use modals::History::*;
+        if !matches!(action, Compare | Working) && self.refuse(selector) {
+            return;
+        }
+        match action {
+            Continue => return self.enqueue(Request::ContinueRebase),
+            Recover => return self.enqueue(Request::RecoverRebase),
+            Abort => {
+                self.overlay = Some(Overlay::HistoryDanger(
+                    history_ops::HistoryDangerModal::new(Rewrite::Abort, None, None),
+                ));
+                return;
+            }
+            _ => {}
+        }
+        let Some(id) = self.oid().map(str::to_owned) else {
+            return self.say("No commit selected", "Не выбран коммит");
+        };
+        let mut ids = if self.marks.is_empty() {
+            vec![id.clone()]
+        } else {
+            self.commits
+                .iter()
+                .rev()
+                .filter(|c| self.marks.contains(&c.oid))
+                .map(|c| c.oid.clone())
+                .collect()
+        };
+        let req = match action {
+            Cherry => Request::CherryPick(ids),
+            Revert => {
+                ids.reverse();
+                Request::Revert(ids)
+            }
+            Working => Request::DiffCommitVsWt(id),
+            Compare if ids.len() == 2 => Request::DiffTwoCommits(ids.remove(0), ids.remove(0)),
+            Reset => Request::InspectRewriteSafety(Rewrite::Reset(id)),
+            Drop => Request::InspectRewriteSafety(Rewrite::DropSelected(ids)),
+            Reword => Request::InspectRewriteSafety(Rewrite::Reword(id)),
+            Squash if ids.len() >= 2 => Request::InspectRewriteSafety(Rewrite::Squash(ids)),
+            Interactive => Request::InspectRewriteSafety(Rewrite::Interactive(id)),
+            _ => return self.say("Check two commits first", "Сначала отметьте два коммита"),
+        };
+        self.enqueue(req);
     }
     pub(super) fn refuse(&mut self, selector: bool) -> bool {
         if selector {
@@ -175,7 +216,7 @@ impl LogScreenState {
                 if let Some(oid) = self.oid().map(str::to_owned) {
                     if self.marks.contains(&oid) {
                         self.marks.retain(|v| *v != oid);
-                    } else if self.marks.len() < 2 {
+                    } else {
                         self.marks.push(oid);
                     }
                 }
@@ -197,12 +238,20 @@ impl LogScreenState {
                     self.say("No commit selected", "Не выбран коммит");
                 }
             }
+            (K::Char('c'), M::NONE) => self.history(modals::History::Cherry, selector),
+            (K::Char('x'), M::NONE) => self.history(modals::History::Reset, selector),
+            (K::F(8), M::NONE) if self.focus == Table => {
+                self.history(modals::History::Drop, selector)
+            }
             (K::F(8), M::NONE) => {
                 if let Some(name) = self.tag(l) {
                     self.overlay = Some(Overlay::DeleteTag(name, false));
                 } else {
                     self.say("No tag selected", "Не выбран тег");
                 }
+            }
+            (K::F(3), M::NONE) if self.marks.len() == 2 => {
+                self.history(modals::History::Compare, selector)
             }
             (K::F(3), M::NONE) => {
                 if let Some(oid) = self.oid() {
@@ -217,10 +266,6 @@ impl LogScreenState {
             (K::Char('n') | K::F(7), M::NONE) => self.say(
                 "Open [6] Branches (F7) to create a branch",
                 "Для создания ветки откройте [6] Ветки (F7)",
-            ),
-            (K::Char('w' | 'c' | 'x'), M::NONE) => self.say(
-                "History actions not yet available",
-                "Операции с историей пока недоступны",
             ),
             _ => {}
         }

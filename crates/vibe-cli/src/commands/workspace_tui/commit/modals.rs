@@ -129,6 +129,12 @@ impl CommitScreenState {
     #[rustfmt::skip]
     fn abort_lines(&self, l: UiLang) -> Vec<String> {
         use vibe_wt::git_client::ConflictOpKind::*;
+        if let Some(s)=self.interactive(){
+            if !self.can_abort(){return vec![self.progress_label(l).into()];}
+            return vec![format!("{} → {}",clean_text(&s.branch),s.before_oid.chars().take(7).collect::<String>()),
+                l.tr("Discard rebase progress and return to the original branch tip?","Отбросить ход перебазирования и вернуться к исходной вершине ветки?").into(),
+                l.tr("Not reversible with Ctrl+Z.","Нельзя отменить через Ctrl+Z.").into()];
+        }
         let Some(repo) = self.snapshot.as_ref().map(|s| &s.repo) else { return vec![] };
         let ru = matches!(l, UiLang::Ru);
         let op = repo.conflicts.in_progress;
@@ -302,7 +308,7 @@ impl CommitScreenState {
             Overlay::Menu(index) => (
                 l.tr("Context actions", "Действия").into(),
                 numbered(
-                    self.menu_indices().into_iter().map(|i| (i, menu_labels(l)[i])),
+                    self.menu_indices().into_iter().map(|i| (i,match i {5 if self.interactive().is_some()=>self.progress_label(l),6=>self.abort_label(l),_=>menu_labels(l)[i]})),
                     *index,
                     0,
                 ),

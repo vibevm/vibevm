@@ -43,7 +43,17 @@ impl Command {
     }
 }
 impl CommitScreenState {
+    pub(super) fn progress_label(&self, l: UiLang) -> &'static str {
+        if self.can_abort() {
+            l.tr("Continue rebase", "Продолжить перебазирование")
+        } else {
+            l.tr("Recover rebase", "Восстановить перебазирование")
+        }
+    }
     pub(super) fn abort_label(&self, l: UiLang) -> &'static str {
+        if self.interactive().is_some() {
+            return l.tr("Abort rebase", "Прервать перебазирование");
+        }
         use vibe_wt::git_client::ConflictOpKind::*;
         match self
             .snapshot

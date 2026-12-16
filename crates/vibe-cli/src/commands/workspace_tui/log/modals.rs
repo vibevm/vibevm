@@ -7,6 +7,9 @@ use input::moved;
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::clear::Clear;
 pub(super) enum Overlay {
+    HistoryDanger(history_ops::HistoryDangerModal),
+    RewordInput(history_ops::Rewrite, String),
+    RebaseEditor(rebase_modal::RebaseEditorModal),
     Filter([String; 5], bool, usize),
     Jump(String),
     CreateTag(String, [String; 2], usize),
@@ -17,7 +20,12 @@ pub(super) enum Overlay {
 }
 const ACTIONS: [(&str, &str, K, M); 9] = [
     ("t: Create tag", "t: Создать тег", K::Char('t'), M::NONE),
-    ("F8: Delete tag", "F8: Удалить тег", K::F(8), M::NONE),
+    (
+        "F8: Delete tag (Branches)",
+        "F8: Удалить тег (Ветки)",
+        K::F(8),
+        M::NONE,
+    ),
     ("y: Copy hash", "y: Копировать хеш", K::Char('y'), M::NONE),
     (
         "F3: View commit diff",
@@ -51,9 +59,40 @@ const ACTIONS: [(&str, &str, K, M); 9] = [
     ),
     ("Ctrl+Z: Undo", "Ctrl+Z: Отменить", K::Char('z'), M::CONTROL),
 ];
-fn edit(value: &mut String, k: KeyEvent) {
+#[derive(Clone, Copy)]
+pub(super) enum History {
+    Cherry,
+    Revert,
+    Reset,
+    Reword,
+    Squash,
+    Drop,
+    Interactive,
+    Working,
+    Compare,
+    Continue,
+    Abort,
+    Recover,
+}
+#[rustfmt::skip]
+fn history_actions(s:&LogScreenState,l:UiLang)->Vec<(History,&'static str)>{
+    use History::*;
+    let mut list=vec![
+        (Cherry,l.tr("c: Cherry-pick","c: Перенести коммиты")),(Revert,l.tr("Revert","Обратный коммит")),
+        (Reset,l.tr("x: Reset branch here...","x: Сбросить ветку сюда...")),(Reword,l.tr("Reword commit","Изменить сообщение коммита")),
+        (Squash,l.tr("Squash selected commits","Объединить отмеченные коммиты")),(Drop,l.tr("Drop commit","Удалить коммит")),
+        (Interactive,l.tr("Interactive rebase from here...","Интерактивное перебазирование отсюда...")),
+        (Working,l.tr("Compare with working tree","Сравнить с рабочим деревом")),(Compare,l.tr("Compare 2 selected commits","Сравнить 2 отмеченных коммита")),
+    ];
+    if let Some(state)=&s.rebase_state {
+        if rebase_modal::halted(state){list.push((Continue,l.tr("Continue rebase","Продолжить перебазирование")));list.push((Abort,l.tr("Abort rebase","Прервать перебазирование")));}
+        else{list.push((Recover,l.tr("Recover rebase","Восстановить перебазирование")));}
+    }list
+}
+pub(super) fn edit(value: &mut String, k: KeyEvent) {
     match (k.code, k.modifiers) {
         (K::Char(c), M::NONE | M::SHIFT) if !c.is_control() => value.push(c),
+        (K::Char('u'), M::CONTROL) => value.clear(),
         (K::Backspace, M::NONE) => {
             value.pop();
         }
@@ -82,6 +121,38 @@ impl LogScreenState {
             return;
         }
         match &mut o {
+            HistoryDanger(m) => {
+                if enter {
+                    if !self.refuse(selector)
+                        && let Some(req) = m.request()
+                    {
+                        self.enqueue(req);
+                    }
+                    return;
+                }
+                if k.modifiers == M::NONE {
+                    m.key(k.code);
+                }
+            }
+            RewordInput(op, msg) => {
+                if enter {
+                    if self.refuse(selector) {
+                        return;
+                    }
+                    if !msg.trim().is_empty() {
+                        return self.enqueue(Request::WithMessage(op.clone(), msg.clone()));
+                    }
+                }
+                edit(msg, k);
+            }
+            RebaseEditor(m) => {
+                if let Some(req) = m.key(k) {
+                    if self.refuse(selector) {
+                        return;
+                    }
+                    self.enqueue(req);
+                }
+            }
             Filter(values, family, i) => {
                 if k.code == K::Char('u') && k.modifiers == M::CONTROL {
                     return self.clear_filters();
@@ -150,6 +221,15 @@ impl LogScreenState {
             },
             Menu(i) => {
                 if enter {
+                    if *i >= ACTIONS.len() {
+                        if let Some((a, _)) = history_actions(self, l).get(*i - ACTIONS.len()) {
+                            self.history(*a, selector);
+                        }
+                        return;
+                    }
+                    if *i == 1 && self.focus != Pane::Branches {
+                        return self.say("Select a tag in Branches", "Выберите тег в панели веток");
+                    }
                     let (_, _, code, m) = ACTIONS[*i];
                     if code == K::Char('u') {
                         return self.clear_filters();
@@ -158,7 +238,12 @@ impl LogScreenState {
                     return;
                 }
                 if k.modifiers == M::NONE {
-                    *i = moved(*i, k.code, 5, ACTIONS.len());
+                    *i = moved(
+                        *i,
+                        k.code,
+                        5,
+                        ACTIONS.len() + history_actions(self, l).len(),
+                    );
                 }
             }
             Diff(text, i) => {
@@ -187,6 +272,18 @@ impl Overlay {
     }
     pub fn bar(&self, l: UiLang) -> &'static str {
         match self {
+            HistoryDanger(..) => l.tr(
+                "Left/Right: choose | Enter: confirm | PgUp/PgDn: warnings | Esc: cancel",
+                "←/→: выбор | Enter: подтвердить | PgUp/PgDn: предупреждения | Esc: отмена",
+            ),
+            RebaseEditor(..) => l.tr(
+                "Tab: preview | Ctrl+S: review and start | Esc: cancel",
+                "Tab: просмотр | Ctrl+S: проверка и запуск | Esc: отмена",
+            ),
+            RewordInput(..) => l.tr(
+                "Ctrl+U: clear | Enter: review | Esc: cancel",
+                "Ctrl+U: очистить | Enter: проверить | Esc: отмена",
+            ),
             Filter(..) => l.tr(
                 "Enter: apply | Esc: cancel | Ctrl+U: clear | Tab: field | Space: family",
                 "Enter: применить | Esc: отмена | Ctrl+U: сброс | Tab: поле | Space: семья",
@@ -205,8 +302,25 @@ impl Overlay {
             ),
         }
     }
-    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang, state: &LogScreenState) {
         let (title, mut lines, selected) = match self {
+            HistoryDanger(m) => {
+                let (rows, i) = m.rows(l, area.height.saturating_sub(2) as usize);
+                (l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"), rows, i)
+            }
+            RebaseEditor(m) => {
+                let (rows, i) = m.rows(l, area.height as usize);
+                (
+                    l.tr("Interactive rebase", "Интерактивное перебазирование"),
+                    rows,
+                    i,
+                )
+            }
+            RewordInput(_, msg) => (
+                l.tr("Commit message", "Сообщение коммита"),
+                msg.split('\n').map(str::to_owned).collect(),
+                msg.matches('\n').count(),
+            ),
             Filter(v, f, i) => {
                 let labels = [
                     l.tr("Text", "Текст"),
@@ -253,12 +367,12 @@ impl Overlay {
                 ],
                 usize::MAX,
             ),
-            UndoConfirm(id, summary, _) => (
+            UndoConfirm(_, summary, _) => (
                 l.tr(
                     "DANGER ZONE · Undo operation",
                     "ОПАСНАЯ ЗОНА · Отмена операции",
                 ),
-                vec![id.clone(), summary.clone()],
+                vec![summary.clone()],
                 usize::MAX,
             ),
             Menu(i) => (
@@ -266,6 +380,7 @@ impl Overlay {
                 ACTIONS
                     .iter()
                     .map(|(en, ru, _, _)| l.tr(en, ru).into())
+                    .chain(history_actions(state, l).into_iter().map(|(_, x)| x.into()))
                     .collect(),
                 *i,
             ),
@@ -279,7 +394,7 @@ impl Overlay {
                 usize::MAX,
             ),
         };
-        let diff = matches!(self, Diff(..));
+        let diff = matches!(self, Diff(..) | HistoryDanger(..) | RebaseEditor(..));
         let w = if diff { area.width } else { area.width.min(68) };
         let h = if diff {
             area.height

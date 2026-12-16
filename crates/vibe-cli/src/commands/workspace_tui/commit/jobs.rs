@@ -241,7 +241,13 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             })
             .unwrap_or_default();
         let stashes = vibe_wt::shelf::list_git_stashes(&repo.worktree_root).unwrap_or_default();
+        let interactive_rebase =
+            match vibe_wt::replay_core::read_interactive_rebase_state(&repo.worktree_root)? {
+                Some(s) => super::super::log::rebase_modal::owned(&repo.worktree_root, s)?,
+                None => None,
+            };
         Ok(Snapshot {
+            interactive_rebase,
             stashes,
             repo,
             lists,
@@ -441,11 +447,30 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
                 Mutation::Delete(id) => store.delete(&place, &id)?,
                 Mutation::Active(id) => store.set_active(&place, &id)?,
                 Mutation::Move(id, path) => store.move_paths(&place, &id, &[path])?,
-                Mutation::Continue => {
-                    continue_in_progress_op(root)?;
-                }
-                Mutation::Abort => {
-                    abort_in_progress_op(root)?;
+                Mutation::Continue | Mutation::Abort => {
+                    use super::super::log::rebase_modal::{halted, owned};
+                    use vibe_wt::replay_core::*;
+                    let abort = matches!(operation, Mutation::Abort);
+                    if let Some(state) = read_interactive_rebase_state(root)? {
+                        let invalid = || vibe_wt::WtError::MergePrecondition {
+                            reason: "Rebase owner or phase changed".into(),
+                        };
+                        let state = owned(root, state)?.ok_or_else(invalid)?;
+                        match (abort, halted(&state)) {
+                            (true, true) => abort_interactive_rebase(root)?,
+                            (true, false) => return Err(invalid()),
+                            (false, true) => {
+                                continue_interactive_rebase(root)?;
+                            }
+                            (false, false) => {
+                                recover_interactive_rebase(root)?;
+                            }
+                        }
+                    } else if abort {
+                        abort_in_progress_op(root)?;
+                    } else {
+                        continue_in_progress_op(root)?;
+                    }
                 }
                 Mutation::AddIgnore {
                     path,

@@ -127,9 +127,19 @@ impl LogScreenState {
             self.geometry.set(g);
             return;
         }
+        let extra = u16::from(self.rebase_state.is_some());
+        if let Some(s) = &self.rebase_state {
+            line(
+                r,
+                1,
+                b,
+                t.danger(),
+                &caption(&rebase_modal::banner(s, l, false), t),
+            );
+        }
         let content = Rect {
-            y: r.y + 1,
-            height: r.height - 2,
+            y: r.y + 1 + extra,
+            height: r.height - 2 - extra,
             ..r
         };
         let open = self.open(r.width);
@@ -174,7 +184,7 @@ impl LogScreenState {
             &ellipsize(&caption(&strip, t), r.width, t),
         );
         let bar = if let Some(o) = &self.overlay {
-            o.draw(content, b, t, l);
+            o.draw(content, b, t, l, self);
             o.bar(l)
         } else if self.focus == Pane::Branches {
             l.tr(

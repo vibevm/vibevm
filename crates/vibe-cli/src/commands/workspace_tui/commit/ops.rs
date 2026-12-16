@@ -93,6 +93,7 @@ impl CommitWorker {
     }
 }
 pub(crate) struct Snapshot {
+    pub interactive_rebase: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     pub(crate) repo: RepoSnapshot,
     pub(crate) lists: PlaceChangelists,
     pub(crate) place_id: String,
