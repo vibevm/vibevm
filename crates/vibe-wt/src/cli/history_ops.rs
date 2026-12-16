@@ -76,18 +76,39 @@ pub struct DropArgs {
     pub dry_run: bool,
 }
 
-fn evidence(pushed: &[String], children: &[String]) {
+fn evidence(path: &Path, parent: &str, pushed: &[String], children: &[String]) {
     for name in pushed {
         let name = name.strip_prefix("refs/remotes/").unwrap_or(name);
         println!("Warning: pushed to {}", safe_text(name));
     }
+    if children.is_empty() {
+        return;
+    }
+    let family = crate::RepoContext::discover(path).ok().and_then(|r| {
+        crate::family::FamilyStore::new(&r.git_common_dir)
+            .read()
+            .ok()
+    });
     for name in children {
         let name = name.strip_prefix("refs/heads/").unwrap_or(name);
-        println!("Child needs alignment: {}", safe_text(name));
+        let place = family
+            .as_ref()
+            .and_then(|doc| {
+                doc.places
+                    .values()
+                    .find(|p| p.attachment.attached_branch() == Some(name))
+            })
+            .map(|p| format!(" in {}", safe_text(&p.id)))
+            .unwrap_or_default();
+        println!(
+            "Child needs alignment: {} (run: vwt rebase {parent}{place})",
+            safe_text(name)
+        );
     }
 }
 
 fn history(
+    path: &Path,
     r: HistoryOpReport,
     p: DisplayPolicy,
     count: usize,
@@ -117,24 +138,31 @@ fn history(
         println!("{verb} halted on conflict — resolve and run vwt conflicts continue or abort");
         return Ok(());
     }
-    let noun = if count == 1 { "commit" } else { "commits" };
-    let summary = if let Some((mode, target)) = reset {
-        format!("Reset {branch} ({mode:?}) to {}", safe_text(&target))
-    } else if pick {
-        format!("Cherry-picked {count} {noun} onto {branch}")
+    let noun = noun(count);
+    let before = &r.before_oid[..7];
+    let after = &r.after_oid[..7];
+    if let Some((mode, _)) = reset {
+        let mode = format!("{mode:?}").to_lowercase();
+        if r.dry_run {
+            println!("Would reset {branch} to {after} ({mode})");
+        } else {
+            println!("Reset {branch} to {after} ({mode}), was {before}");
+        }
     } else {
-        format!("Reverted {count} {noun} on {branch}")
-    };
-    if r.dry_run {
-        println!("Preview: {summary}");
-    } else {
-        println!(
-            "{summary} ({} -> {})",
-            &r.before_oid[..7],
-            &r.after_oid[..7]
-        );
+        let (verb, prep) = match (pick, r.dry_run) {
+            (true, true) => ("Would cherry-pick", "onto"),
+            (true, false) => ("Cherry-picked", "onto"),
+            (false, true) => ("Would revert", "on"),
+            (false, false) => ("Reverted", "on"),
+        };
+        let delta = if r.dry_run {
+            String::new()
+        } else {
+            format!(" ({before} → {after})")
+        };
+        println!("{verb} {count} {noun} {prep} {branch}{delta}");
     }
-    evidence(&r.pushed_refs, &r.aligned_children);
+    evidence(path, &branch, &r.pushed_refs, &r.aligned_children);
     if r.shelf_id.is_some() {
         println!("Working tree changes saved to shelf (restored by vwt undo)");
     }
@@ -146,6 +174,7 @@ fn history(
 
 pub(super) fn cherry_pick(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtResult<()> {
     history(
+        path,
         git_client::cherry_pick_commits(path, &c.commits, c.dry_run)?,
         p,
         c.commits.len(),
@@ -154,6 +183,7 @@ pub(super) fn cherry_pick(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtR
 }
 pub(super) fn revert(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtResult<()> {
     history(
+        path,
         git_client::revert_commits(path, &c.commits, c.dry_run)?,
         p,
         c.commits.len(),
@@ -169,6 +199,7 @@ pub(super) fn reset(path: &Path, c: ResetArgs, p: DisplayPolicy) -> WtResult<()>
         ResetMode::Mixed
     };
     history(
+        path,
         git_client::reset_branch(path, &c.target, mode, c.allow_pushed, c.dry_run)?,
         p,
         1,
@@ -176,7 +207,15 @@ pub(super) fn reset(path: &Path, c: ResetArgs, p: DisplayPolicy) -> WtResult<()>
     )
 }
 
-fn render(label: &str, outcome: RewritePlanOutcome, policy: DisplayPolicy) -> WtResult<()> {
+fn noun(n: usize) -> &'static str {
+    if n == 1 { "commit" } else { "commits" }
+}
+fn render(
+    path: &Path,
+    label: &str,
+    outcome: RewritePlanOutcome,
+    policy: DisplayPolicy,
+) -> WtResult<()> {
     use RebaseOutcome::*;
     use RewritePlanOutcome::*;
     if policy == DisplayPolicy::Json {
@@ -190,18 +229,40 @@ fn render(label: &str, outcome: RewritePlanOutcome, policy: DisplayPolicy) -> Wt
     }
     match outcome {
         Preview(v) => {
-            println!(
-                "{label} preview: {} onto {}",
-                safe_text(&v.branch),
-                &v.onto_oid[..7]
-            );
-            for s in v.steps {
-                println!(
-                    "  {:?} {} {}",
-                    s.action,
-                    &s.source_oid[..7],
-                    safe_text(s.resulting_subject.as_ref().unwrap_or(&s.subject))
-                );
+            let branch = safe_text(&v.branch);
+            let input = v.steps.len();
+            let dropped = v.steps.iter().filter(|s| s.drops_commit).count();
+            let folds = v
+                .steps
+                .iter()
+                .filter(|s| matches!(s.action, RebaseAction::Squash | RebaseAction::Fixup))
+                .count();
+            match label {
+                "Reword" => {
+                    let step = &v.steps[0];
+                    println!(
+                        "Would reword {} on {branch}: {}",
+                        &step.source_oid[..7],
+                        safe_text(step.resulting_subject.as_deref().unwrap_or_default())
+                    );
+                }
+                "Drop" => println!("Would drop {dropped} {} on {branch}", noun(dropped)),
+                "Squash" => println!("Would squash {} commits on {branch}", folds + 1),
+                _ => {
+                    println!(
+                        "Would rebase {branch} onto {} ({input} commits → {})",
+                        &v.onto_oid[..7],
+                        input - dropped - folds
+                    );
+                    for s in v.steps {
+                        println!(
+                            "  {:?} {} {}",
+                            s.action,
+                            &s.source_oid[..7],
+                            safe_text(s.resulting_subject.as_ref().unwrap_or(&s.subject))
+                        );
+                    }
+                }
             }
             if let Some(s) = v.safety.sibling_conflict {
                 println!("Blocked: {}", safe_text(&s.reason));
@@ -212,34 +273,92 @@ fn render(label: &str, outcome: RewritePlanOutcome, policy: DisplayPolicy) -> Wt
                 .into_iter()
                 .map(|b| b.branch)
                 .collect::<Vec<_>>();
-            evidence(&v.safety.pushed_refs, &children);
+            evidence(path, &branch, &v.safety.pushed_refs, &children);
         }
         Executed(Completed {
             before_oid,
             after_oid,
             aligned_children,
+            branch,
+            pushed_refs,
+            input_commits: input,
+            output_commits: output,
+            dropped_commits: dropped,
+            reword_subject,
+            reword_source_oid,
+            ..
+        }) => {
+            let branch = safe_text(&branch);
+            let before = &before_oid[..7];
+            let after = &after_oid[..7];
+            match label {
+                "Reword" => println!(
+                    "Reworded {} → {after} on {branch}: {}",
+                    &reword_source_oid.as_deref().unwrap_or(&before_oid)[..7],
+                    safe_text(&reword_subject.unwrap_or_default())
+                ),
+                "Drop" => println!(
+                    "Dropped {dropped} {} on {branch} ({before} → {after})",
+                    noun(dropped)
+                ),
+                "Squash" => println!(
+                    "Squashed {} commits → 1 on {branch} ({before} → {after})",
+                    input - output + 1
+                ),
+                _ => {
+                    let extra = if dropped > 0 {
+                        format!(" ({dropped} dropped)")
+                    } else {
+                        String::new()
+                    };
+                    println!("Rebased {branch}: {input} commits → {output}{extra}");
+                }
+            }
+            evidence(path, &branch, &pushed_refs, &aligned_children);
+            println!("Undo: vwt undo");
+        }
+        Executed(HaltedConflict {
+            step_index,
+            total_steps,
+            commit_oid,
+            step_subject,
+            conflict_paths,
             ..
         }) => {
             println!(
-                "{label} completed ({} -> {})",
-                &before_oid[..7],
-                &after_oid[..7]
+                "Rebase halted at step {} of {total_steps} ({} {}): conflict in {}",
+                step_index + 1,
+                &commit_oid[..7],
+                safe_text(&step_subject),
+                safe_text(&conflict_paths.join(", "))
             );
-            evidence(&[], &aligned_children);
-            println!("Undo: vwt undo");
+            println!(
+                "Resolve: vwt conflicts resolve {} … · then: vwt rebase --continue · or: vwt rebase --abort",
+                safe_text(&conflict_paths[0])
+            );
         }
-        Executed(HaltedConflict { .. }) => println!(
-            "{label} halted on conflict — resolve and stage, then run vwt rebase --continue or vwt rebase --abort"
-        ),
-        Executed(HaltedEdit { .. }) => println!(
-            "{label} halted for edit — amend, then run vwt rebase --continue or vwt rebase --abort"
-        ),
+        Executed(HaltedEdit {
+            step_index,
+            total_steps,
+            commit_oid,
+            step_subject,
+            ..
+        }) => {
+            println!(
+                "Rebase halted for edit at step {} of {total_steps} ({} {})",
+                step_index + 1,
+                &commit_oid[..7],
+                safe_text(&step_subject)
+            );
+            println!("Amend your changes · then: vwt rebase --continue · or: vwt rebase --abort");
+        }
     }
     Ok(())
 }
 
 pub(super) fn reword(path: &Path, c: RewordArgs, p: DisplayPolicy) -> WtResult<()> {
     render(
+        path,
         "Reword",
         reword_commit(path, &c.commit, &c.message, c.allow_pushed, c.dry_run)?,
         p,
@@ -247,6 +366,7 @@ pub(super) fn reword(path: &Path, c: RewordArgs, p: DisplayPolicy) -> WtResult<(
 }
 pub(super) fn drop_cli(path: &Path, c: DropArgs, p: DisplayPolicy) -> WtResult<()> {
     render(
+        path,
         "Drop",
         drop_commits(path, &c.commits, c.allow_pushed, c.dry_run)?,
         p,
@@ -254,6 +374,7 @@ pub(super) fn drop_cli(path: &Path, c: DropArgs, p: DisplayPolicy) -> WtResult<(
 }
 pub(super) fn squash_commits_cli(path: &Path, c: SquashArgs, p: DisplayPolicy) -> WtResult<()> {
     render(
+        path,
         "Squash",
         squash_commits(
             path,
@@ -312,7 +433,7 @@ pub(super) fn interactive(path: &Path, c: RebaseArgs, p: DisplayPolicy) -> WtRes
             abort_interactive_rebase(path)?;
             "Rebase aborted"
         } else if let Some(v) = recover_interactive_rebase(path)? {
-            return render("Rebase", Executed(v), p);
+            return render(path, "Rebase", Executed(v), p);
         } else {
             "No active rebase remains"
         };
@@ -343,5 +464,5 @@ pub(super) fn interactive(path: &Path, c: RebaseArgs, p: DisplayPolicy) -> WtRes
             Executed(start_interactive_rebase(path, &plan)?)
         }
     };
-    render("Rebase", result, p)
+    render(path, "Rebase", result, p)
 }

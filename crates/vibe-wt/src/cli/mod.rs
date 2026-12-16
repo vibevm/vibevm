@@ -16,7 +16,7 @@ mod changelist;
 pub use changelist::{ChangelistArgs, ChangelistSubcommand};
 mod log_tag;
 mod shelf_conflicts;
-pub use log_tag::{LogArgs, TagArgs, TagSubcommand};
+pub use log_tag::{LogArgs, TagArgs, TagSubcommand, format_log_line};
 pub use shelf_conflicts::{ConflictsArgs, ConflictsSubcommand, ShelfArgs, ShelfSubcommand};
 mod commit_rollback;
 pub use commit_rollback::{CommitArgs, RollbackArgs};

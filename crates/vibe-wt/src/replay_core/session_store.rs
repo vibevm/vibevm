@@ -277,7 +277,36 @@ impl Session {
         }
         self.clear(r)?;
         let s = &self.state;
+        let reword = s.steps.iter().find(|x| x.action == RebaseAction::Reword);
+        let output_commits = s
+            .steps
+            .iter()
+            .filter(|x| {
+                matches!(
+                    x.action,
+                    RebaseAction::Pick | RebaseAction::Reword | RebaseAction::Edit
+                )
+            })
+            .count();
         Ok(RebaseOutcome::Completed {
+            branch: s.branch.clone(),
+            pushed_refs: s.pushed_refs.clone(),
+            input_commits: s.steps.len(),
+            output_commits,
+            dropped_commits: s
+                .steps
+                .iter()
+                .filter(|x| x.action == RebaseAction::Drop)
+                .count(),
+            reword_source_oid: reword.map(|x| x.oid.clone()),
+            reword_subject: reword.and_then(|x| {
+                x.new_message
+                    .as_deref()?
+                    .trim()
+                    .lines()
+                    .next()
+                    .map(str::to_owned)
+            }),
             op_id: s.op_id.clone(),
             before_oid: s.before_oid.clone(),
             after_oid: s.current_oid.clone(),
@@ -380,7 +409,14 @@ fn journal(c: &Path, s: &InteractiveRebaseState) -> WtResult<bool> {
     Ok(false)
 }
 fn record(c: &Path, s: &InteractiveRebaseState) -> WtResult<()> {
-    let mut e = JournalEntry::new(JournalVerb::Rebase, true, "interactive rebase");
+    let summary = s.summary.clone().unwrap_or_else(|| {
+        format!(
+            "interactive rebase of {} (back to {})",
+            s.branch,
+            &s.before_oid[..7]
+        )
+    });
+    let mut e = JournalEntry::new(JournalVerb::Rebase, true, summary);
     e.op_id = s.op_id.clone();
     e.branch = Some(s.branch.clone());
     e.worktree_path = Some(s.worktree_path.clone());
@@ -389,4 +425,29 @@ fn record(c: &Path, s: &InteractiveRebaseState) -> WtResult<()> {
     e.backup_refs.push(s.backup_ref.clone());
     append_entry(c, &e)?;
     require(journal(c, s)?, "journal not durable")
+}
+pub(super) fn check_markers(r: &RepoContext, s: &InteractiveRebaseState) -> WtResult<()> {
+    for path in &s.conflicted_paths {
+        let p = &s.worktree_path;
+        let out = r.git(p, &["show", &format!(":{path}")])?;
+        if !out.success {
+            require(
+                git(p, &["--literal-pathspecs", "ls-files", "-z", "--", path])?.is_empty(),
+                "cannot read staged file",
+            )?;
+            continue;
+        }
+        for line in out.stdout.split(|b| *b == b'\n') {
+            require(
+                ![b"<<<<<<<", b"=======", b">>>>>>>"]
+                    .iter()
+                    .any(|m| line.starts_with(*m)),
+                "staged conflict markers",
+            )?;
+        }
+    }
+    Ok(())
+}
+pub(super) fn active(x: Option<Session>) -> WtResult<Session> {
+    x.ok_or_else(|| bad("no active interactive rebase"))
 }

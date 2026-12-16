@@ -205,6 +205,8 @@ fn run(
 pub(super) struct PendingHistoryOp {
     op_id: String,
     verb: String,
+    #[serde(default)]
+    summary: Option<String>,
     branch: Option<String>,
     worktree_path: PathBuf,
     before_oid: String,
@@ -220,7 +222,15 @@ fn sequence(
 ) -> WtResult<()> {
     let c = &r.git_common_dir;
     let revert = h.verb == "revert";
+    let target = if ids.len() == 1 {
+        ids[0][..7].to_owned()
+    } else {
+        format!("{} commits", ids.len())
+    };
+    let branch = crate::family::display_branch_name(h.branch.as_deref().unwrap_or("HEAD"));
+    let prep = if revert { "on" } else { "onto" };
     let pending = PendingHistoryOp {
+        summary: Some(format!("{} of {target} {prep} {branch}", h.verb)),
         op_id: h.op_id.clone(),
         verb: h.verb.clone(),
         branch: h.branch.clone(),
@@ -284,6 +294,7 @@ impl PendingHistoryOp {
         let Self {
             op_id,
             verb,
+            summary,
             branch,
             worktree_path,
             before_oid,
@@ -315,7 +326,7 @@ impl PendingHistoryOp {
                     return Err(invalid("history journal mismatch"));
                 }
             } else {
-                log::record_git_client_journal(c, op_id, payload, verb)?;
+                log::record_git_client_journal(c, op_id, payload, summary.unwrap_or(verb))?;
             }
         } else if after_oid != before_oid
             || !git(r, p, &["status", "--porcelain", "-uno"])?.is_empty()
@@ -357,9 +368,11 @@ fn reset(
         shelf_id: h.shelf_id.clone(),
         prior_index_tree: prior_index_tree.clone(),
     };
+    let label = crate::family::display_branch_name(branch.unwrap_or("HEAD"));
+    let summary = format!("reset of {label} (back to {})", &h.before_oid[..7]);
     if let Err(e) = family
         .publish(c, &h.after_oid, branch)
-        .and_then(|_| log::record_git_client_journal(c, h.op_id.clone(), payload, "reset"))
+        .and_then(|_| log::record_git_client_journal(c, h.op_id.clone(), payload, summary))
     {
         let retire = log::retire_compensated_entry(c, &h.op_id);
         let revert = family.change(c, None);

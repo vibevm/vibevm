@@ -121,6 +121,18 @@ pub struct InteractiveRebaseState {
     pub conflicted_paths: Vec<String>,
     pub pending_resolution: Option<PendingResolution>,
     pub last_message: Option<String>,
+    /// Optional undo text for a shortcut.
+    /// ```
+    /// let _ = |s: vibe_wt::replay_core::InteractiveRebaseState| s.summary;
+    /// ```
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Remote refs observed before replay.
+    /// ```
+    /// let _ = |s: vibe_wt::replay_core::InteractiveRebaseState| s.pushed_refs;
+    /// ```
+    #[serde(default)]
+    pub pushed_refs: Vec<String>,
     pub child_branches: Vec<String>,
 }
 /// Publication receipt or an intentional stop.
@@ -135,11 +147,31 @@ pub enum RebaseOutcome {
         after_oid: String,
         backup_ref: String,
         aligned_children: Vec<String>,
+        #[serde(default)]
+        branch: String,
+        #[serde(default)]
+        pushed_refs: Vec<String>,
+        #[serde(default)]
+        input_commits: usize,
+        #[serde(default)]
+        output_commits: usize,
+        #[serde(default)]
+        dropped_commits: usize,
+        #[serde(default)]
+        reword_subject: Option<String>,
+        #[serde(default)]
+        reword_source_oid: Option<String>,
     },
     HaltedConflict {
+        #[serde(default)]
+        conflict_paths: Vec<String>,
         op_id: String,
         step_index: usize,
         commit_oid: String,
+        #[serde(default)]
+        total_steps: usize,
+        #[serde(default)]
+        step_subject: String,
         worktree_path: PathBuf,
         backup_ref: String,
     },
@@ -147,6 +179,10 @@ pub enum RebaseOutcome {
         op_id: String,
         step_index: usize,
         commit_oid: String,
+        #[serde(default)]
+        total_steps: usize,
+        #[serde(default)]
+        step_subject: String,
         new_oid: String,
         worktree_path: PathBuf,
         backup_ref: String,
@@ -228,6 +264,17 @@ pub(super) fn admit(report: &RewriteSafetyReport, allow: bool) -> WtResult<()> {
 /// let _start = vibe_wt::replay_core::start_interactive_rebase;
 /// ```
 pub fn start_interactive_rebase(path: &Path, plan: &RebasePlan) -> WtResult<RebaseOutcome> {
+    start_interactive_rebase_with_summary(path, plan, None)
+}
+/// Start a replay with optional durable undo text.
+/// ```
+/// let _ = vibe_wt::replay_core::start_interactive_rebase_with_summary;
+/// ```
+pub fn start_interactive_rebase_with_summary(
+    path: &Path,
+    plan: &RebasePlan,
+    summary: Option<String>,
+) -> WtResult<RebaseOutcome> {
     live(path, |r, p, existing| {
         require(
             existing.is_none()
@@ -261,6 +308,8 @@ pub fn start_interactive_rebase(path: &Path, plan: &RebasePlan) -> WtResult<Reba
             conflicted_paths: vec![],
             pending_resolution: None,
             last_message: None,
+            summary,
+            pushed_refs: v.safety.pushed_refs,
             child_branches: v
                 .safety
                 .child_branches
@@ -279,9 +328,6 @@ pub fn read_interactive_rebase_state(path: &Path) -> WtResult<Option<Interactive
     without_preview_writes(|| {
         Ok(load(&RepoContext::discover(path)?.git_common_dir)?.map(|x| x.state))
     })
-}
-fn active(x: Option<Session>) -> WtResult<Session> {
-    x.ok_or_else(|| bad("no active interactive rebase"))
 }
 /// Accept an edit or staged resolution and resume replay.
 /// ```
@@ -379,6 +425,9 @@ fn drive(r: &RepoContext, mut x: Session, mut resume: bool) -> WtResult<RebaseOu
                     return Ok(RebaseOutcome::HaltedConflict {
                         op_id: s.op_id.clone(),
                         step_index: i,
+                        total_steps: s.steps.len(),
+                        step_subject: read_commit_meta(r, &s.steps[i].oid)?.subject,
+                        conflict_paths: s.conflicted_paths.clone(),
                         commit_oid: step.oid.clone(),
                         worktree_path: p.clone(),
                         backup_ref: s.backup_ref.clone(),
@@ -426,6 +475,8 @@ fn drive(r: &RepoContext, mut x: Session, mut resume: bool) -> WtResult<RebaseOu
                     return Ok(RebaseOutcome::HaltedEdit {
                         op_id: s.op_id.clone(),
                         step_index: i,
+                        total_steps: s.steps.len(),
+                        step_subject: read_commit_meta(r, &s.steps[i].oid)?.subject,
                         commit_oid: s.steps[i].oid.clone(),
                         new_oid: head,
                         worktree_path: p.clone(),
@@ -489,28 +540,6 @@ pub(super) fn owned(r: &RepoContext, s: &InteractiveRebaseState) -> WtResult<Con
         "foreign operation or changed HEAD",
     )?;
     Ok(set)
-}
-fn check_markers(r: &RepoContext, s: &InteractiveRebaseState) -> WtResult<()> {
-    for path in &s.conflicted_paths {
-        let p = &s.worktree_path;
-        let out = r.git(p, &["show", &format!(":{path}")])?;
-        if !out.success {
-            require(
-                git(p, &["--literal-pathspecs", "ls-files", "-z", "--", path])?.is_empty(),
-                "cannot read staged file",
-            )?;
-            continue;
-        }
-        for line in out.stdout.split(|b| *b == b'\n') {
-            require(
-                ![b"<<<<<<<", b"=======", b">>>>>>>"]
-                    .iter()
-                    .any(|m| line.starts_with(*m)),
-                "staged conflict markers",
-            )?;
-        }
-    }
-    Ok(())
 }
 fn resolve(r: &RepoContext, x: &mut Session) -> WtResult<()> {
     let s = &x.state;

@@ -367,10 +367,10 @@ fn lifecycle() {
     );
     let args = ["rebase", "-i", "topic", "--step", "pick:HEAD"];
     preview(p, &args);
-    assert!(cli(p, &args).contains("halted on conflict"));
+    assert!(cli(p, &args).contains("Rebase halted at step"));
     cli(p, &["rebase", "--abort"]);
     assert_eq!(before, checkout(p));
-    assert!(cli(p, &args).contains("halted on conflict"));
+    assert!(cli(p, &args).contains("vwt conflicts resolve"));
     fs::write(p.join("base"), "resolved").unwrap();
     git(p, &["add", "base"]);
     let out = cli(p, &["rebase", "--continue"]);

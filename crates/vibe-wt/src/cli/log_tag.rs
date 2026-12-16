@@ -70,6 +70,68 @@ impl TagArgs {
         }
     }
 }
+/// Fit a human log row to terminal cells without splitting ref names.
+/// ```
+/// let _ = vibe_wt::cli::format_log_line;
+/// ```
+pub fn format_log_line(row: &LogCommitRow, labels: &[String], max_width: usize) -> String {
+    let width = |s: &str| ratatui_core::text::Span::raw(s).width();
+    let date = chrono::DateTime::from_timestamp(row.author_timestamp, 0)
+        .map(|d| d.date_naive().to_string())
+        .unwrap_or_default();
+    let prefix = safe_text(&format!("{}  {date}  ", row.short_oid));
+    let author = safe_text(&row.author_name);
+    let subject = safe_text(&row.subject);
+    let base = format!("{prefix}{author}  {subject}");
+    let mut suffix = String::new();
+    if !labels.is_empty() {
+        suffix = format!(" (+{})", labels.len());
+        let mut names = String::new();
+        let base_width = width(&base);
+        for (i, label) in labels.iter().enumerate() {
+            if i > 0 {
+                names.push_str(", ");
+            }
+            names.push_str(&safe_text(label));
+            let left = labels.len() - i - 1;
+            let extra = if left == 0 {
+                String::new()
+            } else {
+                format!(", +{left}")
+            };
+            let cost = 3 + width(&names) + extra.len();
+            if base_width + cost > max_width {
+                break;
+            }
+            suffix = format!(" ({names}{extra})");
+        }
+    }
+    if width(&suffix) > max_width {
+        return suffix.trim_start().chars().take(max_width).collect();
+    }
+    let budget = max_width - width(&suffix);
+    if width(&base) <= budget {
+        return base + &suffix;
+    }
+    let clip = |text: &str, n: usize| {
+        let mut out = String::new();
+        for ch in text.chars() {
+            out.push(ch);
+            if width(&out) > n {
+                out.pop();
+                break;
+            }
+        }
+        out
+    };
+    let room = budget.saturating_sub(width(&prefix) + 2 + width(&subject).min(8));
+    let compact = format!("{prefix}{}  {subject}", clip(&author, room));
+    clip(&compact, budget) + &suffix
+}
+#[specmark::spec(
+    deviates = "spec://org.vibevm.ai-native/rust-ai-native-lang/guide#bans-and-escape-hatches",
+    reason = "The log CLI reads COLUMNS once for terminal layout only; the formatter receives an explicit width and Git and JSON results are unaffected."
+)]
 pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()> {
     let f = LogFilter {
         branches: a.branches,
@@ -81,6 +143,11 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
         paths: a.paths,
         max_count: Some(a.limit),
     };
+    let width = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|w| *w >= 40)
+        .unwrap_or(120);
     let refs = load_log_refs(root)?;
     let mut commits = vec![];
     stream_log_commits(
@@ -93,16 +160,10 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
                 commits.extend(batch);
             } else if policy != DisplayPolicy::Quiet {
                 for row in batch {
-                    let date = chrono::DateTime::from_timestamp(row.author_timestamp, 0)
-                        .map(|d| d.date_naive().to_string())
-                        .unwrap_or_default();
-                    let mut line = format!(
-                        "{}  {}  {}  {}",
-                        row.short_oid, date, row.author_name, row.subject
-                    );
+                    let mut labels = vec![];
                     if let Some(decs) = refs.by_oid.get(&row.oid) {
                         use crate::git_client::LogRefKind::{Head, LocalBranch};
-                        let labels: Vec<_> = decs
+                        labels = decs
                             .iter()
                             .filter(|d| {
                                 d.kind != Head
@@ -118,11 +179,8 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
                                 None => d.short_name.clone(),
                             })
                             .collect();
-                        if !labels.is_empty() {
-                            line.push_str(&format!(" ({})", labels.join(", ")));
-                        }
                     }
-                    println!("{}", safe_text(&line));
+                    println!("{}", format_log_line(&row, &labels, width));
                 }
             }
             true

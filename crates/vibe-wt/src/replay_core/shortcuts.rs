@@ -14,6 +14,7 @@ pub enum RewritePlanOutcome {
     Executed(RebaseOutcome),
 }
 
+#[derive(Clone, Copy)]
 enum Change<'a> {
     Reword(&'a str),
     Squash(Option<&'a str>),
@@ -92,7 +93,17 @@ fn rewrite(
         if dry {
             preview_interactive_rebase(root, &plan).map(RewritePlanOutcome::Preview)
         } else {
-            start_interactive_rebase(root, &plan).map(RewritePlanOutcome::Executed)
+            let branch = branch(root)?.ok_or_else(|| bad("attached branch required"))?;
+            let first = &plan.steps[0].oid[..7];
+            let count = targets.len();
+            let summary = match change {
+                Change::Reword(_) => format!("reword of {first}"),
+                Change::Squash(_) => format!("squash of {count} commits on {branch}"),
+                Change::Drop if count == 1 => format!("drop of {first} on {branch}"),
+                Change::Drop => format!("drop of {count} commits on {branch}"),
+            };
+            start_interactive_rebase_with_summary(root, &plan, Some(summary))
+                .map(RewritePlanOutcome::Executed)
         }
     };
     if dry {
