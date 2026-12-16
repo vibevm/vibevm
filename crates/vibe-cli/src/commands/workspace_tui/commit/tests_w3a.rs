@@ -420,10 +420,7 @@ fn g4a_resolution_words_alignment_and_scrolling() {
 
 pub(super) fn check_resolver_overlay(s: &CommitScreenState) {
     let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
-    assert!(
-        text.contains("Merge in progress · main ← incoming"),
-        "{text}"
-    );
+    assert!(text.contains("Merge in progress · main ← topic"), "{text}");
     assert_eq!(text.matches("Esc: close").count(), 1);
     for inactive in [
         "Ctrl+Z",
@@ -497,11 +494,12 @@ pub(super) fn check_unified_preview(s: &mut CommitScreenState) {
             diff_text:
                 "--- a/src/token.rs\n+++ b/src/token.rs\n@@ -12,2 +20,2 @@\n-old\n+new\n context"
                     .into(),
+            hunk_summary: Some("1 of 2 hunks".into()),
         }],
     });
     let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
     for label in [
-        "src/token.rs · shelved",
+        "src/token.rs · shelved 1 of 2 hunks",
         "12      -old",
         "20 +new",
         "13   21  context",

@@ -389,9 +389,18 @@ impl CommitScreenState {
                             &file,
                             self.snapshot
                                 .as_ref()
-                                .and_then(|s| s.repo.branch.clone())
-                                .unwrap_or_default(),
-                            "incoming".into(),
+                                .and_then(|s| {
+                                    s.repo
+                                        .conflicts
+                                        .current_branch
+                                        .clone()
+                                        .or_else(|| s.repo.branch.clone())
+                                })
+                                .unwrap_or_else(|| "HEAD".into()),
+                            self.snapshot
+                                .as_ref()
+                                .and_then(|s| s.repo.conflicts.incoming_label.clone())
+                                .unwrap_or_else(|| "incoming".into()),
                         ),
                     ));
                 }
@@ -477,7 +486,12 @@ impl CommitScreenState {
         block.render(area, buf);
         let mut lines = Vec::new();
         for file in &preview.files {
-            let header = format_shelf_file_header(&file.rel_path, &file.layer, None, lang);
+            let header = format_shelf_file_header(
+                &file.rel_path,
+                &file.layer,
+                file.hunk_summary.as_deref(),
+                lang,
+            );
             lines.push(Line::styled(header, theme.title()));
             diff_render::preview_lines(&mut lines, &file.diff_text, theme, lang);
         }
@@ -517,6 +531,7 @@ fn stash_files(diff: &str) -> Vec<vibe_wt::shelf::ShelfPreviewFile> {
                 rel_path: path.into(),
                 layer: "stash".into(),
                 diff_text: String::new(),
+                hunk_summary: None,
             });
         }
         if header.is_none() {

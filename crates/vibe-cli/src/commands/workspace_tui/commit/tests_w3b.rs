@@ -265,7 +265,7 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
     let text = render(&s, UiLang::En, 90, 28, "Ctrl+S");
     assert!(text.contains("Ours · main") && text.contains("s: side"));
     key(&mut s, K::Char('s'), M::NONE);
-    assert!(render(&s, UiLang::En, 90, 28, "Ctrl+S").contains("Theirs · incoming"));
+    assert!(render(&s, UiLang::En, 90, 28, "Ctrl+S").contains("Theirs · topic"));
     key(&mut s, K::Char('A'), M::SHIFT);
     key(&mut s, K::Char('3'), M::NONE);
     selector_key(&mut s, K::Char('s'), M::CONTROL);
