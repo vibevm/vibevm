@@ -89,7 +89,13 @@ impl CommitScreenState {
         let interactive = self.interactive();
         let conflict = interactive
             .map(|s| {
-                let text = super::super::log::rebase_modal::banner(s, lang, true);
+                let text = super::super::log::rebase_modal::banner_with_subject(
+                    s,
+                    lang,
+                    self.snapshot
+                        .as_ref()
+                        .and_then(|sn| sn.rebase_step_subject()),
+                );
                 if ascii {
                     text.replace('·', "|").replace('—', "-")
                 } else {

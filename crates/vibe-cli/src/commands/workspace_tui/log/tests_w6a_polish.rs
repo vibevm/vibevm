@@ -329,6 +329,8 @@ fn halted_rebase_r4_strip_banner_and_step_markers() {
         pending_resolution: None,
         last_message: None,
         child_branches: vec![],
+        pushed_refs: vec![],
+        summary: None,
     };
     for n in [2, 3] {
         state.steps = steps[..n].to_vec();

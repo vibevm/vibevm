@@ -67,8 +67,12 @@ pub(super) fn root(repo: &RepoContext) -> WtResult<&Path> {
 pub(super) fn idle(repo: &RepoContext, p: &Path) -> WtResult<()> {
     let set = ConflictSet::inspect(repo, p)?;
     require(
-        set.in_progress.is_none() && set.other_in_progress_op.is_none() && set.entries.is_empty(),
-        "foreign Git operation or unmerged paths",
+        set.in_progress.is_none()
+            && set.other_in_progress_op.is_none()
+            && set.entries.is_empty()
+            && crate::ops_journal::read_pending_pull_op_gc_guard_readonly(&repo.git_common_dir)?
+                .is_none(),
+        "foreign Git operation, pending pull, or unmerged paths",
     )
 }
 pub(super) fn clean(p: &Path) -> WtResult<()> {

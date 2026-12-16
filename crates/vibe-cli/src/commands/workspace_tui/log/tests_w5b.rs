@@ -230,11 +230,8 @@ fn real_conflict_and_edit_commit_menu_abort() {
             text.contains(&format!("{label}tip · F2: continue / abort")),
             "{text}"
         );
-        let mut c = commit(
-            p,
-            // Commit has no subject cache and falls back to the step hash.
-            &format!("{label}{} · F2: continue / abort", short(&id)),
-        );
+        let _ = id;
+        let mut c = commit(p, &format!("{label}tip · F2: continue / abort"));
         press(&mut c, K::F(2));
         let menu = commit_text(&c);
         assert!(

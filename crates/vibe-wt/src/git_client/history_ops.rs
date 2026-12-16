@@ -139,6 +139,7 @@ fn run(
             || !set.entries.is_empty()
             || log::read_pending_interactive_rebase_gc_guard_readonly(c)?.is_some()
             || log::read_pending_history_op_gc_guard_readonly(c)?.is_some()
+            || log::read_pending_pull_op_gc_guard_readonly(c)?.is_some()
             || log::read_pending_subtree_own_gc_guard_readonly(c)?.is_some()
             || log::read_reset_undo(c)?.is_some()
             || log::read_optional(c, "vwt/subtree-own-session.json", 16 * 1024 * 1024)?.is_some()
