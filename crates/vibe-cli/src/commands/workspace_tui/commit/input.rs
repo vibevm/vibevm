@@ -359,6 +359,18 @@ impl CommitScreenState {
         let rows = self.rows();
         let row = rows.get(self.cursor);
         match key.code {
+            K::Delete if row.is_some_and(|r| r.category == 6) => {
+                self.shelf_menu(13, selector, lang);
+                return CommitAction::Handled;
+            }
+            K::Delete if row.is_some_and(|r| r.category == 10) => {
+                self.shelf_menu(16, selector, lang);
+                return CommitAction::Handled;
+            }
+            K::Enter if row.is_some_and(|r| r.category == 10) => {
+                self.shelf_menu(14, selector, lang);
+                return CommitAction::Handled;
+            }
             K::Up => self.cursor = self.cursor.saturating_sub(1),
             K::Down => self.cursor = (self.cursor + 1).min(rows.len().saturating_sub(1)),
             K::PageUp => self.cursor = self.cursor.saturating_sub(10),

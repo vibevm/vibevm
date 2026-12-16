@@ -211,9 +211,7 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
         }
     }
     let text = resolver_render(&r, UiLang::En, 90, 28);
-    assert!(
-        text.contains("Result") && text.contains("Ours · main") && text.contains("s: switch side")
-    );
+    assert!(text.contains("Result") && text.contains("Ours · main") && text.contains("s: side"));
     press(&mut r, K::Char('s'), M::NONE);
     let text = resolver_render(&r, UiLang::En, 90, 28);
     assert!(text.contains("Theirs · topic") && !text.contains("Ours · main"));
@@ -222,7 +220,7 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
     assert!(text.contains("theirs0") && !text.contains("   1 theirs0"));
     let text = resolver_render(&r, UiLang::En, 58, 24);
     assert!(text.contains("[1:Ours] [2:Result*] [3:Theirs]"));
-    assert!(text.contains("1/2/3: panes · a/b: accept"));
+    assert!(text.contains("1/2/3: pane n/p a: ours b: theirs"));
     press(&mut r, K::Char('1'), M::NONE);
     assert!(resolver_render(&r, UiLang::En, 58, 24).contains("[1:Ours*]"));
     press(&mut r, K::Char('3'), M::NONE);
@@ -311,4 +309,205 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
             assert!(!source.contains(forbidden));
         }
     }
+}
+
+#[test]
+fn g4a_frozen_resolver_semantics_and_hscroll() {
+    use super::conflict_resolver::{ConflictResolverModal, ResolverChunk, ResolverChunkKind};
+    let mut modal = ConflictResolverModal::new(
+        "src/router.rs".into(),
+        "main".into(),
+        "feat/tls".into(),
+        vec![
+            ResolverChunk {
+                id: 0,
+                kind: ResolverChunkKind::Conflict,
+                ours: vec!["pub const HOST: &str = \"api.vibevm.org\";".into()],
+                theirs: vec!["pub const HOST: &str = \"tls.vibevm.org\";".into()],
+                result: vec!["pub const HOST: &str = \"localhost\";".into()],
+                resolved: false,
+            },
+            ResolverChunk {
+                id: 1,
+                kind: ResolverChunkKind::Common,
+                ours: vec!["pub const REGION: &str = \"eu\";".into()],
+                theirs: vec!["pub const REGION: &str = \"eu\";".into()],
+                result: vec!["pub const REGION: &str = \"eu\";".into()],
+                resolved: true,
+            },
+            ResolverChunk {
+                id: 2,
+                kind: ResolverChunkKind::TheirsOnly,
+                ours: vec!["pub const LOG_LEVEL: &str = \"info\";".into()],
+                theirs: vec!["pub const LOG_LEVEL: &str = \"debug\";".into()],
+                result: vec!["pub const LOG_LEVEL: &str = \"info\";".into()],
+                resolved: false,
+            },
+        ],
+    );
+    assert_eq!(modal.total_changed_chunks(), 2);
+    assert_eq!(modal.unresolved_chunks(), 2);
+    assert_eq!(modal.horiz_scroll(), 0);
+    let _ = modal.handle_key(
+        ratatui_crossterm::crossterm::event::KeyEvent::new(
+            ratatui_crossterm::crossterm::event::KeyCode::Right,
+            ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
+        ),
+        UiLang::En,
+    );
+    assert!(modal.horiz_scroll() > 0);
+}
+
+#[test]
+fn g4a_resolution_words_alignment_and_scrolling() {
+    use ResolverChunkKind::*;
+    let mut first = chunk(0, Conflict);
+    first.result = vec!["original".into()];
+    first.ours = vec![format!("abcd{}", "x".repeat(100)), "extra".into()];
+    let context = ResolverChunk {
+        ours: vec!["context".into()],
+        theirs: vec!["context".into()],
+        result: vec!["context".into()],
+        ..chunk(1, Common)
+    };
+    let mut r = resolver(vec![first, context, chunk(2, TheirsOnly)]);
+    let text = resolver_render(&r, UiLang::En, 180, 30);
+    for label in [
+        "1 · conflict",
+        "2 · pending auto",
+        "unresolved — choose Ours (a), Theirs (b), or both (3)",
+        "base original",
+        "a: ours · b: theirs · 3: both",
+    ] {
+        assert_eq!(
+            text.matches(label).count(),
+            if label.starts_with("unresolved") {
+                2
+            } else {
+                1
+            },
+            "{text}"
+        );
+    }
+    assert!(!text.contains("[x]") && !text.contains("[ ]") && !text.contains("3 ·"));
+    assert!(text.lines().any(|l| l.matches("context").count() == 3));
+    assert!(text.lines().any(|l| l.contains("abcd")
+        && l.contains("base original")
+        && l.contains("theirs0")
+        && l.chars().nth(58) == Some('…')));
+    press(&mut r, K::Right, M::NONE);
+    assert!(!resolver_render(&r, UiLang::En, 180, 30).contains("abcd"));
+    press(&mut r, K::Left, M::NONE);
+    assert_eq!(r.horiz_scroll(), 0);
+    press(&mut r, K::Char('A'), M::SHIFT);
+    let text = resolver_render(&r, UiLang::En, 180, 30);
+    assert!(
+        text.contains("Chunks: 2 · unresolved: 1") && text.contains("2 · merged automatically")
+    );
+    press(&mut r, K::Down, M::NONE);
+    press(&mut r, K::Char('b'), M::NONE);
+    press(&mut r, K::Up, M::NONE);
+    press(&mut r, K::Char('a'), M::NONE);
+    let text = resolver_render(&r, UiLang::En, 180, 30);
+    assert!(text.contains("1 · resolved: ours") && text.contains("2 · resolved: theirs"));
+    assert!(text.contains("Chunks: 2 · all resolved · Ctrl+S: save"));
+    assert!(resolver_render(&r, UiLang::Ru, 180, 30).contains("1 · решено: наше"));
+    for width in [58, 90] {
+        let text = resolver_render(&r, UiLang::En, width, 30);
+        assert!(text.contains("n/p") && text.contains("Esc: close"));
+    }
+}
+
+pub(super) fn check_resolver_overlay(s: &CommitScreenState) {
+    let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
+    assert!(
+        text.contains("Merge in progress · main ← incoming"),
+        "{text}"
+    );
+    assert_eq!(text.matches("Esc: close").count(), 1);
+    for inactive in [
+        "Ctrl+Z",
+        "F8:",
+        "Space:",
+        "Ctrl+K",
+        "Enter: resolve",
+        "F2: continue",
+    ] {
+        assert!(!text.contains(inactive), "{text}");
+    }
+}
+
+pub(super) fn check_rollback(s: &mut CommitScreenState) {
+    key(s, K::F(8), M::NONE);
+    let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
+    for label in [
+        "Roll back 1 file?",
+        "a.txt (1 of 2 hunks)",
+        "Reversible via Ctrl+Z / vwt undo",
+        "[ Cancel ]  [ Roll back ]",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    assert!(render(s, UiLang::Ru, 160, 38, "Ctrl+S").contains("Откатить 1 файл?"));
+    key(s, K::Enter, M::NONE);
+    assert!(s.overlay.is_none());
+}
+
+pub(super) fn check_saved_rows(s: &mut CommitScreenState) {
+    let cursor = s.cursor;
+    assert!(s.rows().iter().any(|r| r.category == 9 && r.depth == 0));
+    let message = std::mem::replace(
+        &mut s.snapshot.as_mut().unwrap().stashes[0].message,
+        "long".repeat(25),
+    );
+    for (category, hint, title) in [
+        (6, "Enter: unshelve · Del: delete", "Delete shelf"),
+        (10, "Enter: apply · Del: drop", "Drop stash"),
+    ] {
+        s.cursor = s
+            .rows()
+            .iter()
+            .position(|r| r.category == category)
+            .unwrap();
+        let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
+        assert!(text.contains(hint), "{text}");
+        assert!(
+            text.lines()
+                .any(|l| l.contains("stash@{0}") && l.chars().nth(48) == Some('…')),
+            "{text}"
+        );
+        key(s, K::Delete, M::NONE);
+        assert!(
+            render(s, UiLang::En, 160, 38, "Ctrl+S").contains(&format!("DANGER ZONE · {title}"))
+        );
+        key(s, K::Esc, M::NONE);
+    }
+    s.snapshot.as_mut().unwrap().stashes[0].message = message;
+    s.cursor = cursor;
+}
+
+pub(super) fn check_unified_preview(s: &mut CommitScreenState) {
+    let preview = s.preview.take();
+    let shelf_id = s.rows()[s.cursor].key.clone();
+    s.accept_shelf_reply(Reply::ShelfPreview {
+        shelf_id,
+        files: vec![vibe_wt::shelf::ShelfPreviewFile {
+            rel_path: "src/token.rs".into(),
+            layer: "working".into(),
+            diff_text:
+                "--- a/src/token.rs\n+++ b/src/token.rs\n@@ -12,2 +20,2 @@\n-old\n+new\n context"
+                    .into(),
+        }],
+    });
+    let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
+    for label in [
+        "src/token.rs · shelved",
+        "12      -old",
+        "20 +new",
+        "13   21  context",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    assert!(!text.contains("--- a/") && !text.contains("+++ b/"));
+    s.preview = preview;
 }

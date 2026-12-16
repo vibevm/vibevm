@@ -236,7 +236,7 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
         (
             UiLang::En,
             "Conflicts (1)",
-            "Merge in progress · 1 conflict",
+            "Merge in progress · 1 conflict · Enter: resolve · F2: continue / abort",
         ),
         (UiLang::Ru, "Конфликты (1)", "Слияние · 1 конфликт"),
     ] {
@@ -252,6 +252,7 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
     deliver(&mut s, job).unwrap();
     assert_eq!(before, bytes(root));
     assert!(s.conflict_resolver_open());
+    super::tests_w3a::check_resolver_overlay(&s);
     for (lang, labels) in [
         (UiLang::En, ["Ours", "Result", "Theirs"]),
         (UiLang::Ru, ["Наше", "Результат", "Их"]),
@@ -262,7 +263,7 @@ fn g3b_live_three_way_conflict_resolver_save_continue_and_abort_danger_confirm()
         }
     }
     let text = render(&s, UiLang::En, 90, 28, "Ctrl+S");
-    assert!(text.contains("Ours · main") && text.contains("s: switch side"));
+    assert!(text.contains("Ours · main") && text.contains("s: side"));
     key(&mut s, K::Char('s'), M::NONE);
     assert!(render(&s, UiLang::En, 90, 28, "Ctrl+S").contains("Theirs · incoming"));
     key(&mut s, K::Char('A'), M::SHIFT);
@@ -424,6 +425,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     key(&mut s, K::Char(' '), M::NONE);
     selector_key(&mut s, K::Char('s'), M::ALT);
     assert!(s.notice.as_deref().unwrap().contains("inspection only") && rx.try_recv().is_err());
+    super::tests_w3a::check_rollback(&mut s);
     key(&mut s, K::Char('s'), M::ALT);
     assert!(matches!(s.overlay, Some(Overlay::ShelveTitle(_))));
     for c in "Partial auth".chars() {
@@ -453,7 +455,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     for lang in [UiLang::En, UiLang::Ru] {
         let text = render(&s, lang, 160, 38, "Ctrl+S");
         for expected in [
-            lang.tr("Shelf (2)", "Полка (2)"),
+            lang.tr("Shelf (1)", "Полка (1)"),
             lang.tr("Partial auth (1 file)", "Partial auth (1 файл)"),
             "git stash (1)",
             "stash@{0}",
@@ -464,6 +466,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     focus(&mut s, 6, None);
     s.request_diff(false);
     let stale = next(&rx);
+    super::tests_w3a::check_saved_rows(&mut s);
     focus(&mut s, 10, None);
     s.request_diff(false);
     let stash = next(&rx);
@@ -485,6 +488,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     let before = bytes(root);
     deliver(&mut s, next(&rx)).unwrap();
     assert_eq!(s.shelf_preview_open(), Some("Partial auth"));
+    super::tests_w3a::check_unified_preview(&mut s);
     for lang in [UiLang::En, UiLang::Ru] {
         assert!(render(&s, lang, 160, 38, "Ctrl+S").contains("+TWO"));
     }

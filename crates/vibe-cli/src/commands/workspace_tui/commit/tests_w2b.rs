@@ -497,8 +497,8 @@ fn g2c_f8_reversible_rollback_via_danger_confirm_and_ctrl_z_undo_roundtrip() {
     let modal = render(&s, UiLang::En, 160, 36, "Ctrl+S");
     for text in [
         "a.txt",
-        "Roll back files: 1",
-        "Partial hunk rollback",
+        "Roll back 1 file?",
+        "a.txt (1 of 2 hunks)",
         "Reversible via Ctrl+Z / vwt undo",
         "[ Roll back ]",
     ] {

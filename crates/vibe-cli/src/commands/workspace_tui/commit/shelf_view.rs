@@ -22,7 +22,7 @@ pub(super) struct RequestedTarget {
 }
 pub(super) struct Preview {
     title: String,
-    diff: String,
+    files: Vec<vibe_wt::shelf::ShelfPreviewFile>,
 }
 impl Command {
     pub(super) fn is_mutation(&self) -> bool {
@@ -56,7 +56,7 @@ impl CommitScreenState {
             None => l.tr("Abort operation", "Прервать операцию"),
         }
     }
-    pub(super) fn conflict_banner(&self, l: UiLang) -> Option<String> {
+    pub(super) fn conflict_banner(&self, l: UiLang, ascii: bool) -> Option<String> {
         use vibe_wt::git_client::ConflictOpKind::*;
         let c = &self.snapshot.as_ref()?.repo.conflicts;
         if c.in_progress.is_none() && c.entries.is_empty() {
@@ -69,6 +69,14 @@ impl CommitScreenState {
             Some(Revert) => l.tr("Revert in progress", "Обратный коммит"),
             None => l.tr("Unmerged files", "Неслитые файлы"),
         };
+        if let Some(Overlay::ConflictResolver(modal)) = &self.overlay {
+            let arrow = if ascii { "<-" } else { "←" };
+            return Some(format!(
+                "{name} · {} {arrow} {}",
+                clean_text(&modal.ours_label),
+                clean_text(&modal.theirs_label)
+            ));
+        }
         let n = c.entries.len();
         let noun = if l == UiLang::En {
             if n == 1 { "conflict" } else { "conflicts" }
@@ -130,38 +138,40 @@ impl CommitScreenState {
             list: None,
         };
         rows.push(row("shelves".into(), String::new(), 0, vec![], 5));
-        if self.collapsed.contains("shelves") {
-            return;
-        }
-        for shelf in &s.shelves {
-            let paths: BTreeSet<_> = shelf
-                .staged_entries
-                .iter()
-                .chain(&shelf.working_entries)
-                .chain(&shelf.untracked_entries)
-                .map(|e| e.path.clone())
-                .collect();
-            rows.push(row(
-                shelf.shelf_id.clone(),
-                clean_text(shelf.title.as_deref().unwrap_or(&shelf.branch)),
-                1,
-                paths.into_iter().collect(),
-                6,
-            ));
+        if !self.collapsed.contains("shelves") {
+            for shelf in &s.shelves {
+                let paths: BTreeSet<_> = shelf
+                    .staged_entries
+                    .iter()
+                    .chain(&shelf.working_entries)
+                    .chain(&shelf.untracked_entries)
+                    .map(|e| e.path.clone())
+                    .collect();
+                rows.push(row(
+                    shelf.shelf_id.clone(),
+                    clean_text(shelf.title.as_deref().unwrap_or(&shelf.branch)),
+                    1,
+                    paths.into_iter().collect(),
+                    6,
+                ));
+            }
         }
         if !s.stashes.is_empty() {
             rows.push(row(
                 "git-stash".into(),
                 format!("git stash ({})", s.stashes.len()),
-                1,
+                0,
                 vec![],
                 9,
             ));
+            if self.collapsed.contains("git-stash") {
+                return;
+            }
             for stash in &s.stashes {
                 rows.push(row(
                     stash.index.to_string(),
                     format!("{}: {}", stash.selector, clean_text(&stash.message)),
-                    2,
+                    1,
                     vec![],
                     10,
                 ));
@@ -227,16 +237,17 @@ impl CommitScreenState {
                 _ => {}
             }
         }
-        if code == K::Char(' ')
-            && self
+        if code == K::Char(' ') {
+            if let Some(row) = self
                 .rows()
                 .get(self.cursor)
-                .is_some_and(|r| r.category == 5)
-        {
-            if !self.collapsed.remove("shelves") {
-                self.collapsed.insert("shelves".into());
+                .filter(|r| matches!(r.category, 5 | 9))
+            {
+                if !self.collapsed.remove(&row.key) {
+                    self.collapsed.insert(row.key.clone());
+                }
+                return true;
             }
-            return true;
         }
         false
     }
@@ -389,11 +400,7 @@ impl CommitScreenState {
                 if self.target_matches(&Target::Shelf(shelf_id)) {
                     self.preview = Some(Preview {
                         title: self.rows()[self.cursor].label.clone(),
-                        diff: files
-                            .into_iter()
-                            .map(|f| format!("{} · {}\n{}", f.rel_path, f.layer, f.diff_text))
-                            .collect::<Vec<_>>()
-                            .join("\n"),
+                        files,
                     });
                 }
             }
@@ -401,7 +408,7 @@ impl CommitScreenState {
                 if self.target_matches(&Target::Stash(index)) {
                     self.preview = Some(Preview {
                         title: format!("stash@{{{index}}}"),
-                        diff,
+                        files: stash_files(&diff),
                     });
                 }
             }
@@ -468,24 +475,56 @@ impl CommitScreenState {
             .border_style(theme.accent());
         let inner = block.inner(area);
         block.render(area, buf);
-        let lines: Vec<_> = preview
-            .diff
-            .lines()
-            .map(|s| {
-                Line::styled(
-                    clean_text(s),
-                    if s.starts_with('+') {
-                        theme.success()
-                    } else if s.starts_with('-') {
-                        theme.danger()
-                    } else {
-                        theme.text()
-                    },
-                )
-            })
-            .collect();
+        let mut lines = Vec::new();
+        for file in &preview.files {
+            let header = format_shelf_file_header(&file.rel_path, &file.layer, None, lang);
+            lines.push(Line::styled(header, theme.title()));
+            diff_render::preview_lines(&mut lines, &file.diff_text, theme, lang);
+        }
         Paragraph::new(lines)
             .scroll((self.diff_scroll, 0))
             .render(inner, buf);
     }
+}
+
+fn format_shelf_file_header(
+    path: &str,
+    layer: &str,
+    hunk_summary: Option<&str>,
+    lang: UiLang,
+) -> String {
+    let label = if layer == "stash" {
+        "git stash"
+    } else {
+        lang.tr("shelved", "отложено")
+    };
+    let mut header = format!("{} · {label}", clean_text(path));
+    if let Some(summary) = hunk_summary {
+        header.push(' ');
+        header.push_str(&clean_text(summary));
+    }
+    header
+}
+fn stash_files(diff: &str) -> Vec<vibe_wt::shelf::ShelfPreviewFile> {
+    let mut files: Vec<vibe_wt::shelf::ShelfPreviewFile> = Vec::new();
+    for line in diff.lines() {
+        let header = line.strip_prefix("diff --git ");
+        if header.is_some() || files.is_empty() {
+            let path = header
+                .and_then(|s| s.rsplit_once(" b/"))
+                .map_or("stash", |(_, p)| p);
+            files.push(vibe_wt::shelf::ShelfPreviewFile {
+                rel_path: path.into(),
+                layer: "stash".into(),
+                diff_text: String::new(),
+            });
+        }
+        if header.is_none() {
+            if let Some(file) = files.last_mut() {
+                file.diff_text.push_str(line);
+                file.diff_text.push('\n');
+            }
+        }
+    }
+    files
 }

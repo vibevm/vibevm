@@ -526,3 +526,72 @@ mod polish_tests {
         }
     }
 }
+
+// Legacy shelf previews are full replacements without @@ ranges.
+pub(super) fn preview_lines(out: &mut Vec<Line<'static>>, diff: &str, t: &Theme, l: UiLang) {
+    let (mut old, mut new) = (1usize, 1usize);
+    let mut started = false;
+    for line in diff.lines() {
+        if let Some(header) = line.strip_prefix("@@ -") {
+            let start = |s: &str| s.split(',').next()?.parse::<usize>().ok();
+            let mut fields = header.split_whitespace();
+            if let (Some(a), Some(b)) = (
+                fields.next().and_then(start),
+                fields.next().and_then(|s| start(s.strip_prefix('+')?)),
+            ) {
+                old = a;
+                new = b;
+            }
+            started = true;
+            out.push(Line::styled(clean_text(line), t.dim()));
+            continue;
+        }
+        if !started {
+            if line.starts_with("--- ")
+                || line.starts_with("index ")
+                || line.starts_with("diff --git ")
+            {
+                continue;
+            }
+            if line.starts_with("+++ ") {
+                started = true;
+                continue;
+            }
+        }
+        let (prefix, style) = match line {
+            "[protected]" => {
+                out.push(Line::styled(
+                    l.tr("Secret masked", "Секрет скрыт"),
+                    t.warning(),
+                ));
+                continue;
+            }
+            "[binary]" => {
+                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
+                continue;
+            }
+            _ if line.starts_with("Binary files ") => {
+                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
+                continue;
+            }
+            _ if line.starts_with('-') => (format!("{old:>4}     "), t.danger()),
+            _ if line.starts_with('+') => (format!("     {new:>4}"), t.success()),
+            _ if line.starts_with(' ') => (format!("{old:>4} {new:>4}"), t.text()),
+            _ => {
+                out.push(Line::styled(clean_text(line), t.dim()));
+                continue;
+            }
+        };
+        started = true;
+        if !line.starts_with('+') {
+            old = old.saturating_add(1);
+        }
+        if !line.starts_with('-') {
+            new = new.saturating_add(1);
+        }
+        out.push(Line::styled(
+            format!("{prefix} {}", clean_text(line)),
+            style,
+        ));
+    }
+}

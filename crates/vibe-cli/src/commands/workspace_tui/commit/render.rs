@@ -85,7 +85,7 @@ impl CommitScreenState {
         if area.is_empty() {
             return;
         }
-        let conflict = self.conflict_banner(lang);
+        let conflict = self.conflict_banner(lang, theme.tier() == Tier::T0);
         let areas = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -106,6 +106,10 @@ impl CommitScreenState {
                 .style(theme.warning())
                 .render(areas[1], buf);
         }
+        if self.conflict_resolver_open() {
+            self.draw_overlay(areas[2].union(areas[3]), buf, theme, lang);
+            return;
+        }
         let narrow = area.width < 64;
         if narrow {
             if self.focus == CommitFocus::Diff {
@@ -121,7 +125,24 @@ impl CommitScreenState {
             self.draw_left(panes[0], buf, theme, lang, submit_key, false);
             self.draw_preview_or_diff(panes[1], buf, theme, lang, false);
         }
-        let hint = if matches!(self.overlay, Some(Overlay::HookOutput { .. })) {
+        let category = if self.focus == CommitFocus::Tree && self.overlay.is_none() {
+            self.rows().get(self.cursor).map(|row| row.category)
+        } else {
+            None
+        };
+        let hint = if category == Some(6) {
+            lang.tr(
+                "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
+                "Enter: вернуть · Del: удалить · F2: меню · Tab: diff · Esc: назад",
+            )
+            .into()
+        } else if category == Some(10) {
+            lang.tr(
+                "Enter: apply · Del: drop · F2: menu · Tab: diff · Esc: back",
+                "Enter: применить · Del: удалить · F2: меню · Tab: diff · Esc: назад",
+            )
+            .into()
+        } else if matches!(self.overlay, Some(Overlay::HookOutput { .. })) {
             lang.tr(
                 "Up/Down: scroll · Esc: close",
                 "↑/↓: прокрутка · Esc: закрыть",
@@ -240,12 +261,9 @@ impl CommitScreenState {
                 7 if row.depth == 0 => lang.tr("Last commit", "Последний коммит"),
                 _ => &row.label,
             };
-            let empty_shelf = row.category == 5
-                && self
-                    .snapshot
-                    .as_ref()
-                    .is_none_or(|s| s.shelves.is_empty() && s.stashes.is_empty());
-            let mark = if row.path.is_some() || empty_shelf || matches!(row.category, 6 | 9 | 10) {
+            let empty_shelf =
+                row.category == 5 && self.snapshot.as_ref().is_none_or(|s| s.shelves.is_empty());
+            let mark = if row.path.is_some() || empty_shelf || matches!(row.category, 6 | 10) {
                 " "
             } else if self.collapsed.contains(&row.key) {
                 if theme.tier() == Tier::T0 {
@@ -266,9 +284,7 @@ impl CommitScreenState {
             let count = if row.category == 5 {
                 format!(
                     " ({})",
-                    self.snapshot
-                        .as_ref()
-                        .map_or(0, |s| s.shelves.len() + s.stashes.len())
+                    self.snapshot.as_ref().map_or(0, |s| s.shelves.len())
                 )
             } else if matches!(row.category, 1 | 4) {
                 format!(" ({})", row.paths.len())
@@ -338,15 +354,17 @@ impl CommitScreenState {
                     legend = true;
                 }
             }
-            let available = inner
-                .width
-                .saturating_sub(Line::raw(format!("{prefix}{suffix}")).width() as u16);
-            let name = if Line::raw(&name).width() > available as usize && row.path.is_some() {
-                format!("{}…", cells(&name, available.saturating_sub(1)))
+            let label = if entry.is_some_and(|e| e.staged_outside_vwt) && row.category != 8 {
+                let available = inner
+                    .width
+                    .saturating_sub(Line::raw(&suffix).width() as u16);
+                format!(
+                    "{}{suffix}",
+                    ellipsis(&format!("{prefix}{name}"), available, theme)
+                )
             } else {
-                name
+                ellipsis(&format!("{prefix}{name}{suffix}"), inner.width, theme)
             };
-            let label = format!("{prefix}{name}{suffix}");
             buf.set_stringn(
                 inner.x,
                 inner.y + y as u16,
@@ -459,4 +477,96 @@ pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
         ChangeKind::Untracked => l.tr("untracked", "неотслеживаемый"),
         _ => l.tr("modified", "изменён"),
     }
+}
+
+pub(super) fn ellipsis(text: &str, width: u16, theme: &Theme) -> String {
+    if Line::raw(text).width() <= width as usize {
+        return text.into();
+    }
+    let dots = if theme.tier() == Tier::T0 {
+        "..."
+    } else {
+        "…"
+    };
+    let limit = width.saturating_sub(Line::raw(dots).width() as u16);
+    let mut prefix = cells(text, limit);
+    prefix.push_str(&" ".repeat(limit as usize - Line::raw(&prefix).width()));
+    prefix + dots
+}
+
+pub(super) fn resolver_hint(
+    layout: super::conflict_resolver::ResolverLayout,
+    width: u16,
+    l: UiLang,
+) -> &'static str {
+    use super::conflict_resolver::ResolverLayout::*;
+    let full = match layout {
+        ThreeColumn => l.tr("n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · ←/→: scroll · Ctrl+S: save · Esc: close", "n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · ←/→: прокрутка · Ctrl+S: сохранить · Esc: закрыть"),
+        TwoColumn => l.tr("s: side · n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S: save · Esc: close", "s: сторона · n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S: сохранить · Esc: закрыть"),
+        OneColumn => l.tr("1/2/3: pane n/p a: ours b: theirs e:edit Ctrl+S Esc: close", "1/2/3: панель n/p a: наше b: их e Ctrl+S Esc: закрыть"),
+    };
+    let medium = l.tr(
+        "s: side · n/p · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S · Esc: close",
+        "s: сторона · n/p · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S · Esc: закрыть",
+    );
+    let compact = if layout == OneColumn {
+        l.tr("1/2/3 · n/p · Esc: close", "1/2/3 · n/p · Esc: закрыть")
+    } else {
+        l.tr(
+            "s: side · n/p · a: ours · b: theirs · 3: both · Esc: close",
+            "s: сторона · n/p · a: наше · b: их · 3: оба · Esc: закрыть",
+        )
+    };
+    [full, medium, compact]
+        .into_iter()
+        .find(|s| Line::raw(*s).width() <= width as usize)
+        .unwrap_or(l.tr("Esc: close", "Esc: закрыть"))
+}
+
+pub(super) fn resolver_status(
+    state: super::conflict_resolver::ChunkResolutionState,
+    kind: super::conflict_resolver::ResolverChunkKind,
+    theme: &Theme,
+    l: UiLang,
+) -> (&'static str, &'static str) {
+    use super::conflict_resolver::{ChunkResolutionState::*, ResolverChunkKind};
+    let mark = if theme.tier() == Tier::T0 { "+" } else { "✓" };
+    match state {
+        Unresolved if kind == ResolverChunkKind::Conflict => ("!", l.tr("conflict", "конфликт")),
+        Unresolved => ("!", l.tr("pending auto", "ждёт авто")),
+        AutoMerged => ("~", l.tr("merged automatically", "слито автоматически")),
+        ResolvedOurs => (mark, l.tr("resolved: ours", "решено: наше")),
+        ResolvedTheirs => (mark, l.tr("resolved: theirs", "решено: их")),
+        ResolvedBoth => (mark, l.tr("resolved: both", "решено: оба")),
+        ResolvedEdited => (mark, l.tr("resolved: edited", "решено: вручную")),
+    }
+}
+pub(super) fn whole_description(
+    kind: vibe_wt::git_client::ConflictFileKind,
+    l: UiLang,
+) -> Option<&'static str> {
+    use vibe_wt::git_client::{ConflictFileKind, ConflictSide};
+    Some(match kind {
+        ConflictFileKind::ModifyDelete {
+            kept_side: ConflictSide::Ours,
+        } => l.tr(
+            "Modify/delete: theirs deleted the file",
+            "Изменение/удаление: их сторона удалила файл",
+        ),
+        ConflictFileKind::ModifyDelete {
+            kept_side: ConflictSide::Theirs,
+        } => l.tr(
+            "Modify/delete: ours deleted the file",
+            "Изменение/удаление: наша сторона удалила файл",
+        ),
+        ConflictFileKind::Binary => l.tr(
+            "Binary conflict: choose a whole file",
+            "Двоичный конфликт: выберите файл целиком",
+        ),
+        ConflictFileKind::Special => l.tr(
+            "Special conflict (symlink or submodule): choose a side",
+            "Особый конфликт (ссылка или подмодуль): выберите сторону",
+        ),
+        _ => return None,
+    })
 }

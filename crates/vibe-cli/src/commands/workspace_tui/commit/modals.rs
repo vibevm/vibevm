@@ -139,10 +139,14 @@ impl CommitScreenState {
             ),
             ConfirmAction::Rollback { selection, known_paths } => {
                 let paths = selection.resolve_selected_paths(known_paths);
-                let mut lines = vec![format!("{}: {}", l.tr("Roll back files", "Откатить файлы"), paths.len())];
-                lines.extend(paths.iter().map(|p| clean_text(p)));
-                if !selection.hunk_selections().is_empty() {
-                    lines.push(l.tr("Partial hunk rollback", "Частичный откат фрагментов").into());
+                let count = super::super::changes::plural_files_for(paths.len(), l);
+                let mut lines = vec![format!("{} {count}?", l.tr("Roll back", "Откатить"))];
+                for p in paths {
+                    let mut line = clean_text(p);
+                    if let (Some(sel),Some(raw)) = (selection.hunk_selections().get(p).filter(|s| !s.is_empty()), self.raw_hunks.get(p)) {
+                        line.push_str(&format!(" ({} {} {} {})", sel.len(), l.tr("of", "из"), raw.len(), l.tr("hunks", "фрагментов")));
+                    }
+                    lines.push(line);
                 }
                 lines.push(l.tr("Reversible via Ctrl+Z / vwt undo", "Обратимо через Ctrl+Z / vwt undo").into());
                 (l.tr("Rollback changes", "Откат изменений"), l.tr("Roll back", "Откатить"), lines)
