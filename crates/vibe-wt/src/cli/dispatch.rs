@@ -9,6 +9,7 @@ mod render_w3;
 mod render_w4;
 mod selection;
 mod startup;
+use super::history_ops;
 mod verbs;
 use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
 use crate::display::{DisplayPolicy, State, safe_text};
@@ -532,6 +533,17 @@ fn dispatch(
         WtCommand::Eval(c) => commands::eval(&cwd, effective_env, &c, policy),
         WtCommand::Step(c) => commands::step(&cwd, effective_env, &c.action, policy, args.offline),
         WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
+        WtCommand::CherryPick(c) => history_ops::cherry_pick(&cwd, c, policy),
+        WtCommand::Revert(c) => history_ops::revert(&cwd, c, policy),
+        WtCommand::Reset(c) => history_ops::reset(&cwd, c, policy),
+        WtCommand::Reword(c) => history_ops::reword(&cwd, c, policy),
+        WtCommand::Drop(c) => history_ops::drop_cli(&cwd, c, policy),
+        WtCommand::Squash(c) if !c.commits.is_empty() => {
+            history_ops::squash_commits_cli(&cwd, c, policy)
+        }
+        WtCommand::Rebase(c) if c.interactive || c.r#continue || c.abort || c.recover => {
+            history_ops::interactive(&cwd, c, policy)
+        }
         WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy, footer),
         WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy, footer),
         WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy, footer),

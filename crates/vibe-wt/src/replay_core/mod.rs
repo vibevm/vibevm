@@ -8,11 +8,17 @@ specmark::scope!(
 /// ```
 pub mod rebase_interactive;
 mod session_store;
+/// Single-operation linear replay plans.
+/// ```
+/// use vibe_wt::replay_core::shortcuts::drop_commits;
+/// ```
+pub mod shortcuts;
 use crate::{
     RepoContext, WtError, WtResult, family::*, git::audit::without_preview_writes, run_git,
 };
 pub use rebase_interactive::*;
 use serde::{Deserialize, Serialize};
+pub use shortcuts::*;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,

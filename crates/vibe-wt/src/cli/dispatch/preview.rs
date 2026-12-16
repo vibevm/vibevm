@@ -26,7 +26,12 @@ pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
         ),
         WtCommand::Diff(c) => c.dry_run,
         WtCommand::Squash(c) => c.dry_run,
-        WtCommand::Rebase(c) => c.dry_run,
+        WtCommand::CherryPick(c) => c.dry_run,
+        WtCommand::Revert(c) => c.dry_run,
+        WtCommand::Reset(c) => c.dry_run,
+        WtCommand::Reword(c) => c.dry_run,
+        WtCommand::Drop(c) => c.dry_run,
+        WtCommand::Rebase(c) => c.dry_run && !c.r#continue && !c.abort && !c.recover,
         WtCommand::Advance(c) => c.dry_run,
         WtCommand::Publish(c) => c.dry_run,
         WtCommand::Swap(c) => c.dry_run,
@@ -109,6 +114,17 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Resources(c) => render_w4::resources(cwd, env, c, yes, false, verbose, policy),
         WtCommand::Prune(c) => prune_command(cwd, env, c, yes, false, policy, false, None),
         WtCommand::Diff(c) => verbs::diff(cwd, env, c, policy),
+        WtCommand::CherryPick(c) => history_ops::cherry_pick(cwd, c, policy),
+        WtCommand::Revert(c) => history_ops::revert(cwd, c, policy),
+        WtCommand::Reset(c) => history_ops::reset(cwd, c, policy),
+        WtCommand::Reword(c) => history_ops::reword(cwd, c, policy),
+        WtCommand::Drop(c) => history_ops::drop_cli(cwd, c, policy),
+        WtCommand::Squash(c) if !c.commits.is_empty() => {
+            history_ops::squash_commits_cli(cwd, c, policy)
+        }
+        WtCommand::Rebase(c) if c.interactive || c.r#continue || c.abort || c.recover => {
+            history_ops::interactive(cwd, c, policy)
+        }
         WtCommand::Squash(c) => verbs::squash(cwd, env, c, policy, false),
         WtCommand::Rebase(c) => verbs::rebase(cwd, env, c, policy, false),
         WtCommand::Advance(c) => verbs::advance(cwd, env, c, policy, false),

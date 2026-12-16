@@ -100,6 +100,12 @@ pub struct DiffArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct SquashArgs {
+    /// Combine a contiguous range instead of squashing the branch.
+    #[arg(long = "commits", value_name = "OID", num_args = 2.., conflicts_with_all = ["target", "edit", "keep_message"])]
+    pub commits: Vec<String>,
+    /// Permit rewriting published commits.
+    #[arg(long, requires = "commits")]
+    pub allow_pushed: bool,
     /// Branch or revision.
     pub target: Option<String>,
     /// Keep message.
@@ -127,6 +133,24 @@ pub struct SquashArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct RebaseArgs {
+    /// Replay an explicit plan onto the target.
+    #[arg(short = 'i', long, conflicts_with_all = ["continue", "abort", "recover"])]
+    pub interactive: bool,
+    /// Ordered action:oid[:message] (repeat for each step).
+    #[arg(long, requires = "interactive")]
+    pub step: Vec<String>,
+    /// Permit rewriting published commits.
+    #[arg(long, requires = "interactive")]
+    pub allow_pushed: bool,
+    /// Resume after resolving conflicts or editing.
+    #[arg(long, conflicts_with_all = ["interactive", "target", "abort", "recover", "dry_run"])]
+    pub r#continue: bool,
+    /// Restore the original checkout.
+    #[arg(long, conflicts_with_all = ["interactive", "target", "continue", "recover", "dry_run"])]
+    pub abort: bool,
+    /// Resume an interrupted session.
+    #[arg(long, conflicts_with_all = ["interactive", "target", "continue", "abort", "dry_run"])]
+    pub recover: bool,
     /// Branch or revision.
     pub target: Option<String>,
     /// Preview without making changes.

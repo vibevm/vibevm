@@ -37,6 +37,8 @@ mod lifecycle;
 mod tests;
 mod trash;
 pub use lifecycle::{ResourcesArgs, ResourcesSubcommand, SleepArgs, WakeArgs};
+mod history_ops;
+pub use history_ops::*;
 mod verbs;
 pub use verbs::{
     AdvanceArgs, ApprovalsArgs, ApprovalsSubcommand, DiffArgs, PublishArgs, RebaseArgs,
@@ -192,6 +194,16 @@ pub enum WtCommand {
     Changelist(ChangelistArgs),
     /// Commit selected changes.
     Commit(CommitArgs),
+    /// Apply commits in the specified order.
+    CherryPick(SequenceArgs),
+    /// Reverse changes introduced by commits.
+    Revert(SequenceArgs),
+    /// Move HEAD and optionally reset the index and worktree.
+    Reset(ResetArgs),
+    /// Replace a commit message and replay descendants.
+    Reword(RewordArgs),
+    /// Remove selected commits and replay descendants.
+    Drop(DropArgs),
     /// Reversibly roll back selected changes.
     Rollback(RollbackArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
