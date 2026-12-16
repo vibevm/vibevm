@@ -14,6 +14,17 @@ pub(super) fn undo_git_client(
         .git_client_payload
         .as_ref()
         .ok_or_else(|| err("missing git client payload"))?;
+    if matches!(e.verb, CherryPick | Revert | Reset | StashDrop) {
+        let p = need(e.worktree_path.as_deref())?;
+        if !paths.contains(&canonicalize_with_parents(p))
+            || (!dry && lock.is_none())
+            || canonicalize_with_parents(&RepoContext::discover(p)?.git_common_dir)
+                != canonicalize_with_parents(&repo.git_common_dir)
+        {
+            return Err(err("wrong history undo context"));
+        }
+        return undo_history(repo, p, e, payload, lock, dry);
+    }
     if let GitClientUndoPayload::TagCreate { worktree_path, .. }
     | GitClientUndoPayload::TagDelete { worktree_path, .. } = payload
     {
@@ -179,6 +190,239 @@ fn undo_tag(
         if !dry {
             repo.git_checked(root, &["update-ref", "--no-deref", reference, oid, ""])?;
         }
+    }
+    Ok(())
+}
+
+use crate::git_client::{ConflictSet, check_obstructions, history_ops::attachment};
+use crate::shelf::{ShelfRestoreOutcome, ShelfStore};
+fn undo_history(
+    r: &RepoContext,
+    p: &Path,
+    e: &JournalEntry,
+    payload: &GitClientUndoPayload,
+    lock: Option<&JournalLockGuard>,
+    dry: bool,
+) -> WtResult<()> {
+    use GitClientUndoPayload as P;
+    let c = &r.git_common_dir;
+    let backup = |reference: &str, oid: &str| -> WtResult<()> {
+        if !reference.starts_with("refs/vwt/backup/")
+            || !e.backup_refs.iter().any(|b| b == reference)
+            || r.git_checked(p, &["rev-parse", "--verify", reference])? != oid
+        {
+            return Err(err("history backup missing or changed"));
+        }
+        r.git_checked(p, &["cat-file", "-e", oid])?;
+        Ok(())
+    };
+    if let P::StashDrop {
+        oid,
+        backup_ref,
+        message,
+        ..
+    } = payload
+    {
+        backup(backup_ref, oid)?;
+        if !dry {
+            r.git_checked(p, &["stash", "store", "-m", message, oid])?;
+        }
+        return Ok(());
+    }
+    let before = need(e.before_oid.as_deref())?;
+    let after = need(e.after_oid.as_deref())?;
+    let branch = &e.branch;
+    let (mode, shelf_id, prior_index_tree, reference) = match payload {
+        P::Reset {
+            mode,
+            shelf_id,
+            prior_index_tree,
+            backup_ref,
+            ..
+        } => (
+            mode.as_str(),
+            shelf_id.clone(),
+            prior_index_tree.clone(),
+            backup_ref,
+        ),
+        P::CherryPick { backup_ref, .. } | P::Revert { backup_ref, .. } => {
+            ("hard", None, None, backup_ref)
+        }
+        _ => return Err(err("invalid history payload")),
+    };
+    backup(reference, before)?;
+    if &attachment(r, p)? != branch {
+        return Err(err("branch attachment changed"));
+    }
+    let set = ConflictSet::inspect(r, p)?;
+    if set.in_progress.is_some() || set.other_in_progress_op.is_some() || !set.entries.is_empty() {
+        return Err(err("active operation prevents history undo"));
+    }
+    let head = r.git_checked(p, &["rev-parse", "HEAD^{commit}"])?;
+    let pending = read_reset_undo(c)?;
+    let fresh = pending.is_none();
+    use ResetUndoStage::*;
+    let mut m = PendingResetUndoMarker {
+        op_id: e.op_id.clone(),
+        worktree_path: p.into(),
+        branch: branch.clone(),
+        before_oid: before.into(),
+        after_oid: after.into(),
+        mode: mode.into(),
+        shelf_id,
+        prior_index_tree,
+        stage: Started,
+    };
+    if let Some(saved) = pending {
+        m.stage = saved.stage;
+        if m != saved || e.verb != Reset {
+            return Err(err("reset undo marker mismatch"));
+        }
+    }
+    let store = ShelfStore::new(c);
+    let save =
+        |m: &PendingResetUndoMarker| journal::json(&c.join("vwt/pending-reset-undo.json"), m);
+    let reference = branch.as_deref().unwrap_or("HEAD");
+    let cas = |to: &str, from: &str| r.git_checked(p, &["update-ref", reference, to, from]);
+    if m.stage == Started {
+        if head != after && (fresh || head != before) {
+            return Err(err("HEAD drift since history operation"));
+        }
+        match mode {
+            "hard" => {
+                // A crash immediately after CAS leaves both tracked layers at the old tip.
+                let clean = |oid: &str| -> WtResult<bool> {
+                    Ok(r.git(
+                        p,
+                        &[
+                            "--no-optional-locks",
+                            "diff",
+                            "--cached",
+                            "--quiet",
+                            oid,
+                            "--",
+                        ],
+                    )?
+                    .success
+                        && r.git(p, &["--no-optional-locks", "diff", "--quiet", "--"])?
+                            .success)
+                };
+                if !(clean(after)? || (!fresh && head == before && clean(before)?)) {
+                    return Err(err("tracked changes prevent undo"));
+                }
+                check_obstructions(r, p, before)?;
+                if let Some(id) = &m.shelf_id {
+                    if store.read_manifest(id)?.base_oid != before {
+                        return Err(err("reset shelf base mismatch"));
+                    }
+                    store.preflight_reset_undo(r, p, id)?;
+                }
+            }
+            "mixed" => {
+                if !r
+                    .git(
+                        p,
+                        &[
+                            "--no-optional-locks",
+                            "diff",
+                            "--cached",
+                            "--quiet",
+                            after,
+                            "--",
+                        ],
+                    )?
+                    .success
+                {
+                    return Err(err("staged changes prevent mixed reset undo"));
+                }
+                if let Some(tree) = &m.prior_index_tree {
+                    r.git_checked(p, &["cat-file", "-e", &format!("{tree}^{{tree}}")])?;
+                }
+            }
+            "soft" => (),
+            _ => return Err(err("unknown reset mode")),
+        }
+        if dry {
+            return Ok(());
+        }
+        if fresh && e.verb == Reset {
+            save(&m)?;
+        }
+        if head == after {
+            cas(before, after)?;
+        }
+        let restore = (|| -> WtResult<()> {
+            if mode == "mixed" {
+                if let Some(tree) = &m.prior_index_tree {
+                    r.git_checked(p, &["read-tree", tree])?;
+                } else {
+                    r.git_checked(p, &["reset", "--mixed", before])?;
+                }
+            }
+            if mode == "hard" {
+                r.git_checked(p, &["reset", "--hard", before])?;
+                if let Some(id) = &m.shelf_id
+                    && !matches!(
+                        store.unshelve_for_reset_undo(r, p, id, false)?,
+                        ShelfRestoreOutcome::Applied { .. }
+                    )
+                {
+                    return Err(err("reset shelf restore conflict"));
+                }
+            }
+            Ok(())
+        })();
+        if e.verb != Reset {
+            if let Err(failure) = restore.and_then(|_| publish(c, p, before, branch.as_deref())) {
+                check_obstructions(r, p, after)?;
+                cas(after, before)?;
+                r.git_checked(p, &["reset", "--hard", after])?;
+                return Err(failure);
+            }
+            return Ok(());
+        }
+        restore?;
+        m.stage = Restored;
+        save(&m)?;
+    } else if head != before {
+        return Err(err("HEAD changed after reset restoration"));
+    }
+    if dry {
+        return Ok(());
+    }
+    if m.stage == Restored {
+        publish(c, p, before, branch.as_deref())?;
+        stamp(c, need(lock)?, e)?;
+        m.stage = Stamped;
+        save(&m)?;
+    } else if e.undone_at_ms.is_none() {
+        return Err(err("reset stamp missing"));
+    }
+    if let Some(id) = &m.shelf_id
+        && store.shelves_dir().join(id).try_exists().map_err(err)?
+    {
+        store.drop_shelf(r, id)?;
+    }
+    clear_session(c, "pending-reset-undo")
+}
+fn publish(c: &Path, p: &Path, oid: &str, branch: Option<&str>) -> WtResult<()> {
+    let store = family::FamilyStore::new(c);
+    if store
+        .read()?
+        .places
+        .values()
+        .any(|v| Path::new(&v.path) == p)
+    {
+        store.change(|doc| {
+            for place in doc.places.values_mut().filter(|v| Path::new(&v.path) == p) {
+                place.head_cursor = Some(family::HeadCursor {
+                    head_oid: Some(oid.into()),
+                    attached_branch: branch.map(|b| family::display_branch_name(b).into()),
+                    reflog_tip_entry: None,
+                });
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }

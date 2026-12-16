@@ -97,19 +97,29 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
                         .map(|d| d.date_naive().to_string())
                         .unwrap_or_default();
                     let mut line = format!(
-                        "{}  {}  ({}, {})",
-                        row.short_oid, row.subject, row.author_name, date
+                        "{}  {}  {}  {}",
+                        row.short_oid, date, row.author_name, row.subject
                     );
                     if let Some(decs) = refs.by_oid.get(&row.oid) {
-                        for d in decs {
-                            line.push_str(&format!(
-                                " [{}{}]",
-                                d.short_name,
-                                d.place_badge
-                                    .as_ref()
-                                    .map(|b| format!(" {b}"))
-                                    .unwrap_or_default()
-                            ));
+                        use crate::git_client::LogRefKind::{Head, LocalBranch};
+                        let labels: Vec<_> = decs
+                            .iter()
+                            .filter(|d| {
+                                d.kind != Head
+                                    || !decs.iter().any(|b| {
+                                        b.kind == LocalBranch
+                                            && (refs.head_branch.as_ref() == Some(&b.short_name)
+                                                || (d.place_badge.is_some()
+                                                    && d.place_badge == b.place_badge))
+                                    })
+                            })
+                            .map(|d| match &d.place_badge {
+                                Some(b) => format!("{} {b}", d.short_name),
+                                None => d.short_name.clone(),
+                            })
+                            .collect();
+                        if !labels.is_empty() {
+                            line.push_str(&format!(" ({})", labels.join(", ")));
                         }
                     }
                     println!("{}", safe_text(&line));

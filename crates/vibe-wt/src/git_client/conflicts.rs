@@ -14,7 +14,7 @@ use std::{
 /// ```
 /// let _ = vibe_wt::git_client::ConflictOpKind::Merge;
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConflictOpKind {
     /// Merge in progress.
     Merge,
@@ -209,7 +209,7 @@ pub fn check_markers_cleared(worktree_root: &Path, rel_path: &str) -> WtResult<V
 /// let _ = vibe_wt::git_client::continue_in_progress_op;
 /// ```
 pub fn continue_in_progress_op(worktree_root: &Path) -> WtResult<ConflictOpKind> {
-    finish(worktree_root, true, true)
+    continue_in_progress_op_outcome(worktree_root).map(|o| o.operation)
 }
 /// State observed under the lease after continuing an operation.
 /// ```
@@ -235,7 +235,14 @@ pub fn continue_in_progress_op_outcome(worktree_root: &Path) -> WtResult<Conflic
         |repo, root, operation, result| {
             let after = match result {
                 Ok(()) => ConflictSet::inspect(repo, root)?,
-                Err(e) if operation == ConflictOpKind::Rebase => {
+                Err(e)
+                    if matches!(
+                        operation,
+                        ConflictOpKind::Rebase
+                            | ConflictOpKind::CherryPick
+                            | ConflictOpKind::Revert
+                    ) =>
+                {
                     match ConflictSet::inspect(repo, root) {
                         Ok(set)
                             if set.in_progress == Some(operation) && !set.entries.is_empty() =>
@@ -292,6 +299,10 @@ fn run_operation<T>(
 ) -> WtResult<T> {
     let repo = RepoContext::discover(worktree_root)?;
     let root = root(&repo)?;
+    use super::history_ops::{PendingHistoryOp, session_lock};
+    let _lock = acquire_lease
+        .then(|| session_lock(&repo.git_common_dir))
+        .transpose()?;
     let _lease = if acquire_lease {
         Some(crate::lease::acquire_mutation_lease_guard(
             &repo.git_common_dir,
@@ -301,7 +312,30 @@ fn run_operation<T>(
     } else {
         None
     };
+    let pending = if acquire_lease {
+        PendingHistoryOp::load(&repo, &root)?
+    } else {
+        None
+    };
     let set = ConflictSet::inspect(&repo, &root)?;
+    if let Some(m) = &pending
+        && set.in_progress != Some(m.kind)
+    {
+        if continuing
+            && set.in_progress.is_none()
+            && set.other_in_progress_op.is_none()
+            && set.entries.is_empty()
+        {
+            let kind = m.kind;
+            if let Some(m) = pending {
+                m.finish(&repo, &root, true)?;
+            }
+            return report(&repo, &root, kind, Ok(()));
+        }
+        return Err(invalid(
+            "pending history operation does not match Git state",
+        ));
+    }
     let op = set.in_progress.ok_or_else(|| {
         invalid(format!(
             "unsupported or absent operation: {:?}",
@@ -352,6 +386,15 @@ fn run_operation<T>(
             code: out.status_code,
         })
     };
+    if let Some(m) = pending {
+        let after = ConflictSet::inspect(&repo, &root)?;
+        if result.is_ok() && after.in_progress.is_none() && after.entries.is_empty() {
+            m.finish(&repo, &root, continuing)?;
+        } else if result.is_err() && continuing && after.entries.is_empty() {
+            let _ = git(&repo, &root, &[op.command(), "--abort"]);
+            m.finish(&repo, &root, false)?;
+        }
+    }
     report(&repo, &root, op, result)
 }
 

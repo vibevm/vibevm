@@ -193,12 +193,46 @@ pub fn drop_git_stash_with_backup(
     }
     let (repo, root) = selected_context(worktree_root)?;
     let _lease = acquire_mutation_lease_guard(&repo.git_common_dir, &root, "retry stash drop")?;
-    let oid = resolve(&root, index)?;
+    use crate::ops_journal::{
+        GitClientUndoPayload, next_op_id, record_git_client_journal, writers::InFlightBackupScope,
+    };
+    let common = &repo.git_common_dir;
+    let _scope = InFlightBackupScope::enter(common)?;
+    let raw = checked(
+        &root,
+        None,
+        None,
+        &[
+            "log",
+            "-g",
+            "-1",
+            "--format=%H%x1f%gs",
+            &format!("stash@{{{index}}}"),
+        ],
+    )?;
+    let (oid, message) = text(&raw)?
+        .trim_end_matches(['\n', '\r'])
+        .split_once("\x1f")
+        .ok_or_else(|| invalid("missing stash reflog entry"))?;
     let backup = crate::ops_journal::backup_refs::create_unified_backup_ref_at_common(
         &repo.git_common_dir,
         &format!("stash-{index}"),
         &oid,
     )?;
     drop_pinned(&root, index, &oid, &backup)?;
+    let payload = GitClientUndoPayload::StashDrop {
+        worktree_path: root.clone(),
+        oid: oid.into(),
+        message: message.into(),
+        backup_ref: backup.clone(),
+    };
+    if let Err(e) = record_git_client_journal(common, next_op_id(), payload, "stash drop") {
+        checked(&root, None, None, &["stash", "store", "-m", message, oid]).map_err(|restore| {
+            invalid(format!(
+                "{e}; stash restore failed: {restore}; backup {backup}"
+            ))
+        })?;
+        return Err(e);
+    }
     Ok(backup)
 }

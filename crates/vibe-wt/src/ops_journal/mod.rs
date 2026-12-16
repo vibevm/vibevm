@@ -8,8 +8,8 @@ pub mod branch_payload;
 mod git_client_payload;
 mod subtree_payload;
 pub use git_client_payload::GitClientUndoPayload;
+pub(crate) use git_client_payload::*;
 use git_client_payload::{persist, validate};
-pub(crate) use git_client_payload::{record_git_client_journal, retire_compensated_entry};
 pub use subtree_payload::*;
 pub(crate) use writers::read_pending_promote_readonly;
 pub use writers::record_subtree_journal;
@@ -88,6 +88,15 @@ pub enum JournalVerb {
     Rollback,
     TagCreate,
     TagDelete,
+    /// Undo a cherry_pick operation.
+    CherryPick,
+    /// Undo a revert operation.
+    Revert,
+    /// Undo a reset operation.
+    Reset,
+    /// Undo a stash_drop operation.
+    StashDrop,
+
     Other(String),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -471,6 +480,7 @@ pub(super) fn gc_expired_history_with_hook(
             .as_secs();
         let expired = |ts| history_secs == 0 || now.saturating_sub(ts) > history_secs;
         let mut report = HistoryGcReport::default();
+        let guards = history_guards(common, &entries)?;
         let total = entries.len();
         entries.retain(|e| {
             in_place.as_ref().is_some_and(|m| {
@@ -488,6 +498,7 @@ pub(super) fn gc_expired_history_with_hook(
                 || own.as_ref().is_some_and(|m| {
                     e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
                 })
+                || guards.iter().any(|g| g.op_id == e.op_id)
                 || !expired(e.created_at_ms / 1000)
         });
         report.expired_journal_entries = total - entries.len();
@@ -495,6 +506,12 @@ pub(super) fn gc_expired_history_with_hook(
             .iter()
             .flat_map(|e| e.backup_refs.iter().cloned())
             .collect();
+        for g in guards {
+            protected.insert(g.backup_ref);
+            if let Some(id) = g.shelf_id {
+                protected.insert(format!("refs/vwt/shelf/{id}"));
+            }
+        }
         protected.extend(in_place.and_then(|m| m.backup_ref));
         if let Some(m) = own {
             protected.extend(m.backup_refs);

@@ -32,6 +32,10 @@ impl Serialize for JournalVerb {
             Amend => "amend",
             Rollback => "rollback",
             TagCreate => "tag_create",
+            CherryPick => "cherry_pick",
+            Revert => "revert",
+            Reset => "reset",
+            StashDrop => "stash_drop",
             TagDelete => "tag_delete",
             Other(s) => s,
         })
@@ -62,6 +66,10 @@ impl<'de> Deserialize<'de> for JournalVerb {
             "amend" => Amend,
             "rollback" => Rollback,
             "tag_create" => TagCreate,
+            "cherry_pick" => CherryPick,
+            "revert" => Revert,
+            "reset" => Reset,
+            "stash_drop" => StashDrop,
             "tag_delete" => TagDelete,
             _ if !s.is_empty()
                 && s.bytes()

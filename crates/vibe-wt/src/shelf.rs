@@ -20,6 +20,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+pub use storage::rename_shelf;
 use storage::*;
 
 /// Manifest version.
@@ -383,7 +384,7 @@ fn atomic_selected_file(root: &Path, path: &str, e: &ShelfEntryKind, bytes: &[u8
     }
     sync_dir(parent)
 }
-fn manifest_paths(m: &ShelfManifest) -> std::collections::BTreeSet<String> {
+pub(crate) fn manifest_paths(m: &ShelfManifest) -> std::collections::BTreeSet<String> {
     m.staged_entries
         .iter()
         .chain(&m.working_entries)

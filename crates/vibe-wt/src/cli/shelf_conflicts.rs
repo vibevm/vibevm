@@ -59,7 +59,7 @@ pub enum ShelfSubcommand {
         shelf_id: String,
         #[arg(long)]
         paths: Vec<String>,
-        #[arg(long)]
+        #[arg(long, alias = "keep")]
         keep_shelf: bool,
         #[arg(long)]
         dry_run: bool,
@@ -268,6 +268,15 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             dry_run,
         } => {
             let shelf_id = resolve_shelf_selector(&repo.git_common_dir, &shelf_id)?;
+            let store = ShelfStore::new(&repo.git_common_dir);
+            let m = store.read_manifest(&shelf_id)?;
+            let all = manifest_paths(&m);
+            let selected: BTreeSet<_> = if paths.is_empty() {
+                all.clone()
+            } else {
+                paths.iter().cloned().collect()
+            };
+            let dir = store.shelves_dir().join(&shelf_id);
             match unshelve_selected(
                 root,
                 &shelf_id,
@@ -277,15 +286,37 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                     dry_run,
                 },
             )? {
-                ShelfRestoreOutcome::Applied { restored_paths } => message(
-                    &json!({"applied": true, "restored_paths": restored_paths, "dry_run": dry_run}),
-                    p,
-                    format!(
-                        "{} {}",
-                        verb(dry_run, "unshelve", "Unshelved"),
-                        plural_files(restored_paths)
-                    ),
-                ),
+                ShelfRestoreOutcome::Applied { restored_paths } => {
+                    let fate = if dry_run {
+                        if keep_shelf || selected != all {
+                            "Shelf would be kept"
+                        } else {
+                            "Shelf would be removed"
+                        }
+                    } else if !dir.try_exists().map_err(bad)? {
+                        "Shelf removed"
+                    } else {
+                        store.read_manifest(&shelf_id)?;
+                        if keep_shelf {
+                            "Shelf kept (--keep)"
+                        } else {
+                            "Shelf kept (remaining paths)"
+                        }
+                    };
+                    emit(
+                        &json!({"applied":true,"restored_paths":restored_paths,"dry_run":dry_run}),
+                        p,
+                        || {
+                            let action = verb(dry_run, "unshelve", "Unshelved");
+                            let count = plural_files(restored_paths);
+                            say(format!("{action} {count}{}", title_suffix(&m.title)));
+                            for path in selected {
+                                say(format!("  {path}"));
+                            }
+                            say(fate);
+                        },
+                    )
+                }
                 ShelfRestoreOutcome::Conflicted { conflicts } => {
                     emit(
                         &json!({"applied": false, "conflicts": conflicts, "dry_run": dry_run}),

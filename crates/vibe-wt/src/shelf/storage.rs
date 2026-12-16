@@ -461,3 +461,44 @@ fn p1a_unit_colliding_gc_pin_ref_is_preserved() {
         a
     );
 }
+
+/// Rename a shelf by its one-based number or ID.
+/// ```
+/// let _ = vibe_wt::shelf::rename_shelf;
+/// ```
+pub fn rename_shelf(
+    worktree_root: &Path,
+    shelf_id: &str,
+    new_title: &str,
+) -> WtResult<ShelfManifest> {
+    let (repo, root) = selected_context(worktree_root)?;
+    ShelfStore::new(&repo.git_common_dir).rename_shelf(&root, shelf_id, new_title)
+}
+impl ShelfStore {
+    /// Atomically replace just the title under the worktree and shelf locks.
+    /// ```
+    /// let _ = vibe_wt::shelf::ShelfStore::rename_shelf;
+    /// ```
+    pub fn rename_shelf(
+        &self,
+        worktree_root: &Path,
+        shelf_id: &str,
+        new_title: &str,
+    ) -> WtResult<ShelfManifest> {
+        let title = new_title.trim();
+        if title.is_empty() || title.chars().count() > 160 {
+            return Err(invalid("expected a title of 1–160 characters"));
+        }
+        let (repo, root) = selected_context(worktree_root)?;
+        if repo.git_common_dir != self.common_dir {
+            return Err(invalid("different repository"));
+        }
+        let _lease = acquire_mutation_lease_guard(&self.common_dir, &root, "retry shelf rename")?;
+        let _lock = self.acquire_shelves_lock()?;
+        let id = resolve_shelf_selector(&self.common_dir, shelf_id)?;
+        let mut m = self.read_manifest(&id)?;
+        m.title = Some(title.into());
+        save_residual(self, &m)?;
+        Ok(m)
+    }
+}

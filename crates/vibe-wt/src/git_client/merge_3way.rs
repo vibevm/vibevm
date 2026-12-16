@@ -60,6 +60,13 @@ pub struct ThreeWayChunk {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ThreeWayFile {
+    /// Original base blob length in bytes, if present.
+    pub base_size: Option<u64>,
+    /// Original ours blob length in bytes, if present.
+    pub ours_size: Option<u64>,
+    /// Original theirs blob length in bytes, if present.
+    pub theirs_size: Option<u64>,
+
     pub rel_path: String,
     pub kind: ConflictFileKind,
     pub eol: String,
@@ -173,8 +180,6 @@ pub fn inspect_three_way_conflict(
         }
         let kind = if special {
             ConflictFileKind::Special
-        } else if blobs.iter().flatten().any(|b| b.contains(&0)) {
-            ConflictFileKind::Binary
         } else if stages[1].is_none() {
             ConflictFileKind::ModifyDelete {
                 kept_side: ConflictSide::Theirs,
@@ -183,6 +188,8 @@ pub fn inspect_three_way_conflict(
             ConflictFileKind::ModifyDelete {
                 kept_side: ConflictSide::Ours,
             }
+        } else if blobs.iter().flatten().any(|b| b.contains(&0)) {
+            ConflictFileKind::Binary
         } else if stages[0].is_none() {
             ConflictFileKind::BothAdded
         } else {
@@ -192,6 +199,8 @@ pub fn inspect_three_way_conflict(
             kind,
             ConflictFileKind::BothModified | ConflictFileKind::BothAdded
         );
+        let [base_size, ours_size, theirs_size] =
+            blobs.each_ref().map(|b| b.as_ref().map(|v| v.len() as u64));
         let mut texts = [None, None, None];
         for (i, b) in blobs.into_iter().enumerate() {
             if let Some(b) = b {
@@ -222,6 +231,9 @@ pub fn inspect_three_way_conflict(
         };
         let [base_text, ours_text, theirs_text] = texts;
         Ok(ThreeWayFile {
+            base_size,
+            ours_size,
+            theirs_size,
             rel_path: rel_path.into(),
             kind,
             eol,
