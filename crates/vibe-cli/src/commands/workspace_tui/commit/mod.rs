@@ -5,6 +5,7 @@ specmark::scope!(
 pub(crate) mod conflict_resolver;
 mod conflict_whole;
 mod modals;
+mod remote_modal;
 mod shelf_view;
 use shelf_view::{Preview, RequestedTarget};
 #[cfg(test)]
@@ -13,6 +14,8 @@ mod tests_w3a;
 mod tests_w3b;
 #[cfg(test)]
 mod tests_w5a_tail;
+#[cfg(test)]
+mod tests_w6b_remote;
 use modals::*;
 mod diff_render;
 mod input;
@@ -71,6 +74,7 @@ pub(crate) enum CommitDiffMode {
     SideBySide,
 }
 enum Overlay {
+    PushPreview(remote_modal::CommitPushModal),
     ConflictResolver(conflict_resolver::ConflictResolverModal),
     RenameShelf {
         shelf_id: String,
@@ -126,13 +130,23 @@ pub(crate) struct CommitScreenState {
     generation: u64,
     cancel: Arc<AtomicBool>,
     busy: bool,
+    commit_button: u8,
+    push_after_commit: bool,
+    ctrl_shift_k: bool,
+    remote_cancel: Arc<AtomicBool>,
+    remote_active: bool,
+    inspecting_push: bool,
 }
 impl Drop for CommitScreenState {
     fn drop(&mut self) {
+        self.reset_remote();
         self.cancel.store(true, Ordering::Release);
     }
 }
 impl CommitScreenState {
+    pub(crate) fn set_ctrl_shift_k(&mut self, confirmed: bool) {
+        self.ctrl_shift_k = confirmed;
+    }
     fn request_rollback(&mut self, selector: bool, lang: UiLang) {
         if self.refuse_mutation(selector, lang) {
             return;
@@ -272,10 +286,12 @@ impl CommitScreenState {
         }
     }
     pub(crate) fn activate(&mut self, root: PathBuf) {
-        if self.busy {
+        if self.busy && self.root.as_ref() == Some(&root) {
             return;
         }
         if self.root.as_ref() != Some(&root) {
+            self.reset_remote();
+            self.commit_button = 0;
             self.amend_req_id = self.amend_req_id.wrapping_add(1);
             self.undo_req_id = self.undo_req_id.wrapping_add(1);
             self.amend = false;
@@ -322,9 +338,6 @@ impl CommitScreenState {
         let Some(reply) = reply else {
             return false;
         };
-        if reply.mutation {
-            self.busy = false;
-        }
         if reply.generation != self.generation {
             return false;
         }

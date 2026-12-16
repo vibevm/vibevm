@@ -2,7 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-use super::{Reply, Snapshot};
+use super::{Arc, AtomicBool, Reply, Snapshot};
 use std::{collections::BTreeSet, path::Path};
 use vibe_wt::{RepoContext, WtResult, family::FamilyStore, git_client::*, shelf::ShelfStore};
 
@@ -17,6 +17,10 @@ pub(crate) enum Mutation {
     AddIgnore { path: String, local_exclude: bool },
 }
 pub(crate) enum Command {
+    InspectPush,
+    RunPush(PushRemoteOptions, Arc<AtomicBool>),
+    RunFetch(Arc<AtomicBool>),
+    RunPull(PullMode, Arc<AtomicBool>),
     LoadSnapshot,
     LoadThreeWay {
         rel_path: String,
@@ -290,6 +294,10 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
 pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
     use vibe_wt::shelf::*;
     match command {
+        Command::InspectPush
+        | Command::RunPush(..)
+        | Command::RunFetch(_)
+        | Command::RunPull(..) => super::remote_modal::run_remote_command(root, command),
         Command::LoadThreeWay { rel_path } => vibe_wt::git::audit::without_preview_writes(|| {
             let repo = RepoContext::discover(root)?;
             inspect_three_way_conflict(&repo, root, &rel_path).map(|f| Reply::ThreeWay(Box::new(f)))

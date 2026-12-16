@@ -136,6 +136,7 @@ impl CommitScreenState {
                 ..
             }))
         ) {
+            self.push_after_commit = false;
             self.overlay = None;
         }
     }
@@ -185,6 +186,18 @@ impl CommitScreenState {
         if key.kind != KeyEventKind::Press {
             return CommitAction::Handled;
         }
+        if self.remote_active && key.code == K::Esc {
+            self.remote_cancel.store(true, Ordering::Release);
+            self.notice = Some("Cancelling remote operation…".into());
+            return CommitAction::Handled;
+        }
+        if self.remote_active || self.inspecting_push {
+            return CommitAction::Handled;
+        }
+        if matches!(self.overlay, Some(Overlay::PushPreview(_))) {
+            self.overlay_key(*key, selector, lang);
+            return CommitAction::Handled;
+        }
         if key.code == K::Char('m') && key.modifiers == M::ALT {
             self.toggle_amend(selector, lang);
             return CommitAction::Handled;
@@ -212,6 +225,16 @@ impl CommitScreenState {
             (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
             (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),
             (K::F(7), M::NONE) if self.focus == CommitFocus::Diff => self.jump_hunk(true),
+            (K::Char('K' | 'k'), mods) if mods == (M::CONTROL | M::SHIFT) => {
+                if self.refuse_mutation(selector, lang) {
+                    return CommitAction::Handled;
+                }
+                if self.disabled_reason(lang).is_none() {
+                    self.submit_and_push(selector, lang);
+                } else {
+                    self.request_push_preview(selector, lang);
+                }
+            }
             (K::Char('k'), M::CONTROL) => self.focus_message(),
             (K::Char('s') | K::Enter, M::CONTROL) => self.submit(selector, lang),
             (K::Char('z'), M::CONTROL) if self.focus != CommitFocus::Message => {
@@ -278,8 +301,15 @@ impl CommitScreenState {
                     self.diff_scroll
                         .saturating_add(if key.code == K::Down { 1 } else { 10 })
             }
+            (K::Left | K::Right, M::NONE) if self.focus == CommitFocus::Buttons => {
+                self.commit_button ^= 1
+            }
             (K::Enter, M::NONE) if self.focus == CommitFocus::Buttons => {
-                self.submit(selector, lang)
+                if self.commit_button == 0 {
+                    self.submit(selector, lang)
+                } else {
+                    self.submit_and_push(selector, lang)
+                }
             }
             _ if self.focus == CommitFocus::Tree => return self.tree_key(*key, selector, lang),
             _ => {}
@@ -347,7 +377,7 @@ impl CommitScreenState {
                     && (*i != 6 || self.can_abort())
                     && (*i < 8 || untracked)
             })
-            .chain([10])
+            .chain([10, 18, 19, 20, 21])
             .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
@@ -496,6 +526,10 @@ impl CommitScreenState {
             4 => self.open_move(),
             5 if self.conflict_active() => self.mutate(Mutation::Continue, selector, lang),
             6 if self.can_abort() => self.danger(DangerAction::Abort, selector, lang),
+            18 => self.start_remote(Command::RunFetch),
+            19 => self.start_remote(|c| Command::RunPull(vibe_wt::git_client::PullMode::Merge, c)),
+            20 => self.start_remote(|c| Command::RunPull(vibe_wt::git_client::PullMode::Rebase, c)),
+            21 => self.request_push_preview(selector, lang),
             10..=17 => self.shelf_menu(index, selector, lang),
             8 | 9 => {
                 if let Some(path) = self.current_path().filter(|_| indices.contains(&index)) {

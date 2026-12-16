@@ -15,10 +15,7 @@ use ratatui_core::{
     text::Line,
     widgets::Widget,
 };
-use ratatui_widgets::{
-    block::Block,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_widgets::{block::Block, paragraph::Paragraph};
 use vibe_wt::git_client::ChangeKind;
 pub(super) struct Row {
     pub key: String,
@@ -141,7 +138,12 @@ impl CommitScreenState {
         } else {
             let panes = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([C::Length((area.width * 38 / 100).clamp(32, 50)), C::Min(0)])
+                .constraints([
+                    C::Length(
+                        (area.width * 38 / 100).clamp(32, if self.ctrl_shift_k { 60 } else { 50 }),
+                    ),
+                    C::Min(0),
+                ])
                 .split(areas[2]);
             self.draw_left(panes[0], buf, theme, lang, submit_key, false);
             self.draw_preview_or_diff(panes[1], buf, theme, lang, false);
@@ -151,7 +153,14 @@ impl CommitScreenState {
         } else {
             None
         };
-        let hint = if matches!(self.overlay, Some(Overlay::Menu(_))) {
+        let hint = if matches!(self.overlay, Some(Overlay::PushPreview(_))) {
+            let hint = "Left/Right: choose · Space: acknowledge · Enter: confirm · Esc: cancel";
+            if ascii {
+                hint.replace("·", "|")
+            } else {
+                hint.into()
+            }
+        } else if matches!(self.overlay, Some(Overlay::Menu(_))) {
             lang.tr(
                 "Up/Down: select · Enter: run · Esc: close",
                 "↑/↓: выбор · Enter: выполнить · Esc: закрыть",
@@ -488,24 +497,14 @@ impl CommitScreenState {
                 .collect::<Vec<_>>(),
         )
         .render(inner, buf);
-        let reason = self
-            .notice
-            .as_deref()
-            .or_else(|| self.disabled_reason(lang))
-            .unwrap_or("");
-        Paragraph::new(format!(
-            "[{}] {} (Alt+M)\n[ {} ({submit_key}) ]\n{}",
-            if self.amend_enabled() { "x" } else { " " },
-            lang.tr("Amend", "Дополнить последний"),
-            if self.amend_enabled() {
-                lang.tr("Amend", "Дополнить")
-            } else {
-                lang.tr("Commit", "Коммит")
-            },
-            clean_text(&self.status_notice(reason, lang))
+        Paragraph::new(super::remote_modal::button_lines(
+            self,
+            areas[2].width,
+            theme,
+            lang,
+            submit_key,
         ))
         .style(theme.accent())
-        .wrap(Wrap { trim: false })
         .render(areas[2], buf);
     }
 }

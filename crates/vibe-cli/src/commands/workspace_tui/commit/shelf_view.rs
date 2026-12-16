@@ -28,7 +28,11 @@ impl Command {
     pub(super) fn is_mutation(&self) -> bool {
         matches!(
             self,
-            Self::RunCommitExt { .. }
+            Self::InspectPush
+                | Self::RunPush(..)
+                | Self::RunFetch(_)
+                | Self::RunPull(..)
+                | Self::RunCommitExt { .. }
                 | Self::RunUndo { .. }
                 | Self::RunRollback { .. }
                 | Self::Mutate { .. }

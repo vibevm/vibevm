@@ -16,7 +16,7 @@ fn short_ref(s: &str) -> String {
             .unwrap_or(s),
     )
 }
-fn menu_labels(l: UiLang) -> [&'static str; 18] {
+fn menu_labels(l: UiLang) -> [&'static str; 22] {
     [
         l.tr("New changelist", "Новый список"),
         l.tr("Rename changelist", "Переименовать список"),
@@ -39,6 +39,10 @@ fn menu_labels(l: UiLang) -> [&'static str; 18] {
         l.tr("Pop stash", "Извлечь stash"),
         l.tr("Drop stash", "Удалить stash"),
         l.tr("Rename", "Переименовать"),
+        "Fetch",
+        "Pull (merge)",
+        "Pull (rebase)",
+        "Push...",
     ]
 }
 pub(super) fn hook_name(error: &str) -> &str {
@@ -240,6 +244,7 @@ impl CommitScreenState {
             return;
         };
         let (title, text) = match overlay {
+            Overlay::PushPreview(modal) => return modal.draw(area, buf, theme),
             Overlay::ConflictResolver(modal) => { modal.draw(area, buf, theme, l); return; }
             Overlay::RenameShelf { input, .. } => (
                 l.tr("Rename shelf", "Переименовать полку").into(),
@@ -365,7 +370,12 @@ impl CommitScreenState {
         let Some(mut overlay) = self.overlay.take() else {
             return;
         };
+        if let Overlay::PushPreview(modal) = overlay {
+            self.push_key(modal, key.code, selector, lang);
+            return;
+        }
         if key.code == K::Esc && key.modifiers == M::NONE {
+            self.push_after_commit = false;
             if matches!(overlay, Overlay::Filter) {
                 self.filter.clear();
             }
@@ -374,6 +384,9 @@ impl CommitScreenState {
         if let Overlay::DangerConfirm(ref mut c) = overlay {
             match key.code {
                 K::Enter => {
+                    if !c.confirm_focused {
+                        self.push_after_commit = false;
+                    }
                     if c.confirm_focused {
                         if let Overlay::DangerConfirm(c) = overlay {
                             self.confirm(c, selector, lang);
@@ -389,7 +402,9 @@ impl CommitScreenState {
             return;
         }
         match &mut overlay {
-            Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => unreachable!(),
+            Overlay::PushPreview(_) | Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => {
+                unreachable!()
+            }
             Overlay::HookOutput { scroll, output, .. } => match key.code {
                 K::Enter => return,
                 K::Up => *scroll = scroll.saturating_sub(1),

@@ -10,6 +10,9 @@ pub(crate) struct Job {
     pub(crate) command: Command,
 }
 pub(crate) enum Reply {
+    PushPreview(vibe_wt::git_client::PushPreview),
+    RemoteDone(String),
+    PullConflict(String),
     Snapshot(Box<Snapshot>),
     ThreeWay(Box<vibe_wt::git_client::ThreeWayFile>),
     ShelfPreview {
@@ -127,6 +130,7 @@ impl CommitScreenState {
             || self.root.as_ref() != Some(&confirmation.root)
             || self.generation != confirmation.generation
         {
+            self.push_after_commit = false;
             return;
         }
         match confirmation.action {
@@ -160,14 +164,17 @@ impl CommitScreenState {
                 self.busy = true;
                 self.enqueue(Command::RunUndo { op_id });
             }
-            _ => {}
+            _ => self.push_after_commit = false,
         }
     }
     pub(super) fn accept_response(&mut self, reply: Response) {
         if reply.generation != self.generation {
             return;
         }
+        let remote = reply.mutation && (self.remote_active || self.inspecting_push);
         if reply.mutation {
+            self.remote_active = false;
+            self.inspecting_push = false;
             self.busy = false;
         }
         let result = match reply.result {
@@ -178,7 +185,20 @@ impl CommitScreenState {
             Err(e) => Err(e),
         };
         match result {
+            Ok(Reply::PushPreview(p)) => {
+                self.overlay = Some(Overlay::PushPreview(remote_modal::CommitPushModal::new(p)));
+            }
+            Ok(Reply::RemoteDone(msg) | Reply::PullConflict(msg)) => {
+                self.notice = Some(msg);
+                self.refresh_remote();
+            }
             Err(e) => {
+                if reply.mutation {
+                    self.push_after_commit = false;
+                }
+                if remote {
+                    self.refresh_remote();
+                }
                 if reply.commit {
                     if e.contains("amend preview drifted") {
                         self.amend_preview = None;
@@ -249,6 +269,11 @@ impl CommitScreenState {
                 }
             }
             Ok(Reply::CommittedExt(report)) => {
+                let push = std::mem::take(&mut self.push_after_commit)
+                    && report
+                        .commit_oid
+                        .as_ref()
+                        .is_some_and(|oid| !oid.trim().is_empty());
                 if let Some(message) = self.submitted_message.take() {
                     self.session_messages.insert(0, message);
                 }
@@ -267,7 +292,9 @@ impl CommitScreenState {
                 self.amend_preview = None;
                 self.message = Default::default();
                 self.selection.clear_all();
-                if let Some(root) = self.root.clone() {
+                if push {
+                    self.request_push_preview(false, UiLang::En);
+                } else if let Some(root) = self.root.clone() {
                     self.activate(root);
                 }
             }
@@ -302,11 +329,19 @@ pub(super) enum DiffItem {
     },
 }
 impl CommitScreenState {
+    pub(super) fn submit_and_push(&mut self, selector: bool, lang: UiLang) {
+        if self.refuse_mutation(selector, lang) {
+            return;
+        }
+        self.push_after_commit = true;
+        self.submit(selector, lang);
+    }
     pub(super) fn submit(&mut self, selector: bool, lang: UiLang) {
         if self.refuse_mutation(selector, lang) {
             return;
         }
         if let Some(reason) = self.disabled_reason(lang) {
+            self.push_after_commit = false;
             self.notice = Some(reason.into());
             return;
         }
@@ -513,6 +548,7 @@ impl CommitScreenState {
 impl CommitScreenState {
     pub(super) fn enqueue(&mut self, command: Command) {
         let Some(root) = self.root.clone() else {
+            self.reset_remote();
             return;
         };
         if self.worker.is_none() {
@@ -520,7 +556,7 @@ impl CommitScreenState {
                 Ok(worker) => self.worker = Some(worker),
                 Err(e) => {
                     self.notice = Some(e.to_string());
-                    self.busy = false;
+                    self.reset_remote();
                     return;
                 }
             }
@@ -538,7 +574,8 @@ impl CommitScreenState {
             match worker.tx.try_send(job) {
                 Err(TrySendError::Full(job)) => self.pending = Some(job),
                 Err(TrySendError::Disconnected(_)) => {
-                    self.busy = false;
+                    self.reset_remote();
+                    self.worker = None;
                     self.notice = Some("Worker disconnected".into());
                 }
                 Ok(()) => {}
