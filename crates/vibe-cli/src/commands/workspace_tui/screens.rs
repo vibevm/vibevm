@@ -63,12 +63,12 @@ impl Screen {
         }
     }
     pub fn is_stub(self) -> bool {
-        matches!(self, Self::Projects | Self::Bookmarks | Self::Log)
+        matches!(self, Self::Projects | Self::Bookmarks)
     }
     pub fn is_slot_screen(self) -> bool {
         matches!(
             self,
-            Self::Files | Self::Commit | Self::Worktrees | Self::Branches
+            Self::Files | Self::Commit | Self::Log | Self::Worktrees | Self::Branches
         )
     }
     pub fn digit(self) -> char {
@@ -118,7 +118,6 @@ impl Screen {
                 "Bookmarks — not available yet",
                 "Закладки — пока недоступно",
             ),
-            Self::Log => l.tr("Log — not available yet", "Журнал — пока недоступно"),
             _ => return None,
         })
     }

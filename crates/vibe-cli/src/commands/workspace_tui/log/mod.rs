@@ -1,3 +1,356 @@
+//! Cached history and UI-side streaming reducer.
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
 pub(crate) mod graph;
+mod input;
+mod modals;
+mod render;
 #[cfg(test)]
 mod tests_graph;
+#[cfg(test)]
+mod tests_screen;
+mod worker;
+use super::{Theme, UiLang, branch_tree::*};
+use graph::*;
+use modals::Overlay;
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::{
+    Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
+};
+pub(crate) use render::LogLayoutMode;
+use std::{
+    cell::Cell,
+    collections::{HashSet, VecDeque},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use vibe_wt::git_client::{CommitDetails, LogCommitRow, LogFilter, LogRefKind, LogRefsSnapshot};
+use worker::{Job, LogWorker, Reply, Request};
+
+pub(crate) enum LogAction {
+    Handled,
+    OpenInFiles(PathBuf),
+}
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Pane {
+    Branches,
+    #[default]
+    Table,
+    Details,
+}
+#[derive(Default, Clone, Copy)]
+struct Geometry {
+    width: u16,
+    height: u16,
+    rows: Rect,
+    start: usize,
+    table_height: usize,
+    details_height: usize,
+    details_rows: usize,
+}
+struct Lanes(GraphLayouter);
+impl Default for Lanes {
+    fn default() -> Self {
+        Self(GraphLayouter::new())
+    }
+}
+#[derive(Default)]
+pub(crate) struct LogScreenState {
+    root: Option<PathBuf>,
+    worker: Option<LogWorker>,
+    query_gen: u64,
+    cancel: Arc<AtomicBool>,
+    pending_query: Option<Job>,
+    streaming: bool,
+    filter: LogFilter,
+    refs: Option<LogRefsSnapshot>,
+    branch_tree_model: Option<BranchTreeModel>,
+    collapsed: HashSet<String>,
+    branches_open: Option<bool>,
+    branch: usize,
+    commits: Vec<LogCommitRow>,
+    lanes: Lanes,
+    graph_rows: Vec<GraphRow>,
+    cursor: usize,
+    marks: Vec<String>,
+    details_pending: Option<(String, Instant)>,
+    details_cache: VecDeque<CommitDetails>,
+    file: usize,
+    scroll: usize,
+    focus: Pane,
+    overlay: Option<Overlay>,
+    notice: Option<(String, String)>,
+    geometry: Cell<Geometry>,
+}
+fn short(oid: &str) -> &str {
+    oid.get(..7).unwrap_or(oid)
+}
+impl Drop for LogScreenState {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+impl LogScreenState {
+    pub(crate) fn captures(&self) -> bool {
+        self.overlay.is_some()
+    }
+    pub(crate) fn worktree_root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+    pub(crate) fn activate(&mut self, root: PathBuf) {
+        if self.root.as_ref() != Some(&root) {
+            self.filter = LogFilter::default();
+            self.collapsed.clear();
+            self.branch = 0;
+            self.focus = Pane::Table;
+        }
+        self.root = Some(root);
+        self.reload();
+    }
+    pub(crate) fn save_filter(&self) -> String {
+        let f = &self.filter;
+        serde_json::to_string(&(
+            &f.branches,
+            f.only_my_family,
+            &f.author,
+            &f.since,
+            &f.until,
+            &f.grep,
+            &f.paths,
+            f.max_count,
+        ))
+        .unwrap_or_default()
+    }
+    pub(crate) fn restore(&mut self, root: PathBuf, saved: &str) {
+        if self.root.as_ref() == Some(&root) && self.save_filter() == saved {
+            return;
+        }
+        if let Ok((branches, only_my_family, author, since, until, grep, paths, max_count)) =
+            serde_json::from_str(saved)
+        {
+            self.filter = LogFilter {
+                branches,
+                only_my_family,
+                author,
+                since,
+                until,
+                grep,
+                paths,
+                max_count,
+            };
+        }
+        self.root = Some(root);
+        self.reload();
+    }
+    fn reset(&mut self, root: PathBuf) {
+        self.cancel.store(true, Ordering::Release);
+        self.cancel = Arc::default();
+        self.query_gen += 1;
+        self.root = Some(root);
+        self.pending_query = None;
+        self.details_pending = None;
+        self.commits.clear();
+        self.graph_rows.clear();
+        self.lanes.0.clear();
+        self.details_cache.clear();
+        self.refs = None;
+        self.branch_tree_model = None;
+        self.marks.clear();
+        self.cursor = 0;
+        self.file = 0;
+        self.scroll = 0;
+        self.overlay = None;
+        self.notice = None;
+        self.streaming = true;
+        let mut g = self.geometry.get();
+        g.rows = Rect::default();
+        self.geometry.set(g);
+    }
+    fn reload(&mut self) {
+        if let Some(root) = self.root.clone() {
+            self.reset(root);
+            self.enqueue(Request::Query(self.filter.clone()));
+        }
+    }
+    fn say(&mut self, en: &str, ru: &str) {
+        self.notice = Some((en.into(), ru.into()));
+    }
+    fn enqueue(&mut self, request: Request) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        if self.worker.is_none() {
+            self.worker = LogWorker::start().ok();
+        }
+        let job = Job {
+            generation: self.query_gen,
+            cancel: self.cancel.clone(),
+            root,
+            request,
+        };
+        self.send(job);
+    }
+    fn send(&mut self, job: Job) {
+        use std::sync::mpsc::TrySendError;
+        match self.worker.as_ref().map(|w| w.tx.try_send(job)) {
+            Some(Ok(())) => {}
+            Some(Err(TrySendError::Full(job))) => match job.request {
+                Request::Query(_) => self.pending_query = Some(job),
+                Request::LoadDetails(oid) => self.details_pending = Some((oid, Instant::now())),
+                _ => self.say("Busy; retry", "Занято, повторите"),
+            },
+            _ => {
+                self.streaming = false;
+                self.say("Worker unavailable", "Не удалось запустить обработчик");
+            }
+        }
+    }
+    pub(crate) fn poll(&mut self) -> bool {
+        if let Some(job) = self.pending_query.take() {
+            self.send(job);
+        }
+        let mut changed = false;
+        for _ in 0..8 {
+            let Some((generation, r)) = self.worker.as_ref().and_then(|w| w.rx.try_recv().ok())
+            else {
+                break;
+            };
+            self.accept(generation, r);
+            changed = true;
+        }
+        if self
+            .details_pending
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_millis(80))
+            && let Some((oid, _)) = self.details_pending.take()
+            && !self.details_cache.iter().any(|d| d.oid == oid)
+        {
+            self.enqueue(Request::LoadDetails(oid));
+            changed = true;
+        }
+        changed
+    }
+    fn accept(&mut self, generation: u64, reply: Reply) {
+        if generation != self.query_gen {
+            return;
+        }
+        match reply {
+            Reply::Refs(refs) => {
+                let items = refs
+                    .by_oid
+                    .values()
+                    .flatten()
+                    .map(|r| {
+                        let (group, glyph_ascii, glyph_unicode) = match r.kind {
+                            LogRefKind::Head => (BranchTreeGroup::Head, "*", "◆"),
+                            LogRefKind::LocalBranch => (BranchTreeGroup::Local, "-", "●"),
+                            LogRefKind::RemoteBranch => (BranchTreeGroup::Remote, ">", "→"),
+                            LogRefKind::Tag => (BranchTreeGroup::Tags, "#", "◇"),
+                        };
+                        BranchTreeItem {
+                            id: r.ref_name.clone(),
+                            group,
+                            label: r.short_name.clone(),
+                            badge: r.place_badge.clone(),
+                            delta: None,
+                            where_label: short(&r.target_oid).into(),
+                            glyph_ascii,
+                            glyph_unicode,
+                            needs_alignment: false,
+                        }
+                    })
+                    .collect();
+                self.branch_tree_model = Some(BranchTreeModel::from_items(items));
+                self.refs = Some(refs);
+                self.branch = self
+                    .branch
+                    .min(self.rows(UiLang::En).len().saturating_sub(1));
+            }
+            Reply::Batch(batch) => {
+                let start = self.commits.is_empty();
+                let inputs: Vec<_> = batch
+                    .iter()
+                    .map(|c| GraphCommitInput {
+                        oid: c.oid.clone(),
+                        parents: c.parents.clone(),
+                    })
+                    .collect();
+                self.graph_rows.extend(self.lanes.0.push_batch(&inputs));
+                self.commits.extend(batch);
+                if start {
+                    self.select(0);
+                }
+            }
+            Reply::Done => self.streaming = false,
+            Reply::Details(d) => self.cache(d),
+            Reply::Jump(oid) => {
+                if let Some(index) = self.commits.iter().position(|c| c.oid == oid) {
+                    self.select(index);
+                    self.focus = Pane::Table;
+                    self.show_table();
+                } else {
+                    self.say(
+                        "Commit filtered out or not loaded",
+                        "Коммит отфильтрован или не загружен",
+                    );
+                }
+            }
+            Reply::Diff(text) => {
+                if self.overlay.is_none() {
+                    self.overlay = Some(Overlay::Diff(text, 0));
+                }
+            }
+            Reply::Preview(id, summary) => {
+                if self.overlay.is_none() {
+                    self.overlay = Some(Overlay::UndoConfirm(id, summary, false));
+                }
+            }
+            Reply::Changed(en, ru) => {
+                self.reload();
+                self.notice = Some((en, ru));
+            }
+            Reply::Error(en, ru) => self.say(en, ru),
+        }
+    }
+    fn rows(&self, l: UiLang) -> Vec<BranchTreeRow> {
+        self.branch_tree_model
+            .as_ref()
+            .map(|m| m.visible_rows(&self.collapsed, "", l))
+            .unwrap_or_default()
+    }
+    fn oid(&self) -> Option<&str> {
+        self.commits.get(self.cursor).map(|c| c.oid.as_str())
+    }
+    fn details(&self) -> Option<&CommitDetails> {
+        let oid = self.oid()?;
+        self.details_cache.iter().find(|d| d.oid == oid)
+    }
+    fn cache(&mut self, d: CommitDetails) {
+        self.details_cache.retain(|c| c.oid != d.oid);
+        self.details_cache.push_front(d);
+        self.details_cache.truncate(64);
+    }
+    fn select(&mut self, i: usize) {
+        self.cursor = i;
+        self.file = 0;
+        self.scroll = 0;
+        self.details_pending = None;
+        if let Some(oid) = self.oid().map(str::to_owned) {
+            if let Some(i) = self.details_cache.iter().position(|c| c.oid == oid) {
+                if let Some(d) = self.details_cache.remove(i) {
+                    self.details_cache.push_front(d);
+                }
+            } else {
+                self.details_pending = Some((oid, Instant::now()));
+            }
+        }
+    }
+    fn open(&self, width: u16) -> bool {
+        self.branches_open.unwrap_or(width >= 128)
+    }
+}

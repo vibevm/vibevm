@@ -240,8 +240,8 @@ pub(crate) fn draw_rows(
         width: where_width,
         ..inner
     };
-    line(inner, 0, buf, theme.dim(), "BRANCH");
-    line(right, 0, buf, theme.dim(), "WHERE");
+    line(inner, 0, buf, theme.dim(), lang.tr("BRANCH", "ВЕТКА"));
+    line(right, 0, buf, theme.dim(), lang.tr("WHERE", "ГДЕ"));
     let selected = rows
         .iter()
         .position(|r| Some(r.key.as_str()) == selected_key);

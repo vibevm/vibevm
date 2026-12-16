@@ -21,7 +21,8 @@ pub(super) fn draw_active_screen(
             app.commit
                 .draw(content, buf, theme, app.lang, app.commit_submit_key_label())
         }
-        Screen::Projects | Screen::Bookmarks | Screen::Log => {
+        Screen::Log => app.log.draw(content, buf, theme, app.lang),
+        Screen::Projects | Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
         Screen::Branches => {
@@ -82,6 +83,18 @@ pub(super) fn handle_active_screen_event(
     event: &Event,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
+    if app.active == Screen::Log {
+        let selector = app.is_selector();
+        if let super::log::LogAction::OpenInFiles(path) = app.log.handle(event, selector, app.lang)
+        {
+            let left = path.parent().unwrap_or(&path).to_owned();
+            app.navigate(
+                Screen::Files,
+                super::NavIntent::OpenFiles { left, right: None },
+            );
+        }
+        return Ok(Control::Changed);
+    }
     if app.active == Screen::Commit {
         let selector = app.is_selector();
         match app.commit.handle(event, selector, app.lang) {
@@ -194,7 +207,8 @@ pub(super) fn handle_active_screen_event(
 pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
         Screen::Commit => app.commit.captures(),
-        Screen::Projects | Screen::Bookmarks | Screen::Log => false,
+        Screen::Log => app.log.captures(),
+        Screen::Projects | Screen::Bookmarks => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
         Screen::Branches => app.branches.captures(),
         Screen::Files => app.files.captures(),

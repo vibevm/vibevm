@@ -115,7 +115,9 @@ fn return_stack_preserves_dual_slots_marks_filter_dedups_and_caps_depth() {
 fn designer_remark5_stubs_never_expose_internal_campaign_ids() {
     assert!(!Screen::Commit.is_stub());
     assert!(Screen::Commit.stub_description(UiLang::En).is_none());
-    for screen in [Screen::Projects, Screen::Bookmarks, Screen::Log] {
+    assert!(!Screen::Log.is_stub());
+    assert!(Screen::Log.stub_description(UiLang::En).is_none());
+    for screen in [Screen::Projects, Screen::Bookmarks] {
         assert!(screen.is_stub());
         for lang in [UiLang::En, UiLang::Ru] {
             let description = screen.stub_description(lang).unwrap();

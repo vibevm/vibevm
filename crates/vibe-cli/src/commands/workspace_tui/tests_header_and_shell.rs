@@ -77,10 +77,7 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
         ] {
             let x = text.find(label).map(|n| text[..n].chars().count()).unwrap() as u16;
             assert_eq!(b[(x, 1)].fg, a.theme.color(screen.block().role()));
-            if screen == Screen::Log {
-                assert!(b[(x, 1)].modifier.contains(Modifier::DIM));
-            }
-            if screen == Screen::Commit {
+            if matches!(screen, Screen::Log | Screen::Commit) {
                 assert!(!b[(x, 1)].modifier.contains(Modifier::DIM));
             }
         }

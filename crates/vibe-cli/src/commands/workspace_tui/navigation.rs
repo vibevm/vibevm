@@ -17,14 +17,18 @@ impl WorkspaceApp {
             screen: self.active,
             reason,
             dual: None,
-            filter: if self.active == Screen::Commit {
+            filter: if self.active == Screen::Log {
+                self.log.save_filter()
+            } else if self.active == Screen::Commit {
                 self.commit.filter.clone()
             } else {
                 String::new()
             },
             columns_mode: false,
             common_dir: self.worktrees.common_dir().cloned(),
-            selected_path: Some(if self.active == Screen::Commit {
+            selected_path: Some(if self.active == Screen::Log {
+                self.log.worktree_root().unwrap_or(&self.root).to_owned()
+            } else if self.active == Screen::Commit {
                 self.commit.worktree_root().unwrap_or(&self.root).to_owned()
             } else {
                 self.root.clone()
@@ -61,6 +65,13 @@ impl WorkspaceApp {
             return false;
         }
         match frame.screen {
+            Screen::Log => self.log.restore(
+                frame
+                    .selected_path
+                    .clone()
+                    .unwrap_or_else(|| self.root.clone()),
+                &frame.filter,
+            ),
             Screen::Commit => {
                 self.commit.activate(
                     frame
@@ -241,6 +252,10 @@ impl WorkspaceApp {
                 Screen::Worktrees if cross => self.refresh_worktrees(None),
                 Screen::Branches => {
                     let _ = self.branches.refresh_from_repo(&self.root);
+                    true
+                }
+                Screen::Log => {
+                    self.log.activate(self.root.clone());
                     true
                 }
                 Screen::Commit => {

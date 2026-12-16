@@ -232,3 +232,27 @@ fn real_tags_are_peeled_navigable_and_cleared() {
     assert!(state.refresh_from_repo(root));
     assert!(state.tags.is_empty());
 }
+
+#[test]
+fn g4b_frozen_log_screen_state_and_layout_exist() {
+    use super::{LogAction, LogLayoutMode, LogScreenState};
+    let state = LogScreenState::default();
+    assert!(!state.captures());
+    assert_eq!(
+        LogLayoutMode::for_size(140, 38, true),
+        LogLayoutMode::ThreePane
+    );
+    assert_eq!(
+        LogLayoutMode::for_size(100, 30, false),
+        LogLayoutMode::TwoPane
+    );
+    assert_eq!(
+        LogLayoutMode::for_size(72, 24, false),
+        LogLayoutMode::Stacked
+    );
+    assert_eq!(
+        LogLayoutMode::for_size(58, 24, false),
+        LogLayoutMode::OnePane
+    );
+    let _ = std::any::type_name::<LogAction>();
+}

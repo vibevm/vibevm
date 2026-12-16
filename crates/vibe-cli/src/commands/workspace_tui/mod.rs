@@ -97,6 +97,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    pub(super) log: log::LogScreenState,
     commit: commit::CommitScreenState,
     contrib: contrib::ContribState,
     composer: contrib_bridge::Composer,
@@ -205,6 +206,7 @@ impl WorkspaceApp {
         let mut app = Self {
             purpose: Purpose::Browse,
             commit: Default::default(),
+            log: Default::default(),
             active,
             last_screen: None,
             contrib: Default::default(),
@@ -257,6 +259,9 @@ impl WorkspaceApp {
         };
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
+        }
+        if active == Screen::Log {
+            app.log.activate(app.root.clone());
         }
         if active == Screen::Commit {
             app.commit.activate(app.root.clone());
@@ -477,6 +482,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
         }
         AppEvent::Tick => {
             let changed = match app.active {
+                Screen::Log => app.log.poll(),
                 Screen::Commit => app.commit.poll(),
                 Screen::Repos => app.repos.poll(),
                 Screen::Network => app.tg.poll(),

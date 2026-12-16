@@ -219,6 +219,27 @@ fn handle_input(
     {
         return Ok(app.file_input(event));
     }
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
+    if let Event::Mouse(mouse) = event
+        && app.active == Screen::Log
+        && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        && mouse.modifiers.is_empty()
+        && !app.log.captures()
+        && !app.help.open
+        && !app.navigation_open()
+        && !app.jobs_open()
+        && !app.cache_open()
+        && !app.composer_open()
+        && !app.file_edit_open()
+        && app.project_picker.is_none()
+        && app.keyboard_modal.is_none()
+        && app.mouse.hits.hit(mouse.column, mouse.row).is_none()
+        && app
+            .log
+            .handle_branch_click(mouse.column, mouse.row, app.lang)
+    {
+        return Ok(Control::Changed);
+    }
     if let Some(result) = super::mouse::handle(event, app) {
         return result;
     }
@@ -294,6 +315,7 @@ fn handle_input(
             && !app.file_edit_open()
         {
             let target = match app.active {
+                Screen::Log => Some(app.log.worktree_root().unwrap_or(&app.root).to_owned()),
                 Screen::Files => Some(app.active_files_cwd()),
                 Screen::Worktrees => app.worktrees.selected_worktree_path(),
                 Screen::Branches => app.branches.selected_node().and_then(|n| {
