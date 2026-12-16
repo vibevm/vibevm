@@ -5,7 +5,7 @@ specmark::scope!(
 use super::*;
 use crate::commands::tree::tui::theme::{Role, Tier};
 use LogLayoutMode::*;
-use ratatui_core::{style::Style, text::Line};
+use ratatui_core::text::Line;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LogLayoutMode {
     ThreePane,
@@ -32,7 +32,7 @@ pub(super) fn caption(s: &str, t: &Theme) -> String {
         s.to_owned()
     }
 }
-fn split(r: Rect, w: u16) -> (Rect, Rect) {
+pub(super) fn split(r: Rect, w: u16) -> (Rect, Rect) {
     let w = w.min(r.width);
     (
         Rect { width: w, ..r },
@@ -60,11 +60,8 @@ fn panes(r: Rect, g: Geometry, open: bool, focus: Pane) -> [Rect; 3] {
     let branch_width = (w.saturating_mul(22) / 100).clamp(24, 34);
     match LogLayoutMode::for_size(w, g.height, open) {
         ThreePane => {
-            let (tree, rest) = split(r, if open { branch_width } else { 0 });
-            let (table, d) = split(
-                rest,
-                rest.width - (w.saturating_mul(30) / 100).clamp(34, 46),
-            );
+            let (tree, rest) = split(r, if open { 24 } else { 0 });
+            let (table, d) = split(rest, rest.width.saturating_sub(38));
             [tree, table, d]
         }
         TwoPane => {
@@ -90,7 +87,7 @@ fn panes(r: Rect, g: Geometry, open: bool, focus: Pane) -> [Rect; 3] {
     }
 }
 // Gregorian day arithmetic, anchored at March 1 to put leap days last.
-fn date(ts: i64) -> String {
+pub(super) fn timestamp(ts: i64, full: bool) -> String {
     let day = ts.div_euclid(86400) + 719468;
     let era = day.div_euclid(146097);
     let d = day.rem_euclid(146097);
@@ -100,7 +97,24 @@ fn date(ts: i64) -> String {
     let day = ordinal - (153 * m + 2) / 5 + 1;
     let month = if m < 10 { m + 3 } else { m - 9 };
     let year = era * 400 + y + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    let date = format!("{year:04}-{month:02}-{day:02}");
+    if full {
+        let seconds = ts.rem_euclid(86400);
+        format!("{date} {:02}:{:02}", seconds / 3600, seconds / 60 % 60)
+    } else {
+        date
+    }
+}
+fn relative(now: i64, ts: i64, w: u16, l: UiLang) -> String {
+    let age = now.saturating_sub(ts);
+    let (n, unit) = match age {
+        0..60 => return l.tr("just now", "только что").into(),
+        60..3600 => (age / 60, l.tr("m", "м")),
+        3600..86400 => (age / 3600, l.tr("h", "ч")),
+        86400..604800 => (age / 86400, l.tr("d", "д")),
+        _ => return timestamp(ts, w >= 16),
+    };
+    format!("{n} {unit} {}", l.tr("ago", "назад"))
 }
 impl LogScreenState {
     pub(crate) fn draw(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
@@ -122,7 +136,7 @@ impl LogScreenState {
         let [tree, table, details] = panes(content, g, open, self.focus);
         if !tree.is_empty() {
             let rows = self.rows(l);
-            draw_branch_tree(
+            draw_branch_tree_with_options(
                 tree,
                 b,
                 t,
@@ -131,12 +145,16 @@ impl LogScreenState {
                 &rows,
                 rows.get(self.branch).map(|r| r.key.as_str()),
                 self.focus == Pane::Branches,
+                BranchTreeOptions {
+                    show_header: false,
+                    show_where: false,
+                },
             );
-            let height = tree.height.saturating_sub(3);
+            let height = tree.height.saturating_sub(2);
             g.start = self
                 .branch
                 .saturating_sub(height.saturating_sub(1) as usize);
-            g.rows = Rect::new(tree.x + 1, tree.y + 2, tree.width.saturating_sub(2), height);
+            g.rows = Rect::new(tree.x + 1, tree.y + 1, tree.width.saturating_sub(2), height);
         }
         if !table.is_empty() {
             g.table_height = table.height.saturating_sub(3) as usize;
@@ -182,14 +200,42 @@ impl LogScreenState {
         if let Some((en, ru)) = &self.notice {
             return l.tr(en, ru).to_owned();
         }
-        let mut parts = vec![
+        let location = if let Some(refs) = &self.refs {
+            let branch = refs
+                .head_branch
+                .as_deref()
+                .unwrap_or(l.tr("detached", "отсоединено"));
+            let place = refs
+                .head_oid
+                .as_ref()
+                .and_then(|oid| refs.by_oid.get(oid))
+                .and_then(|rs| rs.iter().find(|r| r.kind == LogRefKind::Head))
+                .and_then(|r| r.place_badge.as_ref());
+            place.map_or_else(|| branch.to_owned(), |p| format!("{p} : {branch}"))
+        } else {
             self.root
                 .as_deref()
                 .and_then(Path::file_name)
                 .unwrap_or_default()
                 .to_string_lossy()
-                .into_owned(),
-        ];
+                .into_owned()
+        };
+        let n = self.commits.len();
+        let count = if self.streaming {
+            format!("{n} · {}", l.tr("loading", "загрузка"))
+        } else {
+            let ru = match (n % 100, n % 10) {
+                (11..=14, _) => "коммитов",
+                (_, 1) => "коммит",
+                (_, 2..=4) => "коммита",
+                _ => "коммитов",
+            };
+            format!(
+                "{n} {}",
+                l.tr(if n == 1 { "commit" } else { "commits" }, ru)
+            )
+        };
+        let mut parts = vec![location, count];
         if !self.marks.is_empty() {
             parts.push(format!(
                 "{} {}",
@@ -218,20 +264,71 @@ impl LogScreenState {
                 parts.push(format!("{name}: {value}"));
             }
         }
-        parts.push(if self.streaming {
-            l.tr("Streaming…", "Загрузка…").into()
-        } else {
-            format!(
-                "{}: {} {}",
-                l.tr("Loaded", "Загружено"),
-                self.commits.len(),
-                l.tr("commits", "коммитов")
-            )
-        });
         parts.join(" · ")
     }
+    fn badges(&self, oid: &str, width: u16, t: &Theme) -> String {
+        let budget = if width >= 30 { width - 24 } else { width / 3 };
+        let Some(snapshot) = &self.refs else {
+            return String::new();
+        };
+        let Some(refs) = snapshot.by_oid.get(oid) else {
+            return String::new();
+        };
+        let head = refs.iter().find(|r| r.kind == LogRefKind::Head);
+        let attached = snapshot.head_branch.is_some()
+            || head.is_some_and(|h| {
+                h.place_badge.is_some()
+                    && refs.iter().any(|r| {
+                        r.kind == LogRefKind::LocalBranch && r.place_badge == h.place_badge
+                    })
+            });
+        let mut labels = Vec::new();
+        for r in refs {
+            let name = &r.short_name;
+            let label = match r.kind {
+                LogRefKind::Head if attached => continue,
+                LogRefKind::Head => "HEAD".into(),
+                LogRefKind::Tag if t.tier() == Tier::T0 => format!("#{name}"),
+                LogRefKind::Tag => format!("◇ {name}"),
+                _ => {
+                    let place = r.place_badge.as_ref().or_else(|| {
+                        head.filter(|_| {
+                            r.kind == LogRefKind::LocalBranch
+                                && snapshot.head_branch.as_ref() == Some(name)
+                        })
+                        .and_then(|h| h.place_badge.as_ref())
+                    });
+                    place.map_or_else(|| name.clone(), |p| format!("{name} {p}"))
+                }
+            };
+            labels.push(label);
+        }
+        for count in (0..=labels.len().min(2)).rev() {
+            let more = labels.len() - count;
+            let suffix = if more == 0 {
+                String::new()
+            } else {
+                format!("+{more} ")
+            };
+            let mut out = String::new();
+            for name in &labels[..count] {
+                out.push_str(&format!("[{name}] "));
+            }
+            out.push_str(&suffix);
+            if Line::raw(&out).width() <= budget as usize {
+                return out;
+            }
+            if count == 1 && budget as usize >= suffix.len() + 7 {
+                return format!(
+                    "[{}] {suffix}",
+                    ellipsize(&labels[0], budget - suffix.len() as u16 - 3, t)
+                );
+            }
+        }
+        String::new()
+    }
     fn table(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang, author: bool) {
-        let inner = frame(r, b, t, l.tr("Graph + Table", "Граф и коммиты"));
+        let inner = frame(r, b, t, l.tr("Commits", "Коммиты"));
         if inner.is_empty() {
             return;
         }
@@ -242,14 +339,23 @@ impl LogScreenState {
             .iter()
             .skip(start)
             .take(height)
-            .map(|g| g.cells.len() * 2)
+            .map(|g| g.cells.len() + 1)
             .max()
             .unwrap_or(2)
-            .min(12) as u16;
+            .min(14) as u16;
         let (mark, rest) = split(inner, 1);
         let (graph, rest) = split(rest, graph_width);
-        let aw = if author { 10 } else { 0 };
-        let dw = if inner.width >= 38 { 11 } else { 0 };
+        let aw = match inner.width {
+            66.. => 16,
+            54.. => 12,
+            _ if author => 10,
+            _ => 0,
+        };
+        let dw = match inner.width {
+            85.. => 16,
+            38.. => 11,
+            _ => 0,
+        };
         let (subject, rest) = split(rest, rest.width.saturating_sub(aw + dw + 8));
         let (author, rest) = split(rest, aw);
         let (when, hash) = split(rest, dw);
@@ -284,9 +390,8 @@ impl LogScreenState {
                 },
             );
             let g = &self.graph_rows[i];
-            let text = g.render_text(t.tier() == Tier::T0);
-            line(graph, y, b, t.text(), &text);
-            for (j, cell) in g.cells.iter().enumerate().take(graph.width as usize / 2) {
+            let ascii = t.tier() == Tier::T0;
+            for (j, cell) in g.cells.iter().enumerate().take(graph.width as usize) {
                 let role = match cell.lane_color {
                     0 => Role::Accent,
                     1 => Role::Foam,
@@ -296,34 +401,21 @@ impl LogScreenState {
                     5 => Role::Text,
                     _ => Role::Border,
                 };
-                b[(graph.x + 2 * j as u16, graph.y + y)].set_fg(t.color(role));
+                let clipped = j + 1 == graph.width as usize && g.cells.len() > j + 1;
+                let ch = match (clipped, ascii) {
+                    (true, true) => '>',
+                    (true, false) => '…',
+                    (_, true) => cell.ch_ascii,
+                    _ => cell.ch_unicode,
+                };
+                b[(graph.x + j as u16, graph.y + y)]
+                    .set_char(ch)
+                    .set_style(t.text())
+                    .set_fg(t.color(role));
             }
-            let mut badges = String::new();
-            if let Some(refs) = self.refs.as_ref().and_then(|refs| refs.by_oid.get(&c.oid)) {
-                for r in refs {
-                    let prefix = if r.kind == LogRefKind::Tag { "#" } else { "" };
-                    badges.push_str(&format!("[{prefix}{}]", r.short_name));
-                    if let Some(place) = &r.place_badge {
-                        badges.push_str(&format!("[{place}]"));
-                    }
-                }
-            }
-            let label = if badges.is_empty() {
-                c.subject.clone()
-            } else {
-                format!(
-                    "{} {}",
-                    ellipsize(&badges, subject.width.saturating_sub(9), t),
-                    c.subject
-                )
-            };
-            line(
-                subject,
-                y,
-                b,
-                style,
-                &ellipsize(&label, subject.width.saturating_sub(1), t),
-            );
+            let prefix = self.badges(&c.oid, subject.width, t);
+            let label = format!("{prefix}{}", c.subject);
+            line(subject, y, b, style, &ellipsize(&label, subject.width, t));
             line(
                 author,
                 y,
@@ -331,111 +423,14 @@ impl LogScreenState {
                 style,
                 &ellipsize(&c.author_name, aw.saturating_sub(1), t),
             );
-            line(when, y, b, style, &date(c.author_timestamp));
+            line(
+                when,
+                y,
+                b,
+                style,
+                &relative(self.now_epoch_secs, c.author_timestamp, dw, l),
+            );
             line(hash, y, b, style, short(&c.oid));
         }
-    }
-    fn draw_details(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang) -> usize {
-        let inner = frame(r, b, t, l.tr("Details", "Детали"));
-        if inner.is_empty() {
-            return 0;
-        }
-        let Some(d) = self.details() else {
-            if let Some(oid) = self.oid() {
-                line(inner, 0, b, t.dim(), short(oid));
-            }
-            return 0;
-        };
-        let mut rows: Vec<(Style, String)> = Vec::new();
-        let mut wrap = |s: &str| {
-            for source in s.lines() {
-                let mut part = String::new();
-                let mut width = 0;
-                for c in source.chars().filter(|c| !c.is_control()) {
-                    let w = Line::raw(c.to_string()).width();
-                    if width + w > inner.width as usize {
-                        rows.push((t.text(), std::mem::take(&mut part)));
-                        width = 0;
-                    }
-                    part.push(c);
-                    width += w;
-                }
-                rows.push((t.text(), part));
-            }
-        };
-        wrap(short(&d.oid));
-        wrap(&d.oid);
-        wrap(&format!(
-            "{}: {} <{}> {}",
-            l.tr("Author", "Автор"),
-            d.author_name,
-            d.author_email,
-            date(d.author_timestamp)
-        ));
-        if d.committer_name != d.author_name || d.committer_email != d.author_email {
-            wrap(&format!(
-                "{}: {} <{}>",
-                l.tr("Committer", "Коммитер"),
-                d.committer_name,
-                d.committer_email
-            ));
-        }
-        wrap(&format!(
-            "{}: {}",
-            l.tr("Parents", "Родители"),
-            d.parents
-                .iter()
-                .map(|s| short(s))
-                .collect::<Vec<_>>()
-                .join(" ")
-        ));
-        wrap(&d.subject);
-        wrap(&d.body);
-        wrap(&format!(
-            "{}: {}",
-            l.tr("In branches", "В ветках"),
-            d.contained_in_branches.join(", ")
-        ));
-        wrap(&format!(
-            "{}: {}",
-            l.tr("In tags", "В тегах"),
-            d.contained_in_tags.join(", ")
-        ));
-        wrap(&format!(
-            "{} ({})",
-            l.tr("Changed files", "Изменённые файлы"),
-            d.files.len()
-        ));
-        let h = inner.height as usize;
-        let total = rows.len() + d.files.len();
-        let start = self.scroll.min(total.saturating_sub(h));
-        for y in 0..h {
-            let i = start + y;
-            if let Some((style, text)) = rows.get(i) {
-                line(inner, y as u16, b, *style, text);
-            } else if let Some(file) = d.files.get(i - rows.len()) {
-                let status = file.status.chars().next().unwrap_or('?');
-                let style = match status {
-                    'A' => t.success(),
-                    'M' => t.warning(),
-                    'D' => t.danger(),
-                    _ => t.accent(),
-                };
-                let (left, right) = split(inner, 2);
-                line(left, y as u16, b, style, &status.to_string());
-                line(
-                    right,
-                    y as u16,
-                    b,
-                    if self.focus == Pane::Details && i - rows.len() == self.file {
-                        t.selection()
-                    } else {
-                        t.text()
-                    },
-                    &ellipsize(&file.path, right.width, t),
-                );
-            }
-        }
-        total
     }
 }

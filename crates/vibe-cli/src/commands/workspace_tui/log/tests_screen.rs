@@ -84,8 +84,8 @@ fn cached_render_after_removal_all_layouts_languages_tiers() {
                 let text = snapshot(&s, w, h, l, tier);
                 assert!(
                     text.contains("tip")
-                        && text.contains("HEAD")
-                        && text.contains(l.tr("Graph + Table", "Граф и коммиты")),
+                        && !text.contains("[HEAD]")
+                        && text.contains(l.tr("Commits", "Коммиты")),
                     "{text}"
                 );
                 assert!(
@@ -384,4 +384,108 @@ impl LogScreenState {
             );
         }
     }
+}
+
+#[test]
+fn log_table_and_details_at_140_columns() {
+    let tmp = repo();
+    let mut s = loaded(tmp.path());
+    let text = "feat(auth): enforce minimum token length";
+    s.commits[1].subject = text.into();
+    s.commits[0].author_name = "Oleg Chirukhin".into();
+    s.now_epoch_secs = s.commits[0].author_timestamp + 7200;
+    let d = &mut s.details_cache[0];
+    d.author_name = "Oleg Chirukhin".into();
+    d.author_timestamp = 0;
+    let area = Rect::new(0, 0, 140, 38);
+    let mut b = Buffer::empty(area);
+    s.draw(
+        area,
+        &mut b,
+        &Theme::new(PaletteName::RosePine, Tier::T3),
+        En,
+    );
+    assert!(
+        b[(103, 2)]
+            .modifier
+            .contains(ratatui_core::style::Modifier::BOLD)
+    );
+    let view = snapshot(&s, 140, 38, En, Tier::T3);
+    let lines: Vec<_> = view.lines().collect();
+    assert!(lines[1].contains("Commits"));
+    assert!(
+        lines[2]
+            .chars()
+            .skip(28)
+            .collect::<String>()
+            .starts_with("Subject")
+    );
+    assert!(lines[3].contains("Oleg Chirukhin") && lines[3].contains("2 h ago"));
+    assert!(lines[4].contains("token"), "{view}");
+    for bad in [
+        "[redacted]",
+        "[r…",
+        "[HEAD]",
+        "WHERE",
+        "HEAD (1)",
+        "In tags:",
+        &s.commits[0].oid,
+    ] {
+        assert!(!view.contains(bad), "{view}");
+    }
+    assert!(view.contains("Oleg Chirukhin · 1970-01-01 00:00"));
+    assert!(view.contains("body line"));
+    assert!(view.contains(&format!("Commit: {}", short(&s.commits[0].oid))));
+    assert!(view.contains("Changed files (1)"));
+    assert_eq!(s.geometry.get().rows.y, 2);
+    s.branch = 1;
+    assert!(s.handle_branch_click(3, 2, En));
+    assert_eq!(s.branch, 0);
+    assert!(!s.collapsed.is_empty());
+}
+#[test]
+fn badges_and_location_while_streaming() {
+    let tmp = repo();
+    let p = tmp.path();
+    git(p, &["branch", "-m", "feat/auth"]);
+    for tag in ["a", "b", "c"] {
+        git(p, &["tag", tag]);
+    }
+    let mut s = loaded(p);
+    let mut refs = s.refs.take().unwrap();
+    let labels = refs.by_oid.get_mut(&s.commits[0].oid).unwrap();
+    for r in labels {
+        if r.kind != LogRefKind::Tag {
+            r.place_badge = Some("wt1".into());
+        }
+    }
+    s.accept(s.query_gen, Reply::Refs(refs));
+    s.commits[0].subject = "123456789012345678901234567890".into();
+    for _ in 0..3 {
+        s.commits.push(s.commits[1].clone());
+        s.graph_rows.push(s.graph_rows[1].clone());
+    }
+    let view = snapshot(&s, 140, 38, En, Tier::T3);
+    assert!(view.starts_with("wt1 : feat/auth · 5 commits"), "{view}");
+    assert!(
+        !view.contains("Loaded:") && !view.contains(&p.file_name().unwrap().to_string_lossy()[..])
+    );
+    let row = view.lines().nth(3).unwrap();
+    assert!(row.contains("12345678901234567890123"));
+    assert!(!row.contains("[HEAD]"));
+    for (tier, tag, tree) in [(Tier::T3, "[◇ a]", "◇ a"), (Tier::T0, "[#a]", "# a")] {
+        let wide = snapshot(&s, 180, 38, En, tier);
+        let row = wide.lines().nth(3).unwrap();
+        assert!(
+            row.contains(&format!("[feat/auth wt1] {tag} +2 ")),
+            "{wide}"
+        );
+        assert!(
+            wide.lines()
+                .any(|r| r.chars().take(24).collect::<String>().contains(tree))
+        );
+    }
+    assert!(snapshot(&s, 140, 38, Ru, Tier::T3).contains("5 коммитов"));
+    s.streaming = true;
+    assert!(snapshot(&s, 140, 38, En, Tier::T3).starts_with("wt1 : feat/auth · 5 · loading"));
 }

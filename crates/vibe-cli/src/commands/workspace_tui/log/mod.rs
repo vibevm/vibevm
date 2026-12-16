@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod details_render;
 pub(crate) mod graph;
 mod input;
 mod modals;
@@ -67,6 +68,7 @@ pub(crate) struct LogScreenState {
     cancel: Arc<AtomicBool>,
     pending_query: Option<Job>,
     streaming: bool,
+    pub now_epoch_secs: i64,
     filter: LogFilter,
     refs: Option<LogRefsSnapshot>,
     branch_tree_model: Option<BranchTreeModel>,
@@ -147,7 +149,14 @@ impl LogScreenState {
         self.root = Some(root);
         self.reload();
     }
+    fn update_clock(&mut self) {
+        self.now_epoch_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+    }
     fn reset(&mut self, root: PathBuf) {
+        self.update_clock();
         self.cancel.store(true, Ordering::Release);
         self.cancel = Arc::default();
         self.query_gen += 1;
@@ -214,7 +223,9 @@ impl LogScreenState {
         if let Some(job) = self.pending_query.take() {
             self.send(job);
         }
-        let mut changed = false;
+        let old = self.now_epoch_secs;
+        self.update_clock();
+        let mut changed = old / 60 != self.now_epoch_secs / 60;
         for _ in 0..8 {
             let Some((generation, r)) = self.worker.as_ref().and_then(|w| w.rx.try_recv().ok())
             else {
@@ -245,14 +256,14 @@ impl LogScreenState {
                     .by_oid
                     .values()
                     .flatten()
-                    .map(|r| {
+                    .filter_map(|r| {
                         let (group, glyph_ascii, glyph_unicode) = match r.kind {
-                            LogRefKind::Head => (BranchTreeGroup::Head, "*", "◆"),
+                            LogRefKind::Head => return None,
                             LogRefKind::LocalBranch => (BranchTreeGroup::Local, "-", "●"),
                             LogRefKind::RemoteBranch => (BranchTreeGroup::Remote, ">", "→"),
                             LogRefKind::Tag => (BranchTreeGroup::Tags, "#", "◇"),
                         };
-                        BranchTreeItem {
+                        Some(BranchTreeItem {
                             id: r.ref_name.clone(),
                             group,
                             label: r.short_name.clone(),
@@ -262,7 +273,7 @@ impl LogScreenState {
                             glyph_ascii,
                             glyph_unicode,
                             needs_alignment: false,
-                        }
+                        })
                     })
                     .collect();
                 self.branch_tree_model = Some(BranchTreeModel::from_items(items));

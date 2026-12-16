@@ -1,7 +1,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-use super::{Theme, UiLang, repos};
+use super::{Theme, UiLang};
 use crate::commands::tree::tui::theme::Tier;
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Style, widgets::Widget};
 use ratatui_widgets::{block::Block, borders::BorderType};
@@ -36,8 +36,7 @@ pub(crate) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &
 }
 pub(crate) fn ellipsize(text: &str, width: u16, theme: &Theme) -> String {
     use ratatui_core::text::Line;
-    let indent = text.len() - text.trim_start_matches(' ').len();
-    let text = format!("{}{}", " ".repeat(indent), repos::safe_text(text));
+    let text = text.replace(char::is_control, " ");
     if Line::raw(&text).width() <= usize::from(width) {
         return text;
     }
@@ -197,6 +196,19 @@ impl BranchTreeModel {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BranchTreeOptions {
+    pub show_where: bool,
+    pub show_header: bool,
+}
+impl Default for BranchTreeOptions {
+    fn default() -> Self {
+        Self {
+            show_where: true,
+            show_header: true,
+        }
+    }
+}
 pub(crate) fn draw_branch_tree(
     area: Rect,
     buf: &mut Buffer,
@@ -207,11 +219,44 @@ pub(crate) fn draw_branch_tree(
     selected_key: Option<&str>,
     focused: bool,
 ) {
+    draw_branch_tree_with_options(
+        area,
+        buf,
+        theme,
+        lang,
+        title,
+        rows,
+        selected_key,
+        focused,
+        BranchTreeOptions::default(),
+    );
+}
+pub(crate) fn draw_branch_tree_with_options(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    title: &str,
+    rows: &[BranchTreeRow],
+    selected_key: Option<&str>,
+    focused: bool,
+    options: BranchTreeOptions,
+) {
     if area.is_empty() {
         return;
     }
     let inner = frame(area, buf, theme, title);
-    draw_rows(inner, buf, theme, lang, rows, selected_key, focused, &[]);
+    rows_with_options(
+        inner,
+        buf,
+        theme,
+        lang,
+        rows,
+        selected_key,
+        focused,
+        &[],
+        options,
+    );
 }
 
 pub(crate) fn draw_rows(
@@ -224,13 +269,38 @@ pub(crate) fn draw_rows(
     focused: bool,
     family_prefixes: &[String],
 ) {
+    rows_with_options(
+        inner,
+        buf,
+        theme,
+        lang,
+        rows,
+        selected_key,
+        focused,
+        family_prefixes,
+        BranchTreeOptions::default(),
+    );
+}
+fn rows_with_options(
+    inner: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    rows: &[BranchTreeRow],
+    selected_key: Option<&str>,
+    focused: bool,
+    family_prefixes: &[String],
+    options: BranchTreeOptions,
+) {
     let ascii = theme.tier() == Tier::T0;
-    let branch_w = if inner.width >= 44 {
+    let branch_w = if !options.show_where {
+        inner.width
+    } else if inner.width >= 44 {
         ((u32::from(inner.width) * 45 / 100) as u16).clamp(20, 34)
     } else {
         inner.width / 2
     };
-    let where_width = inner.width.saturating_sub(branch_w + 1);
+    let where_width = inner.width.saturating_sub(branch_w.saturating_add(1));
     let left = Rect {
         width: branch_w,
         ..inner
@@ -240,17 +310,20 @@ pub(crate) fn draw_rows(
         width: where_width,
         ..inner
     };
-    line(inner, 0, buf, theme.dim(), lang.tr("BRANCH", "ВЕТКА"));
-    line(right, 0, buf, theme.dim(), lang.tr("WHERE", "ГДЕ"));
+    let offset = u16::from(options.show_header);
+    if options.show_header {
+        line(inner, 0, buf, theme.dim(), lang.tr("BRANCH", "ВЕТКА"));
+        line(right, 0, buf, theme.dim(), lang.tr("WHERE", "ГДЕ"));
+    }
     let selected = rows
         .iter()
         .position(|r| Some(r.key.as_str()) == selected_key);
-    let height = inner.height.saturating_sub(1) as usize;
+    let height = inner.height.saturating_sub(offset) as usize;
     let start = selected
         .unwrap_or(0)
         .saturating_sub(height.saturating_sub(1));
     for (i, row) in rows.iter().enumerate().skip(start).take(height) {
-        let y = (i - start) as u16 + 1;
+        let y = (i - start) as u16 + offset;
         let style = if focused && selected == Some(i) {
             theme.selection()
         } else {

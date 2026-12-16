@@ -27,10 +27,10 @@ fn split_merge_and_root_reuse_lanes() {
         [0, 0, 0, 1, 0, 0]
     );
     assert_eq!(rows[0].render_text(false), "●");
-    assert_eq!(rows[1].render_text(false), "● ╮");
+    assert_eq!(rows[1].render_text(false), "●─╮");
     assert_eq!(rows[2].render_text(false), "● │");
-    assert_eq!(rows[3].render_text(true), "/ *");
-    assert_eq!(rows[4].cells.len(), 1);
+    assert_eq!(rows[3].render_text(true), "| *");
+    assert_eq!(rows[4].render_text(false), "●─╯");
     assert_eq!(rows[4].lane_color, rows[2].lane_color);
     assert_eq!(rows[5].cells.len(), 1);
 }
@@ -43,9 +43,9 @@ fn octopus_and_already_tracked_parents() {
         commit(2, &[3]),
         commit(3, &[]),
     ]);
-    assert_eq!(rows[0].render_text(true), "* + +");
-    assert_eq!(rows[2].commit_lane, 1);
-    assert_eq!(rows[3].commit_lane, 2);
+    assert_eq!(rows[0].render_text(true), "*-+-\\");
+    assert_eq!(rows[2].commit_lane, 0);
+    assert_eq!(rows[3].commit_lane, 0);
     assert_eq!(g.push_batch(&[commit(4, &[])])[0].cells.len(), 1);
     g.push_batch(&[commit(0, &[1, 2, 3])]);
     g.clear();
@@ -75,7 +75,7 @@ fn stress_and_overflow_do_not_replace_pending_parents() {
     let rows = g.push_batch(&history(5000));
     assert_eq!(rows.len(), 5000);
     for row in rows {
-        assert!(row.cells.len() <= 2);
+        assert!(row.cells.len() <= 5);
         assert!(
             row.render_text(true)
                 .bytes()
@@ -95,6 +95,9 @@ fn stress_and_overflow_do_not_replace_pending_parents() {
     );
     assert!(wide[0].render_text(true).ends_with('>'));
     assert!(wide[1].render_text(true).ends_with('@'));
+    assert!(wide[0].overflowed);
+    assert_eq!(wide[1].commit_lane, 199);
+    assert_eq!(g.push_batch(&[commit(201, &[])])[0].commit_lane, 199);
     assert_eq!(wide[2].commit_lane, 30);
     assert_eq!(wide[3].commit_lane, 0);
 }
@@ -255,4 +258,106 @@ fn g4b_frozen_log_screen_state_and_layout_exist() {
         LogLayoutMode::OnePane
     );
     let _ = std::any::type_name::<LogAction>();
+}
+
+#[test]
+fn convergence_and_split_share_horizontal_but_not_vertical_edges() {
+    let input = [
+        commit(0, &[2]),
+        commit(1, &[2]),
+        commit(2, &[3, 4]),
+        commit(3, &[5]),
+        commit(4, &[5]),
+        commit(5, &[]),
+    ];
+    let rows = GraphLayouter::new().push_batch(&input);
+    assert_eq!(rows[2].render_text(false), "●─┴─╮");
+    assert_eq!(rows[2].render_text(true), "*-+-\\");
+    assert_eq!(verify_graph_connectivity(&input, &rows), Ok(()));
+    let mut broken = rows.clone();
+    broken[3].cells[4] = rows[3].cells[2].clone();
+    assert!(verify_graph_connectivity(&input, &broken).is_err());
+    let mut broken = rows.clone();
+    broken[3].cells[2] = rows[3].cells[4].clone();
+    assert!(verify_graph_connectivity(&input, &broken).is_err());
+    let mut broken = rows.clone();
+    broken[2].cells[1].ch_ascii = ' ';
+    assert!(verify_graph_connectivity(&input, &broken).is_err());
+}
+#[test]
+fn git_topological_history_connects_in_both_tiers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.test"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    for branch in ["feat/auth", "feat/auth-ui", "ops/ci-cleanup"] {
+        git(&["checkout", "-b", branch]);
+        git(&["commit", "--allow-empty", "-m", branch]);
+    }
+    git(&["checkout", "main"]);
+    git(&["commit", "--allow-empty", "-m", "main"]);
+    git(&["merge", "--no-ff", "-m", "merge", "ops/ci-cleanup"]);
+    let commits: Vec<_> = git(&[
+        "log",
+        "--topo-order",
+        "--parents",
+        "--all",
+        "--pretty=format:%H %P",
+    ])
+    .lines()
+    .map(|line| {
+        let mut words = line.split_whitespace();
+        GraphCommitInput {
+            oid: words.next().unwrap().into(),
+            parents: words.map(str::to_owned).collect(),
+        }
+    })
+    .collect();
+    let rows = GraphLayouter::new().push_batch(&commits);
+    assert_eq!(verify_graph_connectivity(&commits, &rows), Ok(()));
+    for (ascii, patterns) in [(false, ["│", "●─╮", "●─╯"]), (true, ["|", "*-\\", "*-/"])]
+    {
+        for pattern in patterns {
+            assert!(
+                rows.iter().any(|r| r.render_text(ascii).contains(pattern)),
+                "{pattern}"
+            );
+        }
+    }
+}
+
+#[test]
+fn frozen_g5a3_log_graph_connectivity_api_witness() {
+    let commits = vec![
+        GraphCommitInput {
+            oid: "m1".into(),
+            parents: vec!["p1".into(), "p2".into()],
+        },
+        GraphCommitInput {
+            oid: "p2".into(),
+            parents: vec!["base".into()],
+        },
+        GraphCommitInput {
+            oid: "p1".into(),
+            parents: vec!["base".into()],
+        },
+        GraphCommitInput {
+            oid: "base".into(),
+            parents: vec![],
+        },
+    ];
+    let mut layouter = GraphLayouter::new();
+    let rows = layouter.push_batch(&commits);
+    assert_eq!(verify_graph_connectivity(&commits, &rows), Ok(()));
 }
