@@ -7,6 +7,7 @@ use input::moved;
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::clear::Clear;
 pub(super) enum Overlay {
+    PushPreview(remote_modal::PushModalState),
     HistoryDanger(history_ops::HistoryDangerModal),
     RewordInput(history_ops::Rewrite, String),
     RebaseEditor(rebase_modal::RebaseEditorModal),
@@ -32,6 +33,10 @@ pub(super) enum History {
     Continue,
     Abort,
     Recover,
+    Fetch,
+    PullMerge,
+    PullRebase,
+    Push,
 }
 pub(super) fn edit(value: &mut String, k: KeyEvent) {
     match (k.code, k.modifiers) {
@@ -65,6 +70,17 @@ impl LogScreenState {
             return;
         }
         match &mut o {
+            PushPreview(m) => {
+                if enter {
+                    if self.refuse(selector) || !m.confirm {
+                        return;
+                    }
+                    if let Some(options) = m.build_push_options() {
+                        return self.enqueue(Request::Push(options));
+                    }
+                }
+                m.key(k);
+            }
             HistoryDanger(m) => {
                 if enter {
                     if !self.refuse(selector)
@@ -195,6 +211,7 @@ impl Overlay {
     }
     pub fn bar(&self, l: UiLang) -> &'static str {
         match self {
+            PushPreview(m) => m.bar(l),
             HistoryDanger(..) => l.tr(
                 "Space: toggle · Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel",
                 "Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена",
@@ -235,6 +252,7 @@ impl Overlay {
                 danger_title = format!("{} · {label}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"));
                 (danger_title.as_str(), rows, i)
             }
+            PushPreview(m) => return m.draw(area, b, t, l),
             RebaseEditor(m) => return m.draw(area, b, t, l),
             RewordInput(_, msg) => (
                 l.tr("Commit message", "Сообщение коммита"),

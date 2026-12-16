@@ -117,6 +117,32 @@ fn actions(
             ));
         }
     }
+    list.extend([
+        (
+            l.tr("Remote", "Сеть"),
+            l.tr("Fetch", "Получить"),
+            "",
+            Op(Fetch),
+        ),
+        (
+            "",
+            l.tr("Pull (merge)", "Получить и слить"),
+            "",
+            Op(PullMerge),
+        ),
+        (
+            "",
+            l.tr("Pull (rebase)", "Получить и перебазировать"),
+            "",
+            Op(PullRebase),
+        ),
+        (
+            "",
+            l.tr("Push...", "Отправить..."),
+            if s.ctrl_shift_k { "Ctrl+Shift+K" } else { "" },
+            Op(Push),
+        ),
+    ]);
     list
 }
 pub(super) fn initial(s: &LogScreenState, l: UiLang) -> usize {

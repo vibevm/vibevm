@@ -12,6 +12,10 @@ use std::{
 use vibe_wt::{WtResult, git_client as git, replay_core::*};
 
 pub(super) enum Request {
+    Fetch,
+    Pull(git::PullMode),
+    InspectPush,
+    Push(git::PushRemoteOptions),
     Query(LogFilter),
     CherryPick(Vec<String>),
     Revert(Vec<String>),
@@ -40,7 +44,27 @@ pub(super) enum Request {
     PreviewUndo,
     RunUndo(String),
 }
+impl Request {
+    pub fn is_remote(&self) -> bool {
+        matches!(
+            self,
+            Self::Fetch | Self::Pull(_) | Self::InspectPush | Self::Push(_)
+        )
+    }
+}
+pub(super) enum RemoteReply {
+    PushPreview(git::PushPreview),
+    PullConflict(String, String),
+    Done(String, String),
+    Error(String, String),
+    Cancelled,
+}
 pub(super) enum Reply {
+    Remote {
+        op_id: u64,
+        root: PathBuf,
+        result: RemoteReply,
+    },
     Refs(LogRefsSnapshot),
     RebaseState(
         Option<InteractiveRebaseState>,
@@ -64,6 +88,7 @@ pub(super) enum Reply {
     Error(&'static str, &'static str),
 }
 pub(super) struct Job {
+    pub remote_op_id: Option<u64>,
     pub generation: u64,
     pub root: PathBuf,
     pub cancel: Arc<AtomicBool>,
@@ -81,13 +106,29 @@ impl LogWorker {
             .name("vwt-log-worker".into())
             .spawn(move || {
                 for job in jobs {
-                    if job.cancel.load(Ordering::Acquire) {
+                    if job.remote_op_id.is_none() && job.cancel.load(Ordering::Acquire) {
                         continue;
                     }
                     let send = |r| out.send((job.generation, r)).is_ok();
                     let mut error = Reply::Error("Operation failed", "Операция не выполнена");
                     let root = &job.root;
                     let result = match job.request {
+                        request @ (Request::Fetch
+                        | Request::Pull(_)
+                        | Request::InspectPush
+                        | Request::Push(_)) => {
+                            if let Some(op_id) = job.remote_op_id {
+                                let result = remote(root, request, job.cancel);
+                                if !send(Reply::Remote {
+                                    op_id,
+                                    root: job.root,
+                                    result,
+                                }) {
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                         Request::Query(filter) => {
                             let result = stream(root, &filter, &job.cancel, &send);
                             if result.is_err() {
@@ -406,4 +447,78 @@ pub(super) fn commit_subject(repo: &vibe_wt::RepoContext, oid: &str) -> WtResult
         .next()
         .unwrap_or_default()
         .into())
+}
+
+fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply {
+    use RemoteReply::*;
+    if cancel.load(Ordering::Acquire) {
+        return Cancelled;
+    }
+    let exec = vibe_wt::git::remote_exec::RemoteExecOptions {
+        cancel: Some(cancel.clone()),
+        ..Default::default()
+    };
+    let result = match request {
+        Request::InspectPush => git::preview_push(root, &Default::default()).map(PushPreview),
+        Request::Fetch => git::fetch_remote(
+            root,
+            &git::FetchOptions {
+                exec,
+                ..Default::default()
+            },
+        )
+        .map(|_| Done("Fetch complete".into(), "Данные получены".into())),
+        Request::Pull(mode) => git::pull_remote(
+            root,
+            &git::PullOptions {
+                mode,
+                exec,
+                ..Default::default()
+            },
+        )
+        .map(|r| {
+            if r.halted_conflict {
+                PullConflict(
+                    "Resolve pull conflicts in [3] Commit".into(),
+                    "Разрешите конфликты в [3] Коммит".into(),
+                )
+            } else {
+                Done("Pull complete".into(), "Изменения интегрированы".into())
+            }
+        }),
+        Request::Push(mut options) => {
+            options.exec = exec;
+            git::push_remote(root, &options)
+                .map(|_| Done("Push complete".into(), "Изменения отправлены".into()))
+        }
+        _ => unreachable!(),
+    };
+    // Never echo Git diagnostics: they may contain credentials or server-controlled text.
+    result.unwrap_or_else(|e| {
+        let msg = e.to_string();
+        let (en, ru) = if msg.contains("result uncertain") {
+            (
+                "Push result uncertain, reconcile with vwt fetch before retrying",
+                "Результат отправки неизвестен, выполните vwt fetch перед повтором",
+            )
+        } else if cancel.load(Ordering::Acquire) {
+            return Cancelled;
+        } else if msg.contains("rejected") || msg.contains("stale info") {
+            (
+                "Push rejected; fetch and review again",
+                "Отправка отклонена, обновите данные и проверьте снова",
+            )
+        } else if msg.contains("reviewed branch") {
+            (
+                "Branch or commit changed; review again",
+                "Ветка или коммит изменились, проверьте снова",
+            )
+        } else {
+            (
+                "Remote operation failed; check remote and repository state",
+                "Ошибка сетевой операции, проверьте репозиторий и подключение",
+            )
+        };
+        Error(en.into(), ru.into())
+    })
 }

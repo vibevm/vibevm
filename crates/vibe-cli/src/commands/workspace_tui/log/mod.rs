@@ -9,6 +9,7 @@ mod input;
 mod modals;
 mod modals_menu;
 pub(super) mod rebase_modal;
+mod remote_modal;
 mod render;
 #[cfg(test)]
 mod tests_graph;
@@ -38,10 +39,11 @@ use std::{
     time::{Duration, Instant},
 };
 use vibe_wt::git_client::{CommitDetails, LogCommitRow, LogFilter, LogRefKind, LogRefsSnapshot};
-use worker::{Job, LogWorker, Reply, Request};
+use worker::{Job, LogWorker, RemoteReply, Reply, Request};
 
 pub(crate) enum LogAction {
     Handled,
+    OpenCommit,
     OpenInFiles(PathBuf),
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,12 @@ impl Default for Lanes {
 pub(crate) struct LogScreenState {
     root: Option<PathBuf>,
     worker: Option<LogWorker>,
+    ctrl_shift_k: bool,
+    open_commit: bool,
+    remote_op_id: u64,
+    remote_root: Option<PathBuf>,
+    remote_cancel: Arc<AtomicBool>,
+    remote_busy: bool,
     query_gen: u64,
     cancel: Arc<AtomicBool>,
     pending_query: Option<Job>,
@@ -105,10 +113,24 @@ fn short(oid: &str) -> &str {
 }
 impl Drop for LogScreenState {
     fn drop(&mut self) {
+        self.invalidate_remote();
         self.cancel.store(true, Ordering::Release);
     }
 }
 impl LogScreenState {
+    pub(crate) fn set_ctrl_shift_k(&mut self, confirmed: bool) {
+        self.ctrl_shift_k = confirmed;
+    }
+    pub(crate) fn take_open_commit(&mut self) -> bool {
+        std::mem::take(&mut self.open_commit)
+    }
+    fn invalidate_remote(&mut self) {
+        self.remote_cancel.store(true, Ordering::Release);
+        self.remote_op_id += 1;
+        self.remote_busy = false;
+        self.remote_root = None;
+        self.open_commit = false;
+    }
     pub(crate) fn captures(&self) -> bool {
         self.overlay.is_some()
     }
@@ -121,6 +143,9 @@ impl LogScreenState {
             self.collapsed.clear();
             self.branch = 0;
             self.focus = Pane::Table;
+        }
+        if self.root.as_ref() != Some(&root) {
+            self.invalidate_remote();
         }
         self.root = Some(root);
         self.reload();
@@ -156,6 +181,9 @@ impl LogScreenState {
                 paths,
                 max_count,
             };
+        }
+        if self.root.as_ref() != Some(&root) {
+            self.invalidate_remote();
         }
         self.root = Some(root);
         self.reload();
@@ -210,9 +238,24 @@ impl LogScreenState {
         if self.worker.is_none() {
             self.worker = LogWorker::start().ok();
         }
+        let remote_op_id = if request.is_remote() {
+            if self.remote_busy {
+                return self.say("Remote busy", "Сетевая операция уже запущена");
+            }
+            self.remote_op_id += 1;
+            self.remote_cancel = Arc::default();
+            Some(self.remote_op_id)
+        } else {
+            None
+        };
         let job = Job {
+            remote_op_id,
             generation: self.query_gen,
-            cancel: self.cancel.clone(),
+            cancel: if remote_op_id.is_some() {
+                self.remote_cancel.clone()
+            } else {
+                self.cancel.clone()
+            },
             root,
             request,
         };
@@ -220,7 +263,13 @@ impl LogScreenState {
     }
     fn send(&mut self, job: Job) {
         use std::sync::mpsc::TrySendError;
+        let remote = job.remote_op_id.is_some();
         match self.worker.as_ref().map(|w| w.tx.try_send(job)) {
+            Some(Ok(())) if remote => {
+                self.remote_busy = true;
+                self.remote_root = self.root.clone();
+                self.notice = None;
+            }
             Some(Ok(())) => {}
             Some(Err(TrySendError::Full(job))) => match job.request {
                 Request::Query(_) => self.pending_query = Some(job),
@@ -261,10 +310,39 @@ impl LogScreenState {
         changed
     }
     fn accept(&mut self, generation: u64, reply: Reply) {
-        if generation != self.query_gen {
-            return;
-        }
         match reply {
+            Reply::Remote {
+                op_id,
+                root,
+                result,
+            } => {
+                if op_id != self.remote_op_id || Some(&root) != self.remote_root.as_ref() {
+                    return;
+                }
+                self.remote_busy = false;
+                self.remote_root = None;
+                match result {
+                    RemoteReply::Cancelled => {
+                        self.say("Remote operation cancelled", "Сетевая операция отменена")
+                    }
+                    RemoteReply::Error(en, ru) => self.notice = Some((en, ru)),
+                    RemoteReply::PushPreview(p) => {
+                        self.notice = None;
+                        self.overlay =
+                            Some(Overlay::PushPreview(remote_modal::PushModalState::new(p)));
+                    }
+                    RemoteReply::PullConflict(en, ru) => {
+                        self.open_commit = true;
+                        self.reload();
+                        self.notice = Some((en, ru));
+                    }
+                    RemoteReply::Done(en, ru) => {
+                        self.reload();
+                        self.notice = Some((en, ru));
+                    }
+                }
+            }
+            _ if generation != self.query_gen => return,
             Reply::RebaseState(s, subjects, badge) => {
                 self.rebase_state = s;
                 self.rebase_step_subjects = subjects;
@@ -420,3 +498,5 @@ impl LogScreenState {
         self.branches_open.unwrap_or(width >= 128)
     }
 }
+#[cfg(test)]
+mod tests_w6b_remote;

@@ -236,6 +236,17 @@ impl LogScreenState {
         );
     }
     fn strip(&self, l: UiLang) -> String {
+        if let Some((en, ru)) = &self.notice {
+            return l.tr(en, ru).to_owned();
+        }
+        if self.remote_busy {
+            return l
+                .tr(
+                    "Remote operation in progress · Esc: cancel",
+                    "Сетевая операция… · Esc: отмена",
+                )
+                .into();
+        }
         if let Some(s) = &self.rebase_state {
             let place = self
                 .rebase_place_badge
@@ -247,9 +258,6 @@ impl LogScreenState {
                 s.branch,
                 l.tr("rebasing", "перебазирование")
             );
-        }
-        if let Some((en, ru)) = &self.notice {
-            return l.tr(en, ru).to_owned();
         }
         let location = if let Some(refs) = &self.refs {
             let branch = refs

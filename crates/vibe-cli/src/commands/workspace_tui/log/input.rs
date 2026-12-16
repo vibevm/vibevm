@@ -130,7 +130,18 @@ impl LogScreenState {
         if !matches!(action, Compare | Working) && self.refuse(selector) {
             return;
         }
+        if self.remote_busy {
+            return self.say(
+                "Remote operation in progress",
+                "Сетевая операция выполняется",
+            );
+        }
+        use vibe_wt::git_client::PullMode;
         match action {
+            Fetch => return self.enqueue(Request::Fetch),
+            PullMerge => return self.enqueue(Request::Pull(PullMode::Merge)),
+            PullRebase => return self.enqueue(Request::Pull(PullMode::Rebase)),
+            Push => return self.enqueue(Request::InspectPush),
             Continue => return self.enqueue(Request::ContinueRebase),
             Recover => return self.enqueue(Request::RecoverRebase),
             Abort => {
@@ -182,6 +193,13 @@ impl LogScreenState {
     }
     pub(super) fn action(&mut self, code: K, m: M, selector: bool, l: UiLang) -> LogAction {
         match (code, m) {
+            (K::Char('K' | 'k'), mods) if mods == (M::CONTROL | M::SHIFT) => {
+                self.history(modals::History::Push, selector)
+            }
+            (K::Esc, M::NONE) if self.remote_busy => {
+                self.remote_cancel.store(true, Ordering::Release);
+                self.say("Cancelling remote operation…", "Отмена сетевой операции…");
+            }
             (K::Char('t') | K::F(8), M::NONE) | (K::Char('z'), M::CONTROL)
                 if self.refuse(selector) => {}
             (K::Tab, M::NONE) => self.cycle(false),
