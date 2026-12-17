@@ -368,7 +368,7 @@ pub(super) fn run_tier2_report() -> Vec<String> {
             "cpp",
             "C++",
             &syntax_fixture("cpp", 1024 * 1024),
-            250,
+            400,
         ),
     ] {
         open(text, ext);

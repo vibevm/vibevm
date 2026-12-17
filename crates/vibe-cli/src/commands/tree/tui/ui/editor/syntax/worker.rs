@@ -110,6 +110,7 @@ struct Engine {
     query: Arc<Query>,
     pure_lf_crlf: bool,
     cursor: QueryCursor,
+    buckets: Vec<SegmentRow>,
     baseline: Option<(u64, Tree, Rope)>,
 }
 
@@ -126,12 +127,18 @@ impl Engine {
             parser,
             query,
             cursor,
+            buckets: Vec::new(),
             baseline: None,
             pure_lf_crlf: false,
         })
     }
 
-    fn edited_tree(&mut self, req: &SyntaxRequest, stop: &dyn Fn() -> bool) -> Option<Tree> {
+    fn edited_tree(
+        &mut self,
+        req: &SyntaxRequest,
+        dirty: &mut Vec<tree_sitter::Range>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Tree> {
         let (version, tree, rope) = self.baseline.as_ref()?;
         let n = usize::try_from(req.demand.version.checked_sub(*version)?).ok()?;
         let edits = req.edits.get(req.edits.len().checked_sub(n)?..)?;
@@ -148,13 +155,24 @@ impl Engine {
             // Include the preceding CR in case the edit removed its LF.
             self.pure_lf_crlf &=
                 standard_breaks(&rope, e.start_char.saturating_sub(1)..e.new_end_char);
-            tree.edit(&InputEdit {
+            let edit = InputEdit {
                 start_byte: e.start_byte,
                 old_end_byte: e.old_end_byte,
                 new_end_byte: e.new_end_byte,
                 start_position,
                 old_end_position,
                 new_end_position: point(&rope, e.new_end_byte, self.pure_lf_crlf),
+            };
+            tree.edit(&edit);
+            // Earlier journal entries must be compared in final coordinates.
+            for range in dirty.iter_mut() {
+                edit.edit_range(range);
+            }
+            dirty.push(tree_sitter::Range {
+                start_byte: edit.start_byte,
+                end_byte: edit.new_end_byte,
+                start_point: edit.start_position,
+                end_point: edit.new_end_position,
             });
         }
         Some(tree)
@@ -171,8 +189,10 @@ impl Engine {
         let start = Instant::now();
         let cold_stop = || stale() || start.elapsed() >= Duration::from_secs(2);
         let mut cache = SyntaxLineCache::default();
+        let mut dirty = Vec::new();
+        let mut previous = Vec::new();
         if self.baseline.as_ref().is_none_or(|(v, _, _)| *v != version) {
-            let old = self.edited_tree(req, &cold_stop);
+            let old = self.edited_tree(req, &mut dirty, &cold_stop);
             let stop =
                 || cold_stop() || (old.is_some() && start.elapsed() >= Duration::from_millis(500));
             if stop() {
@@ -207,17 +227,32 @@ impl Engine {
             if old.is_none() {
                 self.pure_lf_crlf = standard_breaks(rope, 0..rope.len_chars());
             }
+            if let Some(old) = &old
+                && self.baseline.as_ref()?.2.len_lines() == rope.len_lines()
+            {
+                dirty.extend(old.changed_ranges(&tree));
+                previous = std::mem::take(&mut self.buckets);
+            }
+            // Never reuse buckets left behind by a cancelled refresh.
+            self.buckets.clear();
             self.baseline = Some((version, tree, rope.clone()));
             if stop() {
                 return None;
             }
         }
+        let previous = if previous.is_empty() {
+            &self.buckets
+        } else {
+            &previous
+        };
         let tree = &self.baseline.as_ref()?.1;
         let rows = req.visible.start.saturating_sub(8).min(rope.len_lines())
             ..req.visible.end.saturating_add(8).min(rope.len_lines());
-        if !rows.is_empty() {
+        let collect = |cursor: &mut QueryCursor,
+                       rows: Range<usize>,
+                       candidates: &mut [Vec<Candidate>]| {
             let visible = rope.line_to_byte(rows.start)..rope.line_to_byte(rows.end);
-            self.cursor.set_byte_range(visible.clone());
+            cursor.set_byte_range(visible.clone());
             let mut ticks = 0u8;
             let mut progress = |_: &tree_sitter::QueryCursorState| {
                 ticks = ticks.wrapping_add(1);
@@ -228,7 +263,7 @@ impl Engine {
                 }
             };
             let options = QueryCursorOptions::new().progress_callback(&mut progress);
-            let mut captures = self.cursor.captures_with_options(
+            let mut captures = cursor.captures_with_options(
                 &self.query,
                 tree.root_node(),
                 |node: tree_sitter::Node| {
@@ -246,7 +281,6 @@ impl Engine {
                 .collect();
             let ascii = rope.len_bytes() == rope.len_chars();
             let scalar = |byte| if ascii { byte } else { rope.byte_to_char(byte) };
-            let mut candidates = vec![Vec::new(); rows.len()];
             let mut count = 0;
             let mut islands = super::injections::Islands::default();
             let mut emit = |bytes: Range<usize>, token, rule| {
@@ -316,45 +350,90 @@ impl Engine {
                 emit(node.byte_range(), token, rule)?;
             }
             drop(captures);
-            if self.cursor.did_exceed_match_limit() || cold_stop() {
+            if cursor.did_exceed_match_limit() || cold_stop() {
                 return None;
             }
             islands.highlight(rope, visible, &cold_stop, emit)?;
+            // Kotlin's scanner consumes explicit statement separators as hidden
+            // _semi tokens. Fill gaps only: strings and comments always win.
+            if self.key.language.as_str() == "builtin.kotlin" {
+                for (bound, spans) in bounds.into_iter().zip(candidates) {
+                    for (i, ch) in rope.slice(bound).chars().enumerate() {
+                        if ch == ';' {
+                            count += 1;
+                            if count > 100_000 {
+                                return None;
+                            }
+                            spans.push(Candidate {
+                                range: i..i + 1,
+                                token: SyntaxToken::Punctuation,
+                                size: usize::MAX,
+                                rule: 0,
+                            });
+                        }
+                    }
+                }
+            }
+            Some(())
+        };
+        if !rows.is_empty() {
+            let mut candidates = vec![Vec::new(); rows.len()];
+            collect(&mut self.cursor, rows.clone(), &mut candidates)?;
             for (row, spans) in rows.zip(candidates) {
                 cache
                     .lines
-                    .insert(row, normalize(spans, self.key.language.as_str()));
+                    .insert(row, normalize(&spans, self.key.language.as_str()));
             }
         }
         let colors = Arc::make_mut(&mut cache.sampled);
         colors.lines = rope.len_lines();
         for (&line, runs) in &cache.lines {
-            let mut segments = Segments::default();
-            for run in runs
-                .iter()
-                .take_while(|r| r.local_chars.start < SOURCE_COLS)
-            {
-                segments.add(run.local_chars.clone(), run.token);
-            }
-            colors.exact.insert(line, segments.tokens);
+            colors.exact.insert(line, segments(rope, line, runs));
         }
-        // Refresh every representative even when an edit leaves the line count
-        // unchanged: opening a comment can invalidate the entire suffix.
-        let root = tree.root_node();
-        let mut cursor = root.walk();
-        for row in representatives(colors.lines) {
-            if stale() {
+        let mut scratch = Vec::new();
+        for (index, row) in representatives(colors.lines).enumerate() {
+            if cold_stop() {
                 return None;
             }
-            colors
-                .buckets
-                .push(colors.exact.get(&row).copied().unwrap_or_else(|| {
-                    cursor.reset(root);
-                    sample_line(&mut cursor, rope, row)
-                }));
+            let tokens = if let Some(tokens) = colors.exact.get(&row) {
+                *tokens
+            } else if let Some(tokens) = previous.get(index)
+                && !dirty.iter().any(|r| {
+                    r.start_byte < rope.line_to_byte(row + 1)
+                        && r.end_byte >= rope.line_to_byte(row)
+                })
+            {
+                *tokens
+            } else if rope.line(row).chars().all(char::is_whitespace) {
+                SegmentRow::default()
+            } else {
+                scratch.clear();
+                collect(
+                    &mut self.cursor,
+                    row..row + 1,
+                    std::slice::from_mut(&mut scratch),
+                )?;
+                segments(rope, row, &normalize(&scratch, self.key.language.as_str()))
+            };
+            colors.buckets.push(tokens);
         }
+        self.buckets.clone_from(&colors.buckets);
         Some(cache)
     }
+}
+
+fn segments(rope: &Rope, row: usize, runs: &[TokenRun]) -> SegmentRow {
+    if rope.line(row).chars().all(char::is_whitespace) {
+        return SegmentRow::default();
+    }
+    let mut segments = Segments::default();
+    for run in runs
+        .iter()
+        .take_while(|r| r.local_chars.start < SOURCE_COLS)
+    {
+        segments.add(run.local_chars.clone(), run.token);
+    }
+    segments.tokens
 }
 
 #[derive(Default)]
@@ -381,66 +460,6 @@ impl Segments {
             start = end;
         }
     }
-}
-
-fn sample_line(cursor: &mut tree_sitter::TreeCursor<'_>, rope: &Rope, row: usize) -> SegmentRow {
-    use SyntaxToken::*;
-    let base = rope.line_to_byte(row);
-    let limit = rope.line_to_byte(row + 1).min(base + SOURCE_COLS * 4);
-    let mut segments = Segments::default();
-    let line = rope.line(row);
-    let ascii = line.len_bytes() == line.len_chars();
-    let col = |byte: usize| {
-        let local = byte.clamp(base, limit) - base;
-        if ascii {
-            local
-        } else {
-            line.byte_to_char(local)
-        }
-    };
-    'walk: while base < limit {
-        // Rust comments can have delimiter children but no content child.
-        // Descending into a missing closing delimiter would skip every interior row.
-        while cursor.node().child_count() != 0
-            && !cursor.node().kind().contains("comment")
-            && cursor.goto_first_child_for_byte(base).is_some()
-        {}
-        let node = cursor.node();
-        if node.start_byte() >= limit || col(node.start_byte()) >= SOURCE_COLS {
-            break;
-        }
-        let kind = node.kind();
-        let token = if kind.contains("comment") || kind == "/*" || kind == "*/" {
-            Comment
-        } else if kind.contains("string") || kind.contains("char_literal") {
-            String
-        } else if kind.contains("integer") || kind.contains("float") || kind == "number" {
-            Number
-        } else if kind.contains("type_identifier") || kind == "primitive_type" {
-            Type
-        } else if kind.contains("identifier") {
-            Variable
-        } else if !node.is_named() && kind.starts_with(char::is_alphabetic) {
-            Keyword
-        } else if matches!(
-            kind,
-            "=" | "->" | "=>" | "&" | "+" | "-" | "*" | "/" | "!" | ">" | "<" | "&&" | "||"
-        ) {
-            Operator
-        } else {
-            Punctuation
-        };
-        segments.add(col(node.start_byte())..col(node.end_byte()), token);
-        if node.end_byte() >= limit {
-            break;
-        }
-        while !cursor.goto_next_sibling() {
-            if !cursor.goto_parent() {
-                break 'walk;
-            }
-        }
-    }
-    segments.tokens
 }
 
 fn standard_breaks(rope: &Rope, range: Range<usize>) -> bool {
@@ -486,7 +505,7 @@ struct Candidate {
     rule: usize,
 }
 
-fn normalize(spans: Vec<Candidate>, language: &str) -> Vec<TokenRun> {
+fn normalize(spans: &[Candidate], language: &str) -> Vec<TokenRun> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let mut events = Vec::with_capacity(spans.len() * 2);
     for (i, s) in spans.iter().enumerate() {

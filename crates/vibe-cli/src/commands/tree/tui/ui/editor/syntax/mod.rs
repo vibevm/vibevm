@@ -93,6 +93,79 @@ mod tests {
                 ],
             ),
         ];
+        check_tokens(cases);
+    }
+
+    #[test]
+    fn supplemented_literals_and_symbols() {
+        use SyntaxToken::*;
+        check_tokens(&[
+            (
+                "a.c",
+                "bool f() { return true || false; }",
+                &[
+                    ("true", Constant),
+                    ("false", Constant),
+                    ("{", Punctuation),
+                    ("||", Operator),
+                ],
+            ),
+            (
+                "a.cpp",
+                "auto x = nullptr; int n = 3 >> 1;",
+                &[("nullptr", Constant), (">>", Operator)],
+            ),
+            (
+                "A.java",
+                "class A { int[] x = null; int y = 8 >>> 1; }",
+                &[("[", Punctuation), ("null", Constant), (">>>", Operator)],
+            ),
+            (
+                "a.py",
+                "xs = [False, None]; y = xs[0]",
+                &[("[", Punctuation), (";", Punctuation), ("False", Constant)],
+            ),
+            (
+                "a.go",
+                "package p\nfunc f() { x := 3 &^ 1; y := nil }",
+                &[("&^", Operator), (";", Punctuation), ("nil", Constant)],
+            ),
+            (
+                "a.sh",
+                "[[ x == y ]] || false;",
+                &[
+                    ("[[", Punctuation),
+                    ("==", Operator),
+                    ("||", Operator),
+                    ("false", Constant),
+                    (";", Punctuation),
+                ],
+            ),
+            (
+                "Dockerfile",
+                "FROM rust:1\nCMD [\"x\", \"y\"]\n",
+                &[(":", Punctuation), ("[", Punctuation), (",", Punctuation)],
+            ),
+            ("a.html", "<p id=\"x\">ok</p>", &[("=", Operator)]),
+            (
+                "a.sql",
+                "SELECT NULL FROM t ORDER BY a ASC;",
+                &[("NULL", Constant), ("ASC", Keyword)],
+            ),
+            (
+                "a.js",
+                "const x = true ? null : false;",
+                &[("?", Operator), (":", Punctuation), ("null", Constant)],
+            ),
+            (
+                "a.css",
+                "p[id] { color: red; }",
+                &[("[", Punctuation), ("]", Punctuation)],
+            ),
+        ]);
+    }
+
+    fn check_tokens(cases: &[(&str, &str, &[(&str, SyntaxToken)])]) {
         for &(path, text, checks) in cases {
             let doc = TextDocument::from_str(text, Some(path.into()));
             let mut session = SyntaxSession::new(LanguageRegistry::builtin_core());
@@ -116,6 +189,43 @@ mod tests {
     }
 
     #[test]
+    fn offscreen_edits_match_cold_buckets() {
+        use crate::commands::tree::tui::ui::editor::SelectionSet;
+        let mut text = "let value = 42;\n".repeat(80);
+        let mut doc = TextDocument::from_str(&text, Some("a.rs".into()));
+        let mut session = SyntaxSession::new(LanguageRegistry::builtin_core());
+        session.attach(&doc, OpenClass::Full, text.len(), 0..5);
+        let wait = |session: &mut SyntaxSession| {
+            let start = Instant::now();
+            while session.has_pending() {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                session.poll_replies();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            session.sampled_line_tokens().unwrap()
+        };
+        let mut before = wait(&mut session);
+        let pos = text.rfind("value").unwrap();
+        for (range, replacement) in [(pos..pos + 5, "VALUE"), (0..0, "/*"), (0..2, "")] {
+            text.replace_range(range.clone(), replacement);
+            let _ = doc.replace_range(
+                range,
+                replacement,
+                SelectionSet::point(0),
+                SelectionSet::point(0),
+                "edit",
+            );
+            session.on_document_edited(&doc, 0..5);
+            let after = wait(&mut session);
+            let mut cold = SyntaxSession::new(LanguageRegistry::builtin_core());
+            cold.attach(&doc, OpenClass::Full, text.len(), 0..5);
+            assert_ne!(before.buckets, after.buckets);
+            assert_eq!(after.buckets, wait(&mut cold).buckets);
+            before = after;
+        }
+    }
+
+    #[test]
     fn includes_typescript_license() {
         assert!(THIRD_PARTY_SYNTAX_NOTICES.contains("tree-sitter-typescript"));
         assert!(THIRD_PARTY_SYNTAX_NOTICES.contains("Max Brunsfeld"));
@@ -130,3 +240,6 @@ mod w1c_perf_fix_tests;
 
 #[cfg(test)]
 mod w2_all19_languages_tests;
+
+#[cfg(test)]
+mod w2_premerge_ac_tests;

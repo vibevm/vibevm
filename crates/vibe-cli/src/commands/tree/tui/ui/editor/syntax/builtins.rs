@@ -38,6 +38,25 @@ pub(super) fn grammar(id: &LanguageId) -> Option<Language> {
     )
 }
 
+const BRACKETS: &str = r#"["(" ")" "[" "]" "{" "}"] @punctuation.bracket"#;
+const DELIMITERS: &str = r#"["," ";" "." ":"] @punctuation.delimiter"#;
+const C_EXTRA: &str = r#"[(true) (false)] @constant.builtin
+[">=" "<=" "<<" ">>" "/" "%" "!" "~" "^" "|" "?" ":" "*=" "/=" "%=" "&=" "|=" "^=" "<<=" ">>=" "..."] @operator
+["[[" "]]"] @punctuation.bracket
+["," "::"] @punctuation.delimiter"#;
+const JAVA_EXTRA: &str = r#"["=" "==" "!=" "<" "<=" ">" ">=" "&&" "||" "!" "+" "-" "*" "/" "%"
+    "+=" "-=" "*=" "/=" "%=" "&" "|" "^" "~" "<<" ">>" ">>>" "++" "--" "?" ":" "->"
+    "&=" "|=" "^=" "<<=" ">>=" ">>>=" "..."] @operator
+["," ";" "." "::"] @punctuation.delimiter"#;
+const JS_EXTRA: &str = r#"["?" "..."] @operator
+":" @punctuation.delimiter"#;
+const BASH_EXTRA: &str = r#"["[[" "]]" "((" "))" "$(" "${" "$((" "$["] @punctuation.bracket
+[";" ";;" ";&" ";;&" ","] @punctuation.delimiter
+["=" "==" "!=" "=~" "||" "&" "!" "<<" "<<<" "<<-" "|&" "&>" "&>>" ">&" "<&" ">|"
+    "+" "-" "*" "/" "%" "**" "++" "--" "<=" ">=" "^" "~" "?" ":" "+=" "-=" "*=" "/="
+    "%=" "**=" "<<=" ">>=" "&=" "|=" "^="] @operator
+((command_name) @constant.builtin (#any-of? @constant.builtin "true" "false"))"#;
+
 const JSON: &str = r#"(pair key: (string) @type)
 (string) @string"#;
 
@@ -72,21 +91,31 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, 
                 "=>" "->" ".." "..=" "?"] @operator"#,
             "(char_literal) @string\n(boolean_literal) @constant.builtin\n[(integer_literal) (float_literal)] @number",
         ],
-        "builtin.typescript" => &[TS, JS],
-        "builtin.tsx" => &[TS, JSX, JS],
+        "builtin.typescript" => &[TS, JS, JS_EXTRA],
+        "builtin.tsx" => &[TS, JSX, JS, JS_EXTRA],
         "builtin.go" => &[
             tree_sitter_go::HIGHLIGHTS_QUERY,
-            r#"["(" ")" "[" "]" "{" "}"] @punctuation.bracket"#,
+            BRACKETS,
+            DELIMITERS,
+            r#"["&^" "&^="] @operator"#,
         ],
-        "builtin.python" => &[tree_sitter_python::HIGHLIGHTS_QUERY],
-        "builtin.java" => &[tree_sitter_java::HIGHLIGHTS_QUERY],
+        "builtin.python" => &[
+            tree_sitter_python::HIGHLIGHTS_QUERY,
+            BRACKETS,
+            DELIMITERS,
+            r#""@" @operator"#,
+        ],
+        "builtin.java" => &[tree_sitter_java::HIGHLIGHTS_QUERY, BRACKETS, JAVA_EXTRA],
         "builtin.kotlin" => &[include_str!("kotlin_highlights.scm")],
-        "builtin.c" => &[tree_sitter_c::HIGHLIGHT_QUERY],
+        "builtin.c" => &[tree_sitter_c::HIGHLIGHT_QUERY, BRACKETS, C_EXTRA],
         "builtin.cpp" => &[
             tree_sitter_c::HIGHLIGHT_QUERY,
             tree_sitter_cpp::HIGHLIGHT_QUERY,
+            BRACKETS,
+            C_EXTRA,
+            r#"["<=>" "->*" ".*"] @operator"#,
         ],
-        "builtin.bash" => &[tree_sitter_bash::HIGHLIGHT_QUERY],
+        "builtin.bash" => &[tree_sitter_bash::HIGHLIGHT_QUERY, BRACKETS, BASH_EXTRA],
         "builtin.toml" => &[
             TOML,
             tree_sitter_toml_ng::HIGHLIGHTS_QUERY
@@ -95,19 +124,40 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, 
                 .1,
         ],
         "builtin.yaml" => &[YAML, tree_sitter_yaml::HIGHLIGHTS_QUERY],
-        "builtin.json" => &[JSON, tree_sitter_json::HIGHLIGHTS_QUERY],
+        "builtin.json" => &[
+            JSON,
+            tree_sitter_json::HIGHLIGHTS_QUERY,
+            r#"["{" "}" "[" "]"] @punctuation.bracket
+["," ":"] @punctuation.delimiter"#,
+        ],
         "builtin.xml" => &[tree_sitter_xml::XML_HIGHLIGHT_QUERY],
         "builtin.dtd" => &[tree_sitter_xml::DTD_HIGHLIGHT_QUERY],
         "builtin.html" => &[
             tree_sitter_html::HIGHLIGHTS_QUERY,
             "(quoted_attribute_value) @string",
             tree_sitter_html::INJECTIONS_QUERY,
+            r#""=" @operator"#,
         ],
-        "builtin.css" => &[tree_sitter_css::HIGHLIGHTS_QUERY],
-        "builtin.sql" => &[tree_sitter_sequel::HIGHLIGHTS_QUERY],
-        "builtin.containerfile" => &[tree_sitter_containerfile::HIGHLIGHTS_QUERY],
+        "builtin.css" => &[
+            tree_sitter_css::HIGHLIGHTS_QUERY,
+            r#"["[" "]"] @punctuation.bracket
+"|" @operator"#,
+        ],
+        "builtin.sql" => &[
+            tree_sitter_sequel::HIGHLIGHTS_QUERY,
+            r#"[(keyword_asc) (keyword_desc)] @keyword
+(keyword_null) @constant.builtin
+["[" "]"] @punctuation.bracket
+[":" "::"] @operator"#,
+        ],
+        "builtin.containerfile" => &[
+            tree_sitter_containerfile::HIGHLIGHTS_QUERY,
+            r#"["[" "]"] @punctuation.bracket
+["," ":"] @punctuation.delimiter
+"=" @operator"#,
+        ],
         "builtin.diff" => &[tree_sitter_diff::HIGHLIGHTS_QUERY],
-        "builtin.javascript" => &[JSX, JS],
+        "builtin.javascript" => &[JSX, JS, JS_EXTRA],
         _ => unreachable!("grammar checked before query lookup"),
     };
     let query = Arc::new(Query::new(language, &parts.join("\n"))?);
@@ -120,7 +170,6 @@ pub(super) fn token(name: &str) -> Option<SyntaxToken> {
     match name {
         "function.method" => return Some(Method),
         "string.escape" => return Some(Escape),
-        "keyword.operator" => return Some(Operator),
         "markup.heading" => return Some(Heading),
         "markup.link" => return Some(Link),
         "markup.raw" => return Some(String),

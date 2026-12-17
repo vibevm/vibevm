@@ -22,6 +22,7 @@
 (class_body (function_declaration name: (identifier) @function.method))
 (function_declaration name: (identifier) @function)
 (call_expression (navigation_expression (identifier) @function.method .))
+((call_expression (identifier) @type) (#match? @type "^[A-Z]"))
 (call_expression (identifier) @function)
 (parameter (identifier) @variable.parameter)
 (class_parameter (identifier) @variable.parameter)
