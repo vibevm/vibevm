@@ -66,6 +66,7 @@ impl Keymap {
             (alt, Up, Cmd::MoveLineUp),
             (alt, Down, Cmd::MoveLineDown),
             (alt, Char('z'), Cmd::ToggleWrap),
+            (alt, Char('v'), Cmd::ToggleMinimap),
             (plain, Left, Cmd::MoveLeft),
             (plain, Right, Cmd::MoveRight),
             (plain, Up, Cmd::MoveUp),

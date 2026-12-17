@@ -72,8 +72,8 @@ impl RightMarginProvider for OverviewRulerMargin {
         };
         for offset in 0..area.height {
             let cell = &mut buf[(area.x, area.y + offset)];
-            if (start..end).contains(&offset) {
-                cell.set_symbol(thumb).set_style(theme.text());
+            if total_rows > viewport_rows && (start..end).contains(&offset) {
+                cell.set_symbol(thumb).set_style(theme.dim());
             } else {
                 cell.set_symbol(track).set_style(theme.dim());
             }

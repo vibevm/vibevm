@@ -29,9 +29,15 @@ pub(crate) mod keymap;
 #[allow(dead_code)]
 pub(crate) mod layout_cache;
 #[allow(dead_code)]
+pub(crate) mod minimap;
+#[allow(dead_code)]
+pub(crate) mod nav_stack;
+#[allow(dead_code)]
 pub(crate) mod projection;
 #[allow(dead_code)]
 pub(crate) mod right_margin;
+#[allow(dead_code)]
+pub(crate) mod search;
 #[allow(dead_code)]
 pub(crate) mod selection;
 #[allow(dead_code)]
@@ -57,11 +63,17 @@ pub(crate) use self::{
     gutter::{GutterProvider, LineNumberGutter, LineNumberMode},
     keymap::{KeyStroke, Keymap},
     layout_cache::LineLayoutCache,
+    minimap::{
+        MinimapCapabilities, MinimapConfig, MinimapProvider, MinimapStyle, MinimapWidth,
+        effective_minimap_style,
+    },
+    nav_stack::{NavLocation, NavigationStack},
     projection::{
         EditPolicy, FillerMapProjection, IdentityProjection, VirtualInsert, VirtualRow,
         VirtualRowProjection,
     },
     right_margin::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider},
+    search::SearchOptions,
     selection::{Selection, SelectionSet},
     widget::{EditorAction, TextEditorWidget},
     wrap::WrapMode,
@@ -72,3 +84,7 @@ mod bench_tests;
 #[cfg(test)]
 #[path = "embed_proof.rs"]
 mod embed_proof;
+
+#[cfg(test)]
+#[path = "w4_core_tests.rs"]
+mod w4_core_tests;
