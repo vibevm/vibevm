@@ -14,6 +14,7 @@ pub(crate) struct BranchSnapshotViewer {
     pub subdir: String,
     pub listing: vibe_wt::BranchSnapshotListing,
     pub cursor: usize,
+    pub(crate) last_body_height: std::cell::Cell<usize>,
     pub preview: Option<vibe_wt::BranchSnapshotFile>,
     pub notice: Option<String>,
     pub read_only: bool,
@@ -77,6 +78,7 @@ impl BranchSnapshotViewer {
             read_only: listing.read_only,
             listing,
             cursor: 0,
+            last_body_height: std::cell::Cell::new(0),
             preview: None,
             notice: None,
         })
@@ -155,6 +157,8 @@ impl BranchSnapshotViewer {
             short
         );
         let inner = frame(area, buf, theme, &title);
+        let height = inner.height.saturating_sub(2) as usize;
+        self.last_body_height.set(height.max(1));
         line(
             inner,
             0,
@@ -197,7 +201,6 @@ impl BranchSnapshotViewer {
                 }
             }
         } else {
-            let height = inner.height.saturating_sub(2) as usize;
             let start = self.cursor.saturating_sub(height.saturating_sub(1));
             for (i, entry) in self
                 .listing

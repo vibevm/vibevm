@@ -9,6 +9,9 @@ mod snapshot_view;
 mod tests;
 #[cfg(test)]
 mod tests_merge;
+#[cfg(test)]
+mod tests_w1_async;
+mod worker;
 
 use super::branch_tree::{
     BranchTreeGroup, BranchTreeItem, BranchTreeModel, BranchTreeRow, draw_rows,
@@ -146,6 +149,11 @@ pub(crate) struct BranchesState {
     pub(crate) overlay: Option<BranchOverlay>,
     pub(crate) repo_root: PathBuf,
     pub(crate) last_error: Option<String>,
+    refresh_generation: u64,
+    loading: bool,
+    pending_repo_hint: Option<PathBuf>,
+    pending_rx: Option<std::sync::mpsc::Receiver<worker::BranchRefreshResult>>,
+    last_list_height: std::cell::Cell<usize>,
 }
 impl BranchesState {
     pub(crate) fn new(repo_root: PathBuf) -> Self {
@@ -163,54 +171,12 @@ impl BranchesState {
             overlay: None,
             repo_root,
             last_error: None,
+            refresh_generation: 0,
+            loading: false,
+            pending_repo_hint: None,
+            pending_rx: None,
+            last_list_height: std::cell::Cell::new(0),
         }
-    }
-    pub(crate) fn refresh_from_repo(&mut self, repo_hint: &Path) -> bool {
-        self.tags.clear();
-        let result = vibe_wt::inspect_branch_tree_inventory(repo_hint, &vibe_wt::WtEnv::empty())
-            .and_then(|inv| {
-                let doc = vibe_wt::family::overlay_live_inventory(
-                    &vibe_wt::family::FamilyStore::new(&inv.common_dir),
-                )?;
-                Ok((inv, doc))
-            });
-        let (inv, doc) = match result {
-            Ok(value) => value,
-            Err(e) => {
-                self.last_error = Some(e.to_string());
-                return false;
-            }
-        };
-        if self
-            .inventory
-            .as_ref()
-            .is_none_or(|old| old.common_dir != inv.common_dir)
-        {
-            self.dual = slot_engine::DualSlotState::for_branches(
-                inv.common_dir.clone(),
-                inv.repo_name.clone(),
-            );
-            self.snapshot_viewer = None;
-            self.selected_ref = None;
-            self.collapsed.clear();
-        }
-        self.places = doc
-            .places
-            .values()
-            .map(|p| BranchPlaceItem {
-                id: p.id.clone(),
-                label: p.label.clone(),
-                branch: p.attachment.attached_branch().map(str::to_owned),
-                path: PathBuf::from(&p.path),
-                is_primary: p.git_id == "primary",
-            })
-            .collect();
-        self.repo_root = repo_hint.to_path_buf();
-        self.inventory = Some(inv);
-        self.tags = load_tags(repo_hint).unwrap_or_default();
-        self.move_selection(0);
-        self.last_error = None;
-        true
     }
     pub(crate) fn visible_rows(&self) -> Vec<(usize, usize, String)> {
         let Some(inv) = &self.inventory else {

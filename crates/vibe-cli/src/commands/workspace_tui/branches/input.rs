@@ -14,6 +14,12 @@ use slot_engine::{
 };
 
 impl BranchesState {
+    fn page_step(&self) -> usize {
+        match self.last_list_height.get() {
+            0 => 20,
+            height => height.saturating_sub(1).max(1),
+        }
+    }
     pub(crate) fn handle_key(&mut self, key: KeyEvent, selector_mode: bool) -> BranchActionOutcome {
         if key.kind != KeyEventKind::Press {
             return Handled;
@@ -47,10 +53,19 @@ impl BranchesState {
         {
             return Notice("Selection mode: inspection only".into());
         }
+        let page = self.page_step();
         if (self.dual.focus == 1 || key.code == K::Esc)
             && let Some(viewer) = self.snapshot_viewer.as_mut()
         {
+            let snap_page = match viewer.last_body_height.get() {
+                0 => 20,
+                height => height.saturating_sub(1).max(1),
+            };
             match key.code {
+                K::PageDown => viewer.move_cursor(snap_page as isize),
+                K::PageUp => viewer.move_cursor(-(snap_page as isize)),
+                K::Home => viewer.move_cursor(isize::MIN / 2),
+                K::End => viewer.move_cursor(isize::MAX / 2),
                 K::Up => viewer.move_cursor(-1),
                 K::Down => viewer.move_cursor(1),
                 K::Enter | K::Right => viewer.enter(),
@@ -112,6 +127,10 @@ impl BranchesState {
                     self.snapshot_viewer = None;
                 }
             }
+            K::PageDown => self.move_selection(page as isize),
+            K::PageUp if !ctrl => self.move_selection(-(page as isize)),
+            K::Home => self.move_selection(isize::MIN / 2),
+            K::End => self.move_selection(isize::MAX / 2),
             K::Up | K::Down => self.move_selection(if key.code == K::Up { -1 } else { 1 }),
             K::Right | K::Left => {
                 if let Some(inv) = &self.inventory

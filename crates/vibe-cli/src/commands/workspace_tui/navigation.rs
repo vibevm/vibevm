@@ -251,7 +251,7 @@ impl WorkspaceApp {
             (_, NavIntent::Plain) => match target {
                 Screen::Worktrees if cross => self.refresh_worktrees(None),
                 Screen::Branches => {
-                    let _ = self.branches.refresh_from_repo(&self.root);
+                    self.branches.start_refresh(&self.root);
                     true
                 }
                 Screen::Log => {

@@ -498,6 +498,17 @@ fn live_branches_tab_shell_routing_d4_snapshot_and_cross_tab_return() -> Result<
     };
     press(&mut app, KeyCode::Char('6'), M::NONE)?;
     assert_eq!(app.active, Screen::Branches);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.branches.is_loading() && std::time::Instant::now() < deadline {
+        if !app.branches.poll() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    assert!(
+        app.branches.inventory.is_some(),
+        "{:?}",
+        app.branches.last_error
+    );
     assert!(!Screen::Branches.is_stub());
     assert_eq!(Screen::Branches.stub_description(UiLang::En), None);
     let rendered = draw(&mut app);

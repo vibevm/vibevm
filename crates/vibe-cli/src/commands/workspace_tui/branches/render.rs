@@ -119,7 +119,9 @@ impl BranchesState {
             self.dual.right.kind
         };
         match kind {
-            SlotKind::Branches if self.columns_mode => self.draw_columns(area, buf, theme),
+            SlotKind::Branches if self.columns_mode && self.inventory.is_some() => {
+                self.draw_columns(area, buf, theme)
+            }
             SlotKind::Branches => self.draw_list(area, buf, theme, lang),
             SlotKind::Places => self.draw_places(area, buf, theme),
             _ => {
@@ -139,6 +141,18 @@ impl BranchesState {
     }
     fn draw_list(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let inner = frame(area, buf, theme, " Branches ");
+        let list_height = inner.height.saturating_sub(1) as usize; // Exclude the column header.
+        self.last_list_height.set(list_height.max(1));
+        if self.inventory.is_none() && self.is_loading() {
+            line(
+                inner,
+                0,
+                buf,
+                theme.dim(),
+                lang.tr("Loading branches…", "Загрузка веток…"),
+            );
+            return;
+        }
         let Some(_) = &self.inventory else {
             line(
                 inner,
@@ -296,6 +310,7 @@ impl BranchesState {
                 "",
             );
             let selected = col.entries.iter().position(|e| e.in_chain).unwrap_or(0);
+            self.last_list_height.set(usize::from(inner.height).max(1));
             let start = selected.saturating_sub(inner.height.saturating_sub(1) as usize);
             for (row, entry) in col
                 .entries
