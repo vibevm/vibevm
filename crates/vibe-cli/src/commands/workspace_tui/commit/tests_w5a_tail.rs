@@ -240,8 +240,9 @@ fn shelf_and_stash_context_actions() {
     key(&mut s, K::F(2), M::NONE);
     assert_eq!(s.menu_indices(), [11, 12, 17, 13]);
     let text = screen(&s);
+    assert!(!text.contains("> Unshelve"), "{text}");
     for part in [
-        "> Unshelve",
+        "Unshelve  ",
         "Unshelve and keep on shelf",
         "Rename",
         "Delete shelf",

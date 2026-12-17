@@ -33,12 +33,20 @@ fn render_impl(
         }
         let danger = gate.summary.kind.destructive();
         let title = if danger {
-            lang.tr(
-                " ⚠ DANGER ZONE · TELEGRAM WRITE-GATE ",
-                " ⚠ ОПАСНО · TELEGRAM WRITE-GATE ",
+            let warn = if theme.tier().uses_ascii_frames() {
+                "!"
+            } else {
+                "⚠"
+            };
+            format!(
+                " {warn} {}",
+                lang.tr(
+                    "DANGER ZONE · TELEGRAM WRITE-GATE ",
+                    "ОПАСНО · TELEGRAM WRITE-GATE ",
+                )
             )
         } else {
-            " 🛡 TELEGRAM WRITE-GATE "
+            " 🛡 TELEGRAM WRITE-GATE ".into()
         };
         let width = area.width.min(84);
         let height = area.height.min(16);

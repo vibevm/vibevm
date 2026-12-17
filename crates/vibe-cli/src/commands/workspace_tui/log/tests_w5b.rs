@@ -67,10 +67,12 @@ fn danger_defaults_and_refusals() {
         )));
         let text = log(&s);
         if blocked {
+            assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Close ]"));
+            assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Close ]"));
             for label in [
                 "Cannot reset branch",
                 "wt3",
-                "> [ Close ]",
+                "[ Close ]",
                 "Enter/Esc: close",
             ] {
                 assert!(text.contains(label), "{text}");

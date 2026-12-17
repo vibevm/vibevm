@@ -11,7 +11,11 @@ use crate::commands::tree::tui::{
         },
         ui_prefs::*,
     },
-    ui::Window,
+    theme::Tier,
+    ui::{
+        Window, active_selection,
+        modal_frame::{ModalAir, popup_size},
+    },
 };
 use ratatui_core::style::Modifier;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as M};
@@ -36,6 +40,7 @@ impl KeyboardModal {
         Self::KeyProbe(TerminalKeyProbe::new())
     }
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        let mut selected = None;
         let lines = match self {
             Self::KeyProbe(probe) => probe.report_entries(lang),
             Self::Assistant(ui) => {
@@ -62,10 +67,15 @@ impl KeyboardModal {
                 } else if let Some(probe) = &ui.probe {
                     lines.push(probe.prompt_text(lang).into());
                 } else {
+                    selected = Some(ui.selected + lines.len());
                     lines.extend(BUILTIN_LAYOUTS.iter().enumerate().map(|(i, v)| {
                         format!(
                             "{} {}",
-                            if i == ui.selected { ">" } else { " " },
+                            if theme.tier() == Tier::T0 && i == ui.selected {
+                                ">"
+                            } else {
+                                " "
+                            },
                             lang.tr(v.label_en, v.label_ru)
                         )
                     }));
@@ -83,6 +93,14 @@ impl KeyboardModal {
                 lines.into_iter().map(|line| (line, false)).collect()
             }
         };
+        let cols = lines
+            .iter()
+            .map(|(s, _)| ratatui_core::text::Line::raw(s.as_str()).width())
+            .max()
+            .unwrap_or(0)
+            .min(70) as u16;
+        let count = lines.len() as u16;
+        let (width, height) = popup_size(area, cols, count, 0, 36, 76, 6, area.height.max(6));
         let inner = Window::centered(
             area,
             buf,
@@ -96,12 +114,20 @@ impl KeyboardModal {
                     "Помощник раскладки · Esc: закрыть",
                 ),
             },
-            area.width.min(76),
-            area.height.min(lines.len() as u16 + 2),
+            width,
+            height,
             theme,
         );
+        let inner = ModalAir::for_inner(inner, count, 0, cols).content_rect(inner);
         for (i, (line, received)) in lines.iter().take(inner.height as usize).enumerate() {
-            let style = if *received {
+            let style = if Some(i) == selected && theme.tier() != Tier::T0 {
+                let style = active_selection(theme);
+                buf.set_style(
+                    Rect::new(inner.x, inner.y + i as u16, inner.width, 1),
+                    style,
+                );
+                style
+            } else if *received {
                 theme.success().add_modifier(Modifier::BOLD)
             } else if matches!(self, Self::KeyProbe(_)) && (i == 0 || i + 1 == lines.len()) {
                 theme.dim()

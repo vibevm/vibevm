@@ -197,7 +197,12 @@ impl CommitPushModal {
         let force = p.needs_force_with_lease;
         let dest = clean_text(&format!("{}/{}", p.remote, p.branch));
         let title = if force {
-            "DANGER ZONE · Force push with lease".into()
+            let warn = if theme.tier().uses_ascii_frames() {
+                "!"
+            } else {
+                "⚠"
+            };
+            format!("{warn} DANGER ZONE · Force push with lease")
         } else {
             format!("Push · {dest}")
         };
@@ -265,10 +270,14 @@ impl CommitPushModal {
             self.disabled().unwrap_or_default(),
             theme.dim(),
         ));
+        let caret = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
         let (cancel, label) = if self.confirm {
             (theme.text(), "[ Cancel ]")
         } else {
-            (theme.row_selection(), "> [ Cancel ]")
+            (
+                theme.row_selection(),
+                if caret { "> [ Cancel ]" } else { "[ Cancel ]" },
+            )
         };
         let push = if self.disabled().is_some() {
             theme.dim()
@@ -284,7 +293,7 @@ impl CommitPushModal {
                 Span::styled(label, cancel),
                 Span::raw("  "),
                 Span::styled(
-                    match (force, self.confirm) {
+                    match (force, self.confirm && caret) {
                         (true, true) => "> [ Force push ]",
                         (true, false) => "[ Force push ]",
                         (false, true) => "> [ Push ]",

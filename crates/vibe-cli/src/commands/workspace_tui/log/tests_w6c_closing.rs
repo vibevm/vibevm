@@ -45,13 +45,15 @@ fn sibling_refusal_modal_shows_wt_place_close_only_and_hides_mode_and_undo() {
             &mut s,
             Request::InspectRewriteSafety(Rewrite::Reset(target.clone())),
         );
+        assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Close ]"));
+        assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Close ]"));
         check(
             &s,
             &[
                 "Cannot reset branch",
                 "main is also open in wt0 — resetting it here would change that worktree.",
                 "Do it in wt0, or switch wt0 to another branch.",
-                "> [ Close ]",
+                "[ Close ]",
                 "Enter/Esc: close",
             ],
         );
@@ -65,7 +67,9 @@ fn sibling_refusal_modal_shows_wt_place_close_only_and_hides_mode_and_undo() {
             assert!(!view(&s).contains(bad));
         }
         let ru = snapshot(&s, 120, 36, UiLang::Ru, Tier::T3);
-        assert!(ru.contains("> [ Закрыть ]") && ru.contains("Enter/Esc: закрыть"));
+        assert!(!snapshot(&s, 120, 36, UiLang::Ru, Tier::T3).contains("> [ Закрыть ]"));
+        assert!(snapshot(&s, 120, 36, UiLang::Ru, Tier::T0).contains("> [ Закрыть ]"));
+        assert!(ru.contains("[ Закрыть ]") && ru.contains("Enter/Esc: закрыть"));
         key(&mut s, K::Right);
         key(&mut s, k);
         assert!(!s.captures());
@@ -243,7 +247,9 @@ fn recovery_f2_preselects_recover_and_completed_rebase_strip() {
     );
     key(&mut s, K::F(2));
     assert!(matches!(s.overlay, Some(Overlay::Menu(0))));
-    check(&s, &[">   Recover rebase"]);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">   Recover rebase"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">   Recover rebase"));
+    check(&s, &["  Recover rebase"]);
 }
 #[test]
 fn push_default_focus_force_lost_commits_menu_f3_and_120_badges() {
@@ -261,16 +267,20 @@ fn push_default_focus_force_lost_commits_menu_f3_and_120_badges() {
     let mut s = loaded(p);
     s.history(modals::History::Push, false);
     wait(&mut s, |s| !s.remote_busy);
-    check(&s, &["> [ Push ]"]);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Push ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Push ]"));
+    check(&s, &["[ Push ]"]);
     key(&mut s, K::Esc);
     git(p, &["reset", "--soft", "HEAD~2"]);
     git(p, &["commit", "-m", "rewritten"]);
     s.history(modals::History::Push, false);
     wait(&mut s, |s| !s.remote_busy);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Cancel ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Cancel ]"));
     check(
         &s,
         &[
-            "> [ Cancel ]",
+            "[ Cancel ]",
             &format!("1 commit on origin will be lost: {} tip", short(&old)),
         ],
     );

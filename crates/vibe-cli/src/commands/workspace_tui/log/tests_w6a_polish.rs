@@ -44,22 +44,28 @@ fn delete_tag_modal_shows_question_oid7_undo_and_buttons() {
     key(&mut s, K::F(8));
     for (w, h) in [(120, 36), (80, 24)] {
         let text = snapshot(&s, w, h, En, Tier::T3);
+        assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Cancel ]"));
+        assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Cancel ]"));
         contains(
             &text,
             &[
                 "DANGER ZONE · Delete tag",
                 &format!("Delete tag v1.1.0 ({})?", short(&s.commits[0].oid)),
                 "Can be restored with Ctrl+Z / vwt undo",
-                "> [ Cancel ]",
+                "[ Cancel ]",
                 "[ Delete tag ]",
             ],
         );
         assert!(!text.contains("backup ref"));
     }
     key(&mut s, K::Tab);
-    assert!(view(&s).contains("> [ Delete tag ]"));
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Delete tag ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Delete tag ]"));
+    assert!(view(&s).contains("[ Delete tag ]"));
     s.handle(&event(K::BackTab, M::SHIFT), false, En);
-    assert!(view(&s).contains("> [ Cancel ]"));
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Cancel ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Cancel ]"));
+    assert!(view(&s).contains("[ Cancel ]"));
 }
 
 #[test]
@@ -148,13 +154,15 @@ fn n_tail_empty_filter_create_tag_menu_separators_loading() {
     key(&mut s, K::Esc);
     key(&mut s, K::F(2));
     let menu = view(&s);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">   Create tag"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">   Create tag"));
     contains(
         &menu,
         &[
             "View  ─",
             "Tags  ─",
             "History  ─",
-            ">   Create tag",
+            "  Create tag",
             "! Delete tag",
             "! Reset branch",
             "Up/Down: select · Enter: run · Esc: close",
@@ -216,6 +224,8 @@ fn reset_modal_r1_radio_warnings_and_always_visible_buttons() {
     s.overlay = Some(Overlay::HistoryDanger(m));
     tmp.close().unwrap();
     let text = snapshot(&s, 80, 24, En, Tier::T3);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Cancel ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Cancel ]"));
     contains(
         &text,
         &[
@@ -230,7 +240,7 @@ fn reset_modal_r1_radio_warnings_and_always_visible_buttons() {
             CHILD,
             "[ ] I understand a force push will be needed",
             "Reversible with Ctrl+Z / vwt undo",
-            "> [ Cancel ]",
+            "[ Cancel ]",
             "[ Reset branch ]",
             "confirm force push above to enable",
             "Space: toggle",

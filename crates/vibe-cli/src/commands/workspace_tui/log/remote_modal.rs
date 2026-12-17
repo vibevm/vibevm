@@ -202,11 +202,18 @@ impl PushModalState {
         let force = p.needs_force_with_lease;
         let dest = format!("{}/{}", p.remote, p.branch).replace(char::is_control, " ");
         let title = if force {
-            l.tr(
-                "DANGER ZONE · Force push with lease",
-                "ОПАСНАЯ ЗОНА · Принудительная отправка",
+            let warn = if t.tier().uses_ascii_frames() {
+                "!"
+            } else {
+                "⚠"
+            };
+            format!(
+                "{warn} {}",
+                l.tr(
+                    "DANGER ZONE · Force push with lease",
+                    "ОПАСНАЯ ЗОНА · Принудительная отправка",
+                )
             )
-            .into()
         } else {
             format!("{} · {dest}", l.tr("Push", "Отправка"))
         };
@@ -344,7 +351,16 @@ impl PushModalState {
                 );
             }
         }
-        let button = |focus, label: &str| format!("{}{label}", if focus { "> " } else { "" });
+        let button = |focus, label: &str| {
+            format!(
+                "{}{label}",
+                if focus && t.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                    "> "
+                } else {
+                    ""
+                }
+            )
+        };
         let cancel = button(!self.confirm, l.tr("[ Cancel ]", "[ Отмена ]"));
         let action = button(
             self.confirm,
@@ -354,7 +370,7 @@ impl PushModalState {
                 l.tr("[ Push ]", "[ Отправить ]")
             },
         );
-        let (left, right) = render::split(inner, if self.confirm { 12 } else { 14 });
+        let (left, right) = render::split(inner, Line::raw(&cancel).width() as u16 + 2);
         let style = if self.confirm {
             t.text()
         } else {

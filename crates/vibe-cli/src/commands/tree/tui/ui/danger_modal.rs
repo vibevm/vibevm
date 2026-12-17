@@ -147,9 +147,14 @@ impl DangerModal {
         if area.width < 8 || area.height < 6 {
             return;
         }
+        let (warn, bullet) = if theme.tier().uses_ascii_frames() {
+            ("!", "-")
+        } else {
+            ("⚠", "•")
+        };
         let banner = match self.lang {
-            UiLang::En => "⚠ DANGER ZONE",
-            UiLang::Ru => "⚠ ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ",
+            UiLang::En => "DANGER ZONE",
+            UiLang::Ru => "ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ",
         };
         let (no, yes) = match self.lang {
             UiLang::En => ("[ No ]", "[ Yes, delete ]"),
@@ -157,13 +162,13 @@ impl DangerModal {
         };
         let no = self.cancel_label.as_deref().unwrap_or(no);
         let yes = self.confirm_label.as_deref().unwrap_or(yes);
-        let title = Line::styled(format!(" {banner} "), theme.danger_badge());
+        let title = Line::styled(format!(" {warn} {banner} "), theme.danger_badge());
         let mut lines = vec![Line::styled(self.headline.as_str(), theme.title())];
         lines.extend(
             self.summary
                 .iter()
                 .take(4)
-                .map(|s| Line::styled(format!("• {s}"), theme.text())),
+                .map(|s| Line::styled(format!("{bullet} {s}"), theme.text())),
         );
         let button_cols =
             Line::raw(no).width() + usize::from(MODAL_BUTTON_GAP) + Line::raw(yes).width();

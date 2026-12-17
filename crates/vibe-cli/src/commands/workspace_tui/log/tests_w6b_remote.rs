@@ -161,12 +161,14 @@ fn ctrl_shift_k_opens_push_preview_and_executes_plain_push() {
     wait(&mut s, |s| !s.streaming);
     assert!(s.commits.is_empty());
     preview(&mut s);
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains("> [ Push ]"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains("> [ Push ]"));
     for text in [
         "Push · origin/main",
         "2 outgoing commits:",
         "outbound one",
         "outbound two",
-        "> [ Push ]",
+        "[ Push ]",
     ] {
         assert!(view(&s).contains(text), "{}", view(&s));
     }

@@ -135,10 +135,11 @@ fn commit_and_push_button_flow_opens_preview_and_pushes() {
     let commit = head(root);
     assert_ne!(commit, head(bare.path()));
     let screen = view(&s);
+    assert_focus(&s, "[ Push ]");
     for label in [
         "Push · origin/main",
         "button flow",
-        "[ Cancel ]  > [ Push ]",
+        "[ Cancel ]  [ Push ]",
         &commit[..7],
     ] {
         assert!(screen.contains(label), "{screen}");
@@ -217,7 +218,8 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
     git(root, &["commit", "-am", "normal"]);
     menu(&mut s, 21);
     idle(&mut s);
-    assert!(view(&s).contains("> [ Push ]"));
+    assert_focus(&s, "[ Push ]");
+    assert!(view(&s).contains("[ Push ]"));
     press(&mut s, K::Esc);
     git(root, &["reset", "--soft", &original]);
     git(root, &["commit", "--amend", "-am", "replacement"]);
@@ -243,6 +245,7 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
     };
     m.preview.remote_url = "https://user:secret@exam\nple.org/path?token=hidden#fragment".into();
     let text = view(&s);
+    assert_focus(&s, "[ Cancel ]");
     for label in [
         "DANGER ZONE · Force push with lease",
         &format!(
@@ -252,7 +255,7 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
         "https://example.org/path",
         "[ ] I understand this rewrites remote history",
         "[ Cancel ]  [ Force push ]",
-        "> [ Cancel ]",
+        "[ Cancel ]",
     ] {
         assert!(text.contains(label), "{text}");
     }
@@ -392,4 +395,22 @@ fn remote_diagnostics_are_actionable_and_do_not_echo_credentials() {
 #[test]
 fn step0_wave6c_commit_closing_witness() {
     let _msg: fn(&str, super::UiLang) -> String = super::modals::commit_hook_no_push_status;
+}
+
+fn assert_focus(s: &CommitScreenState, label: &str) {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let area = Rect::new(0, 0, 180, 40);
+    for tier in [Tier::T0, Tier::T3] {
+        let mut buf = Buffer::empty(area);
+        s.draw_overlay(
+            area,
+            &mut buf,
+            &Theme::new(PaletteName::RosePine, tier),
+            UiLang::En,
+        );
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains(label));
+        assert_eq!(text.contains(&format!("> {label}")), tier == Tier::T0);
+    }
 }

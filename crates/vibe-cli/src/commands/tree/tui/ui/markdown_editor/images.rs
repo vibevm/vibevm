@@ -182,6 +182,10 @@ fn safe_relative(path: &str) -> Option<String> {
 /// Strip terminal controls and bidi/zero-width formatting, limiting metadata
 /// by Unicode scalar count. Paths themselves must never use this lossy value.
 pub(super) fn clip_metadata(text: &str, max_chars: usize) -> String {
+    clip_metadata_with(text, max_chars, false)
+}
+
+pub(super) fn clip_metadata_with(text: &str, max_chars: usize, ascii: bool) -> String {
     let mut chars = text.chars().filter(|c| {
         !c.is_control()
             && !matches!(*c,
@@ -190,6 +194,13 @@ pub(super) fn clip_metadata(text: &str, max_chars: usize) -> String {
     });
     let mut clipped: String = chars.by_ref().take(max_chars).collect();
     if max_chars > 0 && chars.next().is_some() {
+        if ascii {
+            for _ in 0..3 {
+                clipped.pop();
+            }
+            clipped.push_str(&".".repeat(max_chars.min(3)));
+            return clipped;
+        }
         clipped.pop();
         clipped.push('…');
     }

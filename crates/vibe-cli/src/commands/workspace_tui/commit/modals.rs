@@ -3,7 +3,8 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::theme::Tier;
+use crate::commands::tree::tui::ui::{Window, active_selection};
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Span, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
@@ -266,6 +267,7 @@ impl CommitScreenState {
         let Some(overlay) = &self.overlay else {
             return;
         };
+        let mut focus = None;
         let (title, text) = match overlay {
             Overlay::PushPreview(modal) => return modal.draw(area, buf, theme),
             Overlay::ConflictResolver(modal) => { modal.draw(area, buf, theme, l); return; }
@@ -292,11 +294,12 @@ impl CommitScreenState {
             ),
             Overlay::DangerConfirm(c) => {
                 let (action, _, text) = self.danger_text(c, l);
-                (format!("{} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА")), text)
+                let warn = if theme.tier().uses_ascii_frames() { "!" } else { "⚠" };
+                (format!("{warn} {} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА")), text)
             }
             Overlay::History(index) => (
                 l.tr("Message History", "История сообщений").into(),
-                numbered(
+                numbered(theme, &mut focus,
                     self.history().into_iter().enumerate(),
                     *index,
                     index.saturating_sub(area.height.saturating_sub(3) as usize),
@@ -335,12 +338,12 @@ impl CommitScreenState {
                     .unwrap_or_default();
                 (
                     l.tr("Move to changelist", "Перенести в список").into(),
-                    numbered(lists.into_iter().enumerate(), *index, 0) + &format!("\n[ {} ]", l.tr("Move", "Перенести")),
+                    numbered(theme, &mut focus, lists.into_iter().enumerate(), *index, 0) + &format!("\n[ {} ]", l.tr("Move", "Перенести")),
                 )
             }
             Overlay::Menu(index) => (
                 l.tr("Context actions", "Действия").into(),
-                numbered(
+                numbered(theme, &mut focus,
                     self.menu_indices().into_iter().map(|i| (i,match i {5 if self.interactive().is_some()=>self.progress_label(l),6=>self.abort_label(l),_=>menu_labels(l)[i]})),
                     *index,
                     0,
@@ -363,6 +366,10 @@ impl CommitScreenState {
         let mut body = inner;
         if danger {
             body.height = inner.height.saturating_sub(if inner.height >= 4 { 2 } else { 1 });
+        }
+        let mut text = ratatui_core::text::Text::from(text);
+        if let Some(row) = focus.and_then(|i| text.lines.get_mut(i)) {
+            row.style = active_selection(theme);
         }
         Paragraph::new(text)
             .style(theme.modal_surface())
@@ -555,13 +562,22 @@ impl CommitScreenState {
 }
 
 fn numbered<T: AsRef<str>>(
+    theme: &Theme,
+    focus: &mut Option<usize>,
     items: impl Iterator<Item = (usize, T)>,
     selected: usize,
     skip: usize,
 ) -> String {
     let mut lines = vec![];
     for (i, s) in items.skip(skip) {
-        let mark = if i == selected { ">" } else { " " };
+        if i == selected {
+            *focus = Some(lines.len());
+        }
+        let mark = if i == selected && theme.tier() == Tier::T0 {
+            ">"
+        } else {
+            " "
+        };
         lines.push(format!("{mark} {}", clean_text(s.as_ref())));
     }
     lines.join("\n")

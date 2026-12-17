@@ -193,6 +193,11 @@ impl MarkdownEditor {
         Clear.render(area, buf);
         buf.set_style(area, theme.status_bar());
         let l = self.lang;
+        let sep = if theme.tier().uses_ascii_frames() {
+            "|"
+        } else {
+            "·"
+        };
         let mut spans = Vec::new();
         let mut hint = None;
         if let Some(report) = self.diagnostics.as_ref().filter(|_| self.telegram_mode()) {
@@ -223,7 +228,7 @@ impl MarkdownEditor {
         } else {
             spans.push(Span::styled(
                 format!(
-                    "{} {} · {} {} · {} {}",
+                    "{} {} {sep} {} {} {sep} {} {}",
                     self.line_count(),
                     l.tr("lines", "стр."),
                     self.metrics.word_count(),
@@ -237,7 +242,7 @@ impl MarkdownEditor {
                 spans.push(Span::styled(format!(" / {limit}"), theme.dim()));
             }
         }
-        spans.push(Span::styled(format!(" · {}", self.title), theme.dim()));
+        spans.push(Span::styled(format!(" {sep} {}", self.title), theme.dim()));
         spans.push(Span::styled(
             format!(
                 "   {} {}, {} {}",

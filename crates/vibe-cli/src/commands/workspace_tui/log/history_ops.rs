@@ -218,7 +218,7 @@ impl HistoryDangerModal {
                 )
                 .into(),
             );
-            rows.push(l.tr("> [ Close ]", "> [ Закрыть ]").into());
+            rows.push(l.tr("[ Close ]", "[ Закрыть ]").into());
             return (rows, 2, title.into());
         }
         let branch = self.branch.trim_start_matches("refs/heads/");

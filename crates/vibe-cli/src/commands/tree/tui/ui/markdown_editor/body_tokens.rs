@@ -216,7 +216,12 @@ fn inline(
                 out.replace(source, at, inside, "", theme.dim());
             }
             if delimiter == "||" && !expanded {
-                let mask = "▒".repeat(Span::raw(&source[inside..close]).width());
+                let mask = (if theme.tier().uses_ascii_frames() {
+                    "#"
+                } else {
+                    "▒"
+                })
+                .repeat(Span::raw(&source[inside..close]).width());
                 out.replace(source, inside, close, &mask, token_style);
             } else if delimiter.starts_with('`') || expanded {
                 out.literal(source, inside, close, token_style);

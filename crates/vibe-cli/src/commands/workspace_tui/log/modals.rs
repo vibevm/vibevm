@@ -2,7 +2,11 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::theme::Tier;
+use crate::commands::tree::tui::ui::{
+    Window,
+    modal_frame::{ModalAir, popup_size},
+};
 use Overlay::*;
 use input::moved;
 use ratatui_core::{
@@ -347,21 +351,45 @@ impl Overlay {
             ),
         };
         let diff = matches!(self, Diff(..) | RebaseEditor(..));
-        let caption = render::caption(title, t);
+        let danger = matches!(self, DeleteTag(..) | UndoConfirm(..))
+            || matches!(self, HistoryDanger(m) if !m.blocked());
+        let mut caption = render::caption(title, t);
+        if danger {
+            let warn = if t.tier().uses_ascii_frames() {
+                "!"
+            } else {
+                "⚠"
+            };
+            caption = format!("{warn} {caption}");
+        }
         let mut inner = if diff {
             Clear.render(area, b);
             frame(area, b, t, &caption)
         } else {
-            let w = area.width.min(if matches!(self, HistoryDanger(_)) {
-                84
+            let rows = lines.len() as u16;
+            let history = matches!(self, HistoryDanger(_));
+            let cols = if history {
+                lines
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let extra = if danger && i == selected { 16 } else { 0 };
+                        Line::raw(render::caption(s, t)).width() + extra
+                    })
+                    .max()
+                    .unwrap_or_default()
+                    .max(Line::raw(&caption).width())
+                    .min(78) as u16
             } else {
-                68
-            });
-            let extra_rows = if matches!(self, Menu(_)) { 2 } else { 4 };
-            let h = area.height.min(lines.len() as u16 + extra_rows);
-            let danger = matches!(self, DeleteTag(..) | UndoConfirm(..))
-                || matches!(self, HistoryDanger(m) if !m.blocked());
-            Window::centered_with(
+                0
+            };
+            let (w, h) = if history {
+                popup_size(area, cols, rows, 0, 36, 84, 0, area.height)
+            } else {
+                let extra_rows = if matches!(self, Menu(_)) { 2 } else { 4 };
+                (area.width.min(68), area.height.min(rows + extra_rows))
+            };
+            let inner = Window::centered_with(
                 area,
                 b,
                 Line::styled(
@@ -376,7 +404,12 @@ impl Overlay {
                     t.border()
                 },
                 t,
-            )
+            );
+            if history {
+                ModalAir::for_inner(inner, rows, 0, cols).content_rect(inner)
+            } else {
+                inner
+            }
         };
         if inner.is_empty() {
             return;
@@ -404,10 +437,29 @@ impl Overlay {
         {
             let y = (i - skip) as u16;
             if let HistoryDanger(m) = self
-                && !m.blocked()
                 && i == selected
             {
-                buttons(inner, y, b, t, l, &s, m.yes, m.enabled());
+                if m.blocked() {
+                    let close = if t.tier() == Tier::T0 {
+                        format!("> {s}")
+                    } else {
+                        s
+                    };
+                    Line::styled(close, t.selection())
+                        .centered()
+                        .render(Rect::new(inner.x, inner.y + y, inner.width, 1), b);
+                } else {
+                    buttons(
+                        inner,
+                        y,
+                        b,
+                        t,
+                        l,
+                        &render::caption(&s, t),
+                        m.yes,
+                        m.enabled(),
+                    );
+                }
                 continue;
             }
             let style = if i == selected {
@@ -435,12 +487,12 @@ fn buttons(
     enabled: bool,
 ) {
     let cancel = l.tr("[ Cancel ]", "[ Отмена ]");
-    let cancel = if yes {
+    let cancel = if yes || t.tier() != Tier::T0 {
         cancel.into()
     } else {
         format!("> {cancel}")
     };
-    let action = if yes {
+    let action = if yes && t.tier() == Tier::T0 {
         format!("> {action}")
     } else {
         action.into()

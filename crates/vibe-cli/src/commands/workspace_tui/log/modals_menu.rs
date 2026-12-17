@@ -208,7 +208,7 @@ pub(super) fn rows(
         );
         let prefix = if i == cursor {
             selected = rows.len();
-            "> "
+            if t.tier() == Tier::T0 { "> " } else { "  " }
         } else {
             "  "
         };

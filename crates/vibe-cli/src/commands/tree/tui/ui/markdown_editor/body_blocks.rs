@@ -31,8 +31,8 @@ pub(super) fn next_fence(state: Option<(char, usize)>, text: &str) -> Option<(ch
     }
 }
 
-fn clip(text: &str, width: usize) -> String {
-    let safe = images::clip_metadata(text, width);
+fn clip(text: &str, width: usize, theme: &Theme) -> String {
+    let safe = images::clip_metadata_with(text, width, theme.tier().uses_ascii_frames());
     let mut used = 0;
     Span::raw(&safe)
         .styled_graphemes(Style::default())
@@ -65,7 +65,7 @@ pub(super) fn edge(
     let label = if label.is_empty() || width < 7 {
         String::new()
     } else {
-        clip(&format!(" {label} "), width - 4)
+        clip(&format!(" {label} "), width - 4, theme)
     };
     let length = Span::raw(&label).width();
     let dash = if theme.tier().uses_ascii_frames() {
@@ -181,7 +181,7 @@ pub(super) fn table(text: &str, widths: &[usize], theme: &Theme) -> Projection {
                 .into_iter()
                 .map(|span| span.content.into_owned())
                 .collect::<String>();
-            let clipped = clip(&plain, width);
+            let clipped = clip(&plain, width, theme);
             let padding = width.saturating_sub(Span::raw(&clipped).width());
             output.push_str(&format!(" {clipped}{} {bar}", " ".repeat(padding)));
         }
@@ -233,8 +233,17 @@ pub(super) fn append_image(
             .lookup(path)
             .map_or("Image not found", |entry| entry.message);
         let label = format!(
-            "[ Image not found: {} — {} ]",
-            images::clip_metadata(path, width.saturating_sub(8)),
+            "[ Image not found: {} {} {} ]",
+            images::clip_metadata_with(
+                path,
+                width.saturating_sub(8),
+                theme.tier().uses_ascii_frames()
+            ),
+            if theme.tier().uses_ascii_frames() {
+                "-"
+            } else {
+                "—"
+            },
             message
         );
         let mut ignored = None;
@@ -264,7 +273,15 @@ pub(super) fn append_image(
         );
     }
     if !alt.is_empty() {
-        let caption = images::clip_metadata(alt, width);
+        let ascii = theme.tier().uses_ascii_frames();
+        let expanded;
+        let alt = if ascii {
+            expanded = alt.replace("…", "...");
+            &expanded
+        } else {
+            alt
+        };
+        let caption = images::clip_metadata_with(alt, width, ascii);
         let padding = width.saturating_sub(Span::raw(&caption).width()) / 2;
         rows.push(Row {
             line: Line::from(Span::styled(

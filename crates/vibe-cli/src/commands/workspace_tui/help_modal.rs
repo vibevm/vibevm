@@ -1,6 +1,9 @@
 //! Context help is passive: no settings loads, transport probes or action dispatch.
 use super::*;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::ui::{
+    PAD_X, PAD_Y, Window,
+    modal_frame::{ModalAir, popup_size},
+};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
 #[derive(Default)]
 pub(super) struct Help {
@@ -41,18 +44,38 @@ impl Help {
         if !self.open {
             return;
         }
-        let rows = lines(lang, screen);
-        let inner = Window::centered(
-            area,
-            buf,
-            lang.tr(
+        let mut rows = lines(lang, screen);
+        let mut title = lang
+            .tr(
                 "Keyboard Shortcuts · Esc close",
                 "Сочетания клавиш · Esc закрыть",
-            ),
-            area.width.saturating_sub(4).min(88),
-            area.height.saturating_sub(2).min(rows.len() as u16 + 2),
-            theme,
+            )
+            .to_owned();
+        if theme.tier().uses_ascii_frames() {
+            for row in rows.iter_mut().chain(std::iter::once(&mut title)) {
+                *row = row.replace("◆", "*").replace("·", "|").replace("–", "-");
+            }
+        }
+        let max_w = area.width.saturating_sub(4).min(92).max(1).min(area.width);
+        let max_h = area.height.saturating_sub(2).max(1).min(area.height);
+        let max_line_cols = rows
+            .iter()
+            .map(|s| ratatui_core::text::Line::raw(s.as_str()).width())
+            .max()
+            .unwrap_or(0) as u16;
+        let cols = max_line_cols.min(max_w.saturating_sub(2 + 2 * PAD_X));
+        let count = (rows.len() as u16).min(max_h.saturating_sub(2 + 2 * PAD_Y));
+        let (width, height) = popup_size(
+            area,
+            cols,
+            count,
+            0,
+            36.min(max_w),
+            max_w,
+            8.min(max_h),
+            max_h,
         );
+        let inner = Window::centered(area, buf, title, width, height, theme);
         use crate::commands::tree::tui::ui::hit_map::HitTarget;
         hits.push(
             area,
@@ -67,21 +90,22 @@ impl Help {
             inner.width.saturating_add(2),
             inner.height.saturating_add(2),
         ));
+        let content = ModalAir::for_inner(inner, count, 0, cols).content_rect(inner);
         let start = self
             .offset
-            .min(rows.len().saturating_sub(inner.height as usize));
+            .min(rows.len().saturating_sub(content.height as usize));
         for (i, line) in rows
             .iter()
             .skip(start)
-            .take(inner.height as usize)
+            .take(content.height as usize)
             .enumerate()
         {
             buf.set_stringn(
-                inner.x,
-                inner.y + i as u16,
+                content.x,
+                content.y + i as u16,
                 line,
-                inner.width as usize,
-                if line.starts_with('◆') {
+                content.width as usize,
+                if line.starts_with("*") || line.starts_with('◆') {
                     theme.accent()
                 } else {
                     theme.text()
@@ -255,3 +279,7 @@ fn branches_help_includes_a_separate_glyph_legend() {
             .any(|r| r == "○ clean · ✎ dirty/shelved · ☁ remote · ! missing")
     );
 }
+
+#[cfg(test)]
+#[path = "z1_z2_t0_tests.rs"]
+mod z1_z2_t0_tests;
