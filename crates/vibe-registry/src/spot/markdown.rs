@@ -184,6 +184,28 @@ fn list_prefix(line: &str) -> Option<(&'static str, &str)> {
     None
 }
 
+pub(super) fn fence_open(line: &str) -> Option<(char, usize, &str)> {
+    let body = line.trim_start_matches(' ');
+    if line.len() - body.len() > 3 {
+        return None;
+    }
+    let marker @ ('`' | '~') = body.chars().next()? else {
+        return None;
+    };
+    let info = body.trim_start_matches(marker);
+    let len = body.len() - info.len();
+    if len < 3 || (marker == '`' && info.contains('`')) {
+        return None;
+    }
+    Some((marker, len, info))
+}
+
+pub(super) fn is_fence_close(line: &str, marker: char, min_len: usize) -> bool {
+    fence_open(line).is_some_and(|(found, len, rest)| {
+        found == marker && len >= min_len && rest.trim_ascii().is_empty()
+    })
+}
+
 pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
     let normalized = input.replace("\r\n", "\n");
     let lines: Vec<_> = normalized.split_inclusive('\n').collect();
@@ -192,10 +214,10 @@ pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
     while i < lines.len() {
         let line = lines[i];
         let body = line.trim_end_matches('\n');
-        if let Some(lang) = body.strip_prefix("```") {
+        if let Some((marker, len, lang)) = fence_open(body) {
             if let Some(end) = lines[i + 1..]
                 .iter()
-                .position(|l| l.trim_end_matches('\n') == "```")
+                .position(|l| is_fence_close(l, marker, len))
                 .map(|j| i + j + 1)
             {
                 let start = b.units;
@@ -266,6 +288,11 @@ pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
         .sort_by_key(|e| (e.offset, std::cmp::Reverse(e.length)));
     b.out
 }
+
+#[cfg(test)]
+#[path = "markdown/w2_tg_fence_tests.rs"]
+mod w2_tg_fence_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

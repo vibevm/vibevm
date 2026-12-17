@@ -1,6 +1,6 @@
 //! Pure, source-line diagnostics for the Telegram caption subset.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
-use super::{markdown_to_telegram, safe_url, utf16_len};
+use super::{fence_open, is_fence_close, markdown_to_telegram, safe_url, utf16_len};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TelegramReport {
@@ -37,9 +37,12 @@ pub fn telegram_diagnostics(input: &str) -> TelegramReport {
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if line.starts_with("```") {
+        if let Some((marker, len, _)) = fence_open(line) {
             // Mirror the converter: an unclosed fence is preserved literally.
-            if let Some(end) = lines[i + 1..].iter().position(|line| *line == "```") {
+            if let Some(end) = lines[i + 1..]
+                .iter()
+                .position(|line| is_fence_close(line, marker, len))
+            {
                 i += end + 2;
                 continue;
             }
