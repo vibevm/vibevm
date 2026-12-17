@@ -238,6 +238,14 @@ impl Engine {
                 },
                 options,
             );
+            // Compute scalar bounds once per visible line rather than walking
+            // the rope for each capture (and each overlapping query rule).
+            let bounds: Vec<_> = rows
+                .clone()
+                .map(|row| rope.line_to_char(row)..content_end(rope, row))
+                .collect();
+            let ascii = rope.len_bytes() == rope.len_chars();
+            let scalar = |byte| if ascii { byte } else { rope.byte_to_char(byte) };
             let mut candidates = vec![Vec::new(); rows.len()];
             let mut count = 0;
             while let Some((m, index)) = captures.next() {
@@ -253,20 +261,22 @@ impl Engine {
                 else {
                     continue;
                 };
-                let from = rope.byte_to_char(node.start_byte());
-                let to = rope.byte_to_char(node.end_byte());
-                let first = rows.start.max(rope.char_to_line(from));
-                let last = rows.end.min(rope.char_to_line(to) + 1);
-                for row in first..last {
-                    let base = rope.line_to_char(row);
-                    let range = from.saturating_sub(base)
-                        ..to.min(content_end(rope, row)).saturating_sub(base);
+                let from = scalar(node.start_byte());
+                let to = scalar(node.end_byte());
+                let first = bounds.partition_point(|r| r.end <= from);
+                for (i, bound) in bounds
+                    .iter()
+                    .enumerate()
+                    .skip(first)
+                    .take_while(|(_, r)| r.start < to)
+                {
+                    let range = from.saturating_sub(bound.start)..to.min(bound.end) - bound.start;
                     if !range.is_empty() {
                         count += 1;
                         if count > 100_000 {
                             return None;
                         }
-                        candidates[row - rows.start].push(Candidate {
+                        candidates[i].push(Candidate {
                             range,
                             token,
                             size: to - from,
@@ -346,11 +356,20 @@ fn sample_line(cursor: &mut tree_sitter::TreeCursor<'_>, rope: &Rope, row: usize
     let limit = rope.line_to_byte(row + 1).min(base + SOURCE_COLS * 4);
     let mut segments = Segments::default();
     let line = rope.line(row);
-    let col = |byte: usize| line.byte_to_char(byte.clamp(base, limit) - base);
+    let ascii = line.len_bytes() == line.len_chars();
+    let col = |byte: usize| {
+        let local = byte.clamp(base, limit) - base;
+        if ascii {
+            local
+        } else {
+            line.byte_to_char(local)
+        }
+    };
     'walk: while base < limit {
         // Rust comments can have delimiter children but no content child.
         // Descending into a missing closing delimiter would skip every interior row.
-        while !cursor.node().kind().contains("comment")
+        while cursor.node().child_count() != 0
+            && !cursor.node().kind().contains("comment")
             && cursor.goto_first_child_for_byte(base).is_some()
         {}
         let node = cursor.node();
