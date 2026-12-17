@@ -136,8 +136,8 @@ impl CommitScreenState {
             && Line::raw(&full).width() > usize::from(width)
         {
             lang.tr(
-                "Nothing was pushed. The @ hook failed.",
-                "Отправка не выполнялась. Не прошёл хук @.",
+                "Nothing was pushed. @ hook failed.",
+                "Отправка не выполнялась. Хук @ не прошёл.",
             )
             .replace("@", hook_name(fallback))
         } else {
