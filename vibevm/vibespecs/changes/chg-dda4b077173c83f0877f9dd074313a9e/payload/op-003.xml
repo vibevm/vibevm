@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <themes title="2. Independent syntax and interface colors">
+    <p><SYNTAX-THEMES-AND-SETTINGS fact="true" status="impl/done">Choose Flat Vibrant by default, Super Vibrant or one of eight calm themes matching the eight UI palettes. Persist palette and syntax theme independently. Apply contrast correction against Surface0 and preserve OKLCH hue when projecting to T2 (256 colors). `Settings → Appearance → Syntax highlighting` shows ten swatches and a six-line Rust preview that updates before saving and matches the live tree-sitter parse token for token. The `[m]` actions on the two pages match once without linking future changes.</SYNTAX-THEMES-AND-SETTINGS></p>
+  </themes>
+</spec>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <engine title="1. Incremental parsing and language coverage">
+    <p><SYNTAX-ENGINE-AND-LANGUAGES fact="true" status="impl/done">`SyntaxSession` submits incremental edits to a cancellable background `SyntaxWorker`. Discard obsolete results and keep plain text usable while parsing. F9 overrides language detection; files &gt; 10 MiB stay plain. All 19 bundled grammars (21 language IDs including `tsx` and `dtd`) share one `tree-sitter 0.27.0` and one `tree-sitter-language 0.1.8` runtime. HTML confines JavaScript and CSS injections to `&lt;script&gt;` and `&lt;style&gt;` bodies. Queries distinguish JSON, YAML and TOML keys and headings, booleans and nulls, operators, brackets, delimiters and SQL keywords. The original MIT `kotlin_highlights.scm` recognizes capitalized types. Release binaries retain all 21 third-party notices for `vibe --notices`.</SYNTAX-ENGINE-AND-LANGUAGES></p>
+  </engine>
+</spec>

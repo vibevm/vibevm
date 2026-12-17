@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <minimap title="3. Minimap colors and search priority">
+    <p><SYNTAX-MINIMAP-AND-SEARCH-MARKERS fact="true" status="impl/done">The 14-segment minimap uses the same queries and token classification for visible lines and off-screen samples, with &lt;= 280 representative lines. Refresh the samples after parsing even when a block-comment edit changes colors far beyond the edited line. `SearchHighlightProvider` at priority 100 overlays Accent markers for the active match and Gold markers for secondary matches.</SYNTAX-MINIMAP-AND-SEARCH-MARKERS></p>
+  </minimap>
+</spec>
