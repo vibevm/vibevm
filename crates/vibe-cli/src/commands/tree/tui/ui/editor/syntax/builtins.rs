@@ -16,11 +16,42 @@ pub(super) fn grammar(id: &LanguageId) -> Option<Language> {
             "builtin.tsx" => tree_sitter_typescript::LANGUAGE_TSX,
             "builtin.go" => tree_sitter_go::LANGUAGE,
             "builtin.javascript" => tree_sitter_javascript::LANGUAGE,
+            "builtin.python" => tree_sitter_python::LANGUAGE,
+            "builtin.java" => tree_sitter_java::LANGUAGE,
+            "builtin.kotlin" => tree_sitter_kotlin_ng::LANGUAGE,
+            "builtin.c" => tree_sitter_c::LANGUAGE,
+            "builtin.cpp" => tree_sitter_cpp::LANGUAGE,
+            "builtin.bash" => tree_sitter_bash::LANGUAGE,
+            "builtin.toml" => tree_sitter_toml_ng::LANGUAGE,
+            "builtin.yaml" => tree_sitter_yaml::LANGUAGE,
+            "builtin.json" => tree_sitter_json::LANGUAGE,
+            "builtin.xml" => tree_sitter_xml::LANGUAGE_XML,
+            "builtin.dtd" => tree_sitter_xml::LANGUAGE_DTD,
+            "builtin.html" => tree_sitter_html::LANGUAGE,
+            "builtin.css" => tree_sitter_css::LANGUAGE,
+            "builtin.sql" => tree_sitter_sequel::LANGUAGE,
+            "builtin.containerfile" => tree_sitter_containerfile::LANGUAGE,
+            "builtin.diff" => tree_sitter_diff::LANGUAGE,
             _ => return None,
         }
         .into(),
     )
 }
+
+const JSON: &str = r#"(pair key: (string) @type)
+(string) @string"#;
+
+const YAML: &str = r#"(block_mapping_pair key: (flow_node [(double_quote_scalar) (single_quote_scalar)] @type))
+(flow_pair key: (flow_node [(double_quote_scalar) (single_quote_scalar)] @type))
+(block_mapping_pair key: (flow_node (plain_scalar (_) @type)))
+(flow_pair key: (flow_node (plain_scalar (_) @type)))
+(block_mapping_pair key: (block_node (block_scalar) @type))
+[(single_quote_scalar) (double_quote_scalar) (string_scalar) (block_scalar)] @string"#;
+
+const TOML: &str = r#"(table [(bare_key) (quoted_key) (dotted_key)] @markup.heading)
+(table_array_element [(bare_key) (quoted_key) (dotted_key)] @markup.heading)
+(pair [(bare_key) (quoted_key) (dotted_key)] @type)
+(string) @string"#;
 
 pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, QueryError> {
     use tree_sitter_javascript::{HIGHLIGHT_QUERY as JS, JSX_HIGHLIGHT_QUERY as JSX};
@@ -47,7 +78,37 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, 
             tree_sitter_go::HIGHLIGHTS_QUERY,
             r#"["(" ")" "[" "]" "{" "}"] @punctuation.bracket"#,
         ],
-        _ => &[JSX, JS],
+        "builtin.python" => &[tree_sitter_python::HIGHLIGHTS_QUERY],
+        "builtin.java" => &[tree_sitter_java::HIGHLIGHTS_QUERY],
+        "builtin.kotlin" => &[include_str!("kotlin_highlights.scm")],
+        "builtin.c" => &[tree_sitter_c::HIGHLIGHT_QUERY],
+        "builtin.cpp" => &[
+            tree_sitter_c::HIGHLIGHT_QUERY,
+            tree_sitter_cpp::HIGHLIGHT_QUERY,
+        ],
+        "builtin.bash" => &[tree_sitter_bash::HIGHLIGHT_QUERY],
+        "builtin.toml" => &[
+            TOML,
+            tree_sitter_toml_ng::HIGHLIGHTS_QUERY
+                .split_once("; Literals")
+                .expect("pinned TOML literals section")
+                .1,
+        ],
+        "builtin.yaml" => &[YAML, tree_sitter_yaml::HIGHLIGHTS_QUERY],
+        "builtin.json" => &[JSON, tree_sitter_json::HIGHLIGHTS_QUERY],
+        "builtin.xml" => &[tree_sitter_xml::XML_HIGHLIGHT_QUERY],
+        "builtin.dtd" => &[tree_sitter_xml::DTD_HIGHLIGHT_QUERY],
+        "builtin.html" => &[
+            tree_sitter_html::HIGHLIGHTS_QUERY,
+            "(quoted_attribute_value) @string",
+            tree_sitter_html::INJECTIONS_QUERY,
+        ],
+        "builtin.css" => &[tree_sitter_css::HIGHLIGHTS_QUERY],
+        "builtin.sql" => &[tree_sitter_sequel::HIGHLIGHTS_QUERY],
+        "builtin.containerfile" => &[tree_sitter_containerfile::HIGHLIGHTS_QUERY],
+        "builtin.diff" => &[tree_sitter_diff::HIGHLIGHTS_QUERY],
+        "builtin.javascript" => &[JSX, JS],
+        _ => unreachable!("grammar checked before query lookup"),
     };
     let query = Arc::new(Query::new(language, &parts.join("\n"))?);
     queries.insert(id.as_str().to_owned(), query.clone());
@@ -56,22 +117,29 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, 
 
 pub(super) fn token(name: &str) -> Option<SyntaxToken> {
     use SyntaxToken::*;
-    if name == "function.method" {
-        return Some(Method);
+    match name {
+        "function.method" => return Some(Method),
+        "string.escape" => return Some(Escape),
+        "keyword.operator" => return Some(Operator),
+        "markup.heading" => return Some(Heading),
+        "markup.link" => return Some(Link),
+        "markup.raw" => return Some(String),
+        "tag.error" => return None,
+        _ => {}
     }
     Some(match name.split('.').next()? {
         "function" => Function,
         "type" | "constructor" => Type,
-        "variable" | "property" | "label" => Variable,
-        "constant" => Constant,
-        "keyword" => Keyword,
+        "variable" | "property" | "label" | "parameter" | "field" => Variable,
+        "constant" | "boolean" => Constant,
+        "keyword" | "conditional" | "storageclass" => Keyword,
         "string" => String,
         "escape" => Escape,
         "comment" => Comment,
-        "number" => Number,
+        "number" | "float" => Number,
         "attribute" => Attribute,
         "operator" => Operator,
-        "punctuation" => Punctuation,
+        "punctuation" | "delimiter" => Punctuation,
         "tag" => Tag,
         _ => return None,
     })

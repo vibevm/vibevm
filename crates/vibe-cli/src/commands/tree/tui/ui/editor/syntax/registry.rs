@@ -23,13 +23,43 @@ impl LanguageRegistry {
             ("tsx", "TSX", "tsx", "tsx"),
             ("go", "Go", "go", ""),
             ("javascript", "JavaScript", "js cjs mjs jsx", "node nodejs"),
+            ("python", "Python", "py pyi pyw", "python python2 python3"),
+            ("java", "Java", "java", ""),
+            ("kotlin", "Kotlin", "kt kts", "kotlin kotlinc"),
+            ("c", "C", "c h", ""),
+            ("cpp", "C++", "cc cpp cxx hpp hxx hh C H", ""),
+            ("bash", "Bash", "sh bash ebuild eclass", "sh bash dash"),
+            ("toml", "TOML", "toml", ""),
+            ("yaml", "YAML", "yaml yml", ""),
+            ("json", "JSON", "json", ""),
+            ("xml", "XML", "xml svg xsd xslt xsl rng", ""),
+            ("dtd", "DTD", "dtd", ""),
+            ("html", "HTML", "html htm", ""),
+            ("css", "CSS", "css", ""),
+            ("sql", "SQL", "sql", ""),
+            (
+                "containerfile",
+                "Containerfile",
+                "docker container dockerfile containerfile",
+                "",
+            ),
+            ("diff", "Diff", "diff patch", ""),
         ] {
             let strings = |s: &str| s.split_whitespace().map(String::from).collect();
             registry.insert(LanguageDescriptorV1 {
                 id: LanguageId::new(format!("builtin.{id}")),
                 display_name: name.into(),
-                aliases: strings(&format!("{id} {suffixes}")),
-                exact_names: vec![],
+                // .C and .H are case-sensitive paths, not C++ fence aliases.
+                aliases: if id == "cpp" {
+                    strings("cpp c++ cc cxx hpp hxx hh")
+                } else {
+                    strings(&format!("{id} {suffixes}"))
+                },
+                exact_names: match id {
+                    "bash" => strings(".bashrc .bash_profile .bash_login .bash_logout .profile"),
+                    "containerfile" => strings("Dockerfile dockerfile Containerfile containerfile"),
+                    _ => vec![],
+                },
                 suffixes: strings(suffixes),
                 shebangs: strings(interpreters),
             });
@@ -104,11 +134,16 @@ impl LanguageRegistry {
     /// Basenames and dot-delimited suffixes are case sensitive, longest first.
     pub(crate) fn detect(&self, path: Option<&Path>, first_line: &str) -> Option<LanguageId> {
         if let Some(name) = path.and_then(Path::file_name).and_then(|n| n.to_str()) {
-            if let Some((_, d)) = self
-                .entries
-                .iter()
-                .find(|(_, d)| d.exact_names.iter().any(|n| n == name))
-            {
+            if let Some((_, d)) = self.entries.iter().find(|(_, d)| {
+                d.exact_names.iter().any(|n| {
+                    n == name
+                        || (d.id.as_str() == "builtin.containerfile"
+                            && name
+                                .strip_prefix(n)
+                                .and_then(|s| s.strip_prefix("."))
+                                .is_some_and(|s| !s.is_empty()))
+                })
+            }) {
                 return Some(d.id.clone());
             }
             for (i, _) in name.match_indices('.') {
@@ -129,6 +164,12 @@ impl LanguageRegistry {
                 .find(|s| !s.starts_with('-') && !s.contains('='))?
                 .rsplit('/')
                 .next()?;
+        }
+        if name
+            .strip_prefix("python3.")
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        {
+            name = "python3";
         }
         self.entries
             .iter()

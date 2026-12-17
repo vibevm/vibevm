@@ -37,6 +37,12 @@ pub(super) fn syntax_fixture(ext: &str, bytes: usize) -> String {
             "ts" => format!(
                 "export function item_{i}(x: number): boolean {{ const s = \"val\"; return x > {i} && s.length > 0; }}\n"
             ),
+            "sql" => format!(
+                "SELECT id, name FROM users WHERE active = 1 AND role = 'admin' AND id > {i} ORDER BY id;\n"
+            ),
+            "cpp" => format!(
+                "class Box_{i} {{ public: int count(int x) const {{ auto s = \"box\"; return x + {i}; }} }};\n"
+            ),
             _ => panic!("unsupported extension: {ext}"),
         };
         if line.len() > bytes - out.len() {
@@ -240,10 +246,10 @@ fn open(text: &str, ext: &str) -> Sample {
 
 // A fresh test process per cold sample; startup and fixture construction are untimed.
 const COLD: &str = "VIBE_SYNTAX_COLD_CHILD";
-fn cold_open(bytes: usize) -> Sample {
+fn cold_open(ext: &str, bytes: usize) -> Sample {
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["w1c_syntax_release_probe", "--ignored", "--nocapture"])
-        .env(COLD, bytes.to_string())
+        .env(COLD, format!("{ext}:{bytes}"))
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");
@@ -304,8 +310,8 @@ impl Report {
 
 pub(super) fn run_tier2_report() -> Vec<String> {
     if let Ok(bytes) = std::env::var(COLD) {
-        let rust = syntax_fixture("rs", bytes.parse().unwrap());
-        let s = open(&rust, "rs");
+        let (ext, bytes) = bytes.split_once(":").unwrap_or(("rs", &bytes));
+        let s = open(&syntax_fixture(ext, bytes.parse().unwrap()), ext);
         println!(
             "cold-sample: {} {} {} {} {} {} {}",
             s.immediate.as_nanos(),
@@ -326,10 +332,15 @@ pub(super) fn run_tier2_report() -> Vec<String> {
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---|---|");
     let ms = Duration::from_millis;
     let mode = "T3 · 120×36 · Braille · Flat Vibrant";
-    for (size, bytes, limit) in [("100 KiB", 100 * 1024, 250), ("2 MiB", LARGE, 600)] {
-        let cold: Vec<_> = (0..5).map(|_| cold_open(bytes)).collect();
+    for (size, bytes, limit, ext, name) in [
+        ("100 KiB", 100 * 1024, 250, "rs", "Rust"),
+        ("2 MiB", LARGE, 600, "rs", "Rust"),
+        ("100 KiB", 100 * 1024, 250, "sql", "SQL"),
+        ("100 KiB", 100 * 1024, 250, "cpp", "C++"),
+    ] {
+        let cold: Vec<_> = (0..5).map(|_| cold_open(ext, bytes)).collect();
         report.row(
-            &format!("{size} syntax ON · Rust · {mode} · open-to-color (cold)"),
+            &format!("{size} syntax ON · {name} · {mode} · open-to-color (cold)"),
             &cold,
             &format!("{limit} ms"),
             |s| s.total <= ms(limit),
@@ -345,6 +356,20 @@ pub(super) fn run_tier2_report() -> Vec<String> {
         ),
         ("2 MiB", "rs", "Rust", &rust, 450),
         ("2 MiB", "ts", "TS", &syntax_fixture("ts", LARGE), 450),
+        (
+            "1 MiB",
+            "sql",
+            "SQL",
+            &syntax_fixture("sql", 1024 * 1024),
+            250,
+        ),
+        (
+            "1 MiB",
+            "cpp",
+            "C++",
+            &syntax_fixture("cpp", 1024 * 1024),
+            250,
+        ),
     ] {
         open(text, ext);
         let warm: Vec<_> = (0..5).map(|_| open(text, ext)).collect();

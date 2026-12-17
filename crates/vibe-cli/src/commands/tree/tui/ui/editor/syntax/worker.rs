@@ -216,8 +216,8 @@ impl Engine {
         let rows = req.visible.start.saturating_sub(8).min(rope.len_lines())
             ..req.visible.end.saturating_add(8).min(rope.len_lines());
         if !rows.is_empty() {
-            self.cursor
-                .set_byte_range(rope.line_to_byte(rows.start)..rope.line_to_byte(rows.end));
+            let visible = rope.line_to_byte(rows.start)..rope.line_to_byte(rows.end);
+            self.cursor.set_byte_range(visible.clone());
             let mut ticks = 0u8;
             let mut progress = |_: &tree_sitter::QueryCursorState| {
                 ticks = ticks.wrapping_add(1);
@@ -248,21 +248,10 @@ impl Engine {
             let scalar = |byte| if ascii { byte } else { rope.byte_to_char(byte) };
             let mut candidates = vec![Vec::new(); rows.len()];
             let mut count = 0;
-            while let Some((m, index)) = captures.next() {
-                if count % 256 == 0 && cold_stop() {
-                    return None;
-                }
-                let c = m.captures()[*index];
-                let node = c.node;
-                if node.is_error() || node.is_missing() || node.start_byte() >= node.end_byte() {
-                    continue;
-                }
-                let Some(token) = builtins::token(self.query.capture_names()[c.index as usize])
-                else {
-                    continue;
-                };
-                let from = scalar(node.start_byte());
-                let to = scalar(node.end_byte());
+            let mut islands = super::injections::Islands::default();
+            let mut emit = |bytes: Range<usize>, token, rule| {
+                let from = scalar(bytes.start);
+                let to = scalar(bytes.end);
                 let first = bounds.partition_point(|r| r.end <= from);
                 for (i, bound) in bounds
                     .iter()
@@ -280,17 +269,61 @@ impl Engine {
                             range,
                             token,
                             size: to - from,
-                            rule: m.pattern_index,
+                            rule,
                         });
                     }
                 }
+                Some(())
+            };
+            let mut seen = 0;
+            while let Some((m, index)) = captures.next() {
+                if seen % 256 == 0 && cold_stop() {
+                    return None;
+                }
+                seen += 1;
+                let c = m.captures()[*index];
+                let node = c.node;
+                if node.is_error() || node.is_missing() || node.start_byte() >= node.end_byte() {
+                    continue;
+                }
+                let name = self.query.capture_names()[c.index as usize];
+                if name == "injection.content" && self.key.language.as_str() == "builtin.html" {
+                    islands.add(node, &visible);
+                    continue;
+                }
+                let token = match (self.key.language.as_str(), name) {
+                    ("builtin.xml", "property")
+                        if node.parent().is_some_and(|p| p.kind() == "Attribute") =>
+                    {
+                        Some(SyntaxToken::Attribute)
+                    }
+                    ("builtin.xml", "punctuation.delimiter")
+                        if node.parent().is_some_and(|p| p.kind() == "AttValue") =>
+                    {
+                        Some(SyntaxToken::String)
+                    }
+                    _ => builtins::token(name),
+                };
+                let Some(token) = token else {
+                    continue;
+                };
+                // Specific Kotlin roles precede fallbacks. YAML key captures
+                // precede the upstream scalar rules on identical ranges.
+                let rule = match self.key.language.as_str() {
+                    "builtin.kotlin" | "builtin.yaml" => usize::MAX - m.pattern_index,
+                    _ => m.pattern_index,
+                };
+                emit(node.byte_range(), token, rule)?;
             }
             drop(captures);
             if self.cursor.did_exceed_match_limit() || cold_stop() {
                 return None;
             }
+            islands.highlight(rope, visible, &cold_stop, emit)?;
             for (row, spans) in rows.zip(candidates) {
-                cache.lines.insert(row, normalize(spans));
+                cache
+                    .lines
+                    .insert(row, normalize(spans, self.key.language.as_str()));
             }
         }
         let colors = Arc::make_mut(&mut cache.sampled);
@@ -453,7 +486,7 @@ struct Candidate {
     rule: usize,
 }
 
-fn normalize(spans: Vec<Candidate>) -> Vec<TokenRun> {
+fn normalize(spans: Vec<Candidate>, language: &str) -> Vec<TokenRun> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let mut events = Vec::with_capacity(spans.len() * 2);
     for (i, s) in spans.iter().enumerate() {
@@ -489,6 +522,7 @@ fn normalize(spans: Vec<Candidate>) -> Vec<TokenRun> {
         if let Some(i) = add {
             let s = &spans[i];
             let rank = match s.token {
+                SyntaxToken::Attribute if language == "builtin.kotlin" => 0,
                 SyntaxToken::Type
                 | SyntaxToken::Constant
                 | SyntaxToken::Number
