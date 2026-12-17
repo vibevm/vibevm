@@ -53,6 +53,8 @@ pub mod syntax;
 mod syntax_contrast;
 mod syntax_themes;
 pub mod tier;
+#[cfg(test)]
+mod w2_t2_hue_tests;
 pub mod worktree_color;
 
 // ---------------------------------------------------------------------------

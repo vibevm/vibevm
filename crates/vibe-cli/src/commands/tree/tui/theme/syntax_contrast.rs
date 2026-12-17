@@ -105,6 +105,10 @@ pub(super) fn project_256(colors: [Rgb; 16], bg: Rgb, floors: [f64; 16]) -> [Col
     let bg = tier::indexed_rgb(bg_idx);
     let ratios: [f64; 240] =
         std::array::from_fn(|i| contrast_ratio(tier::indexed_rgb(i as u8 + 16), bg));
+    static CANDIDATES: std::sync::LazyLock<[(f64, f64, f64); 240]> =
+        std::sync::LazyLock::new(|| {
+            std::array::from_fn(|i| oklch(tier::indexed_rgb(i as u8 + 16)))
+        });
     let mut used = [false; 256];
     let mut result = [Color::Reset; 16];
     for (pos, token) in PRIORITY.iter().enumerate() {
@@ -117,15 +121,24 @@ pub(super) fn project_256(colors: [Rgb; 16], bg: Rgb, floors: [f64; 16]) -> [Col
             result[i] = result[alias.index()];
             continue;
         }
-        let Rgb(r, g, b) = colors[i];
+        let (l, c, h) = oklch(colors[i]);
         let index = (16u8..=255)
             .filter(|&idx| !used[idx as usize] && ratios[idx as usize - 16] >= floors[i])
             .min_by_key(|&idx| {
-                let Rgb(x, y, z) = tier::indexed_rgb(idx);
-                [r.abs_diff(x), g.abs_diff(y), b.abs_diff(z)]
-                    .map(|d| u32::from(d).pow(2))
-                    .iter()
-                    .sum::<u32>()
+                let (cl, cc, ch) = CANDIDATES[idx as usize - 16];
+                let dl = (l - cl).abs();
+                let dc = (c - cc).abs();
+                let dh = (h - ch).abs();
+                let fallback = c >= 0.04 && (idx >= 232 || cc < 0.045);
+                let score = if c < 0.04 || fallback {
+                    // Squared OKLab distance in polar coordinates: hue is unreliable near gray.
+                    dl * dl + dc * dc + 2.0 * c * cc * (1.0 - dh.cos())
+                } else {
+                    // Hue in radians dominates; losing chroma costs more than gaining it.
+                    dh.min(std::f64::consts::TAU - dh) + dc + (c - cc).max(0.0) + dl
+                };
+                // Nonnegative finite scores sort numerically by their IEEE bits.
+                (fallback, score.to_bits(), idx)
             })
             .expect("each supported surface has at least 16 contrasting xterm colors");
         used[index as usize] = true;
