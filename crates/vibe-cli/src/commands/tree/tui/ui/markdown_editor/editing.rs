@@ -44,6 +44,15 @@ impl MarkdownEditor {
         self.apply_doc_edit(start..end, text);
     }
 
+    pub(super) fn duplicate_line(&mut self) {
+        let end = self.offset((self.cursor_row, usize::MAX));
+        let copy = format!("\n{}", self.line_text(self.cursor_row));
+        self.apply_doc_edit(end..end, &copy);
+        self.begin_move(false);
+        self.cursor_row += 1;
+        self.ensure_visible();
+    }
+
     pub(super) fn newline(&mut self) {
         let range = self.edit_range();
         let (row, _) = self.doc.line_col(range.start);

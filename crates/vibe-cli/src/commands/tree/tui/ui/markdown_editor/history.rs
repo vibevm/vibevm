@@ -207,6 +207,7 @@ impl Clone for MarkdownEditor {
             selection_anchor: self.selection_anchor,
             clipboard: self.clipboard.clone(),
             osc52_outbox: self.osc52_outbox.clone(),
+            overlay: self.overlay.clone(),
             search: self.search.clone(),
         }
     }

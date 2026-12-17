@@ -109,23 +109,30 @@ fn arrows_home_end_and_pages_use_viewport_and_keep_caret_visible() {
     assert_eq!((e.cursor_row, e.cursor_col, e.scroll_row), (0, 0, 0));
 }
 
+fn formatting_key(editor: &mut MarkdownEditor, c: char) {
+    match c {
+        's' | 'g' => alt(editor, c),
+        _ => ctrl(editor, c),
+    };
+}
+
 #[test]
 fn formatting_wraps_unicode_word_and_inserts_placeholders() {
     for (shortcut, delimiter, placeholder) in [
         ('b', "**", "bold"),
         ('i', "*", "italic"),
         ('u', "__", "underline"),
-        ('d', "~~", "strike"),
+        ('s', "~~", "strike"),
         ('o', "||", "spoiler"),
         ('c', "`", "code"),
     ] {
         let mut e = editor("привет мир");
         key(&mut e, KeyCode::Right);
-        ctrl(&mut e, shortcut);
+        formatting_key(&mut e, shortcut);
         assert_eq!(e.value(), format!("{delimiter}привет{delimiter} мир"));
         assert_eq!(e.cursor_col, delimiter.len());
         let mut empty = editor("");
-        ctrl(&mut empty, shortcut);
+        formatting_key(&mut empty, shortcut);
         assert_eq!(
             empty.value(),
             format!("{delimiter}{placeholder}{delimiter}")
@@ -208,8 +215,8 @@ fn preview_cycle_is_width_independent_and_reading_is_read_only() {
         ] {
             key(&mut e, code);
         }
-        for command in ['b', 'i', 'u', 'd', 'o', 'c', 'h', 'q', 'l', 'g', 'z', 'y'] {
-            ctrl(&mut e, command);
+        for command in ['b', 'i', 'u', 's', 'o', 'c', 'h', 'q', 'l', 'g', 'z', 'y'] {
+            formatting_key(&mut e, command);
         }
         assert_eq!(e.value(), "one");
         assert_eq!(ctrl(&mut e, 's'), EditorOutcome::Accept("one".into()));
@@ -341,12 +348,12 @@ fn navigation_modes_and_telegram_toggle_do_not_refresh_revision() {
 
 #[test]
 fn formatting_toggles_are_atomic_and_undoable() {
-    for command in ['b', 'i', 'u', 'd', 'o', 'c'] {
+    for command in ['b', 'i', 'u', 's', 'o', 'c'] {
         let mut e = editor("привет мир");
         key(&mut e, KeyCode::Right);
-        ctrl(&mut e, command);
+        formatting_key(&mut e, command);
         let formatted = e.value();
-        ctrl(&mut e, command);
+        formatting_key(&mut e, command);
         assert_eq!(e.value(), "привет мир", "shortcut {command}");
         assert!(!e.is_dirty());
         ctrl(&mut e, 'z');
@@ -367,14 +374,14 @@ fn quotes_links_images_and_image_gate_are_unicode_safe() {
     assert_eq!(e.value(), "[привет](https://)");
     assert_eq!(e.cursor_col, 1);
     ctrl(&mut e, 'z');
-    ctrl(&mut e, 'g');
+    alt(&mut e, 'g');
     assert_eq!(e.value(), "![alt](./image.png)привет");
     assert_eq!(e.cursor_col, 2);
     ctrl(&mut e, 'z');
     assert_eq!(e.value(), "привет");
     alt(&mut e, 't');
     let revision = e.revision;
-    ctrl(&mut e, 'g');
+    alt(&mut e, 'g');
     assert_eq!(e.value(), "привет");
     assert_eq!(e.revision, revision);
     ctrl(&mut e, 'e');

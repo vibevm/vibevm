@@ -23,6 +23,8 @@ pub use config::MarkdownEditorConfig;
 
 #[path = "markdown_editor/editing.rs"]
 mod editing;
+#[path = "markdown_editor/menu.rs"]
+mod menu;
 #[path = "markdown_editor/search.rs"]
 mod search;
 #[path = "markdown_editor/selection.rs"]
@@ -116,6 +118,7 @@ pub struct MarkdownEditor {
     selection_anchor: Option<Pos>,
     clipboard: String,
     osc52_outbox: Option<String>,
+    overlay: menu::Overlay,
     search: search::SearchBar,
 }
 
@@ -165,6 +168,7 @@ impl MarkdownEditor {
             selection_anchor: None,
             clipboard: String::new(),
             osc52_outbox: None,
+            overlay: Default::default(),
             search: Default::default(),
         };
         editor
@@ -293,6 +297,9 @@ impl MarkdownEditor {
         self.clamp_cursor();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if let Some(outcome) = self.overlay_key(key) {
+            return outcome;
+        }
         if self.search_key(key) || self.width_key(key) {
             return EditorOutcome::Keep;
         }
@@ -335,6 +342,10 @@ impl MarkdownEditor {
         }
         if self.mode == PreviewMode::Reading {
             self.navigate_preview(key.code);
+            return EditorOutcome::Keep;
+        }
+        if command == Some('d') {
+            self.duplicate_line();
             return EditorOutcome::Keep;
         }
         if self.clipboard_key(command) {
@@ -488,3 +499,7 @@ mod overhaul_editing_tests;
 #[cfg(test)]
 #[path = "markdown_editor/w5_md_scaling_tests.rs"]
 mod w5_md_scaling_tests;
+
+#[cfg(test)]
+#[path = "markdown_editor/w5_md_keys_tests.rs"]
+mod w5_md_keys_tests;

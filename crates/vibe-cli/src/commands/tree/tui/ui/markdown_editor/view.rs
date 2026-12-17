@@ -79,6 +79,7 @@ impl MarkdownEditor {
                 theme,
             );
         }
+        self.draw_overlay(area, buf, theme);
     }
 
     fn toolbar(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -275,6 +276,7 @@ impl MarkdownEditor {
                 (3, l.tr("[Mode]", "[Вид]")),
                 (4, l.tr("[Split]", "[Сплит]")),
                 (7, l.tr("[Find]", "[Найти]")),
+                (9, l.tr("[Actions]", "[Действия]")),
                 (10, l.tr("[Close]", "[Закрыть]")),
             ] {
                 let digits = n.to_string();
