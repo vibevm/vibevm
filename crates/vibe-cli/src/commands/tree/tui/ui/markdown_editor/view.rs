@@ -1,4 +1,5 @@
 //! Composer chrome: keep the writing measure independent of the embedding screen.
+#![deny(unsafe_code)]
 use super::{EditorWidthMode, MarkdownEditor, PreviewMode, body};
 #[path = "split.rs"]
 mod split;
@@ -34,6 +35,7 @@ fn column(area: Rect, mode: EditorWidthMode, column_width: u16) -> Rect {
 
 impl MarkdownEditor {
     pub fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.last_layout_lines = 0;
         let area = area.intersection(buf.area);
         if area.is_empty() {
             return;
@@ -47,9 +49,9 @@ impl MarkdownEditor {
             if area.height >= 10
                 && self.telegram_mode()
                 && self
-                    .diagnostics
-                    .as_ref()
-                    .is_some_and(|r| r.issues.iter().any(|i| i.line == self.cursor_row + 1))
+                    .metrics
+                    .issue_index_on_line(self.cursor_row + 1)
+                    .is_some()
             {
                 3
             } else if area.height >= 8 {
@@ -211,21 +213,21 @@ impl MarkdownEditor {
                     ),
                     theme.warning(),
                 ));
-                hint = report
-                    .issues
-                    .iter()
-                    .find(|i| i.line == self.cursor_row + 1)
+                hint = self
+                    .metrics
+                    .issue_index_on_line(self.cursor_row + 1)
+                    .and_then(|index| report.issues.get(index))
                     .map(|i| explain(&i.kind, l));
             }
         } else {
             spans.push(Span::styled(
                 format!(
                     "{} {} · {} {} · {} {}",
-                    self.lines.len(),
+                    self.line_count(),
                     l.tr("lines", "стр."),
-                    self.word_count(),
+                    self.metrics.word_count(),
                     l.tr("words", "слов"),
-                    self.char_count(),
+                    self.metrics.char_count(&self.doc),
                     l.tr("chars", "зн.")
                 ),
                 theme.status_value(),

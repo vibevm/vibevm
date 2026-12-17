@@ -61,11 +61,8 @@ impl ImageCache {
 
     /// Run on source/config changes, outside rendering. A changed destination or
     /// base directory reloads; unchanged destinations retain even failed loads.
+    #[cfg(test)]
     pub fn refresh(&mut self, base_dir: Option<&Path>, lines: &[String]) {
-        if self.base_dir.as_deref() != base_dir {
-            self.entries.clear();
-            self.base_dir = base_dir.map(Path::to_path_buf);
-        }
         let mut paths = Vec::new();
         let mut fence: Option<(u8, usize)> = None;
         for line in lines {
@@ -101,6 +98,27 @@ impl ImageCache {
             if paths.len() == MAX_ENTRIES {
                 break;
             }
+        }
+        self.refresh_paths(base_dir, paths);
+    }
+
+    pub(super) fn refresh_index(&mut self, base_dir: Option<&Path>, index: &ImageIndex) {
+        let mut paths = Vec::new();
+        for image in index.lines.values().flatten() {
+            if !paths.contains(&image.path) {
+                paths.push(image.path.clone());
+                if paths.len() == MAX_ENTRIES {
+                    break;
+                }
+            }
+        }
+        self.refresh_paths(base_dir, paths);
+    }
+
+    fn refresh_paths(&mut self, base_dir: Option<&Path>, paths: Vec<String>) {
+        if self.base_dir.as_deref() != base_dir {
+            self.entries.clear();
+            self.base_dir = base_dir.map(Path::to_path_buf);
         }
         self.entries.retain(|path, _| paths.contains(path));
         if paths.iter().all(|path| self.entries.contains_key(path)) {
@@ -348,17 +366,41 @@ impl ImageIndex {
     }
 
     /// Apply after repairing the fence index so newly exposed lines are rescanned too.
-    pub(super) fn update_delta(&mut self, rope: &Rope, fences: &FenceStateIndex, delta: EditDelta) {
+    pub(super) fn update_delta(
+        &mut self,
+        rope: &Rope,
+        fences: &FenceStateIndex,
+        delta: EditDelta,
+    ) -> bool {
         let end = fences.scanned_until.max(delta.new_end_line + 1);
         let old_end = delta.old_end_line + (end - delta.new_end_line);
-        let suffix = self.lines.split_off(&old_end);
-        self.lines.split_off(&delta.start_line);
+        // Only rekey the suffix when the number of logical lines changed.
+        let suffix = (end != old_end).then(|| self.lines.split_off(&old_end));
+        let keys: Vec<_> = self
+            .lines
+            .range(delta.start_line..old_end)
+            .map(|(&line, _)| line)
+            .collect();
+        let old_paths: Vec<_> = keys
+            .into_iter()
+            .flat_map(|key| self.lines.remove(&key).unwrap())
+            .map(|image| image.path)
+            .collect();
         self.scan(rope, fences, delta.start_line..end);
-        self.lines.extend(
-            suffix
-                .into_iter()
-                .map(|(line, images)| (end + (line - old_end), images)),
-        );
+        let changed = self
+            .lines
+            .range(delta.start_line..end)
+            .flat_map(|(_, images)| images)
+            .map(|image| &image.path)
+            .ne(&old_paths);
+        if let Some(suffix) = suffix {
+            self.lines.extend(
+                suffix
+                    .into_iter()
+                    .map(|(line, images)| (end + (line - old_end), images)),
+            );
+        }
+        changed
     }
 
     pub(super) fn images_on_line(&self, line: usize) -> &[MarkdownImage] {

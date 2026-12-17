@@ -140,7 +140,7 @@ fn headings_cycle_and_link_caret_is_inside_label() {
     for value in ["# текст", "## текст", "### текст", "текст"] {
         ctrl(&mut e, 'h');
         assert_eq!(e.value(), value);
-        assert!(e.cursor_col <= e.lines[0].chars().count());
+        assert!(e.cursor_col <= e.line_text(0).chars().count());
     }
     let mut e = editor("");
     ctrl(&mut e, 'k');
@@ -170,7 +170,7 @@ fn undo_redo_restore_atomic_text_cursor_and_dirty_state() {
     assert_eq!(e.snapshot(), changed);
     ctrl(&mut e, 'z');
     key(&mut e, KeyCode::Char('!'));
-    assert!(e.redo.is_empty());
+    assert!(e.doc.redo_len() == 0);
 }
 
 #[test]
@@ -179,14 +179,14 @@ fn history_is_bounded_and_navigation_does_not_create_entries() {
     for _ in 0..100 {
         key(&mut e, KeyCode::Char('я'));
     }
-    assert_eq!(e.undo.len(), 64);
+    assert_eq!(e.doc.undo_len(), 64);
     key(&mut e, KeyCode::Left);
-    assert_eq!(e.undo.len(), 64);
+    assert_eq!(e.doc.undo_len(), 64);
     for _ in 0..100 {
         ctrl(&mut e, 'z');
     }
     assert_eq!(e.char_count(), 36);
-    assert_eq!(e.redo.len(), 64);
+    assert_eq!(e.doc.redo_len(), 64);
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn key_releases_and_unrecognized_control_keys_never_insert_text() {
     e.handle_key(event);
     ctrl(&mut e, 'j');
     assert_eq!(e.value(), "");
-    assert!(e.undo.is_empty());
+    assert!(e.doc.undo_len() == 0);
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn navigation_modes_and_telegram_toggle_do_not_refresh_revision() {
     assert!(!e.telegram_mode());
     assert_eq!(e.revision, revision);
     assert_eq!(e.refreshed_revision, Some(revision));
-    assert!(e.undo.is_empty());
+    assert!(e.doc.undo_len() == 0);
     assert!(!e.is_dirty());
 }
 

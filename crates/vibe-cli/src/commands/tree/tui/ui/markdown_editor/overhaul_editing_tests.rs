@@ -22,7 +22,7 @@ fn sticky_visual_column_survives_short_line_and_ctrl_c_copies_selection() {
     assert_eq!(e.value(), "abcdefghij\nx\nabcdefghij");
     key(&mut e, Up, N);
     key(&mut e, Char('v'), C);
-    assert_eq!(e.lines[1], "xdef");
+    assert_eq!(e.line_text(1), "xdef");
 }
 #[test]
 fn wrapped_drag_cut_and_paste() {

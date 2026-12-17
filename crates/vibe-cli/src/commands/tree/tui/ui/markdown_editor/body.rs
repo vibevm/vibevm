@@ -1,4 +1,5 @@
 //! Pure document layout: every scroll offset and cursor coordinate counts visual rows/cells.
+#![deny(unsafe_code)]
 use super::{MarkdownEditor, PreviewMode, images};
 use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use ratatui_core::{
@@ -25,6 +26,7 @@ struct Row {
 
 /// The caller supplies the centered writing column, excluding toolbar and footer.
 pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    editor.last_layout_lines = 0;
     pane(editor, area, buf, theme, editor.mode);
 }
 pub(super) fn pane(
@@ -46,7 +48,7 @@ pub(super) fn pane(
     }
     let source = mode == PreviewMode::Source;
     let reading = mode == PreviewMode::Reading;
-    let digits = editor.lines.len().to_string().len();
+    let digits = editor.line_count().to_string().len();
     let gutter = if source {
         (digits + 2).min(usize::from(area.width.saturating_sub(1)))
     } else {
@@ -58,9 +60,37 @@ pub(super) fn pane(
     }
     let mut rows = Vec::new();
     let mut cursor = None;
-    let mut fence = None;
+    let total = editor.line_count();
+    let height = usize::from(area.height);
+    let bounded = total > height.saturating_mul(2).saturating_add(16);
+    let follow = reading && (editor.mode == PreviewMode::Split || editor.search.open);
+    let scroll = if reading {
+        editor.preview_scroll
+    } else {
+        editor.scroll_row
+    };
+    let anchor = if follow || !reading && !editor.mouse_scrolled {
+        editor.cursor_row
+    } else {
+        scroll
+    }
+    .min(total - 1);
+    let (window_start, window_end) = if bounded {
+        (
+            anchor.saturating_sub(height),
+            (anchor + height + 8).min(total),
+        )
+    } else {
+        (0, total)
+    };
+    editor.last_layout_lines += window_end - window_start;
+    let lines: Vec<_> = (window_start..window_end)
+        .map(|n| editor.line_text(n))
+        .collect();
+    let mut fence = editor.fences.fence_before(window_start);
     let mut table = Vec::new();
-    for (number, text) in editor.lines.iter().enumerate() {
+    for (index, text) in lines.iter().enumerate() {
+        let number = window_start + index;
         let focused = !reading && number == editor.cursor_row;
         let byte = focused.then(|| tokens::byte_at(text, editor.cursor_col));
         let before = rows.len();
@@ -111,7 +141,7 @@ pub(super) fn pane(
                 );
             }
         } else {
-            let image_tokens = images::extract_images(text);
+            let image_tokens = editor.image_index.images_on_line(number);
             if !image_tokens.is_empty() {
                 // Preserve surrounding text instead of silently consuming an image-bearing line.
                 let mut at = 0;
@@ -164,7 +194,7 @@ pub(super) fn pane(
                 );
             } else if blocks::is_table(text) && !editor.telegram_mode() {
                 if table.is_empty() {
-                    table = blocks::table_widths(&editor.lines[number..], width);
+                    table = blocks::table_widths(&lines[index..], width);
                 }
                 let projection = if focused {
                     tokens::project(text, byte, false, theme)
@@ -196,12 +226,13 @@ pub(super) fn pane(
             first.first = true;
         }
     }
-    let height = usize::from(area.height);
     let maximum = rows.len().saturating_sub(height);
-    let mut start = if reading {
-        editor.preview_scroll
+    // Large windows store a logical line between frames. Translate it into
+    // this window’s visual coordinates before applying caret visibility.
+    let mut start = if bounded {
+        rows.partition_point(|r| r.source < scroll)
     } else {
-        editor.scroll_row
+        scroll
     }
     .min(maximum);
     if let Some((_, y)) = cursor.filter(|_| !editor.mouse_scrolled) {
@@ -211,25 +242,20 @@ pub(super) fn pane(
             start = y + 1 - height;
         }
     }
-    if reading && (editor.mode == PreviewMode::Split || editor.search.open) {
+    if follow {
         start = rows
             .partition_point(|r| r.source < editor.cursor_row)
             .saturating_sub(height / 2)
             .min(maximum);
     } else if reading {
-        editor.preview_scroll = start;
+        editor.preview_scroll = if bounded { rows[start].source } else { start };
     } else {
-        editor.scroll_row = start;
+        editor.scroll_row = if bounded { rows[start].source } else { start };
     }
     for (dy, row) in rows.iter().skip(start).take(height).enumerate() {
         let y = area.y + dy as u16;
-        let issue = editor.telegram_mode()
-            && editor.diagnostics.as_ref().is_some_and(|report| {
-                report
-                    .issues
-                    .iter()
-                    .any(|issue| issue.line == row.source + 1)
-            });
+        let issue =
+            editor.telegram_mode() && editor.metrics.issue_index_on_line(row.source + 1).is_some();
         if gutter > 0 {
             let marker = if !issue {
                 " "
@@ -261,7 +287,7 @@ pub(super) fn pane(
         }
         let x = area.x + gutter as u16;
         if !reading {
-            let end = editor.lines[row.source].chars().count();
+            let end = lines[row.source - window_start].chars().count();
             for dx in 0..width {
                 let col = row.columns.get(dx).copied().unwrap_or(end).min(end);
                 editor

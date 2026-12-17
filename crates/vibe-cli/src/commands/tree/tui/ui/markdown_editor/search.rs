@@ -67,19 +67,16 @@ impl MarkdownEditor {
     }
     fn find_match(&mut self, key: KeyEvent) {
         use KeyCode::*;
-        let pos = (self.cursor_row, self.cursor_col);
+        let pos = self.offset((self.cursor_row, self.cursor_col));
         let bar = &self.search;
         let all = key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, Char('a' | 'A'));
         if let Some(r) = bar.replacement.clone().filter(|_| bar.total > 0) {
             if all {
-                self.remember(self.snapshot());
-                for line in &mut self.lines {
-                    for (_, start, end) in matches_in(line, &self.search.query).into_iter().rev() {
-                        line.replace_range(start..end, &r);
-                    }
+                let (text, count) = md_search::replace_all_in_rope(self.doc.rope(), &bar.query, &r);
+                if count > 0 {
+                    self.apply_doc_edit(0..self.doc.len_chars(), &text);
+                    self.clamp_cursor();
                 }
-                self.clamp_cursor();
-                self.text_changed();
             } else if key.code == Enter && self.selection().is_some() {
                 self.splice_text(&r);
                 return self.find_match(KeyEvent::new(Tab, KeyModifiers::NONE));
@@ -87,12 +84,7 @@ impl MarkdownEditor {
         }
         self.begin_move(false);
         let bar = &mut self.search;
-        let mut hits = Vec::new();
-        for (row, line) in self.lines.iter().enumerate() {
-            for (col, _, _) in matches_in(line, &bar.query) {
-                hits.push((row, col));
-            }
-        }
+        let hits = md_search::find_matches_in_rope(self.doc.rope(), &bar.query);
         let n = hits.len();
         bar.total = n;
         bar.index = 0;
@@ -100,31 +92,12 @@ impl MarkdownEditor {
             let prev =
                 key.code == Up || key.code == F(3) && key.modifiers.contains(KeyModifiers::SHIFT);
             let next = matches!(key.code, Enter | F(3)) && !prev;
-            let i = hits.partition_point(|&p| p < pos || next && p == pos);
+            let i = hits.partition_point(|p| p.start < pos || next && p.start == pos);
             let idx = (i + n - usize::from(prev)) % n;
             bar.index = idx + 1;
-            let (row, col) = hits[idx];
-            self.selection_anchor = Some((row, col + bar.query.chars().count()));
-            (self.cursor_row, self.cursor_col) = (row, col);
+            self.selection_anchor = Some(self.doc.line_col(hits[idx].end));
+            (self.cursor_row, self.cursor_col) = self.doc.line_col(hits[idx].start);
             self.ensure_visible();
         }
     }
-}
-fn matches_in(line: &str, query: &str) -> Vec<(usize, usize, usize)> {
-    let mut hits = Vec::new();
-    let n = query.chars().count();
-    let mut skip = 0;
-    for (col, (start, _)) in line.char_indices().enumerate() {
-        let mut chars = line[start..].chars();
-        let equal = |q: char| {
-            chars
-                .next()
-                .is_some_and(|c| c.to_lowercase().eq(q.to_lowercase()))
-        };
-        if n > 0 && col >= skip && query.chars().all(equal) {
-            hits.push((col, start, line.len() - chars.as_str().len()));
-            skip = col + n;
-        }
-    }
-    hits
 }

@@ -1,9 +1,13 @@
 //! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
+#![deny(unsafe_code)]
+use super::editor::TextDocument;
+use fence_index::FenceStateIndex;
+use search::metrics::DocumentMetrics;
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::path::PathBuf;
-use vibe_registry::spot::markdown::{TelegramReport, telegram_diagnostics};
+use vibe_registry::spot::markdown::TelegramReport;
 
 #[path = "markdown_editor/body.rs"]
 mod body;
@@ -77,9 +81,13 @@ pub struct EditorSnapshot {
 }
 
 /// A multi-line Markdown buffer with bounded undo/redo history.
-#[derive(Clone, Debug)]
 pub struct MarkdownEditor {
-    lines: Vec<String>,
+    doc: TextDocument,
+    saved: ropey::Rope,
+    fences: FenceStateIndex,
+    metrics: DocumentMetrics,
+    image_index: images::ImageIndex,
+    last_layout_lines: usize,
     cursor_row: usize,
     cursor_col: usize,
     scroll_row: usize,
@@ -90,7 +98,6 @@ pub struct MarkdownEditor {
     preview_scroll: usize,
     viewport_width: u16,
     viewport_height: u16,
-    original: String,
     dirty: bool,
     telegram_mode: bool,
     base_dir: Option<PathBuf>,
@@ -98,8 +105,8 @@ pub struct MarkdownEditor {
     images: images::ImageCache,
     revision: u64,
     refreshed_revision: Option<u64>,
-    undo: Vec<EditorSnapshot>,
-    redo: Vec<EditorSnapshot>,
+    undo: Vec<history::Location>,
+    redo: Vec<history::Location>,
     pub width_mode: EditorWidthMode,
     pub column_width: u16,
     mouse_cells: Vec<(ratatui_core::layout::Rect, usize, usize)>,
@@ -118,10 +125,18 @@ impl MarkdownEditor {
     }
 
     pub fn with_config(initial_text: impl Into<String>, config: MarkdownEditorConfig) -> Self {
-        let original = initial_text.into();
+        let doc = TextDocument::with_undo_limit(&initial_text.into(), None, 64);
+        let fences = FenceStateIndex::from_rope(doc.rope());
+        let image_index = images::ImageIndex::from_rope(doc.rope(), &fences);
+        let metrics = DocumentMetrics::from_document(&doc, config.telegram_mode);
         let (width_mode, column_width) = width::saved_defaults();
         let mut editor = Self {
-            lines: original.split('\n').map(str::to_owned).collect(),
+            saved: doc.rope().clone(),
+            doc,
+            fences,
+            image_index,
+            metrics,
+            last_layout_lines: 0,
             cursor_row: 0,
             cursor_col: 0,
             scroll_row: 0,
@@ -132,7 +147,6 @@ impl MarkdownEditor {
             preview_scroll: 0,
             viewport_width: 0,
             viewport_height: 1,
-            original,
             dirty: false,
             telegram_mode: config.telegram_mode,
             base_dir: config.base_dir,
@@ -153,31 +167,34 @@ impl MarkdownEditor {
             osc52_outbox: None,
             search: Default::default(),
         };
+        editor
+            .images
+            .refresh_index(editor.base_dir.as_deref(), &editor.image_index);
         editor.refresh_revision();
         editor
     }
 
     /// Refresh derived state only after a document revision, never while drawing.
     fn refresh_revision(&mut self) {
-        if self.refreshed_revision == Some(self.revision) {
-            return;
-        }
-        self.dirty = !self
-            .lines
-            .iter()
-            .map(String::as_str)
-            .eq(self.original.split('\n'));
-        // Retain a report even outside Telegram mode so toggling is allocation-free.
-        self.diagnostics = Some(telegram_diagnostics(&self.value()));
-        self.images.refresh(self.base_dir.as_deref(), &self.lines);
+        self.diagnostics = self
+            .telegram_mode
+            .then(|| self.metrics.ensure_telegram_report(&self.doc).clone());
         self.refreshed_revision = Some(self.revision);
     }
 
-    fn text_changed(&mut self) {
-        self.begin_move(false);
-        self.mouse_cells.clear();
-        self.revision = self.revision.wrapping_add(1);
-        self.refresh_revision();
+    fn line_count(&self) -> usize {
+        self.doc.len_lines()
+    }
+    fn line_text(&self, row: usize) -> String {
+        self.doc.line_text(row)
+    }
+    #[cfg(test)]
+    pub(super) fn last_layout_lines(&self) -> usize {
+        self.last_layout_lines
+    }
+    #[cfg(test)]
+    pub(super) fn metrics_telegram_parse_count(&self) -> usize {
+        self.metrics.telegram_parse_count()
     }
 
     pub fn telegram_mode(&self) -> bool {
@@ -195,17 +212,19 @@ impl MarkdownEditor {
     }
 
     pub fn value(&self) -> String {
-        self.lines.join("\n")
+        self.doc.rope().to_string()
     }
 
     pub fn mark_saved(&mut self) {
-        self.original = self.value();
+        self.saved = self.doc.rope().clone();
+        self.doc.mark_saved();
+        self.metrics.mark_saved(&self.doc);
         self.dirty = false;
     }
 
     pub fn set_cursor_line(&mut self, one_based_line: usize) {
         self.begin_move(false);
-        self.cursor_row = one_based_line.clamp(1, self.lines.len()) - 1;
+        self.cursor_row = one_based_line.clamp(1, self.line_count()) - 1;
         self.cursor_col = 0;
         self.mouse_scrolled = false;
         self.mouse_cells.clear();
@@ -218,18 +237,11 @@ impl MarkdownEditor {
     }
 
     pub fn char_count(&self) -> usize {
-        self.lines
-            .iter()
-            .map(|line| line.chars().count())
-            .sum::<usize>()
-            + self.lines.len().saturating_sub(1)
+        self.metrics.char_count(&self.doc)
     }
 
     pub fn word_count(&self) -> usize {
-        self.lines
-            .iter()
-            .map(|line| line.split_whitespace().count())
-            .sum()
+        self.metrics.word_count()
     }
 
     pub fn limit_status(&self) -> CharacterLimitStatus {
@@ -318,6 +330,7 @@ impl MarkdownEditor {
         }
         if alt && key.code == KeyCode::Char('t') {
             self.telegram_mode = !self.telegram_mode;
+            self.refresh_revision();
             return EditorOutcome::Keep;
         }
         if self.mode == PreviewMode::Reading {
@@ -356,7 +369,7 @@ impl MarkdownEditor {
                 self.desired_visual_x = None;
             }
             if ctrl {
-                self.cursor_row = usize::from(key.code == KeyCode::End) * (self.lines.len() - 1);
+                self.cursor_row = usize::from(key.code == KeyCode::End) * (self.line_count() - 1);
             }
             self.navigate(key.code);
             self.ensure_visible();
@@ -395,10 +408,16 @@ impl MarkdownEditor {
         if !formatting && !image && !plain_edit {
             return EditorOutcome::Keep;
         }
-        let before = self.snapshot();
-        let removed = plain_edit && self.remove_selection();
+        if plain_edit && self.selection().is_some() {
+            match key.code {
+                KeyCode::Enter => self.newline(),
+                KeyCode::Char(c) => self.splice_text(&c.to_string()),
+                KeyCode::Tab => self.splice_text("  "),
+                _ => self.splice_text(""),
+            }
+            return EditorOutcome::Keep;
+        }
         match (command, key.code) {
-            (None, KeyCode::Backspace | KeyCode::Delete) if removed => (),
             (Some('b'), _) => self.wrap_word("**", "bold"),
             (Some('i'), _) => self.wrap_word("*", "italic"),
             (Some('u'), _) => self.wrap_word("__", "underline"),
@@ -406,11 +425,10 @@ impl MarkdownEditor {
             (Some('o'), _) => self.wrap_word("||", "spoiler"),
             (Some('c'), _) => self.wrap_word("`", "code"),
             (Some('h'), KeyCode::Char(c)) if alt => {
-                let line = self.lines[self.cursor_row]
-                    .trim_start_matches('#')
-                    .trim_start();
+                let text = self.line_text(self.cursor_row);
+                let line = text.trim_start_matches('#').trim_start();
                 let prefix = format!("{} ", "#".repeat(c.to_digit(10).unwrap_or(1) as usize));
-                self.lines[self.cursor_row] = format!("{prefix}{line}");
+                self.replace_line(&format!("{prefix}{line}"));
                 self.cursor_col = prefix.chars().count();
             }
             (Some('h'), _) => self.cycle_heading(),
@@ -429,10 +447,6 @@ impl MarkdownEditor {
             _ => {}
         }
         self.ensure_visible();
-        if before.lines != self.lines {
-            self.remember(before);
-            self.text_changed();
-        }
         EditorOutcome::Keep
     }
 
@@ -470,3 +484,7 @@ mod overhaul_visual_tests;
 #[cfg(test)]
 #[path = "markdown_editor/overhaul_editing_tests.rs"]
 mod overhaul_editing_tests;
+
+#[cfg(test)]
+#[path = "markdown_editor/w5_md_scaling_tests.rs"]
+mod w5_md_scaling_tests;

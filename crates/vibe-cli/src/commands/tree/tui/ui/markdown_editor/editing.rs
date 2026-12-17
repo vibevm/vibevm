@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::MarkdownEditor;
 use ratatui_crossterm::crossterm::event::KeyCode;
 
@@ -25,78 +26,76 @@ fn marker(line: &str) -> Option<(usize, String)> {
 
 impl MarkdownEditor {
     pub(super) fn clamp_cursor(&mut self) {
-        self.cursor_row = self.cursor_row.min(self.lines.len() - 1);
-        self.cursor_col = self
-            .cursor_col
-            .min(self.lines[self.cursor_row].chars().count());
+        self.cursor_row = self.cursor_row.min(self.line_count() - 1);
+        self.cursor_col = self.cursor_col.min(
+            self.offset((self.cursor_row, usize::MAX)) - self.doc.line_to_char(self.cursor_row),
+        );
     }
 
     pub(super) fn insert(&mut self, text: &str) {
-        let line = &mut self.lines[self.cursor_row];
-        line.insert_str(byte_at(line, self.cursor_col), text);
+        let start = self.offset((self.cursor_row, self.cursor_col));
+        self.apply_doc_edit(start..start, text);
         self.cursor_col += text.chars().count();
     }
 
+    pub(super) fn replace_line(&mut self, text: &str) {
+        let start = self.doc.line_to_char(self.cursor_row);
+        let end = self.offset((self.cursor_row, usize::MAX));
+        self.apply_doc_edit(start..end, text);
+    }
+
     pub(super) fn newline(&mut self) {
-        let row = self.cursor_row;
-        let split = byte_at(&self.lines[row], self.cursor_col);
-        let continuation = marker(&self.lines[row]);
+        let range = self.edit_range();
+        let (row, _) = self.doc.line_col(range.start);
+        let start = self.doc.line_to_char(row);
+        let end = self.offset((self.doc.char_to_line(range.end), usize::MAX));
+        // Compute continuation on the joined line, but apply only one edit.
+        let mut line = self.doc.rope().slice(start..range.start).to_string();
+        let split = line.len();
+        line.push_str(&self.doc.rope().slice(range.end..end).to_string());
+        let continuation = marker(&line);
         if let Some((prefix, _)) = &continuation
-            && self.lines[row][*prefix..].trim().is_empty()
+            && line[*prefix..].trim().is_empty()
             && split >= *prefix
         {
-            self.lines[row].clear();
-            self.cursor_col = 0;
+            self.apply_doc_edit(start..end, "");
+            (self.cursor_row, self.cursor_col) = (row, 0);
+            self.ensure_visible();
             return;
         }
-        let tail = self.lines[row].split_off(split);
         let prefix = continuation
             .filter(|(length, _)| split >= *length)
             .map_or_else(String::new, |(_, next)| next);
-        self.cursor_row += 1;
-        self.cursor_col = prefix.chars().count();
-        self.lines
-            .insert(self.cursor_row, format!("{prefix}{tail}"));
+        self.splice_text(&format!("\n{prefix}"));
     }
 
     pub(super) fn backspace(&mut self) {
-        if self.cursor_col > 0 {
-            let line = &mut self.lines[self.cursor_row];
-            let end = byte_at(line, self.cursor_col);
-            let start = byte_at(line, self.cursor_col - 1);
-            line.replace_range(start..end, "");
-            self.cursor_col -= 1;
-        } else if self.cursor_row > 0 {
-            let removed = self.lines.remove(self.cursor_row);
-            self.cursor_row -= 1;
-            self.cursor_col = self.lines[self.cursor_row].chars().count();
-            self.lines[self.cursor_row].push_str(&removed);
+        let at = self.offset((self.cursor_row, self.cursor_col));
+        if at > 0 {
+            self.apply_doc_edit(at - 1..at, "");
+            (self.cursor_row, self.cursor_col) = self.doc.line_col(at - 1);
         }
     }
 
     pub(super) fn delete(&mut self) {
-        let row = self.cursor_row;
-        let line = &mut self.lines[row];
-        if self.cursor_col < line.chars().count() {
-            let start = byte_at(line, self.cursor_col);
-            let end = byte_at(line, self.cursor_col + 1);
-            line.replace_range(start..end, "");
-        } else if row + 1 < self.lines.len() {
-            let next = self.lines.remove(row + 1);
-            self.lines[row].push_str(&next);
+        let at = self.offset((self.cursor_row, self.cursor_col));
+        if at < self.doc.len_chars() {
+            self.apply_doc_edit(at..at + 1, "");
         }
     }
 
     pub(super) fn navigate(&mut self, code: KeyCode) {
-        let len = self.lines[self.cursor_row].chars().count();
+        let len =
+            self.offset((self.cursor_row, usize::MAX)) - self.doc.line_to_char(self.cursor_row);
         match code {
             KeyCode::Left if self.cursor_col > 0 => self.cursor_col -= 1,
             KeyCode::Left if self.cursor_row > 0 => {
                 self.cursor_row -= 1;
-                self.cursor_col = self.lines[self.cursor_row].chars().count();
+                self.cursor_col = self.offset((self.cursor_row, usize::MAX))
+                    - self.doc.line_to_char(self.cursor_row);
             }
             KeyCode::Right if self.cursor_col < len => self.cursor_col += 1,
-            KeyCode::Right if self.cursor_row + 1 < self.lines.len() => {
+            KeyCode::Right if self.cursor_row + 1 < self.line_count() => {
                 self.cursor_row += 1;
                 self.cursor_col = 0;
             }
@@ -110,19 +109,19 @@ impl MarkdownEditor {
                 self.cursor_row = self
                     .cursor_row
                     .saturating_add(usize::from(self.viewport_height))
-                    .min(self.lines.len() - 1);
+                    .min(self.line_count() - 1);
             }
             KeyCode::Home => self.cursor_col = 0,
             KeyCode::End => self.cursor_col = len,
             _ => {}
         }
-        self.cursor_col = self
-            .cursor_col
-            .min(self.lines[self.cursor_row].chars().count());
+        self.cursor_col = self.cursor_col.min(
+            self.offset((self.cursor_row, usize::MAX)) - self.doc.line_to_char(self.cursor_row),
+        );
     }
 
     pub(super) fn word_jump(&mut self, forward: bool) {
-        let chars: Vec<char> = self.lines[self.cursor_row].chars().collect();
+        let chars: Vec<char> = self.line_text(self.cursor_row).chars().collect();
         if forward {
             if self.cursor_col == chars.len() {
                 self.navigate(KeyCode::Right);
@@ -149,7 +148,7 @@ impl MarkdownEditor {
     }
 
     pub(super) fn wrap_word(&mut self, delimiter: &str, placeholder: &str) {
-        let line = &mut self.lines[self.cursor_row];
+        let line = &self.line_text(self.cursor_row);
         let chars: Vec<char> = line.chars().collect();
         let word_char = |c: char| c.is_alphanumeric() || c == '_';
         let mut start = self.cursor_col;
@@ -173,8 +172,8 @@ impl MarkdownEditor {
         let last = byte_at(line, end);
         let width = delimiter.len();
         if line[..first].ends_with(delimiter) && line[last..].starts_with(delimiter) {
-            line.replace_range(last..last + width, "");
-            line.replace_range(first - width..first, "");
+            let base = self.doc.line_to_char(self.cursor_row);
+            self.apply_doc_edit(base + start - width..base + end + width, &line[first..last]);
             self.cursor_col = start.saturating_sub(delimiter.chars().count());
             return;
         }
@@ -183,12 +182,16 @@ impl MarkdownEditor {
         } else {
             chars[start..end].iter().collect()
         };
-        line.replace_range(first..last, &format!("{delimiter}{text}{delimiter}"));
+        let base = self.doc.line_to_char(self.cursor_row);
+        self.apply_doc_edit(
+            base + start..base + end,
+            &format!("{delimiter}{text}{delimiter}"),
+        );
         self.cursor_col = start + delimiter.chars().count();
     }
 
     pub(super) fn insert_link(&mut self) {
-        let line = &mut self.lines[self.cursor_row];
+        let line = &self.line_text(self.cursor_row);
         let chars: Vec<char> = line.chars().collect();
         let mut start = self.cursor_col;
         let mut end = self.cursor_col;
@@ -203,13 +206,13 @@ impl MarkdownEditor {
         } else {
             chars[start..end].iter().collect()
         };
-        let range = byte_at(line, start)..byte_at(line, end);
-        line.replace_range(range, &format!("[{label}](https://)"));
+        let base = self.doc.line_to_char(self.cursor_row);
+        self.apply_doc_edit(base + start..base + end, &format!("[{label}](https://)"));
         self.cursor_col = start + 1;
     }
 
     pub(super) fn cycle_quote(&mut self) {
-        let line = &mut self.lines[self.cursor_row];
+        let line = &self.line_text(self.cursor_row);
         let (existing, next) = if line.starts_with(">! ") {
             (3, "")
         } else if line.starts_with("> ") {
@@ -217,12 +220,13 @@ impl MarkdownEditor {
         } else {
             (0, "> ")
         };
-        line.replace_range(..existing, next);
+        let base = self.doc.line_to_char(self.cursor_row);
+        self.apply_doc_edit(base..base + existing, next);
         self.cursor_col = self.cursor_col.saturating_sub(existing) + next.len();
     }
 
     pub(super) fn cycle_heading(&mut self) {
-        let line = &mut self.lines[self.cursor_row];
+        let line = &self.line_text(self.cursor_row);
         let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
         let existing = if (1..=3).contains(&hashes) && line[hashes..].starts_with(' ') {
             hashes + 1
@@ -235,7 +239,8 @@ impl MarkdownEditor {
             4 => "",
             _ => "# ",
         };
-        line.replace_range(..existing, next);
+        let base = self.doc.line_to_char(self.cursor_row);
+        self.apply_doc_edit(base..base + existing, next);
         self.cursor_col = if self.cursor_col < existing {
             next.len()
         } else {
@@ -263,16 +268,16 @@ impl MarkdownEditor {
             cells
         };
         let mut row = self.cursor_row;
-        let mut cells = slices(&self.lines[row]);
+        let mut cells = slices(&self.line_text(row));
         let (y, x, _) = cells[cells.partition_point(|c| c.2 <= self.cursor_col) - 1];
         let goal = *self.desired_visual_x.get_or_insert(x);
         let mut target = if down { y + 1 } else { y.wrapping_sub(1) };
         if target > cells.last().map_or(0, |c| c.0) {
             row = if down { row + 1 } else { row.wrapping_sub(1) };
-            let Some(line) = self.lines.get(row) else {
+            if row >= self.line_count() {
                 return;
             };
-            cells = slices(line);
+            cells = slices(&self.line_text(row));
             target = if down {
                 0
             } else {
