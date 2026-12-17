@@ -135,3 +135,53 @@ fn scrim_bridges_short_inter_word_space_gaps_but_leaves_long_runs_clean() {
         assert_eq!(buf[(x, 0)].bg, base);
     }
 }
+
+#[test]
+fn scrim_t3_fg_collapses_secondary_roles_and_stays_neutral_on_light_palette() {
+    let area = Rect::new(0, 0, 5, 1);
+    let dark = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let base = dark.color(Role::Base);
+    let mut buf = Buffer::empty(area);
+    for (x, (sym, role)) in [
+        ("●", Role::Gold),
+        ("b", Role::Foam),
+        ("d", Role::Muted),
+        ("h", Role::Subtext),
+        ("T", Role::Text),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        buf[(x as u16, 0)]
+            .set_symbol(sym)
+            .set_fg(dark.color(role))
+            .set_bg(base);
+    }
+    let mut cache = ScrimCache::new();
+    assert!(!cache.apply(area, Rect::default(), &mut buf, &dark));
+    for x in 1..4 {
+        assert_eq!(
+            buf[(x, 0)].fg,
+            buf[(0, 0)].fg,
+            "secondary metadata roles should share one T3 scrimmed fg step"
+        );
+    }
+    assert_ne!(
+        buf[(4, 0)].fg,
+        buf[(0, 0)].fg,
+        "primary Text should remain distinct from secondary scrimmed roles"
+    );
+
+    // Light warm palette must remain neutral gray (no channel drift on Foam).
+    let light = Theme::new(PaletteName::MisanthropicLight, Tier::T3);
+    let mut lbuf = Buffer::empty(Rect::new(0, 0, 1, 1));
+    lbuf[(0, 0)]
+        .set_symbol("F")
+        .set_fg(light.color(Role::Foam))
+        .set_bg(light.color(Role::Base));
+    assert!(!cache.apply(Rect::new(0, 0, 1, 1), Rect::default(), &mut lbuf, &light));
+    let Color::Rgb(r, g, b) = lbuf[(0, 0)].fg else {
+        panic!("expected T3 Rgb foreground");
+    };
+    assert_eq!((r, g), (g, b), "scrimmed light fg must stay neutral gray");
+}

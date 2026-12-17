@@ -40,28 +40,23 @@ fn luma(Rgb(r, g, b): Rgb) -> f64 {
     0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
 }
 
-fn snap24(v: u8) -> u8 {
-    ((u16::from(v) + 12) / 24 * 24).min(240) as u8
+fn snap(v: u8, step: u16) -> u8 {
+    ((u16::from(v) + step / 2) / step * step).min(240) as u8
 }
 
-fn shade(rgb: Rgb, base: Rgb, tier: Tier) -> Color {
+fn shade(rgb: Rgb, base: Rgb, tier: Tier, step: u16) -> Color {
     // Keep Base-painted blanks clean even when Base falls between gray steps.
     if tier == Tier::T3 && rgb == base {
         return Color::Rgb(base.0, base.1, base.2);
     }
-    let gray = 0.45 * luma(rgb);
-    let shift = |c: f64| {
-        let v = (gray + 0.55 * c).round().clamp(0.0, 255.0) as u8;
-        if tier == Tier::T3 { snap24(v) } else { v }
-    };
+    let v = (0.45 * luma(rgb) + 0.55 * luma(base))
+        .round()
+        .clamp(0.0, 255.0) as u8;
     if tier == Tier::T2 {
-        tier::quantize_gray_256(shift(luma(base)))
+        tier::quantize_gray_256(v)
     } else {
-        Color::Rgb(
-            shift(base.0.into()),
-            shift(base.1.into()),
-            shift(base.2.into()),
-        )
+        let s = snap(v, step);
+        Color::Rgb(s, s, s)
     }
 }
 
@@ -164,9 +159,10 @@ impl Entry {
                     let bg = if cell.bg == Color::Reset {
                         Color::Reset
                     } else {
-                        shade(resolve(cell.bg, base), base, tier)
+                        shade(resolve(cell.bg, base), base, tier, 24)
                     };
-                    let shade_fg = || shade(resolve(cell.fg, text), base, tier);
+                    // A coarser foreground ramp lets secondary roles share one pen.
+                    let shade_fg = || shade(resolve(cell.fg, text), base, tier, 40);
                     let fg = if blank_fg_invisible(cell) {
                         // Clean spaces emit nothing; dirty ones can reuse the active pen.
                         if bg == cell.bg && !cell.modifier.contains(Modifier::DIM) {
