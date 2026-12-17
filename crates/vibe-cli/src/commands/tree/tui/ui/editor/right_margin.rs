@@ -1,7 +1,7 @@
 //! A single-column overview of the viewport and marked lines.
 #![deny(unsafe_code)]
 
-use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
 
 use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 
@@ -70,9 +70,11 @@ impl RightMarginProvider for OverviewRulerMargin {
         } else {
             scaled(scroll_top.saturating_add(viewport_rows)).div_ceil(total) as u16
         };
+        let on_thumb = |offset: u16| total_rows > viewport_rows && (start..end).contains(&offset);
         for offset in 0..area.height {
             let cell = &mut buf[(area.x, area.y + offset)];
-            if total_rows > viewport_rows && (start..end).contains(&offset) {
+            cell.reset();
+            if on_thumb(offset) {
                 cell.set_symbol(thumb).set_style(theme.dim());
             } else {
                 cell.set_symbol(track).set_style(theme.dim());
@@ -80,10 +82,14 @@ impl RightMarginProvider for OverviewRulerMargin {
         }
         for m in markers {
             let line = m.line.min(total_rows.saturating_sub(1));
-            let y = area.y + (scaled(line) / total) as u16;
-            buf[(area.x, y)]
-                .set_symbol(marker)
-                .set_fg(theme.color(m.role));
+            let offset = (scaled(line) / total) as u16;
+            let cell = &mut buf[(area.x, area.y + offset)];
+            cell.set_fg(theme.color(m.role));
+            if !on_thumb(offset) {
+                cell.set_symbol(marker);
+            } else if theme.tier() == Tier::T0 {
+                cell.modifier.insert(Modifier::REVERSED);
+            }
         }
     }
 }

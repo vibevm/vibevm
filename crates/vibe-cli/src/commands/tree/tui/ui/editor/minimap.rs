@@ -2,9 +2,10 @@
 #![deny(unsafe_code)]
 
 use super::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider};
-use crate::commands::tree::tui::theme::{Role, Theme, Tier};
+use crate::commands::tree::tui::theme::{Role, SyntaxToken, Theme, Tier};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ropey::Rope;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MinimapStyle {
@@ -81,17 +82,98 @@ pub(crate) fn effective_minimap_style(
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MinimapTokenColors {
+    line_tokens: Vec<Option<SyntaxToken>>,
+}
+
+impl MinimapTokenColors {
+    pub(crate) fn from_line_tokens(line_tokens: Vec<Option<SyntaxToken>>) -> Self {
+        Self { line_tokens }
+    }
+
+    pub(crate) fn token_for_line(&self, line: usize) -> Option<SyntaxToken> {
+        self.line_tokens.get(line).copied().flatten()
+    }
+}
+
+pub(crate) fn build_search_marker_bins(
+    hit_lines: &[usize],
+    active_line: Option<usize>,
+    total_rows: usize,
+    height: u16,
+) -> Vec<MarginMarker> {
+    if height == 0 || total_rows == 0 || hit_lines.is_empty() {
+        return Vec::new();
+    }
+    let bin = |line: usize| {
+        (line.min(total_rows - 1) as u128 * u128::from(height) / total_rows as u128) as usize
+    };
+    let mut bins = vec![None; usize::from(height)];
+    for &line in hit_lines {
+        bins[bin(line)].get_or_insert(MarginMarker {
+            line,
+            role: Role::Gold,
+        });
+    }
+    if let Some(line) = active_line {
+        bins[bin(line)] = Some(MarginMarker {
+            line,
+            role: Role::Accent,
+        });
+    }
+    bins.into_iter().flatten().collect()
+}
+
+const DOTS: [[u8; 2]; 4] = [[1, 8], [2, 16], [4, 32], [64, 128]];
+
+// Each occupied source line votes once, even if it sets both Braille dots.
+fn dominant_token(
+    mask: u8,
+    braille: bool,
+    mut tokens: [Option<SyntaxToken>; 4],
+) -> Option<SyntaxToken> {
+    for (dy, token) in tokens.iter_mut().enumerate() {
+        let bits = if braille {
+            DOTS[dy][0] | DOTS[dy][1]
+        } else {
+            1 << dy
+        };
+        if mask & bits == 0 {
+            *token = None;
+        }
+    }
+    // max_by_key takes the last equal maximum, so visit the top line last.
+    tokens.into_iter().rev().flatten().max_by_key(|token| {
+        tokens
+            .iter()
+            .flatten()
+            .filter(|other| *other == token)
+            .count()
+    })
+}
+
 pub(crate) struct MinimapProvider {
+    syntax_tokens: Option<Arc<MinimapTokenColors>>,
     rope: Rope,
     config: MinimapConfig,
 }
 
 impl MinimapProvider {
     pub(crate) fn new(rope: Rope, config: MinimapConfig) -> Self {
-        Self { rope, config }
+        Self {
+            rope,
+            config,
+            syntax_tokens: None,
+        }
+    }
+    pub(crate) fn with_syntax_tokens(mut self, tokens: Arc<MinimapTokenColors>) -> Self {
+        self.syntax_tokens = Some(tokens);
+        self
     }
     pub(crate) fn set_rope(&mut self, rope: Rope) {
         self.rope = rope;
+        self.syntax_tokens = None;
     }
     pub(crate) fn config(&self) -> MinimapConfig {
         self.config
@@ -120,10 +202,16 @@ impl MinimapProvider {
             as usize
     }
 
-    fn sample(&self, masks: &mut [u8], first: usize, samples: usize, braille: bool) {
+    fn sample(
+        &self,
+        masks: &mut [u8],
+        first: usize,
+        samples: usize,
+        braille: bool,
+    ) -> [Option<SyntaxToken>; 4] {
         const MINIMAP_SOURCE_COLS: usize = 120;
         const TAB_WIDTH: usize = 4;
-        const DOTS: [[u8; 2]; 4] = [[1, 8], [2, 16], [4, 32], [64, 128]];
+        let mut tokens = [None; 4];
         let lines = self.rope.len_lines();
         let buckets = if braille { 2 } else { 1 };
         let total_buckets = masks.len() * buckets;
@@ -136,6 +224,9 @@ impl MinimapProvider {
             }
             let line =
                 (index as u128 * (lines.max(samples) - 1) as u128 / (samples - 1) as u128) as usize;
+            if let Some(snapshot) = &self.syntax_tokens {
+                tokens[dy] = snapshot.token_for_line(line);
+            }
             let mut col = 0;
             for ch in self.rope.line(line).chars() {
                 if col >= MINIMAP_SOURCE_COLS {
@@ -152,6 +243,7 @@ impl MinimapProvider {
                 col += 1;
             }
         }
+        tokens
     }
 }
 
@@ -205,7 +297,7 @@ impl RightMarginProvider for MinimapProvider {
         let end = scale(scroll_top.saturating_add(viewport_rows)).div_ceil(total);
         let mut masks = vec![0; usize::from(area.width)];
         for y in 0..area.height {
-            self.sample(&mut masks, usize::from(y) * stride, samples, braille);
+            let tokens = self.sample(&mut masks, usize::from(y) * stride, samples, braille);
             let mut style = theme.dim();
             if total_rows > viewport_rows
                 && viewport_rows != 0
@@ -224,6 +316,17 @@ impl RightMarginProvider for MinimapProvider {
                 let cell = &mut buf[(area.x + x as u16, area.y + y)];
                 cell.reset();
                 cell.set_char(glyph).set_style(style);
+                if mask != 0
+                    && self.syntax_tokens.is_some()
+                    && let Some(token) = dominant_token(mask, braille, tokens)
+                {
+                    cell.set_fg(
+                        theme
+                            .syntax_style(token)
+                            .fg
+                            .unwrap_or_else(|| theme.color(Role::Muted)),
+                    );
+                }
             }
         }
         for marker in markers {
@@ -272,3 +375,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "minimap_syntax_tests.rs"]
+mod minimap_syntax_tests;
