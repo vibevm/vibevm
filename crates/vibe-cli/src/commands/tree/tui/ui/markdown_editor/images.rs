@@ -6,10 +6,12 @@ use super::{
     fence_index::FenceStateIndex,
 };
 use ropey::Rope;
+use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
     path::{Component, Path, PathBuf},
+    time::{Duration, Instant},
 };
 use vibe_registry::spot::wire::{PreviewRgba, decode_preview_rgba};
 
@@ -30,19 +32,42 @@ pub(super) struct MarkdownImage {
     pub end: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ImageEntry {
+    // Readable but invalid images also have a digest, so decoding is not retried.
+    fingerprint: Option<[u8; 32]>,
     pub preview: Option<PreviewRgba>,
     /// Static and safe to show in a terminal; never contains filesystem errors.
     pub message: &'static str,
 }
 
 impl ImageEntry {
-    fn unavailable(message: &'static str) -> Self {
-        Self {
-            preview: None,
-            message,
+    fn reload(&mut self, project: Option<&vibe_safefs::Project>, path: &str) -> bool {
+        let bytes = match read_image(project, path) {
+            Ok(bytes) => bytes,
+            Err(message) => {
+                if self.fingerprint.is_none() && self.message == message {
+                    return false;
+                }
+                *self = Self {
+                    message,
+                    ..Self::default()
+                };
+                return true;
+            }
+        };
+        let fingerprint = Some(Sha256::digest(&bytes).into());
+        if self.fingerprint == fingerprint {
+            return false;
         }
+        self.fingerprint = fingerprint;
+        self.preview = decode_preview_rgba(&bytes, 128, 48).ok();
+        self.message = if self.preview.is_some() {
+            ""
+        } else {
+            "Invalid or oversized image"
+        };
+        true
     }
 }
 
@@ -51,12 +76,40 @@ impl ImageEntry {
 #[derive(Clone, Debug, Default)]
 pub(super) struct ImageCache {
     base_dir: Option<PathBuf>,
+    last_revalidated: Option<Instant>,
     entries: HashMap<String, ImageEntry>,
 }
 
 impl ImageCache {
     pub fn lookup(&self, path: &str) -> Option<&ImageEntry> {
         self.entries.get(path)
+    }
+
+    /// Recheck all destinations outside rendering, including previous failures.
+    pub(crate) fn revalidate_now(&mut self) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let project = self
+            .base_dir
+            .as_deref()
+            .and_then(|base| vibe_safefs::Project::open(base).ok());
+        let mut changed = false;
+        for (path, entry) in &mut self.entries {
+            changed |= entry.reload(project.as_ref(), path);
+        }
+        changed
+    }
+
+    pub(crate) fn revalidate_due(&mut self, now: Instant, interval: Duration) -> bool {
+        if self
+            .last_revalidated
+            .is_some_and(|prev| now.saturating_duration_since(prev) < interval)
+        {
+            return false;
+        }
+        self.last_revalidated = Some(now);
+        self.revalidate_now()
     }
 
     /// Run on source/config changes, outside rendering. A changed destination or
@@ -128,30 +181,21 @@ impl ImageCache {
         // ancestors), shared inodes and special files without following them.
         let project = base_dir.and_then(|base| vibe_safefs::Project::open(base).ok());
         for path in paths {
-            self.entries
-                .entry(path.clone())
-                .or_insert_with(|| load(project.as_ref(), &path));
+            self.entries.entry(path).or_insert_with_key(|path| {
+                let mut entry = ImageEntry::default();
+                entry.reload(project.as_ref(), path);
+                entry
+            });
         }
     }
 }
 
-fn load(project: Option<&vibe_safefs::Project>, path: &str) -> ImageEntry {
-    let Some(relative) = safe_relative(path) else {
-        return ImageEntry::unavailable("Local relative image paths only");
-    };
-    let Some(project) = project else {
-        return ImageEntry::unavailable("Image base directory unavailable");
-    };
-    let bytes = match project.read_file_bounded(&relative, MAX_FILE_BYTES) {
-        Ok(Some(bytes)) => bytes,
-        _ => return ImageEntry::unavailable("Image unavailable or unsafe path"),
-    };
-    match decode_preview_rgba(&bytes, 128, 48) {
-        Ok(preview) => ImageEntry {
-            preview: Some(preview),
-            message: "",
-        },
-        Err(_) => ImageEntry::unavailable("Invalid or oversized image"),
+fn read_image(project: Option<&vibe_safefs::Project>, path: &str) -> Result<Vec<u8>, &'static str> {
+    let relative = safe_relative(path).ok_or("Local relative image paths only")?;
+    let project = project.ok_or("Image base directory unavailable")?;
+    match project.read_file_bounded(&relative, MAX_FILE_BYTES) {
+        Ok(Some(bytes)) => Ok(bytes),
+        _ => Err("Image unavailable or unsafe path"),
     }
 }
 
@@ -463,3 +507,7 @@ impl ImageIndex {
 #[cfg(test)]
 #[path = "images_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "w2_md_image_refresh_tests.rs"]
+mod w2_md_image_refresh_tests;
