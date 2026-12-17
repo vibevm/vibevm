@@ -88,11 +88,22 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let result = tui::input::handle(event, settings)?;
     let saved = dirty && !settings.has_unsaved_changes();
     app.lang = settings.lang;
-    let palette = parse_palette(Some(settings.theme.palette_name()));
-    let tier = settings.theme.tier();
-    app.theme = Theme::new(palette, tier);
+    let sync_theme = |theme: &mut Theme| {
+        let desired = &settings.theme;
+        if theme.palette_name() != desired.palette_name()
+            || theme.syntax_theme() != desired.syntax_theme()
+            || theme.tier() != desired.tier()
+        {
+            *theme = Theme::new_with_syntax(
+                parse_palette(Some(desired.palette_name())),
+                desired.syntax_theme(),
+                desired.tier(),
+            );
+        }
+    };
+    sync_theme(&mut app.theme);
     if let Some(tree) = &mut app.tree {
-        tree.theme = Theme::new(palette, tier);
+        sync_theme(&mut tree.theme);
     }
     if saved {
         let loaded = prefs::load(&app.root)?;

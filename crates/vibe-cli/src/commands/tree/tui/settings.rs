@@ -28,7 +28,7 @@ use vibe_settings::schema::{KeyMeta, KeyType, Schema, Scope};
 
 use super::shape::TreeShape;
 use super::state::{DisplayMode, Ordering};
-use super::theme::{PaletteName, Theme, Tier, detect_tier};
+use super::theme::{PaletteName, SyntaxTheme, Theme, Tier, detect_tier};
 
 // ── key paths (PROP-037 §9) ─────────────────────────────────────────────────
 
@@ -36,6 +36,14 @@ pub const KEY_UI_LANGUAGE: &str = "vibe.ui.language";
 
 /// The dotted path of the palette key.
 pub const KEY_PALETTE: &str = "vibe.tree.palette";
+pub const KEY_SYNTAX_THEME: &str = "vibe.tree.syntax-theme";
+pub const DEFAULT_SYNTAX_THEME: &str = "flat-vibrant";
+
+pub fn syntax_theme(prefs: &ResolvedPrefs) -> SyntaxTheme {
+    let id = prefs.get(KEY_SYNTAX_THEME).and_then(toml::Value::as_str);
+    SyntaxTheme::parse_or_default(id.unwrap_or(DEFAULT_SYNTAX_THEME))
+}
+
 /// The dotted path of the optional tier-override key.
 pub const KEY_TIER: &str = "vibe.tree.tier";
 /// The dotted path of the display-mode key.
@@ -301,7 +309,7 @@ impl TreeSettings {
             .and_then(toml::Value::as_integer)
             .and_then(tier_from_int)
             .unwrap_or_else(detect_env_tier);
-        Theme::new(palette, tier)
+        Theme::new_with_syntax(palette, syntax_theme(prefs), tier)
     }
 
     /// Project the resolved prefs onto the typed UI snapshot ([`TreePrefs`]).
@@ -440,6 +448,15 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
             "the Vibe Tree colour palette (rose-pine, catppuccin-mocha, …)",
         )?
         .with_default(toml::Value::String(DEFAULT_PALETTE.into())),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            KEY_SYNTAX_THEME,
+            KeyType::String,
+            Scope::User,
+            "syntax highlighting theme",
+        )?
+        .with_default(toml::Value::String(DEFAULT_SYNTAX_THEME.into())),
     )?;
     schema.register(KeyMeta::new(
         KEY_TIER,

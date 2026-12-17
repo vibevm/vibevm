@@ -39,6 +39,8 @@ pub use palettes::{
 };
 #[allow(unused_imports)]
 pub use syntax::SyntaxToken;
+use syntax_contrast::contrast_ratio as contrast;
+pub use syntax_themes::SyntaxTheme;
 #[allow(unused_imports)]
 pub use tier::{Tier, detect_tier, project_color};
 
@@ -65,6 +67,8 @@ pub mod worktree_color;
 /// terminal capability itself.
 pub struct Theme {
     palette: Box<dyn Palette>,
+    syntax_theme: SyntaxTheme,
+    syntax_styles: [Style; 16],
     glyphs: Glyphs,
     tier: Tier,
 }
@@ -75,13 +79,22 @@ impl Theme {
     /// [`Glyphs::ascii`].
     #[must_use]
     pub fn new(name: PaletteName, tier: Tier) -> Self {
+        Self::new_with_syntax(name, SyntaxTheme::FlatVibrant, tier)
+    }
+
+    #[must_use]
+    pub fn new_with_syntax(name: PaletteName, syntax_theme: SyntaxTheme, tier: Tier) -> Self {
+        let palette = palettes::resolve(name);
+        let syntax_styles = syntax_theme.styles(name, &*palette, tier);
         let glyphs = if tier >= Tier::T1 {
             Glyphs::rich()
         } else {
             Glyphs::ascii()
         };
         Self {
-            palette: palettes::resolve(name),
+            palette,
+            syntax_theme,
+            syntax_styles,
             glyphs,
             tier,
         }
@@ -101,14 +114,14 @@ impl Theme {
         )
     }
 
-    pub(super) fn palette_syntax_rgb(&self, token: SyntaxToken) -> Rgb {
-        self.palette.syntax(token)
+    pub fn syntax_theme(&self) -> SyntaxTheme {
+        self.syntax_theme
     }
 
     /// Project a semantic syntax capture onto the active rendering tier.
     #[must_use]
     pub fn syntax_style(&self, token: SyntaxToken) -> Style {
-        syntax::project_syntax_style(self, token)
+        self.syntax_styles[token.index()]
     }
 
     /// The active palette's display name (e.g. `"rose-pine"`,
@@ -424,22 +437,6 @@ fn projected_rgb(color: Color) -> Option<Rgb> {
         Color::Indexed(i @ 16..=255) => Some(tier::indexed_rgb(i)),
         _ => None,
     }
-}
-
-fn contrast(a: Rgb, b: Rgb) -> f64 {
-    let luminance = |Rgb(r, g, b)| {
-        let [r, g, b] = [r, g, b].map(|c| {
-            let v = f64::from(c) / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        });
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    };
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 impl Default for Theme {

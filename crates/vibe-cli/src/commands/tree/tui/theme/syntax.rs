@@ -2,9 +2,9 @@
 
 #![deny(unsafe_code)]
 
-use ratatui_core::style::{Color, Modifier, Style};
+use ratatui_core::style::Modifier;
 
-use super::{Palette, Rgb, Role, Theme, Tier, tier};
+use super::{Palette, Rgb, Role};
 
 /// Language-independent captures, separate from the palette's UI roles.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -47,6 +47,10 @@ impl SyntaxToken {
         Self::Escape,
     ];
 
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
     /// Shared fallback for palette defaults and the 16-colour projection.
     pub(super) fn role(self) -> Role {
         match self {
@@ -79,30 +83,17 @@ pub(super) fn syntax_modifiers(token: SyntaxToken) -> Modifier {
     }
 }
 
-fn t0_modifiers(token: SyntaxToken) -> Modifier {
+pub(super) fn t0_modifiers(token: SyntaxToken) -> Modifier {
     match token {
         SyntaxToken::String => Modifier::UNDERLINED,
         _ => syntax_modifiers(token),
     }
 }
 
-pub(super) fn project_syntax_style(theme: &Theme, token: SyntaxToken) -> Style {
-    let fg = match theme.tier() {
-        Tier::T3 => {
-            let Rgb(r, g, b) = theme.palette_syntax_rgb(token);
-            Color::Rgb(r, g, b)
-        }
-        Tier::T2 => tier::quantize_256(theme.palette_syntax_rgb(token)),
-        Tier::T1 => tier::syntax_ansi_16(token, theme.is_light()),
-        Tier::T0 => {
-            return Style::new()
-                .fg(Color::Reset)
-                .add_modifier(t0_modifiers(token));
-        }
-    };
-    Style::new().fg(fg).add_modifier(syntax_modifiers(token))
-}
-
 #[cfg(test)]
 #[path = "syntax_tests.rs"]
 mod syntax_tests;
+
+#[cfg(test)]
+#[path = "w1_syntax_themes_tests.rs"]
+mod w1_syntax_themes_tests;

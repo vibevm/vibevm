@@ -255,6 +255,26 @@ pub(super) fn syntax_ansi_16(token: super::SyntaxToken, is_light: bool) -> Color
     ansi_16(token.role(), is_light)
 }
 
+pub(super) fn vibrant_syntax_ansi_16(token: super::SyntaxToken, is_light: bool) -> Color {
+    use super::SyntaxToken::*;
+    use Color::*;
+    let (dark, light) = match token {
+        Keyword | Tag => (LightMagenta, Magenta),
+        Type => (LightCyan, Cyan),
+        Function | Heading => (LightYellow, Yellow),
+        String => (LightGreen, Green),
+        Number | Constant => (Magenta, Blue),
+        Method => (Yellow, Green),
+        Variable => (White, Black),
+        Comment => (DarkGray, DarkGray),
+        Operator | Punctuation => (Gray, Black),
+        Attribute => (LightRed, Red),
+        Escape => (Cyan, Cyan),
+        Link => (LightBlue, Blue),
+    };
+    if is_light { light } else { dark }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
