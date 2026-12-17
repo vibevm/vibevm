@@ -50,6 +50,7 @@ pub struct FetchReport {
 
 pub(super) fn remote_operation<T>(
     path: &Path,
+    verb: &str,
     dry: bool,
     offline: bool,
     run: impl FnOnce() -> WtResult<T>,
@@ -66,7 +67,7 @@ pub(super) fn remote_operation<T>(
             }
             .into(),
             path: path.to_owned(),
-            reason: "live remote operation requires network access".into(),
+            reason: format!("{verb} requires network access"),
         });
     }
     run()
@@ -135,7 +136,7 @@ fn refs(r: &RepoContext, p: &Path, name: &str) -> WtResult<BTreeMap<String, Stri
 /// use vibe_wt::git_client::fetch_remote;
 /// ```
 pub fn fetch_remote(path: &Path, o: &FetchOptions) -> WtResult<FetchReport> {
-    remote_operation(path, o.dry_run, o.offline, || {
+    remote_operation(path, "fetch", o.dry_run, o.offline, || {
         let r = &RepoContext::discover(path)?;
         let p = &root(r)?;
         let b = optional_git(r, p, &["symbolic-ref", "--short", "-q", "HEAD"])?;
@@ -357,7 +358,7 @@ pub struct PushReport {
 /// use vibe_wt::git_client::push_remote;
 /// ```
 pub fn push_remote(path: &Path, o: &PushRemoteOptions) -> WtResult<PushReport> {
-    remote_operation(path, o.dry_run, o.offline, || {
+    remote_operation(path, "push", o.dry_run, o.offline, || {
         let r = &RepoContext::discover(path)?;
         let p = &root(r)?;
         let c = &r.git_common_dir;

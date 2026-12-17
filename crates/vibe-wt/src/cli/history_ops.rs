@@ -6,7 +6,7 @@ use super::{RebaseArgs, SquashArgs, dispatch::print_json};
 use crate::{
     WtError, WtResult,
     display::{DisplayPolicy, safe_text},
-    git_client::{self, HistoryOpReport, ResetMode},
+    git_client::{self, HistoryOpReport, ResetMode, history_ops::attachment},
     replay_core::*,
 };
 use clap::Args;
@@ -172,10 +172,29 @@ fn history(
     Ok(())
 }
 
+fn refusal(path: &Path, p: DisplayPolicy, verb: &str, mut e: WtError) -> WtError {
+    if p == DisplayPolicy::Json {
+        return e;
+    }
+    if matches!(&e, WtError::MergePrecondition {reason} if reason.contains("sibling worktree conflict"))
+        && let Ok(r) = crate::RepoContext::discover(path)
+        && let Some(root) = &r.worktree_root
+        && let Err(gate @ WtError::SafetyGate { .. }) = attachment(&r, root)
+    {
+        e = gate;
+    }
+    if let WtError::SafetyGate { gate, reason, .. } = &mut e
+        && gate == "sibling-worktree"
+    {
+        *reason = format!("verb={verb} {reason}");
+    }
+    e
+}
 pub(super) fn cherry_pick(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtResult<()> {
     history(
         path,
-        git_client::cherry_pick_commits(path, &c.commits, c.dry_run)?,
+        git_client::cherry_pick_commits(path, &c.commits, c.dry_run)
+            .map_err(|e| refusal(path, p, "cherry-pick", e))?,
         p,
         c.commits.len(),
         None,
@@ -184,7 +203,8 @@ pub(super) fn cherry_pick(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtR
 pub(super) fn revert(path: &Path, c: SequenceArgs, p: DisplayPolicy) -> WtResult<()> {
     history(
         path,
-        git_client::revert_commits(path, &c.commits, c.dry_run)?,
+        git_client::revert_commits(path, &c.commits, c.dry_run)
+            .map_err(|e| refusal(path, p, "revert", e))?,
         p,
         c.commits.len(),
         None,
@@ -200,7 +220,8 @@ pub(super) fn reset(path: &Path, c: ResetArgs, p: DisplayPolicy) -> WtResult<()>
     };
     history(
         path,
-        git_client::reset_branch(path, &c.target, mode, c.allow_pushed, c.dry_run)?,
+        git_client::reset_branch(path, &c.target, mode, c.allow_pushed, c.dry_run)
+            .map_err(|e| refusal(path, p, "reset", e))?,
         p,
         1,
         Some((mode, c.target)),
@@ -360,7 +381,8 @@ pub(super) fn reword(path: &Path, c: RewordArgs, p: DisplayPolicy) -> WtResult<(
     render(
         path,
         "Reword",
-        reword_commit(path, &c.commit, &c.message, c.allow_pushed, c.dry_run)?,
+        reword_commit(path, &c.commit, &c.message, c.allow_pushed, c.dry_run)
+            .map_err(|e| refusal(path, p, "reword", e))?,
         p,
     )
 }
@@ -368,7 +390,8 @@ pub(super) fn drop_cli(path: &Path, c: DropArgs, p: DisplayPolicy) -> WtResult<(
     render(
         path,
         "Drop",
-        drop_commits(path, &c.commits, c.allow_pushed, c.dry_run)?,
+        drop_commits(path, &c.commits, c.allow_pushed, c.dry_run)
+            .map_err(|e| refusal(path, p, "drop", e))?,
         p,
     )
 }
@@ -382,7 +405,8 @@ pub(super) fn squash_commits_cli(path: &Path, c: SquashArgs, p: DisplayPolicy) -
             c.message.as_deref(),
             c.allow_pushed,
             c.dry_run,
-        )?,
+        )
+        .map_err(|e| refusal(path, p, "squash", e))?,
         p,
     )
 }
@@ -425,6 +449,9 @@ fn step(value: &str) -> WtResult<RebaseStep> {
 }
 
 pub(super) fn interactive(path: &Path, c: RebaseArgs, p: DisplayPolicy) -> WtResult<()> {
+    rebase(path, c, p).map_err(|e| refusal(path, p, "rebase", e))
+}
+fn rebase(path: &Path, c: RebaseArgs, p: DisplayPolicy) -> WtResult<()> {
     use RewritePlanOutcome::*;
     let result = if c.r#continue {
         Executed(continue_interactive_rebase(path)?)

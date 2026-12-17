@@ -276,11 +276,7 @@ pub fn format_user_error(err: &WtError) -> String {
             &format_exit_code(*code),
             "inspect hook output and `.vwt.toml`",
         ),
-        SafetyGate { gate, path, reason } => message(
-            &format!("`{gate}` blocked operation on `{}`", path.display()),
-            reason,
-            "resolve the reported condition before retrying",
-        ),
+        SafetyGate { gate, path, reason } => gate_message(gate, path, reason),
         DirtyWorktree { path, detail } => message(
             &format!("worktree `{}` has uncommitted changes", path.display()),
             &format!("modified or untracked: {detail}"),
@@ -363,4 +359,94 @@ pub fn format_user_error(err: &WtError) -> String {
             ),
         ),
     }
+}
+
+fn gate_message(gate: &str, path: &Path, reason: &str) -> String {
+    let (what, fix) = match gate {
+        "sibling-worktree" => {
+            let (verb, detail) = reason
+                .strip_prefix("verb=")
+                .and_then(|s| s.split_once(" "))
+                .unwrap_or(("modify", reason));
+            let (branch, place) = detail
+                .strip_prefix("branch=")
+                .and_then(|s| s.split_once(" place="))
+                .unwrap_or(("this branch", "another worktree"));
+            return message(
+                &format!(
+                    "Cannot {verb} {branch}: it is also open in {place} ({}).",
+                    path.display()
+                ),
+                "Changing the branch here would leave the other checkout out of sync.",
+                &format!("Run the command there, or switch {place} to another branch first."),
+            );
+        }
+        "offline" => {
+            let op = reason
+                .split_whitespace()
+                .next()
+                .filter(|v| matches!(*v, "fetch" | "pull" | "push"))
+                .unwrap_or("contact remote");
+            return message(
+                &format!("Cannot {op}: vwt is running with --offline."),
+                reason,
+                "Run the command without --offline.",
+            );
+        }
+        "preview-no-network" => (
+            "Cannot contact remote during a read-only preview.",
+            "Run the command without --dry-run to contact the remote.",
+        ),
+        "remote-cancelled" => (
+            "Remote operation was cancelled.",
+            "Run the command again when you are ready.",
+        ),
+        "git-index-locked" => (
+            "Cannot update Git index: lock file already exists.",
+            "Wait for active Git commands to finish, or remove the stale index.lock file and retry.",
+        ),
+        g if g.starts_with("shelf-") || g == "interrupted-shelf-capture-modified" => (
+            "Cannot complete shelf operation.",
+            "Inspect vwt shelf list and retry.",
+        ),
+        "remote-auth" => (
+            "Authentication failed for remote operation.",
+            "Load your key in ssh-agent or configure a git credential helper, then retry.",
+        ),
+        "remote-unreachable" => (
+            "Remote server is unreachable or timed out.",
+            "Check network connectivity and remote address, then retry.",
+        ),
+        "remote-not-found" => (
+            "Remote repository was not found.",
+            "Verify the remote URL and repository access.",
+        ),
+        "push-rejected" => {
+            return message(
+                "Push rejected: remote has new commits.",
+                "non-fast-forward push refused",
+                "Pull first, then push (or use --force-with-lease --expected-oid when rewriting history).",
+            );
+        }
+        "push-stale-lease" => (
+            "Force push rejected: remote changed since preview.",
+            "Run vwt fetch, review with vwt push --dry-run, then push again.",
+        ),
+        "push-uncertain" => (
+            "Push result uncertain: transport failed after starting push.",
+            "Run vwt fetch and inspect remote state before retrying.",
+        ),
+        _ => {
+            return message(
+                &format!("`{gate}` blocked operation on `{}`", path.display()),
+                reason,
+                "resolve the reported condition before retrying",
+            );
+        }
+    };
+    message(
+        what,
+        &crate::git_client::redact_remote_diagnostics(reason),
+        fix,
+    )
 }

@@ -105,15 +105,40 @@ pub(crate) fn attachment(r: &RepoContext, p: &Path) -> WtResult<Option<String>> 
     }
     let branch = out.success.then(|| out.stdout_trimmed());
     if let Some(b) = branch.as_deref()
-        && r.list_worktrees()?.iter().any(|w| {
+        && let Some(w) = r.list_worktrees()?.into_iter().find(|w| {
             canonical(&w.path) != canonical(p)
                 && w.branch.as_deref() == Some(crate::family::display_branch_name(b))
         })
     {
+        let path = canonical(&w.path);
+        let place = crate::family::FamilyStore::new(&r.git_common_dir)
+            .read()
+            .ok()
+            .and_then(|doc| {
+                doc.places
+                    .values()
+                    .find(|v| canonical(Path::new(&v.path)) == path)
+                    .map(|v| v.id.clone())
+            })
+            .unwrap_or_else(|| {
+                if r.git_common_dir
+                    .parent()
+                    .is_some_and(|p| canonical(p) == path)
+                {
+                    "wt0".into()
+                } else {
+                    w.path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                }
+            });
+        let branch = crate::family::display_branch_name(b);
         return Err(WtError::SafetyGate {
             gate: "sibling-worktree".into(),
-            path: p.to_path_buf(),
-            reason: "branch checked out in sibling worktree".into(),
+            path: w.path,
+            reason: format!("branch={branch} place={place}"),
         });
     }
     Ok(branch)

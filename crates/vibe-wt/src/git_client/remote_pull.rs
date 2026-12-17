@@ -337,7 +337,7 @@ fn fetch_target(
 /// use vibe_wt::git_client::pull_remote;
 /// ```
 pub fn pull_remote(path: &Path, o: &PullOptions) -> WtResult<PullReport> {
-    remote_operation(path, o.dry_run, o.offline, || {
+    remote_operation(path, "pull", o.dry_run, o.offline, || {
         let r = &RepoContext::discover(path)?;
         let c = &r.git_common_dir;
         let p = &root(r)?;

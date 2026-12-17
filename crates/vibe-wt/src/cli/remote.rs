@@ -77,40 +77,83 @@ pub struct RemotePushArgs {
     pub dry_run: bool,
 }
 
-fn redact_remote_url(raw: &str) -> String {
-    let url = raw.split(['?', '#']).next().unwrap_or_default();
-    if let Some((scheme, rest)) = url.split_once("://") {
-        let end = rest.find('/').unwrap_or(rest.len());
-        let host = rest[..end].rsplit('@').next().unwrap_or_default();
-        return safe_text(&format!("{scheme}://{host}{}", &rest[end..]));
-    }
-    if let Some((user, host)) = url.rsplit_once('@')
-        && let Some((name, _)) = user.split_once(':')
-    {
-        return safe_text(&format!("{name}@{host}"));
-    }
-    safe_text(url)
-}
+use crate::git_client::{
+    RemoteErrorKind::*, classify_remote_error, redact_remote_diagnostics as clean,
+};
 
-// Git diagnostics can echo transport URLs, including credentials.
-fn diagnostic(mut e: WtError) -> WtError {
-    let message = match &mut e {
-        WtError::Git { stderr, .. } => stderr,
-        WtError::InvalidInput { reason, .. } => reason,
+fn diagnostic(mut e: WtError, policy: DisplayPolicy, op: &str, remote: Option<&str>) -> WtError {
+    match &mut e {
+        WtError::Git { args, stderr, .. } => {
+            *args = clean(args);
+            *stderr = clean(stderr);
+        }
+        WtError::GitTimeout { args, .. } => *args = clean(args),
+        WtError::MergePrecondition { reason } => *reason = clean(reason),
+        WtError::InvalidInput { field, reason } => {
+            *field = clean(field);
+            *reason = clean(reason);
+            return e;
+        }
+        WtError::SafetyGate { reason, .. } => {
+            *reason = clean(reason);
+            return e;
+        }
+        _ => return e,
+    }
+    if policy == DisplayPolicy::Json {
+        return e;
+    }
+    let info = classify_remote_error(op, remote.unwrap_or("origin"), &e);
+    let gate = match info.kind {
+        AuthNonInteractive => "remote-auth",
+        UnreachableOrTimeout => "remote-unreachable",
+        RepoNotFound => "remote-not-found",
+        PushRejectedNonFf => "push-rejected",
+        StaleLease => "push-stale-lease",
+        Other if matches!(&e, WtError::MergePrecondition { reason } if reason.contains("result uncertain")) => {
+            "push-uncertain"
+        }
         _ => return e,
     };
-    *message = message
-        .split_whitespace()
-        .map(|word| {
-            if word.contains("://") || word.contains('@') {
-                redact_remote_url(word)
-            } else {
-                safe_text(word)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    e
+    WtError::SafetyGate {
+        gate: gate.into(),
+        path: info.remote.into(),
+        reason: if gate == "push-uncertain" {
+            info.raw_git_output
+        } else {
+            info.summary_en
+        },
+    }
+}
+
+#[test]
+fn remote_policy_preserves_original_json_error_variants() {
+    let url = "https://u:s3cr3t@host/path?tok=secret#frag";
+    let failure = || WtError::MergePrecondition {
+        reason: format!(
+            "authentication failed {url}\nresult uncertain; retained refs/vwt/backup/main"
+        ),
+    };
+    let json = diagnostic(failure(), DisplayPolicy::Json, "Push", Some(url));
+    let WtError::MergePrecondition { reason } = json else {
+        panic!("{json}")
+    };
+    assert_eq!(
+        reason,
+        "authentication failed https://host/path\nresult uncertain; retained refs/vwt/backup/main"
+    );
+    let human = diagnostic(failure(), DisplayPolicy::Quiet, "Push", Some(url));
+    assert!(
+        matches!(&human, WtError::SafetyGate {gate,path,reason} if gate == "push-uncertain" && path == Path::new("https://host/path") && !reason.contains("s3cr3t"))
+    );
+    let git = WtError::Git {
+        args: url.into(),
+        stderr: url.into(),
+        code: Some(128),
+    };
+    assert!(
+        matches!(diagnostic(git, DisplayPolicy::Json, "Fetch", None), WtError::Git {args,stderr,code:Some(128)} if args == "https://host/path" && stderr == args)
+    );
 }
 
 fn short_ref(name: &str) -> String {
@@ -126,15 +169,15 @@ pub(crate) fn fetch(
     let mut r = fetch_remote(
         path,
         &FetchOptions {
-            remote: c.remote,
+            remote: c.remote.clone(),
             prune: !c.no_prune,
             offline,
             dry_run: c.dry_run,
             ..Default::default()
         },
     )
-    .map_err(diagnostic)?;
-    r.remote_url = redact_remote_url(&r.remote_url);
+    .map_err(|e| diagnostic(e, policy, "Fetch", c.remote.as_deref()))?;
+    r.remote_url = clean(&r.remote_url);
     if policy == DisplayPolicy::Json {
         return print_json(&r);
     }
@@ -169,14 +212,14 @@ pub(crate) fn pull(path: &Path, c: PullArgs, offline: bool, policy: DisplayPolic
     let r = pull_remote(
         path,
         &PullOptions {
-            remote: c.remote,
+            remote: c.remote.clone(),
             mode,
             offline,
             dry_run: c.dry_run,
             ..Default::default()
         },
     )
-    .map_err(diagnostic)?;
+    .map_err(|e| diagnostic(e, policy, "Pull", c.remote.as_deref()))?;
     if policy == DisplayPolicy::Json {
         return print_json(&r);
     }
@@ -246,8 +289,9 @@ pub(crate) fn push(
         dry_run: c.dry_run,
         ..Default::default()
     };
-    let mut r = push_remote(path, &opts).map_err(diagnostic)?;
-    r.preview.remote_url = redact_remote_url(&r.preview.remote_url);
+    let mut r = push_remote(path, &opts)
+        .map_err(|e| diagnostic(e, policy, "Push", opts.remote.as_deref()))?;
+    r.preview.remote_url = clean(&r.preview.remote_url);
     if r.dry_run && opts.expected_remote_oid.is_some() {
         r.before_remote_oid.clone_from(&opts.expected_remote_oid);
     }
