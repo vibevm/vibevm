@@ -119,7 +119,14 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             },
             |p| p.id.clone(),
         );
-        let place_label = place.map_or_else(|| "wt0".into(), |p| p.label.clone());
+        let place_label = place
+            .filter(|p| {
+                !(p.id == "wt0" && matches!(p.label.as_str(), "main" | "master"))
+                    && !family
+                        .branches
+                        .contains_key(&format!("refs/heads/{}", p.label))
+            })
+            .map_or_else(|| place_id.clone(), |p| p.label.clone());
         let mut lists = ChangelistStore::new(&context.git_common_dir).read_place(&place_id)?;
         let conflicts = conflict_paths(&repo);
         let live: BTreeSet<_> = repo

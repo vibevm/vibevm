@@ -10,7 +10,8 @@ pub(crate) struct Job {
     pub(crate) command: Command,
 }
 pub(crate) enum Reply {
-    PushPreview(vibe_wt::git_client::PushPreview),
+    PushPreview(vibe_wt::git_client::PushPreview, Vec<(String, String)>),
+    RemoteFailed(String),
     RemoteDone(String),
     PullConflict(String),
     Snapshot(Box<Snapshot>),
@@ -116,6 +117,7 @@ impl Snapshot {
 
     pub(super) fn context_place_label(&self) -> &str {
         if self.place_label.is_empty()
+            || (self.place_id == "wt0" && matches!(self.place_label.as_str(), "main" | "master"))
             || self.repo.branch.as_deref() == Some(self.place_label.as_str())
         {
             &self.place_id
@@ -185,14 +187,17 @@ impl CommitScreenState {
             Err(e) => Err(e),
         };
         match result {
-            Ok(Reply::PushPreview(p)) => {
-                self.overlay = Some(Overlay::PushPreview(remote_modal::CommitPushModal::new(p)));
+            Ok(Reply::PushPreview(p, ahead)) => {
+                self.overlay = Some(Overlay::PushPreview(
+                    remote_modal::CommitPushModal::with_remote_ahead(p, ahead),
+                ));
             }
-            Ok(Reply::RemoteDone(msg) | Reply::PullConflict(msg)) => {
+            Ok(Reply::RemoteFailed(msg) | Reply::RemoteDone(msg) | Reply::PullConflict(msg)) => {
                 self.notice = Some(msg);
                 self.refresh_remote();
             }
             Err(e) => {
+                let was_push = self.push_after_commit;
                 if reply.mutation {
                     self.push_after_commit = false;
                 }
@@ -214,7 +219,11 @@ impl CommitScreenState {
                     }
                 }
                 self.notice = Some(if reply.commit && !e.contains("amend preview drifted") {
-                    hook_failure_status(hook_name(&e), UiLang::En)
+                    if was_push {
+                        commit_hook_no_push_status(hook_name(&e), UiLang::En)
+                    } else {
+                        hook_failure_status(hook_name(&e), UiLang::En)
+                    }
                 } else {
                     e
                 });

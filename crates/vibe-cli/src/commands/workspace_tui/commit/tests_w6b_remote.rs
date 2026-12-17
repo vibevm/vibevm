@@ -138,13 +138,12 @@ fn commit_and_push_button_flow_opens_preview_and_pushes() {
     for label in [
         "Push · origin/main",
         "button flow",
-        "[ Cancel ]  [ Push ]",
+        "[ Cancel ]  > [ Push ]",
         &commit[..7],
     ] {
         assert!(screen.contains(label), "{screen}");
     }
     assert!(!s.push_after_commit);
-    press(&mut s, K::Right);
     press(&mut s, K::Enter);
     idle(&mut s);
     assert_eq!(head(bare.path()), commit, "{:?}", s.notice);
@@ -161,7 +160,7 @@ fn commit_and_push_button_flow_opens_preview_and_pushes() {
 }
 
 #[test]
-fn commit_and_push_aborts_push_on_hook_fail_and_cancelled_amend() {
+fn commit_and_push_hook_failure_explicitly_states_nothing_was_pushed() {
     let (local, bare, mut s) = setup();
     let root = local.path();
     let initial = head(root);
@@ -182,8 +181,17 @@ fn commit_and_push_aborts_push_on_hook_fail_and_cancelled_amend() {
     assert_eq!(s.selection.resolve_selected_paths(&s.all_paths()).len(), 1);
     assert_eq!(head(root), initial);
     assert_eq!(head(bare.path()), initial);
+    assert!(s.notice.as_deref().unwrap().contains("Nothing was pushed."));
+    assert!(
+        view(&s)
+            .lines()
+            .any(|line| line.contains("Nothing was pushed.") && line.contains("│"))
+    );
+    assert!(render(&s, UiLang::Ru, 180, 40, "Ctrl+Enter").contains("Отправка не выполнялась."));
     fs::remove_file(hook).unwrap();
     press(&mut s, K::Esc);
+    assert!(view(&s).contains("Nothing was pushed."));
+    assert!(render(&s, UiLang::Ru, 180, 40, "Ctrl+Enter").contains("Отправка не выполнялась."));
     key(&mut s, K::Char('m'), M::ALT);
     wait(&mut s, |s| s.amend_preview.is_some());
     for cancel in [K::Esc, K::Enter] {
@@ -202,10 +210,16 @@ fn commit_and_push_aborts_push_on_hook_fail_and_cancelled_amend() {
 }
 
 #[test]
-fn push_preview_danger_zone_stale_lease_and_url_redaction() {
+fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
     let (local, bare, mut s) = setup();
     let root = local.path();
     let original = head(root);
+    git(root, &["commit", "-am", "normal"]);
+    menu(&mut s, 21);
+    idle(&mut s);
+    assert!(view(&s).contains("> [ Push ]"));
+    press(&mut s, K::Esc);
+    git(root, &["reset", "--soft", &original]);
     git(root, &["commit", "--amend", "-am", "replacement"]);
     let amended = head(root);
     fs::write(root.join("a.txt"), "next").unwrap();
@@ -231,15 +245,24 @@ fn push_preview_danger_zone_stale_lease_and_url_redaction() {
     let text = view(&s);
     for label in [
         "DANGER ZONE · Force push with lease",
-        "Remote origin/main is ahead by 1",
+        &format!(
+            "1 commit on origin will be lost: {} initial",
+            &original[..7]
+        ),
         "https://example.org/path",
         "[ ] I understand this rewrites remote history",
         "[ Cancel ]  [ Force push ]",
-        &original,
+        "> [ Cancel ]",
     ] {
         assert!(text.contains(label), "{text}");
     }
-    for secret in ["secret", "hidden", "fragment"] {
+    for secret in [
+        "secret",
+        "hidden",
+        "fragment",
+        "Expected remote commit:",
+        &original,
+    ] {
         assert!(!text.contains(secret));
     }
     press(&mut s, K::Right);
@@ -250,7 +273,11 @@ fn push_preview_danger_zone_stale_lease_and_url_redaction() {
     press(&mut s, K::Enter);
     assert!(s.remote_active);
     idle(&mut s);
-    assert!(!s.notice.as_deref().unwrap().starts_with("Pushed"));
+    assert!(
+        s.notice.as_deref().unwrap().contains("Stale lease"),
+        "{:?}",
+        s.notice
+    );
     assert_eq!(head(root), amended);
     assert_eq!(head(bare.path()), advanced);
 }
@@ -294,4 +321,75 @@ fn fetch_pull_conflict_and_esc_cancel_retry() {
         text.contains("Conflicts") && text.contains("a.txt"),
         "{text}"
     );
+}
+
+#[test]
+fn wt0_place_label_replaces_default_main_branch_label_while_keeping_custom_labels() {
+    let (local, _bare, mut s) = setup();
+    let root = local.path();
+    menu(&mut s, 18);
+    idle(&mut s);
+    let family = FamilyStore::new(&root.join(".git")).read().unwrap();
+    assert_eq!(family.places["wt0"].label, "main");
+    git(root, &["switch", "-c", "feat/sync"]);
+    s.load_sync_for_test(root);
+    assert_eq!(s.snapshot.as_ref().unwrap().place_label, "wt0");
+    assert!(view(&s).contains("wt0 : feat/sync"));
+    assert!(!view(&s).contains("main : feat/sync"));
+    s.snapshot.as_mut().unwrap().place_label = "Auth worktree".into();
+    assert!(view(&s).contains("Auth worktree : feat/sync"));
+}
+
+#[test]
+fn commit_and_push_buttons_dimmed_and_disabled_during_conflicts() {
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let (local, bare, mut s) = setup();
+    git(local.path(), &["commit", "-am", "mine"]);
+    advance(bare.path());
+    menu(&mut s, 19);
+    idle(&mut s);
+    wait(&mut s, |s| s.conflict_active());
+    prepare(&mut s, "blocked");
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 180, 40);
+    let mut buffer = Buffer::empty(area);
+    s.draw(area, &mut buffer, &theme, UiLang::En, "Ctrl+Enter");
+    let text = view(&s);
+    for label in ["[ Commit (", "[ Commit and Push ]"] {
+        let (y, row) = text
+            .lines()
+            .enumerate()
+            .find(|(_, row)| row.contains(label))
+            .unwrap();
+        let x = row.split_once(label).unwrap().0.chars().count();
+        assert_eq!(Some(buffer[(x as u16, y as u16)].fg), theme.dim().fg);
+        assert_eq!(
+            s.disabled_reason(UiLang::En),
+            Some("Resolve conflicts before committing")
+        );
+        press(&mut s, K::Enter);
+        assert!(!s.busy);
+        s.snapshot.as_mut().unwrap().repo.conflicts.in_progress = None;
+        press(&mut s, K::Right);
+    }
+}
+
+#[test]
+fn remote_diagnostics_are_actionable_and_do_not_echo_credentials() {
+    for (reason, hint) in [
+        ("authentication failed", "ssh-agent"),
+        ("Permission denied", "credential helper"),
+        ("offline", "Offline"),
+        ("non-fast-forward", "Pull first, then push"),
+        ("timed out", "unreachable"),
+        ("repository not found", "Repository not found"),
+    ] {
+        let message = remote_modal::remote_reason(&format!("{reason}: https://secret@host"));
+        assert!(message.contains(hint) && !message.contains("secret"));
+    }
+}
+
+#[test]
+fn step0_wave6c_commit_closing_witness() {
+    let _msg: fn(&str, super::UiLang) -> String = super::modals::commit_hook_no_push_status;
 }

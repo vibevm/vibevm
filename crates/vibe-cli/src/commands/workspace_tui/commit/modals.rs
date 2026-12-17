@@ -68,6 +68,12 @@ pub(super) fn hook_output(error: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+pub(crate) fn commit_hook_no_push_status(hook: &str, lang: UiLang) -> String {
+    lang.tr(
+        "Commit was not created: the @ hook failed. Nothing was pushed. Your selection and message are kept.",
+        "Коммит не создан: не прошёл хук @. Отправка не выполнялась. Выбор и сообщение сохранены.",
+    ).replace("@", hook)
+}
 pub(super) fn hook_failure_status(name: &str, lang: UiLang) -> String {
     lang.tr(
         "Commit was not created: the @ hook failed. Your selection and message are kept.",
@@ -123,9 +129,28 @@ pub(super) enum DangerAction {
     },
 }
 impl CommitScreenState {
+    pub(super) fn fitted_notice(&self, fallback: &str, lang: UiLang, width: u16) -> String {
+        let full = self.status_notice(fallback, lang);
+        if fallback.starts_with("Commit was not created: the ")
+            && fallback.contains("Nothing was pushed.")
+            && Line::raw(&full).width() > usize::from(width)
+        {
+            lang.tr(
+                "Nothing was pushed. The @ hook failed.",
+                "Отправка не выполнялась. Не прошёл хук @.",
+            )
+            .replace("@", hook_name(fallback))
+        } else {
+            full
+        }
+    }
     pub(super) fn status_notice(&self, fallback: &str, lang: UiLang) -> String {
         if fallback.starts_with("Commit was not created: the ") {
-            hook_failure_status(hook_name(fallback), lang)
+            if fallback.contains("Nothing was pushed.") {
+                commit_hook_no_push_status(hook_name(fallback), lang)
+            } else {
+                hook_failure_status(hook_name(fallback), lang)
+            }
         } else {
             fallback.into()
         }
@@ -260,7 +285,12 @@ impl CommitScreenState {
                 } else {
                     format!("{title} hook failed")
                 },
-                format!("{}\n\n{}", hook_output(output), l.tr("[ Close ]", "[ Закрыть ]")),
+                {
+                    let prefix = if self.notice.as_deref() == Some(&commit_hook_no_push_status(title, UiLang::En)) {
+                        l.tr("Nothing was pushed.\n", "Отправка не выполнялась.\n")
+                    } else { "" };
+                    format!("{prefix}{}\n\n{}", hook_output(output), l.tr("[ Close ]", "[ Закрыть ]"))
+                },
             ),
             Overlay::DangerConfirm(c) => {
                 let (action, _, text) = self.danger_text(c, l);

@@ -16,15 +16,99 @@ use vibe_wt::git_client::{
 };
 
 pub(super) fn run_remote_command(root: &Path, command: Command) -> vibe_wt::WtResult<Reply> {
+    let op = match &command {
+        Command::RunFetch(_) => "Fetch",
+        Command::RunPull(..) => "Pull",
+        Command::RunPush(..) => "Push",
+        _ => "Push preview",
+    };
+    Ok(execute_remote(root, command).unwrap_or_else(|e| {
+        let server = remote_server(root).unwrap_or_else(|| "origin".into());
+        Reply::RemoteFailed(format!(
+            "{op} ({server}): {}",
+            remote_reason(&e.to_string())
+        ))
+    }))
+}
+fn remote_server(root: &Path) -> Option<String> {
+    let repo = vibe_wt::RepoContext::discover(root).ok()?;
+    let branch = repo.git_checked(root, &["branch", "--show-current"]).ok()?;
+    let name = repo
+        .git_checked(
+            root,
+            &["config", "--get", &format!("branch.{branch}.remote")],
+        )
+        .unwrap_or_else(|_| "origin".into());
+    let url = repo.git_checked(root, &["remote", "get-url", &name]).ok()?;
+    Some(redact_remote_url(&url))
+}
+pub(super) fn remote_reason(error: &str) -> &'static str {
+    let e = error.to_ascii_lowercase();
+    let has = |terms: &[&str]| terms.iter().any(|t| e.contains(t));
+    if has(&["offline"]) {
+        "Offline. Connect and try again."
+    } else if has(&["cancel"]) {
+        "Operation cancelled."
+    } else if has(&["stale info", "stale lease"]) {
+        "Stale lease. Fetch and review the remote changes."
+    } else if has(&["non-fast-forward", "fetch first", "[rejected]"]) {
+        "Push rejected. Pull first, then push."
+    } else if has(&[
+        "authentication",
+        "permission denied",
+        "prompts disabled",
+        "could not read username",
+        "publickey",
+        "error: 401",
+        "error: 403",
+    ]) {
+        "Non-interactive authentication failed. Configure ssh-agent or a credential helper."
+    } else if has(&[
+        "not found",
+        "does not appear to be a git repository",
+        "error: 404",
+    ]) {
+        "Repository not found. Check the URL and access."
+    } else if has(&[
+        "timed out",
+        "timeout",
+        "resolve host",
+        "could not resolve",
+        "unreachable",
+        "connect",
+    ]) {
+        "Server unreachable or timed out. Check your connection."
+    } else if has(&["clean tracked"]) {
+        "Commit or stash tracked changes first."
+    } else if has(&["unknown remote"]) {
+        "Remote not configured."
+    } else {
+        "Check the remote and local state. Fetch before retrying."
+    }
+}
+fn execute_remote(root: &Path, command: Command) -> vibe_wt::WtResult<Reply> {
     match command {
-        Command::InspectPush => preview_push(root, &Default::default()).map(Reply::PushPreview),
+        Command::InspectPush => vibe_wt::git::audit::without_preview_writes(|| {
+            let p = preview_push(root, &Default::default())?;
+            let mut ahead = Vec::new();
+            if let Some(oid) = p.expected_remote_oid.as_ref().filter(|_| p.behind > 0) {
+                let repo = vibe_wt::RepoContext::discover(root)?;
+                let range = format!("HEAD..{oid}");
+                let log = repo.git_checked(
+                    root,
+                    &["log", "--format=%h%x1f%s", "-n", "20", &range, "--"],
+                )?;
+                for (id, subject) in log.lines().filter_map(|line| line.split_once("\x1f")) {
+                    ahead.push((id.chars().take(7).collect(), clean_text(subject)));
+                }
+            }
+            Ok(Reply::PushPreview(p, ahead))
+        }),
         Command::RunPush(mut opts, cancel) => {
             opts.exec.cancel = Some(cancel);
             let r = push_remote(root, &opts)?;
-            Ok(Reply::RemoteDone(format!(
-                "Pushed {}/{}",
-                r.remote, r.branch
-            )))
+            let dest = format!("{}/{}", r.remote, r.branch);
+            Ok(Reply::RemoteDone(format!("Pushed {dest}")))
         }
         Command::RunFetch(cancel) => {
             let mut opts = FetchOptions::default();
@@ -61,17 +145,30 @@ pub(super) fn redact_remote_url(url: &str) -> String {
 
 pub(super) struct CommitPushModal {
     pub(super) preview: PushPreview,
+    remote_ahead: Vec<(String, String)>,
     confirm: bool,
     allow_force: bool,
     scroll: u16,
 }
 impl CommitPushModal {
     pub(super) fn new(preview: PushPreview) -> Self {
-        Self {
+        let mut modal = Self {
             preview,
+            remote_ahead: Vec::new(),
             confirm: false,
             allow_force: false,
             scroll: 0,
+        };
+        modal.confirm = !modal.preview.needs_force_with_lease && modal.disabled().is_none();
+        modal
+    }
+    pub(super) fn with_remote_ahead(
+        preview: PushPreview,
+        remote_ahead: Vec<(String, String)>,
+    ) -> Self {
+        Self {
+            remote_ahead,
+            ..Self::new(preview)
         }
     }
     fn disabled(&self) -> Option<&'static str> {
@@ -112,12 +209,17 @@ impl CommitPushModal {
             redact_remote_url(&p.remote_url)
         );
         if force {
-            let oid = p.expected_remote_oid.as_deref().unwrap_or("unknown");
             let noun = if p.behind == 1 { "commit" } else { "commits" };
             text.push_str(&format!(
-                "Remote {dest} is ahead by {} {noun} — force push will rewrite remote history\nExpected remote commit: {oid}\n",
-                p.behind
+                "{} {noun} on {} will be lost:",
+                p.behind,
+                clean_text(&p.remote)
             ));
+            let sep = if p.behind == 1 { " " } else { "\n  " };
+            for (id, subject) in &self.remote_ahead {
+                text.push_str(&format!("{sep}{id} {subject}"));
+            }
+            text.push_str("\nOutgoing commits:\n");
         }
         for c in &p.outgoing_commits {
             text.push_str(&format!("{} {}\n", c.short_oid, clean_text(&c.subject)));
@@ -157,10 +259,10 @@ impl CommitPushModal {
             self.disabled().unwrap_or_default(),
             theme.dim(),
         ));
-        let cancel = if self.confirm {
-            theme.text()
+        let (cancel, label) = if self.confirm {
+            (theme.text(), "[ Cancel ]")
         } else {
-            theme.row_selection()
+            (theme.row_selection(), "> [ Cancel ]")
         };
         let push = if self.disabled().is_some() {
             theme.dim()
@@ -172,14 +274,7 @@ impl CommitPushModal {
             theme.text()
         };
         lines.push(Line::from(vec![
-            Span::styled(
-                if self.confirm {
-                    "[ Cancel ]"
-                } else {
-                    "> [ Cancel ]"
-                },
-                cancel,
-            ),
+            Span::styled(label, cancel),
             Span::raw("  "),
             Span::styled(
                 match (force, self.confirm) {
@@ -234,7 +329,10 @@ impl CommitScreenState {
             K::Right | K::Tab => modal.confirm = true,
             K::Left | K::BackTab => modal.confirm = false,
             K::Up => modal.scroll = modal.scroll.saturating_sub(1),
-            K::Down if usize::from(modal.scroll) < modal.preview.outgoing_commits.len() => {
+            K::Down
+                if usize::from(modal.scroll)
+                    < modal.preview.outgoing_commits.len() + modal.remote_ahead.len() + 3 =>
+            {
                 modal.scroll += 1
             }
             K::Char(' ') if modal.preview.needs_force_with_lease => modal.allow_force ^= true,
@@ -255,6 +353,7 @@ pub(super) fn button_lines(
     theme: &Theme,
     l: UiLang,
     key: &str,
+    disabled: Option<&str>,
 ) -> Vec<Line<'static>> {
     let mark = if s.amend_enabled() { "x" } else { " " };
     let amend = l.tr("Amend", "Дополнить последний");
@@ -265,7 +364,9 @@ pub(super) fn button_lines(
     };
     let mut lines = vec![Line::raw(format!("[{mark}] {amend} (Alt+M)"))];
     let style = |i| {
-        if s.focus == CommitFocus::Buttons && s.commit_button == i {
+        if disabled.is_some() {
+            theme.dim()
+        } else if s.focus == CommitFocus::Buttons && s.commit_button == i {
             theme.row_selection()
         } else {
             theme.accent()
@@ -284,11 +385,7 @@ pub(super) fn button_lines(
         lines.push(Line::from(first));
         lines.push(Line::from(second));
     }
-    let reason = s
-        .notice
-        .as_deref()
-        .or_else(|| s.disabled_reason(l))
-        .unwrap_or_default();
-    lines.push(Line::raw(clean_text(&s.status_notice(reason, l))));
+    let reason = s.notice.as_deref().or(disabled).unwrap_or_default();
+    lines.push(Line::raw(clean_text(&s.fitted_notice(reason, l, width))));
     lines
 }

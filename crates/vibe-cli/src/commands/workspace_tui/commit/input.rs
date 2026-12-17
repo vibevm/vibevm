@@ -381,6 +381,17 @@ impl CommitScreenState {
             .collect()
     }
     pub(super) fn disabled_reason(&self, lang: UiLang) -> Option<&'static str> {
+        if self.conflict_active()
+            || self
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| !s.repo.conflicts.entries.is_empty())
+        {
+            return Some(lang.tr(
+                "Resolve conflicts before committing",
+                "Сначала разрешите конфликты",
+            ));
+        }
         if self.amend && self.amend_preview.is_none() {
             return Some(lang.tr("Loading last commit…", "Загрузка последнего коммита…"));
         }

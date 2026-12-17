@@ -497,14 +497,20 @@ impl CommitScreenState {
                 .collect::<Vec<_>>(),
         )
         .render(inner, buf);
+        let disabled = self.disabled_reason(lang);
         Paragraph::new(super::remote_modal::button_lines(
             self,
             areas[2].width,
             theme,
             lang,
             submit_key,
+            disabled,
         ))
-        .style(theme.accent())
+        .style(if disabled.is_some() {
+            theme.dim()
+        } else {
+            theme.accent()
+        })
         .render(areas[2], buf);
     }
 }
