@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-0e64c8cb77e923c33f91cdfa24f12993"
+selected_node = "."
+slug = "vwt-editor-core-2026-12-fast-editor-core-latency-gate-modal-engine-20-lang-syntax-and-markdown-migration"
+title = "vwt-editor-core-2026-12: fast editor core, latency gate, modal engine, 20-lang syntax and Markdown migration"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
