@@ -255,12 +255,20 @@ impl CommitScreenState {
         narrow: bool,
         rows: &[Row],
     ) {
+        let disabled = self.disabled_reason(lang);
+        let btn_lines =
+            super::remote_modal::button_lines(self, area.width, theme, lang, submit_key, disabled);
         let areas = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 C::Min(6),
                 C::Length(self.message_height(area.height)),
-                C::Length(4),
+                C::Length(
+                    btn_lines
+                        .len()
+                        .min(area.height.saturating_sub(8) as usize)
+                        .max(3) as u16,
+                ),
             ])
             .split(area);
         let title = if narrow {
@@ -499,21 +507,13 @@ impl CommitScreenState {
                 .collect::<Vec<_>>(),
         )
         .render(inner, buf);
-        let disabled = self.disabled_reason(lang);
-        Paragraph::new(super::remote_modal::button_lines(
-            self,
-            areas[2].width,
-            theme,
-            lang,
-            submit_key,
-            disabled,
-        ))
-        .style(if disabled.is_some() {
-            theme.dim()
-        } else {
-            theme.accent()
-        })
-        .render(areas[2], buf);
+        Paragraph::new(btn_lines)
+            .style(if disabled.is_some() {
+                theme.dim()
+            } else {
+                theme.accent()
+            })
+            .render(areas[2], buf);
     }
 }
 pub(super) fn cells(text: &str, width: u16) -> String {

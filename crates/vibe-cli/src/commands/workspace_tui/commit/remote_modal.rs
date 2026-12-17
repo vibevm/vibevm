@@ -374,18 +374,38 @@ pub(super) fn button_lines(
     };
     let first = Span::styled(format!("[ {action} ({key}) ]"), style(0));
     let mut second = format!("[ {} ]", l.tr("Commit and Push", "Коммит и Push"));
-    let size = first.width() + 2 + Line::raw(&second).width();
-    if s.ctrl_shift_k && size + " (Ctrl+Shift+K)".len() <= width as usize {
-        second.push_str(" (Ctrl+Shift+K)");
+    let first_w = first.width();
+    let cols = width as usize;
+    let hint = " (Ctrl+Shift+K)";
+    if s.ctrl_shift_k && first_w + 2 + Line::raw(&second).width() + hint.len() <= cols {
+        second.push_str(hint);
     }
     let second = Span::styled(second, style(1));
-    if size <= width as usize {
-        lines.push(Line::from(vec![first, Span::raw("  "), second]));
+    let second_w = second.width();
+    let gap = if first_w + 4 + second_w <= cols {
+        "    "
     } else {
-        lines.push(Line::from(first));
-        lines.push(Line::from(second));
+        "  "
+    };
+    let total_w = first_w + gap.len() + second_w;
+    let pad = |w| Span::raw(" ".repeat(cols.saturating_sub(w) / 2));
+    lines.push(Line::raw(""));
+    if total_w <= cols {
+        lines.push(Line::from(vec![
+            pad(total_w),
+            first,
+            Span::raw(gap),
+            second,
+        ]));
+    } else {
+        lines.push(Line::from(vec![pad(first_w), first]));
+        lines.push(Line::from(vec![pad(second_w), second]));
     }
     let reason = s.notice.as_deref().or(disabled).unwrap_or_default();
     lines.push(Line::raw(clean_text(&s.fitted_notice(reason, l, width))));
     lines
 }
+
+#[cfg(test)]
+#[path = "tests_w2_buttons.rs"]
+mod tests_w2_buttons;
