@@ -129,6 +129,8 @@ pub mod radio_group;
 pub(crate) mod scrim;
 #[cfg(test)]
 mod scrim_tests;
+#[cfg(test)]
+mod scrim_wire_tests;
 pub mod text_field;
 pub mod window;
 

@@ -5,7 +5,7 @@ use std::{
 };
 
 use ratatui_core::{
-    buffer::Buffer,
+    buffer::{Buffer, Cell},
     layout::Rect,
     style::{Color, Modifier},
 };
@@ -68,12 +68,25 @@ impl Hasher for Fnv1a {
     }
 }
 
+fn blank_fg_invisible(cell: &Cell) -> bool {
+    cell.symbol() == " "
+        && !cell
+            .modifier
+            .intersects(Modifier::REVERSED | Modifier::UNDERLINED | Modifier::CROSSED_OUT)
+}
+
 fn fingerprint(area: Rect, buf: &Buffer, theme: &Theme) -> u64 {
     let mut hash = Fnv1a(0xcbf29ce484222325);
     (area, theme.palette_name(), theme.tier()).hash(&mut hash);
     for pos in area.positions() {
         let cell = &buf[pos];
-        (cell.fg, cell.bg, cell.modifier.contains(Modifier::DIM)).hash(&mut hash);
+        (
+            cell.fg,
+            cell.bg,
+            cell.modifier.contains(Modifier::DIM),
+            blank_fg_invisible(cell),
+        )
+            .hash(&mut hash);
     }
     hash.finish()
 }
@@ -94,15 +107,31 @@ impl Entry {
             } else {
                 (Color::DarkGray, Color::Black)
             };
-            vec![pair; usize::from(area.width) * usize::from(area.height)]
+            area.positions()
+                .map(|pos| {
+                    let cell = &buf[pos];
+                    if cell.bg == Color::Reset && blank_fg_invisible(cell) {
+                        (cell.fg, cell.bg)
+                    } else {
+                        pair
+                    }
+                })
+                .collect()
         } else {
             area.positions()
                 .map(|pos| {
                     let cell = &buf[pos];
-                    (
-                        shade(resolve(cell.fg, text), base, tier),
-                        shade(resolve(cell.bg, base), base, tier),
-                    )
+                    let fg = if blank_fg_invisible(cell) {
+                        cell.fg
+                    } else {
+                        shade(resolve(cell.fg, text), base, tier)
+                    };
+                    let bg = if cell.bg == Color::Reset {
+                        Color::Reset
+                    } else {
+                        shade(resolve(cell.bg, base), base, tier)
+                    };
+                    (fg, bg)
                 })
                 .collect()
         };
@@ -202,6 +231,7 @@ mod scrim_tests {
         let area = Rect::new(3, 5, 2, 1);
         let mut seed = Buffer::empty(area);
         for pos in area.positions() {
+            seed[pos].set_symbol("x");
             seed[pos].modifier = Modifier::DIM | Modifier::BOLD;
         }
         let mut cache = ScrimCache::new();
