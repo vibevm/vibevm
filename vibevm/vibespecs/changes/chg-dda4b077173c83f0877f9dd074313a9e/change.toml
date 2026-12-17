@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-dda4b077173c83f0877f9dd074313a9e"
+selected_node = "."
+slug = "vwt-editor-syntax-tree-sitter-highlighting-10-syntax-themes-and-markdown-fenced-injections"
+title = "vwt-editor-syntax: tree-sitter highlighting, 10 syntax themes, and Markdown fenced injections"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
