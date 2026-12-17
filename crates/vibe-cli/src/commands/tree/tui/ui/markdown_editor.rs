@@ -42,6 +42,9 @@ mod polish_tests;
 mod tests;
 #[path = "markdown_editor/view.rs"]
 mod view;
+#[cfg(test)]
+#[path = "markdown_editor/w2_md_caveats_b_tests.rs"]
+mod w2_md_caveats_b_tests;
 #[path = "markdown_editor/width.rs"]
 mod width;
 pub use width::EditorWidthMode;
@@ -511,10 +514,12 @@ impl MarkdownEditor {
             (Some('c'), _) => self.wrap_word("`", "code"),
             (Some('h'), KeyCode::Char(c)) if alt => {
                 let text = self.line_text(self.cursor_row);
-                let line = text.trim_start_matches('#').trim_start();
+                let body = text.trim_start_matches(' ');
+                let padding = &text[..text.len() - body.len()];
+                let line = body.trim_start_matches('#').trim_start();
                 let prefix = format!("{} ", "#".repeat(c.to_digit(10).unwrap_or(1) as usize));
-                self.replace_line(&format!("{prefix}{line}"));
-                self.cursor_col = prefix.chars().count();
+                self.replace_line(&format!("{padding}{prefix}{line}"));
+                self.cursor_col = padding.len() + prefix.len();
             }
             (Some('h'), _) => self.cycle_heading(),
             (Some('q'), _) => self.cycle_quote(),

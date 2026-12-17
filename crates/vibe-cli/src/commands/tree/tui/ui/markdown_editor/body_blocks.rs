@@ -1,4 +1,5 @@
 //! Bounded block surfaces shared by live and reading layouts.
+#![deny(unsafe_code)]
 use super::{MarkdownEditor, Row, append, images, tokens::Projection};
 use crate::commands::tree::tui::theme::Theme;
 use crate::commands::tree::tui::ui::image_view;
@@ -112,9 +113,12 @@ pub(super) fn rule(text: &str, width: usize, theme: &Theme) -> Projection {
     out
 }
 
-pub(super) fn is_table(text: &str) -> bool {
+pub(super) fn is_table(text: &str, editor: &MarkdownEditor, number: usize) -> bool {
     let trimmed = text.trim();
-    trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.matches('|').count() >= 2
+    trimmed.starts_with('|')
+        && trimmed.ends_with('|')
+        && trimmed.matches('|').count() >= 2
+        && editor.image_index.images_on_line(number).is_empty()
 }
 
 fn cells(text: &str) -> Vec<&str> {
@@ -131,9 +135,17 @@ fn separator(text: &str) -> bool {
     })
 }
 
-pub(super) fn table_widths(lines: &[String], width: usize) -> Vec<usize> {
+pub(super) fn table_widths(
+    lines: &[String],
+    width: usize,
+    editor: &MarkdownEditor,
+    start: usize,
+) -> Vec<usize> {
     let mut widths = Vec::new();
-    for line in lines.iter().take_while(|line| is_table(line)) {
+    for (offset, line) in lines.iter().enumerate() {
+        if !is_table(line, editor, start + offset) {
+            break;
+        }
         if separator(line) {
             continue;
         }
@@ -293,5 +305,45 @@ pub(super) fn append_image(
             first: false,
             columns: Vec::new(),
         });
+    }
+}
+
+#[test]
+fn images_and_fences_break_table_widths_in_both_directions() {
+    use super::{PreviewMode, pane};
+    use crate::commands::tg_i18n::UiLang;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let area = Rect::new(0, 0, 80, 24);
+    let narrow_row = |text: String| {
+        let mut editor = MarkdownEditor::new(text, "Draft", UiLang::En);
+        let mut buf = Buffer::empty(area);
+        pane(&mut editor, area, &mut buf, &theme, PreviewMode::Reading);
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .find(|row| row.contains(" a "))
+            .expect("narrow table row")
+    };
+    let narrow = "| a | b |\n| --- | --- |";
+    let wide = "| very_wide_column | second |\n| --- | --- |";
+    let expected = narrow_row(narrow.to_owned());
+    for separator in [
+        "![alt](pic.png)",
+        "| ![alt](pic.png) | x |",
+        "```\ncode\n```",
+    ] {
+        assert_eq!(
+            narrow_row(format!("{wide}\n{separator}\n{narrow}")),
+            expected
+        );
+        assert_eq!(
+            narrow_row(format!("{narrow}\n{separator}\n{wide}")),
+            expected
+        );
     }
 }

@@ -11,9 +11,15 @@ fn marker(line: &str) -> Option<(usize, String)> {
     let body = line.trim_start_matches(' ');
     let indent = line.len() - body.len();
     let padding = &line[..indent];
-    for prefix in ["- [ ] ", "- [x] ", "- [X] ", ">! ", "- ", "* ", "> "] {
+    for prefix in [
+        "- [ ] ", "- [x] ", "- [X] ", "**> ", ">! ", "- ", "* ", "+ ", "> ",
+    ] {
         if body.starts_with(prefix) {
-            return Some((indent + prefix.len(), format!("{padding}{prefix}")));
+            let next = match prefix {
+                "- [x] " | "- [X] " => "- [ ] ",
+                _ => prefix,
+            };
+            return Some((indent + prefix.len(), format!("{padding}{next}")));
         }
     }
     let digits = body.bytes().take_while(u8::is_ascii_digit).count();
@@ -258,21 +264,23 @@ impl MarkdownEditor {
     }
 
     pub(super) fn cycle_quote(&mut self) {
-        let line = &self.line_text(self.cursor_row);
-        let (existing, next) = if line.starts_with(">! ") {
+        let text = self.line_text(self.cursor_row);
+        let line = text.trim_start_matches(' ');
+        let (existing, next) = if line.starts_with("**> ") {
+            (4, "")
+        } else if line.starts_with(">! ") {
             (3, "")
         } else if line.starts_with("> ") {
             (2, ">! ")
         } else {
             (0, "> ")
         };
-        let base = self.doc.line_to_char(self.cursor_row);
-        self.apply_doc_edit(base..base + existing, next);
-        self.cursor_col = self.cursor_col.saturating_sub(existing) + next.len();
+        self.replace_marker(text.len() - line.len(), existing, next);
     }
 
     pub(super) fn cycle_heading(&mut self) {
-        let line = &self.line_text(self.cursor_row);
+        let text = self.line_text(self.cursor_row);
+        let line = text.trim_start_matches(' ');
         let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
         let existing = if (1..=3).contains(&hashes) && line[hashes..].starts_with(' ') {
             hashes + 1
@@ -285,14 +293,18 @@ impl MarkdownEditor {
             4 => "",
             _ => "# ",
         };
-        let base = self.doc.line_to_char(self.cursor_row);
-        self.apply_doc_edit(base..base + existing, next);
-        self.cursor_col = if self.cursor_col < existing {
-            next.len()
-        } else {
-            self.cursor_col - existing + next.len()
-        };
+        self.replace_marker(text.len() - line.len(), existing, next);
     }
+
+    fn replace_marker(&mut self, indent: usize, existing: usize, next: &str) {
+        let start = self.doc.line_to_char(self.cursor_row) + indent;
+        self.apply_doc_edit(start..start + existing, next);
+        if self.cursor_col >= indent {
+            self.cursor_col =
+                indent + next.len() + self.cursor_col.saturating_sub(indent + existing);
+        }
+    }
+
     fn vertical(&mut self, down: bool) {
         use ratatui_core::text::Span;
         let w = self.viewport_width as usize;

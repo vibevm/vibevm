@@ -95,6 +95,14 @@ pub(super) fn pane(
         let byte = focused.then(|| tokens::byte_at(text, editor.cursor_col));
         let before = rows.len();
         let next = blocks::next_fence(fence, text);
+        let table_row = !source
+            && fence.is_none()
+            && next.is_none()
+            && !editor.telegram_mode()
+            && blocks::is_table(text, editor, number);
+        if !table_row {
+            table.clear();
+        }
         if source {
             let projection = if fence.is_some() || next.is_some() {
                 blocks::literal(text, theme.code())
@@ -192,9 +200,9 @@ pub(super) fn pane(
                     None,
                     &mut cursor,
                 );
-            } else if blocks::is_table(text) && !editor.telegram_mode() {
+            } else if table_row {
                 if table.is_empty() {
-                    table = blocks::table_widths(&lines[index..], width);
+                    table = blocks::table_widths(&lines[index..], width, editor, number);
                 }
                 let projection = if focused {
                     tokens::project(text, byte, false, theme)
@@ -210,7 +218,6 @@ pub(super) fn pane(
                     &mut cursor,
                 );
             } else {
-                table.clear();
                 append(
                     &mut rows,
                     tokens::project(text, byte, false, theme),
