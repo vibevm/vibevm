@@ -106,7 +106,9 @@ impl Drop for SyntaxWorker {
 struct Engine {
     key: DocKey,
     parser: Parser,
-    query: Query,
+    query: Arc<Query>,
+    pure_lf_crlf: bool,
+    last_sampled: Arc<Vec<Option<SyntaxToken>>>,
     cursor: QueryCursor,
     baseline: Option<(u64, Tree, Rope)>,
 }
@@ -125,10 +127,12 @@ impl Engine {
             query,
             cursor,
             baseline: None,
+            pure_lf_crlf: false,
+            last_sampled: Arc::default(),
         })
     }
 
-    fn edited_tree(&self, req: &SyntaxRequest, stop: &dyn Fn() -> bool) -> Option<Tree> {
+    fn edited_tree(&mut self, req: &SyntaxRequest, stop: &dyn Fn() -> bool) -> Option<Tree> {
         let (version, tree, rope) = self.baseline.as_ref()?;
         let n = usize::try_from(req.demand.version.checked_sub(*version)?).ok()?;
         let edits = req.edits.get(req.edits.len().checked_sub(n)?..)?;
@@ -138,17 +142,20 @@ impl Engine {
             if stop() || e.version != version + i as u64 + 1 {
                 return None;
             }
-            let start_position = point(&rope, e.start_byte);
-            let old_end_position = point(&rope, e.old_end_byte);
+            let start_position = point(&rope, e.start_byte, self.pure_lf_crlf);
+            let old_end_position = point(&rope, e.old_end_byte, self.pure_lf_crlf);
             rope.remove(e.start_char..e.old_end_char);
             rope.insert(e.start_char, &e.inserted);
+            // Include the preceding CR in case the edit removed its LF.
+            self.pure_lf_crlf &=
+                standard_breaks(&rope, e.start_char.saturating_sub(1)..e.new_end_char);
             tree.edit(&InputEdit {
                 start_byte: e.start_byte,
                 old_end_byte: e.old_end_byte,
                 new_end_byte: e.new_end_byte,
                 start_position,
                 old_end_position,
-                new_end_position: point(&rope, e.new_end_byte),
+                new_end_position: point(&rope, e.new_end_byte, self.pure_lf_crlf),
             });
         }
         Some(tree)
@@ -164,6 +171,7 @@ impl Engine {
         let version = req.demand.version;
         let start = Instant::now();
         let cold_stop = || stale() || start.elapsed() >= Duration::from_secs(2);
+        let mut cache = SyntaxLineCache::default();
         if self.baseline.as_ref().is_none_or(|(v, _, _)| *v != version) {
             let old = self.edited_tree(req, &cold_stop);
             let stop =
@@ -195,6 +203,22 @@ impl Engine {
                 self.parser.reset();
                 return None;
             };
+            if old.is_none() {
+                self.pure_lf_crlf = standard_breaks(rope, 0..rope.len_chars());
+            }
+            // Advancing the baseline invalidates previous samples even on capture cancellation.
+            let samples = std::mem::take(&mut self.last_sampled);
+            if samples.len() == rope.len_lines()
+                && let Some(prev) = &old
+            {
+                let mut changed = 0;
+                if prev.changed_ranges(&tree).all(|r| {
+                    changed += r.end_point.row - r.start_point.row + 1;
+                    changed <= 8
+                }) {
+                    cache.sampled = samples;
+                }
+            }
             self.baseline = Some((version, tree, rope.clone()));
             if stop() {
                 return None;
@@ -203,7 +227,6 @@ impl Engine {
         let tree = &self.baseline.as_ref()?.1;
         let rows = req.visible.start.saturating_sub(8).min(rope.len_lines())
             ..req.visible.end.saturating_add(8).min(rope.len_lines());
-        let mut cache = SyntaxLineCache::default();
         if !rows.is_empty() {
             self.cursor
                 .set_byte_range(rope.line_to_byte(rows.start)..rope.line_to_byte(rows.end));
@@ -270,7 +293,12 @@ impl Engine {
                 cache.lines.insert(row, normalize(spans));
             }
         }
+        let reuse = !cache.sampled.is_empty();
         cache.summarize(rope.len_lines());
+        if reuse {
+            self.last_sampled = cache.sampled.clone();
+            return Some(cache);
+        }
         // Only the viewport needs full query captures. Elsewhere use the first
         // leaf of each representative line to tint its minimap bucket.
         let lines = rope.len_lines();
@@ -318,13 +346,34 @@ impl Engine {
             colors[start..end.min(covered.start).max(start)].fill(token);
             colors[start.max(covered.end).min(end)..end].fill(token);
         }
+        self.last_sampled = cache.sampled.clone();
         Some(cache)
     }
 }
 
+fn standard_breaks(rope: &Rope, range: Range<usize>) -> bool {
+    let mut chars = rope
+        .slice(range.start..)
+        .chunks()
+        .flat_map(str::chars)
+        .peekable();
+    for _ in range {
+        match chars.next().unwrap() {
+            '\r' if chars.peek() != Some(&'\n') => return false,
+            '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 // Tree-sitter counts LF only. Ropey can additionally recognize lone CR and
 // Unicode separators, so never use its logical row as a parser point blindly.
-fn point(rope: &Rope, byte: usize) -> Point {
+fn point(rope: &Rope, byte: usize, pure_lf_crlf: bool) -> Point {
+    if pure_lf_crlf {
+        let row = rope.byte_to_line(byte);
+        return Point::new(row, byte - rope.line_to_byte(row));
+    }
     let mut p = Point::new(0, 0);
     for chunk in rope.byte_slice(..byte).chunks() {
         if let Some(i) = chunk.rfind('\n') {

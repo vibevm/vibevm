@@ -64,7 +64,9 @@ impl SyntaxLineCache {
     }
 
     pub(super) fn summarize(&mut self, count: usize) {
-        let mut sampled = vec![None; count];
+        if self.sampled.len() != count {
+            self.sampled = Arc::new(vec![None; count]);
+        }
         for (&line, runs) in &self.lines {
             let mut weights = Vec::<(SyntaxToken, usize)>::new();
             for run in runs {
@@ -74,15 +76,42 @@ impl SyntaxLineCache {
                     weights.push((run.token, run.local_chars.len()));
                 }
             }
-            sampled[line] = weights.into_iter().max_by_key(|(_, w)| *w).map(|(t, _)| t);
+            let dominant = weights.into_iter().max_by_key(|(_, w)| *w).map(|(t, _)| t);
+            if self.sampled[line] != dominant {
+                Arc::make_mut(&mut self.sampled)[line] = dominant;
+            }
         }
-        self.sampled = Arc::new(sampled);
+    }
+
+    fn shifted(&self, old: &Rope, new: &Rope, edits: &[SpliceRecord]) -> Self {
+        let mut result = Self::default();
+        let (before, after) = (old.len_lines(), new.len_lines());
+        if self.sampled.is_empty() || before == after {
+            result.sampled = self.sampled.clone();
+            return result;
+        }
+        let pivot = edits
+            .iter()
+            .map(|e| old.char_to_line(e.start_char.min(old.len_chars())))
+            .min()
+            .unwrap_or(0)
+            .min(self.sampled.len())
+            .min(after);
+        let mut sampled = vec![None; after];
+        sampled[..pivot].copy_from_slice(&self.sampled[..pivot]);
+        // Align the suffix at EOF; deletions skip source rows, insertions leave gaps.
+        let src = (pivot + before.saturating_sub(after)).min(self.sampled.len());
+        let dst = (pivot + after.saturating_sub(before)).min(after);
+        let len = (self.sampled.len() - src).min(after - dst);
+        sampled[dst..dst + len].copy_from_slice(&self.sampled[src..src + len]);
+        result.sampled = Arc::new(sampled);
+        result
     }
 
     // Journal overflow: retain the visible rows using the net line displacement.
     // This approximation is paint-only; the worker rebuilds the tree.
     pub(super) fn remap_gap(&self, old: &Rope, new: &Rope, visible: Range<usize>) -> Self {
-        let mut result = Self::default();
+        let mut result = self.shifted(old, new, &[]);
         for (&line, runs) in &self.lines {
             let row = (line + new.len_lines()).saturating_sub(old.len_lines());
             if row >= new.len_lines() || !visible.contains(&row) {
@@ -111,7 +140,7 @@ impl SyntaxLineCache {
         edits: &[SpliceRecord],
         visible: Range<usize>,
     ) -> Self {
-        let mut result = Self::default();
+        let mut result = self.shifted(old, new, edits);
         let start = visible.start.saturating_sub(8);
         let end = visible.end.saturating_add(8).min(new.len_lines());
         for (&line, runs) in &self.lines {

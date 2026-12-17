@@ -129,7 +129,7 @@ impl SourceEditor {
         self.syntax_colors = self
             .syntax
             .sampled_line_tokens()
-            .map(|tokens| Arc::new(MinimapTokenColors::from_line_tokens((*tokens).clone())));
+            .map(|tokens| Arc::new(MinimapTokenColors::from_arc(tokens)));
     }
 
     pub(super) fn clear_search_markers(&mut self) {

@@ -36,3 +36,6 @@ mod tests {
 
 #[cfg(test)]
 mod w1_engine_tests;
+
+#[cfg(test)]
+mod w1c_perf_fix_tests;

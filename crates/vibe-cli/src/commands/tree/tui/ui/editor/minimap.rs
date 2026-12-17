@@ -84,11 +84,15 @@ pub(crate) fn effective_minimap_style(
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MinimapTokenColors {
-    line_tokens: Vec<Option<SyntaxToken>>,
+    line_tokens: Arc<Vec<Option<SyntaxToken>>>,
 }
 
 impl MinimapTokenColors {
     pub(crate) fn from_line_tokens(line_tokens: Vec<Option<SyntaxToken>>) -> Self {
+        Self::from_arc(Arc::new(line_tokens))
+    }
+
+    pub(crate) fn from_arc(line_tokens: Arc<Vec<Option<SyntaxToken>>>) -> Self {
         Self { line_tokens }
     }
 

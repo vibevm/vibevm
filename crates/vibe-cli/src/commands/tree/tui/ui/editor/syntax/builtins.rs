@@ -2,6 +2,10 @@
 
 use super::LanguageId;
 use crate::commands::tree::tui::theme::SyntaxToken;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
 use tree_sitter::{Language, Query, QueryError};
 
 pub(super) fn grammar(id: &LanguageId) -> Option<Language> {
@@ -18,9 +22,14 @@ pub(super) fn grammar(id: &LanguageId) -> Option<Language> {
     )
 }
 
-pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Query, QueryError> {
+pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, QueryError> {
     use tree_sitter_javascript::{HIGHLIGHT_QUERY as JS, JSX_HIGHLIGHT_QUERY as JSX};
     use tree_sitter_typescript::HIGHLIGHTS_QUERY as TS;
+    static QUERIES: OnceLock<Mutex<HashMap<String, Arc<Query>>>> = OnceLock::new();
+    let mut queries = QUERIES.get_or_init(Mutex::default).lock().unwrap();
+    if let Some(query) = queries.get(id.as_str()) {
+        return Ok(query.clone());
+    }
     let parts: &[&str] = match id.as_str() {
         "builtin.rust" => &[
             tree_sitter_rust::HIGHLIGHTS_QUERY,
@@ -32,7 +41,9 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Query, Query
         "builtin.go" => &[tree_sitter_go::HIGHLIGHTS_QUERY],
         _ => &[JSX, JS],
     };
-    Query::new(language, &parts.join("\n"))
+    let query = Arc::new(Query::new(language, &parts.join("\n"))?);
+    queries.insert(id.as_str().to_owned(), query.clone());
+    Ok(query)
 }
 
 pub(super) fn token(name: &str) -> Option<SyntaxToken> {
