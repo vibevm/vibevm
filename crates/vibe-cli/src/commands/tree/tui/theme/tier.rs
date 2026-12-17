@@ -136,8 +136,36 @@ pub fn project_color(rgb: Rgb, role: Role, tier: Tier, is_light: bool) -> Color 
 /// `16 + 36*r + 6*g + b`.
 const CUBE_RAMP: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
-/// Decode the fixed xterm entries (indices 0–15 are terminal-defined).
-pub(super) fn indexed_rgb(index: u8) -> Rgb {
+/// Quantize only to the 24 neutral xterm shades, never to the colour cube.
+#[must_use]
+pub(crate) fn quantize_gray_256(luma: u8) -> Color {
+    let step = ((u16::from(luma).saturating_sub(8) + 5) / 10).min(23) as u8;
+    Color::Indexed(232 + step)
+}
+
+/// Decode xterm entries with ANSI defaults for terminal-defined indices 0–15.
+pub(crate) fn indexed_rgb(index: u8) -> Rgb {
+    const ANSI: [Rgb; 16] = [
+        Rgb(0, 0, 0),
+        Rgb(128, 0, 0),
+        Rgb(0, 128, 0),
+        Rgb(128, 128, 0),
+        Rgb(0, 0, 128),
+        Rgb(128, 0, 128),
+        Rgb(0, 128, 128),
+        Rgb(192, 192, 192),
+        Rgb(128, 128, 128),
+        Rgb(255, 0, 0),
+        Rgb(0, 255, 0),
+        Rgb(255, 255, 0),
+        Rgb(0, 0, 255),
+        Rgb(255, 0, 255),
+        Rgb(0, 255, 255),
+        Rgb(255, 255, 255),
+    ];
+    if index < 16 {
+        return ANSI[usize::from(index)];
+    }
     if index >= 232 {
         let level = 8 + 10 * (index - 232);
         return Rgb(level, level, level);

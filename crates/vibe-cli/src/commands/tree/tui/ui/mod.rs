@@ -123,6 +123,9 @@ pub mod coming_soon;
 pub mod group;
 pub mod msg_dialog;
 pub mod radio_group;
+pub(crate) mod scrim;
+#[cfg(test)]
+mod scrim_tests;
 pub mod text_field;
 pub mod window;
 

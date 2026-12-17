@@ -120,6 +120,51 @@ impl Theme {
         &self.glyphs
     }
 
+    #[must_use]
+    pub fn uses_unicode_frames(&self) -> bool {
+        self.glyphs.corner_tl != "+"
+    }
+
+    /// Frame capability is independent of colour support (e.g. UTF-8 with NO_COLOR).
+    #[must_use]
+    pub fn with_unicode_frames(mut self, unicode: bool) -> Self {
+        self.glyphs = if unicode {
+            Glyphs::rich()
+        } else {
+            Glyphs::ascii()
+        };
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn role_rgb(&self, role: Role) -> Rgb {
+        self.palette.role(role)
+    }
+
+    #[must_use]
+    pub(crate) fn modal_surface_rgb(&self) -> Rgb {
+        if self.palette_name() == MisanthropicDark.name() {
+            return Rgb(43, 42, 38);
+        }
+        let a = self.role_rgb(Role::Surface0);
+        let b = self.role_rgb(Role::Surface1);
+        let mix = |x: u8, y: u8| ((44 * u16::from(x) + 56 * u16::from(y) + 50) / 100) as u8;
+        Rgb(mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
+    }
+
+    /// Raised modal fill; ordinary panels retain the Surface0 token.
+    #[must_use]
+    pub fn modal_surface(&self) -> Style {
+        Style::new()
+            .bg(project_color(
+                self.modal_surface_rgb(),
+                Role::Surface0,
+                self.tier,
+                self.is_light(),
+            ))
+            .fg(self.color(Role::Text))
+    }
+
     // --- the "CSS": the only styles components use ------------------------
 
     /// Plain body text.

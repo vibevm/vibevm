@@ -1,0 +1,228 @@
+//! Variant B: desaturate the backdrop and blend it toward the palette base.
+use std::{
+    cell::RefCell,
+    hash::{Hash, Hasher},
+};
+
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier},
+};
+
+use crate::commands::tree::tui::theme::{Rgb, Role, Theme, Tier, tier};
+
+fn resolve(color: Color, reset: Rgb) -> Rgb {
+    tier::indexed_rgb(match color {
+        Color::Reset => return reset,
+        Color::Rgb(r, g, b) => return Rgb(r, g, b),
+        Color::Indexed(i) => i,
+        Color::Black => 0,
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Yellow => 3,
+        Color::Blue => 4,
+        Color::Magenta => 5,
+        Color::Cyan => 6,
+        Color::Gray => 7,
+        Color::DarkGray => 8,
+        Color::LightRed => 9,
+        Color::LightGreen => 10,
+        Color::LightYellow => 11,
+        Color::LightBlue => 12,
+        Color::LightMagenta => 13,
+        Color::LightCyan => 14,
+        Color::White => 15,
+    })
+}
+
+fn luma(Rgb(r, g, b): Rgb) -> f64 {
+    0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
+}
+
+fn shade(rgb: Rgb, base: Rgb, tier: Tier) -> Color {
+    let gray = 0.45 * luma(rgb);
+    let shift = |c: f64| (gray + 0.55 * c).round().clamp(0.0, 255.0) as u8;
+    if tier == Tier::T2 {
+        tier::quantize_gray_256(shift(luma(base)))
+    } else {
+        Color::Rgb(
+            shift(base.0.into()),
+            shift(base.1.into()),
+            shift(base.2.into()),
+        )
+    }
+}
+
+struct Fnv1a(u64);
+
+impl Hasher for Fnv1a {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+}
+
+fn fingerprint(area: Rect, buf: &Buffer, theme: &Theme) -> u64 {
+    let mut hash = Fnv1a(0xcbf29ce484222325);
+    (area, theme.palette_name(), theme.tier()).hash(&mut hash);
+    for pos in area.positions() {
+        let cell = &buf[pos];
+        (cell.fg, cell.bg, cell.modifier.contains(Modifier::DIM)).hash(&mut hash);
+    }
+    hash.finish()
+}
+
+struct Entry {
+    key: u64,
+    colors: Vec<(Color, Color)>,
+}
+
+impl Entry {
+    fn build(key: u64, area: Rect, buf: &Buffer, theme: &Theme) -> Self {
+        let base = theme.role_rgb(Role::Base);
+        let text = theme.role_rgb(Role::Text);
+        let tier = theme.tier();
+        let colors = if tier == Tier::T1 {
+            let pair = if theme.is_light() {
+                (Color::Gray, Color::White)
+            } else {
+                (Color::DarkGray, Color::Black)
+            };
+            vec![pair; usize::from(area.width) * usize::from(area.height)]
+        } else {
+            area.positions()
+                .map(|pos| {
+                    let cell = &buf[pos];
+                    (
+                        shade(resolve(cell.fg, text), base, tier),
+                        shade(resolve(cell.bg, base), base, tier),
+                    )
+                })
+                .collect()
+        };
+        Self { key, colors }
+    }
+}
+
+/// Most recently used grid first. The exclusion is a write mask, not part of
+/// the key: moving a modal can reveal any cell of the original backdrop.
+#[derive(Default)]
+pub(crate) struct ScrimCache {
+    entries: Vec<Entry>,
+}
+
+impl ScrimCache {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub(crate) fn apply(
+        &mut self,
+        area: Rect,
+        exclude: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) -> bool {
+        if theme.tier() == Tier::T0 {
+            return false;
+        }
+        let area = area.intersection(buf.area);
+        let key = fingerprint(area, buf, theme);
+        let found = self.entries.iter().position(|entry| entry.key == key);
+        if let Some(i) = found {
+            self.entries[..=i].rotate_right(1);
+        } else {
+            if self.entries.len() == 4 {
+                self.entries.pop();
+            }
+            self.entries.insert(0, Entry::build(key, area, buf, theme));
+        }
+        for (pos, &pair) in area.positions().zip(&self.entries[0].colors) {
+            if !exclude.contains(pos) {
+                let cell = &mut buf[pos];
+                (cell.fg, cell.bg) = pair;
+                cell.modifier.remove(Modifier::DIM);
+            }
+        }
+        found.is_some()
+    }
+}
+
+thread_local! {
+    static CACHE: RefCell<ScrimCache> = RefCell::new(ScrimCache::new());
+}
+
+pub(crate) fn apply_scrim_cached(
+    area: Rect,
+    exclude: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> bool {
+    CACHE.with(|cache| cache.borrow_mut().apply(area, exclude, buf, theme))
+}
+
+#[cfg(test)]
+mod scrim_tests {
+    use super::*;
+    use crate::commands::tree::tui::theme::PaletteName;
+
+    #[test]
+    fn four_slots_evict_least_recently_used() {
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let area = Rect::new(1, 2, 1, 1);
+        let mut cache = ScrimCache::new();
+        let draw = |cache: &mut ScrimCache, i| {
+            let mut buf = Buffer::empty(area);
+            buf[(1, 2)].fg = Color::Indexed(i);
+            cache.apply(area, Rect::default(), &mut buf, &theme)
+        };
+        for i in 0..4 {
+            assert!(!draw(&mut cache, i));
+        }
+        assert!(draw(&mut cache, 0));
+        assert!(!draw(&mut cache, 4));
+        assert!(draw(&mut cache, 0));
+        assert!(!draw(&mut cache, 1));
+        cache.clear();
+        assert!(!draw(&mut cache, 1));
+    }
+
+    #[test]
+    fn moving_exclusion_on_hit_preserves_only_unscrimmed_dim() {
+        let area = Rect::new(3, 5, 2, 1);
+        let mut seed = Buffer::empty(area);
+        for pos in area.positions() {
+            seed[pos].modifier = Modifier::DIM | Modifier::BOLD;
+        }
+        let mut cache = ScrimCache::new();
+        for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+            let theme = Theme::new(PaletteName::MisanthropicLight, tier);
+            for x in [3, 4] {
+                let mut buf = seed.clone();
+                let hit = cache.apply(area, Rect::new(x, 5, 1, 1), &mut buf, &theme);
+                assert_eq!(hit, x == 4 && tier != Tier::T0);
+                assert_eq!(buf[(x, 5)], seed[(x, 5)]);
+                if tier == Tier::T0 {
+                    assert_eq!(buf, seed);
+                } else {
+                    let cell = &buf[(7 - x, 5)];
+                    assert_eq!(cell.modifier, Modifier::BOLD);
+                    assert_ne!(cell.fg, Color::Reset);
+                    if tier == Tier::T1 {
+                        assert_eq!((cell.fg, cell.bg), (Color::Gray, Color::White));
+                    }
+                }
+            }
+        }
+    }
+}
