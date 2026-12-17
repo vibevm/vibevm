@@ -167,6 +167,17 @@ impl FileEditSession {
     }
 }
 impl WorkspaceApp {
+    pub(super) fn has_pending_syntax(&self) -> bool {
+        matches!(self.file_edit.as_ref().map(|s| &s.editor), Some(Source(e)) if e.has_pending_syntax())
+    }
+
+    pub(super) fn poll_syntax(&mut self) -> bool {
+        match self.file_edit.as_mut().map(|s| &mut s.editor) {
+            Some(Source(e)) => e.poll_syntax(),
+            _ => false,
+        }
+    }
+
     pub(super) fn file_edit_open(&self) -> bool {
         self.file_edit.is_some()
     }

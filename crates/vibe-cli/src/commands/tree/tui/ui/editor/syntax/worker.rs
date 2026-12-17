@@ -271,6 +271,53 @@ impl Engine {
             }
         }
         cache.summarize(rope.len_lines());
+        // Only the viewport needs full query captures. Elsewhere use the first
+        // leaf of each representative line to tint its minimap bucket.
+        let lines = rope.len_lines();
+        let buckets = lines.min(280);
+        let colors = Arc::make_mut(&mut cache.sampled);
+        let root = tree.root_node();
+        let mut cursor = root.walk();
+        let covered = req.visible.start.saturating_sub(8)..req.visible.end.saturating_add(8);
+        for i in 0..buckets {
+            if stale() {
+                return None;
+            }
+            let start = (i as u64 * lines as u64 / buckets as u64) as usize;
+            let end = ((i + 1) as u64 * lines as u64 / buckets as u64) as usize;
+            let row = start + (end - start) / 2;
+            let token = if cache.lines.contains_key(&row) {
+                colors[row]
+            } else {
+                let byte = rope.line_to_byte(row);
+                let limit = rope.line_to_byte(row + 1);
+                cursor.reset(root);
+                while cursor.goto_first_child_for_byte(byte).is_some() {}
+                let node = cursor.node();
+                if node.start_byte() >= limit || node.is_error() || node.is_missing() {
+                    continue;
+                }
+                let kind = node.kind();
+                Some(if kind.contains("comment") {
+                    SyntaxToken::Comment
+                } else if kind.contains("string") || kind.contains("char_literal") {
+                    SyntaxToken::String
+                } else if kind.contains("integer") || kind.contains("float") || kind == "number" {
+                    SyntaxToken::Number
+                } else if kind.contains("type_identifier") {
+                    SyntaxToken::Type
+                } else if kind.contains("identifier") {
+                    SyntaxToken::Variable
+                } else if !node.is_named() && kind.starts_with(char::is_alphabetic) {
+                    SyntaxToken::Keyword
+                } else {
+                    continue;
+                })
+            };
+            // Preserve exact viewport summaries, including uncolored lines.
+            colors[start..end.min(covered.start).max(start)].fill(token);
+            colors[start.max(covered.end).min(end)..end].fill(token);
+        }
         Some(cache)
     }
 }

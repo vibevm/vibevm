@@ -77,14 +77,11 @@ impl SourceEditor {
             body.height -= 1;
             let doc = self.document();
             let pos = self.position();
-            let ext = Path::new(&self.title)
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("text");
+            let language = self.syntax_status_label(theme.tier() == Tier::T0);
             let eol = doc.eol().label();
             let sep = if theme.tier() == Tier::T0 { "|" } else { "·" };
             let status = format!(
-                "{ext} {sep} {} {sep} {eol} {sep} {} lines {sep} Ln {}, Col {}",
+                "{language} {sep} {} {sep} {eol} {sep} {} lines {sep} Ln {}, Col {}",
                 doc.encoding().encoding.name(),
                 doc.len_lines(),
                 pos.line + 1,
@@ -140,14 +137,29 @@ impl SourceEditor {
     pub(super) fn draw_menu(&self, area: Rect, buf: &mut Buffer, theme: &Theme, selected: usize) {
         let title = self.lang.tr(" Actions ", " Действия ");
         let labels = MENU.map(|(en, ru, _, _)| self.lang.tr(en, ru));
+        self.draw_choices(area, buf, theme, selected, title, &labels);
+    }
+
+    pub(in super::super) fn draw_choices(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        selected: usize,
+        title: &'static str,
+        labels: &[&str],
+    ) {
         let width = labels
             .iter()
             .map(|label| label.width())
             .max()
             .unwrap_or_default() as u16
             + 4;
-        let inner = Window::centered(area, buf, title, width, MENU.len() as u16 + 2, theme);
-        for (i, label) in labels.iter().take(usize::from(inner.height)).enumerate() {
+        let inner = Window::centered(area, buf, title, width, labels.len() as u16 + 2, theme);
+        let height = usize::from(inner.height);
+        let start = (selected + 1).saturating_sub(height);
+        let selected = selected.saturating_sub(start);
+        for (i, label) in labels.iter().skip(start).take(height).enumerate() {
             let marker = if selected == i && theme.tier() == Tier::T0 {
                 ">"
             } else {
@@ -182,7 +194,9 @@ pub(super) fn fill_gaps(area: Rect, buf: &mut Buffer, theme: &Theme) {
     }
 }
 
-const MENU: [(&str, &str, K, M); 10] = [
+use super::super::source_editor_syntax::{SOURCE_SYNTAX_ACTIONS, SourceSyntaxActionMeta};
+const LANG: &SourceSyntaxActionMeta = &SOURCE_SYNTAX_ACTIONS[0];
+const MENU: [(&str, &str, K, M); 11] = [
     (
         "Save (F2 / Ctrl+S)",
         "Сохранить (F2 / Ctrl+S)",
@@ -233,6 +247,7 @@ const MENU: [(&str, &str, K, M); 10] = [
         M::ALT,
     ),
     ("Minimap (Alt+V)", "Минимап (Alt+V)", K::Char('v'), M::ALT),
+    (LANG.name_en, LANG.name_ru, K::Null, M::NONE),
 ];
 impl SourceEditor {
     pub(super) fn refresh_matches(&mut self, preview: bool) {
@@ -252,6 +267,17 @@ impl SourceEditor {
         if preview {
             self.last_match = None;
         }
+        if query.is_empty() {
+            *match_total = 0;
+            *match_index = None;
+            self.last_match = None;
+            let pos = *origin_pos;
+            if preview {
+                self.restore_position(pos);
+            }
+            self.clear_search_markers();
+            return;
+        }
         if self.plain_only {
             let hit = search::find_next(rope, query, 0, opts).ok().flatten();
             *match_total = usize::from(hit.is_some());
@@ -265,6 +291,11 @@ impl SourceEditor {
                 .map(|hit| hit.start);
         }
         let hits = search::find_all(rope, query, opts).unwrap_or_default();
+        self.search_hit_lines.clear();
+        self.search_hit_lines
+            .extend(hits.iter().map(|hit| rope.char_to_line(hit.start)));
+        self.search_hit_lines.dedup();
+        self.active_search_line = self.last_match.map(|at| rope.char_to_line(at));
         *match_total = hits.len();
         *match_index = self
             .last_match
@@ -278,6 +309,7 @@ impl SourceEditor {
                 self.restore_position(origin);
             }
         }
+        self.sync_search_markers();
     }
     fn find(&mut self, query: &str, replacement: Option<&str>, all: bool, backward: bool) -> bool {
         let opts = SearchOptions::default();
@@ -331,18 +363,27 @@ impl SourceEditor {
                     self.pending_nav_checkpoint = None;
                 }
                 self.last_match = None;
+                self.clear_search_markers();
             }
             return Keep;
         }
         let mut preview = false;
         let revision = self.revision();
         match &mut overlay {
+            SourceOverlay::LanguagePicker { selected } => {
+                self.language_key(*selected, key.code);
+                return Keep;
+            }
             SourceOverlay::Menu { selected } => match key.code {
                 K::F(9) => return Keep,
                 K::Up => *selected = (*selected + MENU.len() - 1) % MENU.len(),
                 K::Down => *selected = (*selected + 1) % MENU.len(),
                 K::Enter => {
                     let (_, _, code, mods) = MENU[*selected];
+                    if code == K::Null {
+                        self.overlay = Some(SourceOverlay::LanguagePicker { selected: 0 });
+                        return Keep;
+                    }
                     return self.handle_key(KeyEvent::new(code, mods));
                 }
                 _ => {}
@@ -379,7 +420,10 @@ impl SourceEditor {
                     self.overlay = Some(overlay);
                     return Save;
                 }
-                (K::F(10), _) => return self.close(),
+                (K::F(10), _) => {
+                    self.clear_search_markers();
+                    return self.close();
+                }
                 (K::Enter | K::F(3) | K::Up, _) => {
                     let backward = key.code == K::Up
                         || (key.code == K::F(3) && key.modifiers.contains(M::SHIFT));

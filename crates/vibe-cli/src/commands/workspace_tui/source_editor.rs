@@ -5,11 +5,14 @@ use crate::commands::tree::tui::{
     ui::editor::*,
 };
 use SourceEditorOutcome::*;
+use minimap::MinimapTokenColors;
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M, MouseButton, MouseEvent,
     MouseEventKind,
 };
+use std::sync::Arc;
 use std::{io::Read, ops::Range, path::Path};
+use syntax::{LanguageRegistry, SyntaxSession};
 
 #[path = "source_editor_chrome.rs"]
 mod chrome;
@@ -24,7 +27,10 @@ pub(super) enum SourceEditorOutcome {
     NavigateForward,
     NavigateLastEdit,
 }
-enum SourceOverlay {
+pub(super) enum SourceOverlay {
+    LanguagePicker {
+        selected: usize,
+    },
     Menu {
         selected: usize,
     },
@@ -44,23 +50,27 @@ enum SourceOverlay {
     },
 }
 pub(super) struct SourceEditor {
-    widget: TextEditorWidget,
+    pub(super) widget: TextEditorWidget,
     title: String,
-    lang: UiLang,
+    pub(super) lang: UiLang,
     prefs: EditorPrefs,
-    plain_only: bool,
+    pub(super) plain_only: bool,
     minimap_style: MinimapStyle,
     minimap_width: MinimapWidth,
     minimap_visible: bool,
-    overlay: Option<SourceOverlay>,
+    pub(super) overlay: Option<SourceOverlay>,
     osc52: Option<String>,
-    last_minimap_rect: Rect,
+    pub(super) last_minimap_rect: Rect,
     capabilities: MinimapCapabilities,
     last_match: Option<usize>,
     pending_nav_checkpoint: Option<EditorPosition>,
     viewport_restored: bool,
-    last_body_rect: Rect,
+    pub(super) last_body_rect: Rect,
     dragging_text: bool,
+    pub(super) syntax: SyntaxSession,
+    pub(super) syntax_colors: Option<Arc<MinimapTokenColors>>,
+    pub(super) search_hit_lines: Vec<usize>,
+    pub(super) active_search_line: Option<usize>,
 }
 impl SourceEditor {
     pub(super) fn open(
@@ -126,7 +136,12 @@ impl SourceEditor {
             viewport_restored: false,
             last_body_rect: Rect::default(),
             dragging_text: false,
+            syntax: SyntaxSession::new(LanguageRegistry::builtin_core()),
+            syntax_colors: None,
+            search_hit_lines: Vec::new(),
+            active_search_line: None,
         };
+        ed.init_syntax();
         ed.apply_prefs(prefs);
         ed
     }
@@ -139,7 +154,10 @@ impl SourceEditor {
         plain_only: bool,
     ) -> Self {
         Self::from_document(
-            TextDocument::from_str(text, None),
+            TextDocument::from_str(
+                text,
+                (!title.is_empty()).then(|| std::path::PathBuf::from(title)),
+            ),
             title.into(),
             lang,
             prefs,
@@ -204,7 +222,7 @@ impl SourceEditor {
         self.sync_margin();
     }
     fn margin(&self) -> MinimapProvider {
-        MinimapProvider::new(
+        let margin = MinimapProvider::new(
             self.document().rope().clone(),
             MinimapConfig {
                 style: self.minimap_style(),
@@ -212,7 +230,11 @@ impl SourceEditor {
                 visible: self.minimap_visible && !self.plain_only,
                 capabilities: self.capabilities,
             },
-        )
+        );
+        match &self.syntax_colors {
+            Some(tokens) => margin.with_syntax_tokens(tokens.clone()),
+            None => margin,
+        }
     }
     fn sync_margin(&mut self) {
         self.widget.set_right_margin(Box::new(self.margin()));
@@ -251,8 +273,9 @@ impl SourceEditor {
             modifiers: key.modifiers,
         });
         if self.document().version() != version {
-            self.sync_margin();
             self.reveal_cursor();
+            self.syntax_edited();
+            self.sync_margin();
         }
         match action {
             EditorAction::SaveRequested => return Save,
@@ -317,6 +340,7 @@ impl SourceEditor {
             "replace",
         );
         self.jump(cursor);
+        self.syntax_edited();
         self.sync_margin();
         self.last_match = None;
     }
@@ -324,7 +348,10 @@ impl SourceEditor {
         if matches!(m.kind, MouseEventKind::Up(_)) {
             self.dragging_text = false;
         }
-        if matches!(self.overlay, Some(SourceOverlay::Menu { .. })) {
+        if matches!(
+            self.overlay,
+            Some(SourceOverlay::Menu { .. } | SourceOverlay::LanguagePicker { .. })
+        ) {
             return Keep;
         }
         let rows = self.document().len_lines();
@@ -360,6 +387,7 @@ impl SourceEditor {
             _ => return Keep,
         };
         self.widget.set_scroll_top(row);
+        self.sync_syntax_viewport();
         Keep
     }
     pub(super) fn handle_paste(&mut self, text: &str) {
@@ -383,13 +411,17 @@ impl SourceEditor {
             Some(SourceOverlay::Goto { input }) => {
                 input.extend(text.chars().filter(char::is_ascii_digit))
             }
-            Some(SourceOverlay::Menu { .. }) => {}
+            Some(SourceOverlay::Menu { .. } | SourceOverlay::LanguagePicker { .. }) => {}
             None => {
+                let before = self.revision();
                 for c in text.chars() {
                     self.widget.execute(EditorCommand::InsertChar(c));
                 }
-                self.sync_margin();
                 self.reveal_cursor();
+                if before != self.revision() {
+                    self.syntax_edited();
+                }
+                self.sync_margin();
             }
         }
     }
@@ -409,15 +441,23 @@ impl SourceEditor {
         let first_frame = self.last_minimap_rect.height == 0;
         self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
         self.widget.set_right_margin(Box::new(margin));
+        let resized = self.last_body_rect.height != body.height;
         self.last_body_rect = body;
+        if resized && !self.search_hit_lines.is_empty() {
+            self.sync_search_markers();
+        }
         if first_frame && !self.viewport_restored {
             self.reveal_cursor();
         }
         self.viewport_restored = false;
         self.widget.draw(body, theme, buf);
+        self.tint_syntax_caret(body, buf, theme);
+        self.sync_syntax_viewport();
         chrome::fill_gaps(area, buf, theme);
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
             self.draw_menu(area, buf, theme, selected);
+        } else if let Some(SourceOverlay::LanguagePicker { selected }) = self.overlay {
+            self.draw_language_picker(area, buf, theme, selected);
         }
     }
 }
