@@ -348,6 +348,15 @@ ratatui-core = "0.1"
 ratatui-widgets = "0.3"
 ratatui-crossterm = "0.1"
 
+# Core text editor buffer, search, grapheme width and encoding (already locked in Cargo.lock).
+ropey = "1.6"
+regex-cursor = "0.1"
+unicode-segmentation = "1.13"
+unicode-width = "0.2"
+encoding_rs = "0.8"
+chardetng = "1.0"
+smallvec = "1.15"
+
 # `vibe aiui inspect` attaches to the running vibeterm Electron page over the
 # Chrome DevTools Protocol (chromiumoxide) to read its live state — the real
 # xterm grid cols/cell metrics and DOM layout — without screenshot OCR. tokio
