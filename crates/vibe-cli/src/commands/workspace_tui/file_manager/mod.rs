@@ -1,4 +1,5 @@
 //! File browsing state, independent of the enclosing terminal and shell.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod compare_nodes;
 mod hotlist;
@@ -17,6 +18,7 @@ use super::{
     dir_prober::{AsyncDirProber, Listing, ProbeOwner, Update},
     tui_store::dir_meta_cache::DirMetaCache,
 };
+use crate::commands::tree::tui::ui::editor::{HistorySink, NoopHistorySink};
 use crate::commands::tree::tui::ui::{DangerModalState, hit_map::HitMap};
 pub(super) use ops::FsOp;
 #[cfg(test)]
@@ -43,6 +45,7 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    history_sink: Arc<dyn HistorySink>,
     slot_state: super::slot_engine::DualSlotState,
     owner_banner: Option<String>,
     columns_mode: bool,
@@ -73,6 +76,13 @@ pub(super) struct FileManagerWidget {
     compare: Option<Receiver<anyhow::Result<PathBuf>>>,
 }
 impl FileManagerWidget {
+    #[allow(dead_code)]
+    pub(crate) fn set_history_sink(&mut self, sink: Arc<dyn HistorySink>) {
+        self.history_sink = sink;
+    }
+    pub(crate) fn history_sink(&self) -> Arc<dyn HistorySink> {
+        Arc::clone(&self.history_sink)
+    }
     pub(crate) fn focus_index(&self) -> usize {
         self.focus
     }
@@ -91,6 +101,7 @@ impl FileManagerWidget {
     }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            history_sink: Arc::new(NoopHistorySink),
             slot_state: super::slot_engine::DualSlotState::for_files(
                 left.clone(),
                 right.clone().unwrap_or_else(|| left.clone()),
@@ -235,7 +246,8 @@ impl FileManagerWidget {
         }
     }
     pub fn execute(&mut self, op: FsOp, root: PathBuf) {
-        self.start_op(root, move |roots| op.run(roots));
+        let sink = self.history_sink();
+        self.start_op(root, move |roots| op.run_with_sink(roots, sink.as_ref()));
     }
     pub(super) fn execute_transfer(&mut self, plan: ops::TransferPlan, root: PathBuf) {
         if self.is_busy() {
@@ -248,8 +260,9 @@ impl FileManagerWidget {
             state: state.clone(),
             conflicts,
         });
+        let sink = self.history_sink();
         self.start_op(root, move |roots| {
-            plan.run(
+            plan.run_with_sink(
                 roots,
                 &state.2,
                 |dst| {
@@ -264,6 +277,7 @@ impl FileManagerWidget {
                     state.1.store(total, Relaxed);
                 },
                 false,
+                sink.as_ref(),
             )?;
             Ok("Transfer complete".into())
         });
@@ -291,8 +305,9 @@ impl FileManagerWidget {
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         self.shell = Some((format!("$ {cmd}"), rx));
+        let sink = self.history_sink();
         std::thread::spawn(move || {
-            let _ = tx.send(ops::run_shell_command(&cwd, &cmd));
+            let _ = tx.send(ops::run_shell_command_with_sink(&cwd, &cmd, sink.as_ref()));
         });
     }
     pub fn tick(&mut self) -> bool {

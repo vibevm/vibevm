@@ -1,6 +1,8 @@
 //! All operations run off the UI thread; publication is never an implicit merge.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{native, ops_guard as guard};
+use crate::commands::tree::tui::ui::editor::{HistoryEvent, HistorySink, NoopHistorySink};
 use anyhow::{Context, Result, ensure};
 use std::{
     ffi::OsString,
@@ -23,40 +25,72 @@ pub(crate) enum FsOp {
     Mkdir(PathBuf, OsString),
     Delete(Vec<PathBuf>),
 }
+fn pre_op(sink: &dyn HistorySink, path: &Path, label: impl Into<String>) {
+    sink.record(HistoryEvent::PreExternalOp {
+        path: Some(path.to_owned()),
+        label: label.into(),
+    });
+}
 impl FsOp {
+    #[allow(dead_code)]
     pub fn run(self, roots: &[PathBuf]) -> Result<String> {
+        self.run_with_sink(roots, &NoopHistorySink)
+    }
+    pub fn run_with_sink(self, roots: &[PathBuf], sink: &dyn HistorySink) -> Result<String> {
         match self {
             Self::ExtractArchive(browser, dest_dir) => {
                 guard::parents(&dest_dir)?;
+                pre_op(sink, &dest_dir, "extract");
                 browser.extract_selected(&dest_dir)
             }
             Self::MkdirNested(base, rel) => {
-                mkdir_nested(base, &rel)?;
+                mkdir_nested_with_sink(base, &rel, sink)?;
                 Ok("Directory created".into())
             }
             Self::CreateFile(path) => {
-                create_new_file(&path)?;
+                create_new_file_with_sink(&path, sink)?;
                 Ok("File created".into())
             }
             Self::Chmod(path, modal) => {
+                guard::parents(&path)?;
+                guard::check(&path, roots)?;
+                pre_op(sink, &path, "chmod");
                 modal.apply(&path, roots)?;
                 Ok("Permissions updated".into())
             }
             Self::Link(path, modal) => {
+                guard::parents(&path)?;
+                guard::check(&path, roots)?;
+                pre_op(sink, &path, "link");
                 modal.apply(&path, roots)?;
                 Ok("Link created".into())
             }
             Self::Mkdir(parent, n) => {
                 guard::name(&n)?;
-                vibe_safefs::Project::open(&parent)?
-                    .root_dir()?
-                    .create_child_exclusive(n.to_str().context("unsupported directory name")?)?;
+                let target = parent.join(&n);
+                guard::parents(&target)?;
+                ensure!(
+                    !guard::exists(&target)?,
+                    "Destination exists: {}",
+                    target.display()
+                );
+                let name = n.to_str().context("unsupported directory name")?;
+                let project = vibe_safefs::Project::open(&parent)?;
+                let dir = project.root_dir()?;
+                pre_op(sink, &target, "mkdir");
+                dir.create_child_exclusive(name)?;
                 Ok("Directory created".into())
             }
             Self::Rename(p, n) => {
                 guard::name(&n)?;
                 let dst = p.with_file_name(n);
                 guard::check(&p, roots)?;
+                ensure!(
+                    !guard::exists(&dst)?,
+                    "Destination exists: {}",
+                    dst.display()
+                );
+                pre_op(sink, &p, "rename");
                 native::publish(&p, &dst)?;
                 Ok("Renamed".into())
             }
@@ -68,11 +102,12 @@ impl FsOp {
                 for p in paths {
                     guard::check(&p, roots)?;
                     let dst = dir.join(p.file_name().context("missing filename")?);
+                    pre_op(sink, &p, "move");
                     match native::publish(&p, &dst) {
                         Ok(()) => (),
                         Err(e) if native::is_cross_device_error(&e) => {
                             TransferPlan(TransferKind::Move, vec![p], vec![dst])
-                                .run_strict(roots, true)?
+                                .run_strict_with_sink(roots, true, sink)?
                         }
                         Err(e) => return Err(e),
                     }
@@ -91,6 +126,7 @@ impl FsOp {
                     let payload = stage.path().join("payload");
                     let cancel = AtomicBool::new(false);
                     copy(&p, &payload, &cache, &mut stats, (&cancel, false))?;
+                    pre_op(sink, &target, "copy");
                     native::publish(&payload, &target)?;
                 }
                 Ok(if stats.reflinked_files > 0 {
@@ -107,6 +143,7 @@ impl FsOp {
                 for p in paths {
                     guard::check(&p, roots)?;
                     let meta = fs::symlink_metadata(&p)?;
+                    pre_op(sink, &p, "delete");
                     if is_symlink_or_junction(&meta) {
                         #[cfg(windows)]
                         {
@@ -128,7 +165,15 @@ impl FsOp {
         }
     }
 }
+#[allow(dead_code)]
 pub(crate) fn run_shell_command(cwd: &Path, cmd: &str) -> Result<Vec<u8>> {
+    run_shell_command_with_sink(cwd, cmd, &NoopHistorySink)
+}
+pub(crate) fn run_shell_command_with_sink(
+    cwd: &Path,
+    cmd: &str,
+    sink: &dyn HistorySink,
+) -> Result<Vec<u8>> {
     use std::{
         io::Read,
         process::{Command, Stdio},
@@ -144,11 +189,13 @@ pub(crate) fn run_shell_command(cwd: &Path, cmd: &str) -> Result<Vec<u8>> {
     #[cfg(not(windows))]
     let (shell, flag) = ("sh", "-c");
     let (reader, writer) = std::io::pipe()?;
+    let stdout = writer.try_clone()?;
+    pre_op(sink, cwd, format!("shell:{cmd}"));
     let mut child = Command::new(shell)
         .args([flag, cmd])
         .current_dir(cwd)
         .stdin(Stdio::null())
-        .stdout(writer.try_clone()?)
+        .stdout(stdout)
         .stderr(writer)
         .spawn()?;
     let mut out = Vec::new();
@@ -236,21 +283,48 @@ pub(crate) struct TransferPlan(pub TransferKind, pub Vec<PathBuf>, pub Vec<PathB
 #[allow(dead_code)]
 impl TransferPlan {
     pub(super) fn run_strict(self, roots: &[PathBuf], fallback: bool) -> Result<()> {
-        self.run(
+        self.run_strict_with_sink(roots, fallback, &NoopHistorySink)
+    }
+    fn run_strict_with_sink(
+        self,
+        roots: &[PathBuf],
+        fallback: bool,
+        sink: &dyn HistorySink,
+    ) -> Result<()> {
+        self.run_with_sink(
             roots,
             &AtomicBool::new(false),
             |_| ConflictChoice::Abort,
             |_, _| {},
             fallback,
+            sink,
         )
     }
     pub fn run(
         self,
         roots: &[PathBuf],
         cancel: &AtomicBool,
+        ask: impl FnMut(&Path) -> ConflictChoice,
+        progress: impl FnMut(usize, usize),
+        force_cross_device_fallback: bool,
+    ) -> Result<()> {
+        self.run_with_sink(
+            roots,
+            cancel,
+            ask,
+            progress,
+            force_cross_device_fallback,
+            &NoopHistorySink,
+        )
+    }
+    pub fn run_with_sink(
+        self,
+        roots: &[PathBuf],
+        cancel: &AtomicBool,
         mut ask: impl FnMut(&Path) -> ConflictChoice,
         mut progress: impl FnMut(usize, usize),
         force_cross_device_fallback: bool,
+        sink: &dyn HistorySink,
     ) -> Result<()> {
         use ConflictChoice::*;
         let Self(kind, src, dst) = self;
@@ -282,10 +356,18 @@ impl TransferPlan {
             guard::parents(&d)?;
             let m = s.symlink_metadata()?;
             let dir = m.is_dir() && !is_symlink_or_junction(&m);
-            let publish = |p: &Path| {
+            let mut recorded = false;
+            let mut publish = |p: &Path| {
                 ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
                 if occupied {
                     guard::check_leaf_overwrite(&d, dir, roots)?;
+                }
+                // EXDEV retries the same destination with a staged payload.
+                if !recorded {
+                    pre_op(sink, &d, if moving { "move" } else { "copy" });
+                    recorded = true;
+                }
+                if occupied {
                     native::replace_leaf(p, &d)
                 } else {
                     native::publish(p, &d)
@@ -306,7 +388,7 @@ impl TransferPlan {
             copy(&s, &payload, &cache, &mut stats, (cancel, moving))?;
             publish(&payload)?;
             if moving {
-                FsOp::Delete(vec![s]).run(roots)?;
+                FsOp::Delete(vec![s]).run_with_sink(roots, sink)?;
             }
         }
         progress(total, total);
@@ -314,14 +396,21 @@ impl TransferPlan {
     }
 }
 #[allow(dead_code)]
-pub(crate) fn mkdir_nested(mut base: PathBuf, rel: &std::ffi::OsStr) -> Result<()> {
+pub(crate) fn mkdir_nested(base: PathBuf, rel: &std::ffi::OsStr) -> Result<()> {
+    mkdir_nested_with_sink(base, rel, &NoopHistorySink)
+}
+fn mkdir_nested_with_sink(
+    mut base: PathBuf,
+    rel: &std::ffi::OsStr,
+    sink: &dyn HistorySink,
+) -> Result<()> {
     let path = guard::relative_subpath(rel)?;
     let target = base.join(&path);
     for c in &path {
         let next = base.join(c);
         guard::parents(&next)?;
         if !guard::exists(&next)? || next == target {
-            FsOp::Mkdir(base, c.into()).run(&[])?;
+            FsOp::Mkdir(base, c.into()).run_with_sink(&[], sink)?;
         }
         ensure!(
             next.symlink_metadata()?.file_type().is_dir(),
@@ -333,8 +422,13 @@ pub(crate) fn mkdir_nested(mut base: PathBuf, rel: &std::ffi::OsStr) -> Result<(
 }
 #[allow(dead_code)]
 pub(crate) fn create_new_file(p: &Path) -> Result<()> {
+    create_new_file_with_sink(p, &NoopHistorySink)
+}
+fn create_new_file_with_sink(p: &Path, sink: &dyn HistorySink) -> Result<()> {
     guard::parents(p)?;
     guard::relative_subpath(p.file_name().context("No name")?)?;
+    ensure!(!guard::exists(p)?, "Destination exists: {}", p.display());
+    pre_op(sink, p, "create");
     fs::File::create_new(p)?;
     Ok(())
 }
@@ -366,3 +460,7 @@ pub(crate) fn spawn_dir_size(
         Ok(bytes)
     })
 }
+
+#[cfg(test)]
+#[path = "history_hooks_tests.rs"]
+mod history_hooks_tests;
