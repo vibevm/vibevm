@@ -1,4 +1,17 @@
+#![deny(unsafe_code)]
+
 use super::*;
+
+#[allow(dead_code)]
+#[path = "md_search.rs"]
+pub(super) mod md_search;
+#[allow(dead_code)]
+#[path = "metrics.rs"]
+pub(super) mod metrics;
+#[cfg(test)]
+#[path = "w5_md_metrics_tests.rs"]
+mod w5_md_metrics_tests;
+
 #[derive(Default, Debug, Clone)]
 pub(super) struct SearchBar {
     pub(super) open: bool,
