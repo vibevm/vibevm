@@ -1,11 +1,31 @@
 #![deny(unsafe_code)]
 
-use super::{Buffer, Eol, MENU, Path, Rect, SourceEditor, SourceOverlay, Theme, UiLang};
+use super::{Buffer, MENU, Path, Rect, SourceEditor, SourceOverlay, Theme, UiLang};
 use crate::commands::tree::tui::{
     theme::Tier,
     ui::{KeyBar, KeyCap, active_selection, window::Window},
 };
 use ratatui_core::style::{Color, Style};
+
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+fn truncate_left(title: &str, width: usize, tier: Tier) -> String {
+    if title.width() <= width {
+        return title.to_owned();
+    }
+    let marker = if tier == Tier::T0 { "..." } else { "…" };
+    let mut remaining = width.saturating_sub(marker.width());
+    let mut start = title.len();
+    for (index, g) in title.grapheme_indices(true).rev() {
+        let Some(rest) = remaining.checked_sub(g.width()) else {
+            break;
+        };
+        remaining = rest;
+        start = index;
+    }
+    format!("{marker}{}", &title[start..])
+}
 
 fn row(buf: &mut Buffer, area: Rect, y: u16, text: &str, style: Style) {
     for x in area.x..area.right() {
@@ -23,11 +43,13 @@ impl SourceEditor {
         } else {
             ""
         };
+        let width = usize::from(area.width).saturating_sub(dirty.width() + plain.width());
+        let title = truncate_left(&self.title, width, theme.tier());
         row(
             buf,
             area,
             area.y,
-            &format!("{dirty}{plain}{}", self.title),
+            &format!("{dirty}{plain}{title}"),
             theme.panel(),
         );
         let mut body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
@@ -59,19 +81,16 @@ impl SourceEditor {
                 .extension()
                 .and_then(|s| s.to_str())
                 .unwrap_or("text");
-            let eol = match doc.eol() {
-                Eol::Lf => "LF",
-                Eol::CrLf => "CRLF",
-            };
+            let eol = doc.eol().label();
             let sep = if theme.tier() == Tier::T0 { "|" } else { "·" };
             let status = format!(
-                "{} {sep} {ext} {sep} {} {sep} {eol} {sep} {} lines {sep} Ln {}, Col {}",
-                self.title,
+                "{ext} {sep} {} {sep} {eol} {sep} {} lines {sep} Ln {}, Col {}",
                 doc.encoding().encoding.name(),
                 doc.len_lines(),
                 pos.line + 1,
                 pos.col + 1
             );
+            let status = truncate_left(&status, area.width.into(), theme.tier());
             row(buf, area, body.bottom(), &status, theme.panel());
         }
         let bar = match &self.overlay {

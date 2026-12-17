@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     EditDelta,
-    encoding::{EncodingInfo, Eol, decode_bytes, encode_text},
+    encoding::{EncodeError, EncodingInfo, Eol, decode_bytes, encode_text},
     selection::SelectionSet,
     undo::{UndoEntry, UndoStack},
 };
@@ -116,9 +116,9 @@ impl TextDocument {
         let mut text = slice.to_string();
         if text.ends_with('\n') {
             text.pop();
-            if text.ends_with('\r') {
-                text.pop();
-            }
+        }
+        if text.ends_with('\r') {
+            text.pop();
         }
         text
     }
@@ -145,7 +145,10 @@ impl TextDocument {
         let end = if line + 1 == self.len_lines() {
             self.len_chars()
         } else {
-            self.line_to_char(line + 1) - 1
+            let last = self.line_to_char(line + 1) - 1;
+            last - usize::from(
+                last > start && self.rope.char(last - 1) == '\r' && self.rope.char(last) == '\n',
+            )
         };
         start + col.min(end - start)
     }
@@ -231,7 +234,16 @@ impl TextDocument {
         digest.finalize().into()
     }
 
-    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+    pub(crate) fn roundtrip_lossy(&self) -> bool {
+        self.encoding.roundtrip_lossy
+    }
+
+    pub(crate) fn to_bytes(&self) -> Result<Vec<u8>, EncodeError> {
+        if self.roundtrip_lossy() {
+            return Err(EncodeError::LossyRoundtrip {
+                encoding: self.encoding.encoding.name(),
+            });
+        }
         encode_text(&self.rope.to_string(), self.encoding, self.eol)
     }
 

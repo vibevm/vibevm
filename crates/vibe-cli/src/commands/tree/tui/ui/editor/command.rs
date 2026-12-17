@@ -51,6 +51,7 @@ pub(crate) enum EditorCommand {
     Find,
     Replace,
     GotoLine,
+    LastEditLocation,
     ToggleWrap,
     ToggleMinimap,
     CycleRevealPolicy,

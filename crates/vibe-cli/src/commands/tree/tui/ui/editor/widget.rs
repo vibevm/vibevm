@@ -14,6 +14,7 @@ pub(crate) enum EditorAction {
     FindRequested,
     ReplaceRequested,
     GotoLineRequested,
+    LastEditLocationRequested,
     ToggleMinimapRequested,
     Osc52(String),
 }
@@ -27,6 +28,7 @@ pub(crate) struct TextEditorWidget {
     pub(super) wrap_mode: WrapMode,
     pub(super) tab_width: u16,
     pub(super) block_renderer: Option<Box<dyn BlockRowRenderer>>,
+    pub(super) highlight_cursor_line: bool,
     pub(super) paint_caret: bool,
     pub(super) surface_fill: bool,
     pub(super) scroll_subrow: usize,
@@ -55,10 +57,15 @@ impl TextEditorWidget {
     pub(crate) fn new(doc: TextDocument) -> Self {
         Self {
             tracked_version: doc.version(),
+            edit_policy: if doc.roundtrip_lossy() {
+                EditPolicy::ReadOnly
+            } else {
+                EditPolicy::Editable
+            },
             doc,
             selections: SelectionSet::point(0),
             preferred_col: None,
-            edit_policy: EditPolicy::Editable,
+            highlight_cursor_line: false,
             reveal_policy: RevealPolicy::Cursor,
             wrap_mode: WrapMode::None,
             tab_width: 4,
@@ -104,6 +111,9 @@ impl TextEditorWidget {
     }
     pub(crate) fn set_block_renderer(&mut self, renderer: Box<dyn BlockRowRenderer>) {
         self.block_renderer = Some(renderer);
+    }
+    pub(crate) fn set_highlight_cursor_line(&mut self, enabled: bool) {
+        self.highlight_cursor_line = enabled;
     }
     pub(crate) fn set_paint_caret(&mut self, enabled: bool) {
         self.paint_caret = enabled;
@@ -183,6 +193,30 @@ impl TextEditorWidget {
         self.select(Selection::point(idx));
         self.scroll_top = pos.scroll_top;
     }
+    pub(crate) fn click_at(
+        &mut self,
+        area: Rect,
+        x: u16,
+        y: u16,
+        extend: bool,
+        theme: &Theme,
+    ) -> bool {
+        let Some(pos) = self.hit_test(area, x, y, theme) else {
+            return false;
+        };
+        let head = self.doc.line_col_to_char(pos.line, pos.col);
+        let anchor = if extend {
+            self.selections.primary().anchor
+        } else {
+            head
+        };
+        self.preferred_col = None;
+        self.select(Selection { anchor, head });
+        true
+    }
+    pub(crate) fn drag_to(&mut self, area: Rect, x: u16, y: u16, theme: &Theme) -> bool {
+        self.click_at(area, x, y, true, theme)
+    }
     fn select(&mut self, sel: Selection) {
         let old = self.doc.char_to_line(self.selections.primary().head);
         let new = self.doc.char_to_line(sel.head);
@@ -254,6 +288,7 @@ impl TextEditorWidget {
             Close => EditorAction::CloseRequested,
             Find => EditorAction::FindRequested,
             Replace => EditorAction::ReplaceRequested,
+            LastEditLocation => EditorAction::LastEditLocationRequested,
             GotoLine => EditorAction::GotoLineRequested,
             ToggleMinimap => EditorAction::ToggleMinimapRequested,
             ToggleWrap => {
@@ -295,6 +330,25 @@ impl TextEditorWidget {
         };
         self.clipboard.copy(&raw)
     }
+    // A preserved CRLF is one cursor step, even in a mixed-ending file.
+    fn adjacent(&self, pos: usize, left: bool) -> usize {
+        let next = if left {
+            pos.saturating_sub(1)
+        } else {
+            (pos + 1).min(self.doc.len_chars())
+        };
+        let rope = self.doc.rope();
+        if self.doc.eol() == Eol::Mixed
+            && next > 0
+            && next < rope.len_chars()
+            && rope.char(next - 1) == '\r'
+            && rope.char(next) == '\n'
+        {
+            if left { next - 1 } else { next + 1 }
+        } else {
+            next
+        }
+    }
     fn navigate(&mut self, cmd: EditorCommand) {
         use EditorCommand::*;
         let sel = self.selections.primary();
@@ -302,8 +356,8 @@ impl TextEditorWidget {
         let len = self.doc.len_chars();
         let preferred = self.preferred_col.take().unwrap_or(col);
         let head = match cmd {
-            MoveLeft | SelectLeft => sel.head.saturating_sub(1),
-            MoveRight | SelectRight => (sel.head + 1).min(len),
+            MoveLeft | SelectLeft => self.adjacent(sel.head, true),
+            MoveRight | SelectRight => self.adjacent(sel.head, false),
             MoveWordLeft | MoveWordRight => self.word(sel.head, cmd == MoveWordLeft),
             MoveDocStart => 0,
             MoveDocEnd | SelectAll => len,
@@ -390,12 +444,12 @@ impl TextEditorWidget {
                     return EditorAction::None;
                 }
             }
-            Backspace if sel.is_empty() => range.start = range.start.saturating_sub(1),
-            Delete if sel.is_empty() => range.end = (range.end + 1).min(doc.len_chars()),
+            Backspace if sel.is_empty() => range.start = self.adjacent(range.start, true),
+            Delete if sel.is_empty() => range.end = self.adjacent(range.end, false),
             DeleteLine | Cut if cmd == DeleteLine || sel.is_empty() => {
                 range = doc.line_to_char(first)..doc.line_to_char(last + 1);
                 if last + 1 == doc.len_lines() {
-                    range.start = range.start.saturating_sub(1);
+                    range.start = self.adjacent(range.start, true);
                 }
             }
             DuplicateLine => {

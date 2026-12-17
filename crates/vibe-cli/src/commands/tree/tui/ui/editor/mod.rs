@@ -39,6 +39,8 @@ pub(crate) mod right_margin;
 #[allow(dead_code)]
 pub(crate) mod search;
 #[allow(dead_code)]
+pub(crate) mod search_bar;
+#[allow(dead_code)]
 pub(crate) mod selection;
 #[allow(dead_code)]
 pub(crate) mod undo;
@@ -59,7 +61,7 @@ pub(crate) use self::{
         DiagnosticSeverity, RevealPolicy,
     },
     document::{HistoryEvent, HistorySink, NoopHistorySink, TextDocument},
-    encoding::{EncodingInfo, Eol, OpenClass},
+    encoding::{EncodeError, EncodingInfo, Eol, OpenClass},
     gutter::{GutterProvider, LineNumberGutter, LineNumberMode},
     keymap::{KeyStroke, Keymap},
     layout_cache::LineLayoutCache,
@@ -67,7 +69,7 @@ pub(crate) use self::{
         MinimapCapabilities, MinimapConfig, MinimapProvider, MinimapStyle, MinimapWidth,
         effective_minimap_style,
     },
-    nav_stack::{NavLocation, NavigationStack},
+    nav_stack::{EditLocationStack, NavLocation, NavigationStack},
     projection::{
         EditPolicy, FillerMapProjection, IdentityProjection, VirtualInsert, VirtualRow,
         VirtualRowProjection,
@@ -75,6 +77,7 @@ pub(crate) use self::{
     render::BlockRowRenderer,
     right_margin::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider},
     search::SearchOptions,
+    search_bar::{SearchBarView, render_search_bar},
     selection::{Selection, SelectionSet},
     widget::{EditorAction, TextEditorWidget},
     wrap::WrapMode,
@@ -93,3 +96,7 @@ mod w4_core_tests;
 #[cfg(test)]
 #[path = "w5_hooks_tests.rs"]
 mod w5_hooks_tests;
+
+#[cfg(test)]
+#[path = "w6_engine_tests.rs"]
+mod w6_engine_tests;

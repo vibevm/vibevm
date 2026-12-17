@@ -63,6 +63,7 @@ impl Keymap {
             (ctrl, Char('f'), Cmd::Find),
             (ctrl, Char('r'), Cmd::Replace),
             (ctrl, Char('g'), Cmd::GotoLine),
+            (alt, Char('e'), Cmd::LastEditLocation),
             (ctrl, Char('d'), Cmd::DuplicateLine),
             (ctrl | shift, Char('k'), Cmd::DeleteLine),
             (alt, Up, Cmd::MoveLineUp),

@@ -1,7 +1,9 @@
 #![deny(unsafe_code)]
 
-use super::{Eol, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, wrap::VisualRow};
-use crate::commands::tree::tui::theme::{Theme, Tier};
+use super::{
+    EditorPosition, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, wrap::VisualRow,
+};
+use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -26,20 +28,12 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         return;
     }
     let total = w.doc.len_lines();
-    let status = w.show_status_bar && area.height >= 2;
-    let height = area.height - u16::from(status);
+    let text = text_rect(w, area, theme);
+    let height = text.height;
+    let status = height < area.height;
+    let gutter = text.x - area.x;
+    let right = area.right() - text.right();
     w.page_size = height.into();
-    let right = if w.show_right_margin {
-        w.right_margin.width(theme).min(area.width)
-    } else {
-        0
-    };
-    let gutter = if w.show_gutter {
-        w.gutter.width(total, theme).min(area.width - right)
-    } else {
-        0
-    };
-    let text = Rect::new(area.x + gutter, area.y, area.width - right - gutter, height);
     let sel = w.selections.primary();
     let (line, col) = w.doc.line_col(sel.head);
     // Clear only our pane, including blank gutters, continuations and space below EOF.
@@ -100,19 +94,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
             break;
         }
         let start = w.doc.line_to_char(index);
-        let end = w.doc.line_col_to_char(index, usize::MAX);
-        let mut active = SmallVec::<[Range<usize>; 2]>::new();
-        if w.reveal_policy == RevealPolicy::Cursor {
-            for s in w.selections.iter() {
-                if s.start() < end && s.end() > start && !s.is_empty() {
-                    active.push(s.start().max(start) - start..s.end().min(end) - start);
-                }
-                if (start..=end).contains(&s.head) {
-                    let p = s.head - start;
-                    active.push(p..p);
-                }
-            }
-        }
+        let active = active_ranges(w, index);
         let spans = w.decorations.collect_line(w.doc.rope(), index, theme);
         let layout = w.layout_cache.get_or_layout(
             w.doc.rope(),
@@ -125,6 +107,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
             w.tab_width,
             theme.text(),
         );
+
         let cursor = (index == line).then(|| layout.raw_to_visual(col));
         let left = if w.wrap_mode == WrapMode::None {
             w.scroll_left
@@ -142,6 +125,12 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
                     .gutter
                     .format_row(&row, sub, Some(line), total, theme, &mut number);
                 buf.set_stringn(area.x, y, &number, gutter.into(), style);
+            }
+            if w.highlight_cursor_line && theme.tier() != Tier::T0 && index == line {
+                buf.set_style(
+                    Rect::new(text.x, y, text.width, 1),
+                    ratatui_core::style::Style::new().bg(theme.color(Role::Surface1)),
+                );
             }
             let selected = sel.start().saturating_sub(start)..sel.end().saturating_sub(start);
             paint_row(
@@ -184,10 +173,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         );
     }
     if status {
-        let eol = match w.doc.eol() {
-            Eol::Lf => "LF",
-            Eol::CrLf => "CRLF",
-        };
+        let eol = w.doc.eol().label();
         let dirty = if w.doc.dirty() { " *" } else { "" };
         let bar = Rect::new(area.x, text.bottom(), area.width, 1);
         buf.set_style(bar, theme.status_bar());
@@ -239,6 +225,103 @@ fn paint_row(
         buf[(x, area.y)].set_symbol(symbol).set_style(style);
         for dx in 1..cell.width {
             buf[(x + dx, area.y)].set_symbol(" ").set_style(style);
+        }
+    }
+}
+
+fn text_rect(w: &TextEditorWidget, area: Rect, theme: &Theme) -> Rect {
+    let total = w.doc.len_lines();
+    let status = w.show_status_bar && area.height >= 2;
+    let height = area.height - u16::from(status);
+    let right = if w.show_right_margin {
+        w.right_margin.width(theme).min(area.width)
+    } else {
+        0
+    };
+    let gutter = if w.show_gutter {
+        w.gutter.width(total, theme).min(area.width - right)
+    } else {
+        0
+    };
+    Rect::new(area.x + gutter, area.y, area.width - right - gutter, height)
+}
+
+fn active_ranges(w: &TextEditorWidget, index: usize) -> SmallVec<[Range<usize>; 2]> {
+    let start = w.doc.line_to_char(index);
+    let end = w.doc.line_col_to_char(index, usize::MAX);
+    let mut active = SmallVec::<[Range<usize>; 2]>::new();
+    if w.reveal_policy == RevealPolicy::Cursor {
+        for s in w.selections.iter() {
+            if s.start() < end && s.end() > start && !s.is_empty() {
+                active.push(s.start().max(start) - start..s.end().min(end) - start);
+            }
+            if (start..=end).contains(&s.head) {
+                let p = s.head - start;
+                active.push(p..p);
+            }
+        }
+    }
+    active
+}
+
+impl TextEditorWidget {
+    pub(crate) fn hit_test(
+        &mut self,
+        area: Rect,
+        x: u16,
+        y: u16,
+        theme: &Theme,
+    ) -> Option<EditorPosition> {
+        let text = text_rect(self, area, theme);
+        if !text.contains((x, y).into()) {
+            return None;
+        }
+        let mut target = usize::from(y - text.y);
+        let mut skip = self.scroll_subrow();
+        let mut vrow = self.scroll_top;
+        let total = self.doc.len_lines();
+        loop {
+            let row = self.projection.row_at(total, vrow)?;
+            vrow = vrow.checked_add(1)?;
+            let VirtualRow::DocLine(line) = row else {
+                target = target.checked_sub(1)?;
+                continue;
+            };
+            if line >= total {
+                return None;
+            }
+            let active = active_ranges(self, line);
+            let spans = self.decorations.collect_line(self.doc.rope(), line, theme);
+            let layout = self.layout_cache.get_or_layout(
+                self.doc.rope(),
+                line,
+                &spans,
+                self.reveal_policy,
+                &active,
+                self.wrap_mode,
+                text.width,
+                self.tab_width,
+                theme.text(),
+            );
+
+            let first = std::mem::take(&mut skip);
+            let visible = layout.rows.len().saturating_sub(first);
+            if target < visible {
+                let left = if self.wrap_mode == WrapMode::None {
+                    self.scroll_left
+                } else {
+                    0
+                };
+                let col = layout.visual_to_raw(first + target, left.saturating_add(x - text.x));
+                let col = self.doc.line_col_to_char(line, col) - self.doc.line_to_char(line);
+                return Some(EditorPosition {
+                    line,
+                    col,
+                    scroll_top: self.scroll_top,
+                    view_mode: 0,
+                });
+            }
+            target -= visible;
         }
     }
 }

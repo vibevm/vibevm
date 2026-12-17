@@ -102,6 +102,7 @@ impl SourceEditor {
         let mut widget = TextEditorWidget::new(doc);
         widget.set_surface_fill(true);
         widget.set_paint_caret(true);
+        widget.set_highlight_cursor_line(true);
         widget.set_chrome(true, true, false);
         if std::env::var_os("SSH_CONNECTION").is_some() {
             widget.set_clipboard_mode(ClipboardMode::Osc52);
@@ -157,7 +158,7 @@ impl SourceEditor {
     pub(super) fn document(&self) -> &TextDocument {
         self.widget.document()
     }
-    pub(super) fn to_bytes(&self) -> Vec<u8> {
+    pub(super) fn to_bytes(&self) -> Result<Vec<u8>, EncodeError> {
         self.document().to_bytes()
     }
     pub(super) fn minimap_style(&self) -> MinimapStyle {
@@ -253,7 +254,9 @@ impl SourceEditor {
                 self.apply_prefs(self.prefs);
             }
             EditorAction::Osc52(seq) => self.osc52 = Some(seq),
-            EditorAction::Edited(_) | EditorAction::None => {}
+            EditorAction::LastEditLocationRequested
+            | EditorAction::Edited(_)
+            | EditorAction::None => {}
         }
         Keep
     }
@@ -275,6 +278,9 @@ impl SourceEditor {
         self.reveal_cursor();
     }
     fn replace(&mut self, range: Range<usize>, text: &str) {
+        if self.document().roundtrip_lossy() {
+            return;
+        }
         let cursor = range.start + text.chars().count();
         let before = self.widget.selections().clone();
         self.widget.document_mut().replace_range(

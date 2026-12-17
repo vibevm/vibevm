@@ -25,7 +25,7 @@ fn encoding_round_trip_crlf_bom_latin1_and_open_classification() {
     assert_eq!(text, "hello\nworld\n");
     assert!(info.has_bom);
     assert_eq!(eol, Eol::CrLf);
-    assert_eq!(encode_text(&text, info, eol), utf8_bom);
+    assert_eq!(encode_text(&text, info, eol).unwrap(), utf8_bom);
 
     assert_eq!(classify_open(1024, b"plain text\n"), OpenClass::Full);
     assert_eq!(
@@ -91,7 +91,7 @@ fn selection_set_merges_overlaps_and_undo_redo_updates_rope_and_history_sink() {
     let (_, redo_sel) = doc.redo().expect("redo");
     assert_eq!(redo_sel, after);
     assert_eq!(doc.line_text(1), "GAMMA!");
-    assert_eq!(doc.to_bytes(), b"alpha\r\nGAMMA!\r\n");
+    assert_eq!(doc.to_bytes().unwrap(), b"alpha\r\nGAMMA!\r\n");
 
     doc.mark_saved();
     doc.notify_saved(&sink);
@@ -101,4 +101,25 @@ fn selection_set_merges_overlaps_and_undo_redo_updates_rope_and_history_sink() {
     assert_eq!(recorded.len(), 2);
     assert!(matches!(recorded[0], HistoryEvent::Opened { .. }));
     assert!(matches!(recorded[1], HistoryEvent::Saved { .. }));
+}
+
+#[test]
+fn mixed_terminators_clamp_and_crlf_is_one_edit_step() {
+    use super::super::{EditorCommand::*, TextEditorWidget};
+    let mut widget = TextEditorWidget::from_str("a\r\nb\rc\n");
+    for (line, expected) in ["a", "b", "c"].into_iter().enumerate() {
+        let doc = widget.document();
+        assert_eq!(doc.line_text(line), expected);
+        assert_eq!(
+            doc.line_col_to_char(line, usize::MAX),
+            doc.line_to_char(line) + 1
+        );
+    }
+    widget.execute(MoveLineEnd);
+    widget.execute(MoveRight);
+    assert_eq!(widget.position(0).line, 1);
+    widget.execute(Backspace);
+    assert_eq!(widget.document().to_bytes().unwrap(), b"ab\rc\n");
+    widget.execute(Undo);
+    assert_eq!(widget.document().to_bytes().unwrap(), b"a\r\nb\rc\n");
 }

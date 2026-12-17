@@ -122,7 +122,9 @@ impl FileEditSession {
         ensure!(!busy, "Worktree operation in progress; save refused");
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
         match &self.editor {
-            Source(e) => temp.write_all(&e.to_bytes())?,
+            Source(e) => temp.write_all(&e.to_bytes().map_err(|err| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string())
+            })?)?,
             Markdown(e) => {
                 let mut text = e.value();
                 if self.newline {
