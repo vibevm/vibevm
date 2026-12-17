@@ -144,13 +144,16 @@ impl BranchesState {
         let list_height = inner.height.saturating_sub(1) as usize; // Exclude the column header.
         self.last_list_height.set(list_height.max(1));
         if self.inventory.is_none() && self.is_loading() {
-            line(
-                inner,
-                0,
-                buf,
-                theme.dim(),
-                lang.tr("Loading branches…", "Загрузка веток…"),
-            );
+            let message = lang.tr("Loading branches…", "Загрузка веток…");
+            let width = ratatui_core::text::Line::raw(message).width() as u16;
+            let dx = inner.width.saturating_sub(width) / 2;
+            let row = if inner.height <= 1 {
+                0
+            } else {
+                inner.height / 2
+            };
+            let centered = Rect::new(inner.x + dx, inner.y, inner.width - dx, inner.height);
+            line(centered, row, buf, theme.dim(), message);
             return;
         }
         let Some(_) = &self.inventory else {
@@ -554,3 +557,41 @@ impl BranchesState {
         }
     }
 }
+
+#[test]
+fn reload_preserves_scrolled_list_and_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .current_dir(dir.path())
+            .args(["-c", "user.name=Test"])
+            .args(["-c", "user.email=test@example.invalid"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "--no-gpg-sign", "--allow-empty", "-qm", "init"]);
+    for i in 0..10 {
+        git(&["branch", &format!("branch-{i}")]);
+    }
+    let mut state = BranchesState::new(dir.path().into());
+    assert!(state.refresh_from_repo(dir.path()));
+    state.move_selection(100);
+    let selected = state.selected_ref.clone().unwrap();
+    let area = Rect::new(0, 0, 80, 7);
+    let mut before = Buffer::empty(area);
+    state.draw_list(area, &mut before, &Theme::default(), UiLang::En);
+    assert!(state.list_rows().0.len() > state.last_list_height.get());
+    state.start_refresh(dir.path());
+    assert!(state.is_loading() && state.inventory.is_some());
+    let mut during = Buffer::empty(area);
+    state.draw_list(area, &mut during, &Theme::default(), UiLang::En);
+    assert_eq!(state.selected_ref.as_ref(), Some(&selected));
+    assert_eq!(before, during);
+}
+
+#[cfg(test)]
+#[path = "tests_w2_loading.rs"]
+mod tests_w2_loading;
