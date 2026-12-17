@@ -2,9 +2,21 @@
 
 use super::{Eol, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, wrap::VisualRow};
 use crate::commands::tree::tui::theme::{Theme, Tier};
-use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
 use smallvec::SmallVec;
 use std::ops::Range;
+
+pub(crate) trait BlockRowRenderer: Send + Sync {
+    fn render_block_row(
+        &self,
+        owner_line: usize,
+        block_id: u64,
+        row_index: usize,
+        area: Rect,
+        theme: &Theme,
+        buf: &mut Buffer,
+    );
+}
 
 pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, buf: &mut Buffer) {
     w.layout_cache.reset_frame_stats();
@@ -31,12 +43,18 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
     let sel = w.selections.primary();
     let (line, col) = w.doc.line_col(sel.head);
     // Clear only our pane, including blank gutters, continuations and space below EOF.
+    let surface = w.surface_fill.then(|| theme.surface());
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
-            buf[(x, y)].reset();
+            let cell = &mut buf[(x, y)];
+            cell.reset();
+            if let Some(style) = surface {
+                cell.set_style(style);
+            }
         }
     }
     let mut y = text.y;
+    let mut skip = w.scroll_subrow();
     let mut vrow = w.scroll_top;
     let mut number = String::new();
     while y < text.bottom() {
@@ -45,9 +63,28 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         };
         vrow = vrow.saturating_add(1);
         let VirtualRow::DocLine(index) = row else {
-            let mut label = match row {
-                VirtualRow::Filler { label, .. } => label,
-                VirtualRow::BlockRow { .. } => "[block]".into(),
+            let mut label = match (row, &w.block_renderer) {
+                (VirtualRow::Filler { label, .. }, _) => label,
+                (
+                    VirtualRow::BlockRow {
+                        owner_line,
+                        block_id,
+                        row_index,
+                    },
+                    Some(renderer),
+                ) if text.width > 0 => {
+                    renderer.render_block_row(
+                        owner_line,
+                        block_id,
+                        row_index,
+                        Rect::new(text.x, y, text.width, 1),
+                        theme,
+                        buf,
+                    );
+                    y += 1;
+                    continue;
+                }
+                (VirtualRow::BlockRow { .. }, _) => "[block]".into(),
                 _ => unreachable!(),
             };
             if theme.tier() == Tier::T0 {
@@ -94,7 +131,9 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         } else {
             0
         };
-        for (sub, visual) in layout.rows.iter().enumerate() {
+        // Keep original subrow indices for gutter and caret mapping.
+        let first = std::mem::take(&mut skip);
+        for (sub, visual) in layout.rows.iter().enumerate().skip(first) {
             if y >= text.bottom() {
                 break;
             }
@@ -118,7 +157,17 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
                 && x >= left
                 && x - left < text.width
             {
-                w.last_cursor_screen = Some((text.x + (x - left), y));
+                let pos = (text.x + (x - left), y);
+                w.last_cursor_screen = Some(pos);
+                if w.paint_caret {
+                    if theme.tier() == Tier::T0 {
+                        buf[pos]
+                            .modifier
+                            .insert(Modifier::REVERSED | Modifier::UNDERLINED);
+                    } else {
+                        buf[pos].set_style(theme.selection().remove_modifier(Modifier::REVERSED));
+                    }
+                }
             }
             y += 1;
         }

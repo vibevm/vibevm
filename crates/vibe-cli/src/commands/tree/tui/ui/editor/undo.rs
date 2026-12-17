@@ -63,6 +63,12 @@ impl UndoStack {
         Some(entry)
     }
 
+    pub(crate) fn undo_len(&self) -> usize {
+        self.cursor
+    }
+    pub(crate) fn redo_len(&self) -> usize {
+        self.entries.len().saturating_sub(self.cursor)
+    }
     pub(crate) fn can_undo(&self) -> bool {
         self.cursor > 0
     }

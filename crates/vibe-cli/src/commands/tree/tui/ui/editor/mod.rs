@@ -72,6 +72,7 @@ pub(crate) use self::{
         EditPolicy, FillerMapProjection, IdentityProjection, VirtualInsert, VirtualRow,
         VirtualRowProjection,
     },
+    render::BlockRowRenderer,
     right_margin::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider},
     search::SearchOptions,
     selection::{Selection, SelectionSet},
@@ -88,3 +89,7 @@ mod embed_proof;
 #[cfg(test)]
 #[path = "w4_core_tests.rs"]
 mod w4_core_tests;
+
+#[cfg(test)]
+#[path = "w5_hooks_tests.rs"]
+mod w5_hooks_tests;

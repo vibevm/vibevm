@@ -26,6 +26,10 @@ pub(crate) struct TextEditorWidget {
     pub(super) reveal_policy: RevealPolicy,
     pub(super) wrap_mode: WrapMode,
     pub(super) tab_width: u16,
+    pub(super) block_renderer: Option<Box<dyn BlockRowRenderer>>,
+    pub(super) paint_caret: bool,
+    pub(super) surface_fill: bool,
+    pub(super) scroll_subrow: usize,
     pub(super) scroll_top: usize,
     pub(super) scroll_left: u16,
     pub(super) page_size: usize,
@@ -58,6 +62,10 @@ impl TextEditorWidget {
             reveal_policy: RevealPolicy::Cursor,
             wrap_mode: WrapMode::None,
             tab_width: 4,
+            block_renderer: None,
+            paint_caret: false,
+            surface_fill: false,
+            scroll_subrow: 0,
             scroll_top: 0,
             scroll_left: 0,
             page_size: 20,
@@ -93,6 +101,21 @@ impl TextEditorWidget {
     }
     pub(crate) fn selections(&self) -> &SelectionSet {
         &self.selections
+    }
+    pub(crate) fn set_block_renderer(&mut self, renderer: Box<dyn BlockRowRenderer>) {
+        self.block_renderer = Some(renderer);
+    }
+    pub(crate) fn set_paint_caret(&mut self, enabled: bool) {
+        self.paint_caret = enabled;
+    }
+    pub(crate) fn set_surface_fill(&mut self, enabled: bool) {
+        self.surface_fill = enabled;
+    }
+    pub(crate) fn scroll_subrow(&self) -> usize {
+        self.scroll_subrow
+    }
+    pub(crate) fn set_scroll_subrow(&mut self, subrow: usize) {
+        self.scroll_subrow = subrow;
     }
     pub(crate) fn scroll_top(&self) -> usize {
         self.scroll_top

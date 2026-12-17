@@ -58,6 +58,13 @@ impl TextDocument {
         Self::from_bytes(text.as_bytes(), path)
     }
 
+    pub(crate) fn with_undo_limit(text: &str, path: Option<PathBuf>, max_entries: usize) -> Self {
+        Self {
+            undo: UndoStack::new(max_entries),
+            ..Self::from_str(text, path)
+        }
+    }
+
     pub(crate) fn from_bytes(raw: &[u8], path: Option<PathBuf>) -> Self {
         let (text, encoding, eol) = decode_bytes(raw);
         Self {
@@ -184,6 +191,16 @@ impl TextDocument {
             old_char_len,
             new_char_len,
         }
+    }
+
+    pub(crate) fn undo_len(&self) -> usize {
+        self.undo.undo_len()
+    }
+    pub(crate) fn redo_len(&self) -> usize {
+        self.undo.redo_len()
+    }
+    pub(crate) fn is_at_saved(&self) -> bool {
+        !self.dirty()
     }
 
     pub(crate) fn undo(&mut self) -> Option<(EditDelta, SelectionSet)> {
