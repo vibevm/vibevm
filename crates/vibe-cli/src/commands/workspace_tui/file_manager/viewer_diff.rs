@@ -60,6 +60,7 @@ pub struct DiffViewer {
     hunks: Vec<usize>,
     pub(super) top: usize,
     full: bool,
+    last_height: std::cell::Cell<usize>,
 }
 #[rustfmt::skip]
 impl DiffViewer {
@@ -89,30 +90,70 @@ impl DiffViewer {
             changed=sign!=' ';
             rows.push(format!("{sign}{}",sanitize(s.trim_end_matches('\n'))));
         }
-        Ok(Self{rows,hunks,top:0,full:false})
+        Ok(Self{rows,hunks,top:0,full:false,last_height:std::cell::Cell::new(0)})
+    }
+    #[cfg(test)]
+    pub(in crate::commands::workspace_tui::file_manager) fn top_for_test(&self)->usize { self.top }
+    fn visible(&self,i:usize)->bool {
+        self.full || self.rows[i.saturating_sub(3)..self.rows.len().min(i+4)].iter().any(|s|!s.starts_with(' '))
     }
     pub fn handle_key(&mut self,k:KeyEvent)->bool {
+        let page=match self.last_height.get(){0=>20,h=>h.saturating_sub(1).max(1)};
         let mut starts=self.hunks.iter().copied();
         match k.code {
             K::Char('n')|K::F(7)=>self.top=starts.find(|&i|i>self.top).unwrap_or(self.top),
             K::Char('p')|K::F(6)=>self.top=starts.rfind(|&i|i<self.top).unwrap_or(self.top),
             K::Char('f')|K::F(2)=>self.full^=true,
-            K::Down=>self.top=(self.top+1).min(self.rows.len().saturating_sub(1)),
-            K::Up=>self.top=self.top.saturating_sub(1),
+            K::Down|K::Up|K::PageDown|K::PageUp|K::Home|K::End=>{
+                let mut visible=(0..self.rows.len()).filter(|&i|self.visible(i));
+                let step=if matches!(k.code,K::Down|K::Up){1}else{page};
+                self.top=match k.code {
+                    K::Home=>visible.next(), K::End=>visible.next_back(),
+                    K::Up|K::PageUp=>visible.rev().filter(|&i|i<self.top).take(step).last(),
+                    _=>visible.skip_while(|&i|i<self.top).take(step+1).last(),
+                }.unwrap_or(self.top);
+            }
             K::Esc|K::F(10)|K::Char('q')=>return true,
             _=>{}
         }
         false
     }
     pub fn draw(&self,a:Rect,b:&mut Buffer,t:&Theme,h:&mut HitMap){
+        self.last_height.set(a.height.saturating_sub(1).max(1) as usize);
         if a.is_empty(){return;}
-        let visible=self.rows.iter().enumerate().skip(self.top).filter(|(i,_)|{
-            self.full || self.rows[i.saturating_sub(3)..self.rows.len().min(i+4)].iter().any(|s|!s.starts_with(' '))
-        });
+        let visible=self.rows.iter().enumerate().skip(self.top).filter(|(i,_)| self.visible(*i));
         for (y,(_,s)) in (a.y..a.bottom()-1).zip(visible){
             let style=match s.as_bytes()[0] {b'+'=>t.success(),b'-'=>t.danger(),_=>t.text()};
             b.set_stringn(a.x,y,s,a.width as usize,style);
         }
         bar(a,b,t,h,[("2","Full"),("6","Prev"),("7","Next"),("10","Quit")]);
+    }
+}
+
+#[test]
+fn sparse_context_pages() {
+    let mut rows = vec![" same".to_owned(); 120];
+    rows[10] = "+a".into();
+    rows[90] = "-b".into();
+    let mut v = DiffViewer {
+        rows,
+        hunks: vec![10, 90],
+        top: 0,
+        full: false,
+        last_height: std::cell::Cell::new(8),
+    };
+    for (key, expected) in [
+        (K::Home, 7),
+        (K::PageDown, 87),
+        (K::PageUp, 7),
+        (K::End, 93),
+        (K::F(2), 93),
+        (K::End, 119),
+    ] {
+        v.handle_key(KeyEvent::new(
+            key,
+            ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
+        ));
+        assert_eq!(v.top, expected);
     }
 }

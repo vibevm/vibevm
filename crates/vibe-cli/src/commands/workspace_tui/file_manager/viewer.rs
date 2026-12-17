@@ -39,7 +39,35 @@ const OVERLAP_BYTES: usize = 8 * 1024;
 const STEP_BYTES: usize = WINDOW_BYTES - OVERLAP_BYTES;
 trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
+#[derive(Clone, PartialEq)]
+struct Identity {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    inode: (u64, u64),
+}
+impl Identity {
+    fn read(file: &fs::File) -> Result<Self> {
+        let meta = file.metadata()?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Ok(Self {
+            len: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            inode: (meta.dev(), meta.ino()),
+        })
+    }
+}
+struct PendingScan {
+    _live: std::sync::Arc<()>,
+    rx: mpsc::Receiver<(u64, Option<Viewer>)>,
+}
 pub(super) struct Viewer {
+    backing: Option<(std::path::PathBuf, Identity)>,
+    generation: u64,
+    pending: Option<PendingScan>,
+    line_starts: Vec<usize>,
     pub text: String,
     pub scroll: u16,
     source: Box<dyn Source>,
@@ -67,11 +95,9 @@ impl Viewer {
 
     fn read(path: &Path) -> Result<Self> {
         let file = Self::regular(path)?;
-        let mut v = Self::new(
-            path.display().to_string(),
-            file.metadata()?.len(),
-            Box::new(file),
-        );
+        let identity = Identity::read(&file)?;
+        let mut v = Self::new(path.display().to_string(), identity.len, Box::new(file));
+        v.backing = Some((path.into(), identity));
         v.load(0, true)?;
         Ok(v)
     }
@@ -110,7 +136,7 @@ impl Viewer {
     }
     #[rustfmt::skip]
     fn new(title:String,total:u64,source:Box<dyn Source>)->Self{
-        Self { title:sanitize(&title), total, source, base:0, first:1, scroll:0,
+        Self {backing:None, generation:0,pending:None,line_starts:vec![],title:sanitize(&title), total, source, base:0, first:1, scroll:0,
             rows:vec![0], text:String::new(), hex_mode:false, wrap:false, lines:false,
             prompt:None, query:String::new(), found:None }
     }
@@ -152,10 +178,101 @@ impl Viewer {
             self.text=sanitize(&String::from_utf8_lossy(data));
             self.rows.extend(bytes.iter().enumerate().filter_map(|(i,b)| (*b==10 && i+1<bytes.len()).then_some(i+1)));
         }
+        self.line_starts.clear();
+        if !self.text.is_empty() {
+            self.line_starts.push(0);
+            self.line_starts.extend(self.text.bytes().enumerate().filter_map(|(i,b)| (b==10 && i+1<self.text.len()).then_some(i+1)));
+        }
         Ok(())
+    }
+    #[cfg(test)]
+    pub fn line_starts_len_for_test(&self) -> usize {
+        self.line_starts.len()
+    }
+    fn cancel_scan(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = None;
+    }
+    fn search(&mut self, prev: bool) {
+        self.cancel_scan();
+        if self.query.is_empty() {
+            return;
+        }
+        let Some((path, id)) = self
+            .backing
+            .clone()
+            .filter(|_| self.total > WINDOW_BYTES as u64)
+        else {
+            let _ = self.scan(prev, None);
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let live = std::sync::Arc::new(());
+        let token = std::sync::Arc::downgrade(&live);
+        self.pending = Some(PendingScan { _live: live, rx });
+        let (generation, query, base, first, hex, found) = (
+            self.generation,
+            self.query.clone(),
+            self.pos(),
+            self.first + self.scroll as u64,
+            self.hex_mode,
+            self.found,
+        );
+        std::thread::spawn(move || {
+            let run = || -> Result<Option<Self>> {
+                let file = Self::regular(&path)?;
+                ensure!(Identity::read(&file)? == id, "File changed");
+                let mut scan = Self::new(String::new(), id.len, Box::new(file));
+                scan.query = query;
+                scan.base = base;
+                scan.first = first;
+                scan.hex_mode = hex;
+                scan.found = found;
+                if !scan.scan_while(prev, None, || token.strong_count() > 0)? {
+                    return Ok(None);
+                }
+                ensure!(
+                    Identity::read(&Self::regular(&path)?)? == id,
+                    "File changed"
+                );
+                Ok(Some(scan))
+            };
+            let _ = tx.send((generation, run().ok().flatten()));
+        });
+    }
+    pub(super) fn poll_scan(&mut self) -> bool {
+        let Some(pending) = &self.pending else {
+            return false;
+        };
+        let result = pending.rx.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        self.pending = None;
+        let Ok((generation, Some(scan))) = result else {
+            return false;
+        };
+        if self.generation != generation
+            || !self.backing.as_ref().is_some_and(|(path, id)| {
+                Self::regular(path)
+                    .and_then(|f| Identity::read(&f))
+                    .is_ok_and(|current| current == *id)
+            })
+        {
+            return false;
+        }
+        self.text = scan.text;
+        self.line_starts = scan.line_starts;
+        self.rows = scan.rows;
+        self.scroll = 0;
+        self.base = scan.base;
+        self.first = scan.first;
+        self.found = scan.found;
+        true
     }
     #[rustfmt::skip]
     pub fn scroll_by(&mut self,n:i16){
+        self.cancel_scan();
         self.found=None;
         let row=self.scroll as i32+n as i32;
         let end=self.rows.len().min(65536) as i32;
@@ -174,11 +291,16 @@ impl Viewer {
         } else { self.scroll=row.clamp(0,end-1) as u16; }
     }
     fn find_next(&mut self, s: &str) -> bool {
+        self.cancel_scan();
         self.query = s.into();
         self.scan(false, None).unwrap_or(false)
     }
     #[rustfmt::skip]
     fn scan(&mut self,prev:bool,goto:Option<&str>)->Result<bool>{
+        self.scan_while(prev,goto,||true)
+    }
+    #[rustfmt::skip]
+    fn scan_while(&mut self,prev:bool,goto:Option<&str>,live:impl Fn()->bool)->Result<bool>{
         let forward=!prev && goto.is_none() && !self.hex_mode;
         let mut line=if forward {self.first+self.scroll as u64}else{1};
         let mut at=if forward {self.pos()}else{0};
@@ -186,7 +308,7 @@ impl Viewer {
         let pos=self.found.unwrap_or(self.pos());
         let byte=goto.and_then(|s|s.strip_prefix("0x")).and_then(|s|u64::from_str_radix(s,16).ok());
         let target=goto.and_then(|s|s.parse::<u64>().ok());
-        while at<self.total {
+        while at<self.total && live() {
             let data=self.chunk(at)?;
             if data.is_empty(){break;}
             let last=at+data.len() as u64>=self.total;
@@ -216,7 +338,7 @@ impl Viewer {
         if let Some((goto,mut s))=self.prompt.take(){
             match k.code {
                 K::Esc=>return false,
-                K::Enter=>{ if goto {let _=self.scan(false,Some(&s));} else { self.found=None; self.find_next(&s); } return false; }
+                K::Enter=>{ if goto {let _=self.scan(false,Some(&s));} else { self.found=None; self.query=s; self.search(false); } return false; }
                 K::Char(c) if s.len()+c.len_utf8()<=OVERLAP_BYTES=>s.push(c),
                 K::Backspace=>{s.pop();}
                 _=>{}
@@ -224,13 +346,14 @@ impl Viewer {
             self.prompt=Some((goto,s));
             return false;
         }
+        if matches!(k.code,K::F(3|4|5|7|10)|K::Esc|K::Char('q'|'/')){self.cancel_scan();}
         match k.code {
             K::F(3|10)|K::Esc|K::Char('q')=>return true,
             K::F(2)=>self.wrap^=true,
             K::F(8)=>self.lines^=true,
             K::F(4)=>{self.hex_mode^=true; let _=self.scan(false,Some(&format!("0x{:x}",self.pos())));}
             K::F(5|7)|K::Char('/')=>self.prompt=Some((k.code==K::F(5),String::new())),
-            K::Char(c @ ('n'|'N'))=>{let _=self.scan(c=='N',None);}
+            K::Char(c @ ('n'|'N'))=>{self.search(c=='N');}
             K::Up=>self.scroll_by(-1), K::Down=>self.scroll_by(1),
             K::PageUp=>self.scroll_by(-20), K::PageDown=>self.scroll_by(20),
             _=>{}
@@ -252,7 +375,8 @@ impl Viewer {
                 if self.wrap{" WRAP"}else{""},if self.lines{" LN"}else{""})
         };
         b.set_stringn(a.x,a.y,status,a.width as usize,t.status_bar());
-        let rows=self.text.lines().skip(self.scroll as usize).take(a.height as usize).enumerate().map(|(i,s)|{
+        let text=self.line_starts.get(self.scroll as usize).map_or("",|&start| &self.text[start..]);
+        let rows=text.lines().take(a.height as usize).enumerate().map(|(i,s)|{
             let mut spans=Vec::new();
             if self.lines { spans.push(Span::styled(format!("{:6} ",n+i as u64),t.editor_gutter())); }
             let mut start=0;
@@ -331,6 +455,68 @@ mod tests {
                 .contains("48 65 6c 6c 6f 00 77 6f 72 6c 64")
         );
         assert!(Viewer::read(dir.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn sanitized_offsets_and_hex_reload() -> Result<()> {
+        let empty = Viewer::from_bytes(String::new(), vec![]);
+        assert!(empty.line_starts.is_empty());
+        let mut v = Viewer::from_bytes(
+            String::new(),
+            "\n\x1b[31mé\x1b[0m\n\nend\n".as_bytes().to_vec(),
+        );
+        assert_eq!(v.line_starts, [0, 1, 4, 5]);
+        assert_ne!(v.rows, v.line_starts);
+        v.handle_key(KeyEvent::new(
+            K::F(4),
+            ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
+        ));
+        assert_eq!(v.line_starts.len(), v.text.lines().count());
+        v.hex_mode = false;
+        v.load(v.total - 4, false)?;
+        assert_eq!(v.line_starts, [0]);
+        Ok(())
+    }
+    #[test]
+    fn async_search_and_stale_completion() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("big");
+        let data = format!("hit\n{}hit\nhit", "x".repeat(STEP_BYTES - 5));
+        fs::write(&path, format!("{data}{}", "y".repeat(WINDOW_BYTES)))?;
+        let mut v = Viewer::read(&path)?;
+        v.query = "hit".into();
+        let wait = |v: &mut Viewer| {
+            let start = std::time::Instant::now();
+            while v.pending.is_some() {
+                v.poll_scan();
+                assert!(start.elapsed().as_secs() < 10);
+                std::thread::yield_now();
+            }
+        };
+        for (prev, pos) in [
+            (false, 0),
+            (false, STEP_BYTES - 1),
+            (false, STEP_BYTES + 3),
+            (true, STEP_BYTES - 1),
+        ] {
+            v.search(prev);
+            wait(&mut v);
+            assert_eq!(v.found, Some(pos as u64));
+        }
+        assert_eq!(v.first, 2);
+        v.search(false);
+        v.scroll_by(1);
+        assert!(v.pending.is_none() && !v.poll_scan());
+        v.query = "missing".into();
+        v.search(false);
+        wait(&mut v);
+        fs::rename(&path, dir.path().join("old"))?;
+        fs::write(&path, "new")?;
+        v.query = "new".into();
+        v.search(false);
+        wait(&mut v);
+        assert_eq!(v.found, None);
         Ok(())
     }
 }

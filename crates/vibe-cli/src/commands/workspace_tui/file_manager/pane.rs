@@ -39,9 +39,15 @@ pub(super) struct Pane {
     pub filter: String,
     pub hidden: bool,
     pub generation: u64,
+    pub listing_rev: u64,
     pub pending: bool,
     pub panelized: bool,
     pub truncated: bool,
+}
+pub(super) fn next_listing_rev() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 impl Pane {
     pub fn new(path: PathBuf) -> Self {
@@ -94,6 +100,7 @@ impl Pane {
         }
         self.pending_focus = (self.root.parent() == Some(&path)).then(|| self.root.clone());
         self.root = path;
+        self.listing_rev = 0;
         self.generation = self.generation.wrapping_add(1);
         self.pending = true;
         self.parent = None;
@@ -114,6 +121,7 @@ impl Pane {
     }
     pub fn set_panelized(&mut self, paths: Vec<PathBuf>) {
         self.panelized = true;
+        self.listing_rev = 0;
         self.generation = self.generation.wrapping_add(1);
         self.pending = false;
         self.truncated = false;

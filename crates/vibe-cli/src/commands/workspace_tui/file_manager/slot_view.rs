@@ -21,13 +21,25 @@ impl FileManagerWidget {
             .iter()
             .zip([&mut self.slot_state.left, &mut self.slot_state.right])
         {
-            let anchor = SlotRootAnchor::Directory {
-                path: pane.root.clone(),
-            };
-            if slot.root_anchor != anchor {
-                slot.enter_node(anchor);
+            if !matches!(&slot.root_anchor, SlotRootAnchor::Directory {path} if path == &pane.root)
+            {
+                slot.enter_node(SlotRootAnchor::Directory {
+                    path: pane.root.clone(),
+                });
             }
-            if !pane.pending {
+            if !pane.pending
+                && pane.listing_rev > 0
+                && self
+                    .column_cache_rev
+                    .get(&pane.root)
+                    .is_none_or(|&rev| pane.listing_rev > rev)
+            {
+                self.column_cache_rev
+                    .insert(pane.root.clone(), pane.listing_rev);
+                #[cfg(test)]
+                {
+                    self.column_cache_writes += 1;
+                }
                 self.column_cache
                     .insert(pane.root.clone(), pane.rows.clone());
             }
@@ -150,4 +162,37 @@ impl FileManagerWidget {
             }
         }
     }
+}
+
+#[cfg(test)]
+impl FileManagerWidget {
+    pub(super) fn column_cache_writes_for_test(&self) -> usize {
+        self.column_cache_writes
+    }
+    pub(super) fn mark_panes_ready_for_test(&mut self) {
+        for p in &mut self.panes {
+            p.pending = false;
+        }
+    }
+}
+#[test]
+fn shared_root_only_publishes_fresh_listings() {
+    let root = PathBuf::from("shared");
+    let mut f = FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), Some(root.clone()))
+        .with_probe_owner(ProbeOwner::FilesLeft, Some(ProbeOwner::FilesRight));
+    f.mark_panes_ready_for_test();
+    for (owner, name) in [(ProbeOwner::FilesLeft, "a"), (ProbeOwner::FilesRight, "b")] {
+        f.apply_probe_updates(owner, Update::Files(vec![(root.join(name), false)], false));
+        f.sync_slots();
+    }
+    f.panes[0].sort = pane::SortKey::Size;
+    f.apply_probe_updates(ProbeOwner::FilesLeft, Update::EntryMeta(Default::default()));
+    f.sync_slots();
+    assert_eq!(f.column_cache[&root][0].0, root.join("b"));
+    f.panes[0].enter(root.clone());
+    f.mark_panes_ready_for_test();
+    assert_eq!(f.panes[0].listing_rev, 0);
+    f.sync_slots();
+    assert_eq!(f.column_cache[&root][0].0, root.join("b"));
+    assert_eq!(f.column_cache_writes, 2);
 }

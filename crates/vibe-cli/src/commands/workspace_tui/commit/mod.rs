@@ -17,6 +17,7 @@ mod tests_w5a_tail;
 #[cfg(test)]
 mod tests_w6b_remote;
 use modals::*;
+mod cache;
 mod diff_render;
 mod input;
 mod render;
@@ -97,6 +98,7 @@ enum Overlay {
 }
 #[derive(Default)]
 pub(crate) struct CommitScreenState {
+    render_cache: std::cell::RefCell<cache::CommitRenderCache>,
     root: Option<PathBuf>,
     requested: Option<RequestedTarget>,
     preview: Option<Preview>,
@@ -440,7 +442,7 @@ impl CommitScreenState {
 }
 
 impl CommitScreenState {
-    fn rows(&self) -> Vec<Row> {
+    fn build_rows(&self) -> Vec<Row> {
         let Some(s) = &self.snapshot else {
             return vec![];
         };
@@ -523,7 +525,20 @@ impl CommitScreenState {
         if self.collapsed.contains(key) {
             return;
         }
-        let mut folders = std::collections::BTreeSet::new();
+        let mut folders = BTreeMap::<String, Vec<String>>::new();
+        if self.grouping != CommitGrouping::Flat {
+            for path in &paths {
+                for (i, _) in path.match_indices('/') {
+                    folders
+                        .entry(path[..i].to_owned())
+                        .or_default()
+                        .push(path.clone());
+                    if self.grouping == CommitGrouping::Module {
+                        break;
+                    }
+                }
+            }
+        }
         for path in &paths {
             let parts: Vec<_> = path.split('/').collect();
             let depth = match self.grouping {
@@ -535,18 +550,14 @@ impl CommitScreenState {
             for n in 1..=depth {
                 let folder = parts[..n].join("/");
                 let folder_key = format!("{key}/{folder}");
-                if folders.insert(folder.clone()) {
+                if let Some(paths) = folders.remove(&folder) {
                     rows.push(Row {
                         key: folder_key.clone(),
                         label: parts[n - 1].into(),
                         depth: n,
                         path: None,
                         list: list.map(str::to_owned),
-                        paths: paths
-                            .iter()
-                            .filter(|p| p.starts_with(&format!("{folder}/")))
-                            .cloned()
-                            .collect(),
+                        paths,
                         category: match category {
                             1 => 11,
                             7 => 7,

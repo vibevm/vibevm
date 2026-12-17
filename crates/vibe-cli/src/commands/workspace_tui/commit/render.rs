@@ -17,6 +17,7 @@ use ratatui_core::{
 };
 use ratatui_widgets::{block::Block, paragraph::Paragraph};
 use vibe_wt::git_client::ChangeKind;
+/// Shared immutable tree projection; draw resolves selection and status separately.
 pub(super) struct Row {
     pub key: String,
     pub label: String,
@@ -129,11 +130,12 @@ impl CommitScreenState {
             return;
         }
         let narrow = area.width < 64;
+        let rows = std::cell::LazyCell::new(|| self.rows());
         if narrow {
             if self.focus == CommitFocus::Diff {
                 self.draw_preview_or_diff(areas[2], buf, theme, lang, true);
             } else {
-                self.draw_left(areas[2], buf, theme, lang, submit_key, true);
+                self.draw_left(areas[2], buf, theme, lang, submit_key, true, &rows);
             }
         } else {
             let panes = Layout::default()
@@ -145,11 +147,11 @@ impl CommitScreenState {
                     C::Min(0),
                 ])
                 .split(areas[2]);
-            self.draw_left(panes[0], buf, theme, lang, submit_key, false);
+            self.draw_left(panes[0], buf, theme, lang, submit_key, false, &rows);
             self.draw_preview_or_diff(panes[1], buf, theme, lang, false);
         }
         let category = if self.focus == CommitFocus::Tree && self.overlay.is_none() {
-            self.rows().get(self.cursor).map(|row| row.category)
+            rows.get(self.cursor).map(|row| row.category)
         } else {
             None
         };
@@ -251,6 +253,7 @@ impl CommitScreenState {
         lang: UiLang,
         submit_key: &str,
         narrow: bool,
+        rows: &[Row],
     ) {
         let areas = Layout::default()
             .direction(Direction::Vertical)
@@ -278,7 +281,6 @@ impl CommitScreenState {
                 });
         let inner = block.inner(areas[0]);
         block.render(areas[0], buf);
-        let rows = self.rows();
         if self.snapshot.is_some() && rows.is_empty() {
             let empty = if self.filter.is_empty() {
                 lang.tr("No local changes", "Нет локальных изменений")

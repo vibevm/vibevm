@@ -160,7 +160,7 @@ impl LogScreenState {
         let open = self.open(r.width);
         let [tree, table, details] = panes(content, g, open, self.focus);
         if !tree.is_empty() {
-            let rows = self.rows(l);
+            let rows = self.shared_rows(l);
             draw_branch_tree_with_options(
                 tree,
                 b,
@@ -313,80 +313,6 @@ impl LogScreenState {
             }
         }
         parts.join(" · ")
-    }
-    fn badges(&self, oid: &str, budget: u16, extra: bool, t: &Theme) -> String {
-        let Some(snapshot) = &self.refs else {
-            return String::new();
-        };
-        let Some(refs) = snapshot.by_oid.get(oid) else {
-            return String::new();
-        };
-        let head = refs.iter().find(|r| r.kind == LogRefKind::Head);
-        let attached = snapshot.head_branch.is_some()
-            || head.is_some_and(|h| {
-                h.place_badge.is_some()
-                    && refs.iter().any(|r| {
-                        r.kind == LogRefKind::LocalBranch && r.place_badge == h.place_badge
-                    })
-            });
-        let mut labels = Vec::new();
-        let mut ordered: Vec<_> = refs.iter().collect();
-        ordered.sort_by_key(|r| match r.kind {
-            LogRefKind::LocalBranch
-                if snapshot.head_branch.as_ref() == Some(&r.short_name)
-                    || head.is_some_and(|h| {
-                        h.place_badge.is_some() && h.place_badge == r.place_badge
-                    }) =>
-            {
-                0
-            }
-            LogRefKind::LocalBranch => 1,
-            LogRefKind::Head => 3,
-            _ => 2,
-        });
-        for r in ordered {
-            let name = &r.short_name;
-            let label = match r.kind {
-                LogRefKind::Head if attached => continue,
-                LogRefKind::Head => "HEAD".into(),
-                LogRefKind::Tag if t.tier() == Tier::T0 => format!("#{name}"),
-                LogRefKind::Tag => format!("◇ {name}"),
-                _ => {
-                    let place = r.place_badge.as_ref().or_else(|| {
-                        head.filter(|_| {
-                            r.kind == LogRefKind::LocalBranch
-                                && snapshot.head_branch.as_ref() == Some(name)
-                        })
-                        .and_then(|h| h.place_badge.as_ref())
-                    });
-                    place.map_or_else(|| name.clone(), |p| format!("{name} {p}"))
-                }
-            };
-            labels.push(label);
-        }
-        for count in (1..=labels.len().min(if extra { 2 } else { 1 })).rev() {
-            let more = labels.len() - count;
-            let suffix = if more == 0 {
-                String::new()
-            } else {
-                format!("+{more} ")
-            };
-            let mut out = String::new();
-            for name in &labels[..count] {
-                out.push_str(&format!("[{name}] "));
-            }
-            out.push_str(&suffix);
-            if Line::raw(&out).width() <= budget as usize {
-                return out;
-            }
-            if count == 1 && budget as usize >= suffix.len() + 7 {
-                return format!(
-                    "[{}] {suffix}",
-                    ellipsize(&labels[0], budget - suffix.len() as u16 - 3, t)
-                );
-            }
-        }
-        String::new()
     }
     fn table(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang, author: bool) {
         let inner = frame(r, b, t, l.tr("Commits", "Коммиты"));

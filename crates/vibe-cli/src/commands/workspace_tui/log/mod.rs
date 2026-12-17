@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod cache;
 mod details_render;
 pub(crate) mod graph;
 mod history_ops;
@@ -86,6 +87,8 @@ pub(crate) struct LogScreenState {
     streaming: bool,
     pub now_epoch_secs: i64,
     filter: LogFilter,
+    refs_rev: u64,
+    render_cache: std::cell::RefCell<cache::LogRenderCache>,
     refs: Option<LogRefsSnapshot>,
     branch_tree_model: Option<BranchTreeModel>,
     collapsed: HashSet<String>,
@@ -208,7 +211,7 @@ impl LogScreenState {
         self.graph_rows.clear();
         self.lanes.0.clear();
         self.details_cache.clear();
-        self.refs = None;
+        self.install_refs(None);
         self.rebase_state = None;
         self.rebase_step_subjects.clear();
         self.rebase_place_badge = None;
@@ -419,7 +422,7 @@ impl LogScreenState {
                     })
                     .collect();
                 self.branch_tree_model = Some(BranchTreeModel::from_items(items));
-                self.refs = Some(refs);
+                self.install_refs(Some(refs));
                 self.branch = self
                     .branch
                     .min(self.rows(UiLang::En).len().saturating_sub(1));
@@ -469,12 +472,6 @@ impl LogScreenState {
             }
             Reply::Error(en, ru) => self.say(en, ru),
         }
-    }
-    fn rows(&self, l: UiLang) -> Vec<BranchTreeRow> {
-        self.branch_tree_model
-            .as_ref()
-            .map(|m| m.visible_rows(&self.collapsed, "", l))
-            .unwrap_or_default()
     }
     fn oid(&self) -> Option<&str> {
         self.commits.get(self.cursor).map(|c| c.oid.as_str())

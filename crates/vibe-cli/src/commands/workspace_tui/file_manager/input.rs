@@ -10,7 +10,6 @@ use ratatui_crossterm::crossterm::event::{
 use viewer::viewer_diff::{CompareMode, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
-        self.sync_slots();
         let action = self.handle_inner(event, cache);
         self.sync_slots();
         action

@@ -47,6 +47,9 @@ pub(super) struct FileManagerWidget {
     owner_banner: Option<String>,
     columns_mode: bool,
     tree_columns: u8,
+    column_cache_rev: std::collections::HashMap<PathBuf, u64>,
+    #[cfg(test)]
+    column_cache_writes: usize,
     column_cache: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, bool)>>,
     dir_sizes: std::collections::HashMap<PathBuf, u64>,
     sizing: Option<(PathBuf, std::thread::JoinHandle<anyhow::Result<u64>>)>,
@@ -95,6 +98,9 @@ impl FileManagerWidget {
             owner_banner: None,
             columns_mode: false,
             tree_columns: 2,
+            column_cache_rev: Default::default(),
+            #[cfg(test)]
+            column_cache_writes: 0,
             column_cache: Default::default(),
             dir_sizes: Default::default(),
             sizing: None,
@@ -210,6 +216,7 @@ impl FileManagerWidget {
         match update {
             Update::Files(rows, more) => {
                 p.update(rows, more);
+                p.listing_rev = pane::next_listing_rev();
                 self.hits.clear()
             }
             Update::EntryMeta(batch) => {
@@ -221,6 +228,7 @@ impl FileManagerWidget {
             }
             Update::Error(e) => {
                 p.update(Vec::new(), false);
+                p.listing_rev = 0;
                 self.status = e
             }
             _ => {}
@@ -289,6 +297,9 @@ impl FileManagerWidget {
     }
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
+        if let Modal::Viewer(v) = &mut self.modal {
+            changed = v.poll_scan();
+        }
         if let Modal::Find(find) = &mut self.modal {
             changed = find.tick();
         }
@@ -423,3 +434,5 @@ fn wtw1_busy_retarget_keeps_receiver_and_both_roots() {
 
 #[cfg(test)]
 mod tests_parity;
+#[cfg(test)]
+mod tests_w1_hotspots;
