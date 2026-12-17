@@ -48,6 +48,8 @@ pub mod glyphs;
 pub mod palette;
 pub mod palettes;
 pub mod syntax;
+mod syntax_contrast;
+mod syntax_themes;
 pub mod tier;
 pub mod worktree_color;
 

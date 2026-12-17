@@ -117,6 +117,12 @@ reqwest.workspace = true
 tracing.workspace = true
 tracing-core = "=0.1.36"
 tracing-subscriber.workspace = true
+tree-sitter.workspace = true
+tree-sitter-language.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-go.workspace = true
+tree-sitter-javascript.workspace = true
 zip.workspace = true
 # The pinned px upstream archives (`tar.gz` on Linux and macOS, PROP-019 `#companion-tools`).
 flate2.workspace = true

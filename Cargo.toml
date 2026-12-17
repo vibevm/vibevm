@@ -239,6 +239,9 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 # are used instead of a handwritten lexer so templates/TSX/regexes and Go raw
 # strings are parser facts rather than cleanup guesses (PROP-056 §7.2).
 tree-sitter = "=0.27.0"
+tree-sitter-language = "=0.1.8"
+tree-sitter-rust = "=0.24.2"
+tree-sitter-javascript = "=0.25.0"
 tree-sitter-typescript = "=0.23.2"
 tree-sitter-go = "=0.25.0"
 libc = "0.2"
