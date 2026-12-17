@@ -1,0 +1,73 @@
+schema = 1
+change = "chg-50a8c33a21ecd61537fa9b31ad635fdd"
+delta_identity = "sha256:4318cd959a6693e74529af56afa98e6ecfe54d8447bb1d05117b3215766c42ca"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098#changes"
+base = "absent"
+result = "sha256:94a1c470ffca860aa344197095e6467608f4a63cf71fb109bc4c7b0b47c48782"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098#conflicts"
+base = "absent"
+result = "sha256:5d918495c1b4ccb1caf653e6f8f3cc359f06f6f93dbeb07ce5bfe9c26f48979c"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098#log"
+base = "absent"
+result = "sha256:5b08c2feb694018759fc5e4986496a0fed7a5e8d85220f5f0dea8a6c36267cf7"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098#replay"
+base = "absent"
+result = "sha256:e7d2988ebe2531c3bf577c2fd32ea936366721dde9fc567a9f5756c0c326ffc7"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/common/PROP-098#remotes"
+base = "absent"
+result = "sha256:291665d16002a6c83bdea5fc66108505fe20350de0bcffa9465eef958df3c13b"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099"
+base = "absent"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099#latency"
+base = "absent"
+result = "sha256:0b15684049394585a28548d78ed9e81dce79b125e0a1a1490752bcb273bea4d3"
+
+[[operation]]
+id = "op-009"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099#document"
+base = "absent"
+result = "sha256:6026854123a95fc1511e651c9699a5a874ff4e16697ee9340452f5c09ef35e7d"
+
+[[operation]]
+id = "op-010"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099#widget"
+base = "absent"
+result = "sha256:bb295354e101058c2384b3468e5bd8456134439a7e938ce8cf830fee38d63611"
+
+[[operation]]
+id = "op-011"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099#markdown"
+base = "absent"
+result = "sha256:e6a879af86e5e9354e8003a260400568ddee050cf08387ff81cf2da9cec5a6e1"
+
+[[operation]]
+id = "op-012"
+target = "spec://org.vibevm.core/vibevm/common/PROP-099#history"
+base = "absent"
+result = "sha256:37b6e2f2e60938df61ca024ba4240bacbcfaf276b74b154ee10c0e7fddff61a5"

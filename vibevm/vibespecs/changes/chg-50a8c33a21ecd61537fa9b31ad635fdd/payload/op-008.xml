@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <latency title="1. Workspace latency and terminal traffic">
+    <p><TUI-LATENCY-GATE fact="true" status="impl/done">Every subsequent Workspace TUI campaign must retain Tier 1 checks and the Tier 2 release latency and wire-byte gate. The editor-core baseline passes 77/77 scenarios across editing, Markdown, Files, modals, a 2 MiB PTY burst and dirty-row diff rendering. Typing, single-step scrolling and cursor movement must take &lt;= 8 ms at p95. Modal transitions must take &lt;= 16 ms at p95 and emit &lt;= 10,240 B per frame. `draw()` performs zero I/O.</TUI-LATENCY-GATE></p>
+  </latency>
+</spec>

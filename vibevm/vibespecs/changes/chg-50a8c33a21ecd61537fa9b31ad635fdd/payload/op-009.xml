@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <document title="2. Text storage and file fidelity">
+    <p><EDITOR-TEXT-DOCUMENT-AND-ENCODING fact="true" status="impl/done">`TextDocument` stores text in a rope and journals splices as `SpliceRecord` entries for incremental consumers and transactional undo/redo. At 100 MiB the edit benchmark requires p95 &lt;= 1 ms. Classify input before editing: `OpenClass::Full` for supported text &lt;= 10 MiB, `LargeReadOnly` for larger text and `Binary` for binary input. Unchanged UTF-8 and UTF-16 files must round-trip byte for byte, preserving BOM and LF, CRLF or mixed line endings. Check the external modification stamp before overwriting a file.</EDITOR-TEXT-DOCUMENT-AND-ENCODING></p>
+  </document>
+</spec>

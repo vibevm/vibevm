@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>PROP-099 — Workspace TUI editor core, cross-cutting latency gate, unified Markdown modes, and local history seam</title>
+</spec>

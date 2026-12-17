@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <widget title="3. Embeddable editing and source files">
+    <p><EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE fact="true" status="impl/done">`TextEditorWidget` exposes left-gutter, decoration and margin providers for syntax, diffs, bookmarks and Git blame. `SourceEditor` embeds it with a bounded right-margin minimap (`Braille`, `HalfBlock`, `Overview` or `Off`), incremental search bar and bilingual help modal. Modal scrims quantize the background and foreground for the active terminal tier (`T0`–`T3`) within the wire budget.</EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE></p>
+  </widget>
+</spec>

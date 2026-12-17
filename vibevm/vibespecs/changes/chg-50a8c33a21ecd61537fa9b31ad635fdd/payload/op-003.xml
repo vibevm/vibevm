@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <conflicts title="2. Conflict resolution and shelves">
+    <p><GIT-CLIENT-CONFLICTS-AND-SHELF fact="true" status="impl/done">The three-way resolver reads base, ours and theirs from `:1:`, `:2:` and `:3:`, accounts for modify/delete conflicts and recognizes `|||||||` base markers. At 120 columns or more it shows ours, result and theirs; at 64–119 it pairs the result with a switchable side; below 64 it shows one pane at a time. `ShelfStore` shelves selected changes. Git stash entries support inspection and application; dropping an entry requires a backup. `vwt shelf` and `vwt conflicts` expose the corresponding CLI operations.</GIT-CLIENT-CONFLICTS-AND-SHELF></p>
+  </conflicts>
+</spec>
