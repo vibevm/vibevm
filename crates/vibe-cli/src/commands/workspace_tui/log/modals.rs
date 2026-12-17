@@ -82,6 +82,9 @@ impl LogScreenState {
                 m.key(k);
             }
             HistoryDanger(m) => {
+                if m.blocked() && enter {
+                    return;
+                }
                 if enter {
                     if !self.refuse(selector)
                         && let Some(req) = m.request()
@@ -212,10 +215,13 @@ impl Overlay {
     pub fn bar(&self, l: UiLang) -> &'static str {
         match self {
             PushPreview(m) => m.bar(l),
-            HistoryDanger(..) => l.tr(
-                "Space: toggle · Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel",
-                "Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена",
-            ),
+            HistoryDanger(m) if m.blocked()=>l.tr("Enter/Esc: close","Enter/Esc: закрыть"),
+            HistoryDanger(m) => match (m.has_checkbox(), m.has_warnings()) {
+                (false,false)=>l.tr("Left/Right: choose · Enter: confirm · Esc: cancel","Влево/вправо: выбор · Enter: подтвердить · Esc: отмена"),
+                (false,true)=>l.tr("Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel","Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена"),
+                (true,false)=>l.tr("Space: toggle · Left/Right: choose · Enter: confirm · Esc: cancel","Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · Esc: отмена"),
+                (true,true)=>l.tr("Space: toggle · Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel","Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена"),
+            },
             RebaseEditor(..) => l.tr(
                 "Tab: preview · Ctrl+S: review and start · Esc: cancel",
                 "Tab: просмотр · Ctrl+S: проверка и запуск · Esc: отмена",
@@ -249,7 +255,11 @@ impl Overlay {
         let (title, mut lines, selected) = match self {
             HistoryDanger(m) => {
                 let (rows, i, label) = m.rows(l, area.height.saturating_sub(2) as usize);
-                danger_title = format!("{} · {label}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"));
+                danger_title = if m.blocked() {
+                    label
+                } else {
+                    format!("{} · {label}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"))
+                };
                 (danger_title.as_str(), rows, i)
             }
             PushPreview(m) => return m.draw(area, b, t, l),
@@ -319,7 +329,11 @@ impl Overlay {
                 (l.tr("Actions", "Действия"), rows, selected)
             }
             Diff(s, i) => (
-                l.tr("Commit Diff", "Изменения коммита"),
+                if state.last_remote_error_output.as_ref() == Some(s) {
+                    l.tr("Git output", "Вывод Git")
+                } else {
+                    l.tr("Commit Diff", "Изменения коммита")
+                },
                 s.lines()
                     .skip(*i)
                     .take(area.height as usize)
@@ -346,7 +360,9 @@ impl Overlay {
         if r.is_empty() || inner.is_empty() {
             return;
         }
-        if matches!(self, DeleteTag(..) | UndoConfirm(..) | HistoryDanger(..)) {
+        if matches!(self, DeleteTag(..) | UndoConfirm(..))
+            || matches!(self,HistoryDanger(m) if !m.blocked())
+        {
             for y in [r.y, r.y + r.height - 1] {
                 b.set_style(Rect::new(r.x, y, r.width, 1), t.danger());
             }
@@ -377,6 +393,7 @@ impl Overlay {
         {
             let y = (i - skip) as u16;
             if let HistoryDanger(m) = self
+                && !m.blocked()
                 && i == selected
             {
                 buttons(inner, y, b, t, l, &s, m.yes, m.enabled());

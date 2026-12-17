@@ -144,12 +144,7 @@ impl LogScreenState {
             Push => return self.enqueue(Request::InspectPush),
             Continue => return self.enqueue(Request::ContinueRebase),
             Recover => return self.enqueue(Request::RecoverRebase),
-            Abort => {
-                self.overlay = Some(Overlay::HistoryDanger(
-                    history_ops::HistoryDangerModal::new(Rewrite::Abort, None, None),
-                ));
-                return;
-            }
+            Abort => return self.enqueue(Request::InspectRewriteSafety(Rewrite::Abort)),
             _ => {}
         }
         let Some(id) = self.oid().map(str::to_owned) else {
@@ -227,6 +222,12 @@ impl LogScreenState {
             (K::Char('f'), M::NONE) => {
                 self.filter.only_my_family = !self.filter.only_my_family;
                 self.reload();
+            }
+            (K::Char('v'), M::NONE) if self.last_remote_error_output.is_some() => {
+                self.overlay = self
+                    .last_remote_error_output
+                    .clone()
+                    .map(|text| Overlay::Diff(text, 0))
             }
             (K::Char('/'), M::NONE) => self.overlay = Some(Overlay::filter(&self.filter)),
             (K::Char('g'), M::CONTROL) => self.overlay = Some(Overlay::Jump(String::new())),

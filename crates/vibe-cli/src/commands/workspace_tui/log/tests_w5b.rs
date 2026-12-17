@@ -66,13 +66,33 @@ fn danger_defaults_and_refusals() {
             None,
         )));
         let text = log(&s);
-        for label in [
-            "DANGER ZONE",
-            "[ Cancel ]",
-            "origin/feat/auth",
-            "feat/auth-ui (wt2)",
-        ] {
-            assert!(text.contains(label), "{text}");
+        if blocked {
+            for label in [
+                "Cannot reset branch",
+                "wt3",
+                "> [ Close ]",
+                "Enter/Esc: close",
+            ] {
+                assert!(text.contains(label), "{text}");
+            }
+            for label in [
+                "DANGER ZONE",
+                "[ Cancel ]",
+                "[ Reset branch ]",
+                "Mixed",
+                "Ctrl+Z",
+            ] {
+                assert!(!text.contains(label), "{text}");
+            }
+        } else {
+            for label in [
+                "DANGER ZONE",
+                "[ Cancel ]",
+                "origin/feat/auth",
+                "feat/auth-ui (wt2)",
+            ] {
+                assert!(text.contains(label), "{text}");
+            }
         }
         assert!(!text.contains("refs/"), "{text}");
         assert_eq!(text.contains("wt3"), blocked);
@@ -286,14 +306,14 @@ fn finalizing_and_sibling() {
     v["phase"] = serde_json::to_value(RebasePhase::Finalizing).unwrap();
     std::fs::write(file, serde_json::to_vec(&v).unwrap()).unwrap();
     let mut s = loaded(p);
-    assert!(log(&s).contains("Interactive rebase finalizing"));
+    assert!(log(&s).contains("Rebase was interrupted while finishing"));
     key(&mut s, K::F(2));
     let menu = log(&s);
     assert!(
         menu.contains("Recover rebase") && !menu.contains("Abort rebase"),
         "{menu}"
     );
-    let mut c = commit(p, "Interactive rebase finalizing");
+    let mut c = commit(p, "Rebase was interrupted while finishing");
     press(&mut c, K::F(2));
     let menu = commit_text(&c);
     assert!(
@@ -303,8 +323,10 @@ fn finalizing_and_sibling() {
     let sibling = loaded(q);
     assert!(sibling.rebase_state.is_none());
     assert!(!log(&sibling).contains("finalizing"));
+    assert!(!log(&sibling).contains("Rebase was interrupted while finishing"));
     let mut c = commit(q, "sibling");
     assert!(!commit_text(&c).contains("finalizing"));
+    assert!(!commit_text(&c).contains("Rebase was interrupted while finishing"));
     press(&mut c, K::F(2));
     assert!(!commit_text(&c).contains("Recover rebase"));
 }

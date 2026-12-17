@@ -58,8 +58,8 @@ pub(crate) fn banner_with_subject(
         Finalizing | RestoringShelf => {
             return l
                 .tr(
-                    "Interactive rebase finalizing — recovery required (F2: Recover)",
-                    "Завершение перебазирования — требуется восстановление (F2)",
+                    "Rebase was interrupted while finishing · F2: recover",
+                    "Перебазирование прервано при завершении · F2: восстановить",
                 )
                 .into();
         }

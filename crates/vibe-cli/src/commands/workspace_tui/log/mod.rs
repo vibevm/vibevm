@@ -79,6 +79,7 @@ pub(crate) struct LogScreenState {
     remote_root: Option<PathBuf>,
     remote_cancel: Arc<AtomicBool>,
     remote_busy: bool,
+    last_remote_error_output: Option<String>,
     query_gen: u64,
     cancel: Arc<AtomicBool>,
     pending_query: Option<Job>,
@@ -125,6 +126,7 @@ impl LogScreenState {
         std::mem::take(&mut self.open_commit)
     }
     fn invalidate_remote(&mut self) {
+        self.last_remote_error_output = None;
         self.remote_cancel.store(true, Ordering::Release);
         self.remote_op_id += 1;
         self.remote_busy = false;
@@ -321,15 +323,22 @@ impl LogScreenState {
                 }
                 self.remote_busy = false;
                 self.remote_root = None;
+                self.last_remote_error_output = None;
                 match result {
                     RemoteReply::Cancelled => {
                         self.say("Remote operation cancelled", "Сетевая операция отменена")
                     }
-                    RemoteReply::Error(en, ru) => self.notice = Some((en, ru)),
-                    RemoteReply::PushPreview(p) => {
+                    RemoteReply::Error(en, ru, details) => {
+                        self.last_remote_error_output = Some(details);
+                        self.notice = Some((en, ru));
+                    }
+                    RemoteReply::PushPreview(p, lost) => {
                         self.notice = None;
-                        self.overlay =
-                            Some(Overlay::PushPreview(remote_modal::PushModalState::new(p)));
+                        self.overlay = Some(Overlay::PushPreview(if lost.is_empty() {
+                            remote_modal::PushModalState::new(p)
+                        } else {
+                            remote_modal::PushModalState::with_remote_ahead(p, lost)
+                        }));
                     }
                     RemoteReply::PullConflict(en, ru) => {
                         self.open_commit = true;
@@ -500,3 +509,5 @@ impl LogScreenState {
 }
 #[cfg(test)]
 mod tests_w6b_remote;
+#[cfg(test)]
+mod tests_w6c_closing;

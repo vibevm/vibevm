@@ -43,7 +43,7 @@ fn actions(
                 "Compare 2 selected commits",
                 "Сравнить 2 отмеченных коммита",
             ),
-            "F3",
+            "",
             Op(Compare),
         ),
         (
@@ -109,12 +109,15 @@ fn actions(
                 Op(Abort),
             ));
         } else {
-            list.push((
-                "",
-                l.tr("Recover rebase", "Восстановить перебазирование"),
-                "",
-                Op(Recover),
-            ));
+            list.insert(
+                0,
+                (
+                    "",
+                    l.tr("Recover rebase", "Восстановить перебазирование"),
+                    "",
+                    Op(Recover),
+                ),
+            );
         }
     }
     list.extend([
@@ -146,6 +149,12 @@ fn actions(
     list
 }
 pub(super) fn initial(s: &LogScreenState, l: UiLang) -> usize {
+    if s.rebase_state
+        .as_ref()
+        .is_some_and(|st| !rebase_modal::halted(st))
+    {
+        return 0;
+    }
     actions(s, l)
         .iter()
         .position(|a| matches!(a.3, Key(K::Char('t'))))

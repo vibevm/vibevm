@@ -428,10 +428,20 @@ impl LogScreenState {
         };
         let hash_width = if rest.width >= reserve + 8 { 8 } else { 0 };
         let space = rest.width.saturating_sub(dw + hash_width);
+        let badge_width = self
+            .commits
+            .iter()
+            .skip(start)
+            .take(height)
+            .map(|c| Line::raw(self.badges(&c.oid, u16::MAX, false, t)).width())
+            .max()
+            .unwrap_or_default()
+            .min(u16::MAX as usize) as u16;
+        let author_reserve = reserve.saturating_add(badge_width.saturating_sub(15));
         let aw = if author {
             [16, 12, 8]
                 .into_iter()
-                .find(|w| space >= reserve + w)
+                .find(|w| space >= author_reserve.saturating_add(*w))
                 .unwrap_or(0)
         } else {
             0

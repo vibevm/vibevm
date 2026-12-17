@@ -16,18 +16,134 @@ pub(super) fn redact_remote_url(raw: &str) -> String {
     format!("{scheme}{host}{}", &rest[end..]).replace(char::is_control, " ")
 }
 
+fn redact(text: &str) -> String {
+    let mut quote = None;
+    text.split_inclusive(|c: char| {
+        if quote == Some(c) {
+            quote = None;
+        } else if quote.is_none() && matches!(c, '\'' | '"') {
+            quote = Some(c);
+        }
+        c == '\n' || quote.is_none() && c.is_whitespace()
+    })
+    .map(|part| {
+        let token = part.trim_end();
+        let space = &part[token.len()..];
+        let clean = token.split(['?', '#']).next().unwrap_or_default();
+        let word = if clean.contains(['/', '\\', '@']) || clean.contains(".git") {
+            "[remote]"
+        } else {
+            clean
+        };
+        format!("{word}{space}")
+    })
+    .collect::<String>()
+    .replace(|c: char| c.is_control() && c != '\n', " ")
+}
+
+pub(super) fn format_remote_error(
+    op: &str,
+    remote: &str,
+    err: &vibe_wt::WtError,
+) -> (String, String, String) {
+    let raw = match err {
+        vibe_wt::WtError::Git { stderr, .. } => stderr.clone(),
+        _ => err.to_string(),
+    };
+    let msg = raw.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| msg.contains(w));
+    let (en, ru) = if msg.contains("result uncertain") {
+        (
+            "Push result uncertain, reconcile with vwt fetch before retrying",
+            "Результат отправки неизвестен, выполните vwt fetch перед повтором",
+        )
+    } else if msg.contains("remote-cancelled") {
+        ("Remote operation cancelled", "Сетевая операция отменена")
+    } else if msg.contains("reviewed branch") {
+        (
+            "Branch or commit changed; review again",
+            "Ветка или коммит изменились, проверьте снова",
+        )
+    } else if msg.contains("offline") {
+        ("vwt is running with --offline", "vwt запущен с --offline")
+    } else if has(&["stale info", "stale lease", "lease mismatch"]) {
+        (
+            "remote changed since preview — Fetch and review again",
+            "сервер изменился после просмотра — получите данные и проверьте снова",
+        )
+    } else if has(&[
+        "authentication",
+        "permission denied",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "publickey",
+    ]) {
+        (
+            "authentication failed (no password prompt — configure ssh-agent or credential helper)",
+            "ошибка авторизации (без запроса пароля — настройте ssh-agent или credential helper)",
+        )
+    } else if has(&[
+        "repository not found",
+        "does not appear to be a git repository",
+    ]) || msg.contains("repository") && msg.contains("not found")
+    {
+        ("repository not found", "репозиторий не найден")
+    } else if has(&[
+        "unreachable",
+        "timed out",
+        "timeout",
+        "could not resolve",
+        "failed to connect",
+        "connection refused",
+        "no route to host",
+    ]) {
+        (
+            "server unreachable or timed out",
+            "сервер недоступен или истекло время ожидания",
+        )
+    } else if has(&["non-fast-forward", "fetch first", "[rejected]"]) {
+        (
+            "remote has new commits — Pull first, then push",
+            "на сервере новые коммиты — сначала Pull, затем Push",
+        )
+    } else {
+        (
+            "check remote and repository state",
+            "проверьте репозиторий и подключение",
+        )
+    };
+    let prep = if op == "Push" { "to" } else { "from" };
+    let name = redact(remote);
+    (
+        format!("{op} {prep} {name} failed: {en} · F2: actions · v: details"),
+        format!("{op} ({name}): {ru} · F2: действия · v: детали"),
+        redact(&raw),
+    )
+}
+
 pub(super) struct PushModalState {
     pub preview: PushPreview,
+    remote_ahead_commits: Vec<(String, String)>,
     pub allow_force: bool,
     pub confirm: bool,
     pub scroll: usize,
 }
 impl PushModalState {
     pub fn new(preview: PushPreview) -> Self {
+        Self::with_remote_ahead(preview, vec![])
+    }
+    pub fn with_remote_ahead(
+        preview: PushPreview,
+        remote_ahead_commits: Vec<(String, String)>,
+    ) -> Self {
+        let confirm =
+            !preview.needs_force_with_lease && (preview.ahead > 0 || preview.needs_upstream);
         Self {
+            remote_ahead_commits,
             preview,
             allow_force: false,
-            confirm: false,
+            confirm,
             scroll: 0,
         }
     }
@@ -36,7 +152,7 @@ impl PushModalState {
         if p.needs_force_with_lease {
             self.allow_force && p.expected_remote_oid.is_some()
         } else {
-            !p.outgoing_commits.is_empty() || p.needs_upstream
+            p.ahead > 0 || p.needs_upstream
         }
     }
     pub fn build_push_options(&self) -> Option<PushRemoteOptions> {
@@ -138,40 +254,32 @@ impl PushModalState {
             t.text(),
         );
         if force {
-            let en_behind = if p.behind == 1 { "commit" } else { "commits" };
-            let ru_behind = match (p.behind % 100, p.behind % 10) {
-                (11..=14, _) => "коммитов",
-                (_, 1) => "коммит",
-                (_, 2..=4) => "коммита",
-                _ => "коммитов",
+            let n = p.behind;
+            let remote = &p.remote;
+            let count = history_ops::count(n, l);
+            let mut lost = match l {
+                UiLang::En => format!("{count} on {remote} will be lost"),
+                UiLang::Ru => format!("Будет потеряно на {remote}: {count}"),
             };
-            row(
-                &l.tr(
-                    &format!(
-                        "Remote {dest} is ahead by {} {en_behind} — force push will rewrite remote history",
-                        p.behind
-                    ),
-                    &format!(
-                        "Ветка {dest} впереди на {} {ru_behind} — отправка перепишет удалённую историю",
-                        p.behind
-                    ),
-                )
-                .to_owned(),
-                t.danger(),
-            );
-            if let Some(oid) = &p.expected_remote_oid {
-                row(
-                    &format!(
-                        "{}: {}",
-                        l.tr("Expected remote commit", "Ожидаемый удалённый коммит"),
-                        short(oid)
-                    ),
-                    t.text(),
-                );
-            } else {
+            if let Some((id, msg)) = self.remote_ahead_commits.first() {
+                lost.push(':');
+                if n == 1 {
+                    lost.push_str(&format!(" {} {msg}", short(id)));
+                }
+            }
+            row(&lost, t.danger());
+            if n > 1 {
+                for (id, msg) in self.remote_ahead_commits.iter().take(4) {
+                    row(&format!("  {} {msg}", short(id)), t.text());
+                }
+                if n > 4 {
+                    row(&format!("... +{} {}", n - 4, l.tr("more", "ещё")), t.dim());
+                }
+            }
+            if p.expected_remote_oid.is_none() {
                 row(
                     l.tr(
-                        "Expected remote commit unavailable — force push disabled",
+                        "Lease unavailable — force push disabled",
                         "Нет ожидаемого коммита — отправка запрещена",
                     ),
                     t.danger(),
@@ -190,21 +298,12 @@ impl PushModalState {
                 t.dim(),
             );
         } else {
-            let en_out = if p.ahead == 1 {
-                "outgoing commit"
-            } else {
-                "outgoing commits"
+            let count = history_ops::count(p.ahead, l);
+            let outgoing = match l {
+                UiLang::En => count.replacen(' ', " outgoing ", 1),
+                UiLang::Ru => format!("{count} для отправки"),
             };
-            let ru_out = match (p.ahead % 100, p.ahead % 10) {
-                (11..=14, _) => "коммитов для отправки",
-                (_, 1) => "коммит для отправки",
-                (_, 2..=4) => "коммита для отправки",
-                _ => "коммитов для отправки",
-            };
-            row(
-                &format!("{} {}:", p.ahead, l.tr(en_out, ru_out)),
-                t.accent(),
-            );
+            row(&format!("{outgoing}:"), t.accent());
         }
         let last = inner.height - 1;
         let limit = last.saturating_sub(if force { 2 } else { 0 });
@@ -252,29 +351,23 @@ impl PushModalState {
                 );
             }
         }
-        let cancel = if self.confirm {
-            l.tr("[ Cancel ]", "[ Отмена ]")
-        } else {
-            l.tr("> [ Cancel ]", "> [ Отмена ]")
-        };
-        let action = match (force, self.confirm) {
-            (true, true) => l.tr("> [ Force push ]", "> [ Отправить с заменой ]"),
-            (true, false) => l.tr("[ Force push ]", "[ Отправить с заменой ]"),
-            (false, true) => l.tr("> [ Push ]", "> [ Отправить ]"),
-            (false, false) => l.tr("[ Push ]", "[ Отправить ]"),
-        };
-        let (left, right) = render::split(inner, if self.confirm { 12 } else { 14 });
-        line(
-            left,
-            last,
-            b,
-            if self.confirm {
-                t.text()
+        let button = |focus, label: &str| format!("{}{label}", if focus { "> " } else { "" });
+        let cancel = button(!self.confirm, l.tr("[ Cancel ]", "[ Отмена ]"));
+        let action = button(
+            self.confirm,
+            if force {
+                l.tr("[ Force push ]", "[ Отправить с заменой ]")
             } else {
-                t.selection()
+                l.tr("[ Push ]", "[ Отправить ]")
             },
-            cancel,
         );
+        let (left, right) = render::split(inner, if self.confirm { 12 } else { 14 });
+        let style = if self.confirm {
+            t.text()
+        } else {
+            t.selection()
+        };
+        line(left, last, b, style, &cancel);
         line(
             right,
             last,
@@ -288,7 +381,7 @@ impl PushModalState {
             } else {
                 t.text()
             },
-            action,
+            &action,
         );
     }
 }

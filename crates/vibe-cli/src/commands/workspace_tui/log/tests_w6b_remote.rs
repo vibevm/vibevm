@@ -166,10 +166,11 @@ fn ctrl_shift_k_opens_push_preview_and_executes_plain_push() {
         "2 outgoing commits:",
         "outbound one",
         "outbound two",
-        "[ Cancel ]  [ Push ]",
+        "> [ Push ]",
     ] {
         assert!(view(&s).contains(text), "{}", view(&s));
     }
+    key(&mut s, K::Left);
     key(&mut s, K::Enter);
     assert!(!marker.exists() && !s.remote_busy);
     assert_eq!(git(bare.path(), &["rev-parse", "main"]), before);
@@ -218,9 +219,11 @@ fn non_ff_push_danger_zone_stale_lease_then_fetch_and_retry() {
         "[ ] I understand this rewrites remote history",
         "[ Cancel ]  [ Force push ]",
         "Check the box",
+        "1 commit on origin will be lost: ",
     ] {
         assert!(text.contains(item), "{text}");
     }
+    assert!(!text.contains("Expected remote commit:"));
     let theme = Theme::new(
         crate::commands::tree::tui::theme::PaletteName::RosePine,
         Tier::T3,
@@ -241,7 +244,11 @@ fn non_ff_push_danger_zone_stale_lease_then_fetch_and_retry() {
     );
     let peer = advance(bare.path());
     confirm(&mut s, true);
-    assert!(view(&s).contains("rejected"), "{:?}", s.notice);
+    assert!(
+        view(&s).contains("remote changed since preview") && view(&s).contains("Fetch"),
+        "{:?}",
+        s.notice
+    );
     assert_eq!(git(p, &["rev-parse", "HEAD"]), head);
     assert_eq!(git(bare.path(), &["rev-parse", "main"]), peer);
     s.history(Fetch, false);

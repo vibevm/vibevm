@@ -53,10 +53,10 @@ impl Request {
     }
 }
 pub(super) enum RemoteReply {
-    PushPreview(git::PushPreview),
+    PushPreview(git::PushPreview, Vec<(String, String)>),
     PullConflict(String, String),
     Done(String, String),
-    Error(String, String),
+    Error(String, String, String),
     Cancelled,
 }
 pub(super) enum Reply {
@@ -174,7 +174,7 @@ impl LogWorker {
                             }),
                         Request::StartRebase(plan, safety) => verify(root, &plan.onto_oid, &safety)
                             .and_then(|_| start_interactive_rebase(root, &plan))
-                            .map(|_| changed()),
+                            .map(|r| changed(Some(r))),
                         action @ (Request::ContinueRebase
                         | Request::AbortRebase
                         | Request::RecoverRebase) => resume(root, action),
@@ -364,13 +364,33 @@ fn patch(root: &Path, oid: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn session(root: &Path) -> WtResult<Option<InteractiveRebaseState>> {
+pub(super) fn session(root: &Path) -> WtResult<Option<InteractiveRebaseState>> {
     match read_interactive_rebase_state(root)? {
         Some(s) => rebase_modal::owned(root, s),
         None => Ok(None),
     }
 }
-fn changed() -> Reply {
+fn changed(outcome: Option<RebaseOutcome>) -> Reply {
+    if let Some(RebaseOutcome::Completed {
+        branch,
+        input_commits,
+        output_commits,
+        ..
+    }) = outcome
+    {
+        let branch = branch.trim_start_matches("refs/heads/");
+        let noun = if input_commits == 1 {
+            "commit"
+        } else {
+            "commits"
+        };
+        return Reply::Changed(
+            format!("Rebased {branch}: {input_commits} {noun} → {output_commits} · Ctrl+Z: undo"),
+            format!(
+                "Перебазировано {branch}: {input_commits} → {output_commits} · Ctrl+Z: отменить"
+            ),
+        );
+    }
     Reply::Changed("Rebase updated".into(), "Перебазирование обновлено".into())
 }
 fn resume(root: &Path, action: Request) -> WtResult<Reply> {
@@ -382,11 +402,11 @@ fn resume(root: &Path, action: Request) -> WtResult<Reply> {
     };
     match (action, rebase_modal::halted(&s)) {
         (Request::ContinueRebase, true) => {
-            continue_interactive_rebase(root)?;
+            return continue_interactive_rebase(root).map(|r| changed(Some(r)));
         }
         (Request::AbortRebase, true) => abort_interactive_rebase(root)?,
         (Request::RecoverRebase, false) => {
-            recover_interactive_rebase(root)?;
+            return recover_interactive_rebase(root).map(changed);
         }
         _ => {
             return Ok(Reply::Error(
@@ -395,7 +415,7 @@ fn resume(root: &Path, action: Request) -> WtResult<Reply> {
             ));
         }
     }
-    Ok(changed())
+    Ok(changed(None))
 }
 fn verify(root: &Path, onto: &str, expected: &RewriteSafetyReport) -> WtResult<()> {
     let repo = vibe_wt::RepoContext::discover(root)?;
@@ -449,6 +469,49 @@ pub(super) fn commit_subject(repo: &vibe_wt::RepoContext, oid: &str) -> WtResult
         .into())
 }
 
+fn lost_commits(root: &Path, preview: &git::PushPreview) -> Vec<(String, String)> {
+    let Some(oid) = &preview.expected_remote_oid else {
+        return vec![];
+    };
+    if preview.behind == 0 {
+        return vec![];
+    }
+    vibe_wt::git::audit::without_preview_writes(|| {
+        let range = format!("HEAD..{oid}");
+        let args = [
+            "--no-optional-locks",
+            "log",
+            "--format=%h%x1f%s",
+            "-n",
+            "20",
+            &range,
+        ];
+        let Ok(out) = Command::new("git").current_dir(root).args(args).output() else {
+            return Ok(vec![]);
+        };
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.split_once('\x1f'))
+            .map(|(id, msg)| (short(id).into(), msg.into()))
+            .collect())
+    })
+    .unwrap_or_default()
+}
+fn configured_remote(root: &Path) -> String {
+    let read = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    read(&["symbolic-ref", "--short", "-q", "HEAD"])
+        .and_then(|b| read(&["config", "--get", &format!("branch.{b}.remote")]))
+        .unwrap_or_else(|| "origin".into())
+}
 fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply {
     use RemoteReply::*;
     if cancel.load(Ordering::Acquire) {
@@ -458,8 +521,17 @@ fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply
         cancel: Some(cancel.clone()),
         ..Default::default()
     };
+    let (op, remote) = match &request {
+        Request::Push(o) => ("Push", o.remote.clone()),
+        Request::Fetch => ("Fetch", None),
+        Request::Pull(_) => ("Pull", None),
+        _ => ("Push", None),
+    };
     let result = match request {
-        Request::InspectPush => git::preview_push(root, &Default::default()).map(PushPreview),
+        Request::InspectPush => git::preview_push(root, &Default::default()).map(|p| {
+            let lost = lost_commits(root, &p);
+            PushPreview(p, lost)
+        }),
         Request::Fetch => git::fetch_remote(
             root,
             &git::FetchOptions {
@@ -493,32 +565,15 @@ fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply
         }
         _ => unreachable!(),
     };
-    // Never echo Git diagnostics: they may contain credentials or server-controlled text.
     result.unwrap_or_else(|e| {
         let msg = e.to_string();
-        let (en, ru) = if msg.contains("result uncertain") {
-            (
-                "Push result uncertain, reconcile with vwt fetch before retrying",
-                "Результат отправки неизвестен, выполните vwt fetch перед повтором",
-            )
-        } else if cancel.load(Ordering::Acquire) {
+        if !msg.contains("result uncertain")
+            && (cancel.load(Ordering::Acquire) || msg.contains("remote-cancelled"))
+        {
             return Cancelled;
-        } else if msg.contains("rejected") || msg.contains("stale info") {
-            (
-                "Push rejected; fetch and review again",
-                "Отправка отклонена, обновите данные и проверьте снова",
-            )
-        } else if msg.contains("reviewed branch") {
-            (
-                "Branch or commit changed; review again",
-                "Ветка или коммит изменились, проверьте снова",
-            )
-        } else {
-            (
-                "Remote operation failed; check remote and repository state",
-                "Ошибка сетевой операции, проверьте репозиторий и подключение",
-            )
-        };
-        Error(en.into(), ru.into())
+        }
+        let name = remote.unwrap_or_else(|| configured_remote(root));
+        let (en, ru, details) = remote_modal::format_remote_error(op, &name, &e);
+        Error(en, ru, details)
     })
 }

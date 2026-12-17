@@ -83,6 +83,8 @@ pub(super) struct HistoryDangerModal {
     pub yes: bool,
     allow: bool,
     offset: usize,
+    branch: String,
+    preview: Vec<RebasePreviewStep>,
     target_subject: String,
     leaving: Vec<String>,
 }
@@ -96,14 +98,24 @@ impl HistoryDangerModal {
             yes: false,
             allow: false,
             offset: 0,
+            branch: String::new(),
+            preview: vec![],
             target_subject: String::new(),
             leaving: vec![],
         }
     }
-    fn blocked(&self) -> bool {
+    pub(super) fn blocked(&self) -> bool {
         self.safety
             .as_ref()
             .is_some_and(|s| s.sibling_conflict.is_some())
+    }
+    pub(super) fn has_warnings(&self) -> bool {
+        self.safety
+            .as_ref()
+            .is_some_and(|s| !warnings(s, UiLang::En).is_empty())
+    }
+    pub(super) fn has_checkbox(&self) -> bool {
+        !self.blocked() && self.pushed()
     }
     fn pushed(&self) -> bool {
         self.safety.as_ref().is_some_and(|s| s.needs_force_push)
@@ -177,6 +189,39 @@ impl HistoryDangerModal {
     }
     pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, usize, String) {
         let mut rows = vec![];
+        if let Some(c) = self
+            .safety
+            .as_ref()
+            .and_then(|s| s.sibling_conflict.as_ref())
+        {
+            let place = c.place_badge.as_deref().unwrap_or("?");
+            let branch = c.branch.trim_start_matches("refs/heads/");
+            let reset = matches!(self.op, Reset(_));
+            let (title, action, ru) = if reset {
+                (
+                    l.tr("Cannot reset branch", "Нельзя сбросить ветку"),
+                    "resetting",
+                    "сброс",
+                )
+            } else {
+                (
+                    l.tr("Cannot rewrite branch", "Нельзя переписать ветку"),
+                    "rewriting",
+                    "перезапись",
+                )
+            };
+            rows.push(l.tr(&format!("{branch} is also open in {place} — {action} it here would change that worktree."),&format!("Ветка {branch} также открыта в {place} — {ru} здесь изменит то рабочее дерево.")).into());
+            rows.push(
+                l.tr(
+                    &format!("Do it in {place}, or switch {place} to another branch."),
+                    &format!("Сделайте это в {place} или переключите {place} на другую ветку."),
+                )
+                .into(),
+            );
+            rows.push(l.tr("> [ Close ]", "> [ Закрыть ]").into());
+            return (rows, 2, title.into());
+        }
+        let branch = self.branch.trim_start_matches("refs/heads/");
         let label: String = match &self.op {
             Reset(id) => {
                 let branch = self
@@ -241,10 +286,19 @@ impl HistoryDangerModal {
             Squash(ids) => format!("{} {}", l.tr("Squash", "Объединить"), count(ids.len(), l)),
             Reword(_) => l.tr("Reword commit", "Изменить сообщение").into(),
             Abort => {
+                let target = &self.target_subject;
                 rows.push(
                     l.tr(
-                        "Discard rebase progress and return to the original branch tip?",
-                        "Отбросить ход перебазирования и вернуться к исходной вершине ветки?",
+                        &format!("Abort interactive rebase on {branch}?"),
+                        &format!("Прервать интерактивное перебазирование {branch}?"),
+                    )
+                    .into(),
+                );
+                rows.push(l.tr(&format!("Returns {branch} to {target} and discards in-progress rebase changes."), &format!("Возвращает {branch} к {target} и отбрасывает изменения перебазирования.")).into());
+                rows.push(
+                    l.tr(
+                        "Not reversible with Ctrl+Z (your original branch commit is preserved).",
+                        "Ctrl+Z не отменит это действие (исходный коммит ветки сохранён).",
                     )
                     .into(),
                 );
@@ -253,20 +307,61 @@ impl HistoryDangerModal {
             _ => l.tr("Start rebase", "Начать перебазирование").into(),
         };
         if let Some(plan) = &self.plan {
-            rows.push(format!(
-                "{} {} · {}",
-                l.tr("Replay onto", "Перенести на"),
-                short(&plan.onto_oid),
-                count(plan.steps.len(), l)
-            ));
-            let targets = plan
-                .steps
-                .iter()
-                .filter(|x| x.action != RebaseAction::Pick)
-                .map(|x| short(&x.oid))
-                .collect::<Vec<_>>();
-            if !targets.is_empty() {
-                rows.push(targets.join(", "));
+            let mut list = vec![];
+            let mut dropped = vec![];
+            for step in &self.preview {
+                let item = format!("{} {}", short(&step.source_oid), step.subject);
+                if matches!(self.op, Start(..)) {
+                    if let Some(subject) = &step.resulting_subject {
+                        if matches!(step.action, RebaseAction::Squash | RebaseAction::Fixup) {
+                            list.pop();
+                        }
+                        list.push(format!("  {subject}"));
+                    } else {
+                        dropped.push(format!("{}: {item}", l.tr("Dropped", "Удалено")));
+                    }
+                } else if step.action != RebaseAction::Pick {
+                    list.push(format!("  {item}"));
+                }
+            }
+            match &self.op {
+                Start(..) => rows.push(format!(
+                    "{} {branch}: {} → {}",
+                    l.tr("Rebase", "Перебазировать"),
+                    count(plan.steps.len(), l),
+                    list.len()
+                )),
+                DropSelected(_) => {
+                    let what = if list.len() == 1 {
+                        list.remove(0).trim().to_owned()
+                    } else {
+                        count(list.len(), l)
+                    };
+                    rows.push(format!(
+                        "{} {what} {} {branch}?",
+                        l.tr("Drop", "Удалить"),
+                        l.tr("from", "из")
+                    ));
+                }
+                Squash(_) => rows.push(format!(
+                    "{} {} {}?",
+                    l.tr("Squash", "Объединить"),
+                    count(list.len(), l),
+                    l.tr("into one", "в один")
+                )),
+                _ => {}
+            }
+            rows.extend(list);
+            rows.extend(dropped);
+            if matches!(self.op, Squash(_) | Reword(_))
+                && let Some(msg) = plan.steps.iter().find_map(|s| s.new_message.as_deref())
+            {
+                rows.push(format!(
+                    "{}: {}",
+                    l.tr("Message", "Сообщение"),
+                    msg.lines().next().unwrap_or_default()
+                ));
+                rows.extend(msg.lines().skip(1).map(|s| format!("  {s}")));
             }
         }
         if let Some(s) = &self.safety {
@@ -279,7 +374,7 @@ impl HistoryDangerModal {
                 )
                 .into(),
             );
-            if self.pushed() && !self.blocked() {
+            if self.has_checkbox() {
                 rows.push(format!(
                     "[{}] {}",
                     if self.allow { "x" } else { " " },
@@ -291,12 +386,7 @@ impl HistoryDangerModal {
             }
         }
         rows.truncate(height.saturating_sub(1));
-        let reason = if self.blocked() {
-            l.tr(
-                " — blocked by sibling worktree",
-                " — блокирует соседнее дерево",
-            )
-        } else if !self.enabled() {
+        let reason = if !self.enabled() {
             l.tr(
                 " — confirm force push above to enable",
                 " — подтвердите принудительную отправку выше",
@@ -316,6 +406,40 @@ impl HistoryDangerModal {
     }
 }
 
+fn resolve_place(repo: &RepoContext, s: &mut RewriteSafetyReport) {
+    let Some(c) = &mut s.sibling_conflict else {
+        return;
+    };
+    let path = c
+        .worktree_path
+        .canonicalize()
+        .unwrap_or_else(|_| c.worktree_path.clone());
+    let same = |p: &Path| p.canonicalize().is_ok_and(|p| p == path);
+    c.place_badge = vibe_wt::family::FamilyStore::new(&repo.git_common_dir)
+        .read()
+        .ok()
+        .and_then(|doc| {
+            doc.places
+                .values()
+                .find(|p| same(Path::new(&p.path)))
+                .map(|p| p.id.clone())
+        })
+        .or_else(|| {
+            repo.list_worktrees()
+                .ok()?
+                .first()
+                .filter(|w| same(&w.path))
+                .map(|_| "wt0".into())
+        })
+        .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()));
+}
+fn review(repo: &RepoContext, op: Rewrite, plan: RebasePlan, mut p: RebasePreview) -> Reply {
+    resolve_place(repo, &mut p.safety);
+    let mut modal = HistoryDangerModal::new(op, Some(p.safety), Some(plan));
+    modal.preview = p.steps;
+    modal.branch = p.branch;
+    Reply::Danger(modal)
+}
 fn invalid() -> Reply {
     Reply::Error(
         "Select a linear range on this branch with a parent",
@@ -327,7 +451,8 @@ pub(super) fn prepare(root: &Path, op: Rewrite, message: Option<String>) -> WtRe
     let repo = RepoContext::discover(root)?;
     let ids = match &op {
         Reset(id) => {
-            let s = inspect_rewrite_safety(&repo, root, id)?;
+            let mut s = inspect_rewrite_safety(&repo, root, id)?;
+            resolve_place(&repo, &mut s);
             let subject = worker::commit_subject(&repo, id)?;
             let mut leaving = vec![];
             for oid in &s.affected_oids {
@@ -353,15 +478,23 @@ pub(super) fn prepare(root: &Path, op: Rewrite, message: Option<String>) -> WtRe
             {
                 return Ok(invalid());
             }
-            return Ok(Reply::Danger(HistoryDangerModal::new(
-                op.clone(),
-                Some(p.safety),
-                Some(plan.clone()),
-            )));
+            return Ok(review(&repo, op.clone(), plan.clone(), p));
         }
         Reword(id) | Interactive(id) => std::slice::from_ref(id),
         DropSelected(ids) | Squash(ids) => ids.as_slice(),
-        Abort => return Ok(invalid()),
+        Abort => {
+            let Some(state) = worker::session(root)?.filter(rebase_modal::halted) else {
+                return Ok(invalid());
+            };
+            let mut modal = HistoryDangerModal::new(op, None, None);
+            modal.branch = state.branch;
+            modal.target_subject = format!(
+                "{} {}",
+                short(&state.before_oid),
+                worker::commit_subject(&repo, &state.before_oid)?
+            );
+            return Ok(Reply::Danger(modal));
+        }
     };
     let Some(first) = ids.first() else {
         return Ok(invalid());
@@ -429,9 +562,6 @@ pub(super) fn prepare(root: &Path, op: Rewrite, message: Option<String>) -> WtRe
         steps,
         allow_pushed: false,
     };
-    Ok(Reply::Danger(HistoryDangerModal::new(
-        op,
-        Some(safety),
-        Some(plan),
-    )))
+    let preview = preview_interactive_rebase(root, &plan)?;
+    Ok(review(&repo, op, plan, preview))
 }
