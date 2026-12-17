@@ -105,9 +105,18 @@ pub(super) fn pane(
         if !table_row {
             table.clear();
         }
+        let fence_body = || {
+            let runs = editor.fence_syntax.runs_for_line(number);
+            let base = if runs.is_some() {
+                theme.code().fg(theme.color(Role::Text))
+            } else {
+                theme.code()
+            };
+            blocks::literal_styled(text, base, runs.unwrap_or_default(), theme)
+        };
         if source {
             let projection = if fence.is_some() && fence == next {
-                blocks::literal_styled(text, theme.code(), editor.fence_syntax.runs(number), theme)
+                fence_body()
             } else if fence.is_some() || next.is_some() {
                 blocks::literal(text, theme.code())
             } else {
@@ -145,12 +154,7 @@ pub(super) fn pane(
             } else {
                 append_code(
                     &mut rows,
-                    blocks::literal_styled(
-                        text,
-                        theme.code(),
-                        editor.fence_syntax.runs(number),
-                        theme,
-                    ),
+                    fence_body(),
                     width,
                     number,
                     focused.then_some(editor.cursor_col),

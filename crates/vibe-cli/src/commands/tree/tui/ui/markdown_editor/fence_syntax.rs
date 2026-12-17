@@ -98,18 +98,23 @@ impl FenceSyntax {
         syntax
     }
 
-    pub(super) fn runs(&self, line: usize) -> &[TokenRun] {
+    /// `Some(&[])` means a known body with no tokens yet or none on this line.
+    pub(super) fn runs_for_line(&self, line: usize) -> Option<&[TokenRun]> {
         let i = self.bodies.partition_point(|body| body.close_line <= line);
-        let Some(body) = self
+        let body = self
             .bodies
             .get(i)
-            .filter(|b| b.body_lines().contains(&line))
-        else {
-            return &[];
-        };
-        body.cache
-            .as_ref()
-            .map_or(&[], |view| view.runs(line - body.open_line - 1))
+            .filter(|b| b.body_lines().contains(&line))?;
+        Some(
+            body.cache
+                .as_ref()
+                .map_or(&[], |view| view.runs(line - body.open_line - 1)),
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn runs(&self, line: usize) -> &[TokenRun] {
+        self.runs_for_line(line).unwrap_or_default()
     }
 
     fn sync(
@@ -300,3 +305,7 @@ mod tests {
 #[cfg(test)]
 #[path = "w2_md_fences_tests.rs"]
 mod w2_md_fences_tests;
+
+#[cfg(test)]
+#[path = "w2_md_fence_base_tests.rs"]
+mod w2_md_fence_base_tests;
