@@ -586,3 +586,6 @@ mod tests_header_and_shell;
 
 #[cfg(test)]
 mod tests_return_stack;
+#[cfg(test)]
+#[path = "w6_premerge_tests.rs"]
+mod w6_premerge_tests;

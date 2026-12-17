@@ -8,7 +8,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
 #[derive(Default)]
 pub(super) struct Help {
     pub open: bool,
-    offset: usize,
+    pub(super) offset: usize,
 }
 impl Help {
     pub fn handle(&mut self, event: &Event) -> bool {
@@ -134,7 +134,16 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
         "Ctrl+K: open Commit in Worktrees block; focus message in Commit",
         "Ctrl+K: открыть Коммит в блоке рабочих деревьев; перейти к сообщению в Коммите",
     ));
-    rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
+    rows.extend([
+        l.tr(
+            "[1] Projects · [2] Files · [3] Commit · [4] Log · [5] Worktrees",
+            "[1] Проекты · [2] Файлы · [3] Коммит · [4] Журнал · [5] Рабочие деревья",
+        ),
+        l.tr(
+            "[6] Branches · [7] Tree · [8] Repos · [9] Network · [0] Settings",
+            "[6] Ветки · [7] Дерево · [8] Репозитории · [9] Сеть · [0] Настройки",
+        ),
+    ]);
     let keybar;
     rows.extend(match s {
         Screen::Log => [
@@ -155,7 +164,7 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
         Screen::Worktrees => {
             keybar = super::worktrees::format_keybar(false, l, false);
             [
-                s.label(l, false),
+                l.tr("◆ [5] Worktrees", "◆ [5] Рабочие деревья"),
                 keybar.as_str(),
                 l.tr(
                     "v: View · h: Family · z: Files · f: Compare · F11: Zen/Full",
@@ -174,7 +183,7 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
                 "Shift+F6: Переименовать · F8: Удалить · Ctrl+Z: Отменить\n○ чисто · ✎ правки/полка · ☁ сервер · ! нет",
             ),
         ],
-        Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
+        Screen::Files => [l.tr("◆ [2] Files", "◆ [2] Файлы"), "F11: Zen / Full", ""],
         Screen::Tree => [
             l.tr(
                 "◆ Project tree · Alt+W Worktrees",
@@ -235,18 +244,31 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
         ],
     });
     rows.extend([
-        l.tr("◆ Markdown editor", "◆ Редактор Markdown"),
+        l.tr("◆ Editor", "◆ Редактор"),
         l.tr(
-            "Ctrl+S   Accept draft     Ctrl+W / Esc   Close",
-            "Ctrl+S   Принять черновик     Ctrl+W / Esc   Закрыть",
+            "F2 / Ctrl+S   Save     Esc / F10 / Ctrl+W   Close     F9   Actions menu",
+            "F2 / Ctrl+S   Сохранить     Esc / F10 / Ctrl+W   Закрыть     F9   Меню действий",
+        ),
+        l.tr(
+            "F7 / Ctrl+F   Find     Ctrl+R   Replace     Ctrl+G   Go to line",
+            "F7 / Ctrl+F   Найти     Ctrl+R   Заменить     Ctrl+G   Перейти к строке",
+        ),
+        l.tr(
+            "Ctrl+D   Duplicate line     Alt+V   Minimap",
+            "Ctrl+D   Дублировать строку     Alt+V   Миникарта",
         ),
         l.tr(
             "Ctrl+Z   Undo     Ctrl+Y / Ctrl+Shift+Z   Redo",
             "Ctrl+Z   Отменить     Ctrl+Y / Ctrl+Shift+Z   Повторить",
         ),
         l.tr(
-            "Ctrl+E / F3   Cycle view      Alt+T   Telegram mode",
-            "Ctrl+E / F3   Вид      Alt+T   Режим Telegram",
+            "Alt+Left / Alt+Right   Back / Forward     Alt+E   Last edit location",
+            "Alt+Left / Alt+Right   Назад / Вперёд     Alt+E   Место последней правки",
+        ),
+        l.tr("◆ Markdown editor", "◆ Редактор Markdown"),
+        l.tr(
+            "F3 / Ctrl+E   Cycle view     F4 / Alt+P   Split     Alt+T   Telegram mode",
+            "F3 / Ctrl+E   Вид     F4 / Alt+P   Разделить     Alt+T   Режим Telegram",
         ),
         l.tr(
             "Alt+Z   Fit/column     Alt+[ / ] or Ctrl+- / =   Width",

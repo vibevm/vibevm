@@ -187,7 +187,8 @@ impl HistoryDangerModal {
         plan.allow_pushed = self.allow;
         Some(Request::StartRebase(plan, safety))
     }
-    pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, usize, String) {
+    pub fn rows(&self, l: UiLang, height: usize) -> (Vec<String>, Vec<usize>, String) {
+        let mut breaks = Vec::new();
         let mut rows = vec![];
         if let Some(c) = self
             .safety
@@ -219,7 +220,7 @@ impl HistoryDangerModal {
                 .into(),
             );
             rows.push(l.tr("[ Close ]", "[ Закрыть ]").into());
-            return (rows, 2, title.into());
+            return (rows, vec![2], title.into());
         }
         let branch = self.branch.trim_start_matches("refs/heads/");
         let label: String = match &self.op {
@@ -255,6 +256,7 @@ impl HistoryDangerModal {
                     format!(": {}", self.leaving.join(", "))
                 };
                 rows.push(format!("{} {verb}{summary}", count(n, l)));
+                breaks.push(rows.len());
                 let radio = |mode| if self.mode == mode { "(•)" } else { "( )" };
                 rows.push(format!(
                     "{} Soft  {} Mixed  {} Hard",
@@ -294,7 +296,9 @@ impl HistoryDangerModal {
                     )
                     .into(),
                 );
+                breaks.push(rows.len());
                 rows.push(l.tr(&format!("Returns {branch} to {target} and discards in-progress rebase changes."), &format!("Возвращает {branch} к {target} и отбрасывает изменения перебазирования.")).into());
+                breaks.push(rows.len());
                 rows.push(
                     l.tr(
                         "Not reversible with Ctrl+Z (your original branch commit is preserved).",
@@ -351,6 +355,7 @@ impl HistoryDangerModal {
                 )),
                 _ => {}
             }
+            breaks.push(rows.len());
             rows.extend(list);
             rows.extend(dropped);
             if matches!(self.op, Squash(_) | Reword(_))
@@ -365,6 +370,7 @@ impl HistoryDangerModal {
             }
         }
         if let Some(s) = &self.safety {
+            breaks.push(rows.len());
             let room = height.saturating_sub(rows.len() + 3);
             rows.extend(warnings(s, l).into_iter().skip(self.offset).take(room));
             rows.push(
@@ -374,6 +380,7 @@ impl HistoryDangerModal {
                 )
                 .into(),
             );
+            breaks.push(rows.len());
             if self.has_checkbox() {
                 rows.push(format!(
                     "[{}] {}",
@@ -401,8 +408,10 @@ impl HistoryDangerModal {
         } else {
             label
         };
-        let selected = rows.len() - 1;
-        (rows, selected, title)
+        breaks.push(rows.len() - 1);
+        breaks.retain(|&i| i > 0 && i < rows.len());
+        breaks.dedup();
+        (rows, breaks, title)
     }
 }
 

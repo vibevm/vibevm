@@ -157,16 +157,30 @@ fn source_editor_f9_menu_find_goto_and_render_t3_t0() {
     for ch in "alpha".chars() {
         let _ = ed.handle_key(KeyEvent::new(K::Char(ch), M::NONE));
     }
-    let _ = ed.handle_key(KeyEvent::new(K::Enter, M::NONE));
     assert_eq!(ed.position().line, 2);
+    let _ = ed.handle_key(KeyEvent::new(K::Enter, M::NONE));
+    assert_eq!(ed.position().line, 0);
     assert_eq!(
         ed.handle_key(KeyEvent::new(K::Esc, M::NONE)),
         SourceEditorOutcome::Keep
     );
+
+    assert_eq!(ed.position().line, 1);
 
     // T0 render succeeds cleanly on 80x24.
     let t0 = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
     let small = Rect::new(0, 0, 80, 24);
     let mut buf_t0 = Buffer::empty(small);
     ed.render(small, &mut buf_t0, &t0);
+}
+
+impl Default for EditorPrefs {
+    fn default() -> Self {
+        Self {
+            minimap_style: MinimapStylePref::Braille,
+            minimap_width: MinimapWidthPref::Normal,
+            minimap_visible: true,
+            prefer_external: false,
+        }
+    }
 }

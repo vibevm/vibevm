@@ -294,22 +294,12 @@ pub(crate) fn draw_action_menu(
 ) {
     use crate::commands::tree::tui::ui::Window;
     use ratatui_core::layout::Rect;
-    let inner = Window::centered(
-        area,
-        buf,
-        title.to_owned(),
-        area.width.min(100),
-        area.height,
-        theme,
-    );
-    if inner.is_empty() {
-        return;
-    }
-    let key_w = 24.min(inner.width / 3);
-    let act_w = 22.min(inner.width / 3);
-    let act_x = inner.x.saturating_add(key_w + 2).min(inner.right());
-    let note_x = act_x.saturating_add(act_w + 2).min(inner.right());
-    let note_w = inner.right() - note_x;
+    let width = area.width.min(92);
+    let inner_w = width.saturating_sub(2);
+    let gap = if inner_w >= 90 { 1 } else { 2 };
+    let key_w = 23.min(inner_w / 3);
+    let act_w = 22.min(inner_w / 3);
+    let note_w = inner_w.saturating_sub(key_w + act_w + 2 * gap);
     let mut visual = Vec::new();
     let mut selected_start = 0;
     let mut selected_end = 0;
@@ -333,6 +323,13 @@ pub(crate) fn draw_action_menu(
             selected_end = visual.len();
         }
     }
+    let height = (visual.len() as u16 + 3).min(area.height);
+    let inner = Window::centered(area, buf, title.to_owned(), width, height, theme);
+    if inner.is_empty() {
+        return;
+    }
+    let act_x = inner.x.saturating_add(key_w + gap).min(inner.right());
+    let note_x = act_x.saturating_add(act_w + gap).min(inner.right());
     let overflow = visual.len() > inner.height as usize && inner.height >= 2;
     let visible_h = inner.height - u16::from(overflow);
     let start = selected_end

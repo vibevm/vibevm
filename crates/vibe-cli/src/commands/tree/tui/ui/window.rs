@@ -71,7 +71,13 @@ impl Window {
         theme: &Theme,
     ) -> Rect {
         let popup = Self::popup_rect(area, width, height);
-        let _ = super::scrim::apply_scrim_cached(area, popup, buf, theme);
+        let scrim_area = Rect::new(
+            buf.area.x,
+            buf.area.y,
+            buf.area.width,
+            area.bottom().saturating_sub(buf.area.y),
+        );
+        let _ = super::scrim::apply_scrim_cached(scrim_area, popup, buf, theme);
         let block = match theme.tier() {
             Tier::T0 if theme.uses_unicode_frames() => {
                 Block::bordered().border_type(BorderType::Double)

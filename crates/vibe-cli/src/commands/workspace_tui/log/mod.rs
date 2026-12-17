@@ -508,3 +508,31 @@ impl LogScreenState {
 mod tests_w6b_remote;
 #[cfg(test)]
 mod tests_w6c_closing;
+
+#[cfg(test)]
+pub(super) fn draw_sample_history_danger(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+) {
+    let report = vibe_wt::replay_core::RewriteSafetyReport {
+        current_branch: Some("topic".into()),
+        head_oid: "1".repeat(40),
+        affected_oids: vec!["a".repeat(40), "b".repeat(40)],
+        sibling_conflict: None,
+        child_branches: vec![vibe_wt::replay_core::AffectedChildBranch {
+            branch: "refs/heads/feat/auth-ui".into(),
+            place_badge: Some("wt2".into()),
+            worktree_path: None,
+        }],
+        pushed_refs: vec!["refs/remotes/origin/feat/auth".into()],
+        needs_force_push: true,
+    };
+    let m = history_ops::HistoryDangerModal::new(
+        history_ops::Rewrite::Reset("abc1234".into()),
+        Some(report),
+        None,
+    );
+    Overlay::HistoryDanger(m).draw(area, buf, theme, lang, &LogScreenState::default());
+}

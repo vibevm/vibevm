@@ -260,9 +260,12 @@ impl Overlay {
     }
     pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang, state: &LogScreenState) {
         let danger_title;
-        let (title, mut lines, selected) = match self {
+        let mut breaks = Vec::new();
+        let (title, mut lines, mut selected) = match self {
             HistoryDanger(m) => {
-                let (rows, i, label) = m.rows(l, area.height.saturating_sub(2) as usize);
+                let (rows, boundaries, label) = m.rows(l, area.height.saturating_sub(2) as usize);
+                breaks = boundaries;
+                let i = rows.len() - 1;
                 danger_title = if m.blocked() {
                     label
                 } else {
@@ -367,6 +370,7 @@ impl Overlay {
             frame(area, b, t, &caption)
         } else {
             let rows = lines.len() as u16;
+            let gap_slots = breaks.len() as u16;
             let history = matches!(self, HistoryDanger(_));
             let cols = if history {
                 lines
@@ -384,10 +388,29 @@ impl Overlay {
                 0
             };
             let (w, h) = if history {
-                popup_size(area, cols, rows, 0, 36, 84, 0, area.height)
+                popup_size(
+                    area,
+                    cols,
+                    rows,
+                    gap_slots,
+                    36.min(area.width),
+                    area.width.min(84),
+                    0,
+                    area.height,
+                )
+            } else if matches!(self, Menu(_)) {
+                let width = lines
+                    .iter()
+                    .map(|s| Line::raw(s.as_str()).width())
+                    .max()
+                    .unwrap_or(24)
+                    .max(Line::raw(&caption).width() + 2)
+                    .saturating_add(4)
+                    .min(68)
+                    .min(area.width as usize);
+                (width as u16, area.height.min(rows + 2))
             } else {
-                let extra_rows = if matches!(self, Menu(_)) { 2 } else { 4 };
-                (area.width.min(68), area.height.min(rows + extra_rows))
+                (area.width.min(68), area.height.min(rows + 4))
             };
             let inner = Window::centered_with(
                 area,
@@ -406,7 +429,14 @@ impl Overlay {
                 t,
             );
             if history {
-                ModalAir::for_inner(inner, rows, 0, cols).content_rect(inner)
+                let air = ModalAir::for_inner(inner, rows, gap_slots, cols);
+                if air.block_gap > 0 {
+                    for i in breaks.into_iter().rev() {
+                        lines.insert(i, String::new());
+                    }
+                    selected = lines.len() - 1;
+                }
+                air.content_rect(inner)
             } else {
                 inner
             }

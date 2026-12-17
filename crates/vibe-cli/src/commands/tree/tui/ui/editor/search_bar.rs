@@ -32,10 +32,12 @@ pub(crate) fn render_search_bar(
         cell.set_style(theme.panel());
     }
     let (counter, style) = if view.total > 0 {
-        (
-            format!("[{}/{}]", view.current.unwrap_or(1), view.total),
-            theme.dim(),
-        )
+        let cur = match view.current {
+            Some(n) => n.to_string(),
+            None if theme.tier().uses_ascii_frames() => "-".to_owned(),
+            None => "–".to_owned(),
+        };
+        (format!("[{cur}/{}]", view.total), theme.dim())
     } else if !view.query.is_empty() {
         (
             lang.tr("No matches", "Нет совпадений").to_owned(),

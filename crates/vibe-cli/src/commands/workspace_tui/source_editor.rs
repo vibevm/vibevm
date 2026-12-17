@@ -34,7 +34,9 @@ enum SourceOverlay {
         focus_replace: bool,
         match_index: Option<usize>,
         match_total: usize,
-        start_pos: Option<EditorPosition>,
+        origin_pos: EditorPosition,
+        origin_char: usize,
+        mutated: bool,
         checkpoint_recorded: bool,
     },
     Goto {
@@ -263,7 +265,9 @@ impl SourceEditor {
                     focus_replace: false,
                     match_index: None,
                     match_total: 0,
-                    start_pos: Some(self.position()),
+                    origin_pos: self.position(),
+                    origin_char: self.widget.selections().primary().head,
+                    mutated: false,
                     checkpoint_recorded: false,
                 });
             }
@@ -367,14 +371,14 @@ impl SourceEditor {
                 focus_replace,
                 ..
             }) => {
-                self.last_match = None;
-                let field = if *focus_replace {
-                    replace.as_mut().unwrap_or(query)
+                if *focus_replace {
+                    if let Some(field) = replace {
+                        field.push_str(&text);
+                    }
                 } else {
-                    query
-                };
-                field.push_str(&text);
-                self.refresh_matches();
+                    query.push_str(&text);
+                    self.refresh_matches(true);
+                }
             }
             Some(SourceOverlay::Goto { input }) => {
                 input.extend(text.chars().filter(char::is_ascii_digit))

@@ -235,9 +235,11 @@ const MENU: [(&str, &str, K, M); 10] = [
     ("Minimap (Alt+V)", "Минимап (Alt+V)", K::Char('v'), M::ALT),
 ];
 impl SourceEditor {
-    pub(super) fn refresh_matches(&mut self) {
+    pub(super) fn refresh_matches(&mut self, preview: bool) {
         let Some(SourceOverlay::Find {
             query,
+            origin_pos,
+            origin_char,
             match_index,
             match_total,
             ..
@@ -247,17 +249,34 @@ impl SourceEditor {
         };
         let rope = self.widget.document().rope();
         let opts = SearchOptions::default();
+        if preview {
+            self.last_match = None;
+        }
         if self.plain_only {
             let hit = search::find_next(rope, query, 0, opts).ok().flatten();
             *match_total = usize::from(hit.is_some());
-            *match_index = hit.map(|_| 1);
-        } else {
-            let hits = search::find_all(rope, query, opts).unwrap_or_default();
-            *match_total = hits.len();
-            *match_index = self
-                .last_match
-                .and_then(|at| hits.iter().position(|hit| hit.start == at))
-                .map(|i| i + 1);
+            *match_index = self.last_match.filter(|_| hit.is_some()).map(|_| 1);
+            return;
+        }
+        if preview {
+            self.last_match = search::find_next(rope, query, *origin_char, opts)
+                .ok()
+                .flatten()
+                .map(|hit| hit.start);
+        }
+        let hits = search::find_all(rope, query, opts).unwrap_or_default();
+        *match_total = hits.len();
+        *match_index = self
+            .last_match
+            .and_then(|at| hits.iter().position(|hit| hit.start == at))
+            .map(|i| i + 1);
+        if preview {
+            let origin = *origin_pos;
+            if let Some(at) = self.last_match {
+                self.jump(at);
+            } else {
+                self.restore_position(origin);
+            }
         }
     }
     fn find(&mut self, query: &str, replacement: Option<&str>, all: bool, backward: bool) -> bool {
@@ -298,8 +317,25 @@ impl SourceEditor {
         key: KeyEvent,
     ) -> SourceEditorOutcome {
         if key.code == K::Esc {
+            if let SourceOverlay::Find {
+                origin_pos,
+                checkpoint_recorded,
+                mutated,
+                ..
+            } = overlay
+            {
+                if !mutated {
+                    self.restore_position(origin_pos);
+                }
+                if !checkpoint_recorded {
+                    self.pending_nav_checkpoint = None;
+                }
+                self.last_match = None;
+            }
             return Keep;
         }
+        let mut preview = false;
+        let revision = self.revision();
         match &mut overlay {
             SourceOverlay::Menu { selected } => match key.code {
                 K::F(9) => return Keep,
@@ -334,7 +370,7 @@ impl SourceEditor {
                 query,
                 replace,
                 focus_replace,
-                start_pos,
+                origin_pos,
                 checkpoint_recorded,
                 ..
             } => match (key.code, key.modifiers) {
@@ -353,18 +389,18 @@ impl SourceEditor {
                         None
                     };
                     if self.find(query, replacement, false, backward) && !*checkpoint_recorded {
-                        self.pending_nav_checkpoint = start_pos.take();
+                        self.pending_nav_checkpoint = Some(*origin_pos);
                         *checkpoint_recorded = true;
                     }
                 }
                 (K::Char('a'), M::ALT) if replace.is_some() => {
                     self.find(query, replace.as_deref(), true, false);
                 }
-                (code, M::NONE | M::SHIFT) => {
+                (code @ (K::Char(_) | K::Backspace), M::NONE | M::SHIFT) => {
                     let field = if *focus_replace {
                         replace.as_mut().unwrap_or(query)
                     } else {
-                        self.last_match = None;
+                        preview = true;
                         query
                     };
                     match code {
@@ -378,8 +414,11 @@ impl SourceEditor {
                 _ => {}
             },
         }
+        if let SourceOverlay::Find { mutated, .. } = &mut overlay {
+            *mutated |= self.revision() != revision;
+        }
         self.overlay = Some(overlay);
-        self.refresh_matches();
+        self.refresh_matches(preview);
         Keep
     }
 }
