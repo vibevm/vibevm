@@ -237,6 +237,13 @@ pub(super) fn poll_tick(app: &mut WorkspaceApp) -> bool {
             }
         }
         Screen::Commit => app.commit.poll(),
+        Screen::Branches => {
+            let polled = app.branches.poll();
+            if polled {
+                app.refresh_header_coords();
+            }
+            polled
+        }
         Screen::Repos => app.repos.poll(),
         Screen::Network => app.tg.poll(),
         _ => false,
