@@ -8,6 +8,8 @@
 //! and many projections flow from it — never bespoke per-tier rendering in a
 //! component.
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#rendering-tiers");
 
 use ratatui_core::style::Color;
@@ -246,6 +248,11 @@ pub(crate) fn ansi_16(role: Role, is_light: bool) -> Color {
         Role::Text => text,
         Role::Base | Role::Surface0 | Role::Surface1 | Role::Paper => base,
     }
+}
+
+/// Reuse the UI role mapping, including light-background text polarity.
+pub(super) fn syntax_ansi_16(token: super::SyntaxToken, is_light: bool) -> Color {
+    ansi_16(token.role(), is_light)
 }
 
 #[cfg(test)]

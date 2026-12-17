@@ -7,6 +7,8 @@
 //! lets one restyle the whole TUI by swapping the palette (PROP-037 §1.4 — the
 //! theme is the TUI's "CSS").
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
 /// The semantic role tokens (PROP-037 §2.2.1). A component names a
@@ -113,6 +115,11 @@ impl Rgb {
 pub trait Palette: Send + Sync {
     /// Resolve a semantic [`Role`] to its exact [`Rgb`] in this palette.
     fn role(&self, role: Role) -> Rgb;
+
+    /// Resolve a syntax capture, defaulting to this palette’s UI and rainbow colours.
+    fn syntax(&self, token: super::SyntaxToken) -> Rgb {
+        super::syntax::default_syntax_rgb(self, token)
+    }
 
     /// Stable family slots: coral, amber, lime, teal, sky, indigo, violet, rose.
     fn rainbow(&self) -> &[Rgb; 8] {

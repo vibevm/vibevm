@@ -17,6 +17,8 @@
 //!
 //! [`Color`]: ratatui_core::style::Color
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#theme");
 
 use ratatui_core::style::{Color, Modifier, Style};
@@ -36,6 +38,8 @@ pub use palettes::{
     RosePine, resolve,
 };
 #[allow(unused_imports)]
+pub use syntax::SyntaxToken;
+#[allow(unused_imports)]
 pub use tier::{Tier, detect_tier, project_color};
 
 // The submodules are public so the palette, glyph, and tier vocabulary remains
@@ -43,6 +47,7 @@ pub use tier::{Tier, detect_tier, project_color};
 pub mod glyphs;
 pub mod palette;
 pub mod palettes;
+pub mod syntax;
 pub mod tier;
 pub mod worktree_color;
 
@@ -92,6 +97,16 @@ impl Theme {
             self.tier,
             self.palette.is_light(),
         )
+    }
+
+    pub(super) fn palette_syntax_rgb(&self, token: SyntaxToken) -> Rgb {
+        self.palette.syntax(token)
+    }
+
+    /// Project a semantic syntax capture onto the active rendering tier.
+    #[must_use]
+    pub fn syntax_style(&self, token: SyntaxToken) -> Style {
+        syntax::project_syntax_style(self, token)
     }
 
     /// The active palette's display name (e.g. `"rose-pine"`,
