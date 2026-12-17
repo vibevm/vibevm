@@ -1,4 +1,4 @@
-//! Shared rat-salsa shell for the project tree and repository browser.
+//! Shared shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod branch_tree;
@@ -51,12 +51,7 @@ pub(crate) mod tui_store;
 use std::{path::PathBuf, time::Duration};
 
 use anyhow::Result;
-use rat_salsa::{
-    Control, RunConfig, SalsaAppContext, SalsaContext,
-    poll::{PollCrossterm, PollTimers},
-    run_tui,
-    timer::{TimeOut, TimerDef},
-};
+use rat_salsa::Control;
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::Event;
 
@@ -65,6 +60,9 @@ use super::tree::model::PackageTree;
 use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
 
 mod dir_prober;
+mod event_loop;
+#[cfg(test)]
+mod event_loop_tests;
 mod file_edit_session;
 mod file_manager;
 mod files_bridge;
@@ -145,6 +143,8 @@ pub(crate) struct WorkspaceApp {
     jobs: jobs::Jobs,
     root: PathBuf,
     offline: bool,
+    #[cfg(test)]
+    last_draw_skipped_background: bool,
     fatal: Option<anyhow::Error>,
 }
 
@@ -255,6 +255,8 @@ impl WorkspaceApp {
             jobs: jobs::Jobs::default(),
             root,
             offline,
+            #[cfg(test)]
+            last_draw_skipped_background: false,
             fatal: None,
         };
         if let Err(e) = search_providers::prepare_settings(&mut app) {
@@ -345,19 +347,12 @@ pub(crate) fn run_with_tree(tree: PackageTree, offline: bool, mode: ShellMode) -
 #[derive(Debug)]
 enum AppEvent {
     Terminal(Event),
-    Tick,
 }
 impl From<Event> for AppEvent {
     fn from(event: Event) -> Self {
         Self::Terminal(event)
     }
 }
-impl From<TimeOut> for AppEvent {
-    fn from(_: TimeOut) -> Self {
-        Self::Tick
-    }
-}
-type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
 fn launch(mut app: WorkspaceApp) -> Result<Option<SelectorChoice>> {
     let store = tui_store::TuiStoreLayout::discover();
@@ -400,19 +395,7 @@ fn run_terminal(
     app.repos.start_index();
     search_providers::prepare(app)?;
     loop {
-        // Each run owns a new timer context and restores the terminal before returning.
-        let mut global = Global::default();
-        run_tui(
-            init,
-            render,
-            event,
-            error,
-            &mut global,
-            app,
-            RunConfig::default()?
-                .poll(PollTimers::new())
-                .poll(PollCrossterm),
-        )?;
+        event_loop::run_session(app)?;
         if let Some(err) = app.fatal.take() {
             return Err(err);
         }
@@ -460,68 +443,6 @@ fn return_to_browser(lang: UiLang) -> std::io::Result<bool> {
     let mut line = String::new();
     Ok(stdin.read_line(&mut line)? != 0)
 }
-fn init(_: &mut WorkspaceApp, ctx: &mut Global) -> Result<()> {
-    ctx.add_timer(
-        TimerDef::new()
-            .timer(Duration::from_millis(100))
-            .repeat_forever(),
-    );
-    Ok(())
-}
-fn render(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp, _: &mut Global) -> Result<()> {
-    shell::draw(area, buf, app);
-    Ok(())
-}
-fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
-    match event {
-        AppEvent::Terminal(event) => {
-            if !matches!(event, Event::Mouse(_)) {
-                app.mouse.invalidate();
-            }
-            shell::handle(event, app)
-        }
-        AppEvent::Tick => {
-            let changed = match app.active {
-                Screen::Log => {
-                    let polled = app.log.poll();
-                    if app.log.take_open_commit() {
-                        let target = app.root.clone();
-                        app.navigate(Screen::Commit, NavIntent::OpenCommit(target));
-                        true
-                    } else {
-                        polled
-                    }
-                }
-                Screen::Commit => app.commit.poll(),
-                Screen::Repos => app.repos.poll(),
-                Screen::Network => app.tg.poll(),
-                _ => false,
-            };
-            let expired = app.flash.as_ref().is_some_and(|t| t.is_expired());
-            if expired {
-                app.flash = None;
-            }
-            let changed = app.probe_tick()
-                | shell::sync_workspace_cache(app)
-                | app.poll_cache()
-                | app.poll_composer()
-                | expired
-                | changed;
-            let navigation = app.poll_navigation(changed);
-            Ok(if app.poll_jobs() || changed || navigation {
-                app.mouse.hits.clear();
-                Control::Changed
-            } else {
-                Control::Continue
-            })
-        }
-    }
-}
-fn error(err: anyhow::Error, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
-    app.fatal = Some(err);
-    Ok(Control::Quit)
-}
-
 /// Render a workspace after driving the real shell with terminal events.
 #[cfg(test)]
 fn snapshot_headless(

@@ -12,6 +12,10 @@ impl WorkspaceApp {
         self.embedded_files.refresh();
     }
     pub(super) fn file_input(&mut self, event: &Event) -> Control<AppEvent> {
+        if matches!(event, Event::Mouse(m) if m.kind == ratatui_crossterm::crossterm::event::MouseEventKind::Moved)
+        {
+            return Control::Continue;
+        }
         let action = self.files.handle(event, &mut self.dir_cache);
         self.dispatch_file_action(Origin::Files, action)
     }

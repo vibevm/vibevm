@@ -77,9 +77,20 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Con
         app.mouse.last_click = None;
         return Some(Ok(Control::Continue));
     }
-    // No target can be reused after a state transition until a fresh frame exists.
-    app.mouse.hits.clear();
-    app.mouse.hovered = None;
+    let result = activate(app, target, wheel, mouse.kind);
+    if matches!(result, Some(Ok(Control::Changed | Control::Quit))) {
+        app.mouse.hits.clear();
+        app.mouse.hovered = None;
+    }
+    result
+}
+
+fn activate(
+    app: &mut WorkspaceApp,
+    target: HitTarget,
+    wheel: bool,
+    kind: MouseEventKind,
+) -> Option<Result<Control<AppEvent>>> {
     if app.is_selector()
         && !matches!(
             target,
@@ -99,7 +110,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Con
             _ => None,
         };
         if pane.is_some_and(|pane| focus(app, pane)) {
-            let code = if mouse.kind == MouseEventKind::ScrollDown {
+            let code = if kind == MouseEventKind::ScrollDown {
                 KeyCode::Down
             } else {
                 KeyCode::Up

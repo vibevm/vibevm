@@ -27,43 +27,51 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 }
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
-    if app.active == Screen::Repos {
-        app.repos.set_return_hint(
-            app.tree
-                .as_ref()
-                .map(|t| t.tree.project.self_coord.as_str()),
-        );
-    }
     app.mouse.hits.clear();
-    let content = if app.mode == super::ShellMode::Zen {
-        area
+    let editing = app.file_edit_open();
+    #[cfg(test)]
+    {
+        app.last_draw_skipped_background = editing;
+    }
+    if editing {
+        app.draw_edit(area, buf);
     } else {
-        let r = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Length(app.chrome_height()), Constraint::Min(0)])
-            .split(area);
-        app.draw_chrome(r[0], buf);
-        r[1]
-    };
-    let content = app.selector_frame(content, buf);
-    let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
-    if app.active != Screen::Tree {
-        buf.set_style(content, theme.panel());
+        if app.active == Screen::Repos {
+            app.repos.set_return_hint(
+                app.tree
+                    .as_ref()
+                    .map(|t| t.tree.project.self_coord.as_str()),
+            );
+        }
+        let content = if app.mode == super::ShellMode::Zen {
+            area
+        } else {
+            let r = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(app.chrome_height()), Constraint::Min(0)])
+                .split(area);
+            app.draw_chrome(r[0], buf);
+            r[1]
+        };
+        let content = app.selector_frame(content, buf);
+        let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
+        if app.active != Screen::Tree {
+            buf.set_style(content, theme.panel());
+        }
+        if super::shell_dispatch::captures(app) {
+            app.mouse.hits.block(area);
+        }
+        super::shell_dispatch::draw_active_screen(area, content, buf, app);
+        app.draw_lifecycle(area, buf);
+        if app.project_picker.is_some() {
+            app.mouse.hits.block(area);
+        }
+        app.draw_project_picker(area, buf);
+        if app.composer_open() {
+            app.mouse.hits.block(area);
+        }
+        app.draw_composer(area, buf);
     }
-    if super::shell_dispatch::captures(app) {
-        app.mouse.hits.block(area);
-    }
-    super::shell_dispatch::draw_active_screen(area, content, buf, app);
-    app.draw_lifecycle(area, buf);
-    if app.project_picker.is_some() {
-        app.mouse.hits.block(area);
-    }
-    app.draw_project_picker(area, buf);
-    if app.composer_open() {
-        app.mouse.hits.block(area);
-    }
-    app.draw_composer(area, buf);
-    app.draw_edit(area, buf);
     if app.navigation_open() {
         app.mouse.hits.block(area);
     }
@@ -160,6 +168,12 @@ fn handle_input(
         return Ok(result);
     }
     let double_shift = app.shift.observe(event, std::time::Instant::now());
+    if !double_shift && matches!(event, Event::Key(k) if k.kind == KeyEventKind::Release) {
+        return Ok(Control::Continue);
+    }
+    if matches!(event, Event::FocusGained | Event::FocusLost) {
+        return Ok(Control::Continue);
+    }
     if !app.navigation_open()
         && (app.file_edit_open() || app.embedded_focused() || app.active == Screen::Files)
         && !app.jobs_open()
@@ -180,6 +194,9 @@ fn handle_input(
                 .unwrap_or(Control::Changed));
         }
         if app.file_edit_open() {
+            if matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved) {
+                return Ok(Control::Continue);
+            }
             app.edit_event(event, app.worktree_job_running());
             return Ok(Control::Changed);
         }

@@ -87,6 +87,13 @@ pub(super) fn handle_active_screen_event(
     event: &Event,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
+    use ratatui_crossterm::crossterm::event::MouseEventKind;
+    if matches!(app.active, Screen::Log | Screen::Commit)
+        && (matches!(event, Event::FocusGained | Event::FocusLost)
+            || matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved))
+    {
+        return Ok(Control::Continue);
+    }
     if app.active == Screen::Log {
         let selector = app.is_selector();
         match app.log.handle(event, selector, app.lang) {

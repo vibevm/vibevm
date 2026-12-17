@@ -198,6 +198,10 @@ impl FileEditSession {
     }
 }
 impl WorkspaceApp {
+    #[cfg(test)]
+    pub(super) fn last_draw_skipped_background(&self) -> bool {
+        self.last_draw_skipped_background
+    }
     pub(super) fn file_edit_open(&self) -> bool {
         self.file_edit.is_some()
     }

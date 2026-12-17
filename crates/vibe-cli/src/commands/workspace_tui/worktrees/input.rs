@@ -10,12 +10,17 @@ impl WorkspaceApp {
         if self.active != Screen::Worktrees {
             return None;
         }
-        if self.embedded_focused() && self.embedded_files.captures() {
+        let point = (m.column, m.row).into();
+        let captured = self.embedded_focused() && self.embedded_files.captures();
+        let over_files = self.embedded_visible() && self.worktrees.layout.right.contains(point);
+        if m.kind == M::Moved {
+            return (captured || over_files).then_some(Control::Continue);
+        }
+        if captured {
             return Some(self.embedded_input(event));
         }
-        let point = (m.column, m.row).into();
         let click = m.kind == M::Down(MouseButton::Left);
-        if self.embedded_visible() && self.worktrees.layout.right.contains(point) {
+        if over_files {
             if click {
                 self.set_embedded_focus(true);
             }
