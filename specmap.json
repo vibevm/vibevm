@@ -37821,6 +37821,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/log/tests_w6c_closing.rs",
+      "item_kind": "mod",
+      "line": 8,
+      "symbol": "vibe_cli::commands::workspace_tui::log::tests_w6c_closing",
+      "end_line": 10,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/log/worker.rs",
       "item_kind": "mod",
       "line": 2,
@@ -109690,8 +109699,8 @@
       "item_kind": "fn",
       "line": 130,
       "symbol": "vibe_wt::display::errors::format_user_error",
-      "end_line": 366,
-      "fingerprint": "tok1:ce7159735d3cf5bfb4c604f25135411c227e108863c436dc3f9e5927451eef1e"
+      "end_line": 362,
+      "fingerprint": "tok1:5caa94e81170e4d594dccc98403bae01ce0ec43c1baef64ff0e9dba777f59f2b"
     },
     {
       "crate_name": "vibe-wt",
@@ -110617,6 +110626,15 @@
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_wt::git_client::patch_synth",
+      "end_line": 3,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/src/git_client/remote_diag.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_wt::git_client::remote_diag",
       "end_line": 3,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
@@ -114758,6 +114776,15 @@
       "line": 12,
       "symbol": "vibe_wt::tests::g6b_cli_remote_matrix",
       "end_line": 14,
+      "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
+    },
+    {
+      "crate_name": "vibe-wt",
+      "file": "crates/vibe-wt/tests/g6c_human_errors_and_diag.rs",
+      "item_kind": "mod",
+      "line": 22,
+      "symbol": "vibe_wt::tests::g6c_human_errors_and_diag",
+      "end_line": 24,
       "fingerprint": "tok1:4d745c00b8c6a730380e8ce7e75ee20f37593b0f956f2a23e40232a4177baad4"
     },
     {
@@ -140303,6 +140330,14 @@
       "file": "crates/vibe-cli/src/commands/workspace_tui/log/tests_w6b_remote.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::log::tests_w6b_remote",
       "line": 10,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/log/tests_w6c_closing.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::log::tests_w6c_closing",
+      "line": 8,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
@@ -207115,6 +207150,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-wt/src/git_client/remote_diag.rs",
+      "from_symbol": "vibe_wt::git_client::remote_diag",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-wt/src/git_client/remote_ops.rs",
       "from_symbol": "vibe_wt::git_client::remote_ops",
       "line": 1,
@@ -210820,6 +210863,14 @@
       "file": "crates/vibe-wt/tests/g6b_cli_remote_matrix.rs",
       "from_symbol": "vibe_wt::tests::g6b_cli_remote_matrix",
       "line": 12,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-wt/tests/g6c_human_errors_and_diag.rs",
+      "from_symbol": "vibe_wt::tests::g6c_human_errors_and_diag",
+      "line": 22,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES",
       "verb": "implements"
