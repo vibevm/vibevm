@@ -32,6 +32,12 @@ fn main() -> ExitCode {
     if let Some(exit) = composition::native_helper::entry() {
         return exit;
     }
+    let mut args = std::env::args_os();
+    if args.len() == 2 && args.nth(1).is_some_and(|arg| arg == "--notices") {
+        use commands::tree::tui::ui::editor::syntax::LanguageRegistry;
+        print!("{}", LanguageRegistry::default().third_party_notices());
+        return ExitCode::SUCCESS;
+    }
     composition::native_helper::install();
     // clap's derived builders keep every subcommand's temporaries in one
     // frame, and a debug build of a CLI this wide needs more than the 1 MiB
