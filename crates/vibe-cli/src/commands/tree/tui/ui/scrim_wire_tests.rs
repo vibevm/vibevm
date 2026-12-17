@@ -105,3 +105,33 @@ fn scrim_t3_merges_near_identical_mid_grays_and_keeps_base_exact() {
     assert_eq!(buf[(3, 0)].bg, base);
     assert_eq!(buf[(3, 0)].fg, t3.color(Role::Text));
 }
+
+#[test]
+fn scrim_bridges_short_inter_word_space_gaps_but_leaves_long_runs_clean() {
+    let area = Rect::new(0, 0, 16, 1);
+    let t3 = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let base = t3.color(Role::Base);
+    let text = t3.color(Role::Text);
+    let mut buf = Buffer::empty(area);
+    for x in 0..16 {
+        buf[(x, 0)].set_symbol(" ").set_fg(text).set_bg(base);
+    }
+    // "A  B" (2-space gap: bridged to avoid 8-9 B cursor-move escape), then 10 spaces, then "C".
+    buf[(0, 0)].set_symbol("A");
+    buf[(3, 0)].set_symbol("B");
+    buf[(14, 0)].set_symbol("C");
+
+    let mut cache = ScrimCache::new();
+    assert!(!cache.apply(area, Rect::default(), &mut buf, &t3));
+
+    // Short 2-space gap between A and B inherits A's scrimmed fg (emitted as 2 B spaces, no MoveTo).
+    assert_eq!(buf[(1, 0)].fg, buf[(0, 0)].fg);
+    assert_eq!(buf[(2, 0)].fg, buf[(0, 0)].fg);
+    assert_eq!(buf[(1, 0)].bg, base);
+
+    // Long 10-space gap between B and C stays clean (original fg) so ratatui jumps with 1 MoveTo.
+    for x in 4..14 {
+        assert_eq!(buf[(x, 0)].fg, text);
+        assert_eq!(buf[(x, 0)].bg, base);
+    }
+}

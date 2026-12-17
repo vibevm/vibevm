@@ -102,6 +102,33 @@ fn fingerprint(area: Rect, buf: &Buffer, theme: &Theme) -> u64 {
     hash.finish()
 }
 
+// Printing up to seven spaces with the current pen beats a typical 8–9 byte MoveTo.
+fn bridge_short_gaps(area: Rect, buf: &Buffer, colors: &mut [(Color, Color)]) {
+    let w = usize::from(area.width);
+    for row_idx in 0..usize::from(area.height) {
+        let row = &mut colors[row_idx * w..(row_idx + 1) * w];
+        let mut start = 0;
+        let mut eligible = false;
+        for col in 0..w {
+            let cell = &buf[(area.x + col as u16, area.y + row_idx as u16)];
+            let (fg, bg) = row[col];
+            if fg != cell.fg || bg != cell.bg || cell.modifier.contains(Modifier::DIM) {
+                // Only a second dirty cell closes a gap; never paint row margins.
+                if eligible && (1..=7).contains(&(col - start)) {
+                    let left_fg = row[start - 1].0;
+                    for pair in &mut row[start..col] {
+                        pair.0 = left_fg;
+                    }
+                }
+                start = col + 1;
+                eligible = true;
+            } else if eligible {
+                eligible = bg == row[start - 1].1 && blank_fg_invisible(cell);
+            }
+        }
+    }
+}
+
 struct Entry {
     key: u64,
     colors: Vec<(Color, Color)>,
@@ -130,7 +157,8 @@ impl Entry {
                 .collect()
         } else {
             let mut pen_fg: Option<Color> = None;
-            area.positions()
+            let mut colors: Vec<_> = area
+                .positions()
                 .map(|pos| {
                     let cell = &buf[pos];
                     let bg = if cell.bg == Color::Reset {
@@ -153,7 +181,9 @@ impl Entry {
                     };
                     (fg, bg)
                 })
-                .collect()
+                .collect();
+            bridge_short_gaps(area, buf, &mut colors);
+            colors
         };
         Self { key, colors }
     }
