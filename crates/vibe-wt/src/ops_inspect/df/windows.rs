@@ -22,22 +22,32 @@ use windows_sys::Win32::{
     },
 };
 
+fn open_regular_file(path: &Path) -> Option<(File, Metadata)> {
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || vibe_reflink::is_symlink_or_junction(&meta) {
+        return None;
+    }
+    Some((file, meta))
+}
+
+pub(crate) fn path_identity(path: &Path) -> Option<(u64, [u8; 16])> {
+    let (file, _) = open_regular_file(path)?;
+    identity(&file)
+}
+
 impl Usage {
     pub(super) fn allocated(&mut self, path: &Path, meta: &Metadata) -> u64 {
         self.query_file(path).unwrap_or(meta.len())
     }
 
     fn query_file(&mut self, path: &Path) -> Option<u64> {
-        let file = OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .ok()?;
-        let meta = file.metadata().ok()?;
-        if !meta.is_file() || vibe_reflink::is_symlink_or_junction(&meta) {
-            return None;
-        }
+        let (file, meta) = open_regular_file(path)?;
         let (dev, id) = identity(&file)?;
         if !self.inodes.insert((dev, id)) || meta.len() == 0 {
             return Some(0);
@@ -160,6 +170,18 @@ fn allocated_extents(file: &File, cluster: u64) -> Option<Vec<(u64, u64)>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn path_identity_matches_hardlinks_and_rejects_missing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        let alias = dir.path().join("alias");
+        assert_eq!(super::path_identity(&file), None);
+        std::fs::write(&file, b"small").unwrap();
+        let id = super::path_identity(&file).unwrap();
+        std::fs::hard_link(&file, &alias).unwrap();
+        assert_eq!(super::path_identity(&alias), Some(id));
+    }
+
     #[test]
     fn resident_hardlinks_are_counted_once() {
         let dir = tempfile::tempdir().unwrap();
