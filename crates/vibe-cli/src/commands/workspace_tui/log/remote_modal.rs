@@ -80,8 +80,8 @@ pub(super) fn format_remote_error(
         "publickey",
     ]) {
         (
-            "authentication failed (no password prompt — configure ssh-agent or credential helper)",
-            "ошибка авторизации (без запроса пароля — настройте ssh-agent или credential helper)",
+            "authentication failed — configure ssh-agent or credential helper",
+            "ошибка авторизации — настройте ssh-agent или credential helper",
         )
     } else if has(&[
         "repository not found",
