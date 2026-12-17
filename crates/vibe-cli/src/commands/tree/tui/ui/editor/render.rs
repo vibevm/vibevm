@@ -1,0 +1,195 @@
+#![deny(unsafe_code)]
+
+use super::{Eol, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, wrap::VisualRow};
+use crate::commands::tree::tui::theme::{Theme, Tier};
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use smallvec::SmallVec;
+use std::ops::Range;
+
+pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, buf: &mut Buffer) {
+    w.layout_cache.reset_frame_stats();
+    w.last_cursor_screen = None;
+    let area = area.intersection(buf.area);
+    if area.is_empty() {
+        return;
+    }
+    let total = w.doc.len_lines();
+    let status = w.show_status_bar && area.height >= 2;
+    let height = area.height - u16::from(status);
+    w.page_size = height.into();
+    let right = if w.show_right_margin {
+        w.right_margin.width(theme).min(area.width)
+    } else {
+        0
+    };
+    let gutter = if w.show_gutter {
+        w.gutter.width(total, theme).min(area.width - right)
+    } else {
+        0
+    };
+    let text = Rect::new(area.x + gutter, area.y, area.width - right - gutter, height);
+    let sel = w.selections.primary();
+    let (line, col) = w.doc.line_col(sel.head);
+    // Clear only our pane, including blank gutters, continuations and space below EOF.
+    for y in area.y..area.bottom() {
+        for x in area.x..area.right() {
+            buf[(x, y)].reset();
+        }
+    }
+    let mut y = text.y;
+    let mut vrow = w.scroll_top;
+    let mut number = String::new();
+    while y < text.bottom() {
+        let Some(row) = w.projection.row_at(total, vrow) else {
+            break;
+        };
+        vrow = vrow.saturating_add(1);
+        let VirtualRow::DocLine(index) = row else {
+            let mut label = match row {
+                VirtualRow::Filler { label, .. } => label,
+                VirtualRow::BlockRow { .. } => "[block]".into(),
+                _ => unreachable!(),
+            };
+            if theme.tier() == Tier::T0 {
+                label.retain(|c| c.is_ascii_graphic() || c == ' ');
+            }
+            if text.width > 0 {
+                buf.set_stringn(text.x, y, label, text.width.into(), theme.dim());
+            }
+            y += 1;
+            continue;
+        };
+        if index >= total {
+            break;
+        }
+        let start = w.doc.line_to_char(index);
+        let end = w.doc.line_col_to_char(index, usize::MAX);
+        let mut active = SmallVec::<[Range<usize>; 2]>::new();
+        if w.reveal_policy == RevealPolicy::Cursor {
+            for s in w.selections.iter() {
+                if s.start() < end && s.end() > start && !s.is_empty() {
+                    active.push(s.start().max(start) - start..s.end().min(end) - start);
+                }
+                if (start..=end).contains(&s.head) {
+                    let p = s.head - start;
+                    active.push(p..p);
+                }
+            }
+        }
+        let spans = w.decorations.collect_line(w.doc.rope(), index, theme);
+        let layout = w.layout_cache.get_or_layout(
+            w.doc.rope(),
+            index,
+            &spans,
+            w.reveal_policy,
+            &active,
+            w.wrap_mode,
+            text.width,
+            w.tab_width,
+            theme.text(),
+        );
+        let cursor = (index == line).then(|| layout.raw_to_visual(col));
+        let left = if w.wrap_mode == WrapMode::None {
+            w.scroll_left
+        } else {
+            0
+        };
+        for (sub, visual) in layout.rows.iter().enumerate() {
+            if y >= text.bottom() {
+                break;
+            }
+            if gutter > 0 {
+                let style = w
+                    .gutter
+                    .format_row(&row, sub, Some(line), total, theme, &mut number);
+                buf.set_stringn(area.x, y, &number, gutter.into(), style);
+            }
+            let selected = sel.start().saturating_sub(start)..sel.end().saturating_sub(start);
+            paint_row(
+                buf,
+                Rect::new(text.x, y, text.width, 1),
+                visual,
+                left,
+                selected,
+                theme,
+            );
+            if let Some((r, x)) = cursor
+                && r == sub
+                && x >= left
+                && x - left < text.width
+            {
+                w.last_cursor_screen = Some((text.x + (x - left), y));
+            }
+            y += 1;
+        }
+    }
+    if right > 0 {
+        w.right_margin.render_column(
+            Rect::new(area.right() - right, area.y, right, height),
+            w.projection.total_rows(total),
+            w.scroll_top,
+            vrow.saturating_sub(w.scroll_top),
+            &w.markers,
+            theme,
+            buf,
+        );
+    }
+    if status {
+        let eol = match w.doc.eol() {
+            Eol::Lf => "LF",
+            Eol::CrLf => "CRLF",
+        };
+        let dirty = if w.doc.dirty() { " *" } else { "" };
+        let bar = Rect::new(area.x, text.bottom(), area.width, 1);
+        buf.set_style(bar, theme.status_bar());
+        buf.set_stringn(
+            bar.x,
+            bar.y,
+            format!(" {}:{}  {eol}{dirty}", line + 1, col + 1),
+            bar.width.into(),
+            theme.status_bar(),
+        );
+    }
+}
+
+fn paint_row(
+    buf: &mut Buffer,
+    area: Rect,
+    row: &VisualRow,
+    left: u16,
+    selected: Range<usize>,
+    theme: &Theme,
+) {
+    let mut column = 0usize;
+    let left = usize::from(left);
+    for cell in &row.cells {
+        let at = column;
+        column += usize::from(cell.width);
+        if at >= left + usize::from(area.width) {
+            break;
+        }
+        if at < left || column > left + usize::from(area.width) || cell.width == 0 {
+            continue;
+        }
+        let x = area.x + (at - left) as u16;
+        let style = if !selected.is_empty()
+            && selected.start < cell.raw_char_end
+            && cell.raw_char_start < selected.end
+        {
+            cell.style.patch(theme.selection())
+        } else {
+            cell.style
+        };
+        // A tab's expanded spaces occupy separate terminal cells.
+        let symbol =
+            if cell.grapheme.starts_with(' ') || cell.grapheme.chars().any(char::is_control) {
+                " "
+            } else {
+                &cell.grapheme
+            };
+        buf[(x, area.y)].set_symbol(symbol).set_style(style);
+        for dx in 1..cell.width {
+            buf[(x + dx, area.y)].set_symbol(" ").set_style(style);
+        }
+    }
+}

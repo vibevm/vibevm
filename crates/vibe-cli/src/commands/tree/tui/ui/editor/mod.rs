@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,3 +38,37 @@ pub(crate) mod selection;
 pub(crate) mod undo;
 #[allow(dead_code)]
 pub(crate) mod wrap;
+
+#[allow(dead_code)]
+pub(crate) mod render;
+#[allow(dead_code)]
+pub(crate) mod widget;
+
+#[allow(unused_imports)]
+pub(crate) use self::{
+    clipboard::{ClipboardBridge, ClipboardMode},
+    command::{EditorCommand, EditorPosition},
+    decorations::{
+        DecorationAction, DecorationKind, DecorationProvider, DecorationRegistry, DecorationSpan,
+        DiagnosticSeverity, RevealPolicy,
+    },
+    document::{HistoryEvent, HistorySink, NoopHistorySink, TextDocument},
+    encoding::{EncodingInfo, Eol, OpenClass},
+    gutter::{GutterProvider, LineNumberGutter, LineNumberMode},
+    keymap::{KeyStroke, Keymap},
+    layout_cache::LineLayoutCache,
+    projection::{
+        EditPolicy, FillerMapProjection, IdentityProjection, VirtualInsert, VirtualRow,
+        VirtualRowProjection,
+    },
+    right_margin::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider},
+    selection::{Selection, SelectionSet},
+    widget::{EditorAction, TextEditorWidget},
+    wrap::WrapMode,
+};
+
+#[cfg(test)]
+mod bench_tests;
+#[cfg(test)]
+#[path = "embed_proof.rs"]
+mod embed_proof;
