@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use super::{
     super::{
         Screen, WorkspaceApp,
@@ -485,6 +487,7 @@ fn w1_tier2_release_latency_gate() {
     println!("|---|---:|---:|---:|---:|---:|---|");
     println!("{}", report.rows.join("\n"));
     markdown_tracking::run(&mut report.failures);
-    let failures = report.failures;
+    let mut failures = report.failures;
+    super::editor_rows::run_tier2(&mut failures);
     assert!(failures.is_empty(), "budget violations: {failures:?}");
 }

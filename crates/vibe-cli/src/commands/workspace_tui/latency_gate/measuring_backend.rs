@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use super::super::{WorkspaceApp, event_loop, shell};
 use rat_salsa::Control;
 use ratatui_core::{
@@ -142,14 +144,21 @@ pub(super) fn measure_frame(
     terminal: &mut MeasuredTerminal,
     app: &mut WorkspaceApp,
 ) -> FrameMetrics {
+    measure_draw(terminal, |area, buf| shell::draw(area, buf, app))
+}
+
+pub(super) fn measure_draw<
+    F: FnOnce(ratatui_core::layout::Rect, &mut ratatui_core::buffer::Buffer),
+>(
+    terminal: &mut MeasuredTerminal,
+    draw: F,
+) -> FrameMetrics {
     let backend = terminal.backend_mut();
     backend.counters.reset_counters();
     backend.dirty_cells = 0;
     let start = Instant::now();
     backend.write_all(b"\x1b[?2026h").unwrap();
-    terminal
-        .draw(|f| shell::draw(f.area(), f.buffer_mut(), app))
-        .unwrap();
+    terminal.draw(|f| draw(f.area(), f.buffer_mut())).unwrap();
     terminal.backend_mut().write_all(b"\x1b[?2026l").unwrap();
     Write::flush(terminal.backend_mut()).unwrap();
     let elapsed = start.elapsed();
