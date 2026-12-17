@@ -40,9 +40,20 @@ fn luma(Rgb(r, g, b): Rgb) -> f64 {
     0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
 }
 
+fn snap24(v: u8) -> u8 {
+    ((u16::from(v) + 12) / 24 * 24).min(240) as u8
+}
+
 fn shade(rgb: Rgb, base: Rgb, tier: Tier) -> Color {
+    // Keep Base-painted blanks clean even when Base falls between gray steps.
+    if tier == Tier::T3 && rgb == base {
+        return Color::Rgb(base.0, base.1, base.2);
+    }
     let gray = 0.45 * luma(rgb);
-    let shift = |c: f64| (gray + 0.55 * c).round().clamp(0.0, 255.0) as u8;
+    let shift = |c: f64| {
+        let v = (gray + 0.55 * c).round().clamp(0.0, 255.0) as u8;
+        if tier == Tier::T3 { snap24(v) } else { v }
+    };
     if tier == Tier::T2 {
         tier::quantize_gray_256(shift(luma(base)))
     } else {

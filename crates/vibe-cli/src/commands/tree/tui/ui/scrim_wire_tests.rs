@@ -68,3 +68,40 @@ fn scrim_skips_clean_blanks_preserves_reset_bg_and_coalesces_dirty_blank_fg() {
     assert_eq!(buf_blank[(0, 0)].fg, Color::Rgb(217, 119, 87));
     assert_ne!(buf_glyph[(0, 0)].fg, Color::Rgb(217, 119, 87));
 }
+
+#[test]
+fn scrim_t3_merges_near_identical_mid_grays_and_keeps_base_exact() {
+    let area = Rect::new(0, 0, 4, 1);
+    let t3 = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let base = t3.color(Role::Base);
+    let mut buf = Buffer::empty(area);
+    buf[(0, 0)]
+        .set_symbol("│")
+        .set_fg(t3.color(Role::Border))
+        .set_bg(base);
+    buf[(1, 0)]
+        .set_symbol("●")
+        .set_fg(t3.color(Role::Accent))
+        .set_bg(base);
+    buf[(2, 0)]
+        .set_symbol("m")
+        .set_fg(t3.color(Role::Muted))
+        .set_bg(base);
+    buf[(3, 0)]
+        .set_symbol(" ")
+        .set_fg(t3.color(Role::Text))
+        .set_bg(base);
+
+    let mut cache = ScrimCache::new();
+    assert!(!cache.apply(area, Rect::default(), &mut buf, &t3));
+
+    // Near-identical mid-grays (Border, Accent, Muted) collapse to one T3 gray step.
+    assert_eq!(buf[(0, 0)].fg, buf[(1, 0)].fg);
+    assert_eq!(buf[(1, 0)].fg, buf[(2, 0)].fg);
+    assert!(matches!(buf[(0, 0)].fg, Color::Rgb(_, _, _)));
+
+    // Explicit Role::Base background stays exact so Base-painted blank cells stay clean (0 dirty).
+    assert_eq!(buf[(0, 0)].bg, base);
+    assert_eq!(buf[(3, 0)].bg, base);
+    assert_eq!(buf[(3, 0)].fg, t3.color(Role::Text));
+}
