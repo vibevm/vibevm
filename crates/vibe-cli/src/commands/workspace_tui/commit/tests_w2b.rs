@@ -234,7 +234,7 @@ fn g2b_amend_alt_m_request_invalidation_danger_confirm_and_drift_refusal() {
     assert!(s.message.text().contains("initial"));
     assert!(render(&s, UiLang::En, 160, 36, "Ctrl+S").contains("[x] Amend"));
     s.message = Default::default();
-    s.message.lines = vec!["amended message".into()];
+    s.message.set_lines(vec!["amended message".into()]);
     let original = git(root, &["rev-parse", "HEAD"]);
     key(&mut s, K::Char('s'), M::CONTROL);
     assert!(matches!(s.overlay, Some(Overlay::DangerConfirm(_))));
@@ -287,7 +287,7 @@ fn g2b_hook_failure_opens_multiline_hook_output_modal_and_preserves_selection_an
     }
     let (mut s, rx) = harness(root);
     s.selection.select_all(&["a.txt".into()]);
-    s.message.lines = vec!["feat: test hook".into()];
+    s.message.set_lines(vec!["feat: test hook".into()]);
     key(&mut s, K::Char('s'), M::CONTROL);
     assert!(
         deliver(&mut s, next(&rx))

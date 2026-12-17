@@ -64,7 +64,7 @@ fn g3a_danger_confirm_defaults_to_cancel_plain_amend_copy_and_no_cryptic_summary
         s.selection.resolve_selected_paths(&s.all_paths()),
         selection
     );
-    s.message.lines = vec!["amended once".into()];
+    s.message.set_lines(vec!["amended once".into()]);
     let original = git(root, &["rev-parse", "HEAD"]);
     key(&mut s, K::Char('s'), M::CONTROL);
     let modal = render(&s, UiLang::En, 160, 38, "Ctrl+S");
@@ -117,7 +117,7 @@ fn g3a_hook_failure_clean_copy_and_unversioned_no_duplicate_files() {
         tree.contains("Unversioned files (2)") && !tree.contains("Unversioned files (2 files)")
     );
     s.selection.select_all(&["a.txt".into()]);
-    s.message.lines = vec!["hook check".into()];
+    s.message.set_lines(vec!["hook check".into()]);
     let original = git(root, &["rev-parse", "HEAD"]);
     key(&mut s, K::Char('s'), M::CONTROL);
     assert!(deliver(&mut s, next(&rx)).is_err());

@@ -180,7 +180,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
         "{narrow}"
     );
     assert_eq!(state.message_height(34), 7);
-    state.message.lines = vec!["body".into(); 30];
+    state.message.set_lines(vec!["body".into(); 30]);
     assert_eq!(state.message_height(34), 11);
     assert!(state.message_height(20) >= 7);
 }

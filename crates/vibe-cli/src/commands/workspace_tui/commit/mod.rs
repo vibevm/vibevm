@@ -20,6 +20,7 @@ use modals::*;
 mod cache;
 mod diff_render;
 mod input;
+mod message_buf;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -33,8 +34,8 @@ mod ops;
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::tree::tui::theme::{Theme, Tier};
 pub(crate) use input::CommitAction;
-use input::CommitMessageBuf;
 use jobs::*;
+use message_buf::CommitMessageBuf;
 use ops::*;
 use ratatui_core::text::Line;
 use render::{Row, clean_text, status};
@@ -439,9 +440,6 @@ impl CommitScreenState {
         }
         selector || self.busy
     }
-}
-
-impl CommitScreenState {
     fn build_rows(&self) -> Vec<Row> {
         let Some(s) = &self.snapshot else {
             return vec![];

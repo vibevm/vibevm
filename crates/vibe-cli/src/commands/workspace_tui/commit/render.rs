@@ -68,7 +68,7 @@ impl CommitScreenState {
         if height < 20 {
             return 6.min(height.saturating_sub(8));
         }
-        (self.message.lines.len().min(u16::MAX as usize) as u16 + 2)
+        (self.message.line_count().min(u16::MAX as usize - 2) as u16 + 2)
             .clamp(7, (height / 3).max(7))
             .min(height.saturating_sub(8))
     }
@@ -487,26 +487,8 @@ impl CommitScreenState {
             });
         let inner = block.inner(areas[1]);
         block.render(areas[1], buf);
-        let offset = self
-            .message
-            .row
-            .saturating_sub(inner.height.saturating_sub(1) as usize);
-        let mut lines = self.message.lines.clone();
-        if self.focus == CommitFocus::Message {
-            let byte = lines[self.message.row]
-                .char_indices()
-                .nth(self.message.col)
-                .map_or(lines[self.message.row].len(), |(i, _)| i);
-            lines[self.message.row].insert(byte, '|');
-        }
-        Paragraph::new(
-            lines
-                .into_iter()
-                .skip(offset)
-                .map(|s| Line::raw(clean_text(&s)))
-                .collect::<Vec<_>>(),
-        )
-        .render(inner, buf);
+        self.message
+            .draw(inner, buf, theme, self.focus == CommitFocus::Message);
         Paragraph::new(btn_lines)
             .style(if disabled.is_some() {
                 theme.dim()

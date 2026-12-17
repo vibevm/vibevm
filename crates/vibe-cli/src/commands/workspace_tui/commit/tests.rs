@@ -462,7 +462,9 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
     state.load_sync_for_test(dir.path());
     state.grouping = CommitGrouping::Flat;
     state.collapsed.remove("untracked");
-    state.message.lines = vec!["Reject expired refresh tokens.".into()];
+    state
+        .message
+        .set_lines(vec!["Reject expired refresh tokens.".into()]);
     let snapshot = state.snapshot.as_mut().unwrap();
     snapshot.place_id = "wt1".into();
     snapshot.repo.branch = Some("feat/auth".into());

@@ -256,7 +256,7 @@ impl ConflictResolverModal {
         if let Some(mut editor) = self.editor.take() {
             if key.code == K::Esc || (key.code == K::Char('e') && key.modifiers == M::CONTROL) {
                 let c = &mut self.chunks[self.cursor];
-                c.result = editor.lines;
+                c.result = editor.lines_vec();
                 c.resolved = !has_markers(&c.result);
                 self.states[self.cursor] = if c.resolved {
                     ResolvedEdited
@@ -329,11 +329,7 @@ impl ConflictResolverModal {
             K::Char('e') => {
                 if let Some(c) = self.chunks.get_mut(self.cursor) {
                     let mut editor = CommitMessageBuf::default();
-                    editor.lines = if c.result.is_empty() {
-                        vec![String::new()]
-                    } else {
-                        c.result.clone()
-                    };
+                    editor.set_lines(c.result.clone());
                     self.horiz_scroll = 0;
                     self.pane = 1;
                     self.editor = Some(editor);
@@ -468,7 +464,9 @@ impl ConflictResolverModal {
         for (i, c) in self.chunks.iter().enumerate() {
             let selected = i == self.cursor;
             let editor = self.editor.as_ref().filter(|_| selected);
-            let result = editor.map_or(&c.result, |e| &e.lines);
+            let edited = editor.map(CommitMessageBuf::lines_vec);
+            let result = edited.as_ref().unwrap_or(&c.result);
+            let cursor = editor.map(CommitMessageBuf::cursor_row_col);
             let text = match pane {
                 0 => &c.ours,
                 2 => &c.theirs,
@@ -508,8 +506,8 @@ impl ConflictResolverModal {
                     },
                 ));
             }
-            if let Some(e) = editor {
-                selected_row = lines.len() + e.row;
+            if let Some((row, _)) = cursor {
+                selected_row = lines.len() + row;
             }
             let height = c.ours.len().max(c.theirs.len()).max(result.len());
             for row in 0..height {
@@ -520,8 +518,8 @@ impl ConflictResolverModal {
                 number += 1;
                 let mut s = clean_text(s);
                 if pane == 1 {
-                    if let Some(e) = editor.filter(|e| e.row == row) {
-                        let at = s.char_indices().nth(e.col).map_or(s.len(), |(b, _)| b);
+                    if let Some((_, col)) = cursor.filter(|&(r, _)| r == row) {
+                        let at = s.char_indices().nth(col).map_or(s.len(), |(b, _)| b);
                         s.insert(at, '|');
                     }
                 }
