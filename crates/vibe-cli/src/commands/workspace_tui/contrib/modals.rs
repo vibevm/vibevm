@@ -5,12 +5,12 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, DangerModalState, DangerOutcome, SegmentedSwitch},
+        ui::{DangerModal, DangerModalState, DangerOutcome, SegmentedSwitch, Window},
     },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui_widgets::{block::Block, clear::Clear, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use std::collections::BTreeSet;
 
 #[derive(Clone)]
@@ -324,18 +324,27 @@ pub(super) fn draw_with_hits(
         .render(area, buf, theme, state);
         return;
     }
-    let popup = Rect::new(
-        area.x + area.width / 10,
-        area.y + area.height / 8,
-        area.width.saturating_mul(8) / 10,
-        area.height.saturating_mul(3) / 4,
+    let compact = |size: u16, cap: u16| size.min(cap).min(size.saturating_sub(2).max(1));
+    let (w, h) = match modal {
+        Modal::Name { .. } => (compact(area.width, 64), compact(area.height, 9)),
+        Modal::Add { .. } => (compact(area.width, 72), compact(area.height, 13)),
+        Modal::Scan { .. } | Modal::Members { .. } => (
+            area.width.saturating_mul(8) / 10,
+            area.height.saturating_mul(3) / 4,
+        ),
+        Modal::Danger { .. } => return,
+    };
+    let inner = Window::centered(
+        area,
+        buf,
+        Line::styled(
+            lang.tr(" Contributor editor ", " Редактор контрибьютора "),
+            theme.title(),
+        ),
+        w,
+        h,
+        theme,
     );
-    Clear.render(popup, buf);
-    let block = Block::bordered()
-        .style(theme.panel())
-        .title(lang.tr(" Contributor editor ", " Редактор контрибьютора "));
-    let inner = block.inner(popup);
-    block.render(popup, buf);
     let button = |label: &str, active: bool| {
         Line::styled(
             format!("[ {label} ]"),
@@ -502,3 +511,7 @@ pub(super) fn draw_with_hits(
         buf,
     );
 }
+
+#[cfg(test)]
+#[path = "tests_w2c_modals.rs"]
+mod tests_w2c_modals;

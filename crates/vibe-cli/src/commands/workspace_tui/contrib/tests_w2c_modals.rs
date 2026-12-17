@@ -1,0 +1,82 @@
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier},
+};
+
+use super::{Modal, draw_with_hits};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::{
+        theme::{PaletteName, Theme, Tier},
+        ui::hit_map::{HitMap, HitTarget},
+    },
+    workspace_tui::contrib::ContribState,
+};
+
+fn seed_backdrop(area: Rect) -> Buffer {
+    let mut buf = Buffer::empty(area);
+    for pos in area.positions() {
+        buf[pos]
+            .set_symbol("b")
+            .set_fg(Color::Rgb(210, 90, 60))
+            .set_bg(Color::Rgb(35, 55, 115));
+    }
+    buf
+}
+
+#[test]
+fn contrib_name_modal_shrinks_to_content_scrims_backdrop_and_uses_modal_surface() {
+    let area = Rect::new(0, 0, 120, 36);
+    let state = ContribState::default();
+    let modal = Modal::Name {
+        rename: false,
+        value: "core".into(),
+        focus: 0,
+    };
+
+    let t3 = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let mut buf = seed_backdrop(area);
+    let mut hits = HitMap::default();
+    draw_with_hits(&modal, &state, area, &mut buf, &t3, UiLang::En, &mut hits);
+
+    assert_eq!(hits.hit(0, 0), Some(HitTarget::Block));
+    assert_eq!(buf[(2, 2)].symbol(), "b");
+    assert_ne!(buf[(2, 2)].fg, Color::Rgb(210, 90, 60));
+    assert_ne!(buf[(2, 2)].bg, Color::Rgb(35, 55, 115));
+    for pos in area.positions() {
+        assert!(!buf[pos].modifier.contains(Modifier::DIM));
+    }
+    // Compact popup (< 75% height): row 5 is still backdrop while center is raised modal surface.
+    assert_eq!(buf[(60, 5)].symbol(), "b");
+    assert_eq!(buf[(60, 18)].bg, Color::Rgb(43, 42, 38));
+
+    let t0_utf8 = Theme::new(PaletteName::MisanthropicDark, Tier::T0).with_unicode_frames(true);
+    let mut buf = seed_backdrop(area);
+    let mut hits = HitMap::default();
+    draw_with_hits(
+        &modal,
+        &state,
+        area,
+        &mut buf,
+        &t0_utf8,
+        UiLang::En,
+        &mut hits,
+    );
+    assert!(area.positions().any(|p| buf[p].symbol() == "╔"));
+    assert_eq!(buf[(2, 2)].fg, Color::Rgb(210, 90, 60));
+
+    let t0_ascii = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    let mut buf = seed_backdrop(area);
+    let mut hits = HitMap::default();
+    draw_with_hits(
+        &modal,
+        &state,
+        area,
+        &mut buf,
+        &t0_ascii,
+        UiLang::En,
+        &mut hits,
+    );
+    assert!(area.positions().any(|p| buf[p].symbol() == "="));
+}

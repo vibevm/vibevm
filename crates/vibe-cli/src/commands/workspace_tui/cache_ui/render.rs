@@ -5,7 +5,7 @@ use crate::commands::{
     tree::tui::{
         theme::Theme,
         ui::{
-            Column, DangerModal, DataTable, Width, format_bytes,
+            Column, DangerModal, DataTable, Width, Window, format_bytes,
             hit_map::{HitMap, HitTarget},
         },
     },
@@ -307,23 +307,21 @@ impl CacheUi {
         let Some(repo) = self.snapshot.repos.get(w.repo) else {
             return;
         };
-        let width = area.width.min(90);
-        let height = area.height.min(23);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
+        if area.width < 4 || area.height < 4 {
+            return;
+        }
+        let title = lang.tr(
+            "Restore / Migrate Repository",
+            "Восстановление / перенос репозитория",
         );
-        Clear.render(popup, buf);
-        let block = Block::bordered()
-            .title(lang.tr(
-                "Restore / Migrate Repository",
-                "Восстановление / перенос репозитория",
-            ))
-            .style(theme.surface());
-        let inner = block.inner(popup);
-        block.render(popup, buf);
+        let inner = Window::centered(
+            area,
+            buf,
+            Line::styled(format!(" {title} "), theme.title()),
+            area.width.min(90),
+            area.height.min(23),
+            theme,
+        );
         let ready = repo.packages.iter().filter(|p| p.archive_present).count();
         let account = self.snapshot.accounts.get(w.account).map_or(
             lang.tr("No configured accounts", "Нет настроенных аккаунтов"),

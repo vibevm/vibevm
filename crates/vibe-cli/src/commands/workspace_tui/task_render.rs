@@ -28,8 +28,9 @@ fn render_impl(
     hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
 ) {
     if let Some(gate) = &runner.gate {
-        use ratatui_core::widgets::Widget;
-        use ratatui_widgets::{block::Block, borders::BorderType, clear::Clear};
+        if area.width < 8 || area.height < 6 {
+            return;
+        }
         let danger = gate.summary.kind.destructive();
         let title = if danger {
             lang.tr(
@@ -41,31 +42,26 @@ fn render_impl(
         };
         let width = area.width.min(84);
         let height = area.height.min(16);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
-        Clear.render(popup, buf);
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .style(theme.panel())
-            .border_style(if danger {
-                theme.danger_border()
-            } else {
-                theme.border()
-            })
-            .title(Line::styled(
+        let inner = Window::centered_with(
+            area,
+            buf,
+            Line::styled(
                 title,
                 if danger {
                     theme.danger_badge()
                 } else {
                     theme.title()
                 },
-            ));
-        let inner = block.inner(popup);
-        block.render(popup, buf);
+            ),
+            width,
+            height,
+            if danger {
+                theme.danger_border()
+            } else {
+                theme.border()
+            },
+            theme,
+        );
         if inner.is_empty() {
             return;
         }
@@ -117,12 +113,15 @@ fn render_impl(
             )
             .into(),
         );
+        let action_width = Line::raw(rows[action_row].as_str()).width() as u16;
+        let action_offset = inner.width.saturating_sub(action_width) / 2;
         for (row, text) in rows.iter().take(inner.height as usize).enumerate() {
+            let offset = if row == action_row { action_offset } else { 0 };
             buf.set_stringn(
-                inner.x,
+                inner.x + offset,
                 inner.y + row as u16,
                 text,
-                inner.width as usize,
+                (inner.width - offset) as usize,
                 if row == 0 && summary.kind.destructive() {
                     theme.danger()
                 } else {
@@ -141,7 +140,7 @@ fn render_impl(
                 (lang.tr("Yes, approve", "Да, разрешить"), true),
             ] {
                 if let Some(byte) = text.find(label) {
-                    let x = Line::raw(&text[..byte]).width() as u16;
+                    let x = action_offset + Line::raw(&text[..byte]).width() as u16;
                     let width = Line::raw(label).width() as u16;
                     if x.saturating_add(width) <= inner.width {
                         hits.push(
