@@ -3,6 +3,10 @@
 
 use std::ops::Range;
 
+pub(crate) const SYNTAX_PRIORITY: u8 = 20;
+pub(crate) const DIALECT_PRIORITY: u8 = 40;
+pub(crate) const INTERACTIVE_PRIORITY: u8 = 100;
+
 use ratatui_core::style::Style;
 use ropey::Rope;
 use smallvec::SmallVec;
