@@ -3,12 +3,10 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use crate::commands::tree::tui::ui::Window;
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Span, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
-use ratatui_widgets::{
-    block::Block,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 fn short_ref(s: &str) -> String {
     clean_text(
         s.strip_prefix("refs/heads/")
@@ -350,25 +348,24 @@ impl CommitScreenState {
             ),
         };
         let modal = modal_rect(area, &text);
-        ratatui_widgets::clear::Clear.render(modal, buf);
-        let block = Block::bordered()
-            .title(title)
-            .style(theme.panel())
-            .border_style(if matches!(overlay, Overlay::DangerConfirm(_)) {
-                theme.danger()
-            } else {
-                theme.accent()
-            });
-        let inner = block.inner(modal);
-        block.render(modal, buf);
+        let danger = matches!(overlay, Overlay::DangerConfirm(_));
+        let inner = Window::centered_with(
+            area, buf,
+            Line::styled(format!(" {title} "), if danger { theme.danger_badge() } else { theme.title() }),
+            modal.width, modal.height,
+            if danger { theme.danger_border() } else { theme.border() }, theme,
+        );
         let scroll = if let Overlay::HookOutput { scroll, .. } = overlay {
             *scroll
         } else {
             0
         };
-        let danger = matches!(overlay, Overlay::DangerConfirm(_));
-        let body = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(u16::from(danger)));
+        let mut body = inner;
+        if danger {
+            body.height = inner.height.saturating_sub(if inner.height >= 4 { 2 } else { 1 });
+        }
         Paragraph::new(text)
+            .style(theme.modal_surface())
             .scroll((scroll, 0))
             .wrap(Wrap { trim: false })
             .render(body, buf);
@@ -377,13 +374,11 @@ impl CommitScreenState {
             let focused = theme.row_selection();
             let cancel = if c.confirm_focused { theme.text() } else { focused };
             let accept = if c.confirm_focused { focused } else { theme.danger() };
-            let buttons = Line::from(vec![
-                Span::styled(format!("[ {} ]", l.tr("Cancel", "Отмена")), cancel),
-                Span::raw("  "),
-                Span::styled(format!("[ {action} ]"), accept),
-            ]);
+            let cancel = Span::styled(format!("[ {} ]", l.tr("Cancel", "Отмена")), cancel);
+            let accept = Span::styled(format!("[ {action} ]"), accept);
+            let buttons = Line::from(vec![cancel, Span::raw("  "), accept]).centered();
             if inner.height > 0 {
-                Paragraph::new(buttons).render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
+                Paragraph::new(buttons).style(theme.modal_surface()).render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
             }
         }
     }

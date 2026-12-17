@@ -2,8 +2,8 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use ratatui_core::widgets::Widget;
-use ratatui_widgets::clear::Clear;
+use crate::commands::tree::tui::ui::Window;
+use ratatui_core::text::Line;
 use vibe_wt::git_client::{PushPreview, PushRemoteOptions};
 
 pub(super) fn redact_remote_url(raw: &str) -> String {
@@ -212,27 +212,20 @@ impl PushModalState {
         };
         let w = area.width.min(108);
         let h = area.height.min(23);
-        let r = Rect::new(
-            area.x + (area.width - w) / 2,
-            area.y + (area.height - h) / 2,
+        let inner = Window::centered_with(
+            area,
+            b,
+            Line::styled(
+                format!(" {} ", render::caption(&title, t)),
+                if force { t.danger_badge() } else { t.title() },
+            ),
             w,
             h,
+            if force { t.danger_border() } else { t.border() },
+            t,
         );
-        if r.is_empty() {
-            return;
-        }
-        Clear.render(r, b);
-        let inner = frame(r, b, t, &render::caption(&title, t));
         if inner.is_empty() {
             return;
-        }
-        if force {
-            for y in [r.y, r.bottom() - 1] {
-                b.set_style(Rect::new(r.x, y, w, 1), t.danger());
-            }
-            for x in [r.x, r.right() - 1] {
-                b.set_style(Rect::new(x, r.y, 1, h), t.danger());
-            }
         }
         let mut y = 0;
         let mut row = |text: &str, style| {

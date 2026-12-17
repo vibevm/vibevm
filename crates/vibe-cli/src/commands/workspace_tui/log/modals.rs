@@ -2,9 +2,13 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use crate::commands::tree::tui::ui::Window;
 use Overlay::*;
 use input::moved;
-use ratatui_core::widgets::Widget;
+use ratatui_core::{
+    text::{Line, Span},
+    widgets::Widget,
+};
 use ratatui_widgets::clear::Clear;
 pub(super) enum Overlay {
     PushPreview(remote_modal::PushModalState),
@@ -342,33 +346,39 @@ impl Overlay {
                 usize::MAX,
             ),
         };
-        let diff = matches!(self, Diff(..) | HistoryDanger(..) | RebaseEditor(..));
-        let w = if diff { area.width } else { area.width.min(68) };
-        let h = if diff {
-            area.height
+        let diff = matches!(self, Diff(..) | RebaseEditor(..));
+        let caption = render::caption(title, t);
+        let mut inner = if diff {
+            Clear.render(area, b);
+            frame(area, b, t, &caption)
         } else {
-            area.height.min(lines.len() as u16 + 4)
+            let w = area.width.min(if matches!(self, HistoryDanger(_)) {
+                84
+            } else {
+                68
+            });
+            let h = area.height.min(lines.len() as u16 + 4);
+            let danger = matches!(self, DeleteTag(..) | UndoConfirm(..))
+                || matches!(self, HistoryDanger(m) if !m.blocked());
+            Window::centered_with(
+                area,
+                b,
+                Line::styled(
+                    format!(" {caption} "),
+                    if danger { t.danger_badge() } else { t.title() },
+                ),
+                w,
+                h,
+                if danger {
+                    t.danger_border()
+                } else {
+                    t.border()
+                },
+                t,
+            )
         };
-        let r = Rect::new(
-            area.x + (area.width - w) / 2,
-            area.y + (area.height - h) / 2,
-            w,
-            h,
-        );
-        Clear.render(r, b);
-        let mut inner = frame(r, b, t, &render::caption(title, t));
-        if r.is_empty() || inner.is_empty() {
+        if inner.is_empty() {
             return;
-        }
-        if matches!(self, DeleteTag(..) | UndoConfirm(..))
-            || matches!(self,HistoryDanger(m) if !m.blocked())
-        {
-            for y in [r.y, r.y + r.height - 1] {
-                b.set_style(Rect::new(r.x, y, r.width, 1), t.danger());
-            }
-            for x in [r.x, r.x + r.width - 1] {
-                b.set_style(Rect::new(x, r.y, 1, r.height), t.danger());
-            }
         }
         if let DeleteTag(_, _, yes) | UndoConfirm(_, _, yes) = self {
             let action = if matches!(self, DeleteTag(..)) {
@@ -423,27 +433,36 @@ fn buttons(
     yes: bool,
     enabled: bool,
 ) {
-    let (left, right) = render::split(r, 14);
     let cancel = l.tr("[ Cancel ]", "[ Отмена ]");
-    let cursor = |active| if active { ">" } else { " " };
-    line(
-        left,
-        y,
-        b,
-        if yes { t.text() } else { t.selection() },
-        &format!("{} {cancel}", cursor(!yes)),
-    );
-    line(
-        right,
-        y,
-        b,
-        if !enabled {
-            t.dim()
-        } else if yes {
-            t.selection()
-        } else {
-            t.danger()
-        },
-        &format!("{} {action}", cursor(yes)),
-    );
+    let cancel = if yes {
+        cancel.into()
+    } else {
+        format!("> {cancel}")
+    };
+    let action = if yes {
+        format!("> {action}")
+    } else {
+        action.into()
+    };
+    let action_style = if !enabled {
+        t.dim()
+    } else if yes {
+        t.selection()
+    } else {
+        t.danger()
+    };
+    let cancel = Span::styled(cancel, if yes { t.text() } else { t.selection() });
+    let action = Span::styled(action, action_style);
+    let gap = if cancel.width() + action.width() + 4 <= r.width as usize {
+        "    "
+    } else {
+        "  "
+    };
+    Line::from(vec![cancel, Span::raw(gap), action])
+        .centered()
+        .render(Rect::new(r.x, r.y + y, r.width, 1), b);
 }
+
+#[cfg(test)]
+#[path = "tests_w2c_modals.rs"]
+mod tests_w2c_modals;

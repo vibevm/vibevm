@@ -3,13 +3,10 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use crate::commands::tree::tui::ui::Window;
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Span, widgets::Widget};
 use ratatui_crossterm::crossterm::event::KeyCode as K;
-use ratatui_widgets::{
-    block::Block,
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use vibe_wt::git_client::{
     FetchOptions, PullOptions, PushPreview, PushRemoteOptions, fetch_remote, preview_push,
     pull_remote, push_remote,
@@ -227,24 +224,33 @@ impl CommitPushModal {
         let mut modal = modal_rect(area, &text);
         if force {
             modal.height = (modal.height + 2).min(area.height);
-            modal.y = area.y + (area.height - modal.height) / 2;
         }
-        Clear.render(modal, buf);
-        let block = Block::bordered()
-            .style(theme.panel())
-            .title(title)
-            .border_style(if force {
-                theme.danger()
+        let mut body = Window::centered_with(
+            area,
+            buf,
+            Line::styled(
+                format!(" {title} "),
+                if force {
+                    theme.danger_badge()
+                } else {
+                    theme.title()
+                },
+            ),
+            modal.width,
+            modal.height,
+            if force {
+                theme.danger_border()
             } else {
-                theme.accent()
-            });
-        let mut body = block.inner(modal);
-        block.render(modal, buf);
+                theme.border()
+            },
+            theme,
+        );
         let mut footer = body;
         footer.height = body.height.min(if force { 3 } else { 2 });
         body.height -= footer.height;
         footer.y += body.height;
         Paragraph::new(text)
+            .style(theme.modal_surface())
             .wrap(Wrap { trim: false })
             .scroll((self.scroll, 0))
             .render(body, buf);
@@ -273,20 +279,25 @@ impl CommitPushModal {
         } else {
             theme.text()
         };
-        lines.push(Line::from(vec![
-            Span::styled(label, cancel),
-            Span::raw("  "),
-            Span::styled(
-                match (force, self.confirm) {
-                    (true, true) => "> [ Force push ]",
-                    (true, false) => "[ Force push ]",
-                    (false, true) => "> [ Push ]",
-                    (false, false) => "[ Push ]",
-                },
-                push,
-            ),
-        ]));
-        Paragraph::new(lines).render(footer, buf);
+        lines.push(
+            Line::from(vec![
+                Span::styled(label, cancel),
+                Span::raw("  "),
+                Span::styled(
+                    match (force, self.confirm) {
+                        (true, true) => "> [ Force push ]",
+                        (true, false) => "[ Force push ]",
+                        (false, true) => "> [ Push ]",
+                        (false, false) => "[ Push ]",
+                    },
+                    push,
+                ),
+            ])
+            .centered(),
+        );
+        Paragraph::new(lines)
+            .style(theme.modal_surface())
+            .render(footer, buf);
     }
 }
 impl CommitScreenState {
