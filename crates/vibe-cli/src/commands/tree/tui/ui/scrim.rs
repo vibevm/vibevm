@@ -118,18 +118,27 @@ impl Entry {
                 })
                 .collect()
         } else {
+            let mut pen_fg: Option<Color> = None;
             area.positions()
                 .map(|pos| {
                     let cell = &buf[pos];
-                    let fg = if blank_fg_invisible(cell) {
-                        cell.fg
-                    } else {
-                        shade(resolve(cell.fg, text), base, tier)
-                    };
                     let bg = if cell.bg == Color::Reset {
                         Color::Reset
                     } else {
                         shade(resolve(cell.bg, base), base, tier)
+                    };
+                    let shade_fg = || shade(resolve(cell.fg, text), base, tier);
+                    let fg = if blank_fg_invisible(cell) {
+                        // Clean spaces emit nothing; dirty ones can reuse the active pen.
+                        if bg == cell.bg && !cell.modifier.contains(Modifier::DIM) {
+                            cell.fg
+                        } else {
+                            *pen_fg.get_or_insert_with(shade_fg)
+                        }
+                    } else {
+                        let shaded = shade_fg();
+                        pen_fg = Some(shaded);
+                        shaded
                     };
                     (fg, bg)
                 })

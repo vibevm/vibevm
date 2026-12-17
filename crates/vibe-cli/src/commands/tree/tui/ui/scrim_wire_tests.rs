@@ -8,7 +8,7 @@ use super::scrim::ScrimCache;
 use crate::commands::tree::tui::theme::{PaletteName, Role, Theme, Tier};
 
 #[test]
-fn scrim_skips_invisible_blank_fg_and_preserves_reset_bg_while_shading_visible_cells() {
+fn scrim_skips_clean_blanks_preserves_reset_bg_and_coalesces_dirty_blank_fg() {
     let area = Rect::new(0, 0, 6, 2);
     let exclude = Rect::new(5, 1, 1, 1);
     let t3 = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
@@ -19,7 +19,7 @@ fn scrim_skips_invisible_blank_fg_and_preserves_reset_bg_while_shading_visible_c
     buf[(0, 0)].set_symbol(" ").set_fg(Color::Rgb(217, 119, 87));
     // (1, 0): visible glyph on default terminal Reset background -> fg scrimmed, bg stays Reset.
     buf[(1, 0)].set_symbol("A").set_fg(Color::Rgb(217, 119, 87));
-    // (2, 0): plain space on colored selection bar -> bg scrimmed, invisible fg unchanged.
+    // (2, 0): plain space on colored selection bar (bg changes) -> bg scrimmed, fg coalesces to active pen.
     buf[(2, 0)]
         .set_symbol(" ")
         .set_fg(Color::Rgb(217, 119, 87))
@@ -29,7 +29,7 @@ fn scrim_skips_invisible_blank_fg_and_preserves_reset_bg_while_shading_visible_c
         .set_symbol(" ")
         .set_fg(Color::Rgb(217, 119, 87))
         .set_style(ratatui_core::style::Style::new().add_modifier(Modifier::REVERSED));
-    // (4, 0): plain space with DIM on Reset background -> DIM stripped, colors unchanged.
+    // (4, 0): plain space with DIM on Reset background -> DIM stripped, fg coalesced to pen, bg stays Reset.
     buf[(4, 0)]
         .set_symbol(" ")
         .set_style(ratatui_core::style::Style::new().add_modifier(Modifier::DIM));
@@ -42,7 +42,8 @@ fn scrim_skips_invisible_blank_fg_and_preserves_reset_bg_while_shading_visible_c
     assert_ne!(buf[(1, 0)].fg, Color::Rgb(217, 119, 87));
     assert_eq!(buf[(1, 0)].bg, Color::Reset);
 
-    assert_eq!(buf[(2, 0)].fg, Color::Rgb(217, 119, 87));
+    // Dirty blank space coalesces fg to the preceding visible cell's scrimmed pen (zero SGR toggle).
+    assert_eq!(buf[(2, 0)].fg, buf[(1, 0)].fg);
     assert_ne!(buf[(2, 0)].bg, t3.color(Role::Accent));
     assert_ne!(buf[(2, 0)].bg, Color::Reset);
 
@@ -50,6 +51,7 @@ fn scrim_skips_invisible_blank_fg_and_preserves_reset_bg_while_shading_visible_c
     assert_eq!(buf[(3, 0)].bg, Color::Reset);
 
     assert!(!buf[(4, 0)].modifier.contains(Modifier::DIM));
+    assert_eq!(buf[(4, 0)].fg, buf[(3, 0)].fg);
     assert_eq!(buf[(4, 0)].bg, Color::Reset);
 
     // Fingerprint must distinguish a plain space from a visible glyph at the same (fg, bg).
