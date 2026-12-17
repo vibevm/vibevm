@@ -20,7 +20,7 @@ pub(crate) fn frame(area: Rect, buf: &mut Buffer, theme: &Theme, title: &str) ->
     let mut block = Block::bordered()
         .border_type(BorderType::Rounded)
         .title(title)
-        .style(theme.surface());
+        .style(theme.panel());
     if theme.tier() == Tier::T0 {
         block = block.border_set(ASCII_BORDER);
     }
@@ -397,3 +397,7 @@ fn rows_with_options(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "branch_tree_panel_tests.rs"]
+mod branch_tree_panel_tests;
