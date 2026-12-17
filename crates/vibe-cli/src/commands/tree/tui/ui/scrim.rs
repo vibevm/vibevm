@@ -102,7 +102,7 @@ fn fingerprint(area: Rect, buf: &Buffer, theme: &Theme) -> u64 {
     hash.finish()
 }
 
-// Printing up to seven spaces with the current pen beats a typical 8–9 byte MoveTo.
+// Printing up to eight spaces with the current pen matches or beats a typical 8–9 byte MoveTo.
 fn bridge_short_gaps(area: Rect, buf: &Buffer, colors: &mut [(Color, Color)]) {
     let w = usize::from(area.width);
     for row_idx in 0..usize::from(area.height) {
@@ -114,7 +114,7 @@ fn bridge_short_gaps(area: Rect, buf: &Buffer, colors: &mut [(Color, Color)]) {
             let (fg, bg) = row[col];
             if fg != cell.fg || bg != cell.bg || cell.modifier.contains(Modifier::DIM) {
                 // Only a second dirty cell closes a gap; never paint row margins.
-                if eligible && (1..=7).contains(&(col - start)) {
+                if eligible && (1..=8).contains(&(col - start)) {
                     let left_fg = row[start - 1].0;
                     for pair in &mut row[start..col] {
                         pair.0 = left_fg;

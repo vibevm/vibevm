@@ -69,3 +69,33 @@ fn history_danger_shrinks_to_content_scrims_backdrop_and_uses_modal_surface() {
     delete.draw(area, &mut buf, &t0_ascii, UiLang::En, &state);
     assert!(area.positions().any(|p| buf[p].symbol() == "="));
 }
+
+#[test]
+fn log_menu_popup_fits_rows_without_trailing_empty_lines() {
+    let area = Rect::new(0, 0, 120, 36);
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let state = LogScreenState::default();
+    let menu = Overlay::Menu(0);
+    let mut buf = seed_backdrop(area);
+    menu.draw(area, &mut buf, &theme, UiLang::En, &state);
+
+    let bottom_border_y = (0..area.height)
+        .rev()
+        .find(|&y| (0..area.width).any(|x| buf[(x, y)].symbol() == "╰"))
+        .expect("bottom border of Menu popup");
+    let left_x = (0..area.width)
+        .find(|&x| buf[(x, bottom_border_y)].symbol() == "╰")
+        .expect("left border of Menu popup");
+    let right_x = (0..area.width)
+        .rev()
+        .find(|&x| buf[(x, bottom_border_y)].symbol() == "╯")
+        .expect("right border of Menu popup");
+
+    // Last interior row directly above the bottom border must contain non-space menu text.
+    let last_row_has_text =
+        ((left_x + 1)..right_x).any(|x| buf[(x, bottom_border_y - 1)].symbol() != " ");
+    assert!(
+        last_row_has_text,
+        "Menu popup should fit its rows tightly without wasted trailing empty rows"
+    );
+}

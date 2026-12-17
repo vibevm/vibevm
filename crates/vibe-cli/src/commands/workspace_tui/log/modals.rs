@@ -357,7 +357,8 @@ impl Overlay {
             } else {
                 68
             });
-            let h = area.height.min(lines.len() as u16 + 4);
+            let extra_rows = if matches!(self, Menu(_)) { 2 } else { 4 };
+            let h = area.height.min(lines.len() as u16 + extra_rows);
             let danger = matches!(self, DeleteTag(..) | UndoConfirm(..))
                 || matches!(self, HistoryDanger(m) if !m.blocked());
             Window::centered_with(
