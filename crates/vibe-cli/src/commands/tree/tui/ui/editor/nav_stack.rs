@@ -43,15 +43,32 @@ impl NavigationStack {
         self.back.push_back(loc);
     }
 
+    pub(crate) fn remove_path(&mut self, path: &std::path::Path) {
+        self.back.retain(|loc| loc.path != path);
+        self.forward.retain(|loc| loc.path != path);
+    }
+    pub(crate) fn pop_back_raw(&mut self) -> Option<NavLocation> {
+        self.back.pop_back()
+    }
+    pub(crate) fn pop_forward_raw(&mut self) -> Option<NavLocation> {
+        self.forward.pop()
+    }
+    pub(crate) fn push_back_raw(&mut self, loc: NavLocation) {
+        self.back.push_back(loc);
+    }
+    pub(crate) fn push_forward_raw(&mut self, loc: NavLocation) {
+        self.forward.push(loc);
+    }
+
     pub(crate) fn back(&mut self, current: NavLocation) -> Option<NavLocation> {
-        let target = self.back.pop_back()?;
-        self.forward.push(current);
+        let target = self.pop_back_raw()?;
+        self.push_forward_raw(current);
         Some(target)
     }
 
     pub(crate) fn forward(&mut self, current: NavLocation) -> Option<NavLocation> {
-        let target = self.forward.pop()?;
-        self.back.push_back(current);
+        let target = self.pop_forward_raw()?;
+        self.push_back_raw(current);
         Some(target)
     }
 

@@ -54,7 +54,9 @@ pub(crate) mod tui_store;
 
 use super::tree::tui::{
     settings::ui_prefs::{EditorPrefs, read_editor_prefs},
-    ui::editor::{HistorySink, NavigationStack, NoopHistorySink},
+    ui::editor::{
+        EditLocationStack, EditorPosition, HistorySink, NavigationStack, NoopHistorySink,
+    },
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -71,6 +73,7 @@ mod dir_prober;
 mod event_loop;
 #[cfg(test)]
 mod event_loop_tests;
+mod file_edit_prompt;
 mod file_edit_session;
 mod file_manager;
 mod files_bridge;
@@ -140,6 +143,7 @@ pub(crate) struct WorkspaceApp {
     mode: ShellMode,
     editor_prefs: EditorPrefs,
     editor_nav: NavigationStack,
+    edit_locations: EditLocationStack,
     history_sink: Arc<dyn HistorySink>,
     file_edit: Option<file_edit_session::FileEditSession>,
     files: FileManagerWidget,
@@ -162,7 +166,52 @@ pub(crate) struct WorkspaceApp {
 #[cfg(test)]
 use super::tree::tui::ui::editor::MinimapStyle;
 use file_edit_session::SessionEditor::Source;
+fn markdown(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
 impl WorkspaceApp {
+    #[cfg(test)]
+    fn last_draw_skipped_background(&self) -> bool {
+        self.last_draw_skipped_background
+    }
+    fn open_editor(
+        &mut self,
+        origin: files_bridge::Origin,
+        path: PathBuf,
+        line: Option<usize>,
+    ) -> Control<AppEvent> {
+        self.open_at(
+            origin,
+            path,
+            line.map(|n| EditorPosition {
+                line: n.saturating_sub(1),
+                scroll_top: n.saturating_sub(1),
+                ..Default::default()
+            }),
+        )
+    }
+    fn open_at(
+        &mut self,
+        origin: files_bridge::Origin,
+        path: PathBuf,
+        pos: Option<EditorPosition>,
+    ) -> Control<AppEvent> {
+        let md = markdown(&path);
+        let widget = match origin {
+            files_bridge::Origin::Files => &self.files,
+            files_bridge::Origin::Embedded => &self.embedded_files,
+        };
+        if self.editor_prefs.prefer_external || md && widget.prefer_external_md() {
+            return self.request_foreground(match pos {
+                Some(p) => ForegroundRequest::EditorAt(path, p.line.saturating_add(1)),
+                None => ForegroundRequest::Editor(path),
+            });
+        }
+        self.install_editor(origin, path, pos, md, true);
+        Control::Changed
+    }
+
     pub(super) fn apply_editor_prefs(&mut self, prefs: EditorPrefs) {
         self.editor_prefs = prefs;
         if let Some(Source(e)) = self.file_edit.as_mut().map(|s| &mut s.editor) {
@@ -296,6 +345,7 @@ impl WorkspaceApp {
             file_edit: None,
             editor_prefs: read_editor_prefs(&prefs),
             editor_nav: NavigationStack::new(64),
+            edit_locations: EditLocationStack::default(),
             history_sink: Arc::new(NoopHistorySink),
             mode: ShellMode::Full,
             files: FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), None),

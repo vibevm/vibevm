@@ -22,6 +22,7 @@ pub(super) enum SourceEditorOutcome {
     Cancel,
     NavigateBack,
     NavigateForward,
+    NavigateLastEdit,
 }
 enum SourceOverlay {
     Menu {
@@ -31,21 +32,15 @@ enum SourceOverlay {
         query: String,
         replace: Option<String>,
         focus_replace: bool,
+        match_index: Option<usize>,
+        match_total: usize,
+        start_pos: Option<EditorPosition>,
+        checkpoint_recorded: bool,
     },
     Goto {
         input: String,
     },
 }
-const MENU: [(&str, K, M); 8] = [
-    ("Save (F2 / Ctrl+S)", K::Char('s'), M::CONTROL),
-    ("Find (F7 / Ctrl+F)", K::Char('f'), M::CONTROL),
-    ("Replace (Ctrl+R)", K::Char('r'), M::CONTROL),
-    ("Go to line (Ctrl+G)", K::Char('g'), M::CONTROL),
-    ("Toggle wrap (Alt+Z)", K::Char('z'), M::ALT),
-    ("Minimap (Alt+V)", K::Char('v'), M::ALT),
-    ("Back (Alt+Left)", K::Left, M::ALT),
-    ("Forward (Alt+Right)", K::Right, M::ALT),
-];
 pub(super) struct SourceEditor {
     widget: TextEditorWidget,
     title: String,
@@ -60,6 +55,10 @@ pub(super) struct SourceEditor {
     last_minimap_rect: Rect,
     capabilities: MinimapCapabilities,
     last_match: Option<usize>,
+    pending_nav_checkpoint: Option<EditorPosition>,
+    viewport_restored: bool,
+    last_body_rect: Rect,
+    dragging_text: bool,
 }
 impl SourceEditor {
     pub(super) fn open(
@@ -121,6 +120,10 @@ impl SourceEditor {
             last_minimap_rect: Rect::default(),
             capabilities: Default::default(),
             last_match: None,
+            pending_nav_checkpoint: None,
+            viewport_restored: false,
+            last_body_rect: Rect::default(),
+            dragging_text: false,
         };
         ed.apply_prefs(prefs);
         ed
@@ -141,12 +144,24 @@ impl SourceEditor {
             plain_only,
         )
     }
+    pub(super) fn set_lang(&mut self, lang: UiLang) {
+        self.lang = lang;
+    }
+    pub(super) fn revision(&self) -> u64 {
+        self.document().version()
+    }
+    pub(super) fn take_nav_checkpoint(&mut self) -> Option<EditorPosition> {
+        self.pending_nav_checkpoint.take()
+    }
     pub(super) fn position(&self) -> EditorPosition {
         self.widget.position(0)
     }
     pub(super) fn restore_position(&mut self, mut pos: EditorPosition) {
         pos.line = pos.line.min(self.document().len_lines() - 1);
-        pos.scroll_top = pos.scroll_top.min(pos.line);
+        pos.scroll_top = pos
+            .scroll_top
+            .min(self.document().len_lines().saturating_sub(1));
+        self.viewport_restored = true;
         self.widget.restore_position(pos);
     }
     pub(super) fn is_dirty(&self) -> bool {
@@ -211,6 +226,12 @@ impl SourceEditor {
         if key.kind == KeyEventKind::Release {
             return Keep;
         }
+        match (key.code, key.modifiers) {
+            (K::Left, M::ALT) => return NavigateBack,
+            (K::Right, M::ALT) => return NavigateForward,
+            (K::Char('e' | 'E'), M::ALT) => return NavigateLastEdit,
+            _ => {}
+        }
         if let Some(overlay) = self.overlay.take() {
             return self.overlay_key(overlay, key);
         }
@@ -219,8 +240,6 @@ impl SourceEditor {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
             }
-            (K::Left, M::ALT) => return NavigateBack,
-            (K::Right, M::ALT) => return NavigateForward,
             (K::F(10) | K::Esc, M::NONE) | (K::Char('w'), M::CONTROL) => return self.close(),
             _ => {}
         }
@@ -242,6 +261,10 @@ impl SourceEditor {
                     query: String::new(),
                     replace: (action == EditorAction::ReplaceRequested).then(String::new),
                     focus_replace: false,
+                    match_index: None,
+                    match_total: 0,
+                    start_pos: Some(self.position()),
+                    checkpoint_recorded: false,
                 });
             }
             EditorAction::GotoLineRequested => {
@@ -254,9 +277,8 @@ impl SourceEditor {
                 self.apply_prefs(self.prefs);
             }
             EditorAction::Osc52(seq) => self.osc52 = Some(seq),
-            EditorAction::LastEditLocationRequested
-            | EditorAction::Edited(_)
-            | EditorAction::None => {}
+            EditorAction::LastEditLocationRequested => return NavigateLastEdit,
+            EditorAction::Edited(_) | EditorAction::None => {}
         }
         Keep
     }
@@ -294,96 +316,10 @@ impl SourceEditor {
         self.sync_margin();
         self.last_match = None;
     }
-    fn find(&mut self, query: &str, replacement: Option<&str>, all: bool) {
-        let opts = SearchOptions::default();
-        let rope = self.document().rope();
-        if all {
-            if let Some(text) = replacement
-                && let Ok((result, count)) = search::replace_all(rope, query, text, opts)
-                && count > 0
-            {
-                self.replace(0..self.document().len_chars(), &result);
-            }
-            return;
+    pub(super) fn handle_mouse(&mut self, m: MouseEvent, theme: &Theme) -> SourceEditorOutcome {
+        if matches!(m.kind, MouseEventKind::Up(_)) {
+            self.dragging_text = false;
         }
-        let cursor = self.widget.selections().primary().head;
-        let start = cursor + usize::from(replacement.is_none() && self.last_match == Some(cursor));
-        if let Ok(Some(hit)) = search::find_next(rope, query, start, opts) {
-            if let Some(text) = replacement
-                && hit.start == cursor
-            {
-                self.replace(hit, text);
-            } else {
-                self.last_match = Some(hit.start);
-                self.jump(hit.start);
-            }
-        }
-    }
-    fn overlay_key(&mut self, mut overlay: SourceOverlay, key: KeyEvent) -> SourceEditorOutcome {
-        if key.code == K::Esc {
-            return Keep;
-        }
-        match &mut overlay {
-            SourceOverlay::Menu { selected } => match key.code {
-                K::F(9) => return Keep,
-                K::Up => *selected = (*selected + MENU.len() - 1) % MENU.len(),
-                K::Down => *selected = (*selected + 1) % MENU.len(),
-                K::Enter => {
-                    let (_, code, mods) = MENU[*selected];
-                    return self.handle_key(KeyEvent::new(code, mods));
-                }
-                _ => {}
-            },
-            SourceOverlay::Goto { input } => match key.code {
-                K::Char(c) if c.is_ascii_digit() => input.push(c),
-                K::Backspace => {
-                    input.pop();
-                }
-                K::Enter => {
-                    if let Ok(n) = input.parse::<usize>() {
-                        self.restore_position(EditorPosition {
-                            line: n.saturating_sub(1),
-                            col: 0,
-                            ..self.position()
-                        });
-                        self.reveal_cursor();
-                        return Keep;
-                    }
-                }
-                _ => {}
-            },
-            SourceOverlay::Find {
-                query,
-                replace,
-                focus_replace,
-            } => match (key.code, key.modifiers) {
-                (K::Tab, _) if replace.is_some() => *focus_replace = !*focus_replace,
-                (K::Enter, _) => self.find(query, replace.as_deref(), false),
-                (K::Char('a'), M::ALT) if replace.is_some() => {
-                    self.find(query, replace.as_deref(), true)
-                }
-                (code, M::NONE | M::SHIFT) => {
-                    let field = if *focus_replace {
-                        replace.as_mut().unwrap_or(query)
-                    } else {
-                        self.last_match = None;
-                        query
-                    };
-                    match code {
-                        K::Char(c) => field.push(c),
-                        K::Backspace => {
-                            field.pop();
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
-            },
-        }
-        self.overlay = Some(overlay);
-        Keep
-    }
-    pub(super) fn handle_mouse(&mut self, m: MouseEvent) -> SourceEditorOutcome {
         if matches!(self.overlay, Some(SourceOverlay::Menu { .. })) {
             return Keep;
         }
@@ -393,8 +329,27 @@ impl SourceEditor {
             MouseEventKind::Down(MouseButton::Left)
                 if self.last_minimap_rect.contains((m.column, m.row).into()) =>
             {
+                self.pending_nav_checkpoint = Some(self.position());
                 self.margin()
                     .row_for_click(m.row, self.last_minimap_rect, rows)
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if self.last_body_rect.contains((m.column, m.row).into()) =>
+            {
+                self.widget.click_at(
+                    self.last_body_rect,
+                    m.column,
+                    m.row,
+                    m.modifiers.contains(M::SHIFT),
+                    theme,
+                );
+                self.dragging_text = true;
+                return Keep;
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.dragging_text => {
+                self.widget
+                    .drag_to(self.last_body_rect, m.column, m.row, theme);
+                return Keep;
             }
             MouseEventKind::ScrollUp => top.saturating_sub(3),
             MouseEventKind::ScrollDown => (top + 3).min(rows - 1),
@@ -410,6 +365,7 @@ impl SourceEditor {
                 query,
                 replace,
                 focus_replace,
+                ..
             }) => {
                 self.last_match = None;
                 let field = if *focus_replace {
@@ -418,6 +374,7 @@ impl SourceEditor {
                     query
                 };
                 field.push_str(&text);
+                self.refresh_matches();
             }
             Some(SourceOverlay::Goto { input }) => {
                 input.extend(text.chars().filter(char::is_ascii_digit))
@@ -448,9 +405,11 @@ impl SourceEditor {
         let first_frame = self.last_minimap_rect.height == 0;
         self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
         self.widget.set_right_margin(Box::new(margin));
-        if first_frame {
+        self.last_body_rect = body;
+        if first_frame && !self.viewport_restored {
             self.reveal_cursor();
         }
+        self.viewport_restored = false;
         self.widget.draw(body, theme, buf);
         chrome::fill_gaps(area, buf, theme);
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
@@ -473,11 +432,29 @@ impl SessionEditor {
             Self::Markdown(e) => e.take_osc52_sequence(),
         }
     }
-    pub(super) fn input(&mut self, event: &Event) -> SourceEditorOutcome {
+    pub(super) fn revision(&self) -> u64 {
+        match self {
+            Self::Source(e) => e.revision(),
+            Self::Markdown(e) => e.revision(),
+        }
+    }
+    pub(super) fn restore_position(&mut self, pos: EditorPosition) {
+        match self {
+            Self::Source(e) => e.restore_position(pos),
+            Self::Markdown(e) => e.restore_position(pos),
+        }
+    }
+    pub(super) fn take_nav_checkpoint(&mut self) -> Option<EditorPosition> {
+        match self {
+            Self::Source(e) => e.take_nav_checkpoint(),
+            Self::Markdown(e) => e.take_nav_checkpoint(),
+        }
+    }
+    pub(super) fn input(&mut self, event: &Event, theme: &Theme) -> SourceEditorOutcome {
         match self {
             Self::Source(e) => match event {
                 Event::Key(k) => e.handle_key(*k),
-                Event::Mouse(m) => e.handle_mouse(*m),
+                Event::Mouse(m) => e.handle_mouse(*m, theme),
                 Event::Paste(text) => {
                     e.handle_paste(text);
                     Keep
@@ -500,7 +477,8 @@ impl SessionEditor {
                     EditorOutcome::PromptDiscard => PromptDiscard,
                     EditorOutcome::NavigateBack => NavigateBack,
                     EditorOutcome::NavigateForward => NavigateForward,
-                    EditorOutcome::Keep | EditorOutcome::NavigateLastEdit => Keep,
+                    EditorOutcome::NavigateLastEdit => NavigateLastEdit,
+                    EditorOutcome::Keep => Keep,
                 }
             }
         }

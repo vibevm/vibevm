@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 
-use super::{Buffer, MENU, Path, Rect, SourceEditor, SourceOverlay, Theme, UiLang};
+use super::*;
 use crate::commands::tree::tui::{
     theme::Tier,
     ui::{KeyBar, KeyCap, active_selection, window::Window},
@@ -93,44 +93,61 @@ impl SourceEditor {
             let status = truncate_left(&status, area.width.into(), theme.tier());
             row(buf, area, body.bottom(), &status, theme.panel());
         }
-        let bar = match &self.overlay {
-            Some(SourceOverlay::Find {
-                query,
-                replace,
-                focus_replace,
-            }) => {
-                let marker = if *focus_replace { "" } else { ">" };
-                let suffix = replace
-                    .as_ref()
-                    .map(|r| {
-                        format!(
-                            "  {}Replace: {r}  Alt+A: All",
-                            if *focus_replace { ">" } else { "" }
-                        )
-                    })
-                    .unwrap_or_default();
-                Some(format!("{marker}Find: {query}{suffix}"))
+        if body.height > 0 {
+            match &self.overlay {
+                Some(SourceOverlay::Find {
+                    query,
+                    replace,
+                    focus_replace,
+                    match_index,
+                    match_total,
+                    ..
+                }) => {
+                    body.height -= 1;
+                    render_search_bar(
+                        Rect::new(area.x, body.bottom(), area.width, 1),
+                        buf,
+                        theme,
+                        self.lang,
+                        SearchBarView {
+                            query,
+                            replace: replace.as_deref(),
+                            focus_replace: *focus_replace,
+                            current: *match_index,
+                            total: *match_total,
+                        },
+                    );
+                }
+                Some(SourceOverlay::Goto { input }) => {
+                    body.height -= 1;
+                    row(
+                        buf,
+                        area,
+                        body.bottom(),
+                        &format!(
+                            "{} {input}",
+                            self.lang.tr("Go to line:", "Перейти к строке:")
+                        ),
+                        theme.panel(),
+                    );
+                }
+                _ => {}
             }
-            Some(SourceOverlay::Goto { input }) => Some(format!("Go to line: {input}")),
-            _ => None,
-        };
-        if let Some(bar) = bar
-            && body.height > 0
-        {
-            body.height -= 1;
-            row(buf, area, body.bottom(), &bar, theme.panel());
         }
         body
     }
 
     pub(super) fn draw_menu(&self, area: Rect, buf: &mut Buffer, theme: &Theme, selected: usize) {
-        let title = if matches!(self.lang, UiLang::En) {
-            " Editor "
-        } else {
-            " Редактор "
-        };
-        let inner = Window::centered(area, buf, title, 32, MENU.len() as u16 + 2, theme);
-        for (i, (label, _, _)) in MENU.iter().take(usize::from(inner.height)).enumerate() {
+        let title = self.lang.tr(" Actions ", " Действия ");
+        let labels = MENU.map(|(en, ru, _, _)| self.lang.tr(en, ru));
+        let width = labels
+            .iter()
+            .map(|label| label.width())
+            .max()
+            .unwrap_or_default() as u16
+            + 4;
+        let inner = Window::centered(area, buf, title, width, MENU.len() as u16 + 2, theme);
+        for (i, label) in labels.iter().take(usize::from(inner.height)).enumerate() {
             let marker = if selected == i && theme.tier() == Tier::T0 {
                 ">"
             } else {
@@ -162,5 +179,207 @@ pub(super) fn fill_gaps(area: Rect, buf: &mut Buffer, theme: &Theme) {
                 }
             }
         }
+    }
+}
+
+const MENU: [(&str, &str, K, M); 10] = [
+    (
+        "Save (F2 / Ctrl+S)",
+        "Сохранить (F2 / Ctrl+S)",
+        K::Char('s'),
+        M::CONTROL,
+    ),
+    (
+        "Find (F7 / Ctrl+F)",
+        "Поиск (F7 / Ctrl+F)",
+        K::Char('f'),
+        M::CONTROL,
+    ),
+    (
+        "Replace (Ctrl+R)",
+        "Замена (Ctrl+R)",
+        K::Char('r'),
+        M::CONTROL,
+    ),
+    (
+        "Go to line (Ctrl+G)",
+        "Перейти к строке (Ctrl+G)",
+        K::Char('g'),
+        M::CONTROL,
+    ),
+    (
+        "Duplicate line (Ctrl+D)",
+        "Дублировать строку (Ctrl+D)",
+        K::Char('d'),
+        M::CONTROL,
+    ),
+    ("Back (Alt+Left)", "Назад (Alt+Left)", K::Left, M::ALT),
+    (
+        "Forward (Alt+Right)",
+        "Вперёд (Alt+Right)",
+        K::Right,
+        M::ALT,
+    ),
+    (
+        "Last edit location (Alt+E)",
+        "Место последней правки (Alt+E)",
+        K::Char('e'),
+        M::ALT,
+    ),
+    (
+        "Toggle wrap (Alt+Z)",
+        "Перенос строк (Alt+Z)",
+        K::Char('z'),
+        M::ALT,
+    ),
+    ("Minimap (Alt+V)", "Минимап (Alt+V)", K::Char('v'), M::ALT),
+];
+impl SourceEditor {
+    pub(super) fn refresh_matches(&mut self) {
+        let Some(SourceOverlay::Find {
+            query,
+            match_index,
+            match_total,
+            ..
+        }) = &mut self.overlay
+        else {
+            return;
+        };
+        let rope = self.widget.document().rope();
+        let opts = SearchOptions::default();
+        if self.plain_only {
+            let hit = search::find_next(rope, query, 0, opts).ok().flatten();
+            *match_total = usize::from(hit.is_some());
+            *match_index = hit.map(|_| 1);
+        } else {
+            let hits = search::find_all(rope, query, opts).unwrap_or_default();
+            *match_total = hits.len();
+            *match_index = self
+                .last_match
+                .and_then(|at| hits.iter().position(|hit| hit.start == at))
+                .map(|i| i + 1);
+        }
+    }
+    fn find(&mut self, query: &str, replacement: Option<&str>, all: bool, backward: bool) -> bool {
+        let opts = SearchOptions::default();
+        let rope = self.document().rope();
+        if all {
+            if let Some(text) = replacement
+                && let Ok((result, count)) = search::replace_all(rope, query, text, opts)
+                && count > 0
+            {
+                self.replace(0..self.document().len_chars(), &result);
+            }
+            return false;
+        }
+        let cursor = self.widget.selections().primary().head;
+        let start = cursor + usize::from(replacement.is_none() && self.last_match == Some(cursor));
+        let hit = if backward {
+            search::find_prev(rope, query, cursor, opts)
+        } else {
+            search::find_next(rope, query, start, opts)
+        };
+        if let Ok(Some(hit)) = hit {
+            if let Some(text) = replacement
+                && hit.start == cursor
+            {
+                self.replace(hit, text);
+            } else {
+                self.last_match = Some(hit.start);
+                self.jump(hit.start);
+                return true;
+            }
+        }
+        false
+    }
+    pub(super) fn overlay_key(
+        &mut self,
+        mut overlay: SourceOverlay,
+        key: KeyEvent,
+    ) -> SourceEditorOutcome {
+        if key.code == K::Esc {
+            return Keep;
+        }
+        match &mut overlay {
+            SourceOverlay::Menu { selected } => match key.code {
+                K::F(9) => return Keep,
+                K::Up => *selected = (*selected + MENU.len() - 1) % MENU.len(),
+                K::Down => *selected = (*selected + 1) % MENU.len(),
+                K::Enter => {
+                    let (_, _, code, mods) = MENU[*selected];
+                    return self.handle_key(KeyEvent::new(code, mods));
+                }
+                _ => {}
+            },
+            SourceOverlay::Goto { input } => match key.code {
+                K::Char(c) if c.is_ascii_digit() => input.push(c),
+                K::Backspace => {
+                    input.pop();
+                }
+                K::Enter => {
+                    if let Ok(n) = input.parse::<usize>() {
+                        self.pending_nav_checkpoint = Some(self.position());
+                        self.restore_position(EditorPosition {
+                            line: n.saturating_sub(1),
+                            col: 0,
+                            ..self.position()
+                        });
+                        self.reveal_cursor();
+                        return Keep;
+                    }
+                }
+                _ => {}
+            },
+            SourceOverlay::Find {
+                query,
+                replace,
+                focus_replace,
+                start_pos,
+                checkpoint_recorded,
+                ..
+            } => match (key.code, key.modifiers) {
+                (K::Tab, _) if replace.is_some() => *focus_replace = !*focus_replace,
+                (K::F(2), _) | (K::Char('s'), M::CONTROL) => {
+                    self.overlay = Some(overlay);
+                    return Save;
+                }
+                (K::F(10), _) => return self.close(),
+                (K::Enter | K::F(3) | K::Up, _) => {
+                    let backward = key.code == K::Up
+                        || (key.code == K::F(3) && key.modifiers.contains(M::SHIFT));
+                    let replacement = if key.code == K::Enter {
+                        replace.as_deref()
+                    } else {
+                        None
+                    };
+                    if self.find(query, replacement, false, backward) && !*checkpoint_recorded {
+                        self.pending_nav_checkpoint = start_pos.take();
+                        *checkpoint_recorded = true;
+                    }
+                }
+                (K::Char('a'), M::ALT) if replace.is_some() => {
+                    self.find(query, replace.as_deref(), true, false);
+                }
+                (code, M::NONE | M::SHIFT) => {
+                    let field = if *focus_replace {
+                        replace.as_mut().unwrap_or(query)
+                    } else {
+                        self.last_match = None;
+                        query
+                    };
+                    match code {
+                        K::Char(c) => field.push(c),
+                        K::Backspace => {
+                            field.pop();
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            },
+        }
+        self.overlay = Some(overlay);
+        self.refresh_matches();
+        Keep
     }
 }
