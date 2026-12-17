@@ -171,53 +171,81 @@ pub(super) fn swatches(
     Some(spans)
 }
 
-fn preview(area: Rect, buf: &mut Buffer, theme: &Theme) {
+const SAMPLE: [&[(&str, Option<Token>)]; 6] = {
     use Token::*;
-    const SAMPLE: [&[(&str, Token)]; 6] = [
-        &[("// Track visits", Comment)],
+    [
+        &[("// Track visits", Some(Comment))],
         &[
-            ("#[derive(Debug)]", Attribute),
-            (" struct ", Keyword),
-            ("Count", Type),
-            ("(", Punctuation),
-            ("u32", Type),
-            (");", Punctuation),
+            ("#", Some(Attribute)),
+            ("[", Some(Punctuation)),
+            ("derive", Some(Attribute)),
+            ("(", Some(Punctuation)),
+            ("Debug", Some(Type)),
+            (")]", Some(Punctuation)),
+            (" ", None),
+            ("struct", Some(Keyword)),
+            (" ", None),
+            ("Count", Some(Type)),
+            ("(", Some(Punctuation)),
+            ("u32", Some(Type)),
+            (");", Some(Punctuation)),
         ],
         &[
-            ("pub fn ", Keyword),
-            ("show", Function),
-            ("(", Punctuation),
-            ("n", Variable),
-            (": ", Punctuation),
-            ("u32", Type),
-            (") {", Punctuation),
+            ("pub", Some(Keyword)),
+            (" ", None),
+            ("fn", Some(Keyword)),
+            (" ", None),
+            ("show", Some(Function)),
+            ("(", Some(Punctuation)),
+            ("n", Some(Variable)),
+            (":", Some(Punctuation)),
+            (" ", None),
+            ("u32", Some(Type)),
+            (")", Some(Punctuation)),
+            (" ", None),
+            ("{", Some(Punctuation)),
         ],
         &[
-            ("    const ", Keyword),
-            ("MAX", Constant),
-            (": ", Punctuation),
-            ("u32", Type),
-            (" = ", Operator),
-            ("42", Number),
-            (";", Punctuation),
+            ("    ", None),
+            ("const", Some(Keyword)),
+            (" ", None),
+            ("MAX", Some(Constant)),
+            (":", Some(Punctuation)),
+            (" ", None),
+            ("u32", Some(Type)),
+            (" ", None),
+            ("=", Some(Operator)),
+            (" ", None),
+            ("42", Some(Number)),
+            (";", Some(Punctuation)),
         ],
         &[
-            ("    ", Punctuation),
-            ("println!", Function),
-            ("(", Punctuation),
-            ("\"{n}/{MAX}\"", String),
-            (");", Punctuation),
+            ("    ", None),
+            ("println!", Some(Function)),
+            ("(", Some(Punctuation)),
+            ("\"{n}/{MAX}\"", Some(String)),
+            (");", Some(Punctuation)),
         ],
-        &[("}", Punctuation)],
-    ];
+        &[("}", Some(Punctuation))],
+    ]
+};
+
+#[cfg(test)]
+fn preview_sample_lines() -> &'static [&'static [(&'static str, Option<Token>)]] {
+    &SAMPLE
+}
+
+fn preview(area: Rect, buf: &mut Buffer, theme: &Theme) {
     let bg = theme.color(Role::Surface0);
     buf.set_style(area, theme.text().bg(bg));
     for (y, tokens) in (area.y..area.bottom()).zip(SAMPLE) {
-        let line = Line::from_iter(
-            tokens
-                .iter()
-                .map(|&(text, token)| Span::styled(text, theme.syntax_style(token).bg(bg))),
-        );
+        let line = Line::from_iter(tokens.iter().map(|&(text, token)| {
+            let style = match token {
+                Some(token) => theme.syntax_style(token),
+                None => theme.text(),
+            };
+            Span::styled(text, style.bg(bg))
+        }));
         buf.set_line(area.x, y, &line, area.width);
     }
 }
@@ -317,3 +345,7 @@ mod tests {
         assert!(app.mouse_action_key(3).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "w2_settings_preview_parity_tests.rs"]
+mod w2_settings_preview_parity_tests;
