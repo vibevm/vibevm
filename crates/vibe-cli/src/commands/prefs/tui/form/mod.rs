@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! The edit form over an open page's keys (PROP-041 §4 `#edit-form`). One
 //! [`FormField`] per page key, each carrying its [`KeyMeta`], the editable
 //! [`FieldControl`] (toggle / selection / text / not-editable), and the resolved
@@ -21,6 +23,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#edit-form");
 
+pub(crate) mod appearance;
 pub mod apply_error;
 pub mod control;
 pub mod lifecycle;

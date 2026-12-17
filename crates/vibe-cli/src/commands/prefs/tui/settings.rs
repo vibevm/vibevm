@@ -91,6 +91,15 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_keys(&[KEY_PALETTE])
         .with_body(default_body),
         PageDecl::new(
+            "vibe.prefs.appearance.syntax-highlighting",
+            "Syntax highlighting",
+            "Choose a syntax theme for the source editor.",
+        )
+        .with_parent(GROUP_APPEARANCE)
+        .with_weight(15)
+        .with_keys(&["vibe.tree.syntax-theme"])
+        .with_body(default_body),
+        PageDecl::new(
             "vibe.prefs.appearance.tier",
             "Rendering tier",
             "Colour-depth override (0=mono … 3=truecolour); absent = auto-detect.",
@@ -335,6 +344,9 @@ pub(crate) fn localized_page_name<'a>(
         }
         (GROUP_SPOT, "Spots" | "Споты" | "Spot") => lang.tr("Spots", "Споты"),
         (GROUP_TREE, "Tree") => lang.tr("Tree", "Дерево"),
+        ("vibe.prefs.appearance.syntax-highlighting", "Syntax highlighting") => {
+            lang.tr("Syntax highlighting", "Подсветка синтаксиса")
+        }
         ("vibe.prefs.appearance.palette", "Palette") => lang.tr("Palette", "Палитра"),
         ("vibe.prefs.appearance.tier", "Rendering tier") => {
             lang.tr("Rendering tier", "Уровень отображения")
@@ -380,12 +392,12 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_four_groups_and_sixteen_leaf_pages() {
+    fn builtin_registry_has_four_groups_and_seventeen_leaf_pages() {
         let r = builtin_registry();
-        // Four groups + sixteen leaf pages.
-        assert_eq!(r.pages().len(), 20);
+        // Four groups + seventeen leaf pages.
+        assert_eq!(r.pages().len(), 21);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 16);
+        assert_eq!(leaves, 17);
     }
 
     #[test]
@@ -402,10 +414,10 @@ mod tests {
             group_ids,
             [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT, GROUP_WORKTREES]
         );
-        // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
+        // Appearance has language + palette + syntax highlighting + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 6);
+        assert_eq!(appearance.children.len(), 7);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let worktrees = roots.iter().find(|n| n.id == GROUP_WORKTREES).unwrap();

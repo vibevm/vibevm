@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! Key handling for the settings TUI (PROP-041 §3 `#tree-widget`, §4
 //! `#edit-form`, §5 `#provenance-view`, §6 `#validation-feedback`,
 //! `#lint-all`, §7 `#settings-search`, §8 `#commands-are-actions`,
@@ -271,6 +273,28 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
             Control::Changed
         }
         // Field focus (↑/↓) — always active.
+        KeyCode::Char('m' | 'M') if !focused_is_text && !form.provenance_open => {
+            if app.apply_appearance_match() {
+                Control::Changed
+            } else {
+                Control::Unchanged
+            }
+        }
+        KeyCode::Up | KeyCode::Down if super::form::appearance::Page::of(form).is_some() => {
+            // Vertical navigation stops at list boundaries; horizontal keys cycle.
+            if let FieldControl::Selection(selection) = &mut form.fields[0].control {
+                let options = selection.options();
+                let current = selection.selected_option();
+                if k.code == KeyCode::Up {
+                    if options.first().is_some_and(|o| o != current) {
+                        selection.cycle_prev();
+                    }
+                } else if options.last().is_some_and(|o| o != current) {
+                    selection.cycle_next();
+                }
+            }
+            Control::Changed
+        }
         KeyCode::Up => {
             form.move_up();
             Control::Changed

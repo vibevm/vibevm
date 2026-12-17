@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! The interactive `vibe prefs` settings TUI (PROP-041) — a **surface** over
 //! PROP-040's data layer. It renders [`ResolvedPrefs`] and captures edits
 //! through PROP-040's `inspect`/`get`/`list`/`set` (§1 `#surface-not-engine`);
@@ -56,3 +58,6 @@ impl From<Event> for AppEvent {
 
 mod spot_pages;
 mod spot_render;
+
+#[cfg(test)]
+mod w2_settings_syntax_tests;

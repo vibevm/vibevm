@@ -185,7 +185,8 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
                 Cell::from(hint).style(Some(app.theme.accent())),
             ]);
             if r.is_group {
-                row.style(Some(app.theme.accent()))
+                use crate::commands::tree::tui::theme::Role;
+                row.style(Some(app.theme.accent().bg(app.theme.color(Role::Base))))
             } else {
                 row
             }

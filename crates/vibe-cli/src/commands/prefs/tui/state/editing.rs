@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! Settings drafts never write until explicitly applied.
 use super::*;
 use crate::commands::tg_i18n::UiLang;
@@ -51,6 +53,30 @@ impl PrefsApp {
         }
         self.form_focused = false;
     }
+    pub(super) fn appearance_target(&self) -> Option<&'static str> {
+        let form = self.form.as_ref()?;
+        let page = super::super::form::appearance::Page::of(form)?;
+        page.target(&self.theme)
+    }
+
+    pub(in crate::commands::prefs::tui) fn apply_appearance_match(&mut self) -> bool {
+        use super::super::form::control::FieldControl;
+        let Some(target) = self.appearance_target() else {
+            return false;
+        };
+        let Some(FieldControl::Selection(selection)) = self
+            .form
+            .as_mut()
+            .and_then(|f| f.focused_field_mut())
+            .map(|field| &mut field.control)
+        else {
+            return false;
+        };
+        selection.select_option(target);
+        self.refresh_appearance();
+        true
+    }
+
     pub(in crate::commands::prefs::tui) fn refresh_appearance(&mut self) {
         self.theme = build_theme(&self.prefs);
         self.lang = language(&self.prefs);
