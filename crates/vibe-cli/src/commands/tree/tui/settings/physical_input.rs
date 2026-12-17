@@ -11,6 +11,39 @@ pub enum PhysicalKeySource {
     Win32VirtualKey,
     CharFallback,
 }
+
+#[test]
+fn physical_input_commit_probe_requires_exact_modifiers_and_delivery() {
+    let mut probe = TerminalKeyProbe::new();
+    for modifiers in [
+        KeyModifiers::NONE,
+        KeyModifiers::SHIFT,
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ] {
+        probe.record(KeyEvent::new(KeyCode::Enter, modifiers), None);
+        assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+S");
+    }
+    let mut release = KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL);
+    release.kind = KeyEventKind::Release;
+    probe.record(release, None);
+    assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+S");
+    probe.record(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), None);
+    assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+Enter");
+    for c in ['k', 'K'] {
+        let mut probe = TerminalKeyProbe::new();
+        probe.record(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL), None);
+        assert!(!probe.received("Ctrl+Shift+K"));
+        probe.record(
+            KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            None,
+        );
+        assert!(probe.received("Ctrl+Shift+K"));
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PhysicalKeyHint {
     pub base_digit: Option<u8>,
@@ -90,7 +123,7 @@ pub fn resolve_shift_digit_layer1(hint: Option<PhysicalKeyHint>) -> Option<u8> {
         .filter(|d| hint.shifted && (1..=3).contains(d))
 }
 
-pub const PROBE_CHORDS: [&str; 10] = [
+pub const PROBE_CHORDS: [&str; 15] = [
     "Shift+1",
     "Shift+2",
     "Shift+3",
@@ -101,12 +134,17 @@ pub const PROBE_CHORDS: [&str; 10] = [
     "Alt+>",
     "Alt+<",
     "Ctrl+\\",
+    "Ctrl+Enter",
+    "Ctrl+Shift+K",
+    "Shift+F7",
+    "Alt+Up",
+    "Alt+Down",
 ];
 
 #[derive(Debug, Default)]
 pub struct TerminalKeyProbe {
     pub observations: Vec<(KeyEvent, Option<PhysicalKeyHint>)>,
-    delivered: [bool; 10],
+    delivered: [bool; 15],
 }
 impl TerminalKeyProbe {
     pub fn new() -> Self {
@@ -140,11 +178,24 @@ impl TerminalKeyProbe {
                 (KeyCode::Char('>'), m) if m == alt || m == alt | shift => Some(7),
                 (KeyCode::Char('<'), m) if m == alt || m == alt | shift => Some(8),
                 (KeyCode::Char('\\'), m) if m == ctrl => Some(9),
+                (KeyCode::Enter, m) if m == ctrl => Some(10),
+                (KeyCode::Char('k' | 'K'), m) if m == ctrl | shift => Some(11),
+                (KeyCode::F(7), m) if m == shift => Some(12),
+                (KeyCode::Up, m) if m == alt => Some(13),
+                (KeyCode::Down, m) if m == alt => Some(14),
                 _ => None,
             }
         };
         if let Some(i) = index {
             self.delivered[i] = true;
+        }
+    }
+
+    pub fn preferred_commit_submit_key(&self) -> &'static str {
+        if self.received("Ctrl+Enter") {
+            "Ctrl+Enter"
+        } else {
+            "Ctrl+S"
         }
     }
 

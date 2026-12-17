@@ -71,13 +71,14 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
         for (label, screen) in [
             ("1 Projects", Screen::Projects),
             ("3 Commit", Screen::Commit),
+            ("4 Log", Screen::Log),
             ("8 Repos", Screen::Repos),
             ("0 Settings", Screen::Settings),
         ] {
             let x = text.find(label).map(|n| text[..n].chars().count()).unwrap() as u16;
             assert_eq!(b[(x, 1)].fg, a.theme.color(screen.block().role()));
-            if screen == Screen::Commit {
-                assert!(b[(x, 1)].modifier.contains(Modifier::DIM));
+            if matches!(screen, Screen::Log | Screen::Commit) {
+                assert!(!b[(x, 1)].modifier.contains(Modifier::DIM));
             }
         }
         let x = text

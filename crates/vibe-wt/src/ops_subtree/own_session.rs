@@ -503,7 +503,7 @@ impl SubtreeOwnSession {
                 .in_progress
                 .is_some()
         {
-            abort_in_progress_op(&self.halted_worktree)?;
+            crate::git_client::abort_in_progress_op_with_held_lease(&self.halted_worktree)?;
         }
         self.remove_temp(repo)?;
         if !self.copy {

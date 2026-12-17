@@ -12,6 +12,14 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
 mod branch;
+mod changelist;
+pub use changelist::{ChangelistArgs, ChangelistSubcommand};
+mod log_tag;
+mod shelf_conflicts;
+pub use log_tag::{LogArgs, TagArgs, TagSubcommand, format_log_line};
+pub use shelf_conflicts::{ConflictsArgs, ConflictsSubcommand, ShelfArgs, ShelfSubcommand};
+mod commit_rollback;
+pub use commit_rollback::{CommitArgs, RollbackArgs};
 mod subtree;
 pub use subtree::{CliSubtreeBy, CliSubtreeStrategy, CopyArgs, MoveArgs};
 mod family;
@@ -29,6 +37,10 @@ mod lifecycle;
 mod tests;
 mod trash;
 pub use lifecycle::{ResourcesArgs, ResourcesSubcommand, SleepArgs, WakeArgs};
+mod history_ops;
+mod remote;
+pub use history_ops::*;
+pub use remote::{FetchArgs, PullArgs, RemotePushArgs};
 mod verbs;
 pub use verbs::{
     AdvanceArgs, ApprovalsArgs, ApprovalsSubcommand, DiffArgs, PublishArgs, RebaseArgs,
@@ -166,12 +178,42 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub enum WtCommand {
+    /// Save and restore selected local changes.
+    Shelf(ShelfArgs),
+    /// Inspect commit history.
+    Log(LogArgs),
+    /// List, create or delete local tags.
+    Tag(TagArgs),
+    /// Inspect and resolve in-progress Git conflicts.
+    Conflicts(ConflictsArgs),
     /// Copy a subtree.
     Copy(CopyArgs),
     /// Move a subtree.
     Move(MoveArgs),
     /// Inspect and manage local branches.
     Branch(BranchArgs),
+    /// Organize tracked changes into named lists.
+    Changelist(ChangelistArgs),
+    /// Commit selected changes.
+    Commit(CommitArgs),
+    /// Apply commits in the specified order.
+    CherryPick(SequenceArgs),
+    /// Reverse changes introduced by commits.
+    Revert(SequenceArgs),
+    /// Move HEAD and optionally reset the index and worktree.
+    Reset(ResetArgs),
+    /// Refresh remote-tracking refs.
+    Fetch(FetchArgs),
+    /// Integrate the upstream branch by merge or rebase.
+    Pull(PullArgs),
+    /// Publish the current branch to one remote.
+    Push(RemotePushArgs),
+    /// Replace a commit message and replay descendants.
+    Reword(RewordArgs),
+    /// Remove selected commits and replay descendants.
+    Drop(DropArgs),
+    /// Reversibly roll back selected changes.
+    Rollback(RollbackArgs),
     /// Reconcile the family database with Git and publish its JSON shadow.
     #[command(name = "syncdb", hide = true)]
     Syncdb(SyncDbArgs),

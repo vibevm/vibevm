@@ -4,12 +4,12 @@ specmark::scope!(
 );
 mod branch_verbs;
 mod checkouts;
+mod git_client;
 mod subtree;
 pub(crate) mod subtree_own;
 pub use subtree::SubtreeUndoFailpoint;
 mod switch_in_place;
 use crate::ops_journal::branch_payload::*;
-
 mod remove_merge;
 use crate::{
     git::audit::without_preview_writes,
@@ -176,6 +176,14 @@ fn need<T: ?Sized>(v: Option<&T>) -> WtResult<&T> {
     v.ok_or_else(|| err("incomplete journal entry"))
 }
 fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
+    if read_pending_interactive_rebase_gc_guard_readonly(c)?.is_some()
+        || read_pending_history_op_gc_guard_readonly(c)?.is_some()
+        || read_pending_pull_op_gc_guard_readonly(c)?.is_some()
+    {
+        return Err(err(
+            "finish interactive rebase or history operation before undo",
+        ));
+    }
     if read_pending_subtree_own_gc_guard_readonly(c)?.is_some() {
         return Err(err(
             "finish own replay with --continue or --abort before undo",
@@ -201,8 +209,10 @@ fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
     let swap = read_pending_promote_readonly(c)?.and_then(|p| p.undo_of_op_id);
     let merge = writers::read_pending_merge_undo_readonly(c)?;
     let subtree = read_pending_subtree_undo_readonly(c)?;
+    let reset = read_reset_undo(c)?;
     let ids: BTreeSet<_> = swap
         .iter()
+        .chain(reset.iter().map(|m| &m.op_id))
         .chain(merge.iter())
         .chain(subtree.iter().map(|m| &m.op_id))
         .chain(in_place.iter().map(|m| &m.op_id))
@@ -232,7 +242,6 @@ fn select_target_entry(c: &Path, id: Option<&str>) -> WtResult<JournalEntry> {
     {
         return Err(err(format!("finish vwt undo {p} first")));
     }
-
     let e = rows
         .iter()
         .rev()
@@ -423,12 +432,27 @@ fn run(
             )?;
         } else if matches!(e.verb, SubtreeCopy | SubtreeMove) {
             subtree::undo_subtree(&repo, &paths, &e, lock.as_ref(), o.dry_run, subtree_fp)?;
+        } else if matches!(
+            e.verb,
+            Commit
+                | Amend
+                | Rollback
+                | TagCreate
+                | TagDelete
+                | CherryPick
+                | Revert
+                | Pull
+                | Reset
+                | StashDrop
+        ) {
+            self::git_client::undo_git_client(&repo, &paths, &e, lock.as_ref(), o.dry_run)?;
         } else {
             checkouts::rewind(&repo, &paths, &e, o.dry_run)?;
         }
         if !matches!(
             e.verb,
             Merge
+                | Reset
                 | BranchCreate
                 | BranchRename
                 | BranchDelete
@@ -464,7 +488,6 @@ fn run(
         go()
     }
 }
-
 pub(crate) fn sync_tree(repo: &RepoContext, p: &Path, old: &str, new: &str) -> WtResult<()> {
     repo.git_checked(
         p,
@@ -480,7 +503,6 @@ pub(crate) fn sync_tree(repo: &RepoContext, p: &Path, old: &str, new: &str) -> W
     )?;
     Ok(())
 }
-
 pub(crate) fn rolled_back(
     repo: &RepoContext,
     alloc: &SlotAllocator,
@@ -513,7 +535,6 @@ pub(crate) fn rolled_back(
             },
     )
 }
-
 pub(crate) fn cli_undo(
     cwd: &Path,
     env: &WtEnv,

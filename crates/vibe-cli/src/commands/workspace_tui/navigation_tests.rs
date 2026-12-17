@@ -10,13 +10,60 @@ fn universal_keys_open_and_close_on_every_screen() -> Result<()> {
         assert_eq!(a.omni.search.context, screen);
         let _ = shell::handle(&key(KeyCode::Esc), &mut a)?;
         let _ = shell::handle(
-            &Event::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+            &Event::Key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL)),
             &mut a,
         )?;
         assert!(a.omni.search.is_open());
         let _ = shell::handle(&key(KeyCode::Esc), &mut a)?;
         assert_eq!(a.active, screen);
+        let _ = shell::handle(
+            &Event::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+            &mut a,
+        )?;
+        assert!(!a.omni.search.is_open(), "{screen:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn ctrl_k_opens_commit_screen_and_returns_through_live_shell() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["init", "-qb", "main"])
+            .status()?
+            .success()
+    );
+    std::fs::write(root.join("pending.txt"), "pending")?;
+    let mut a = WorkspaceApp::new(Screen::Worktrees, None, root.clone(), None, true);
+    a.refresh_worktrees(Some((root.join(".git"), root.clone())));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while a.worktrees.pending_focus().is_some() || a.worktrees.checkouts().count() != 1 {
+        a.probe_tick();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inventory load timed out"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = snapshot_headless(&mut a, 160, 30, &[])?;
+    let _ = shell::handle(
+        &Event::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+        &mut a,
+    )?;
+    assert!(!a.omni.search.is_open());
+    assert_eq!(a.active, Screen::Commit);
+    assert!(a.worktrees.commit_modal.is_none());
+    assert_eq!(a.return_stack.peek().unwrap().screen, Screen::Worktrees);
+    let _ = shell::handle(
+        &Event::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        &mut a,
+    )?;
+    assert_eq!(a.active, Screen::Worktrees);
+    assert!(a.return_stack.is_empty());
+    assert!(!a.omni.search.is_open());
     Ok(())
 }
 #[test]

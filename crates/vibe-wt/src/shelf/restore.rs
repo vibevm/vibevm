@@ -252,6 +252,72 @@ impl ShelfStore {
     ) -> WtResult<ShelfRestoreOutcome> {
         let _lease = self.acquire_shelves_lock()?;
         let m = self.read_manifest(shelf_id)?;
+        self.restore_locked(
+            repo,
+            worktree,
+            m,
+            remove_shelf_on_success,
+            before_lock_commit_hook,
+        )
+    }
+    fn reset_manifest(
+        &self,
+        repo: &RepoContext,
+        worktree: &Path,
+        id: &str,
+    ) -> WtResult<ShelfManifest> {
+        // read_manifest authenticates every layer entry with storage::blob.
+        let mut m = self.read_manifest(id)?;
+        repo.git_checked(
+            worktree,
+            &[
+                "--no-optional-locks",
+                "cat-file",
+                "-e",
+                &format!("{}^{{commit}}", m.base_oid),
+            ],
+        )?;
+        for e in std::mem::take(&mut m.untracked_entries) {
+            let (actual, _) = capture::disk(worktree, &e.path)?;
+            if actual == ShelfEntryKind::Deleted {
+                m.untracked_entries.push(e);
+            } else if actual != e.entry {
+                return Err(invalid(format!("untracked collision: {}", e.path)));
+            }
+        }
+        Ok(m)
+    }
+    pub(crate) fn preflight_reset_undo(
+        &self,
+        repo: &RepoContext,
+        worktree: &Path,
+        shelf_id: &str,
+    ) -> WtResult<()> {
+        self.reset_manifest(repo, worktree, shelf_id).map(|_| ())
+    }
+    pub(crate) fn unshelve_for_reset_undo(
+        &self,
+        repo: &RepoContext,
+        worktree: &Path,
+        shelf_id: &str,
+        remove_on_success: bool,
+    ) -> WtResult<ShelfRestoreOutcome> {
+        let _lock = self.acquire_shelves_lock()?;
+        let m = self.reset_manifest(repo, worktree, shelf_id)?;
+        if head(worktree)? != m.base_oid {
+            return Err(invalid("reset shelf base changed"));
+        }
+        self.restore_locked(repo, worktree, m, remove_on_success, None)
+    }
+    fn restore_locked(
+        &self,
+        repo: &RepoContext,
+        worktree: &Path,
+        m: ShelfManifest,
+        remove_shelf_on_success: bool,
+        before_lock_commit_hook: Option<&dyn Fn()>,
+    ) -> WtResult<ShelfRestoreOutcome> {
+        let shelf_id = m.shelf_id.as_str();
         if self.common_dir != repo.git_common_dir {
             return Err(invalid("different repository"));
         }

@@ -116,13 +116,13 @@ pub(super) fn prune(
             if r.dry_run { "dry-run" } else { "applied" },
             parts.join(", ")
         );
-        prune_rows(r, env);
+        prune_rows(r, env, "");
         if !r.dry_run && footer && r.candidates.iter().any(|c| c.undo_id.is_some()) {
             println!("Undo: vwt undo");
         }
     })
 }
-fn prune_rows(r: &crate::ops_remove::PruneReport, env: &WtEnv) {
+fn prune_rows(r: &crate::ops_remove::PruneReport, env: &WtEnv, indent: &str) {
     let retention_label = match crate::config::load_user_prefs(env)
         .map(|u| u.trash_retention_secs)
         .unwrap_or(86_400)
@@ -135,10 +135,13 @@ fn prune_rows(r: &crate::ops_remove::PruneReport, env: &WtEnv) {
     };
     for c in &r.candidates {
         if r.dry_run {
-            println!("Would remove {}", safe_text(&c.branch));
-            planned(&c.planned_resources);
+            println!("{indent}Would remove {}", safe_text(&c.branch));
+            planned_indented(&c.planned_resources, indent);
         } else {
-            println!("Removed {} ({retention_label})", safe_text(&c.branch));
+            println!(
+                "{indent}Removed {} ({retention_label})",
+                safe_text(&c.branch)
+            );
         }
     }
     for s in &r.skipped {
@@ -149,12 +152,12 @@ fn prune_rows(r: &crate::ops_remove::PruneReport, env: &WtEnv) {
             .unwrap_or_else(|| safe_text(&s.worktree_path.to_string_lossy()));
         if let Some(cmd) = &s.remedy {
             println!(
-                "Skipped {label}: {}; {}",
+                "{indent}Skipped {label}: {}; {}",
                 safe_text(&s.reason),
                 safe_text(cmd)
             );
         } else {
-            println!("Skipped {label}: {}", safe_text(&s.reason));
+            println!("{indent}Skipped {label}: {}", safe_text(&s.reason));
         }
     }
 }
@@ -179,7 +182,7 @@ pub(super) fn prune_with_branches(
         r.candidates.len(),
         r.skipped.len()
     );
-    prune_rows(r, env);
+    prune_rows(r, env, "  ");
     println!(
         "\nBranches: {} {action}, {} skipped",
         branches.pruned.len(),
@@ -417,5 +420,16 @@ pub(super) fn init_preview(
             );
             Ok(())
         }
+    }
+}
+
+fn planned_indented(v: &[PlannedResourceCommand], indent: &str) {
+    for c in v {
+        println!(
+            "{indent}Resource {} {}: {}",
+            safe_text(&c.name),
+            safe_text(&c.phase),
+            safe_text(&c.rendered)
+        );
     }
 }

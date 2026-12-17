@@ -34,9 +34,9 @@ pub(super) fn run(p: &Path, a: &PushArgs, publish: bool) -> WtResult<Value> {
     if publish || a.remote.is_some() {
         return remote(p, a, &s);
     }
-    if a.to.is_some() || a.force_with_lease || a.allow_dirty {
+    if a.to.is_some() || a.force_with_lease || a.allow_dirty || a.expected_oid.is_some() {
         return Err(error(
-            "--to, --allow-dirty and --force-with-lease require remote publication",
+            "--to, --allow-dirty, --force-with-lease and --expected-oid require remote publication",
         ));
     }
     let name = target(p, a.target.as_deref())?;
@@ -75,6 +75,9 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
     validate_branch_name(name)?;
     let dest = format!("refs/heads/{name}");
     git(p, &["check-ref-format", &dest])?;
+    if a.expected_oid.is_some() && !a.force_with_lease {
+        return Err(error("--expected-oid requires --force-with-lease"));
+    }
     let mut report = json!({"operation":"publish","mode":"remote","remote":remote,"destination":dest,"new":s.head,"dry_run":a.dry_run,"old":null,"backup":null});
     if a.dry_run {
         report["remote_state"] = json!("not_observed");
@@ -97,23 +100,52 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
     {
         return Err(error("refusing a mirror remote"));
     }
-    let observation = git(p, &["ls-remote", "--refs", "--", &urls, &dest])?;
-    let old = if observation.is_empty() {
-        None
-    } else {
-        let (oid, r) = observation
-            .split_once('\t')
-            .ok_or_else(|| error("invalid remote observation"))?;
-        if r != dest || oid.len() != s.head.len() || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(error("ambiguous remote observation"));
+    let repo = crate::RepoContext::discover(p)?;
+    let tracking = format!("refs/remotes/{remote}/{name}");
+    git(p, &["check-ref-format", &tracking])?;
+    let expected = if a.force_with_lease {
+        if let Some(expected) = a.expected_oid.as_deref() {
+            if !expected.is_empty()
+                && (expected.len() != s.head.len()
+                    || !expected.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(error("invalid --expected-oid"));
+            }
+            expected.to_owned()
+        } else {
+            oid(p, &tracking).ok().or_else(|| {
+                crate::family::FamilyStore::new(&repo.git_common_dir)
+                    .read().ok()?.branches.values().find_map(|branch| {
+                        let cache = branch.remote_cache.as_ref()?;
+                        (cache.tracking_ref.as_deref() == Some(tracking.as_str()))
+                            .then(|| cache.remote_oid.clone()).flatten()
+                            .filter(|oid| !oid.is_empty())
+                    })
+            }).ok_or_else(|| error(format!(
+                "no locally observed remote state for {remote}/{name}; fetch or inspect first, or pass --expected-oid"
+            )))?
         }
-        Some(oid)
+    } else {
+        let observation = git(p, &["ls-remote", "--refs", "--", &urls, &dest])?;
+        if observation.is_empty() {
+            String::new()
+        } else {
+            let (oid, r) = observation
+                .split_once('\t')
+                .ok_or_else(|| error("invalid remote observation"))?;
+            if r != dest || oid.len() != s.head.len() || !oid.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(error("ambiguous remote observation"));
+            }
+            oid.to_owned()
+        }
     };
-    if old == Some(&s.head) {
+    let old = (!expected.is_empty()).then_some(expected.as_str());
+    if !a.force_with_lease && old == Some(&s.head) {
         report["old"] = json!(old);
         return Ok(report);
     }
-    if let Some(old) = old {
+    if let Some(old) = old.filter(|_| !a.force_with_lease) {
         if oid(p, old).is_err() {
             git(
                 p,
@@ -137,10 +169,13 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
         }
     }
     s.check(p)?;
-    let repo = crate::RepoContext::discover(p)?;
     let _backup_gc_guard =
         crate::ops_journal::writers::InFlightBackupScope::enter(&repo.git_common_dir)?;
-    let save = backup::create(p, name, old.unwrap_or(&s.head))?;
+    let save = backup::create(
+        p,
+        name,
+        old.filter(|old| oid(p, old).is_ok()).unwrap_or(&s.head),
+    )?;
     let lease = format!("--force-with-lease={dest}:{}", old.unwrap_or_default());
     let refspec = format!("{}:{dest}", s.head);
     git(
@@ -162,6 +197,7 @@ fn remote(p: &Path, a: &PushArgs, s: &Source) -> WtResult<Value> {
             "{e}; inspect the remote destination before retrying; local backup {save}"
         ))
     })?;
+    git(p, &["update-ref", &tracking, &s.head])?;
     crate::ops_journal::writers::record_publish_journal(
         &repo.git_common_dir,
         p,

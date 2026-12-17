@@ -16,6 +16,19 @@ pub const MAX_DIFF_BYTES: usize = 128 * 1024;
 /// assert_eq!(vibe_wt::git_client::MAX_DIFF_LINES, 2000);
 /// ```
 pub const MAX_DIFF_LINES: usize = 2000;
+/// Byte-level line termination, independent of display text.
+/// ```
+/// assert_ne!(vibe_wt::git_client::DiffEol::Lf, vibe_wt::git_client::DiffEol::None);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffEol {
+    /// LF terminated.
+    Lf,
+    /// CRLF terminated.
+    Crlf,
+    /// No terminating newline.
+    None,
+}
 /// Visual role of a diff line.
 /// ```
 /// let _ = vibe_wt::git_client::DiffLineKind::Masked;
@@ -39,6 +52,8 @@ pub enum DiffLineKind {
 /// ```
 #[derive(Debug, Clone)]
 pub struct DiffLine {
+    /// Original line termination.
+    pub eol: DiffEol,
     /// Visual role.
     pub kind: DiffLineKind,
     /// Old-file coordinate.
@@ -104,6 +119,7 @@ pub fn build_diff_view(
         view.hunks.push(DiffHunk {
             header: "Protected content".into(),
             lines: vec![DiffLine {
+                eol: DiffEol::None,
                 kind: DiffLineKind::Masked,
                 old_line: None,
                 new_line: None,
@@ -183,71 +199,86 @@ pub fn build_diff_view(
                 (raw, false)
             }
         };
-        view.truncated = raw.len() > MAX_DIFF_BYTES;
-        let raw = &raw[..raw.len().min(MAX_DIFF_BYTES)];
-        view.is_binary = raw.contains(&0);
-        if view.is_binary {
-            return Ok(view);
-        }
-        let text = String::from_utf8_lossy(raw);
-        let mut hunk = DiffHunk {
-            header: format!("{source:?}"),
-            lines: vec![],
-        };
-        let (mut old, mut new) = (1, 1);
-        for (i, line) in text.lines().enumerate() {
-            if i >= MAX_DIFF_LINES {
-                view.truncated = true;
-                break;
-            }
-            if patch && line.starts_with("@@ ") {
-                if !hunk.lines.is_empty() {
-                    view.hunks.push(hunk);
-                }
-                hunk = DiffHunk {
-                    header: line.into(),
-                    lines: vec![],
-                };
-                let mut coords = line.split_whitespace().skip(1);
-                old = coordinate(coords.next());
-                new = coordinate(coords.next());
-                continue;
-            }
-            let kind = if !patch {
-                DiffLineKind::Context
-            } else if line.starts_with("+++") || line.starts_with("---") {
-                DiffLineKind::Header
-            } else if line.starts_with('+') {
-                DiffLineKind::Added
-            } else if line.starts_with('-') {
-                DiffLineKind::Removed
-            } else if line.starts_with(' ') {
-                DiffLineKind::Context
-            } else {
-                DiffLineKind::Header
-            };
-            let old_line =
-                matches!(kind, DiffLineKind::Context | DiffLineKind::Removed).then_some(old);
-            let new_line =
-                matches!(kind, DiffLineKind::Context | DiffLineKind::Added).then_some(new);
-            if old_line.is_some() {
-                old += 1;
-            }
-            if new_line.is_some() {
-                new += 1;
-            }
-            hunk.lines.push(DiffLine {
-                kind,
-                old_line,
-                new_line,
-                text: line.into(),
-            });
-        }
-        if !hunk.lines.is_empty() {
-            view.hunks.push(hunk);
-        }
-        Ok(view)
+        render(view, &raw, patch, DiffLineKind::Context)
     })
+}
+fn render(
+    mut view: DiffView,
+    raw: &[u8],
+    patch: bool,
+    plain_kind: DiffLineKind,
+) -> WtResult<DiffView> {
+    view.truncated = raw.len() > MAX_DIFF_BYTES;
+    let raw = &raw[..raw.len().min(MAX_DIFF_BYTES)];
+    view.is_binary = raw.contains(&0);
+    if view.is_binary {
+        return Ok(view);
+    }
+    let mut hunk = DiffHunk {
+        header: format!("{:?}", view.source),
+        lines: vec![],
+    };
+    let (mut old, mut new) = (1, 1);
+    for (i, (line, eol)) in raw_lines(raw).into_iter().enumerate() {
+        if i >= MAX_DIFF_LINES {
+            view.truncated = true;
+            break;
+        }
+        if patch && line == "\\ No newline at end of file" {
+            if let Some(previous) = hunk.lines.last_mut() {
+                if previous.eol == DiffEol::Crlf {
+                    previous.text.push('\r');
+                }
+                previous.eol = DiffEol::None;
+            }
+            continue;
+        }
+        if patch && line.starts_with("@@ ") {
+            if !hunk.lines.is_empty() {
+                view.hunks.push(hunk);
+            }
+            hunk = DiffHunk {
+                header: line.clone(),
+                lines: vec![],
+            };
+            let mut coords = line.split_whitespace().skip(1);
+            old = coordinate(coords.next());
+            new = coordinate(coords.next());
+            continue;
+        }
+        let kind = if !patch {
+            plain_kind
+        } else if line.starts_with("+++") || line.starts_with("---") {
+            DiffLineKind::Header
+        } else if line.starts_with('+') {
+            DiffLineKind::Added
+        } else if line.starts_with('-') {
+            DiffLineKind::Removed
+        } else if line.starts_with(' ') {
+            DiffLineKind::Context
+        } else {
+            DiffLineKind::Header
+        };
+        let old_line = matches!(kind, DiffLineKind::Context | DiffLineKind::Removed).then_some(old);
+        let new_line = matches!(kind, DiffLineKind::Context | DiffLineKind::Added).then_some(new);
+        if old_line.is_some() {
+            old += 1;
+        }
+        if new_line.is_some() {
+            new += 1;
+        }
+        hunk.lines.push(DiffLine {
+            kind,
+            eol,
+            old_line,
+            new_line,
+            text: line.into(),
+        });
+    }
+    if !hunk.lines.is_empty() {
+        view.hunks.push(hunk);
+    }
+    Ok(view)
 }
 fn coordinate(s: Option<&str>) -> usize {
     s.and_then(|s| s.get(1..))
@@ -262,4 +293,161 @@ fn read_bounded(p: &Path) -> WtResult<Vec<u8>> {
         .read_to_end(&mut raw)
         .map_err(|e| WtError::io(p, e))?;
     Ok(raw)
+}
+fn raw_lines(raw: &[u8]) -> Vec<(String, DiffEol)> {
+    raw.split_inclusive(|b| *b == b'\n')
+        .map(|part| {
+            let (part, eol) = if let Some(p) = part.strip_suffix(b"\r\n") {
+                (p, DiffEol::Crlf)
+            } else if let Some(p) = part.strip_suffix(b"\n") {
+                (p, DiffEol::Lf)
+            } else {
+                (part, DiffEol::None)
+            };
+            (String::from_utf8_lossy(part).into_owned(), eol)
+        })
+        .collect()
+}
+/// Compare HEAD with the working tree, including staged changes.
+/// ```
+/// let _ = vibe_wt::git_client::build_head_to_worktree_diff_view;
+/// ```
+pub fn build_head_to_worktree_diff_view(
+    repo: &RepoContext,
+    worktree_root: &Path,
+    rel_path: &str,
+    reveal_secrets: bool,
+) -> WtResult<DiffView> {
+    relative(rel_path)?;
+    let path = safe_path(worktree_root, rel_path)?;
+    if !reveal_secrets && crate::ops_trash::is_protected_secret_or_config_path(Path::new(rel_path))
+    {
+        return build_diff_view(
+            repo,
+            worktree_root,
+            rel_path,
+            RevisionSource::Worktree,
+            false,
+        );
+    }
+    crate::git::audit::without_preview_writes(|| {
+        let mut view = DiffView {
+            rel_path: rel_path.into(),
+            source: RevisionSource::Worktree,
+            is_secret_masked: false,
+            is_binary: false,
+            truncated: false,
+            hunks: vec![],
+        };
+        let head = super::optional_git(
+            repo,
+            worktree_root,
+            &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        )?
+        .is_some();
+        let in_head = head
+            && super::optional_git(
+                repo,
+                worktree_root,
+                &["cat-file", "-e", &format!("HEAD:{rel_path}")],
+            )?
+            .is_some();
+        let index = git(
+            repo,
+            worktree_root,
+            &["ls-files", "--stage", "-z", "--", rel_path],
+        )?;
+        let head_entry = if in_head {
+            git(
+                repo,
+                worktree_root,
+                &["ls-tree", "-z", "HEAD", "--", rel_path],
+            )?
+        } else {
+            vec![]
+        };
+        let submodule = index.starts_with(b"160000 ") || head_entry.starts_with(b"160000 ");
+        if submodule {
+            let old = String::from_utf8_lossy(&head_entry)
+                .split_whitespace()
+                .nth(2)
+                .unwrap_or("(absent)")
+                .to_owned();
+            let new = if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && !m.is_symlink()) {
+                super::optional_git(
+                    repo,
+                    &path,
+                    &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+                )?
+                .unwrap_or_else(|| "(absent)".into())
+            } else {
+                "(absent)".into()
+            };
+            if old != new {
+                view.hunks.push(DiffHunk {
+                    header: "Submodule".into(),
+                    lines: vec![DiffLine {
+                        kind: DiffLineKind::Header,
+                        old_line: None,
+                        new_line: None,
+                        text: format!("Subproject commit {old} -> {new}"),
+                        eol: DiffEol::None,
+                    }],
+                });
+            }
+            return Ok(view);
+        }
+        let content = match fs::symlink_metadata(&path) {
+            Ok(m) if m.is_symlink() => fs::read_link(&path)
+                .map_err(|e| WtError::io(&path, e))?
+                .to_string_lossy()
+                .as_bytes()
+                .to_vec(),
+            Ok(m) if m.is_file() => read_bounded(&path)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+            Err(e) => return Err(WtError::io(&path, e)),
+            _ => {
+                return Err(invalid(
+                    "diff requires a regular file, symlink or submodule",
+                ));
+            }
+        };
+        view.is_binary = content.contains(&0);
+        view.truncated = content.len() > MAX_DIFF_BYTES;
+        if view.is_binary {
+            return Ok(view);
+        }
+        if head && (in_head || !index.is_empty()) {
+            let patch = git(
+                repo,
+                worktree_root,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--unified=3",
+                    "HEAD",
+                    "--",
+                    rel_path,
+                ],
+            )?;
+            if patch.is_empty() {
+                return Ok(view);
+            }
+            // Deleted binary files have no working bytes to inspect.
+            view.is_binary = patch
+                .split(|b| *b == b'\n')
+                .any(|line| line.starts_with(b"Binary files ") && line.ends_with(b" differ"));
+            if view.is_binary {
+                return Ok(view);
+            }
+            render(view, &patch, true, DiffLineKind::Context)
+        } else {
+            let mut view = render(view, &content, false, DiffLineKind::Added)?;
+            for hunk in &mut view.hunks {
+                hunk.header = format!("@@ -0,0 +1,{} @@", hunk.lines.len());
+            }
+            Ok(view)
+        }
+    })
 }

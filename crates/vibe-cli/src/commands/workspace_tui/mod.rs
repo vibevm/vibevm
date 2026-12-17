@@ -1,18 +1,21 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+pub(crate) mod branch_tree;
 mod branches;
 mod cache_bridge;
 mod cache_ui;
 mod changes;
 mod chrome;
 mod clipboard;
+pub(crate) mod commit;
 pub(crate) mod contrib;
 mod contrib_bridge;
 mod header_coords;
 mod help_modal;
 mod jobs;
 mod keyboard_modal;
+pub(crate) mod log;
 mod mouse;
 mod omni;
 mod persistence;
@@ -33,6 +36,7 @@ mod search_worktrees;
 mod settings_screen;
 mod share_modal;
 mod shell;
+mod shell_dispatch;
 mod shortcut;
 pub(crate) mod slot_engine;
 mod subshell;
@@ -93,6 +97,8 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    pub(super) log: log::LogScreenState,
+    commit: commit::CommitScreenState,
     contrib: contrib::ContribState,
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
@@ -104,6 +110,8 @@ pub(crate) struct WorkspaceApp {
     layout_map: super::tree::tui::settings::keyboard_layout::EffectiveLayoutMap,
     keyboard_modal: Option<keyboard_modal::KeyboardModal>,
     physical_supported: bool,
+    pub(crate) ctrl_enter_confirmed: bool,
+    pub(crate) ctrl_shift_k_confirmed: bool,
     keyboard_hint_shown: bool,
     inventory_gen: u64,
     search_fts: search_fts::Provider,
@@ -141,6 +149,13 @@ pub(crate) struct WorkspaceApp {
 }
 
 impl WorkspaceApp {
+    pub(crate) fn commit_submit_key_label(&self) -> &'static str {
+        if self.ctrl_enter_confirmed {
+            "Ctrl+Enter"
+        } else {
+            "Ctrl+S"
+        }
+    }
     pub(crate) fn active_files_cwd(&self) -> PathBuf {
         if self.embedded_focused() {
             self.embedded_files.active_root()
@@ -190,6 +205,8 @@ impl WorkspaceApp {
         }
         let mut app = Self {
             purpose: Purpose::Browse,
+            commit: Default::default(),
+            log: Default::default(),
             active,
             last_screen: None,
             contrib: Default::default(),
@@ -203,6 +220,8 @@ impl WorkspaceApp {
             layout_map,
             keyboard_modal: None,
             physical_supported: false,
+            ctrl_enter_confirmed: false,
+            ctrl_shift_k_confirmed: false,
             keyboard_hint_shown: false,
             inventory_gen: 0,
             search_fts: Default::default(),
@@ -240,6 +259,12 @@ impl WorkspaceApp {
         };
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
+        }
+        if active == Screen::Log {
+            app.log.activate(app.root.clone());
+        }
+        if active == Screen::Commit {
+            app.commit.activate(app.root.clone());
         }
         app.refresh_header_coords();
         app
@@ -457,6 +482,17 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
         }
         AppEvent::Tick => {
             let changed = match app.active {
+                Screen::Log => {
+                    let polled = app.log.poll();
+                    if app.log.take_open_commit() {
+                        let target = app.root.clone();
+                        app.navigate(Screen::Commit, NavIntent::OpenCommit(target));
+                        true
+                    } else {
+                        polled
+                    }
+                }
+                Screen::Commit => app.commit.poll(),
                 Screen::Repos => app.repos.poll(),
                 Screen::Network => app.tg.poll(),
                 _ => false,

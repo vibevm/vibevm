@@ -1,6 +1,7 @@
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 mod commands;
+pub(super) mod preview;
 mod render_w1;
 use render_w1::*;
 mod render_w2;
@@ -8,6 +9,7 @@ mod render_w3;
 mod render_w4;
 mod selection;
 mod startup;
+use super::history_ops;
 mod verbs;
 use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
 use crate::display::{DisplayPolicy, State, safe_text};
@@ -26,39 +28,6 @@ pub use startup::print_bare_tty_summary;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use vibe_reflink::LinkMode;
-
-fn prune_command(
-    cwd: &Path,
-    env: &WtEnv,
-    c: crate::cli::PruneArgs,
-    yes: bool,
-    is_tty: bool,
-    policy: DisplayPolicy,
-    footer: bool,
-    on_removed: Option<&crate::ops_remove::OnRemoved>,
-) -> WtResult<()> {
-    let opts = PruneOptions {
-        dry_run: c.dry_run,
-        min_age_secs: parse_duration_secs(&c.min_age)?,
-        foreground: c.foreground,
-        yes,
-        is_tty,
-    };
-    if !c.branches {
-        let report = run_prune_observed(cwd, env, &opts, on_removed)?;
-        return render_w4::prune(&report, env, policy, footer);
-    }
-    let branches = crate::run_prune_branches(
-        cwd,
-        env,
-        &crate::PruneBranchesOptions {
-            dry_run: opts.dry_run,
-            min_age_secs: opts.min_age_secs,
-        },
-    )?;
-    let report = run_prune_observed(cwd, env, &opts, on_removed)?;
-    render_w4::prune_with_branches(&report, &branches, env, policy, footer)
-}
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
@@ -160,7 +129,7 @@ fn run(
         _ => None,
     };
     let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
-    if commands::is_preview_command(&args.command) {
+    if preview::is_preview_command(&args.command) {
         if !matches!(args.command, WtCommand::Doctor(_)) {
             args.offline = true;
             effective_env.offline = true;
@@ -168,7 +137,7 @@ fn run(
         return crate::hooks::with_scheduling(schedule, quiet_hooks, || {
             crate::git::audit::without_preview_writes(|| {
                 let cwd = startup::resolve_readonly_cwd(&args)?;
-                commands::dispatch_dry_run(
+                preview::dispatch_dry_run(
                     args.command,
                     args.yes,
                     args.verbose,
@@ -199,9 +168,16 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Log(c) => super::log_tag::log(&cwd, c, policy),
+        WtCommand::Tag(c) => super::log_tag::tag(&cwd, c, policy),
+        WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
+        WtCommand::Conflicts(c) => super::shelf_conflicts::conflicts(&cwd, c, policy),
+        WtCommand::Commit(c) => super::commit_rollback::commit(&cwd, c, policy),
+        WtCommand::Rollback(c) => super::commit_rollback::rollback(&cwd, c, policy),
         WtCommand::Copy(a) => super::subtree::run_copy(&cwd, effective_env, a, policy),
         WtCommand::Move(a) => super::subtree::run_move(&cwd, effective_env, a, policy),
         WtCommand::Branch(b) => super::branch::run(&cwd, effective_env, b, policy),
+        WtCommand::Changelist(c) => super::changelist::run(&cwd, effective_env, c, policy),
         WtCommand::Switch(c) if c.here || c.in_place.is_some() => {
             let opts = super::branch::options(c, args.yes, is_tty)?;
             let report = crate::run_switch_in_place(&cwd, effective_env, &opts)?;
@@ -403,7 +379,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Prune(cmd) => prune_command(
+        WtCommand::Prune(cmd) => commands::prune_command(
             &cwd,
             effective_env,
             cmd,
@@ -524,6 +500,20 @@ fn dispatch(
         WtCommand::Eval(c) => commands::eval(&cwd, effective_env, &c, policy),
         WtCommand::Step(c) => commands::step(&cwd, effective_env, &c.action, policy, args.offline),
         WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
+        WtCommand::CherryPick(c) => history_ops::cherry_pick(&cwd, c, policy),
+        WtCommand::Revert(c) => history_ops::revert(&cwd, c, policy),
+        WtCommand::Fetch(c) => crate::cli::remote::fetch(&cwd, c, effective_env.offline, policy),
+        WtCommand::Pull(c) => crate::cli::remote::pull(&cwd, c, effective_env.offline, policy),
+        WtCommand::Push(c) => crate::cli::remote::push(&cwd, c, effective_env.offline, policy),
+        WtCommand::Reset(c) => history_ops::reset(&cwd, c, policy),
+        WtCommand::Reword(c) => history_ops::reword(&cwd, c, policy),
+        WtCommand::Drop(c) => history_ops::drop_cli(&cwd, c, policy),
+        WtCommand::Squash(c) if !c.commits.is_empty() => {
+            history_ops::squash_commits_cli(&cwd, c, policy)
+        }
+        WtCommand::Rebase(c) if c.interactive || c.r#continue || c.abort || c.recover => {
+            history_ops::interactive(&cwd, c, policy)
+        }
         WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy, footer),
         WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy, footer),
         WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy, footer),
@@ -563,7 +553,7 @@ fn report_value(report: &impl Serialize) -> WtResult<serde_json::Value> {
     })
 }
 
-fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
+pub(super) fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
     let encoded = serde_json::to_string_pretty(value).map_err(|err| WtError::ConfigSerialize {
         path: PathBuf::from("<stdout>"),
         message: err.to_string(),

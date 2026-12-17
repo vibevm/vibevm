@@ -7,6 +7,7 @@ mod default_branch;
 mod exec;
 pub(crate) use exec::worktree_has_active_clean_filter;
 pub mod integration;
+pub mod remote_exec;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

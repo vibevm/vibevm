@@ -262,7 +262,9 @@ pub fn run_git_with_timeout(
     let start = Instant::now();
     let filters = preview_filter_overrides(cwd, args, extra_env)?;
     let mut cmd = build_git_command(cwd, args, extra_env, &filters);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|err| WtError::io(cwd, err))?;
 
     let stdout_handle = child.stdout.take().map(|mut s| {

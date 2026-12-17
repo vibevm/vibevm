@@ -1,0 +1,322 @@
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+);
+use super::{HunkSelection, git, relative, safe_path};
+use crate::{RepoContext, WtError, WtResult};
+use std::{fs, path::Path};
+
+/// A byte-preserving diff line role.
+/// ```
+/// let _ = vibe_wt::git_client::RawLineKind::Added;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawLineKind {
+    Context,
+    Added,
+    Removed,
+}
+/// Coordinates are one-based; bytes include the original line ending.
+/// ```
+/// let _: Option<vibe_wt::git_client::RawDiffLine> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawDiffLine {
+    pub kind: RawLineKind,
+    pub old_line: Option<usize>,
+    pub new_line: Option<usize>,
+    pub raw_bytes: Vec<u8>,
+}
+/// Unified-diff coordinates: an empty range starts after the named line.
+/// ```
+/// let _: Option<vibe_wt::git_client::RawHunk> = None;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawHunk {
+    pub hunk_index: usize,
+    pub old_start: usize,
+    pub old_count: usize,
+    pub new_start: usize,
+    pub new_count: usize,
+    pub lines: Vec<RawDiffLine>,
+}
+fn bad(reason: impl ToString) -> WtError {
+    WtError::InvalidInput {
+        field: "hunk".into(),
+        reason: reason.to_string(),
+    }
+}
+fn lines(bytes: &[u8]) -> Vec<&[u8]> {
+    bytes.split_inclusive(|b| *b == b'\n').collect()
+}
+fn offset(start: usize, count: usize) -> WtResult<usize> {
+    if count == 0 {
+        Ok(start)
+    } else {
+        start
+            .checked_sub(1)
+            .ok_or_else(|| bad("zero line coordinate"))
+    }
+}
+fn range(s: &str) -> WtResult<(usize, usize)> {
+    let (start, count) = s
+        .get(1..)
+        .ok_or_else(|| bad("missing range"))?
+        .split_once(',')
+        .unwrap_or((&s[1..], "1"));
+    Ok((start.parse().map_err(bad)?, count.parse().map_err(bad)?))
+}
+/// Inspect full raw blobs without index refresh, filters, hooks or repository writes.
+/// ```
+/// let _ = vibe_wt::git_client::inspect_raw_hunks;
+/// ```
+pub fn inspect_raw_hunks(
+    repo: &RepoContext,
+    worktree_root: &Path,
+    base_rev: Option<&str>,
+    old_path: Option<&str>,
+    rel_path: &str,
+) -> WtResult<(Vec<u8>, Vec<u8>, Vec<RawHunk>)> {
+    crate::git::audit::without_preview_writes(|| {
+        let old_path = relative(old_path.unwrap_or(rel_path))?;
+        let base = if let Some(rev) = base_rev {
+            let listing = git(repo, worktree_root, &["ls-tree", "-z", rev, "--", old_path])?;
+            if listing.is_empty() {
+                vec![]
+            } else {
+                git(
+                    repo,
+                    worktree_root,
+                    &["cat-file", "blob", &format!("{rev}:{old_path}")],
+                )?
+            }
+        } else {
+            vec![]
+        };
+        let path = safe_path(worktree_root, rel_path)?;
+        let work = match fs::symlink_metadata(&path) {
+            Ok(m) if !m.is_file() || m.is_symlink() => {
+                return Err(bad("raw hunks require a regular file"));
+            }
+            Ok(_) => fs::read(&path).map_err(|e| WtError::io(&path, e))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+            Err(e) => return Err(WtError::io(&path, e)),
+        };
+        let temp = tempfile::tempdir().map_err(|e| WtError::io(worktree_root, e))?;
+        let a = temp.path().join("base");
+        let b = temp.path().join("work");
+        fs::write(&a, &base).map_err(|e| WtError::io(&a, e))?;
+        fs::write(&b, &work).map_err(|e| WtError::io(&b, e))?;
+        let out = repo.git(
+            worktree_root,
+            &[
+                "--no-optional-locks",
+                "diff",
+                "--no-index",
+                "--text",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--unified=0",
+                "--",
+                a.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
+                b.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
+            ],
+        )?;
+        if !matches!(out.status_code, Some(0 | 1)) {
+            return Err(bad(String::from_utf8_lossy(&out.stderr)));
+        }
+        let (old, new) = (lines(&base), lines(&work));
+        let mut hunks = vec![];
+        for header in out
+            .stdout
+            .split(|b| *b == b'\n')
+            .filter(|l| l.starts_with(b"@@ "))
+        {
+            let header = std::str::from_utf8(header).map_err(bad)?;
+            let mut fields = header.split_whitespace().skip(1);
+            let (os, oc) = range(fields.next().ok_or_else(|| bad("missing old range"))?)?;
+            let (ns, nc) = range(fields.next().ok_or_else(|| bad("missing new range"))?)?;
+            let mut raw = vec![];
+            for (kind, source, start, count) in [
+                (RawLineKind::Removed, &old, os, oc),
+                (RawLineKind::Added, &new, ns, nc),
+            ] {
+                let begin = offset(start, count)?;
+                let slice = source
+                    .get(begin..begin + count)
+                    .ok_or_else(|| bad("diff range outside blob"))?;
+                for (i, bytes) in slice.iter().enumerate() {
+                    raw.push(RawDiffLine {
+                        kind,
+                        old_line: (kind == RawLineKind::Removed).then_some(begin + i + 1),
+                        new_line: (kind == RawLineKind::Added).then_some(begin + i + 1),
+                        raw_bytes: bytes.to_vec(),
+                    });
+                }
+            }
+            hunks.push(RawHunk {
+                hunk_index: hunks.len(),
+                old_start: os,
+                old_count: oc,
+                new_start: ns,
+                new_count: nc,
+                lines: raw,
+            });
+        }
+        Ok((base, work, hunks))
+    })
+}
+/// Apply only selected changes; inclusive ranges index the raw hunk's lines.
+/// ```
+/// assert_eq!(vibe_wt::git_client::synthesize_partial_bytes(b"a\r\n", b"a\r\n", &[], &[]).unwrap(), b"a\r\n");
+/// ```
+pub fn synthesize_partial_bytes(
+    base_bytes: &[u8],
+    worktree_bytes: &[u8],
+    hunks: &[RawHunk],
+    selections: &[HunkSelection],
+) -> WtResult<Vec<u8>> {
+    synthesize(base_bytes, worktree_bytes, hunks, selections, false)
+}
+/// Revert selected changes and retain every unselected working byte.
+/// ```
+/// assert_eq!(vibe_wt::git_client::synthesize_reverted_bytes(b"a", b"a", &[], &[]).unwrap(), b"a");
+/// ```
+pub fn synthesize_reverted_bytes(
+    base_bytes: &[u8],
+    worktree_bytes: &[u8],
+    hunks: &[RawHunk],
+    selections: &[HunkSelection],
+) -> WtResult<Vec<u8>> {
+    synthesize(base_bytes, worktree_bytes, hunks, selections, true)
+}
+fn synthesize(
+    base: &[u8],
+    work: &[u8],
+    hunks: &[RawHunk],
+    selections: &[HunkSelection],
+    revert: bool,
+) -> WtResult<Vec<u8>> {
+    for s in selections {
+        let h = hunks
+            .iter()
+            .find(|h| h.hunk_index == s.hunk_index)
+            .ok_or_else(|| bad("hunk index outside diff"))?;
+        if let Some(ranges) = &s.lines {
+            if ranges.is_empty()
+                || ranges.iter().any(|r| {
+                    r.start > r.end
+                        || r.end >= h.lines.len()
+                        || !h.lines[r.start..=r.end]
+                            .iter()
+                            .any(|l| l.kind != RawLineKind::Context)
+                })
+            {
+                return Err(bad("empty or invalid line range"));
+            }
+        }
+    }
+    let (old, new) = (lines(base), lines(work));
+    let source = if revert { &new } else { &old };
+    let (mut cursor, mut result) = (0, vec![]);
+    for (number, h) in hunks.iter().enumerate() {
+        if hunks[..number].iter().any(|p| p.hunk_index == h.hunk_index) {
+            return Err(bad("duplicate hunk index"));
+        }
+        let (start, count) = if revert {
+            (h.new_start, h.new_count)
+        } else {
+            (h.old_start, h.old_count)
+        };
+        let start = offset(start, count)?;
+        let end = start
+            .checked_add(count)
+            .ok_or_else(|| bad("range overflow"))?;
+        if start < cursor || end > source.len() {
+            return Err(bad("overlapping or invalid hunk"));
+        }
+        for bytes in &source[cursor..start] {
+            result.extend_from_slice(bytes);
+        }
+        let selected = selections.iter().find(|s| s.hunk_index == h.hunk_index);
+        for (i, line) in h.lines.iter().enumerate() {
+            for (coordinate, blob) in [(line.old_line, &old), (line.new_line, &new)] {
+                if let Some(n) = coordinate {
+                    if n == 0 || blob.get(n - 1).copied() != Some(line.raw_bytes.as_slice()) {
+                        return Err(bad("hunk bytes do not match blob"));
+                    }
+                }
+            }
+            let chosen = selected.is_some_and(|s| {
+                s.lines
+                    .as_ref()
+                    .is_none_or(|rs| rs.iter().any(|r| r.start <= i && i <= r.end))
+            });
+            let apply = chosen != revert;
+            if match line.kind {
+                RawLineKind::Context => true,
+                RawLineKind::Removed => !apply,
+                RawLineKind::Added => apply,
+            } {
+                result.extend_from_slice(&line.raw_bytes);
+            }
+        }
+        cursor = end;
+    }
+    for bytes in &source[cursor..] {
+        result.extend_from_slice(bytes);
+    }
+    Ok(result)
+}
+
+pub(super) fn partial(
+    repo: &RepoContext,
+    p: &Path,
+    old: Option<&str>,
+    e: &super::ChangeEntry,
+    hs: &[HunkSelection],
+) -> WtResult<Vec<u8>> {
+    use super::{
+        commit_op::{command, commit_error},
+        synthesize_partial_bytes,
+    };
+    if e.is_symlink
+        || e.is_submodule
+        || [e.old_mode, e.new_mode]
+            .iter()
+            .any(|m| matches!(m, Some(0o120000 | 0o160000)))
+    {
+        return Err(commit_error(
+            "partial selection requires a regular text file",
+        ));
+    }
+    let attr = command(p, None, &["check-attr", "-z", "filter", "--", &e.rel_path])?;
+    let driver = attr
+        .split(|b| *b == 0)
+        .nth(2)
+        .ok_or_else(|| commit_error("invalid filter attribute"))?;
+    let driver = std::str::from_utf8(driver).map_err(commit_error)?;
+    if !matches!(driver, "unspecified" | "unset" | "") {
+        // --get-all reveals configured values preceding preview's empty overrides.
+        for suffix in ["clean", "process"] {
+            let out = crate::run_git(
+                p,
+                &["config", "--get-all", &format!("filter.{driver}.{suffix}")],
+                &[],
+                None,
+            )?;
+            if out.success && out.stdout.split(|b| *b == b'\n').any(|l| !l.is_empty()) {
+                return Err(commit_error(
+                    "partial selection refuses an active clean filter",
+                ));
+            }
+            if !matches!(out.status_code, Some(0 | 1)) {
+                return Err(commit_error("could not inspect clean filter"));
+            }
+        }
+    }
+    let (a, b, hunks) = inspect_raw_hunks(repo, p, old, e.old_path.as_deref(), &e.rel_path)?;
+    if a.contains(&0) || b.contains(&0) {
+        return Err(commit_error("partial selection refuses binary content"));
+    }
+    synthesize_partial_bytes(&a, &b, &hunks, hs)
+}

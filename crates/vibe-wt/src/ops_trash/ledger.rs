@@ -270,7 +270,12 @@ pub(super) fn records(common: &Path) -> WtResult<Vec<Record>> {
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
 pub fn trash_status(common: &Path) -> WtResult<serde_json::Value> {
-    serde_json::to_value(records(common)?).map_err(|e| refused(common, e.to_string()))
+    let mut rows = records(common)?
+        .into_iter()
+        .map(|r| serde_json::json!(r))
+        .collect();
+    super::rollback::append_rollback_status_rows(common, &mut rows)?;
+    Ok(serde_json::Value::Array(rows))
 }
 /// Drain only recorded, ready payloads. A dry run is read-only. Free-space change may be unknown.
 /// ```
@@ -281,14 +286,22 @@ pub fn trash_status(common: &Path) -> WtResult<serde_json::Value> {
 /// ```
 pub fn trash_empty(common: &Path, wait: bool, dry_run: bool) -> WtResult<serde_json::Value> {
     if dry_run {
-        return Ok(
-            serde_json::json!({"dry_run":true,"entries":records(common)?.into_iter().filter(eligible).collect::<Vec<_>> ()}),
-        );
+        let mut entries = records(common)?
+            .into_iter()
+            .filter(eligible)
+            .map(|r| serde_json::json!(r))
+            .collect();
+        super::rollback::append_rollback_status_rows(common, &mut entries)?;
+        return Ok(serde_json::json!({"dry_run":true,"entries":entries}));
     }
     let Some(_lock) = acquire_trash_lock(&trash_lock_path(common), wait)? else {
         return Ok(serde_json::json!({"already_running":true}));
     };
-    drain(common, wait, true)
+    let mut report = drain(common, wait, true)?;
+    if report["already_running"] != true {
+        super::rollback::drain_into_report(common, &mut report);
+    }
+    Ok(report)
 }
 fn eligible(r: &Record) -> bool {
     matches!(r.phase.as_str(), "ready" | "draining" | "blocked")

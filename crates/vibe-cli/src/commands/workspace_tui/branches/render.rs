@@ -1,69 +1,19 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+pub(super) use super::super::branch_tree::{ellipsize, frame, line};
 use super::*;
 use crate::commands::tree::tui::{
     theme::Tier,
     ui::{DangerModal, Window},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Style, widgets::Widget};
-use ratatui_widgets::{block::Block, borders::BorderType, clear::Clear};
+use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+use ratatui_widgets::clear::Clear;
 use slot_engine::{
     SlotKind,
     actions::{ActionContext, draw_action_menu},
     columns::{build_sliding_chain, plan_columns},
 };
-const ASCII_BORDER: ratatui_core::symbols::border::Set = ratatui_core::symbols::border::Set {
-    top_left: "+",
-    top_right: "+",
-    bottom_left: "+",
-    bottom_right: "+",
-    vertical_left: "|",
-    vertical_right: "|",
-    horizontal_top: "-",
-    horizontal_bottom: "-",
-};
-pub(super) fn frame(area: Rect, buf: &mut Buffer, theme: &Theme, title: &str) -> Rect {
-    let mut block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .title(title)
-        .style(theme.surface());
-    if theme.tier() == Tier::T0 {
-        block = block.border_set(ASCII_BORDER);
-    }
-    let inner = block.inner(area);
-    block.render(area, buf);
-    inner
-}
-pub(super) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &str) {
-    if area.width > 0 && row < area.height {
-        buf.set_style(Rect::new(area.x, area.y + row, area.width, 1), style);
-        buf.set_stringn(area.x, area.y + row, text, area.width as usize, style);
-    }
-}
-pub(super) fn ellipsize(text: &str, width: u16, theme: &Theme) -> String {
-    use ratatui_core::text::Line;
-    let indent = text.len() - text.trim_start_matches(' ').len();
-    let text = format!("{}{}", " ".repeat(indent), repos::safe_text(text));
-    if Line::raw(&text).width() <= usize::from(width) {
-        return text;
-    }
-    let tail = if theme.tier() == Tier::T0 {
-        "..."
-    } else {
-        "…"
-    };
-    let tail: String = tail.chars().take(usize::from(width)).collect();
-    let available = usize::from(width).saturating_sub(Line::raw(&tail).width());
-    let mut prefix = String::new();
-    for c in text.chars() {
-        if Line::raw(format!("{prefix}{c}")).width() > available {
-            break;
-        }
-        prefix.push(c);
-    }
-    prefix + &tail
-}
 impl BranchesState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         Clear.render(area, buf);
@@ -170,7 +120,7 @@ impl BranchesState {
         };
         match kind {
             SlotKind::Branches if self.columns_mode => self.draw_columns(area, buf, theme),
-            SlotKind::Branches => self.draw_list(area, buf, theme),
+            SlotKind::Branches => self.draw_list(area, buf, theme, lang),
             SlotKind::Places => self.draw_places(area, buf, theme),
             _ => {
                 let inner = frame(
@@ -187,9 +137,9 @@ impl BranchesState {
             }
         }
     }
-    fn draw_list(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn draw_list(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let inner = frame(area, buf, theme, " Branches ");
-        let Some(inv) = &self.inventory else {
+        let Some(_) = &self.inventory else {
             line(
                 inner,
                 0,
@@ -199,88 +149,85 @@ impl BranchesState {
             );
             return;
         };
-        let branch_w = if inner.width >= 44 {
-            (inner.width * 45 / 100).clamp(20, 34)
-        } else {
-            inner.width / 2
-        };
-        let where_width = inner.width.saturating_sub(branch_w + 1);
-        let x = inner.right().saturating_sub(where_width);
-        line(inner, 0, buf, theme.dim(), "BRANCH");
-        line(
-            Rect::new(x, inner.y, where_width, inner.height),
-            0,
+        let (rows, prefixes) = self.list_rows();
+        let prefixes: Vec<_> = prefixes
+            .into_iter()
+            .map(|p| super::tree_label(p, theme))
+            .collect();
+        draw_rows(
+            inner,
             buf,
-            theme.dim(),
-            "WHERE",
+            theme,
+            lang,
+            &rows,
+            self.selected_ref.as_deref(),
+            true,
+            &prefixes,
         );
-        let rows = self.visible_rows();
-        let selected = rows
-            .iter()
-            .position(|(i, _, _)| Some(&inv.nodes[*i].full_ref) == self.selected_ref.as_ref())
-            .unwrap_or(0);
-        let height = inner.height.saturating_sub(1) as usize;
-        let start = selected.saturating_sub(height.saturating_sub(1));
-        for (row, (i, _, prefix)) in rows.iter().skip(start).take(height).enumerate() {
-            let n = &inv.nodes[*i];
-            let style = if Some(&n.full_ref) == self.selected_ref.as_ref() {
-                theme.selection()
-            } else {
-                theme.text()
-            };
-            let glyph = match (n.status_glyph, theme.tier() == Tier::T0) {
-                (vibe_wt::BranchStatusGlyph::Clean, false) => "○",
-                (vibe_wt::BranchStatusGlyph::Clean, true) => "o",
-                (vibe_wt::BranchStatusGlyph::Dirty, false) => "✎",
-                (vibe_wt::BranchStatusGlyph::Dirty, true) => "*",
-                (vibe_wt::BranchStatusGlyph::RemoteOnly, false) => "☁",
-                (vibe_wt::BranchStatusGlyph::RemoteOnly, true) => "~",
-                _ => "!",
-            };
-            let delta = if !n.is_default && (n.ahead_of_target > 0 || n.behind_of_target > 0) {
-                format!(" [+{}/-{}]", n.ahead_of_target, n.behind_of_target)
-            } else {
-                String::new()
-            };
-            let prefix = super::tree_label(prefix.clone(), theme);
-            let text = format!(
-                "{prefix}{glyph} {}{}",
-                n.name,
-                if n.needs_alignment {
-                    " [needs alignment]"
-                } else {
-                    ""
-                }
+    }
+    pub(super) fn list_rows(&self) -> (Vec<BranchTreeRow>, Vec<String>) {
+        let Some(inv) = &self.inventory else {
+            return Default::default();
+        };
+        let (mut rows, prefixes): (Vec<_>, Vec<_>) = self
+            .visible_rows()
+            .into_iter()
+            .map(|(i, depth, prefix)| {
+                let n = &inv.nodes[i];
+                let (glyph_ascii, glyph_unicode) = match n.status_glyph {
+                    vibe_wt::BranchStatusGlyph::Clean => ("o", "○"),
+                    vibe_wt::BranchStatusGlyph::Dirty => ("*", "✎"),
+                    vibe_wt::BranchStatusGlyph::RemoteOnly => ("~", "☁"),
+                    _ => ("!", "!"),
+                };
+                let delta = (!n.is_default && (n.ahead_of_target > 0 || n.behind_of_target > 0))
+                    .then(|| format!("[+{}/-{}]", n.ahead_of_target, n.behind_of_target));
+                let where_label = format!(
+                    "{}{}",
+                    n.where_label,
+                    n.shelf_summary
+                        .as_ref()
+                        .map(|s| format!(" · {s}"))
+                        .unwrap_or_default()
+                );
+                let item = BranchTreeItem {
+                    id: n.full_ref.clone(),
+                    group: if n.is_remote {
+                        BranchTreeGroup::Remote
+                    } else {
+                        BranchTreeGroup::Local
+                    },
+                    label: n.name.clone(),
+                    badge: None,
+                    delta,
+                    where_label,
+                    glyph_ascii,
+                    glyph_unicode,
+                    needs_alignment: n.needs_alignment,
+                };
+                (BranchTreeRow::item(item, depth), prefix)
+            })
+            .unzip();
+        if !self.columns_mode && !self.tags.is_empty() {
+            let model = BranchTreeModel::from_items(
+                self.tags
+                    .iter()
+                    .map(|tag| BranchTreeItem {
+                        id: tag.full_ref.clone(),
+                        group: BranchTreeGroup::Tags,
+                        label: tag.name.clone(),
+                        badge: tag.annotated.then(|| "[a]".into()),
+                        delta: None,
+                        where_label: tag.target_oid.chars().take(7).collect(),
+                        glyph_ascii: "t",
+                        glyph_unicode: "🏷",
+                        needs_alignment: false,
+                    })
+                    .collect(),
             );
-            let delta_w = ratatui_core::text::Line::raw(&delta).width() as u16;
-            let text = if !delta.is_empty() && branch_w > delta_w + 4 {
-                format!("{}{delta}", ellipsize(&text, branch_w - delta_w, theme))
-            } else {
-                ellipsize(&format!("{text}{delta}"), branch_w, theme)
-            };
-            line(
-                Rect::new(inner.x, inner.y, branch_w, inner.height),
-                row as u16 + 1,
-                buf,
-                style,
-                &text,
-            );
-            let where_text = format!(
-                "{}{}",
-                n.where_label,
-                n.shelf_summary
-                    .as_ref()
-                    .map(|s| format!(" · {s}"))
-                    .unwrap_or_default()
-            );
-            line(
-                Rect::new(x, inner.y, where_width, inner.height),
-                row as u16 + 1,
-                buf,
-                style,
-                &ellipsize(&where_text, where_width, theme),
-            );
+            rows.extend(model.visible_rows(&self.collapsed, &self.filter, UiLang::En));
         }
+        (rows, prefixes)
     }
     fn column_chain(&self) -> Vec<usize> {
         let Some(inv) = &self.inventory else {

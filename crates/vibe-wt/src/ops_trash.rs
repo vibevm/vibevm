@@ -14,10 +14,12 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 mod background;
 mod cache_evict;
+pub mod rollback;
 mod stage;
 use crate::{lock_guard::refused, ops_promote::journal};
 pub use cache_evict::*;
 pub(crate) use cache_evict::{ActualEvictionOutcome, evict_confirmed_caches_in_staged_dir};
+pub use rollback::*;
 pub use stage::*;
 pub(crate) mod ledger;
 mod nofollow;
@@ -378,18 +380,15 @@ fn allocate_unique_trash_id(root: &Path, reg_id: &str) -> String {
 
 fn acquire_trash_lock(lock_path: &Path, blocking: bool) -> WtResult<Option<TrashLockGuard>> {
     if let Some(parent) = lock_path.parent() {
-        fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
+        for dir in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            if restore::absent(dir) {
+                journal::dir(dir)?;
+            } else {
+                ledger::dir_identity(dir)?;
+            }
+        }
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(lock_path)
-        .map_err(|err| WtError::TrashLock {
-            path: lock_path.to_path_buf(),
-            source: err,
-        })?;
+    let file = open_regular(lock_path, true, Some(false))?;
     if blocking {
         file.lock().map_err(|err| WtError::TrashLock {
             path: lock_path.to_path_buf(),

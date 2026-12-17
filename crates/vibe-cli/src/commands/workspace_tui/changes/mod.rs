@@ -7,6 +7,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
+use crate::commands::tg_i18n::UiLang;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -64,15 +65,18 @@ pub(crate) struct ChangesProviderState {
 }
 
 impl ChangesProviderState {
-    fn hint(&self) -> &'static str {
+    fn hint(&self, lang: UiLang) -> &'static str {
         match self.mode {
             ChangesMode::CarryOutsideGit { .. } => {
-                "Space: check · d: diff · a: all · n: none · Enter: confirm · Esc: cancel"
+                lang.tr("Space: check · d: diff · a: all · n: none · Enter: confirm · Esc: cancel",
+                    "Пробел: выбрать · d: различия · a: всё · n: ничего · Enter: подтвердить · Esc: отмена")
             }
             ChangesMode::CommitSelected if self.commit_message.is_none() => {
-                "Space: check · d: diff · a: all · n: none · Enter: next · Esc: cancel"
+                lang.tr("Space: check · d: diff · a: all · n: none · Enter: next · Esc: cancel",
+                    "Пробел: выбрать · d: различия · a: всё · n: ничего · Enter: далее · Esc: отмена")
             }
-            ChangesMode::CommitSelected => "Type message · Enter: commit · Esc: back",
+            ChangesMode::CommitSelected => lang.tr("Type message · Enter: commit · Esc: back",
+                "Введите сообщение · Enter: коммит · Esc: назад"),
         }
     }
 
@@ -306,5 +310,28 @@ fn regular_leaf(root: &Path, rel: &str) -> bool {
 }
 
 pub(super) fn plural_files(n: usize) -> String {
-    format!("{n} file{}", if n == 1 { "" } else { "s" })
+    plural_files_for(n, UiLang::En)
+}
+
+pub(crate) fn plural_files_for(n: usize, lang: UiLang) -> String {
+    match lang {
+        UiLang::En => {
+            if n == 1 {
+                "1 file".into()
+            } else {
+                format!("{n} files")
+            }
+        }
+        UiLang::Ru => {
+            let m10 = n % 10;
+            let m100 = n % 100;
+            if m10 == 1 && m100 != 11 {
+                format!("{n} файл")
+            } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) {
+                format!("{n} файла")
+            } else {
+                format!("{n} файлов")
+            }
+        }
+    }
 }

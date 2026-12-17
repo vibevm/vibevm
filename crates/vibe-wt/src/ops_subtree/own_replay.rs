@@ -317,26 +317,11 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
             let b = &s.branches[i];
             let commit = &b.commits[b.cursor];
             let base = b.tip.as_ref().ok_or_else(|| err("missing replay tip"))?;
-            let ps = git(repo, &["show", "-s", "--format=%P", commit])?;
-            let parent = match ps.split_whitespace().next() {
-                Some(p) => p.to_owned(),
-                None => {
-                    let empty = git(repo, &["mktree"])?;
-                    git(repo, &["commit-tree", &empty, "-m", "Empty replay base"])?
-                }
-            };
-            let tree = {
-                let out = repo.git(
-                    &repo.git_common_dir,
-                    &[
-                        "merge-tree",
-                        "--write-tree",
-                        &format!("--merge-base={parent}"),
-                        base,
-                        commit,
-                    ],
-                )?;
-                if out.status_code == Some(1) {
+            let tip = match crate::replay_core::replay_commit_object_only(repo, base, commit, None)
+                .map_err(|e| err(e.to_string()))?
+            {
+                crate::replay_core::ReplayStepResult::Committed { new_oid, .. } => new_oid,
+                crate::replay_core::ReplayStepResult::Conflict => {
                     if s.halted.is_none() {
                         materialize(repo, s, i)?;
                     } else {
@@ -345,29 +330,7 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
                     write_own_session(&repo.git_common_dir, s)?;
                     break;
                 }
-                if !out.success {
-                    return Err(err(String::from_utf8_lossy(&out.stderr)));
-                }
-                out.stdout_trimmed()
-                    .lines()
-                    .next()
-                    .ok_or_else(|| err("merge-tree omitted tree"))?
-                    .to_owned()
             };
-            let message = git(repo, &["show", "-s", "--format=%B", commit])?;
-            let tip = git(
-                repo,
-                &[
-                    "-c",
-                    "commit.gpgSign=false",
-                    "commit-tree",
-                    &tree,
-                    "-p",
-                    base,
-                    "-m",
-                    &message,
-                ],
-            )?;
             s.branches[i].tip = Some(tip);
             s.branches[i].cursor += 1;
             write_own_session(&repo.git_common_dir, s)?;
@@ -511,7 +474,7 @@ pub fn continue_subtree_own(cwd: &Path, _env: &WtEnv) -> WtResult<SubtreeReplayO
             return Err(err("conflict markers remain"));
         }
         if set.in_progress.is_some() {
-            continue_in_progress_op(&s.halted_worktree)?;
+            crate::git_client::continue_in_progress_op_with_held_lease(&s.halted_worktree)?;
         }
         s.branches[i].tip = Some(repo.git_checked(&s.halted_worktree, &["rev-parse", "HEAD"])?);
         s.branches[i].cursor += 1;

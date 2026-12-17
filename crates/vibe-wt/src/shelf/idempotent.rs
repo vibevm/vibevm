@@ -127,6 +127,13 @@ impl ShelfStore {
             &["update-index", "-q", "--refresh"],
         )?;
         lock.commit_from_temp_index(&next)?;
+        if let (Some(id), Some(snap)) = (place, m.changelists.as_ref()) {
+            crate::git_client::ChangelistStore::new(&self.common_dir).clear_place_checked(
+                id,
+                None,
+                Some(snap),
+            )?;
+        }
         Ok(Some(m))
     }
     /// Recognize completed or partial restores without overwriting subsequent edits.

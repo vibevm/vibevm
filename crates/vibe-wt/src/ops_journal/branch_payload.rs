@@ -28,6 +28,16 @@ impl Serialize for JournalVerb {
             SwitchInPlace => "switch_in_place",
             SubtreeCopy => "subtree_copy",
             SubtreeMove => "subtree_move",
+            Commit => "commit",
+            Amend => "amend",
+            Rollback => "rollback",
+            TagCreate => "tag_create",
+            CherryPick => "cherry_pick",
+            Revert => "revert",
+            Pull => "pull",
+            Reset => "reset",
+            StashDrop => "stash_drop",
+            TagDelete => "tag_delete",
             Other(s) => s,
         })
     }
@@ -53,6 +63,16 @@ impl<'de> Deserialize<'de> for JournalVerb {
             "switch_in_place" => SwitchInPlace,
             "subtree_copy" => SubtreeCopy,
             "subtree_move" => SubtreeMove,
+            "commit" => Commit,
+            "amend" => Amend,
+            "rollback" => Rollback,
+            "tag_create" => TagCreate,
+            "cherry_pick" => CherryPick,
+            "revert" => Revert,
+            "pull" => Pull,
+            "reset" => Reset,
+            "stash_drop" => StashDrop,
+            "tag_delete" => TagDelete,
             _ if !s.is_empty()
                 && s.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') =>

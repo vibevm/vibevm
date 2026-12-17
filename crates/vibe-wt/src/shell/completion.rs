@@ -12,7 +12,7 @@ use std::{
 /// Produce literal newline-delimited records for the matching wrapper (argv excludes argv[0]).
 /// ```
 /// use vibe_wt::shell::{complete,ShellKind};
-/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell"]);
+/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shelf", "shell"]);
 /// ```
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"

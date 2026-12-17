@@ -45,6 +45,11 @@ pub mod ops_trash;
 pub mod petname;
 pub mod picker;
 pub mod recover;
+/// Shared object replay and interactive rewrite sessions.
+/// ```
+/// use vibe_wt::replay_core::RebasePlan;
+/// ```
+pub mod replay_core;
 pub mod selector;
 pub mod shelf;
 pub mod shell;

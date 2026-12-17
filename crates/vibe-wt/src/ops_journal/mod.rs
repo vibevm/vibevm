@@ -5,7 +5,11 @@ specmark::scope!(
 );
 pub mod backup_refs;
 pub mod branch_payload;
+mod git_client_payload;
 mod subtree_payload;
+pub use git_client_payload::GitClientUndoPayload;
+pub(crate) use git_client_payload::*;
+use git_client_payload::{persist, validate};
 pub use subtree_payload::*;
 pub(crate) use writers::read_pending_promote_readonly;
 pub use writers::record_subtree_journal;
@@ -79,6 +83,22 @@ pub enum JournalVerb {
     SwitchInPlace,
     SubtreeCopy,
     SubtreeMove,
+    Commit,
+    Amend,
+    Rollback,
+    TagCreate,
+    TagDelete,
+    /// Undo a cherry_pick operation.
+    CherryPick,
+    /// Undo a revert operation.
+    Revert,
+    /// Local integration of a fetched commit.
+    Pull,
+    /// Undo a reset operation.
+    Reset,
+    /// Undo a stash_drop operation.
+    StashDrop,
+
     Other(String),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +155,8 @@ pub struct JournalEntry {
     pub branch_payload: Option<branch_payload::BranchUndoPayload>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtree_payload: Option<SubtreeUndoPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_client_payload: Option<GitClientUndoPayload>,
     pub schema: u32,
     pub op_id: String,
     #[serde(default)]
@@ -187,6 +209,7 @@ impl JournalEntry {
             merge_extra: None,
             branch_payload: None,
             subtree_payload: None,
+            git_client_payload: None,
             schema: JOURNAL_SCHEMA_VERSION,
             op_id: next_op_id(),
             verb,
@@ -214,27 +237,6 @@ impl JournalEntry {
             removed_nodes: Default::default(),
         }
     }
-    fn semantic_payload_eq(&self, other: &Self) -> bool {
-        self.branch_payload == other.branch_payload
-            && self.subtree_payload == other.subtree_payload
-            && self.group_id == other.group_id
-            && self.merge_extra == other.merge_extra
-            && self.verb == other.verb
-            && self.undoable == other.undoable
-            && self.worktree_path == other.worktree_path
-            && self.branch == other.branch
-            && self.before_oid == other.before_oid
-            && self.after_oid == other.after_oid
-            && self.target_branch == other.target_branch
-            && self.target_before_oid == other.target_before_oid
-            && self.target_after_oid == other.target_after_oid
-            && self.target_worktree_path == other.target_worktree_path
-            && self.swap_other_path == other.swap_other_path
-            && self.swap_other_branch == other.swap_other_branch
-            && self.swap_other_oid == other.swap_other_oid
-            && self.backup_refs == other.backup_refs
-            && self.removed_nodes == other.removed_nodes
-    }
 }
 /// ```
 /// use vibe_wt::ops_journal::next_op_id;
@@ -251,15 +253,7 @@ fn invalid(reason: impl ToString) -> WtError {
         reason: reason.to_string(),
     }
 }
-fn validate(e: &JournalEntry) -> WtResult<()> {
-    if e.schema != JOURNAL_SCHEMA_VERSION
-        || e.op_id.trim().is_empty()
-        || matches!(&e.verb, JournalVerb::Other(v) if v.is_empty())
-    {
-        return Err(invalid("unsupported schema or missing operation ID"));
-    }
-    Ok(())
-}
+
 fn metadata(p: &Path) -> WtResult<Option<fs::Metadata>> {
     match fs::symlink_metadata(p) {
         Ok(m) => Ok(Some(m)),
@@ -372,14 +366,7 @@ pub fn list_entries(common: &Path) -> WtResult<Vec<JournalEntry>> {
         Ok(rows)
     })
 }
-fn persist(common: &Path, entries: &[JournalEntry]) -> WtResult<()> {
-    let mut buf = Vec::new();
-    for e in entries {
-        serde_json::to_writer(&mut buf, e).map_err(invalid)?;
-        buf.push(b'\n');
-    }
-    journal::save(&common.join(HISTORY), &buf)
-}
+
 /// ```
 /// use vibe_wt::ops_journal::append_entry;
 /// ```
@@ -495,6 +482,7 @@ pub(super) fn gc_expired_history_with_hook(
             .as_secs();
         let expired = |ts| history_secs == 0 || now.saturating_sub(ts) > history_secs;
         let mut report = HistoryGcReport::default();
+        let guards = history_guards(common, &entries)?;
         let total = entries.len();
         entries.retain(|e| {
             in_place.as_ref().is_some_and(|m| {
@@ -512,6 +500,7 @@ pub(super) fn gc_expired_history_with_hook(
                 || own.as_ref().is_some_and(|m| {
                     e.op_id == m.op_id || e.idempotency_key.as_ref() == Some(&m.idempotency_key)
                 })
+                || guards.iter().any(|g| g.op_id == e.op_id)
                 || !expired(e.created_at_ms / 1000)
         });
         report.expired_journal_entries = total - entries.len();
@@ -519,6 +508,12 @@ pub(super) fn gc_expired_history_with_hook(
             .iter()
             .flat_map(|e| e.backup_refs.iter().cloned())
             .collect();
+        for g in guards {
+            protected.insert(g.backup_ref);
+            if let Some(id) = g.shelf_id {
+                protected.insert(format!("refs/vwt/shelf/{id}"));
+            }
+        }
         protected.extend(in_place.and_then(|m| m.backup_ref));
         if let Some(m) = own {
             protected.extend(m.backup_refs);

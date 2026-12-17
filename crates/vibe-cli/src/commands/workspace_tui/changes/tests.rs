@@ -450,3 +450,145 @@ fn unicode_truncation_respects_wide_cells_and_combining_marks() {
     assert_eq!(buf[(57, 2)].symbol(), "7");
     assert_eq!(buf[(59, 2)].symbol(), "B");
 }
+
+#[test]
+fn g1a_frozen_plural_files_for_and_key_probe_commit_submit_exist() {
+    assert_eq!(super::plural_files_for(1, UiLang::Ru), "1 файл");
+    assert_eq!(super::plural_files_for(2, UiLang::Ru), "2 файла");
+    assert_eq!(super::plural_files_for(5, UiLang::Ru), "5 файлов");
+    let probe = crate::commands::tree::tui::settings::physical_input::TerminalKeyProbe::new();
+    assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+S");
+}
+
+#[test]
+fn g1a_russian_plural_files_covers_all_three_forms() {
+    for (n, ru) in [
+        (0, "файлов"),
+        (1, "файл"),
+        (2, "файла"),
+        (4, "файла"),
+        (5, "файлов"),
+        (11, "файлов"),
+        (12, "файлов"),
+        (14, "файлов"),
+        (21, "файл"),
+        (22, "файла"),
+        (25, "файлов"),
+        (101, "файл"),
+        (111, "файлов"),
+    ] {
+        assert_eq!(super::plural_files_for(n, UiLang::Ru), format!("{n} {ru}"));
+        assert_eq!(
+            super::plural_files_for(n, UiLang::En),
+            format!("{n} {}", if n == 1 { "file" } else { "files" })
+        );
+    }
+}
+
+fn paint_ru(state: &ChangesProviderState) -> String {
+    let area = Rect::new(0, 0, 240, 32);
+    let mut buffer = Buffer::empty(area);
+    state.draw(area, &mut buffer, &Theme::default(), UiLang::Ru);
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                + "\n"
+        })
+        .collect()
+}
+
+#[test]
+fn g1a_changes_overlay_renders_pure_russian_without_english_chrome() {
+    let dir = repo();
+    fs::write(dir.path().join(".env.local"), "SECRET_TOKEN=xyz-999").unwrap();
+    fs::create_dir(dir.path().join("notes")).unwrap();
+    fs::write(dir.path().join("notes/a"), "verbatim English content").unwrap();
+    fs::create_dir(dir.path().join("target")).unwrap();
+    fs::write(dir.path().join("target/cache"), "cache").unwrap();
+    let check = |state: &ChangesProviderState| {
+        let view = paint_ru(state);
+        for absent in [
+            "Carry files outside Git",
+            "Commit selected changes",
+            "File",
+            "Status",
+            "Size",
+            "files",
+            "Enter: commit",
+            "Hidden:",
+            "Worktree",
+            "build cache",
+            "untracked",
+        ] {
+            assert!(!view.contains(absent), "{absent}: {view}");
+        }
+        for expected in ["Файл", "Статус", "Размер"] {
+            assert!(view.contains(expected), "{view}");
+        }
+        view
+    };
+    for mut state in [
+        carry(dir.path()),
+        ChangesProviderState::for_commit(dir.path()).unwrap(),
+    ] {
+        let view = check(&state);
+        assert!(
+            view.contains("[ Всё ]") && view.contains("[ Ничего ]") && view.contains("[ Отмена ]")
+        );
+        assert!(view.contains("3 файла"));
+        focus(&mut state, ".env.local");
+        press(&mut state, KeyCode::Char('d'));
+        let view = check(&state);
+        assert!(view.contains("Скрыто: имя файла соответствует .env* · r: показать"));
+        assert!(!view.contains("xyz-999"));
+        press(&mut state, KeyCode::Esc);
+        focus(&mut state, "notes/a");
+        press(&mut state, KeyCode::Char('d'));
+        let view = check(&state);
+        assert!(view.contains("Рабочее дерево") && view.contains("verbatim English content"));
+        press(&mut state, KeyCode::Esc);
+        press(&mut state, KeyCode::Char(' '));
+        assert!(check(&state).contains("1 файл"));
+        if matches!(state.mode, ChangesMode::CommitSelected) {
+            press(&mut state, KeyCode::Enter);
+            let view = check(&state);
+            assert!(view.contains("Сообщение коммита:") && view.contains("[ Коммит ]   [ Назад ]"));
+            assert!(view.contains("Введите сообщение · Enter: коммит · Esc: назад"));
+            press(&mut state, KeyCode::Enter);
+            assert!(check(&state).contains("Сообщение коммита не должно быть пустым"));
+        }
+    }
+}
+
+#[test]
+fn g1a_key_probe_updates_app_commit_submit_key_label() {
+    use crate::commands::workspace_tui::{
+        Screen, WorkspaceApp, keyboard_modal::KeyboardModal, shell,
+    };
+    use ratatui_crossterm::crossterm::event::Event;
+    let dir = repo();
+    let mut app = WorkspaceApp::new(Screen::Files, None, dir.path().into(), None, true);
+    app.keyboard_modal = Some(KeyboardModal::key_probe());
+    assert_eq!(app.commit_submit_key_label(), "Ctrl+S");
+    for (code, mods) in [
+        (KeyCode::Enter, KeyModifiers::CONTROL),
+        (
+            KeyCode::Char('k'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        (KeyCode::Esc, KeyModifiers::NONE),
+    ] {
+        let _ = shell::handle(&Event::Key(KeyEvent::new(code, mods)), &mut app).unwrap();
+        assert_eq!(app.commit_submit_key_label(), "Ctrl+Enter");
+    }
+    assert!(app.ctrl_shift_k_confirmed && app.keyboard_modal.is_none());
+    app.keyboard_modal = Some(KeyboardModal::key_probe());
+    let _ = shell::handle(
+        &Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        &mut app,
+    )
+    .unwrap();
+    assert!(app.ctrl_shift_k_confirmed && app.ctrl_enter_confirmed);
+}

@@ -98,6 +98,7 @@ pub(super) fn publish(
         remote: c.remote,
         to: c.to,
         force_with_lease: c.force_with_lease,
+        expected_oid: c.expected_oid,
         allow_dirty: c.allow_dirty,
         dry_run: c.dry_run,
     });

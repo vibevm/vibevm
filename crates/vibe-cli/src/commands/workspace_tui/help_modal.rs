@@ -106,13 +106,27 @@ fn lines(l: UiLang, s: Screen) -> Vec<String> {
             "?   Справка       Esc / Ctrl+W   Назад       q   Выход",
         ),
     ];
+    rows.push(l.tr(
+        "Ctrl+K: open Commit in Worktrees block; focus message in Commit",
+        "Ctrl+K: открыть Коммит в блоке рабочих деревьев; перейти к сообщению в Коммите",
+    ));
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     let keybar;
     rows.extend(match s {
-        Screen::Projects | Screen::Bookmarks | Screen::Commit | Screen::Log => [
+        Screen::Log => [
+ l.tr("◆ [4] Log", "◆ [4] Журнал"),
+ l.tr("Tab: panes · b: branches · Enter: filter/details/file · /: filters · f: family · Ctrl+G: go to · Ctrl+R: refresh", "Tab: панели · b: ветки · Enter: фильтр/детали/файл · /: фильтры · f: семья · Ctrl+G: перейти · Ctrl+R: обновить"),
+ l.tr("Space/Ins: mark · y: copy hash · t: tag · F8: delete tag · Ctrl+Z: undo · F2/F9: menu · F3: diff · F4: files · n/F7: branch help · w/c/x: unavailable", "Space/Ins: отметить · y: хеш · t: тег · F8: удалить тег · Ctrl+Z: отмена · F2/F9: меню · F3: изменения · F4: файлы · n/F7: о ветках · w/c/x: недоступно"),
+ ],
+ Screen::Projects | Screen::Bookmarks => [
             s.label(l, false),
             s.stub_description(l).unwrap_or(""),
             "F1: Search · 0: Settings",
+        ],
+        Screen::Commit => [
+            l.tr("◆ [3] Commit", "◆ [3] Коммит"),
+            l.tr("Space: check · g: group · F2/F9: menu · F4: files · i: Properties", "Space: выбрать · g: группы · F2/F9: меню · F4: файлы · i: Свойства"),
+            l.tr("Ctrl+K: message · Ctrl+S/Ctrl+Enter: Commit · Ctrl+Z: undo text / vwt", "Ctrl+K: сообщение · Ctrl+S/Ctrl+Enter: Коммит · Ctrl+Z: отмена ввода / vwt"),
         ],
         Screen::Worktrees => {
             keybar = super::worktrees::format_keybar(false, l, false);
