@@ -114,7 +114,7 @@ fn f4_opens_source_editor_persists_minimap_toggle_nav_stack_and_history_sink() {
 }
 
 #[test]
-fn source_editor_f2_menu_find_goto_and_render_t3_t0() {
+fn source_editor_f9_menu_find_goto_and_render_t3_t0() {
     let mut ed = SourceEditor::from_text(
         "alpha 1\nbeta 2\nalpha 3\n",
         "sample.rs",
@@ -128,8 +128,8 @@ fn source_editor_f2_menu_find_goto_and_render_t3_t0() {
         false,
     );
 
-    // F2 menu shows Minimap toggle and its Alt+V shortcut label.
-    let _ = ed.handle_key(KeyEvent::new(K::F(2), M::NONE));
+    // F9 menu shows Minimap toggle and its Alt+V shortcut label.
+    let _ = ed.handle_key(KeyEvent::new(K::F(9), M::NONE));
     let area = Rect::new(0, 0, 120, 36);
     let t3 = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
     let mut buf = Buffer::empty(area);

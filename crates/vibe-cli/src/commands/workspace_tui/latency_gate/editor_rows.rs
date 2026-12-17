@@ -7,7 +7,7 @@ use crate::commands::tree::tui::{
     theme::{PaletteName, Theme, Tier},
     ui::editor::{
         EditorCommand, EditorPosition, MinimapCapabilities, MinimapConfig, MinimapProvider,
-        MinimapStyle, MinimapWidth, TextDocument, TextEditorWidget,
+        MinimapStyle, MinimapWidth, TextDocument, TextEditorWidget, effective_minimap_style,
     },
 };
 use ratatui_core::{
@@ -60,8 +60,8 @@ fn document(size_bytes: usize) -> TextDocument {
     TextDocument::from_str(&text, None)
 }
 
-fn set_minimap(widget: &mut TextEditorWidget, grid: (u16, u16), braille_on: bool, theme: &Theme) {
-    let config = MinimapConfig {
+fn minimap_config(grid: (u16, u16), braille_on: bool, theme: &Theme) -> MinimapConfig {
+    MinimapConfig {
         style: MinimapStyle::Braille,
         width: MinimapWidth::Normal,
         visible: braille_on,
@@ -70,7 +70,11 @@ fn set_minimap(widget: &mut TextEditorWidget, grid: (u16, u16), braille_on: bool
             supports_braille: true,
             tier: theme.tier(),
         },
-    };
+    }
+}
+
+fn set_minimap(widget: &mut TextEditorWidget, grid: (u16, u16), braille_on: bool, theme: &Theme) {
+    let config = minimap_config(grid, braille_on, theme);
     let provider = MinimapProvider::new(widget.document().rope().clone(), config);
     widget.set_right_margin(Box::new(provider));
 }
@@ -193,6 +197,23 @@ pub(super) fn run_tier2(failures: &mut Vec<String>) {
             if index != 0 {
                 set_minimap(&mut widget, grid, braille_on, &theme);
             }
+            let config = minimap_config(grid, braille_on, &theme);
+            let stress = size == 100 * 1024 * 1024;
+            let mode = if !config.visible {
+                if stress {
+                    "PlainOnly (OFF)"
+                } else {
+                    "Braille OFF"
+                }
+            } else {
+                match effective_minimap_style(config.style, config.capabilities) {
+                    MinimapStyle::Overview => "Overview (fallback)",
+                    MinimapStyle::Braille if stress => "Braille (stress ON)",
+                    MinimapStyle::Braille => "Braille ON",
+                    MinimapStyle::HalfBlock => "HalfBlock (fallback)",
+                    MinimapStyle::Off => "OFF",
+                }
+            };
             for (op, commands) in [
                 ("Cursor", [MoveDown, MoveUp]),
                 ("Typing", [InsertChar('x'), Backspace]),
@@ -211,9 +232,8 @@ pub(super) fn run_tier2(failures: &mut Vec<String>) {
                 if N % 2 != 0 {
                     widget.execute(commands[1]);
                 }
-                let mode = if braille_on { "ON" } else { "OFF" };
                 report(
-                    format!("{name} {}x{} Braille {mode} {op}", grid.0, grid.1),
+                    format!("{name} {}x{} {mode} {op}", grid.0, grid.1),
                     &frames,
                     failures,
                 );

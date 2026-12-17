@@ -50,6 +50,7 @@ impl Keymap {
         let alt = KeyModifiers::ALT;
         let plain = KeyModifiers::NONE;
         let bindings = [
+            (plain, F(2), Cmd::Save),
             (ctrl, Char('s'), Cmd::Save),
             (ctrl, Char('z'), Cmd::Undo),
             (ctrl, Char('y'), Cmd::Redo),
@@ -58,8 +59,9 @@ impl Keymap {
             (ctrl, Char('x'), Cmd::Cut),
             (ctrl, Char('v'), Cmd::Paste),
             (ctrl, Char('a'), Cmd::SelectAll),
+            (plain, F(7), Cmd::Find),
             (ctrl, Char('f'), Cmd::Find),
-            (ctrl, Char('h'), Cmd::Replace),
+            (ctrl, Char('r'), Cmd::Replace),
             (ctrl, Char('g'), Cmd::GotoLine),
             (ctrl, Char('d'), Cmd::DuplicateLine),
             (ctrl | shift, Char('k'), Cmd::DeleteLine),

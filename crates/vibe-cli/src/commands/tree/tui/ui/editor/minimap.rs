@@ -121,9 +121,12 @@ impl MinimapProvider {
     }
 
     fn sample(&self, masks: &mut [u8], first: usize, samples: usize, braille: bool) {
+        const MINIMAP_SOURCE_COLS: usize = 120;
+        const TAB_WIDTH: usize = 4;
         const DOTS: [[u8; 2]; 4] = [[1, 8], [2, 16], [4, 32], [64, 128]];
         let lines = self.rope.len_lines();
         let buckets = if braille { 2 } else { 1 };
+        let total_buckets = masks.len() * buckets;
         masks.fill(0);
         for (dy, dots) in DOTS.iter().take(if braille { 4 } else { 2 }).enumerate() {
             // Compress long documents, but never repeat lines to fill empty space.
@@ -133,11 +136,20 @@ impl MinimapProvider {
             }
             let line =
                 (index as u128 * (lines.max(samples) - 1) as u128 / (samples - 1) as u128) as usize;
-            let chars = self.rope.line(line).chars();
-            for (x, ch) in chars.take(masks.len() * buckets).enumerate() {
-                if !ch.is_whitespace() {
-                    masks[x / buckets] |= if braille { dots[x % 2] } else { 1 << dy };
+            let mut col = 0;
+            for ch in self.rope.line(line).chars() {
+                if col >= MINIMAP_SOURCE_COLS {
+                    break;
                 }
+                if ch == '\t' {
+                    col += TAB_WIDTH - col % TAB_WIDTH;
+                    continue;
+                }
+                if !ch.is_whitespace() {
+                    let bucket = col * total_buckets / MINIMAP_SOURCE_COLS;
+                    masks[bucket / buckets] |= if braille { dots[bucket % 2] } else { 1 << dy };
+                }
+                col += 1;
             }
         }
     }
@@ -234,13 +246,13 @@ mod tests {
         let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
         let area = Rect::new(1, 2, 2, 8);
         let mut buf = Buffer::empty(area);
-        for (style, first, second) in [
-            (MinimapStyle::HalfBlock, "▀", "▀"),
-            (MinimapStyle::Braille, "⠕", " "),
-            (MinimapStyle::Overview, "│", "│"),
+        for (style, indent, first, second) in [
+            (MinimapStyle::HalfBlock, 60, "▀", "▀"),
+            (MinimapStyle::Braille, 30, "⠕", " "),
+            (MinimapStyle::Overview, 1, "│", "│"),
         ] {
             let map = MinimapProvider::new(
-                Rope::from_str("x\n x\nx"),
+                Rope::from_str(&format!("x\n{}x\nx", " ".repeat(indent))),
                 MinimapConfig {
                     style,
                     ..Default::default()

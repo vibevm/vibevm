@@ -2,7 +2,7 @@
 use super::{Buffer, EditorPrefs, Rect, Theme, UiLang};
 use crate::commands::tree::tui::{
     settings::ui_prefs::{MinimapStylePref, MinimapWidthPref},
-    ui::{editor::*, window::Window},
+    ui::editor::*,
 };
 use SourceEditorOutcome::*;
 use ratatui_crossterm::crossterm::event::{
@@ -10,6 +10,9 @@ use ratatui_crossterm::crossterm::event::{
     MouseEventKind,
 };
 use std::{io::Read, ops::Range, path::Path};
+
+#[path = "source_editor_chrome.rs"]
+mod chrome;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SourceEditorOutcome {
@@ -34,9 +37,9 @@ enum SourceOverlay {
     },
 }
 const MENU: [(&str, K, M); 8] = [
-    ("Save (Ctrl+S)", K::Char('s'), M::CONTROL),
-    ("Find (Ctrl+F)", K::Char('f'), M::CONTROL),
-    ("Replace (Ctrl+H)", K::Char('h'), M::CONTROL),
+    ("Save (F2 / Ctrl+S)", K::Char('s'), M::CONTROL),
+    ("Find (F7 / Ctrl+F)", K::Char('f'), M::CONTROL),
+    ("Replace (Ctrl+R)", K::Char('r'), M::CONTROL),
     ("Go to line (Ctrl+G)", K::Char('g'), M::CONTROL),
     ("Toggle wrap (Alt+Z)", K::Char('z'), M::ALT),
     ("Minimap (Alt+V)", K::Char('v'), M::ALT),
@@ -97,6 +100,9 @@ impl SourceEditor {
         plain_only: bool,
     ) -> Self {
         let mut widget = TextEditorWidget::new(doc);
+        widget.set_surface_fill(true);
+        widget.set_paint_caret(true);
+        widget.set_chrome(true, true, false);
         if std::env::var_os("SSH_CONNECTION").is_some() {
             widget.set_clipboard_mode(ClipboardMode::Osc52);
         }
@@ -208,7 +214,7 @@ impl SourceEditor {
             return self.overlay_key(overlay, key);
         }
         match (key.code, key.modifiers) {
-            (K::F(2), M::NONE) => {
+            (K::F(9), M::NONE) => {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
             }
@@ -313,7 +319,7 @@ impl SourceEditor {
         }
         match &mut overlay {
             SourceOverlay::Menu { selected } => match key.code {
-                K::F(2) => return Keep,
+                K::F(9) => return Keep,
                 K::Up => *selected = (*selected + MENU.len() - 1) % MENU.len(),
                 K::Down => *selected = (*selected + 1) % MENU.len(),
                 K::Enter => {
@@ -425,53 +431,7 @@ impl SourceEditor {
         if area.is_empty() {
             return;
         }
-        let dirty = if self.is_dirty() { "* " } else { "" };
-        let plain = if self.plain_only {
-            "[PLAIN >10 MiB] "
-        } else {
-            ""
-        };
-        buf.set_stringn(
-            area.x,
-            area.y,
-            format!("{dirty}{plain}{}", self.title),
-            area.width as usize,
-            theme.panel(),
-        );
-        let bar = match &self.overlay {
-            Some(SourceOverlay::Find {
-                query,
-                replace,
-                focus_replace,
-            }) => {
-                let marker = if *focus_replace { "" } else { ">" };
-                let suffix = replace
-                    .as_ref()
-                    .map(|r| {
-                        format!(
-                            "  {}Replace: {r}  Alt+A: All",
-                            if *focus_replace { ">" } else { "" }
-                        )
-                    })
-                    .unwrap_or_default();
-                Some(format!("{marker}Find: {query}{suffix}"))
-            }
-            Some(SourceOverlay::Goto { input }) => Some(format!("Go to line: {input}")),
-            _ => None,
-        };
-        let mut body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
-        if let Some(bar) = bar
-            && body.height > 0
-        {
-            body.height -= 1;
-            buf.set_stringn(
-                area.x,
-                body.bottom(),
-                bar,
-                area.width as usize,
-                theme.panel(),
-            );
-        }
+        let body = self.draw_chrome(area, buf, theme);
         self.capabilities = MinimapCapabilities {
             area_width: area.width,
             supports_braille: true,
@@ -480,34 +440,15 @@ impl SourceEditor {
         let margin = self.margin();
         let width = margin.width(theme).min(body.width);
         let first_frame = self.last_minimap_rect.height == 0;
-        self.last_minimap_rect = Rect::new(
-            body.right() - width,
-            body.y,
-            width,
-            body.height - u16::from(body.height >= 2),
-        );
+        self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
         self.widget.set_right_margin(Box::new(margin));
         if first_frame {
             self.reveal_cursor();
         }
         self.widget.draw(body, theme, buf);
+        chrome::fill_gaps(area, buf, theme);
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
-            let title = if matches!(self.lang, UiLang::En) {
-                " Editor "
-            } else {
-                " Редактор "
-            };
-            let inner = Window::centered(area, buf, title, 32, MENU.len() as u16 + 2, theme);
-            for (i, (label, _, _)) in MENU.iter().take(inner.height as usize).enumerate() {
-                let prefix = if selected == i { ">" } else { " " };
-                buf.set_stringn(
-                    inner.x,
-                    inner.y + i as u16,
-                    format!("{prefix} {label}"),
-                    inner.width as usize,
-                    theme.panel(),
-                );
-            }
+            self.draw_menu(area, buf, theme, selected);
         }
     }
 }
@@ -560,3 +501,7 @@ impl SessionEditor {
 #[cfg(test)]
 #[path = "source_editor_tests.rs"]
 mod source_editor_tests;
+
+#[cfg(test)]
+#[path = "source_editor_polish_tests.rs"]
+mod source_editor_polish_tests;
