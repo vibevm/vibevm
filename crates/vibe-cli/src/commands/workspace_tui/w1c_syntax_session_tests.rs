@@ -34,6 +34,28 @@ fn wait_syntax(ed: &mut SourceEditor) -> bool {
 }
 
 #[test]
+fn workspace_polls_markdown_rust_fence_to_completion() -> anyhow::Result<()> {
+    use super::{Screen, WorkspaceApp, files_bridge::Origin};
+
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("demo.md");
+    std::fs::write(&path, "```rust\nfn main() {}\n```\n")?;
+    let mut app = WorkspaceApp::new(Screen::Files, None, tmp.path().to_owned(), None, true);
+    assert!(app.install_editor(Origin::Files, path, None, true, false));
+    assert!(app.has_pending_syntax(), "Rust fence should be pending");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut changed = false;
+    while app.has_pending_syntax() && Instant::now() < deadline {
+        changed |= app.poll_syntax();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!app.has_pending_syntax(), "Rust fence did not converge");
+    assert!(changed, "completed fence should request a redraw");
+    Ok(())
+}
+
+#[test]
 fn source_editor_highlights_rust_populates_colored_minimap_and_recolors_without_reparse() {
     let src = concat!(
         "fn main() {\n",
