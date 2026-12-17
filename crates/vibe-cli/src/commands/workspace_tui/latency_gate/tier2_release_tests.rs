@@ -491,3 +491,11 @@ fn w1_tier2_release_latency_gate() {
     super::editor_rows::run_tier2(&mut failures);
     assert!(failures.is_empty(), "budget violations: {failures:?}");
 }
+
+#[test]
+#[ignore = "Tier 2 --release syntax latency & cascade probe"]
+fn w1c_syntax_release_probe() {
+    assert!(!cfg!(debug_assertions), "run this probe with --release");
+    let failures = super::syntax_rows::run_tier2_report();
+    assert!(failures.is_empty(), "syntax violations: {failures:?}");
+}
