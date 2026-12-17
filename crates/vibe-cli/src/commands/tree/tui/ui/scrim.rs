@@ -40,12 +40,22 @@ fn luma(Rgb(r, g, b): Rgb) -> f64 {
     0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
 }
 
-fn snap(v: u8, step: u16) -> u8 {
-    ((u16::from(v) + step / 2) / step * step).min(240) as u8
+fn snap24(v: u8) -> u8 {
+    ((u16::from(v) + 12) / 24 * 24).min(240) as u8
 }
 
-fn shade(rgb: Rgb, base: Rgb, tier: Tier, step: u16) -> Color {
-    // Keep Base-painted blanks clean even when Base falls between gray steps.
+// Group backdrop text and metadata so adjacent roles can share one pen.
+fn fg_band(v: u8) -> u8 {
+    match v {
+        0..=55 => 32,
+        56..=144 => 80,
+        145..=216 => 168,
+        _ => 224,
+    }
+}
+
+fn shade(rgb: Rgb, base: Rgb, tier: Tier, is_fg: bool) -> Color {
+    // Preserve clean Base blanks and the contrast of inverse Base pill text.
     if tier == Tier::T3 && rgb == base {
         return Color::Rgb(base.0, base.1, base.2);
     }
@@ -55,7 +65,7 @@ fn shade(rgb: Rgb, base: Rgb, tier: Tier, step: u16) -> Color {
     if tier == Tier::T2 {
         tier::quantize_gray_256(v)
     } else {
-        let s = snap(v, step);
+        let s = if is_fg { fg_band(v) } else { snap24(v) };
         Color::Rgb(s, s, s)
     }
 }
@@ -159,10 +169,9 @@ impl Entry {
                     let bg = if cell.bg == Color::Reset {
                         Color::Reset
                     } else {
-                        shade(resolve(cell.bg, base), base, tier, 24)
+                        shade(resolve(cell.bg, base), base, tier, false)
                     };
-                    // A coarser foreground ramp lets secondary roles share one pen.
-                    let shade_fg = || shade(resolve(cell.fg, text), base, tier, 40);
+                    let shade_fg = || shade(resolve(cell.fg, text), base, tier, true);
                     let fg = if blank_fg_invisible(cell) {
                         // Clean spaces emit nothing; dirty ones can reuse the active pen.
                         if bg == cell.bg && !cell.modifier.contains(Modifier::DIM) {

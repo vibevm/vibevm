@@ -137,8 +137,8 @@ fn scrim_bridges_short_inter_word_space_gaps_but_leaves_long_runs_clean() {
 }
 
 #[test]
-fn scrim_t3_fg_collapses_secondary_roles_and_stays_neutral_on_light_palette() {
-    let area = Rect::new(0, 0, 5, 1);
+fn scrim_t3_fg_uses_uniform_neutral_band_and_preserves_inverse_base_pill_text() {
+    let area = Rect::new(0, 0, 6, 1);
     let dark = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
     let base = dark.color(Role::Base);
     let mut buf = Buffer::empty(area);
@@ -157,29 +157,42 @@ fn scrim_t3_fg_collapses_secondary_roles_and_stays_neutral_on_light_palette() {
             .set_fg(dark.color(role))
             .set_bg(base);
     }
+    // Inverse active-tab pill: Base text on Accent background keeps readable dark Base fg.
+    buf[(5, 0)]
+        .set_symbol("4")
+        .set_fg(base)
+        .set_bg(dark.color(Role::Accent));
+
     let mut cache = ScrimCache::new();
     assert!(!cache.apply(area, Rect::default(), &mut buf, &dark));
-    for x in 1..4 {
+    for x in 1..5 {
         assert_eq!(
             buf[(x, 0)].fg,
             buf[(0, 0)].fg,
-            "secondary metadata roles should share one T3 scrimmed fg step"
+            "all backdrop text roles share one T3 neutral scrimmed fg band"
         );
     }
-    assert_ne!(
-        buf[(4, 0)].fg,
-        buf[(0, 0)].fg,
-        "primary Text should remain distinct from secondary scrimmed roles"
+    assert_eq!(
+        buf[(5, 0)].fg,
+        base,
+        "inverse Base foreground on shaded pill remains exact Base for contrast"
     );
+    assert_ne!(buf[(5, 0)].bg, base);
 
-    // Light warm palette must remain neutral gray (no channel drift on Foam).
+    // Light warm palette uses its own uniform neutral gray band with zero channel drift.
     let light = Theme::new(PaletteName::MisanthropicLight, Tier::T3);
-    let mut lbuf = Buffer::empty(Rect::new(0, 0, 1, 1));
+    let lbase = light.color(Role::Base);
+    let mut lbuf = Buffer::empty(Rect::new(0, 0, 2, 1));
     lbuf[(0, 0)]
         .set_symbol("F")
         .set_fg(light.color(Role::Foam))
-        .set_bg(light.color(Role::Base));
-    assert!(!cache.apply(Rect::new(0, 0, 1, 1), Rect::default(), &mut lbuf, &light));
+        .set_bg(lbase);
+    lbuf[(1, 0)]
+        .set_symbol("T")
+        .set_fg(light.color(Role::Text))
+        .set_bg(lbase);
+    assert!(!cache.apply(Rect::new(0, 0, 2, 1), Rect::default(), &mut lbuf, &light));
+    assert_eq!(lbuf[(0, 0)].fg, lbuf[(1, 0)].fg);
     let Color::Rgb(r, g, b) = lbuf[(0, 0)].fg else {
         panic!("expected T3 Rgb foreground");
     };
