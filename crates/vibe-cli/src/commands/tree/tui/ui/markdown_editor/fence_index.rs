@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 type State = Option<(char, usize)>;
 
-// Keep in sync with body_blocks::next_fence (private to the legacy renderer).
+// Shared by rendering, image discovery and syntax injection.
 pub(super) fn next_fence(state: State, text: &str) -> State {
     let trimmed = text.trim_start_matches(' ');
     if text.len() - trimmed.len() > 3 {
@@ -51,6 +51,13 @@ impl FenceStateIndex {
             self.entries.push((line, after));
         }
         after
+    }
+
+    // Transitions alternate open and close; discard a trailing unclosed opener.
+    pub(super) fn closed(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.entries
+            .chunks_exact(2)
+            .map(|pair| (pair[0].0, pair[1].0))
     }
 
     pub(super) fn fence_before(&self, line: usize) -> State {

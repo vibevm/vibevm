@@ -106,7 +106,9 @@ pub(super) fn pane(
             table.clear();
         }
         if source {
-            let projection = if fence.is_some() || next.is_some() {
+            let projection = if fence.is_some() && fence == next {
+                blocks::literal_styled(text, theme.code(), editor.fence_syntax.runs(number), theme)
+            } else if fence.is_some() || next.is_some() {
                 blocks::literal(text, theme.code())
             } else {
                 tokens::project(text, byte, true, theme)
@@ -143,7 +145,12 @@ pub(super) fn pane(
             } else {
                 append_code(
                     &mut rows,
-                    text,
+                    blocks::literal_styled(
+                        text,
+                        theme.code(),
+                        editor.fence_syntax.runs(number),
+                        theme,
+                    ),
                     width,
                     number,
                     focused.then_some(editor.cursor_col),
@@ -434,7 +441,7 @@ pub(super) fn editable_line(
 
 fn append_code(
     rows: &mut Vec<Row>,
-    text: &str,
+    projection: tokens::Projection,
     width: usize,
     source: usize,
     character: Option<usize>,
@@ -442,21 +449,14 @@ fn append_code(
     theme: &Theme,
 ) {
     if width < 5 {
-        append(
-            rows,
-            blocks::literal(text, theme.code()),
-            width,
-            source,
-            character,
-            cursor,
-        );
+        append(rows, projection, width, source, character, cursor);
         return;
     }
     let mut inside = Vec::new();
     let mut local = None;
     append(
         &mut inside,
-        blocks::literal(text, theme.code()),
+        projection,
         width - 4,
         source,
         character,

@@ -17,6 +17,7 @@ mod config;
 mod decorations;
 #[path = "markdown_editor/fence_index.rs"]
 mod fence_index;
+mod fence_syntax;
 #[path = "markdown_editor/images.rs"]
 mod images;
 pub use config::MarkdownEditorConfig;
@@ -94,6 +95,7 @@ pub struct MarkdownEditor {
     doc: TextDocument,
     saved: ropey::Rope,
     fences: FenceStateIndex,
+    fence_syntax: fence_syntax::FenceSyntax,
     metrics: DocumentMetrics,
     image_index: images::ImageIndex,
     last_layout_lines: usize,
@@ -146,6 +148,7 @@ impl MarkdownEditor {
             saved: doc.rope().clone(),
             doc,
             fences,
+            fence_syntax: Default::default(),
             image_index,
             metrics,
             last_layout_lines: 0,
@@ -185,6 +188,7 @@ impl MarkdownEditor {
         editor
             .images
             .refresh_index(editor.base_dir.as_deref(), &editor.image_index);
+        editor.sync_fence_syntax(None);
         editor.refresh_revision();
         editor
     }

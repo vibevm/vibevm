@@ -70,6 +70,7 @@ impl MarkdownEditor {
 
     fn finish_delta(&mut self, delta: EditDelta, old_words: usize) {
         self.fences.update_delta(self.doc.rope(), delta);
+        self.sync_fence_syntax(Some(delta));
         self.metrics.apply_delta(&self.doc, delta, old_words);
         if self
             .image_index
@@ -181,6 +182,7 @@ impl Clone for MarkdownEditor {
             metrics,
             saved: self.saved.clone(),
             fences: self.fences.clone(),
+            fence_syntax: super::fence_syntax::FenceSyntax::new(self.doc.rope(), &self.fences),
             image_index: self.image_index.clone(),
             last_layout_lines: self.last_layout_lines,
             cursor_row: self.cursor_row,
