@@ -157,6 +157,35 @@ impl MarkdownEditor {
     }
 
     pub(super) fn wrap_word(&mut self, delimiter: &str, placeholder: &str) {
+        if let Some(sel) = self.selection() {
+            let start = self.offset(sel.start);
+            let end = self.offset(sel.end);
+            let rope = self.doc.rope();
+            let selected = rope.slice(start..end).to_string();
+            let width = delimiter.chars().count();
+            let cursor = if selected.len() >= 2 * delimiter.len()
+                && selected.starts_with(delimiter)
+                && selected.ends_with(delimiter)
+            {
+                self.apply_doc_edit(
+                    start..end,
+                    &selected[delimiter.len()..selected.len() - delimiter.len()],
+                );
+                end - 2 * width
+            } else if start >= width
+                && end + width <= rope.len_chars()
+                && rope.slice(start - width..start) == delimiter
+                && rope.slice(end..end + width) == delimiter
+            {
+                self.apply_doc_edit(start - width..end + width, &selected);
+                end - width
+            } else {
+                self.apply_doc_edit(start..end, &format!("{delimiter}{selected}{delimiter}"));
+                end + width
+            };
+            (self.cursor_row, self.cursor_col) = self.doc.line_col(cursor);
+            return;
+        }
         let line = &self.line_text(self.cursor_row);
         let chars: Vec<char> = line.chars().collect();
         let word_char = |c: char| c.is_alphanumeric() || c == '_';
@@ -200,6 +229,14 @@ impl MarkdownEditor {
     }
 
     pub(super) fn insert_link(&mut self) {
+        if let Some(sel) = self.selection() {
+            let start = self.offset(sel.start);
+            let end = self.offset(sel.end);
+            let selected = self.doc.rope().slice(start..end).to_string();
+            self.apply_doc_edit(start..end, &format!("[{selected}](https://)"));
+            (self.cursor_row, self.cursor_col) = self.doc.line_col(end + "[](https://".len());
+            return;
+        }
         let line = &self.line_text(self.cursor_row);
         let chars: Vec<char> = line.chars().collect();
         let mut start = self.cursor_col;

@@ -498,7 +498,9 @@ impl SessionEditor {
                     EditorOutcome::Accept(_) => Save,
                     EditorOutcome::Cancel => Cancel,
                     EditorOutcome::PromptDiscard => PromptDiscard,
-                    EditorOutcome::Keep => Keep,
+                    EditorOutcome::NavigateBack => NavigateBack,
+                    EditorOutcome::NavigateForward => NavigateForward,
+                    EditorOutcome::Keep | EditorOutcome::NavigateLastEdit => Keep,
                 }
             }
         }

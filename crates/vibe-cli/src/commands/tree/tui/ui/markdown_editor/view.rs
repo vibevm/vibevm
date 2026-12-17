@@ -1,5 +1,6 @@
 //! Composer chrome: keep the writing measure independent of the embedding screen.
 #![deny(unsafe_code)]
+use super::super::editor::{SearchBarView, render_search_bar};
 use super::{EditorWidthMode, MarkdownEditor, PreviewMode, body};
 #[path = "split.rs"]
 mod split;
@@ -62,19 +63,48 @@ impl MarkdownEditor {
         );
         let body_height = area.height.saturating_sub(header_rows + footer_rows);
 
+        let search_rows = u16::from(self.search.open && body_height > 1);
         buf.set_style(area, theme.panel());
         let header = Rect::new(measure.x, area.y, measure.width, header_rows);
         self.toolbar(header, buf, theme);
         let sheet = column(
-            Rect::new(area.x, area.y + header_rows, area.width, body_height),
+            Rect::new(
+                area.x,
+                area.y + header_rows,
+                area.width,
+                body_height - search_rows,
+            ),
             self.width_mode,
             self.column_width,
         );
         buf.set_style(sheet, theme.surface());
         split::draw(self, sheet, buf, theme);
+        if search_rows > 0 {
+            let editable = self.mode != PreviewMode::Reading;
+            render_search_bar(
+                Rect::new(sheet.x, sheet.bottom(), sheet.width, 1),
+                buf,
+                theme,
+                self.lang,
+                SearchBarView {
+                    query: &self.search.query,
+                    replace: editable
+                        .then_some(self.search.replacement.as_deref())
+                        .flatten(),
+                    focus_replace: editable && self.search.editing,
+                    current: (self.search.total > 0).then_some(self.search.index),
+                    total: self.search.total,
+                },
+            );
+        }
         if footer_rows > 0 {
             self.status(
-                Rect::new(sheet.x, sheet.bottom(), sheet.width, footer_rows),
+                Rect::new(
+                    sheet.x,
+                    sheet.bottom() + search_rows,
+                    sheet.width,
+                    footer_rows,
+                ),
                 buf,
                 theme,
             );
@@ -265,15 +295,7 @@ impl MarkdownEditor {
             );
         }
         buf.set_line(area.x, area.y, &Line::from(spans), area.width);
-        if self.search.open {
-            buf.set_stringn(
-                area.x,
-                area.bottom() - 1,
-                self.search.label(),
-                area.width as usize,
-                theme.selection(),
-            );
-        } else if area.height > 1 {
+        if area.height > 1 {
             let y = area.bottom() - 1;
             let mut x = area.x;
             for (n, label) in [

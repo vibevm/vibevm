@@ -64,7 +64,10 @@ impl Caption {
                 }
                 EditorOutcome::Cancel => self.editor = None,
                 EditorOutcome::PromptDiscard => self.discard = true,
-                EditorOutcome::Keep => {}
+                EditorOutcome::Keep
+                | EditorOutcome::NavigateBack
+                | EditorOutcome::NavigateForward
+                | EditorOutcome::NavigateLastEdit => {}
             }
             return true;
         }

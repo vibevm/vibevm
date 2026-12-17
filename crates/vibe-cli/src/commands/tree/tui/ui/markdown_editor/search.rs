@@ -15,41 +15,47 @@ mod w5_md_metrics_tests;
 #[derive(Default, Debug, Clone)]
 pub(super) struct SearchBar {
     pub(super) open: bool,
-    query: String,
-    replacement: Option<String>,
-    editing: bool,
-    index: usize,
-    total: usize,
+    pub(super) query: String,
+    pub(super) replacement: Option<String>,
+    pub(super) editing: bool,
+    pub(super) index: usize,
+    pub(super) total: usize,
+    start_pos: Option<EditorPosition>,
+    checkpoint_recorded: bool,
 }
-impl SearchBar {
-    pub(super) fn label(&self) -> String {
-        let mut label = format!("Find: {} [{}/{}]", self.query, self.index, self.total);
-        if let Some(r) = &self.replacement {
-            let caret = if self.editing { "_" } else { "" };
-            label.push_str(&format!(" Replace: {r}{caret} [Enter=1 Alt+A=All]"));
-        }
-        label
-    }
-}
+
 impl MarkdownEditor {
     pub(super) fn search_key(&mut self, key: KeyEvent) -> bool {
         use KeyCode::*;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if matches!(key.code, F(2) | F(10)) || ctrl && matches!(key.code, Char('s' | 'S')) {
+            return false;
+        }
         let replace = ctrl && key.code == Char('r') && self.mode != PreviewMode::Reading;
+        let position = self.position();
         let bar = &mut self.search;
         if replace || key.code == F(7) || ctrl && key.code == Char('f') {
+            if !bar.open {
+                bar.start_pos = Some(position);
+                bar.checkpoint_recorded = false;
+            }
             bar.open = true;
             bar.replacement = replace.then(String::new);
             bar.editing = false;
         } else if !bar.open {
             return false;
         } else {
-            let replace_mode = bar.replacement.is_some();
-            let repl = bar.replacement.as_mut().filter(|_| bar.editing);
+            let replace_mode = self.mode != PreviewMode::Reading && bar.replacement.is_some();
+            let repl = bar
+                .replacement
+                .as_mut()
+                .filter(|_| replace_mode && bar.editing);
             let field = repl.unwrap_or(&mut bar.query);
             match key.code {
                 Esc => {
                     bar.open = false;
+                    bar.start_pos = None;
+                    bar.checkpoint_recorded = false;
                     return true;
                 }
                 Tab if replace_mode => bar.editing = !bar.editing,
@@ -70,7 +76,10 @@ impl MarkdownEditor {
         let pos = self.offset((self.cursor_row, self.cursor_col));
         let bar = &self.search;
         let all = key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, Char('a' | 'A'));
-        if let Some(r) = bar.replacement.clone().filter(|_| bar.total > 0) {
+        if self.mode != PreviewMode::Reading
+            && bar.total > 0
+            && let Some(r) = bar.replacement.clone()
+        {
             if all {
                 let (text, count) = md_search::replace_all_in_rope(self.doc.rope(), &bar.query, &r);
                 if count > 0 {
@@ -89,6 +98,10 @@ impl MarkdownEditor {
         bar.total = n;
         bar.index = 0;
         if n > 0 {
+            if !bar.checkpoint_recorded {
+                self.pending_nav_checkpoint = bar.start_pos.take();
+                bar.checkpoint_recorded = true;
+            }
             let prev =
                 key.code == Up || key.code == F(3) && key.modifiers.contains(KeyModifiers::SHIFT);
             let next = matches!(key.code, Enter | F(3)) && !prev;

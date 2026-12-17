@@ -1,6 +1,6 @@
 //! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
 #![deny(unsafe_code)]
-use super::editor::TextDocument;
+use super::editor::{EditorPosition, TextDocument};
 use fence_index::FenceStateIndex;
 use search::metrics::DocumentMetrics;
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
@@ -63,6 +63,9 @@ pub enum EditorOutcome {
     Accept(String),
     Cancel,
     PromptDiscard,
+    NavigateBack,
+    NavigateForward,
+    NavigateLastEdit,
 }
 
 /// Semantic character-limit state; the limit is advisory, never truncates text.
@@ -97,6 +100,8 @@ pub struct MarkdownEditor {
     lang: UiLang,
     char_limit: Option<usize>,
     mode: PreviewMode,
+    reading_locked: bool,
+    pending_nav_checkpoint: Option<EditorPosition>,
     preview_scroll: usize,
     viewport_width: u16,
     viewport_height: u16,
@@ -128,7 +133,7 @@ impl MarkdownEditor {
     }
 
     pub fn with_config(initial_text: impl Into<String>, config: MarkdownEditorConfig) -> Self {
-        let doc = TextDocument::with_undo_limit(&initial_text.into(), None, 64);
+        let doc = TextDocument::from_verbatim_str(&initial_text.into(), None, 64);
         let fences = FenceStateIndex::from_rope(doc.rope());
         let image_index = images::ImageIndex::from_rope(doc.rope(), &fences);
         let metrics = DocumentMetrics::from_document(&doc, config.telegram_mode);
@@ -147,6 +152,8 @@ impl MarkdownEditor {
             lang: config.lang,
             char_limit: config.char_limit,
             mode: PreviewMode::Live,
+            reading_locked: false,
+            pending_nav_checkpoint: None,
             preview_scroll: 0,
             viewport_width: 0,
             viewport_height: 1,
@@ -226,6 +233,64 @@ impl MarkdownEditor {
         self.dirty = false;
     }
 
+    pub(crate) fn set_reading_locked(&mut self, locked: bool) {
+        self.reading_locked = locked;
+        if locked {
+            self.set_mode(PreviewMode::Reading);
+        }
+    }
+
+    fn set_mode(&mut self, mode: PreviewMode) {
+        self.mode = if self.reading_locked {
+            PreviewMode::Reading
+        } else {
+            mode
+        };
+        if self.mode == PreviewMode::Reading {
+            self.search.replacement = None;
+            self.search.editing = false;
+        }
+    }
+
+    pub(crate) fn position(&self) -> EditorPosition {
+        EditorPosition {
+            line: self.cursor_row,
+            col: self.cursor_col,
+            scroll_top: self.scroll_row,
+            view_mode: match self.mode {
+                PreviewMode::Live => 0,
+                PreviewMode::Source => 1,
+                PreviewMode::Reading => 2,
+                PreviewMode::Split => 3,
+            },
+        }
+    }
+
+    pub(crate) fn restore_position(&mut self, pos: EditorPosition) {
+        self.begin_move(false);
+        self.mouse_cells.clear();
+        self.mouse_scrolled = false;
+        self.cursor_row = pos.line;
+        self.cursor_col = pos.col;
+        self.clamp_cursor();
+        self.scroll_row = pos.scroll_top.min(self.line_count() - 1);
+        self.preview_scroll = self.scroll_row;
+        self.set_mode(match pos.view_mode {
+            1 => PreviewMode::Source,
+            2 => PreviewMode::Reading,
+            3 => PreviewMode::Split,
+            _ => PreviewMode::Live,
+        });
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn take_nav_checkpoint(&mut self) -> Option<EditorPosition> {
+        self.pending_nav_checkpoint.take()
+    }
+
     pub fn set_cursor_line(&mut self, one_based_line: usize) {
         self.begin_move(false);
         self.cursor_row = one_based_line.clamp(1, self.line_count()) - 1;
@@ -297,6 +362,14 @@ impl MarkdownEditor {
         self.clamp_cursor();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if alt && !ctrl {
+            match key.code {
+                KeyCode::Left => return EditorOutcome::NavigateBack,
+                KeyCode::Right => return EditorOutcome::NavigateForward,
+                KeyCode::Char('e' | 'E') => return EditorOutcome::NavigateLastEdit,
+                _ => {}
+            }
+        }
         if let Some(outcome) = self.overlay_key(key) {
             return outcome;
         }
@@ -320,19 +393,19 @@ impl MarkdownEditor {
             return EditorOutcome::Accept(self.value());
         }
         if key.code == KeyCode::F(4) || (alt && key.code == KeyCode::Char('p')) {
-            self.mode = if self.mode == PreviewMode::Split {
+            self.set_mode(if self.mode == PreviewMode::Split {
                 PreviewMode::Live
             } else {
                 PreviewMode::Split
-            };
+            });
             return EditorOutcome::Keep;
         }
         if key.code == KeyCode::F(3) || command == Some('e') {
-            self.mode = match self.mode {
+            self.set_mode(match self.mode {
                 PreviewMode::Live | PreviewMode::Split => PreviewMode::Source,
                 PreviewMode::Source => PreviewMode::Reading,
                 PreviewMode::Reading => PreviewMode::Live,
-            };
+            });
             return EditorOutcome::Keep;
         }
         if alt && key.code == KeyCode::Char('t') {
@@ -362,7 +435,8 @@ impl MarkdownEditor {
             return EditorOutcome::Keep;
         }
         // Navigation must not clone a potentially large document or its history.
-        if (!ctrl || matches!(key.code, KeyCode::Home | KeyCode::End))
+        if !alt
+            && (!ctrl || matches!(key.code, KeyCode::Home | KeyCode::End))
             && matches!(
                 key.code,
                 KeyCode::Left
@@ -503,3 +577,7 @@ mod w5_md_scaling_tests;
 #[cfg(test)]
 #[path = "markdown_editor/w5_md_keys_tests.rs"]
 mod w5_md_keys_tests;
+
+#[cfg(test)]
+#[path = "markdown_editor/w6_md_polish_tests.rs"]
+mod w6_md_polish_tests;

@@ -147,7 +147,7 @@ impl Clone for MarkdownEditor {
     fn clone(&self) -> Self {
         use super::TextDocument;
         let first = self.undo.first().map_or(self.doc.rope(), |loc| &loc.rope);
-        let mut doc = TextDocument::with_undo_limit(&first.to_string(), None, 64);
+        let mut doc = TextDocument::from_verbatim_str(&first.to_string(), None, 64);
         let point = SelectionSet::point(0);
         let mut replay = |range: Range<usize>, inserted: usize, after: &ropey::Rope| {
             let text = after.slice(range.start..range.start + inserted).to_string();
@@ -171,7 +171,11 @@ impl Clone for MarkdownEditor {
             doc.undo();
         }
         let mut metrics = DocumentMetrics::from_document(&doc, self.telegram_mode);
-        metrics.mark_saved(&TextDocument::from_str(&self.saved.to_string(), None));
+        metrics.mark_saved(&TextDocument::from_verbatim_str(
+            &self.saved.to_string(),
+            None,
+            64,
+        ));
         Self {
             doc,
             metrics,
@@ -186,6 +190,8 @@ impl Clone for MarkdownEditor {
             lang: self.lang,
             char_limit: self.char_limit,
             mode: self.mode,
+            reading_locked: self.reading_locked,
+            pending_nav_checkpoint: self.pending_nav_checkpoint,
             preview_scroll: self.preview_scroll,
             viewport_width: self.viewport_width,
             viewport_height: self.viewport_height,

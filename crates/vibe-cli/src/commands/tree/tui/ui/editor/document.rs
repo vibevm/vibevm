@@ -65,6 +65,28 @@ impl TextDocument {
         }
     }
 
+    /// The caller already decoded this text; preserve every line ending.
+    pub(crate) fn from_verbatim_str(text: &str, path: Option<PathBuf>, max_entries: usize) -> Self {
+        let eol = if text.contains('\r') {
+            Eol::Mixed
+        } else {
+            Eol::Lf
+        };
+        Self {
+            rope: Rope::from_str(text),
+            path,
+            encoding: EncodingInfo {
+                encoding: encoding_rs::UTF_8,
+                has_bom: false,
+                roundtrip_lossy: false,
+            },
+            eol,
+            saved_eol: eol,
+            undo: UndoStack::new(max_entries),
+            version: 0,
+        }
+    }
+
     pub(crate) fn from_bytes(raw: &[u8], path: Option<PathBuf>) -> Self {
         let (text, encoding, eol) = decode_bytes(raw);
         Self {
