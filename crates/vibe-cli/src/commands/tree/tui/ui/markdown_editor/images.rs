@@ -1,6 +1,14 @@
 //! Local image discovery and bounded eager loading; drawing only borrows entries.
+#![deny(unsafe_code)]
+
+use super::{
+    super::editor::{EditDelta, FillerMapProjection, VirtualInsert, VirtualRow},
+    fence_index::FenceStateIndex,
+};
+use ropey::Rope;
 use std::{
-    collections::HashMap,
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
     path::{Component, Path, PathBuf},
 };
 use vibe_registry::spot::wire::{PreviewRgba, decode_preview_rgba};
@@ -312,6 +320,91 @@ fn parse_image(line: &str, start: usize) -> Option<MarkdownImage> {
         start,
         end: at + 1,
     })
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ImageIndex {
+    lines: BTreeMap<usize, Vec<MarkdownImage>>,
+}
+
+impl ImageIndex {
+    pub(super) fn from_rope(rope: &Rope, fences: &FenceStateIndex) -> Self {
+        let mut index = Self::default();
+        index.scan(rope, fences, 0..rope.len_lines());
+        index
+    }
+
+    fn scan(&mut self, rope: &Rope, fences: &FenceStateIndex, range: std::ops::Range<usize>) {
+        let lines = rope.lines_at(range.start);
+        for (line, text) in range.zip(lines) {
+            if fences.fence_before(line).is_some() || fences.fence_before(line + 1).is_some() {
+                continue;
+            }
+            let images = extract_images(&Cow::from(text));
+            if !images.is_empty() {
+                self.lines.insert(line, images);
+            }
+        }
+    }
+
+    /// Apply after repairing the fence index so newly exposed lines are rescanned too.
+    pub(super) fn update_delta(&mut self, rope: &Rope, fences: &FenceStateIndex, delta: EditDelta) {
+        let end = fences.scanned_until.max(delta.new_end_line + 1);
+        let old_end = delta.old_end_line + (end - delta.new_end_line);
+        let suffix = self.lines.split_off(&old_end);
+        self.lines.split_off(&delta.start_line);
+        self.scan(rope, fences, delta.start_line..end);
+        self.lines.extend(
+            suffix
+                .into_iter()
+                .map(|(line, images)| (end + (line - old_end), images)),
+        );
+    }
+
+    pub(super) fn images_on_line(&self, line: usize) -> &[MarkdownImage] {
+        self.lines.get(&line).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn build_projection(
+        &self,
+        doc_lines: usize,
+        cache: &ImageCache,
+        width: usize,
+        telegram_mode: bool,
+    ) -> FillerMapProjection {
+        if telegram_mode || self.lines.is_empty() {
+            return FillerMapProjection::default();
+        }
+        let mut inserts = Vec::new();
+        let mut block_id = 0;
+        for (&line, images) in self.lines.range(..doc_lines) {
+            let mut rows = Vec::new();
+            for image in images {
+                let height = match cache
+                    .lookup(&image.path)
+                    .and_then(|entry| entry.preview.as_ref())
+                {
+                    Some(preview) => {
+                        let pixels = (width as u64).saturating_mul(u64::from(preview.height));
+                        (pixels / (u64::from(preview.width).max(1) * 2)).clamp(6, 12) as usize
+                            + usize::from(!image.alt.is_empty())
+                    }
+                    None => 3,
+                };
+                rows.extend((0..height).map(|row_index| VirtualRow::BlockRow {
+                    owner_line: line,
+                    block_id,
+                    row_index,
+                }));
+                block_id += 1;
+            }
+            inserts.push(VirtualInsert {
+                after_line: Some(line),
+                rows,
+            });
+        }
+        FillerMapProjection::new(inserts)
+    }
 }
 
 #[cfg(test)]

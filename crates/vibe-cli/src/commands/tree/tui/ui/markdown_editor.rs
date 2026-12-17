@@ -9,6 +9,10 @@ use vibe_registry::spot::markdown::{TelegramReport, telegram_diagnostics};
 mod body;
 #[path = "markdown_editor/config.rs"]
 mod config;
+#[path = "markdown_editor/decorations.rs"]
+mod decorations;
+#[path = "markdown_editor/fence_index.rs"]
+mod fence_index;
 #[path = "markdown_editor/images.rs"]
 mod images;
 pub use config::MarkdownEditorConfig;
