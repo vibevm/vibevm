@@ -1,17 +1,4 @@
-//! The [`Window`] component (PROP-037 §2.3 `#window`): a bordered, titled panel
-//! drawn over a cleared, centered rect.
-//!
-//! This is the single dedup home for the centered-popup pattern that the detail
-//! modal (PROP-036 §2.11), the F-key menus (PROP-037 §7.1/§7.2), and the Search
-//! Everywhere window (PROP-037 §7.3) all shared — each one inlined the same
-//! five-step recipe (two-axis `Flex::Center` layout, `Clear`, a tier-aware `Block`
-//! titled in `theme.title()`, stroked in `theme.border()`, filled with
-//! `theme.surface()`, return `block.inner(popup)`). [`Window::centered`] is that
-//! recipe, once; callers pass a styled title line and their content's outer
-//! size, and get back the inner content rect.
-//!
-//! The centered-popup constructor is the stable frame/title/panel composition
-//! shared by every popup caller.
+//! Centered modal frame with a tier-aware backdrop and raised surface.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#window");
 
@@ -24,18 +11,19 @@ use ratatui_widgets::borders::BorderType;
 use ratatui_widgets::clear::Clear;
 use specmark::spec;
 
-use super::{Modifier, Role, Style, Theme, active_selection};
+use super::super::theme::Tier;
+use super::{Modifier, Style, Theme, active_selection};
 use ratatui_core::symbols::border::Set;
 
-const ASCII_BORDER: Set<'static> = Set {
+const ASCII_DOUBLE_BORDER: Set<'static> = Set {
     top_left: "+",
     top_right: "+",
     bottom_left: "+",
     bottom_right: "+",
     vertical_left: "|",
     vertical_right: "|",
-    horizontal_top: "-",
-    horizontal_bottom: "-",
+    horizontal_top: "=",
+    horizontal_bottom: "=",
 };
 
 /// A bordered, titled panel — the base of every modal and the card (PROP-037
@@ -49,17 +37,6 @@ pub struct Window;
 impl Window {
     /// Render a centered, elevated, titled popup over `area` and return the inner
     /// content rect (PROP-037 §2.3).
-    ///
-    /// Clears the underlying cells, strokes a tier-aware border in
-    /// [`Theme::border()`], fills the panel with [`Theme::surface()`], writes
-    /// `title` as the border title (callers pass an already-styled line, e.g.
-    /// `Line::styled(" Search Everywhere ", theme.title())`), and returns
-    /// `block.inner(popup)` for the caller to lay its content into.
-    ///
-    /// `width`/`height` are the popup's outer dimensions; callers clamp them to
-    /// the screen before calling (each popup owns its own content-based sizing).
-    /// The centering is the two-axis `Flex::Center` layout every popup shared
-    /// before the dedup — pixel-identical rendering, one source.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#window")]
     #[must_use]
     pub fn centered(
@@ -70,42 +47,62 @@ impl Window {
         height: u16,
         theme: &Theme,
     ) -> Rect {
-        let [mid] = Layout::vertical([Constraint::Length(height)])
+        Self::centered_with(area, buf, title, width, height, theme.border(), theme)
+    }
+
+    pub(crate) fn popup_rect(area: Rect, width: u16, height: u16) -> Rect {
+        let [mid] = Layout::vertical([Constraint::Length(height.min(area.height))])
             .flex(Flex::Center)
             .areas(area);
-        let [popup] = Layout::horizontal([Constraint::Length(width)])
+        let [popup] = Layout::horizontal([Constraint::Length(width.min(area.width))])
             .flex(Flex::Center)
             .areas(mid);
+        popup
+    }
 
-        // Wipe the area under the popup, frame it, then hand back the inner rect
-        // for the caller's content. This is the exact sequence modal/menu/search
-        // inlined; collecting it here is the PROP-037 §2.1 dedup win.
-        let ascii = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
-        let block = if ascii {
-            Block::bordered().border_set(ASCII_BORDER)
-        } else {
-            let shadow = Style::new()
-                .fg(theme.color(Role::Muted))
-                .bg(theme.color(Role::Base))
-                .add_modifier(Modifier::DIM);
-            let right = Rect::new(popup.right(), popup.y.saturating_add(1), 1, popup.height);
-            let bottom = Rect::new(popup.x.saturating_add(1), popup.bottom(), popup.width, 1);
-            for edge in [right, bottom] {
-                buf.set_style(edge.intersection(area), shadow);
+    #[must_use]
+    pub(crate) fn centered_with(
+        area: Rect,
+        buf: &mut Buffer,
+        title: impl Into<Line<'static>>,
+        width: u16,
+        height: u16,
+        border_style: Style,
+        theme: &Theme,
+    ) -> Rect {
+        let popup = Self::popup_rect(area, width, height);
+        let _ = super::scrim::apply_scrim_cached(area, popup, buf, theme);
+        let block = match theme.tier() {
+            Tier::T0 if theme.uses_unicode_frames() => {
+                Block::bordered().border_type(BorderType::Double)
             }
-            Block::bordered().border_type(BorderType::Rounded)
+            Tier::T0 => Block::bordered().border_set(ASCII_DOUBLE_BORDER),
+            _ => Block::bordered().border_type(BorderType::Rounded),
         };
         let mut title = title.into();
+        if let Some(first) = title.spans.iter_mut().find(|s| !s.content.is_empty())
+            && !first.content.starts_with(' ')
+        {
+            first.content.to_mut().insert(0, ' ');
+        }
+        if let Some(last) = title.spans.iter_mut().rfind(|s| !s.content.is_empty())
+            && !last.content.ends_with(' ')
+        {
+            last.content.to_mut().push(' ');
+        }
         for span in &mut title.spans {
             if span.style.bg.is_none() && title.style.bg.is_none() {
                 span.style = span.style.patch(active_selection(theme));
             }
+            if theme.tier() == Tier::T0 {
+                span.style = span.style.add_modifier(Modifier::REVERSED);
+            }
         }
         Widget::render(Clear, popup, buf);
         let block = block
-            .border_style(theme.border())
+            .border_style(border_style)
             .title(title)
-            .style(theme.surface());
+            .style(theme.modal_surface());
         let inner = block.inner(popup);
         Widget::render(block, popup, buf);
         inner
@@ -149,37 +146,39 @@ mod tests {
         );
     }
 
-    /// The returned `inner` is `block.inner(popup)`: inset by one cell on every
-    /// side from the centered popup rect.
     #[test]
-    fn centered_elevates_surface0_draws_shadow_and_uses_ascii_on_t0() {
-        use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    fn centered_scrims_backdrop_and_uses_double_frames_on_t0() {
+        use crate::commands::tree::tui::theme::PaletteName;
+        use ratatui_core::style::Color;
         let area = Rect::new(2, 1, 16, 8);
-        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
-        let theme = Theme::default();
-        buf[(16, 6)].set_symbol("x");
+        let mut buf = Buffer::empty(area);
+        let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+        buf[(16, 6)].set_symbol("x").set_fg(Color::Rgb(200, 20, 20));
         let _ = Window::centered(area, &mut buf, "Test", 12, 4, &theme);
-        assert_eq!(buf[(5, 4)].bg, theme.color(Role::Surface0));
-        assert_eq!(buf[(5, 3)].bg, theme.color(Role::Accent));
+        assert_eq!(Some(buf[(5, 4)].bg), theme.modal_surface().bg);
         assert_eq!(buf[(16, 6)].symbol(), "x");
-        for pos in [(16, 4), (16, 7), (5, 7)] {
-            assert!(buf[pos].modifier.contains(Modifier::DIM));
-            assert_eq!(buf[pos].bg, theme.color(Role::Base));
+        assert_ne!(buf[(16, 6)].fg, Color::Rgb(200, 20, 20));
+        assert!(
+            area.positions()
+                .all(|p| !buf[p].modifier.contains(Modifier::DIM))
+        );
+        for (unicode, corner, horizontal, vertical) in
+            [(false, "+", "=", "|"), (true, "╔", "═", "║")]
+        {
+            let mono = Theme::new(PaletteName::RosePine, Tier::T0).with_unicode_frames(unicode);
+            let _ = Window::centered(
+                area,
+                &mut buf,
+                Line::styled(" Test ", mono.danger_badge()),
+                12,
+                4,
+                &mono,
+            );
+            assert_eq!(buf[(4, 3)].symbol(), corner);
+            assert_eq!(buf[(14, 3)].symbol(), horizontal);
+            assert_eq!(buf[(4, 4)].symbol(), vertical);
+            assert!(buf[(5, 3)].modifier.contains(Modifier::REVERSED));
         }
-        for pos in [(16, 3), (4, 7), (17, 7), (5, 8)] {
-            assert!(!buf[pos].modifier.contains(Modifier::DIM));
-        }
-        let _ = Window::centered(area, &mut buf, "Test", 16, 8, &theme);
-        for pos in [(18, 2), (3, 9)] {
-            assert!(!buf[pos].modifier.contains(Modifier::DIM));
-        }
-        let ascii = Theme::new(PaletteName::RosePine, Tier::T0);
-        let _ = Window::centered(area, &mut buf, "Test", 12, 4, &ascii);
-        assert_eq!(buf[(4, 3)].symbol(), "+");
-        assert_eq!(buf[(14, 3)].symbol(), "-");
-        assert_eq!(buf[(4, 4)].symbol(), "|");
-        assert!(buf[(5, 3)].modifier.contains(Modifier::REVERSED));
-        assert!(!buf[(16, 4)].modifier.contains(Modifier::DIM));
     }
 
     #[test]

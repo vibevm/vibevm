@@ -1,17 +1,15 @@
 //! Keyboard-safe destructive confirmation, independent of screen controllers.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#dialogs");
 
+use super::super::theme::Theme;
+use super::hit_map::{HitMap, HitTarget};
+use super::modal_frame::{
+    MODAL_BUTTON_GAP, ModalAir, ModalButton, popup_size, render_centered_buttons,
+};
+use super::window::Window;
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
-use ratatui_widgets::{
-    block::Block,
-    borders::BorderType,
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
-};
-
-use super::hit_map::{HitMap, HitTarget};
-use super::{super::theme::Theme, PAD_X, PAD_Y};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
 use crate::commands::tg_i18n::UiLang;
@@ -144,120 +142,109 @@ impl DangerModal {
         buf: &mut Buffer,
         theme: &Theme,
         state: &DangerModalState,
-        mut hits: Option<&mut HitMap>,
+        hits: Option<&mut HitMap>,
     ) {
         if area.width < 8 || area.height < 6 {
             return;
         }
-        let width = area.width.min(76);
-        let w = width.saturating_sub(2 + 2 * PAD_X).max(1) as usize;
-        let rows = |s: &str| Line::raw(s).width().div_ceil(w).max(1);
-        let body_rows = rows(&self.headline)
-            + 1
-            + self
-                .summary
-                .iter()
-                .take(4)
-                .map(|s| rows(&format!("• {s}")))
-                .sum::<usize>();
-        let needed = body_rows + 4 + 2 * PAD_Y as usize + 2;
-        let height = area.height.min(needed.clamp(10, 18) as u16);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
-        Clear.render(popup, buf);
         let banner = match self.lang {
             UiLang::En => "⚠ DANGER ZONE",
             UiLang::Ru => "⚠ ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ",
         };
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .border_style(theme.danger_border())
-            .title(Line::styled(format!(" {banner} "), theme.danger_badge()))
-            .style(theme.surface());
-        let inner = block.inner(popup);
-        block.render(popup, buf);
-        let x = inner.x.saturating_add(PAD_X.min(inner.width));
-        let w = inner.width.saturating_sub(PAD_X.saturating_mul(2));
-        if w == 0 {
-            return;
-        }
-        let top = inner.y.saturating_add(PAD_Y.min(inner.height));
-        let bottom = inner.y.saturating_add(inner.height).saturating_sub(PAD_Y);
-        if top >= bottom {
-            return;
-        }
-        let button_y = bottom - 1;
-        let footer_y = button_y.saturating_sub(2);
-        let body_height = footer_y.saturating_sub(top);
-        if body_height > 0 {
-            let mut lines = vec![
-                Line::styled(self.headline.clone(), theme.title()),
-                Line::raw(""),
-            ];
-            lines.extend(
-                self.summary
-                    .iter()
-                    .take(4)
-                    .map(|s| Line::styled(format!("• {s}"), theme.text())),
-            );
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .render(Rect::new(x, top, w, body_height), buf);
-        }
-        if footer_y >= top && footer_y < button_y {
-            buf.set_stringn(x, footer_y, &self.footer, usize::from(w), theme.dim());
-        }
         let (no, yes) = match self.lang {
             UiLang::En => ("[ No ]", "[ Yes, delete ]"),
             UiLang::Ru => ("[ Нет ]", "[ Да, удалить ]"),
         };
         let no = self.cancel_label.as_deref().unwrap_or(no);
         let yes = self.confirm_label.as_deref().unwrap_or(yes);
-        let no_style = if state.confirmed_selected {
-            theme.surface()
-        } else {
-            theme.selection()
-        };
-        let yes_style = if state.confirmed_selected {
-            theme.danger_badge()
-        } else {
-            theme.surface()
-        };
-        let (next, _) = buf.set_stringn(x, button_y, no, usize::from(w), no_style);
-        let end = x.saturating_add(w);
-        if let Some(hits) = hits.as_deref_mut() {
-            let full = Line::raw(no).width() as u16;
-            if next.saturating_sub(x) == full {
-                hits.push(
-                    Rect::new(x, button_y, full, 1),
-                    HitTarget::Danger {
-                        prompt: state.id,
-                        approve: false,
-                    },
-                );
-            }
+        let title = Line::styled(format!(" {banner} "), theme.danger_badge());
+        let mut lines = vec![Line::styled(self.headline.as_str(), theme.title())];
+        lines.extend(
+            self.summary
+                .iter()
+                .take(4)
+                .map(|s| Line::styled(format!("• {s}"), theme.text())),
+        );
+        let button_cols =
+            Line::raw(no).width() + usize::from(MODAL_BUTTON_GAP) + Line::raw(yes).width();
+        let cols = lines
+            .iter()
+            .map(Line::width)
+            .max()
+            .unwrap_or_default()
+            .max(button_cols)
+            .max(title.width() + 2)
+            .max(Line::raw(self.footer.as_str()).width());
+        let content_cols = u16::try_from(cols).unwrap_or(u16::MAX);
+        let footer_rows = u16::from(!self.footer.is_empty());
+        let gap_slots = 1 + footer_rows + u16::from(lines.len() > 1);
+        // Resolve horizontal padding first: wrapping determines the vertical budget.
+        let size = |rows| popup_size(area, content_cols, rows, gap_slots, 36, 76, 8, 18);
+        let measure = Rect::new(0, 0, size(0).0 - 2, 0);
+        let wrap_width = ModalAir::for_inner(measure, 0, 0, content_cols)
+            .content_rect(measure)
+            .width;
+        let wrap = Wrap { trim: false };
+        let body_rows = Paragraph::new(lines.clone())
+            .wrap(wrap)
+            .line_count(wrap_width);
+        let rows = u16::try_from(body_rows + 1 + usize::from(footer_rows)).unwrap_or(u16::MAX);
+        let (width, height) = size(rows);
+        let inner = Window::centered_with(
+            area,
+            buf,
+            title,
+            width,
+            height,
+            theme.danger_border(),
+            theme,
+        );
+        let air = ModalAir::for_inner(inner, rows, gap_slots, content_cols);
+        let content = air.content_rect(inner);
+        let button_y = content.bottom() - 1;
+        let mut body_end = button_y - air.block_gap;
+        if footer_rows > 0 {
+            let footer_y = body_end - 1;
+            buf.set_stringn(
+                content.x,
+                footer_y,
+                &self.footer,
+                usize::from(content.width),
+                theme.dim(),
+            );
+            body_end = footer_y - air.block_gap;
         }
-        let yes_x = next.saturating_add(2).min(end);
-        if yes_x < end {
-            let (after, _) =
-                buf.set_stringn(yes_x, button_y, yes, usize::from(end - yes_x), yes_style);
-            let full = Line::raw(yes).width() as u16;
-            if after.saturating_sub(yes_x) == full
-                && let Some(hits) = hits
-            {
-                hits.push(
-                    Rect::new(yes_x, button_y, full, 1),
-                    HitTarget::Danger {
-                        prompt: state.id,
-                        approve: true,
-                    },
-                );
-            }
+        if air.block_gap > 0 && lines.len() > 1 {
+            lines.insert(1, Line::raw(""));
         }
+        Paragraph::new(lines).wrap(wrap).render(
+            Rect {
+                height: body_end - content.y,
+                ..content
+            },
+            buf,
+        );
+
+        let button = |label, approve| ModalButton {
+            label,
+            style: if state.confirmed_selected != approve {
+                theme.modal_surface()
+            } else if approve {
+                theme.danger_badge()
+            } else {
+                theme.selection()
+            },
+            hit: Some(HitTarget::Danger {
+                prompt: state.id,
+                approve,
+            }),
+        };
+        render_centered_buttons(
+            Rect::new(content.x, button_y, content.width, 1),
+            buf,
+            &[button(no, false), button(yes, true)],
+            hits,
+        );
     }
 }
 

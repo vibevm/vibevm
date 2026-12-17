@@ -121,6 +121,9 @@ pub mod button;
 pub mod card;
 pub mod coming_soon;
 pub mod group;
+pub(crate) mod modal_frame;
+#[cfg(test)]
+mod modal_frame_tests;
 pub mod msg_dialog;
 pub mod radio_group;
 pub(crate) mod scrim;
