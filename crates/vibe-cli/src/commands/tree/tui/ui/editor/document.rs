@@ -1,1 +1,243 @@
-//! Placeholder module populated by Wave 3 parallel packets.
+#![deny(unsafe_code)]
+
+use std::{ops::Range, path::PathBuf};
+
+use ropey::Rope;
+use sha2::{Digest, Sha256};
+
+use super::{
+    EditDelta,
+    encoding::{EncodingInfo, Eol, decode_bytes, encode_text},
+    selection::SelectionSet,
+    undo::{UndoEntry, UndoStack},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum HistoryEvent {
+    Opened {
+        path: Option<PathBuf>,
+        sha256: [u8; 32],
+    },
+    Saved {
+        path: Option<PathBuf>,
+        sha256: [u8; 32],
+    },
+    ExternalChange {
+        path: Option<PathBuf>,
+        sha256: [u8; 32],
+    },
+    PreExternalOp {
+        path: Option<PathBuf>,
+        label: String,
+    },
+}
+
+pub(crate) trait HistorySink: Send + Sync {
+    fn record(&self, event: HistoryEvent);
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct NoopHistorySink;
+
+impl HistorySink for NoopHistorySink {
+    fn record(&self, _event: HistoryEvent) {}
+}
+
+pub(crate) struct TextDocument {
+    rope: Rope,
+    path: Option<PathBuf>,
+    encoding: EncodingInfo,
+    eol: Eol,
+    saved_eol: Eol,
+    undo: UndoStack,
+    version: u64,
+}
+
+impl TextDocument {
+    pub(crate) fn from_str(text: &str, path: Option<PathBuf>) -> Self {
+        Self::from_bytes(text.as_bytes(), path)
+    }
+
+    pub(crate) fn from_bytes(raw: &[u8], path: Option<PathBuf>) -> Self {
+        let (text, encoding, eol) = decode_bytes(raw);
+        Self {
+            rope: Rope::from_str(&text),
+            path,
+            encoding,
+            eol,
+            saved_eol: eol,
+            undo: UndoStack::default(),
+            version: 0,
+        }
+    }
+
+    pub(crate) fn rope(&self) -> &Rope {
+        &self.rope
+    }
+    pub(crate) fn path(&self) -> Option<&PathBuf> {
+        self.path.as_ref()
+    }
+    pub(crate) fn eol(&self) -> Eol {
+        self.eol
+    }
+    pub(crate) fn set_eol(&mut self, eol: Eol) {
+        if self.eol != eol {
+            self.eol = eol;
+            self.version += 1;
+        }
+    }
+    pub(crate) fn encoding(&self) -> EncodingInfo {
+        self.encoding
+    }
+    pub(crate) fn version(&self) -> u64 {
+        self.version
+    }
+    pub(crate) fn dirty(&self) -> bool {
+        !self.undo.is_at_saved() || self.eol != self.saved_eol
+    }
+    pub(crate) fn len_lines(&self) -> usize {
+        self.rope.len_lines()
+    }
+    pub(crate) fn len_chars(&self) -> usize {
+        self.rope.len_chars()
+    }
+
+    pub(crate) fn line_text(&self, line: usize) -> String {
+        let Some(slice) = self.rope.get_line(line) else {
+            return String::new();
+        };
+        let mut text = slice.to_string();
+        if text.ends_with('\n') {
+            text.pop();
+            if text.ends_with('\r') {
+                text.pop();
+            }
+        }
+        text
+    }
+
+    pub(crate) fn line_to_char(&self, line: usize) -> usize {
+        self.rope.line_to_char(line.min(self.len_lines()))
+    }
+
+    pub(crate) fn char_to_line(&self, char_idx: usize) -> usize {
+        self.rope.char_to_line(char_idx.min(self.len_chars()))
+    }
+
+    pub(crate) fn line_col(&self, char_idx: usize) -> (usize, usize) {
+        let idx = char_idx.min(self.len_chars());
+        let line = self.char_to_line(idx);
+        (line, idx - self.line_to_char(line))
+    }
+
+    pub(crate) fn line_col_to_char(&self, line: usize, col: usize) -> usize {
+        if line >= self.len_lines() {
+            return self.len_chars();
+        }
+        let start = self.line_to_char(line);
+        let end = if line + 1 == self.len_lines() {
+            self.len_chars()
+        } else {
+            self.line_to_char(line + 1) - 1
+        };
+        start + col.min(end - start)
+    }
+
+    pub(crate) fn replace_range(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        before: SelectionSet,
+        after: SelectionSet,
+        label: &str,
+    ) -> EditDelta {
+        let start = range.start.min(self.len_chars());
+        let end = range.end.clamp(start, self.len_chars());
+        let deleted = self.rope.slice(start..end).to_string();
+        let delta = self.splice(start, end - start, text);
+        self.undo.push(UndoEntry {
+            char_start: start,
+            deleted,
+            inserted: text.to_owned(),
+            before,
+            after,
+            label: label.to_owned(),
+        });
+        delta
+    }
+
+    // Replay uses the same coordinate system and invalidation as a fresh edit,
+    // without pushing another entry or discarding the redo branch.
+    fn splice(&mut self, start: usize, old_char_len: usize, text: &str) -> EditDelta {
+        let end = start + old_char_len;
+        let start_line = self.rope.char_to_line(start);
+        let old_end_line = self.rope.char_to_line(end);
+        let new_char_len = text.chars().count();
+        self.rope.remove(start..end);
+        self.rope.insert(start, text);
+        self.version += 1;
+        EditDelta {
+            start_line,
+            old_end_line,
+            new_end_line: self.rope.char_to_line(start + new_char_len),
+            char_start: start,
+            old_char_len,
+            new_char_len,
+        }
+    }
+
+    pub(crate) fn undo(&mut self) -> Option<(EditDelta, SelectionSet)> {
+        let entry = self.undo.pop_undo()?;
+        let delta = self.splice(
+            entry.char_start,
+            entry.inserted.chars().count(),
+            &entry.deleted,
+        );
+        Some((delta, entry.before))
+    }
+
+    pub(crate) fn redo(&mut self) -> Option<(EditDelta, SelectionSet)> {
+        let entry = self.undo.pop_redo()?;
+        let delta = self.splice(
+            entry.char_start,
+            entry.deleted.chars().count(),
+            &entry.inserted,
+        );
+        Some((delta, entry.after))
+    }
+
+    pub(crate) fn sha256_digest(&self) -> [u8; 32] {
+        let mut digest = Sha256::new();
+        for chunk in self.rope.chunks() {
+            digest.update(chunk.as_bytes());
+        }
+        digest.finalize().into()
+    }
+
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        encode_text(&self.rope.to_string(), self.encoding, self.eol)
+    }
+
+    pub(crate) fn mark_saved(&mut self) {
+        self.saved_eol = self.eol;
+        self.undo.mark_saved();
+    }
+
+    pub(crate) fn notify_opened(&self, sink: &dyn HistorySink) {
+        sink.record(HistoryEvent::Opened {
+            path: self.path.clone(),
+            sha256: self.sha256_digest(),
+        });
+    }
+
+    pub(crate) fn notify_saved(&self, sink: &dyn HistorySink) {
+        sink.record(HistoryEvent::Saved {
+            path: self.path.clone(),
+            sha256: self.sha256_digest(),
+        });
+    }
+}
+
+#[cfg(test)]
+#[path = "document_tests.rs"]
+mod document_tests;
