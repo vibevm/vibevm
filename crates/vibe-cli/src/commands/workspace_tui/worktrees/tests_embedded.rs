@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{tests_views::*, *};
 use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -16,6 +17,9 @@ fn embedded() -> WorkspaceApp {
 #[test]
 fn wtw2_embedded_owner_f4_and_modal_capture() {
     let mut a = embedded();
+    let mut prefs = a.editor_prefs;
+    prefs.prefer_external = true;
+    a.set_editor_prefs_for_test(prefs);
     a.embedded_files.visible_probe_requests(&mut a.prober);
     let path = a.embedded_files.root(0).join("file");
     a.embedded_files.apply_probe_updates(

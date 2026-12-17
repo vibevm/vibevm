@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Settings screen integration with the workspace shell.
 
 use anyhow::Result;
@@ -101,6 +102,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             Default::default(),
             Default::default(),
         );
+        app.apply_editor_prefs(super::read_editor_prefs(&resolved));
         app.apply_worktree_prefs(super::read_ui_prefs(&resolved).1);
         app.keyboard_prefs =
             crate::commands::tree::tui::settings::ui_prefs::read_keyboard_prefs(&resolved);

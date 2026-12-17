@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Shared shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
@@ -41,6 +42,7 @@ mod shell;
 mod shell_dispatch;
 mod shortcut;
 pub(crate) mod slot_engine;
+mod source_editor;
 mod subshell;
 mod subtree_modal;
 mod task_render;
@@ -50,7 +52,11 @@ mod tests_cross_nav;
 mod tg;
 pub(crate) mod tui_store;
 
-use std::{path::PathBuf, time::Duration};
+use super::tree::tui::{
+    settings::ui_prefs::{EditorPrefs, read_editor_prefs},
+    ui::editor::{HistorySink, NavigationStack, NoopHistorySink},
+};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use rat_salsa::Control;
@@ -132,6 +138,9 @@ pub(crate) struct WorkspaceApp {
     pub quit: bool,
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
+    editor_prefs: EditorPrefs,
+    editor_nav: NavigationStack,
+    history_sink: Arc<dyn HistorySink>,
     file_edit: Option<file_edit_session::FileEditSession>,
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
@@ -150,7 +159,49 @@ pub(crate) struct WorkspaceApp {
     fatal: Option<anyhow::Error>,
 }
 
+#[cfg(test)]
+use super::tree::tui::ui::editor::MinimapStyle;
+use file_edit_session::SessionEditor::Source;
 impl WorkspaceApp {
+    pub(super) fn apply_editor_prefs(&mut self, prefs: EditorPrefs) {
+        self.editor_prefs = prefs;
+        if let Some(Source(e)) = self.file_edit.as_mut().map(|s| &mut s.editor) {
+            e.apply_prefs(prefs);
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn active_editor_path(&self) -> Option<PathBuf> {
+        self.file_edit.as_ref().map(|s| s.path.clone())
+    }
+    #[cfg(test)]
+    pub(super) fn active_editor_minimap_style(&self) -> Option<MinimapStyle> {
+        match &self.file_edit.as_ref()?.editor {
+            Source(e) => Some(e.minimap_style()),
+            _ => None,
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn active_editor_minimap_visible(&self) -> Option<bool> {
+        match &self.file_edit.as_ref()?.editor {
+            Source(e) => Some(e.minimap_visible()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_history_sink(&mut self, sink: Arc<dyn HistorySink>) {
+        self.files.set_history_sink(sink.clone());
+        self.embedded_files.set_history_sink(sink.clone());
+        self.history_sink = sink;
+    }
+    #[cfg(test)]
+    pub(super) fn set_editor_prefs_for_test(&mut self, prefs: EditorPrefs) {
+        self.apply_editor_prefs(prefs);
+    }
+    #[cfg(test)]
+    pub(super) fn files_status_text(&self) -> &str {
+        &self.files.status
+    }
+
     pub(crate) fn commit_submit_key_label(&self) -> &'static str {
         if self.ctrl_enter_confirmed {
             "Ctrl+Enter"
@@ -243,6 +294,9 @@ impl WorkspaceApp {
             quit: false,
             foreground: None,
             file_edit: None,
+            editor_prefs: read_editor_prefs(&prefs),
+            editor_nav: NavigationStack::new(64),
+            history_sink: Arc::new(NoopHistorySink),
             mode: ShellMode::Full,
             files: FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), None),
             embedded_files: FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None)
@@ -261,6 +315,7 @@ impl WorkspaceApp {
             last_draw_skipped_background: false,
             fatal: None,
         };
+        app.set_history_sink(app.history_sink.clone());
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));
         }

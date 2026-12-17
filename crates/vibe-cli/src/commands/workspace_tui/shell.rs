@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Screen tabs and input arbitration, shared by live and headless rendering.
 use anyhow::Result;
 use rat_salsa::Control;
@@ -194,6 +195,11 @@ fn handle_input(
                 .unwrap_or(Control::Changed));
         }
         if app.file_edit_open() {
+            if matches!(event, Event::Key(k) if k.code==KeyCode::F(11) && super::screens::toggle_chord(*k))
+            {
+                app.toggle_mode();
+                return Ok(Control::Changed);
+            }
             if matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved) {
                 return Ok(Control::Continue);
             }

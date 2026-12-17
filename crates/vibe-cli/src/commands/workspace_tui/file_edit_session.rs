@@ -1,72 +1,34 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::source_editor::{SourceEditor, SourceEditorOutcome as Outcome};
 use super::{files_bridge::Origin, *};
+#[cfg(not(test))]
+use crate::commands::tree::tui::settings::ui_prefs::{EDITOR_MINIMAP_VISIBLE, set_editor_pref_key};
+use crate::commands::tree::tui::ui::editor::{EditorPosition, NavLocation};
 use crate::commands::tree::tui::ui::{
-    EditorOutcome, MarkdownEditor, MarkdownEditorConfig, button::Button, window::Window,
+    MarkdownEditor, MarkdownEditorConfig, button::Button, window::Window,
 };
+use SessionEditor::*;
 use anyhow::ensure;
+pub(super) enum SessionEditor {
+    Markdown(Box<MarkdownEditor>),
+    Source(Box<SourceEditor>),
+}
+
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEventKind, MouseButton, MouseEventKind,
 };
 use std::{
     fs,
     io::{Read, Write},
-    path::Path,
     time::SystemTime,
 };
 
-pub(super) fn parent(path: &Path) -> Result<&Path> {
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    ensure!(
-        fs::symlink_metadata(dir)?.is_dir(),
-        "Expected a real parent directory"
-    );
-    Ok(dir)
-}
-fn options() -> fs::OpenOptions {
-    let mut opts = fs::OpenOptions::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        opts.custom_flags(0x00200000);
-    }
-    opts
-}
-fn regular(m: &fs::Metadata) -> Result<(u64, SystemTime)> {
-    ensure!(
-        m.is_file(),
-        "Expected a regular file, not a link or directory"
-    );
-    Ok((m.len(), m.modified()?))
-}
-pub(super) fn write_printwd_file(path: &Path, dir: &Path) -> Result<()> {
-    parent(path)?;
-    if let Ok(m) = fs::symlink_metadata(path) {
-        regular(&m)?;
-    }
-    let mut f = options().write(true).create(true).open(path)?;
-    regular(&f.metadata()?)?;
-    f.set_len(0)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        f.write_all(dir.as_os_str().as_bytes())?;
-    }
-    #[cfg(not(unix))]
-    write!(f, "{}", dir.display())?;
-    Ok(f.write_all(b"\n")?)
-}
-
+use super::files_bridge::{options, regular};
+pub(super) use super::files_bridge::{parent, write_printwd_file};
 pub(super) struct FileEditSession {
-    editor: MarkdownEditor,
-    path: PathBuf,
+    pub(super) editor: SessionEditor,
+    pub(super) path: PathBuf,
     origin: Origin,
     snapshot: Option<(u64, SystemTime)>,
     bom: bool,
@@ -77,9 +39,32 @@ pub(super) struct FileEditSession {
     notice: String,
 }
 impl FileEditSession {
-    fn open(path: PathBuf, origin: Origin, line: Option<usize>, lang: UiLang) -> Result<Self> {
+    fn open(
+        path: PathBuf,
+        origin: Origin,
+        pos: Option<EditorPosition>,
+        app: &WorkspaceApp,
+        markdown: bool,
+    ) -> Result<Self> {
         const CAP: u64 = 2 * 1024 * 1024;
         let dir = parent(&path)?;
+        let lang = app.lang;
+        if !markdown {
+            regular(&fs::symlink_metadata(&path)?)?;
+            let file = options().read(true).open(&path)?;
+            let stamp = regular(&file.metadata()?)?;
+            let mut editor = SourceEditor::open(file, stamp.0, &path, lang, app.editor_prefs)?;
+            if let Some(pos) = pos {
+                editor.restore_position(pos);
+            }
+            editor.document().notify_opened(app.history_sink.as_ref());
+            return Ok(Self::new(
+                Source(Box::new(editor)),
+                path,
+                origin,
+                Some(stamp),
+            ));
+        }
         let mut text = String::new();
         let snapshot = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -105,36 +90,53 @@ impl FileEditSession {
         let mut editor =
             MarkdownEditor::with_config(text.strip_suffix('\n').unwrap_or(&text), config);
         editor.width_mode = crate::commands::tree::tui::ui::EditorWidthMode::FitToScreen;
-        if let Some(n) = line {
-            editor.set_cursor_line(n);
+        if let Some(n) = pos {
+            editor.set_cursor_line(n.line.saturating_add(1));
         }
-        Ok(Self {
+        let mut session = Self::new(Markdown(Box::new(editor)), path, origin, snapshot);
+        session.bom = bom;
+        session.crlf = crlf;
+        session.newline = newline;
+        Ok(session)
+    }
+    fn new(
+        editor: SessionEditor,
+        path: PathBuf,
+        origin: Origin,
+        snapshot: Option<(u64, SystemTime)>,
+    ) -> Self {
+        Self {
             editor,
             path,
             origin,
             snapshot,
-            bom,
-            crlf,
-            newline,
+            bom: false,
+            crlf: false,
+            newline: false,
             prompt: None,
             buttons: Default::default(),
             notice: String::new(),
-        })
+        }
     }
-    fn save(&mut self, busy: bool) -> Result<()> {
+    fn save(&mut self, busy: bool, sink: &dyn HistorySink) -> Result<()> {
         ensure!(!busy, "Worktree operation in progress; save refused");
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
-        let mut text = self.editor.value();
-        if self.newline {
-            text.push('\n');
+        match &self.editor {
+            Source(e) => temp.write_all(&e.to_bytes())?,
+            Markdown(e) => {
+                let mut text = e.value();
+                if self.newline {
+                    text.push('\n');
+                }
+                if self.crlf {
+                    text = text.replace('\n', "\r\n");
+                }
+                if self.bom {
+                    text.insert(0, '\u{feff}');
+                }
+                temp.write_all(text.as_bytes())?;
+            }
         }
-        if self.crlf {
-            text = text.replace('\n', "\r\n");
-        }
-        if self.bom {
-            text.insert(0, '\u{feff}');
-        }
-        temp.write_all(text.as_bytes())?;
         temp.flush()?;
         temp.as_file().sync_all()?;
         if let Some(stamp) = self.snapshot {
@@ -149,11 +151,17 @@ impl FileEditSession {
             temp.persist_noclobber(&self.path)?;
         }
         self.snapshot = Some(regular(&fs::symlink_metadata(&self.path)?)?);
-        self.editor.mark_saved();
+        match &mut self.editor {
+            Markdown(e) => e.mark_saved(),
+            Source(e) => {
+                e.mark_saved();
+                e.document().notify_saved(sink);
+            }
+        }
         Ok(())
     }
-    fn input(&mut self, e: &Event) -> EditorOutcome {
-        use EditorOutcome::*;
+    fn input(&mut self, e: &Event) -> Outcome {
+        use Outcome::*;
         if let Some(i) = self.prompt {
             let choice = match e {
                 Event::Mouse(m) if m.kind == MouseEventKind::Down(MouseButton::Left) => self
@@ -181,19 +189,20 @@ impl FileEditSession {
                 self.prompt = None;
             }
             return match choice {
-                Some(0) => Accept(self.editor.value()),
+                Some(0) => Save,
                 Some(1) => Cancel,
                 _ => Keep,
             };
         }
-        match e {
-            Event::Key(k) => self.editor.handle_key(*k),
-            Event::Mouse(m) => self.editor.handle_mouse(*m),
-            Event::Paste(s) => {
-                self.editor.handle_paste(s);
-                Keep
-            }
-            _ => Keep,
+        self.editor.input(e)
+    }
+    fn location(&self) -> NavLocation {
+        NavLocation {
+            path: self.path.clone(),
+            position: match &self.editor {
+                Source(e) => e.position(),
+                Markdown(_) => EditorPosition::default(),
+            },
         }
     }
 }
@@ -215,26 +224,99 @@ impl WorkspaceApp {
         path: PathBuf,
         line: Option<usize>,
     ) -> Control<AppEvent> {
+        self.open_at(
+            origin,
+            path,
+            line.map(|n| EditorPosition {
+                line: n.saturating_sub(1),
+                ..Default::default()
+            }),
+        )
+    }
+    pub(super) fn open_at(
+        &mut self,
+        origin: Origin,
+        path: PathBuf,
+        pos: Option<EditorPosition>,
+    ) -> Control<AppEvent> {
+        let md = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
         let widget = match origin {
-            Origin::Files => &mut self.files,
-            Origin::Embedded => &mut self.embedded_files,
+            Origin::Files => &self.files,
+            Origin::Embedded => &self.embedded_files,
         };
-        if !widget.prefer_external_md()
-            && path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
-        {
-            match FileEditSession::open(path, origin, line, self.lang) {
-                Ok(s) => self.file_edit = Some(s),
-                Err(e) => widget.status = e.to_string(),
-            }
-        } else {
-            return self.request_foreground(match line {
-                Some(n) => ForegroundRequest::EditorAt(path, n),
+        if self.editor_prefs.prefer_external || md && widget.prefer_external_md() {
+            return self.request_foreground(match pos {
+                Some(p) => ForegroundRequest::EditorAt(path, p.line.saturating_add(1)),
                 None => ForegroundRequest::Editor(path),
             });
         }
+        self.install_editor(origin, path, pos, md, true);
         Control::Changed
+    }
+    fn install_editor(
+        &mut self,
+        origin: Origin,
+        path: PathBuf,
+        pos: Option<EditorPosition>,
+        md: bool,
+        push: bool,
+    ) -> bool {
+        if let Some(s) = &mut self.file_edit
+            && s.editor.is_dirty()
+        {
+            s.notice = "Save or discard changes before navigating".into();
+            return false;
+        }
+        match FileEditSession::open(path, origin, pos, self, md) {
+            Ok(s) => {
+                if push && let Some(old) = &self.file_edit {
+                    self.editor_nav.push(old.location());
+                }
+                self.file_edit = Some(s);
+                true
+            }
+            Err(e) => {
+                let widget = match origin {
+                    Origin::Files => &mut self.files,
+                    Origin::Embedded => &mut self.embedded_files,
+                };
+                widget.status = e.to_string();
+                if let Some(s) = &mut self.file_edit {
+                    s.notice = e.to_string();
+                }
+                false
+            }
+        }
+    }
+    pub(super) fn navigate_editor_back(&mut self) -> bool {
+        self.jump_editor(false)
+    }
+    pub(super) fn navigate_editor_forward(&mut self) -> bool {
+        self.jump_editor(true)
+    }
+    fn jump_editor(&mut self, forward: bool) -> bool {
+        let Some(s) = &self.file_edit else {
+            return false;
+        };
+        let mut nav = self.editor_nav.clone();
+        let target = if forward {
+            nav.forward(s.location())
+        } else {
+            nav.back(s.location())
+        };
+        let Some(loc) = target else { return false };
+        let md = loc
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        if self.install_editor(s.origin, loc.path, Some(loc.position), md, false) {
+            self.editor_nav = nav;
+            true
+        } else {
+            false
+        }
     }
     pub(super) fn edit_event(&mut self, e: &Event, busy: bool) {
         let Some(s) = self.file_edit.as_mut() else {
@@ -242,13 +324,27 @@ impl WorkspaceApp {
         };
         let closing = s.prompt.is_some();
         let outcome = s.input(e);
+        if let Source(ed) = &s.editor
+            && ed.minimap_visible() != self.editor_prefs.minimap_visible
+        {
+            self.editor_prefs.minimap_visible = ed.minimap_visible();
+            #[cfg(not(test))]
+            if let Ok(loaded) = crate::commands::prefs::load(&self.root) {
+                let _ = set_editor_pref_key(
+                    &loaded.paths,
+                    EDITOR_MINIMAP_VISIBLE,
+                    ed.minimap_visible().into(),
+                );
+            }
+        }
+
         if let Some(seq) = s.editor.take_osc52_sequence() {
             let mut out = std::io::stdout().lock();
             let _ = out.write_all(seq.as_bytes()).and_then(|_| out.flush());
         }
         match outcome {
-            EditorOutcome::Accept(_) => {
-                if let Err(err) = s.save(busy) {
+            Outcome::Save => {
+                if let Err(err) = s.save(busy, self.history_sink.as_ref()) {
                     s.notice = err.to_string();
                     return;
                 }
@@ -259,12 +355,20 @@ impl WorkspaceApp {
                     return;
                 }
             }
-            EditorOutcome::PromptDiscard => {
+            Outcome::PromptDiscard => {
                 s.prompt = Some(2);
                 return;
             }
-            EditorOutcome::Keep => return,
-            EditorOutcome::Cancel => {}
+            Outcome::Keep => return,
+            Outcome::NavigateBack => {
+                self.navigate_editor_back();
+                return;
+            }
+            Outcome::NavigateForward => {
+                self.navigate_editor_forward();
+                return;
+            }
+            Outcome::Cancel => {}
         }
         let embedded = matches!(s.origin, Origin::Embedded);
         self.file_edit = None;
@@ -278,7 +382,10 @@ impl WorkspaceApp {
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
         let Some(s) = &mut self.file_edit else { return };
         let t = &self.theme;
-        s.editor.render(area, buf, t);
+        match &mut s.editor {
+            Source(e) => e.render(area, buf, t),
+            Markdown(e) => e.render(area, buf, t),
+        }
         if !s.notice.is_empty() && !area.is_empty() {
             buf.set_stringn(area.x, area.y, &s.notice, area.width as usize, t.panel());
         }

@@ -134,6 +134,20 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
         );
     };
     load(&mut app);
+    app.set_editor_prefs_for_test(EditorPrefs {
+        prefer_external: false,
+        ..app.editor_prefs
+    });
+    assert!(matches!(
+        shell::handle(&key(K::F(4)), &mut app)?,
+        Control::Changed
+    ));
+    assert!(app.file_edit_open() && app.active_editor_minimap_style().is_some());
+    let _ = shell::handle(&key(K::Esc), &mut app)?;
+    app.set_editor_prefs_for_test(EditorPrefs {
+        prefer_external: true,
+        ..app.editor_prefs
+    });
     assert!(matches!(
         shell::handle(&key(K::F(4)), &mut app)?,
         Control::Quit
@@ -220,4 +234,56 @@ impl WorkspaceApp {
             ))),
         );
     }
+}
+
+use anyhow::ensure;
+use std::{fs, io::Write, path::Path, time::SystemTime};
+pub(super) fn parent(path: &Path) -> Result<&Path> {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    ensure!(
+        fs::symlink_metadata(dir)?.is_dir(),
+        "Expected a real parent directory"
+    );
+    Ok(dir)
+}
+pub(super) fn options() -> fs::OpenOptions {
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(0x00200000);
+    }
+    opts
+}
+pub(super) fn regular(m: &fs::Metadata) -> Result<(u64, SystemTime)> {
+    ensure!(
+        m.is_file(),
+        "Expected a regular file, not a link or directory"
+    );
+    Ok((m.len(), m.modified()?))
+}
+pub(super) fn write_printwd_file(path: &Path, dir: &Path) -> Result<()> {
+    parent(path)?;
+    if let Ok(m) = fs::symlink_metadata(path) {
+        regular(&m)?;
+    }
+    let mut f = options().write(true).create(true).open(path)?;
+    regular(&f.metadata()?)?;
+    f.set_len(0)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        f.write_all(dir.as_os_str().as_bytes())?;
+    }
+    #[cfg(not(unix))]
+    write!(f, "{}", dir.display())?;
+    Ok(f.write_all(b"\n")?)
 }
