@@ -15,6 +15,8 @@ mod header_coords;
 mod help_modal;
 mod jobs;
 mod keyboard_modal;
+#[cfg(test)]
+mod latency_gate;
 pub(crate) mod log;
 mod mouse;
 mod omni;
