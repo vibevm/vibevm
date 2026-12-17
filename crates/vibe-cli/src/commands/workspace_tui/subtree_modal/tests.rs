@@ -221,7 +221,10 @@ fn wrapped_names_and_notices_keep_actions_and_hint_inside_modal() {
                 ),
                 "{view}"
             );
-            let bottom = view.lines().position(|l| l.starts_with('└')).unwrap();
+            let bottom = view
+                .lines()
+                .position(|l| l.starts_with(['└', '╰']))
+                .unwrap();
             let hint = view.lines().position(|l| l.contains("Tab: field")).unwrap();
             assert!(hint < bottom && bottom < 30);
         }

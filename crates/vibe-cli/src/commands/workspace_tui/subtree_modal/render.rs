@@ -2,13 +2,12 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::{tree::tui::theme::Theme, workspace_tui::repos::safe_text};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
-use ratatui_widgets::{
-    block::Block,
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
+use crate::commands::{
+    tree::tui::{theme::Theme, ui::Window},
+    workspace_tui::repos::safe_text,
 };
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 
 impl SubtreeModalState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -182,22 +181,18 @@ impl SubtreeModalState {
             .sum::<usize>()
             + 2)
         .min(usize::from(area.height)) as u16;
-        let modal = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
+        let inner = Window::centered(
+            area,
+            buf,
+            Line::styled(format!(" {verb} subtree "), theme.title()),
             width,
             height,
+            theme,
         );
-        Clear.render(modal, buf);
         Paragraph::new(rows)
             .wrap(Wrap { trim: false })
-            .style(theme.panel())
-            .block(
-                Block::bordered()
-                    .title(format!(" {verb} subtree "))
-                    .border_style(theme.border()),
-            )
-            .render(modal, buf);
+            .style(theme.modal_surface())
+            .render(inner, buf);
     }
 }
 

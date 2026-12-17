@@ -92,7 +92,7 @@ mod tests {
             let snap = snapshot_headless(&mut app, 120, 30, &[])?;
             assert!(snap.contains("New worktree for agent"));
             if c == 'т' {
-                assert!(snap.contains("+ New worktree for agent ---"));
+                assert!(snap.contains("+ New worktree for agent ==="));
             }
             assert!(matches!(key(&mut app, KeyCode::Esc)?, Control::Changed));
             assert!(app.worktrees.selector_prompt.is_none());

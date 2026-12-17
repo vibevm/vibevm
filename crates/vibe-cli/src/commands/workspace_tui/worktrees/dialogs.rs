@@ -2,11 +2,10 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::super::changes::{ChangesOverlayAction, ChangesProviderState};
 use super::{actions::*, *};
-use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome};
-use ratatui_core::widgets::Widget;
+use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome, Window};
+use ratatui_core::{text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::KeyEventKind;
 use ratatui_widgets::{
-    block::Block,
     clear::Clear,
     paragraph::{Paragraph, Wrap},
 };
@@ -335,19 +334,21 @@ impl WorkspaceApp {
         if let Some((branch, err)) = &self.worktrees.selector_prompt {
             let w = area.width.min(76);
             let h = area.height.min(8);
-            let r = Rect::new(
-                area.x + (area.width - w) / 2,
-                area.y + (area.height - h) / 2,
+            let inner = Window::centered(
+                area,
+                buf,
+                Line::styled(" New worktree for agent ", self.theme.title()),
                 w,
                 h,
+                &self.theme,
             );
-            let mut frame = Block::bordered().title(" New worktree for agent ");
-            if self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-                frame = frame.border_set(super::render::ASCII_BORDER);
-            }
-            Clear.render(r, buf);
-            Paragraph::new(format!("Branch (empty = auto petname): {branch}_\nEnter: Create & launch   Esc: Cancel\n{}", err.as_deref().unwrap_or("")))
-                .wrap(Wrap { trim: false }).style(self.theme.panel()).block(frame).render(r,buf);
+            Paragraph::new(format!(
+                "Branch (empty = auto petname): {branch}_\nEnter: Create & launch   Esc: Cancel\n{}",
+                err.as_deref().unwrap_or("")
+            ))
+            .wrap(Wrap { trim: false })
+            .style(self.theme.modal_surface())
+            .render(inner, buf);
             return;
         }
         let Some(d) = &self.worktrees.dialog else {
@@ -455,25 +456,25 @@ impl WorkspaceApp {
         }
         let w = area.width.min(84);
         let h = area.height.min(10);
-        let r = Rect::new(
-            area.x + (area.width - w) / 2,
-            area.y + (area.height - h) / 2,
+        let inner = Window::centered(
+            area,
+            buf,
+            Line::styled(" Worktree action ", self.theme.title()),
             w,
             h,
+            &self.theme,
         );
         let hint = if matches!(d.page, Page::Choose) {
             "Enter/Esc: Cancel   r: Reparent children   s: Recursive subtree"
         } else {
             "Enter: Continue   Esc: Cancel"
         };
-        Clear.render(r, buf);
         Paragraph::new(format!(
             "{path}\n{op}\n{hint}\n{}",
             d.error.as_deref().unwrap_or("")
         ))
         .wrap(Wrap { trim: false })
-        .style(self.theme.panel())
-        .block(Block::bordered().title(" Worktree action "))
-        .render(r, buf);
+        .style(self.theme.modal_surface())
+        .render(inner, buf);
     }
 }

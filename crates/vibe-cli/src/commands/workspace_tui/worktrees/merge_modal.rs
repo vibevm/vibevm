@@ -4,13 +4,10 @@ specmark::scope!(
 );
 use super::super::changes::plural_files;
 use super::{actions::*, *};
+use crate::commands::tree::tui::ui::Window;
 use anyhow::{Context, ensure};
-use ratatui_core::widgets::Widget;
-use ratatui_widgets::{
-    block::Block,
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_core::{text::Line, widgets::Widget};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use std::path::Path;
 use vibe_wt::{
     RepoContext,
@@ -435,30 +432,39 @@ pub(crate) fn draw_rows(rows: Vec<String>, area: Rect, buf: &mut Buffer, theme: 
             .sum::<usize>()
             + 3) as u16,
     );
-    let r = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
+    let inner = Window::centered(
+        area,
+        buf,
+        Line::styled(" Merge ", theme.title()),
         width,
         height,
+        theme,
     );
-    Clear.render(r, buf);
-    Paragraph::new(
-        rows.iter()
-            .map(|s| {
-                let safe = repos::safe_text(s);
-                if !s.chars().any(char::is_control)
-                    && safe == s.split_whitespace().collect::<Vec<_>>().join(" ")
-                {
-                    s.clone()
-                } else {
-                    safe
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
-    .wrap(Wrap { trim: false })
-    .style(theme.panel())
-    .block(Block::bordered().title(" Merge "))
-    .render(r, buf);
+    let lines = rows
+        .into_iter()
+        .map(|s| {
+            let safe = repos::safe_text(&s);
+            let text = if !s.chars().any(char::is_control)
+                && safe == s.split_whitespace().collect::<Vec<_>>().join(" ")
+            {
+                s
+            } else {
+                safe
+            };
+            if (text.starts_with("[ ") || text.starts_with("[< ")) && text.contains("   [ Cancel ]")
+            {
+                Line::raw(text).centered()
+            } else {
+                Line::raw(text)
+            }
+        })
+        .collect::<Vec<_>>();
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .style(theme.modal_surface())
+        .render(inner, buf);
 }
+
+#[cfg(test)]
+#[path = "tests_w2c_modals.rs"]
+mod tests_w2c_modals;
