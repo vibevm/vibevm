@@ -42,6 +42,7 @@ mod polish_tests;
 mod tests;
 #[path = "markdown_editor/view.rs"]
 mod view;
+mod visual_layout;
 #[cfg(test)]
 #[path = "markdown_editor/w2_md_caveats_b_tests.rs"]
 mod w2_md_caveats_b_tests;
@@ -106,7 +107,7 @@ pub struct MarkdownEditor {
     reading_locked: bool,
     pending_nav_checkpoint: Option<EditorPosition>,
     preview_scroll: usize,
-    viewport_width: u16,
+    viewport_width: visual_layout::PaneWidth,
     viewport_height: u16,
     dirty: bool,
     telegram_mode: bool,
@@ -158,7 +159,7 @@ impl MarkdownEditor {
             reading_locked: false,
             pending_nav_checkpoint: None,
             preview_scroll: 0,
-            viewport_width: 0,
+            viewport_width: Default::default(),
             viewport_height: 1,
             dirty: false,
             telegram_mode: config.telegram_mode,
@@ -350,7 +351,7 @@ impl MarkdownEditor {
 
     /// Renderer supplies total available width and editable content rows.
     pub fn set_viewport(&mut self, width: u16, height: u16) {
-        self.viewport_width = width;
+        self.viewport_width.cells = width;
         self.viewport_height = height.max(1);
         // Live preview uses visual rows; body rendering owns its scroll offset.
     }
@@ -453,7 +454,10 @@ impl MarkdownEditor {
             )
         {
             self.anchor(key.modifiers.contains(KeyModifiers::SHIFT));
-            if !matches!(key.code, KeyCode::Up | KeyCode::Down) {
+            if !matches!(
+                key.code,
+                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+            ) {
                 self.desired_visual_x = None;
             }
             if ctrl {
