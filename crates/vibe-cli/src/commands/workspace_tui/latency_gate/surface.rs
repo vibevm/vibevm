@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use super::super::Screen;
 use crate::commands::tree::tui::ui::PreviewMode;
 use LatencySurface::{MarkdownMode, Overlay, Screen as Tab};
@@ -66,12 +68,11 @@ pub(super) fn surface_spec(surface: LatencySurface) -> SurfaceSpec {
     };
     SurfaceSpec {
         name,
-        max_nav_bytes: if matches!(surface, Overlay(_)) {
-            8192
-        } else {
-            600
+        max_nav_bytes: match surface {
+            Overlay(_) | MarkdownMode(PreviewMode::Reading) => 8192,
+            _ => 600,
         },
         max_p95_ms: 8.0,
-        strict_in_w1: !matches!(surface, MarkdownMode(_)),
+        strict_in_w1: true,
     }
 }

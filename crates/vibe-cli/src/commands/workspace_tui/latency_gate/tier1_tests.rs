@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use super::{
     measuring_backend::{CountingWriter, MeasuringBackend, measure_event_and_frame, measure_frame},
     surface::{ALL_SURFACES, LatencySurface, OverlaySurface, surface_spec},
@@ -83,8 +85,8 @@ fn tier1_exhaustive_surface_registry_covers_all_18_unique_surfaces_and_budgets()
         let s = LatencySurface::MarkdownMode(mode);
         assert!(ALL_SURFACES.contains(&s), "missing mode {mode:?}");
         assert!(
-            !surface_spec(s).strict_in_w1,
-            "legacy Markdown {mode:?} strict timing unlocks in W5"
+            surface_spec(s).strict_in_w1,
+            "Markdown {mode:?} strict timing unlocked in W5"
         );
     }
     for overlay in [OverlaySurface::Viewer, OverlaySurface::DiffViewer] {
