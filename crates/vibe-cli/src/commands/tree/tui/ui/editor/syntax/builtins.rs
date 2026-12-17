@@ -33,12 +33,20 @@ pub(super) fn query(id: &LanguageId, language: &Language) -> Result<Arc<Query>, 
     let parts: &[&str] = match id.as_str() {
         "builtin.rust" => &[
             tree_sitter_rust::HIGHLIGHTS_QUERY,
-            r#"((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]*$"))"#,
+            // The identifier node also covers scoped names and call targets.
+            r#"((identifier) @type (#match? @type "^[A-Z]"))"#,
+            r#"((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]+$"))"#,
+            r#"["=" "==" "!=" "<" "<=" ">" ">=" "&&" "||" "!" "+" "-" "*" "/" "%"
+                "+=" "-=" "*=" "/=" "%=" "&" "|" "^" "<<" ">>" "&=" "|=" "^=" "<<=" ">>="
+                "=>" "->" ".." "..=" "?"] @operator"#,
             "(char_literal) @string\n(boolean_literal) @constant.builtin\n[(integer_literal) (float_literal)] @number",
         ],
         "builtin.typescript" => &[TS, JS],
         "builtin.tsx" => &[TS, JSX, JS],
-        "builtin.go" => &[tree_sitter_go::HIGHLIGHTS_QUERY],
+        "builtin.go" => &[
+            tree_sitter_go::HIGHLIGHTS_QUERY,
+            r#"["(" ")" "[" "]" "{" "}"] @punctuation.bracket"#,
+        ],
         _ => &[JSX, JS],
     };
     let query = Arc::new(Query::new(language, &parts.join("\n"))?);

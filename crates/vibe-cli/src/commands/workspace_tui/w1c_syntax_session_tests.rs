@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::time::{Duration, Instant};
 
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -65,11 +66,11 @@ fn source_editor_highlights_rust_populates_colored_minimap_and_recolors_without_
         rows[14]
     );
 
-    // First line keyword "fn" carries Flat Vibrant keyword color.
+    // Check the second character: the caret covers the first.
     let kw_fg = dark.syntax_style(SyntaxToken::Keyword).fg.unwrap();
     let fn_x = rows[1].find("fn ").expect("fn visible on row 1") as u16;
     assert_eq!(
-        buf[(fn_x, 1)].fg,
+        buf[(fn_x + 1, 1)].fg,
         kw_fg,
         "fn must render with Keyword color"
     );
@@ -79,7 +80,7 @@ fn source_editor_highlights_rust_populates_colored_minimap_and_recolors_without_
     let light = Theme::new(PaletteName::MisanthropicLight, Tier::T3);
     let mut buf_light = Buffer::empty(area);
     ed.render(area, &mut buf_light, &light);
-    assert_ne!(buf[(fn_x, 1)].fg, buf_light[(fn_x, 1)].fg);
+    assert_ne!(buf[(fn_x + 1, 1)].fg, buf_light[(fn_x + 1, 1)].fg);
     assert_eq!(ed.syntax_parse_count(), parses_before);
 }
 

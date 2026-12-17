@@ -69,6 +69,8 @@ pub(super) struct SourceEditor {
     dragging_text: bool,
     pub(super) syntax: SyntaxSession,
     pub(super) syntax_colors: Option<Arc<MinimapTokenColors>>,
+    pub(super) search_ranges: Arc<Vec<Range<usize>>>,
+    pub(super) active_search_range: Option<Range<usize>>,
     pub(super) search_hit_lines: Vec<usize>,
     pub(super) active_search_line: Option<usize>,
 }
@@ -138,6 +140,8 @@ impl SourceEditor {
             dragging_text: false,
             syntax: SyntaxSession::new(LanguageRegistry::builtin_core()),
             syntax_colors: None,
+            search_ranges: Arc::default(),
+            active_search_range: None,
             search_hit_lines: Vec::new(),
             active_search_line: None,
         };
@@ -451,7 +455,6 @@ impl SourceEditor {
         }
         self.viewport_restored = false;
         self.widget.draw(body, theme, buf);
-        self.tint_syntax_caret(body, buf, theme);
         self.sync_syntax_viewport();
         chrome::fill_gaps(area, buf, theme);
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
@@ -535,3 +538,7 @@ mod source_editor_tests;
 #[cfg(test)]
 #[path = "source_editor_polish_tests.rs"]
 mod source_editor_polish_tests;
+
+#[cfg(test)]
+#[path = "w2_editor_fixes_tests.rs"]
+mod w2_editor_fixes_tests;

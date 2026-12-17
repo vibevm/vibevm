@@ -224,8 +224,10 @@ impl SyntaxSession {
     pub(crate) fn cache_view(&self) -> SyntaxCacheView {
         self.view.clone()
     }
-    pub(crate) fn sampled_line_tokens(&self) -> Option<Arc<Vec<Option<SyntaxToken>>>> {
-        (!self.view.sampled.is_empty()).then(|| self.view.sampled.clone())
+    pub(crate) fn sampled_line_tokens(
+        &self,
+    ) -> Option<Arc<super::super::minimap::MinimapTokenColors>> {
+        (self.view.sampled.lines != 0).then(|| self.view.sampled.clone())
     }
     pub(crate) fn language_choices(&self) -> Vec<(LanguageId, String)> {
         self.registry.list_languages()

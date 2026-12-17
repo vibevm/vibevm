@@ -291,6 +291,12 @@ impl SourceEditor {
                 .map(|hit| hit.start);
         }
         let hits = search::find_all(rope, query, opts).unwrap_or_default();
+        self.search_ranges = Arc::new(hits.iter().map(|hit| hit.start..hit.end).collect());
+        self.active_search_range = self
+            .search_ranges
+            .iter()
+            .find(|r| Some(r.start) == self.last_match)
+            .cloned();
         self.search_hit_lines.clear();
         self.search_hit_lines
             .extend(hits.iter().map(|hit| rope.char_to_line(hit.start)));

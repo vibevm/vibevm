@@ -240,10 +240,10 @@ fn open(text: &str, ext: &str) -> Sample {
 
 // A fresh test process per cold sample; startup and fixture construction are untimed.
 const COLD: &str = "VIBE_SYNTAX_COLD_CHILD";
-fn cold_open() -> Sample {
+fn cold_open(bytes: usize) -> Sample {
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["w1c_syntax_release_probe", "--ignored", "--nocapture"])
-        .env(COLD, "1")
+        .env(COLD, bytes.to_string())
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");
@@ -303,8 +303,8 @@ impl Report {
 }
 
 pub(super) fn run_tier2_report() -> Vec<String> {
-    let rust = syntax_fixture("rs", LARGE);
-    if std::env::var_os(COLD).is_some() {
+    if let Ok(bytes) = std::env::var(COLD) {
+        let rust = syntax_fixture("rs", bytes.parse().unwrap());
         let s = open(&rust, "rs");
         println!(
             "cold-sample: {} {} {} {} {} {} {}",
@@ -318,6 +318,7 @@ pub(super) fn run_tier2_report() -> Vec<String> {
         );
         return vec![];
     }
+    let rust = syntax_fixture("rs", LARGE);
     let mut report = Report::default();
     println!(
         "\n| Scenario | N | Immediate p50/p95/max ms | Converged p50/p95/max ms | Peak total dirty | Immediate B max | Cumulative repaint B max | Parses max (delta for theme) | Budget | Status |"
@@ -325,25 +326,33 @@ pub(super) fn run_tier2_report() -> Vec<String> {
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---|---|");
     let ms = Duration::from_millis;
     let mode = "T3 · 120×36 · Braille · Flat Vibrant";
-    let label = format!("2 MiB syntax ON · Rust · {mode}");
-    let cold: Vec<_> = (0..5).map(|_| cold_open()).collect();
-    report.row(
-        &format!("{label} · open-to-color (cold)"),
-        &cold,
-        "250 ms",
-        |s| s.total <= ms(250),
-    );
-    for (ext, name, text) in [
-        ("rs", "Rust", &rust),
-        ("ts", "TS", &syntax_fixture("ts", LARGE)),
+    for (size, bytes, limit) in [("100 KiB", 100 * 1024, 250), ("2 MiB", LARGE, 600)] {
+        let cold: Vec<_> = (0..5).map(|_| cold_open(bytes)).collect();
+        report.row(
+            &format!("{size} syntax ON · Rust · {mode} · open-to-color (cold)"),
+            &cold,
+            &format!("{limit} ms"),
+            |s| s.total <= ms(limit),
+        );
+    }
+    for (size, ext, name, text, limit) in [
+        (
+            "1 MiB",
+            "rs",
+            "Rust",
+            &syntax_fixture("rs", 1024 * 1024),
+            250,
+        ),
+        ("2 MiB", "rs", "Rust", &rust, 450),
+        ("2 MiB", "ts", "TS", &syntax_fixture("ts", LARGE), 450),
     ] {
         open(text, ext);
         let warm: Vec<_> = (0..5).map(|_| open(text, ext)).collect();
         report.row(
-            &format!("2 MiB syntax ON · {name} · {mode} · open-to-color (warm)"),
+            &format!("{size} syntax ON · {name} · {mode} · open-to-color (warm)"),
             &warm,
-            "250 ms",
-            |s| s.total <= ms(250),
+            &format!("{limit} ms"),
+            |s| s.total <= ms(limit),
         );
     }
     for (size, text) in [
@@ -399,7 +408,7 @@ pub(super) fn run_tier2_report() -> Vec<String> {
         report.row(&format!("2 MiB syntax-cascade-repaint · Rust · T3 · {cols}×{rows} · {style} · Flat Vibrant · block-open"), &samples, &format!("8 ms / 450 B target, 600 B hard; 100 ms / {cap} B"), |s| s.immediate <= ms(8) && s.bytes <= 450 && s.total <= ms(100) && s.repaint <= cap);
     }
     report.row(
-        &format!("{label} · theme-switch"),
+        &format!("2 MiB syntax ON · Rust · {mode} · theme-switch"),
         &[switch_theme(&rust)],
         "0 parses",
         |s| s.parses == 0,

@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+use super::super::minimap::{SEGMENTS, SOURCE_COLS, SegmentRow};
 use super::{builtins, protocol::*};
 use crate::commands::tree::tui::theme::SyntaxToken;
 use ropey::Rope;
@@ -108,7 +109,6 @@ struct Engine {
     parser: Parser,
     query: Arc<Query>,
     pure_lf_crlf: bool,
-    last_sampled: Arc<Vec<Option<SyntaxToken>>>,
     cursor: QueryCursor,
     baseline: Option<(u64, Tree, Rope)>,
 }
@@ -128,7 +128,6 @@ impl Engine {
             cursor,
             baseline: None,
             pure_lf_crlf: false,
-            last_sampled: Arc::default(),
         })
     }
 
@@ -179,8 +178,10 @@ impl Engine {
             if stop() {
                 return None;
             }
+            let mut ticks = 0u8;
             let mut progress = |_: &tree_sitter::ParseState| {
-                if stop() {
+                ticks = ticks.wrapping_add(1);
+                if ticks == 0 && stop() {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
@@ -206,19 +207,6 @@ impl Engine {
             if old.is_none() {
                 self.pure_lf_crlf = standard_breaks(rope, 0..rope.len_chars());
             }
-            // Advancing the baseline invalidates previous samples even on capture cancellation.
-            let samples = std::mem::take(&mut self.last_sampled);
-            if samples.len() == rope.len_lines()
-                && let Some(prev) = &old
-            {
-                let mut changed = 0;
-                if prev.changed_ranges(&tree).all(|r| {
-                    changed += r.end_point.row - r.start_point.row + 1;
-                    changed <= 8
-                }) {
-                    cache.sampled = samples;
-                }
-            }
             self.baseline = Some((version, tree, rope.clone()));
             if stop() {
                 return None;
@@ -230,8 +218,10 @@ impl Engine {
         if !rows.is_empty() {
             self.cursor
                 .set_byte_range(rope.line_to_byte(rows.start)..rope.line_to_byte(rows.end));
+            let mut ticks = 0u8;
             let mut progress = |_: &tree_sitter::QueryCursorState| {
-                if cold_stop() {
+                ticks = ticks.wrapping_add(1);
+                if ticks == 0 && cold_stop() {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
@@ -251,7 +241,7 @@ impl Engine {
             let mut candidates = vec![Vec::new(); rows.len()];
             let mut count = 0;
             while let Some((m, index)) = captures.next() {
-                if cold_stop() {
+                if count % 256 == 0 && cold_stop() {
                     return None;
                 }
                 let c = m.captures()[*index];
@@ -293,62 +283,112 @@ impl Engine {
                 cache.lines.insert(row, normalize(spans));
             }
         }
-        let reuse = !cache.sampled.is_empty();
-        cache.summarize(rope.len_lines());
-        if reuse {
-            self.last_sampled = cache.sampled.clone();
-            return Some(cache);
-        }
-        // Only the viewport needs full query captures. Elsewhere use the first
-        // leaf of each representative line to tint its minimap bucket.
-        let lines = rope.len_lines();
-        let buckets = lines.min(280);
         let colors = Arc::make_mut(&mut cache.sampled);
+        colors.lines = rope.len_lines();
+        for (&line, runs) in &cache.lines {
+            let mut segments = Segments::default();
+            for run in runs
+                .iter()
+                .take_while(|r| r.local_chars.start < SOURCE_COLS)
+            {
+                segments.add(run.local_chars.clone(), run.token);
+            }
+            colors.exact.insert(line, segments.tokens);
+        }
+        // Refresh every representative even when an edit leaves the line count
+        // unchanged: opening a comment can invalidate the entire suffix.
         let root = tree.root_node();
         let mut cursor = root.walk();
-        let covered = req.visible.start.saturating_sub(8)..req.visible.end.saturating_add(8);
-        for i in 0..buckets {
+        for row in representatives(colors.lines) {
             if stale() {
                 return None;
             }
-            let start = (i as u64 * lines as u64 / buckets as u64) as usize;
-            let end = ((i + 1) as u64 * lines as u64 / buckets as u64) as usize;
-            let row = start + (end - start) / 2;
-            let token = if cache.lines.contains_key(&row) {
-                colors[row]
-            } else {
-                let byte = rope.line_to_byte(row);
-                let limit = rope.line_to_byte(row + 1);
-                cursor.reset(root);
-                while cursor.goto_first_child_for_byte(byte).is_some() {}
-                let node = cursor.node();
-                if node.start_byte() >= limit || node.is_error() || node.is_missing() {
-                    continue;
-                }
-                let kind = node.kind();
-                Some(if kind.contains("comment") {
-                    SyntaxToken::Comment
-                } else if kind.contains("string") || kind.contains("char_literal") {
-                    SyntaxToken::String
-                } else if kind.contains("integer") || kind.contains("float") || kind == "number" {
-                    SyntaxToken::Number
-                } else if kind.contains("type_identifier") {
-                    SyntaxToken::Type
-                } else if kind.contains("identifier") {
-                    SyntaxToken::Variable
-                } else if !node.is_named() && kind.starts_with(char::is_alphabetic) {
-                    SyntaxToken::Keyword
-                } else {
-                    continue;
-                })
-            };
-            // Preserve exact viewport summaries, including uncolored lines.
-            colors[start..end.min(covered.start).max(start)].fill(token);
-            colors[start.max(covered.end).min(end)..end].fill(token);
+            colors
+                .buckets
+                .push(colors.exact.get(&row).copied().unwrap_or_else(|| {
+                    cursor.reset(root);
+                    sample_line(&mut cursor, rope, row)
+                }));
         }
-        self.last_sampled = cache.sampled.clone();
         Some(cache)
     }
+}
+
+#[derive(Default)]
+struct Segments {
+    tokens: SegmentRow,
+    weights: [usize; SEGMENTS],
+}
+impl Segments {
+    fn add(&mut self, range: Range<usize>, token: SyntaxToken) {
+        let bonus = if matches!(token, SyntaxToken::Variable | SyntaxToken::Punctuation) {
+            0
+        } else {
+            SOURCE_COLS
+        };
+        let mut start = range.start;
+        while start < range.end.min(SOURCE_COLS) {
+            let i = start * SEGMENTS / SOURCE_COLS;
+            let end = range.end.min(((i + 1) * SOURCE_COLS).div_ceil(SEGMENTS));
+            let weight = end - start + bonus;
+            if weight > self.weights[i] {
+                self.tokens[i] = Some(token);
+                self.weights[i] = weight;
+            }
+            start = end;
+        }
+    }
+}
+
+fn sample_line(cursor: &mut tree_sitter::TreeCursor<'_>, rope: &Rope, row: usize) -> SegmentRow {
+    use SyntaxToken::*;
+    let base = rope.line_to_byte(row);
+    let limit = rope.line_to_byte(row + 1).min(base + SOURCE_COLS * 4);
+    let mut segments = Segments::default();
+    let line = rope.line(row);
+    let col = |byte: usize| line.byte_to_char(byte.clamp(base, limit) - base);
+    'walk: while base < limit {
+        // Rust comments can have delimiter children but no content child.
+        // Descending into a missing closing delimiter would skip every interior row.
+        while !cursor.node().kind().contains("comment")
+            && cursor.goto_first_child_for_byte(base).is_some()
+        {}
+        let node = cursor.node();
+        if node.start_byte() >= limit || col(node.start_byte()) >= SOURCE_COLS {
+            break;
+        }
+        let kind = node.kind();
+        let token = if kind.contains("comment") || kind == "/*" || kind == "*/" {
+            Comment
+        } else if kind.contains("string") || kind.contains("char_literal") {
+            String
+        } else if kind.contains("integer") || kind.contains("float") || kind == "number" {
+            Number
+        } else if kind.contains("type_identifier") || kind == "primitive_type" {
+            Type
+        } else if kind.contains("identifier") {
+            Variable
+        } else if !node.is_named() && kind.starts_with(char::is_alphabetic) {
+            Keyword
+        } else if matches!(
+            kind,
+            "=" | "->" | "=>" | "&" | "+" | "-" | "*" | "/" | "!" | ">" | "<" | "&&" | "||"
+        ) {
+            Operator
+        } else {
+            Punctuation
+        };
+        segments.add(col(node.start_byte())..col(node.end_byte()), token);
+        if node.end_byte() >= limit {
+            break;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                break 'walk;
+            }
+        }
+    }
+    segments.tokens
 }
 
 fn standard_breaks(rope: &Rope, range: Range<usize>) -> bool {
@@ -430,14 +470,15 @@ fn normalize(spans: Vec<Candidate>) -> Vec<TokenRun> {
         if let Some(i) = add {
             let s = &spans[i];
             let rank = match s.token {
-                SyntaxToken::Constant
+                SyntaxToken::Type
+                | SyntaxToken::Constant
                 | SyntaxToken::Number
                 | SyntaxToken::Function
                 | SyntaxToken::Method => 0,
                 SyntaxToken::Variable => 2,
                 _ => 1,
             };
-            active.push(Reverse((s.size, rank, s.rule, i)));
+            active.push(Reverse((s.size, rank, Reverse(s.rule), i)));
         }
         previous = pos;
     }

@@ -82,22 +82,40 @@ pub(crate) fn effective_minimap_style(
     }
 }
 
+pub(crate) const SEGMENTS: usize = 14;
+pub(crate) const SOURCE_COLS: usize = 120;
+pub(crate) type SegmentRow = [Option<SyntaxToken>; SEGMENTS];
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MinimapTokenColors {
-    line_tokens: Arc<Vec<Option<SyntaxToken>>>,
+    pub(crate) lines: usize,
+    pub(crate) buckets: Vec<SegmentRow>,
+    pub(crate) exact: std::collections::BTreeMap<usize, SegmentRow>,
 }
 
 impl MinimapTokenColors {
-    pub(crate) fn from_line_tokens(line_tokens: Vec<Option<SyntaxToken>>) -> Self {
-        Self::from_arc(Arc::new(line_tokens))
+    #[cfg(test)]
+    pub(crate) fn from_line_tokens(tokens: Vec<Option<SyntaxToken>>) -> Self {
+        Self {
+            lines: tokens.len(),
+            buckets: tokens.into_iter().map(|t| [t; SEGMENTS]).collect(),
+            ..Self::default()
+        }
     }
 
-    pub(crate) fn from_arc(line_tokens: Arc<Vec<Option<SyntaxToken>>>) -> Self {
-        Self { line_tokens }
+    pub(crate) fn segments(&self, line: usize) -> SegmentRow {
+        if line >= self.lines {
+            return [None; SEGMENTS];
+        }
+        self.exact
+            .get(&line)
+            .copied()
+            .unwrap_or_else(|| self.buckets[line * self.buckets.len() / self.lines])
     }
 
+    #[cfg(test)]
     pub(crate) fn token_for_line(&self, line: usize) -> Option<SyntaxToken> {
-        self.line_tokens.get(line).copied().flatten()
+        self.segments(line).into_iter().flatten().next()
     }
 }
 
@@ -212,10 +230,9 @@ impl MinimapProvider {
         first: usize,
         samples: usize,
         braille: bool,
-    ) -> [Option<SyntaxToken>; 4] {
-        const MINIMAP_SOURCE_COLS: usize = 120;
+    ) -> [SegmentRow; 4] {
         const TAB_WIDTH: usize = 4;
-        let mut tokens = [None; 4];
+        let mut tokens = [[None; SEGMENTS]; 4];
         let lines = self.rope.len_lines();
         let buckets = if braille { 2 } else { 1 };
         let total_buckets = masks.len() * buckets;
@@ -229,11 +246,11 @@ impl MinimapProvider {
             let line =
                 (index as u128 * (lines.max(samples) - 1) as u128 / (samples - 1) as u128) as usize;
             if let Some(snapshot) = &self.syntax_tokens {
-                tokens[dy] = snapshot.token_for_line(line);
+                tokens[dy] = snapshot.segments(line);
             }
             let mut col = 0;
             for ch in self.rope.line(line).chars() {
-                if col >= MINIMAP_SOURCE_COLS {
+                if col >= SOURCE_COLS {
                     break;
                 }
                 if ch == '\t' {
@@ -241,7 +258,7 @@ impl MinimapProvider {
                     continue;
                 }
                 if !ch.is_whitespace() {
-                    let bucket = col * total_buckets / MINIMAP_SOURCE_COLS;
+                    let bucket = col * total_buckets / SOURCE_COLS;
                     masks[bucket / buckets] |= if braille { dots[bucket % 2] } else { 1 << dy };
                 }
                 col += 1;
@@ -322,7 +339,11 @@ impl RightMarginProvider for MinimapProvider {
                 cell.set_char(glyph).set_style(style);
                 if mask != 0
                     && self.syntax_tokens.is_some()
-                    && let Some(token) = dominant_token(mask, braille, tokens)
+                    && let Some(token) = dominant_token(
+                        mask,
+                        braille,
+                        tokens.map(|row| row[(2 * x + 1) * SEGMENTS / (2 * masks.len())]),
+                    )
                 {
                     cell.set_fg(
                         theme

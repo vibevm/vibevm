@@ -6,7 +6,7 @@ use super::{
 };
 use crate::commands::tree::tui::ui::editor::{
     OpenClass,
-    minimap::{MinimapTokenColors, build_search_marker_bins},
+    minimap::build_search_marker_bins,
     syntax::{LanguageChoice, LanguageId, SyntaxDecorationProvider},
 };
 use ratatui_crossterm::crossterm::event::KeyCode as K;
@@ -28,31 +28,59 @@ pub(super) const SOURCE_SYNTAX_ACTIONS: &[SourceSyntaxActionMeta] = &[SourceSynt
     desc_ru: "Выбрать язык подсветки синтаксиса для текущего сеанса редактора",
 }];
 
-impl SourceEditor {
-    // Keep the block caret visible without losing the underlying token style.
-    pub(super) fn tint_syntax_caret(&self, body: Rect, buf: &mut Buffer, theme: &Theme) {
-        use crate::commands::tree::tui::theme::Role;
-        use ratatui_core::style::Modifier;
-        let pos = self.position();
-        let Some(token) = self.syntax.token_at(pos.line, pos.col) else {
-            return;
-        };
-        let Some(fg) = theme.syntax_style(token).fg else {
-            return;
-        };
-        let accent = theme.color(Role::Accent);
-        for y in body.y..body.bottom() {
-            for x in body.x..body.right().saturating_sub(self.last_minimap_rect.width) {
-                let cell = &mut buf[(x, y)];
-                if cell.bg == accent && cell.fg == theme.color(Role::Base) {
-                    cell.set_fg(fg).set_bg(theme.color(Role::Base));
-                    cell.modifier.insert(Modifier::REVERSED);
-                    return;
-                }
+use crate::commands::tree::tui::{
+    theme::{Role, Tier},
+    ui::editor::decorations::{
+        DecorationKind, DecorationProvider, DecorationSpan, INTERACTIVE_PRIORITY,
+    },
+};
+use ratatui_core::style::{Modifier, Style};
+
+struct SearchHighlightProvider {
+    ranges: Arc<Vec<Range<usize>>>,
+    active: Option<Range<usize>>,
+}
+
+impl DecorationProvider for SearchHighlightProvider {
+    fn decorate_line(
+        &self,
+        rope: &ropey::Rope,
+        line: usize,
+        theme: &Theme,
+        out: &mut smallvec::SmallVec<[DecorationSpan; 8]>,
+    ) {
+        let base = rope.line_to_char(line);
+        let end = rope.line_to_char(line + 1);
+        let first = self.ranges.partition_point(|r| r.end <= base);
+        for hit in self.ranges[first..].iter().take_while(|r| r.start < end) {
+            let active = Some(hit) == self.active.as_ref();
+            let mut style = if theme.tier() == Tier::T0 {
+                Style::default().add_modifier(if active {
+                    Modifier::REVERSED | Modifier::UNDERLINED
+                } else {
+                    Modifier::REVERSED
+                })
+            } else {
+                Style::default()
+                    .fg(theme.color(Role::Base))
+                    .bg(theme.color(if active { Role::Accent } else { Role::Gold }))
+            };
+            if active {
+                style = style.add_modifier(Modifier::BOLD);
             }
+            out.push(DecorationSpan {
+                char_range: hit.start.saturating_sub(base)..hit.end.min(end) - base,
+                kind: DecorationKind::Style(style),
+                priority: INTERACTIVE_PRIORITY,
+                reveal_range: None,
+                action: None,
+                diagnostic: None,
+            });
         }
     }
+}
 
+impl SourceEditor {
     fn syntax_viewport(&self) -> Range<usize> {
         let top = self.widget.scroll_top();
         let height = match self.last_body_rect.height {
@@ -126,19 +154,28 @@ impl SourceEditor {
             .push(Box::new(SyntaxDecorationProvider::new(
                 self.syntax.cache_view(),
             )));
-        self.syntax_colors = self
-            .syntax
-            .sampled_line_tokens()
-            .map(|tokens| Arc::new(MinimapTokenColors::from_arc(tokens)));
+        if !self.search_ranges.is_empty() {
+            self.widget
+                .decorations_mut()
+                .push(Box::new(SearchHighlightProvider {
+                    ranges: self.search_ranges.clone(),
+                    active: self.active_search_range.clone(),
+                }));
+        }
+        self.syntax_colors = self.syntax.sampled_line_tokens();
     }
 
     pub(super) fn clear_search_markers(&mut self) {
+        self.search_ranges = Arc::default();
+        self.active_search_range = None;
+        self.sync_syntax_decorations();
         self.search_hit_lines.clear();
         self.active_search_line = None;
         self.widget.set_markers(Vec::new());
     }
 
     pub(super) fn sync_search_markers(&mut self) {
+        self.sync_syntax_decorations();
         self.widget.set_markers(build_search_marker_bins(
             &self.search_hit_lines,
             self.active_search_line,

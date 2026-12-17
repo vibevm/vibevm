@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+use super::super::minimap::{MinimapTokenColors, SEGMENTS};
 use super::{super::document::SpliceRecord, LanguageId};
 use crate::commands::tree::tui::theme::SyntaxToken;
 use ropey::Rope;
@@ -42,7 +43,7 @@ pub(crate) struct TokenRun {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct SyntaxLineCache {
     pub(super) lines: BTreeMap<usize, Vec<TokenRun>>,
-    pub(super) sampled: Arc<Vec<Option<SyntaxToken>>>,
+    pub(super) sampled: Arc<MinimapTokenColors>,
 }
 
 pub(crate) type SyntaxCacheView = Arc<SyntaxLineCache>;
@@ -63,30 +64,10 @@ impl SyntaxLineCache {
         self.lines.get(&line).map(Vec::as_slice).unwrap_or_default()
     }
 
-    pub(super) fn summarize(&mut self, count: usize) {
-        if self.sampled.len() != count {
-            self.sampled = Arc::new(vec![None; count]);
-        }
-        for (&line, runs) in &self.lines {
-            let mut weights = Vec::<(SyntaxToken, usize)>::new();
-            for run in runs {
-                if let Some((_, w)) = weights.iter_mut().find(|(t, _)| *t == run.token) {
-                    *w += run.local_chars.len();
-                } else {
-                    weights.push((run.token, run.local_chars.len()));
-                }
-            }
-            let dominant = weights.into_iter().max_by_key(|(_, w)| *w).map(|(t, _)| t);
-            if self.sampled[line] != dominant {
-                Arc::make_mut(&mut self.sampled)[line] = dominant;
-            }
-        }
-    }
-
     fn shifted(&self, old: &Rope, new: &Rope, edits: &[SpliceRecord]) -> Self {
         let mut result = Self::default();
         let (before, after) = (old.len_lines(), new.len_lines());
-        if self.sampled.is_empty() || before == after {
+        if self.sampled.lines == 0 || before == after {
             result.sampled = self.sampled.clone();
             return result;
         }
@@ -94,17 +75,35 @@ impl SyntaxLineCache {
             .iter()
             .map(|e| old.char_to_line(e.start_char.min(old.len_chars())))
             .min()
-            .unwrap_or(0)
-            .min(self.sampled.len())
-            .min(after);
-        let mut sampled = vec![None; after];
-        sampled[..pivot].copy_from_slice(&self.sampled[..pivot]);
-        // Align the suffix at EOF; deletions skip source rows, insertions leave gaps.
-        let src = (pivot + before.saturating_sub(after)).min(self.sampled.len());
-        let dst = (pivot + after.saturating_sub(before)).min(after);
-        let len = (self.sampled.len() - src).min(after - dst);
-        sampled[dst..dst + len].copy_from_slice(&self.sampled[src..src + len]);
-        result.sampled = Arc::new(sampled);
+            .unwrap_or(0);
+        let shift = |line: usize| {
+            if line < pivot {
+                Some(line)
+            } else {
+                (line + after).checked_sub(before).filter(|&n| n >= pivot)
+            }
+        };
+        let mut colors = MinimapTokenColors {
+            lines: after,
+            ..Default::default()
+        };
+        for (&line, &segments) in &self.sampled.exact {
+            if let Some(row) = shift(line) {
+                colors.exact.insert(row, segments);
+            }
+        }
+        for row in representatives(after) {
+            let src = if row < pivot {
+                Some(row)
+            } else {
+                (row + before).checked_sub(after).filter(|&n| n >= pivot)
+            };
+            colors.buckets.push(
+                src.map(|i| self.sampled.segments(i))
+                    .unwrap_or([None; SEGMENTS]),
+            );
+        }
+        result.sampled = Arc::new(colors);
         result
     }
 
@@ -177,4 +176,11 @@ impl SyntaxLineCache {
         }
         result
     }
+}
+
+// Midpoints of the intervals selected by floor(line * buckets / lines).
+pub(super) fn representatives(lines: usize) -> impl Iterator<Item = usize> {
+    let buckets = lines.min(280);
+    (0..buckets)
+        .map(move |i| ((i * lines).div_ceil(buckets) + ((i + 1) * lines).div_ceil(buckets)) / 2)
 }

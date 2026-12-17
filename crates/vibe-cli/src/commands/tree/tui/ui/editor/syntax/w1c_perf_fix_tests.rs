@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -33,8 +34,8 @@ fn provisional_remap_preserves_sampled_minimap_tokens_across_line_stable_and_new
     let before = session
         .sampled_line_tokens()
         .expect("converged parse must populate sampled minimap tokens");
-    assert_eq!(before.len(), doc.len_lines());
-    assert!(before[0].is_some());
+    assert_eq!(before.lines, doc.len_lines());
+    assert!(before.token_for_line(0).is_some());
 
     // Line-stable edit: sampled tokens stay non-empty and pointer-identical before worker reply.
     let _ = doc.replace_range(
@@ -48,8 +49,8 @@ fn provisional_remap_preserves_sampled_minimap_tokens_across_line_stable_and_new
     let after_same = session
         .sampled_line_tokens()
         .expect("line-stable provisional remap must keep sampled minimap tokens");
-    assert_eq!(after_same.len(), doc.len_lines());
-    assert_eq!(after_same[0], before[0]);
+    assert_eq!(after_same.lines, doc.len_lines());
+    assert!(std::sync::Arc::ptr_eq(&before, &after_same));
     assert!(wait_for_version(&mut session, doc.version()));
 
     // Newline insertion: sampled tokens stay non-empty and shift to new line count before reply.
@@ -64,6 +65,6 @@ fn provisional_remap_preserves_sampled_minimap_tokens_across_line_stable_and_new
     let after_newline = session
         .sampled_line_tokens()
         .expect("newline provisional remap must keep sampled minimap tokens");
-    assert_eq!(after_newline.len(), doc.len_lines());
-    assert_eq!(after_newline[1], before[0]);
+    assert_eq!(after_newline.lines, doc.len_lines());
+    assert_eq!(after_newline.segments(1), before.segments(0));
 }
