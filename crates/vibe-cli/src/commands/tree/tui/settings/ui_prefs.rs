@@ -1,5 +1,7 @@
 //! Shared launch and worktree preferences for the shell, picker and Files.
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 
 use super::super::theme::Role;
@@ -10,6 +12,11 @@ use vibe_settings::{
     resolver::{self, Origin, ResolvedPrefs},
     schema::{KeyMeta, KeyType, Schema, SchemaError, Scope},
 };
+
+pub const EDITOR_MINIMAP_STYLE: &str = "vibe.editor.minimap-style";
+pub const EDITOR_MINIMAP_WIDTH: &str = "vibe.editor.minimap-width";
+pub const EDITOR_MINIMAP_VISIBLE: &str = "vibe.editor.minimap-visible";
+pub const EDITOR_PREFER_EXTERNAL: &str = "vibe.editor.prefer-external";
 
 pub const DEFAULT_MODE: &str = "vibe.ui.default_mode";
 pub const COLOR_HEURISTIC: &str = "vibe.worktrees.color_heuristic";
@@ -85,6 +92,33 @@ wire_enum!(WorktreeViewMode { Auto => "auto", List => "list", Bricks => "bricks"
 wire_enum!(TreemapMetric { Descendants => "descendants", DiskBytes => "disk-bytes" });
 wire_enum!(MonochromeRole { Accent => "accent", VibeOrange => "vibe-orange", Love => "love", Gold => "gold", Foam => "foam", Rose => "rose" });
 
+wire_enum!(MinimapStylePref { Braille => "braille", HalfBlock => "half-block", Overview => "overview", Off => "off" });
+wire_enum!(MinimapWidthPref { Normal => "normal", Narrow => "narrow", Wide => "wide" });
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorPrefs {
+    pub minimap_style: MinimapStylePref,
+    pub minimap_width: MinimapWidthPref,
+    pub minimap_visible: bool,
+    pub prefer_external: bool,
+}
+
+#[cfg_attr(not(test), allow(dead_code, reason = "Editor integration point"))]
+pub fn read_editor_prefs(prefs: &ResolvedPrefs) -> EditorPrefs {
+    let string = |key| prefs.get(key).and_then(toml::Value::as_str);
+    let flag = |key| prefs.get(key).and_then(toml::Value::as_bool);
+    EditorPrefs {
+        minimap_style: string(EDITOR_MINIMAP_STYLE)
+            .and_then(MinimapStylePref::parse)
+            .unwrap_or_default(),
+        minimap_width: string(EDITOR_MINIMAP_WIDTH)
+            .and_then(MinimapWidthPref::parse)
+            .unwrap_or_default(),
+        minimap_visible: flag(EDITOR_MINIMAP_VISIBLE).unwrap_or(true),
+        prefer_external: flag(EDITOR_PREFER_EXTERNAL).unwrap_or(false),
+    }
+}
+
 impl From<MonochromeRole> for Role {
     fn from(value: MonochromeRole) -> Self {
         match value {
@@ -155,6 +189,30 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
 
 pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (key, ty, default, description) in [
+        (
+            EDITOR_MINIMAP_STYLE,
+            KeyType::String,
+            MinimapStylePref::default().label().into(),
+            "Minimap style / Стиль минимапа",
+        ),
+        (
+            EDITOR_MINIMAP_WIDTH,
+            KeyType::String,
+            MinimapWidthPref::default().label().into(),
+            "Minimap width / Ширина минимапа",
+        ),
+        (
+            EDITOR_MINIMAP_VISIBLE,
+            KeyType::Bool,
+            true.into(),
+            "Show minimap / Показывать минимап",
+        ),
+        (
+            EDITOR_PREFER_EXTERNAL,
+            KeyType::Bool,
+            false.into(),
+            "Prefer external editor / Внешний редактор по умолчанию",
+        ),
         (
             TREE_COLUMNS,
             KeyType::Int,
@@ -269,6 +327,25 @@ pub(in crate::commands) fn set_worktree_pref_key(
     write_pref_l1(paths, key, value)
 }
 
+#[cfg_attr(not(test), allow(dead_code, reason = "Editor integration point"))]
+pub(in crate::commands) fn set_editor_pref_key(
+    paths: &LayerPaths,
+    key: &str,
+    value: toml::Value,
+) -> Result<ModeWriteOutcome> {
+    anyhow::ensure!(
+        matches!(
+            key,
+            EDITOR_MINIMAP_STYLE
+                | EDITOR_MINIMAP_WIDTH
+                | EDITOR_MINIMAP_VISIBLE
+                | EDITOR_PREFER_EXTERNAL
+        ),
+        "not an editor preference"
+    );
+    write_pref_l1(paths, key, value)
+}
+
 pub(in crate::commands) fn set_keyboard_pref_key(
     paths: &LayerPaths,
     key: &str,
@@ -296,3 +373,7 @@ fn write_pref_l1(paths: &LayerPaths, key: &str, value: toml::Value) -> Result<Mo
     vibe_settings::persist::write_layer(&paths.l1, &raw.l1, Layer::L1)?;
     Ok(ModeWriteOutcome { shadowed_by })
 }
+
+#[cfg(test)]
+#[path = "editor_prefs_tests.rs"]
+mod editor_prefs_tests;

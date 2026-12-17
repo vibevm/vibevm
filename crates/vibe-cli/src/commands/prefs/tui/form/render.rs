@@ -14,6 +14,8 @@
 //! a fresh [`TextField`] with the focus flag set when the field is focused
 //! (render is pure — no mutation of the form's state).
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#edit-form");
 
 use ratatui_core::buffer::Buffer;
@@ -480,8 +482,17 @@ fn layer_descriptor(layer: vibe_settings::loader::Layer, lang: UiLang) -> &'stat
 
 /// The last segment of a dotted path (the field's short label).
 fn short_label(path: &str) -> &str {
+    use crate::commands::tree::tui::settings::ui_prefs::{
+        EDITOR_MINIMAP_STYLE, EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL,
+    };
     let lang = crate::commands::tg_i18n::current_lang();
     match path {
+        EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль минимапа"),
+        EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина минимапа"),
+        EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать минимап"),
+        EDITOR_PREFER_EXTERNAL => {
+            return lang.tr("Prefer external editor", "Внешний редактор по умолчанию");
+        }
         "vibe.editor.width" => return lang.tr("Editor width mode", "Режим ширины редактора"),
         "vibe.editor.column-width" => {
             return lang.tr("Editor column width", "Ширина центральной колонки");

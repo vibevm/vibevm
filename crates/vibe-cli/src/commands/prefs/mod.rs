@@ -272,7 +272,7 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            20,
+            28,
             "tree, editor, worktree and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
@@ -319,7 +319,7 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            18,
+            26,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
         let palette = keys

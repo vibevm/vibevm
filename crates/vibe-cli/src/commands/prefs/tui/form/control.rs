@@ -15,6 +15,8 @@
 //! this on the metadata itself; until then the table here is the one place the
 //! closed sets live for the surface.
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#form-per-type");
 
 #[cfg(test)]
@@ -37,6 +39,8 @@ use crate::commands::tree::tui::ui::TextField;
 fn known_options(key: &str) -> Option<&'static [&'static str]> {
     use crate::commands::tree::tui::settings::ui_prefs::*;
     match key {
+        EDITOR_MINIMAP_STYLE => Some(MinimapStylePref::OPTIONS),
+        EDITOR_MINIMAP_WIDTH => Some(MinimapWidthPref::OPTIONS),
         DEFAULT_MODE => Some(UiLaunchMode::OPTIONS),
         MONOCHROME_ROLE => Some(MonochromeRole::OPTIONS),
         TREEMAP_METRIC => Some(TreemapMetric::OPTIONS),

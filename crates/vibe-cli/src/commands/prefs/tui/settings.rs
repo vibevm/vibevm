@@ -13,12 +13,15 @@
 //! ([`crate::commands::tree::tui::settings`]); the origin hint (§3
 //! `#tree-shows-origin-hint`) reads them through `ResolvedPrefs::inspect`.
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#registry");
 
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
-    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE,
+    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, EDITOR_MINIMAP_STYLE,
+    EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL, FAMILY_MODE,
     KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS, MONOCHROME_ROLE,
     RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREE_COLUMNS, TREEMAP_METRIC,
 };
@@ -116,7 +119,14 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         )
         .with_parent(GROUP_APPEARANCE)
         .with_weight(40)
-        .with_keys(&["vibe.editor.width", "vibe.editor.column-width"])
+        .with_keys(&[
+            "vibe.editor.width",
+            "vibe.editor.column-width",
+            EDITOR_MINIMAP_STYLE,
+            EDITOR_MINIMAP_WIDTH,
+            EDITOR_MINIMAP_VISIBLE,
+            EDITOR_PREFER_EXTERNAL,
+        ])
         .with_body(default_body),
         PageDecl::new(
             "vibe.prefs.appearance.startup-mode",
