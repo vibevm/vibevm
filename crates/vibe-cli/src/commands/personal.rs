@@ -1,5 +1,6 @@
 //! Personal package mutations delegate to ordinary project command owners.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-LIFECYCLE-ADMISSION");
+use super::app::global;
 use crate::{
     cli::{AppStepArgs, InstallArgs, UninstallArgs, UpdateArgs},
     output,
@@ -93,7 +94,7 @@ pub(crate) fn installed_destination(
             }
         }
         if applications.is_none() {
-            applications = Some(vibe_app::Index::load(&super::app::global::settings_root()?)?);
+            applications = Some(vibe_app::Index::load(&global::settings_root()?)?);
         }
         let applications = applications
             .as_ref()
@@ -207,11 +208,23 @@ pub(crate) fn automatic_install(
     let mut personal = None;
     for spelling in &args.packages {
         ctx.progress().checkpoint()?;
-        let reference = source.qualify(&vibe_core::PackageRef::parse(spelling)?, &lock)?;
+        let parsed = vibe_core::PackageRef::parse(spelling)?;
+        let reference = source.qualify(&parsed, &lock)?;
+        let qualified = reference.to_string();
+        let authored = if parsed.group.is_some() {
+            spelling
+        } else {
+            &qualified
+        };
+        let offline_request = offline || args.offline;
+        let resolve = || {
+            global::install_reference(ctx, &args, embedded.as_deref(), authored, offline_request)
+        };
+        let mut checked = None;
         // A same-version Spot republication can collide even during routing acquisition.
         // Inspect the held application source first; never refresh dependencies or a preview.
         if args.packages.len() == 1 && !args.plan_only && !args.stop_requested {
-            let home = super::app::global::settings_root()?;
+            let home = global::settings_root()?;
             if vibe_app::Index::load(&home)?
                 .installations
                 .values()
@@ -224,20 +237,9 @@ pub(crate) fn automatic_install(
                         && r.content_hash.is_some()
                 })
             {
-                let authored = if vibe_core::PackageRef::parse(spelling)?.group.is_some() {
-                    spelling.clone()
-                } else {
-                    reference.to_string()
-                };
-                let narrowed = super::app::global::install_reference(
-                    ctx,
-                    &args,
-                    embedded.as_deref(),
-                    &authored,
-                    offline || args.offline,
-                )?;
-                let op = super::app::global::source_operation(args.source_policy.declaration())?;
-                let packages = super::app::global::Packages::for_request(
+                let narrowed = resolve()?;
+                let op = global::source_operation(args.source_policy.declaration())?;
+                let packages = global::Packages::for_request(
                     &home,
                     args.registry.as_deref(),
                     embedded.as_deref(),
@@ -245,10 +247,10 @@ pub(crate) fn automatic_install(
                     &op,
                 );
                 match packages.drift(ctx, &narrowed, args.refresh)? {
-                    super::app::global::refresh::Drift::Warned => return Ok(()),
-                    super::app::global::refresh::Drift::Replace(r) => {
+                    global::refresh::Drift::Warned => return drift_noop(ctx),
+                    global::refresh::Drift::Replace(r) => {
                         let legacy = stop_input.bind_legacy(ctx, network)?;
-                        return super::app::global::install_with_selected(
+                        return global::install_with_selected(
                             &legacy,
                             args,
                             embedded,
@@ -256,7 +258,7 @@ pub(crate) fn automatic_install(
                             Some(*r),
                         );
                     }
-                    super::app::global::refresh::Drift::None => {}
+                    global::refresh::Drift::None => checked = Some(narrowed),
                 }
             }
         }
@@ -315,19 +317,11 @@ pub(crate) fn automatic_install(
             );
         }
         if candidate.manifest().application.is_some() {
-            let authored = if vibe_core::PackageRef::parse(spelling)?.group.is_some() {
-                spelling.clone()
-            } else {
-                reference.to_string()
+            let narrowed = match checked {
+                Some(value) => value,
+                None => resolve()?,
             };
-            let narrowed = super::app::global::install_reference(
-                ctx,
-                &args,
-                embedded.as_deref(),
-                &authored,
-                offline || args.offline,
-            )?;
-            if narrowed != reference.to_string() {
+            if narrowed != qualified {
                 candidate = source
                     .resolver()
                     .select_top_level(&vibe_core::PackageRef::parse(&narrowed)?)?;
@@ -343,7 +337,7 @@ pub(crate) fn automatic_install(
             bail!("request spans application and personal destinations; split the commands");
         }
         personal = Some(destination);
-        qualified_requests.push(reference.to_string());
+        qualified_requests.push(qualified);
         selected.push(candidate);
     }
     let remaps = selected
@@ -408,13 +402,7 @@ pub(crate) fn automatic_install(
             evidence.acquisition = Some(vibe_wire::generated::shared::SourceAcquisition::Directory);
             evidence.store_reused = Some(false);
             resolved.source_evidence = Some(evidence);
-            return super::app::global::install_with_selected(
-                ctx,
-                args,
-                embedded,
-                offline,
-                Some(resolved),
-            );
+            return global::install_with_selected(ctx, args, embedded, offline, Some(resolved));
         }
         let store = match &preview_scratch {
             Some(scratch) => scratch.path().join("store"),
@@ -431,13 +419,7 @@ pub(crate) fn automatic_install(
             bail!("application routing requires an acquired package tree");
         };
         let resolved = vibe_app::ResolvedPackage::from_cached(*cached, &args.packages[0])?;
-        return super::app::global::install_with_selected(
-            ctx,
-            args,
-            embedded,
-            offline,
-            Some(resolved),
-        );
+        return global::install_with_selected(ctx, args, embedded, offline, Some(resolved));
     }
     if args.explicit_path {
         bail!("--path conflicts with the personal destination");
@@ -457,7 +439,7 @@ pub(crate) fn automatic_install(
     {
         bail!("application/MCP controls do not apply to personal installation");
     }
-    args.path = root()?;
+    args.path = super::user::initialized_root()?;
     args.global = false;
     args.user_project = false;
     args.packages = qualified_requests;
@@ -486,8 +468,23 @@ pub(crate) fn automatic_install(
     )
 }
 
-fn root() -> Result<PathBuf> {
-    super::user::initialized_root()
+fn drift_noop(ctx: &output::Context) -> Result<()> {
+    ctx.emit_json(&serde_json::json!({
+        "ok": true, "status": "noop", "unchanged": true,
+        "warning": "same_version_digest_drift", "remediation": "--refresh"
+    }))
+}
+
+#[test]
+fn drift_emits_one_json_noop() {
+    let sink = std::sync::Arc::default();
+    let ctx = output::Context::from_flags(false, true, None, true, crate::cli::AgentModeArg::Auto)
+        .with_json_sink(std::sync::Arc::clone(&sink));
+    drift_noop(&ctx).unwrap();
+    let docs = sink.lock().unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0]["status"], "noop");
+    assert_eq!(docs[0]["unchanged"], true);
 }
 
 #[spec(
@@ -522,7 +519,7 @@ pub(crate) fn install(
     {
         bail!("application/MCP controls do not apply to --user-project");
     }
-    args.path = root()?;
+    args.path = super::user::initialized_root()?;
     args.global = false;
     args.user_project = false;
     if args.plan_only {
@@ -564,7 +561,7 @@ pub(crate) fn update(
             "application update controls do not apply to --user-project; use the project's declared or locked sources"
         );
     }
-    args.path = root()?;
+    args.path = super::user::initialized_root()?;
     args.global = false;
     args.user_project = false;
     super::update::run(ctx, args, embedded, offline)
@@ -584,7 +581,7 @@ pub(crate) fn uninstall(ctx: &output::Context, mut args: UninstallArgs) -> Resul
     {
         bail!("application/MCP/remap removal controls do not apply to --user-project");
     }
-    args.path = root()?;
+    args.path = super::user::initialized_root()?;
     args.global = false;
     args.user_project = false;
     super::uninstall::run(ctx, args)
