@@ -200,6 +200,10 @@ fn pending_onboarding(root: &Path, manifest: &vibe_core::manifest::Manifest) -> 
 #[test]
 fn repeat_init_defers_only_pending_onboarding() {
     use clap::Parser;
+    use rust_ai_native_env_audit::EnvGuard;
+
+    let mut _env = EnvGuard::lock();
+    _env.unset("VIBE_NO_DEFAULT_REGISTRY");
     for (mode, generate) in [("vibesdd", false), ("classic", true)] {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().to_str().unwrap();

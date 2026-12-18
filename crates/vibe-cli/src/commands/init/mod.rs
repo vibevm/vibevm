@@ -540,6 +540,10 @@ fn resolve_registry_sections(args: &InitArgs) -> Vec<RegistrySection> {
 #[test]
 fn init_no_commit_deps_opt_in_is_idempotent() {
     use clap::Parser;
+    use rust_ai_native_env_audit::EnvGuard;
+
+    let mut _env = EnvGuard::lock();
+    _env.unset("VIBE_NO_DEFAULT_REGISTRY");
     let invoke = |args: &[&str]| {
         let crate::cli::Command::Init(init) =
             crate::cli::Cli::try_parse_from(args).unwrap().command
