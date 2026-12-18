@@ -211,7 +211,7 @@ fn protected_and_readonly_never_write() {
         keys(&mut app, &["Esc"]);
     }
     capture(&mut app, "core", "zen", "?");
-    assert!(frame(&mut app).contains("? is the only shortcut"));
+    assert!(frame(&mut app).contains(r#"Key "?" is the only shortcut"#));
     keys(&mut app, &["Enter", "Esc"]);
     select(&mut app.help.page, "vibe.files", "preview");
     for key in ["Enter", "F4", "F6", "F8"] {
@@ -220,6 +220,64 @@ fn protected_and_readonly_never_write() {
         keys(&mut app, &["Esc"]);
     }
     assert!(!path.exists());
+}
+#[test]
+fn sole_key_is_quoted_for_unbind_and_conflict() {
+    for lang in [UiLang::En, UiLang::Ru] {
+        for tier in [Tier::T0, Tier::T3] {
+            let (_root, mut app, path) = setup(lang, tier, false);
+            let (id, key) = ("shortcuts", "?");
+            let (name, _) = app.actions.label_en_ru(&addr("core", id), lang);
+            let expected = match lang {
+                UiLang::Ru => format!(
+                    "Клавиша «{key}» — единственная клавиша действия «{name}». Сначала добавьте ему другую клавишу (F6)."
+                ),
+                UiLang::En => format!(
+                    r#"Key "{key}" is the only shortcut for "{name}". Add another key first (F6)."#
+                ),
+            };
+            select(&mut app.help.page, "core", id);
+            keys(&mut app, &["F8"]);
+            let Some(edit::EditDialog::Refusal(msg)) = &app.help.page.dialog else {
+                panic!("expected refusal for {id}");
+            };
+            assert_eq!(msg, &expected);
+            let prefix = match lang {
+                UiLang::Ru => format!(
+                    "! Клавиша «{key}» {}",
+                    if tier == Tier::T0 { "-" } else { "—" }
+                ),
+                UiLang::En => format!(r#"! Key "{key}" is"#),
+            };
+            assert!(frame(&mut app).contains(&prefix));
+            keys(&mut app, &["Esc"]);
+            capture(&mut app, "core", "zen", key);
+            let Some(edit::EditDialog::Capture {
+                preview: Some(p), ..
+            }) = &app.help.page.dialog
+            else {
+                panic!("expected conflict for {key}");
+            };
+            assert!(
+                p.blocked && p.messages.contains(&expected),
+                "{:?}",
+                p.messages
+            );
+            keys(&mut app, &["Enter"]);
+            assert!(!path.exists());
+        }
+    }
+}
+#[test]
+fn sole_letter_key_is_quoted() {
+    assert_eq!(
+        edit::lockout("q", "Quit", UiLang::En),
+        r#"Key "q" is the only shortcut for "Quit". Add another key first (F6)."#
+    );
+    assert_eq!(
+        edit::lockout("q", "Выход", UiLang::Ru),
+        "Клавиша «q» — единственная клавиша действия «Выход». Сначала добавьте ему другую клавишу (F6)."
+    );
 }
 #[test]
 fn text_guard_and_terminal_warning() {

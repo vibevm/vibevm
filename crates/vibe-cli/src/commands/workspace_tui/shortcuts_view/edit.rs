@@ -126,13 +126,13 @@ impl Preview {
         p
     }
 }
-fn lockout(key: &str, name: &str, l: UiLang) -> String {
+pub(super) fn lockout(key: &str, name: &str, l: UiLang) -> String {
     if matches!(l, UiLang::Ru) {
         format!(
-            "{key} — единственная клавиша действия «{name}». Сначала добавьте ему другую клавишу (F6)"
+            "Клавиша «{key}» — единственная клавиша действия «{name}». Сначала добавьте ему другую клавишу (F6)."
         )
     } else {
-        format!("{key} is the only shortcut for «{name}». Add another key first (F6)")
+        format!(r#"Key "{key}" is the only shortcut for "{name}". Add another key first (F6)."#)
     }
 }
 
