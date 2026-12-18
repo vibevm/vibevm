@@ -46,9 +46,13 @@ pub use tier::{Tier, detect_tier, project_color};
 
 // The submodules are public so the palette, glyph, and tier vocabulary remains
 // available under `theme::*` as well as through the curated re-exports above.
+mod family_palettes;
 pub mod glyphs;
 pub mod palette;
 pub mod palettes;
+#[cfg(test)]
+mod role_invariants_tests;
+mod roles;
 pub mod syntax;
 mod syntax_contrast;
 mod syntax_themes;
@@ -68,6 +72,7 @@ pub mod worktree_color;
 /// [`Color`], projecting onto the tier so a component never branches on
 /// terminal capability itself.
 pub struct Theme {
+    name: PaletteName,
     palette: Box<dyn Palette>,
     syntax_theme: SyntaxTheme,
     syntax_styles: [Style; 16],
@@ -94,6 +99,7 @@ impl Theme {
             Glyphs::ascii()
         };
         Self {
+            name,
             palette,
             syntax_theme,
             syntax_styles,
@@ -317,20 +323,21 @@ impl Theme {
     #[must_use]
     pub fn danger(&self) -> Style {
         Style::new()
-            .fg(self.color(Role::Love))
+            .fg(self.danger_color())
             .add_modifier(Modifier::BOLD)
     }
 
     /// Destructive action badge.
     #[must_use]
     pub fn danger_badge(&self) -> Style {
-        self.badge(Role::Love).add_modifier(Modifier::BOLD)
+        self.contrasting_fill(self.danger_color(), self.danger_rgb(), false)
+            .add_modifier(Modifier::BOLD)
     }
 
     /// Destructive dialog border.
     #[must_use]
     pub fn danger_border(&self) -> Style {
-        Style::new().fg(self.color(Role::Love))
+        Style::new().fg(self.danger_color())
     }
 
     /// Successful action text.
@@ -363,9 +370,12 @@ impl Theme {
                 | Role::Border
         );
         let background = if neutral { Role::Surface1 } else { role };
-        let bg = self.color(background);
+        self.contrasting_fill(self.color(background), self.role_rgb(background), neutral)
+    }
+
+    fn contrasting_fill(&self, bg: Color, fallback: Rgb, neutral: bool) -> Style {
         let style = self.highlight().bg(bg);
-        let bg_rgb = projected_rgb(bg).unwrap_or_else(|| self.palette.role(background));
+        let bg_rgb = projected_rgb(bg).unwrap_or(fallback);
         let inks = if neutral {
             [Role::Text, Role::Base]
         } else {
@@ -495,10 +505,10 @@ mod tests {
     fn semantic_styles_project_all_tiers() {
         for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
             let t = Theme::new(PaletteName::RosePine, tier);
-            assert_eq!(t.danger().fg, Some(t.color(Role::Love)));
+            assert_eq!(t.danger().fg, Some(t.danger_color()));
             assert!(t.danger().add_modifier.contains(Modifier::BOLD));
-            assert_eq!(t.danger_badge().bg, Some(t.color(Role::Love)));
-            assert_eq!(t.danger_border().fg, Some(t.color(Role::Love)));
+            assert_eq!(t.danger_badge().bg, Some(t.danger_color()));
+            assert_eq!(t.danger_border().fg, Some(t.danger_color()));
             assert_eq!(t.success().fg, Some(t.color(Role::Foam)));
             assert_eq!(t.badge(Role::Muted).bg, Some(t.color(Role::Surface1)));
             assert_eq!(t.badge(Role::Muted).fg, Some(t.color(Role::Text)));

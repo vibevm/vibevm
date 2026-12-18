@@ -54,7 +54,7 @@ impl SyntaxToken {
     /// Shared fallback for palette defaults and the 16-colour projection.
     pub(super) fn role(self) -> Role {
         match self {
-            Self::Keyword | Self::Heading => Role::Accent,
+            Self::Keyword | Self::Heading => Role::Rose,
             Self::Type => Role::Gold,
             Self::Function | Self::Method | Self::Link | Self::String => Role::Foam,
             Self::Variable => Role::Text,

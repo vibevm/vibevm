@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use ratatui_core::style::{Color, Modifier};
 
 use super::SyntaxToken;
@@ -57,7 +59,7 @@ fn calm_uses_source_palette_and_shares_equal_indexed_shades() {
     let theme = Theme::new_with_syntax(ui, calm, Tier::T3);
     assert_eq!(
         theme.syntax_style(SyntaxToken::Keyword).fg,
-        Some(theme.color(Role::Accent))
+        Some(theme.color(Role::Rose))
     );
     let indexed = Theme::new_with_syntax(ui, calm, Tier::T2);
     assert_eq!(

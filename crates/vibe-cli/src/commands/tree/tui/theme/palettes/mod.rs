@@ -4,6 +4,8 @@
 //! single place a [`PaletteName`] becomes a boxed [`Palette`] — adding a
 //! palette means adding a variant plus a match arm here, nothing else.
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
 use specmark::spec;
@@ -46,6 +48,17 @@ pub enum PaletteName {
 }
 
 impl PaletteName {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::MisanthropicDark,
+        Self::MisanthropicLight,
+        Self::RosePine,
+        Self::Mocha,
+        Self::Macchiato,
+        Self::Frappe,
+        Self::Latte,
+        Self::Midnight,
+    ];
+
     /// The display name of the palette this variant resolves to.
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -88,16 +101,7 @@ mod tests {
 
     #[test]
     fn resolve_returns_each_palette() {
-        for name in [
-            PaletteName::RosePine,
-            PaletteName::Mocha,
-            PaletteName::Macchiato,
-            PaletteName::Frappe,
-            PaletteName::Latte,
-            PaletteName::MisanthropicLight,
-            PaletteName::MisanthropicDark,
-            PaletteName::Midnight,
-        ] {
+        for name in PaletteName::ALL {
             let p = resolve(name);
             assert_eq!(p.name(), name.label());
             // Smoke: every role resolves on every palette.
