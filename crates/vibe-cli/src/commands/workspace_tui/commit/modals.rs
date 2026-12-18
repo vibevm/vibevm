@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+use super::super::quick_actions::undo_hint;
 use super::*;
 use crate::commands::tree::tui::theme::Tier;
 use crate::commands::tree::tui::ui::{Window, active_selection};
@@ -186,7 +187,7 @@ impl CommitScreenState {
             lines.push(l.tr("The worktree returns to its pre-operation state.", "Рабочее дерево вернётся в состояние до операции.").into());
         }
         lines.push(l.tr("Kept: untracked files and shelves", "Сохранятся: неотслеживаемые файлы и полки").into());
-        lines.push(l.tr("Not reversible with Ctrl+Z / vwt undo.", "Нельзя отменить через Ctrl+Z / vwt undo.").into());
+        lines.push(l.tr("Cannot be undone with Ctrl+Z.", "Нельзя отменить через Ctrl+Z.").into());
         lines
     }
     #[rustfmt::skip] // Keep bilingual presentation expressions together.
@@ -209,7 +210,7 @@ impl CommitScreenState {
                 let action = l.tr("Drop stash", "Удалить stash");
                 let name = self.snapshot.as_ref().and_then(|s| s.stashes.iter().find(|m| m.index == *index))
                     .filter(|m| !m.message.trim().is_empty()).map_or_else(|| format!("stash@{{{index}}}"), |m| format!("“{}”", clean_text(&m.message)));
-                (action, action, vec![format!("{action} {name}?"), l.tr("Can be restored with Ctrl+Z / vwt undo.", "Можно вернуть через Ctrl+Z / vwt undo.").into()])
+                (action, action, vec![format!("{action} {name}?"), undo_hint(l).into()])
             }
             ConfirmAction::Rollback { selection, known_paths } => {
                 let paths = selection.resolve_selected_paths(known_paths);
@@ -222,7 +223,7 @@ impl CommitScreenState {
                     }
                     lines.push(line);
                 }
-                lines.push(l.tr("Reversible via Ctrl+Z / vwt undo", "Обратимо через Ctrl+Z / vwt undo").into());
+                lines.push(undo_hint(l).into());
                 (l.tr("Rollback changes", "Откат изменений"), l.tr("Roll back", "Откатить"), lines)
             }
             ConfirmAction::Undo { op_id, summary } => (
@@ -581,4 +582,13 @@ fn numbered<T: AsRef<str>>(
         lines.push(format!("{mark} {}", clean_text(s.as_ref())));
     }
     lines.join("\n")
+}
+
+#[test]
+fn clean_commit_labels() {
+    for l in [UiLang::En, UiLang::Ru] {
+        for text in menu_labels(l).into_iter().chain([undo_hint(l)]) {
+            super::super::quick_actions::assert_clean_label(text);
+        }
+    }
 }

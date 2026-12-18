@@ -186,7 +186,7 @@ fn abort_merge_and_detached_rebase() {
         "main returns to ",
         "[ Abort merge ]",
         "Kept: untracked files and shelves",
-        "Not reversible with Ctrl+Z / vwt undo.",
+        "Cannot be undone with Ctrl+Z.",
     ] {
         assert!(text.contains(part), "{text}");
     }
@@ -269,7 +269,7 @@ fn shelf_and_stash_context_actions() {
     let text = screen(&s);
     assert!(
         text.contains("Drop stash “work in progress”?")
-            && text.contains("Can be restored with Ctrl+Z / vwt undo."),
+            && text.contains("Ctrl+Z · Undo last worktree operation"),
         "{text}"
     );
 }

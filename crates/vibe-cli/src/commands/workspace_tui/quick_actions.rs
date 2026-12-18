@@ -3,6 +3,7 @@ use super::{
     search_everywhere::{Action, Category, Item, Target},
     *,
 };
+use crate::commands::prefs::tui::settings::PAGE_KEYBOARD_SHORTCUTS;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
@@ -20,6 +21,10 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             aliases: vec![en.into(), ru.into(), keys.into()],
         })
     };
+    let terminal_keys = app.lang.tr(
+        "Settings · Keyboard → Terminal keys",
+        "Настройки · Клавиатура → Клавиши терминала",
+    );
     for (act, en, ru, keys) in [
         (
             ReturnPrevious,
@@ -29,21 +34,21 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
         ),
         (
             WorktreeRecover,
-            "Recover missing worktree (vwt recover)",
-            "Восстановить рабочее дерево (vwt recover)",
-            "[5] vwt recover",
+            "Recover missing worktree",
+            "Восстановить рабочее дерево",
+            app.lang.tr("[5] Worktrees", "[5] Рабочие деревья"),
         ),
         (
             KeyboardAssistant,
             "Keyboard Layout Assistant",
             "Помощник раскладки",
-            "KeyboardAssistant · 0 Settings",
+            terminal_keys,
         ),
         (
             TerminalKeyProbe,
             "Test terminal keys",
             "Проверить клавиши терминала",
-            "TerminalKeyProbe · 0 Settings",
+            terminal_keys,
         ),
         (
             SlotOpenDual,
@@ -203,6 +208,18 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "F3",
         );
     }
+    let en = "Keyboard shortcuts";
+    let ru = "Сочетания клавиш";
+    list.push(Item {
+        category: Category::Action,
+        target: Target::Setting {
+            page: PAGE_KEYBOARD_SHORTCUTS.into(),
+            key: None,
+        },
+        title: app.lang.tr(en, ru).into(),
+        subtitle: "?".into(),
+        aliases: vec![en.into(), ru.into(), "?".into()],
+    });
     list
 }
 fn key(code: KeyCode, mods: KeyModifiers) -> Event {
@@ -427,4 +444,49 @@ fn recover_worktree(app: &mut WorkspaceApp) -> Result<()> {
         Err(e) => app.worktree_notice(&format!("Worktree recovery failed: {e}")),
     }
     Ok(())
+}
+
+pub(super) fn undo_hint(l: UiLang) -> &'static str {
+    l.tr(
+        "Ctrl+Z · Undo last worktree operation",
+        "Ctrl+Z · Отменить последнюю операцию",
+    )
+}
+
+#[cfg(test)]
+pub(super) fn assert_clean_label(text: &str) {
+    for leak in [
+        "vwt recover",
+        "vwt undo",
+        "vwt:",
+        "TerminalKeyProbe",
+        "KeyboardAssistant",
+        "+wtui",
+    ] {
+        assert!(!text.contains(leak), "{text}");
+    }
+}
+
+#[test]
+fn bilingual_search_labels_and_shortcuts() {
+    let mut app = WorkspaceApp::new(Screen::Files, None, "/tmp/demo".into(), None, true);
+    for lang in [UiLang::En, UiLang::Ru] {
+        app.lang = lang;
+        let entries = items(&app);
+        assert!(entries.iter().any(|i| i.title
+            == lang.tr("Keyboard shortcuts", "Сочетания клавиш")
+            && i.subtitle == "?"
+            && i.target
+                == Target::Setting {
+                    page: PAGE_KEYBOARD_SHORTCUTS.into(),
+                    key: None
+                }));
+        for item in entries {
+            assert_clean_label(&item.title);
+            assert_clean_label(&item.subtitle);
+            for alias in item.aliases {
+                assert_clean_label(&alias);
+            }
+        }
+    }
 }

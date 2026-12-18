@@ -442,7 +442,7 @@ pub(super) fn check_rollback(s: &mut CommitScreenState) {
     for label in [
         "Roll back 1 file?",
         "a.txt (1 of 2 hunks)",
-        "Reversible via Ctrl+Z / vwt undo",
+        "Ctrl+Z · Undo last worktree operation",
         "[ Cancel ]  [ Roll back ]",
     ] {
         assert!(text.contains(label), "{text}");

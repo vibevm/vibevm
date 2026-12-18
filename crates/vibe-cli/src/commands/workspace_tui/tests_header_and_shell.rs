@@ -292,8 +292,8 @@ fn slot_screens_keep_f4_f9_f1_modifier_actions_and_settings_keyboard_modals() ->
         "Shift+1",
         "Shift+2",
         "Shift+3",
-        "KeyboardAssistant",
-        "TerminalKeyProbe",
+        "Settings · Keyboard → Terminal keys",
+        "?",
     ] {
         assert!(items.iter().any(|i| i.subtitle.contains(chord)), "{chord}");
     }

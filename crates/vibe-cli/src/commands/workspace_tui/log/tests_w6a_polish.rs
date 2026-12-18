@@ -51,7 +51,7 @@ fn delete_tag_modal_shows_question_oid7_undo_and_buttons() {
             &[
                 "DANGER ZONE · Delete tag",
                 &format!("Delete tag v1.1.0 ({})?", short(&s.commits[0].oid)),
-                "Can be restored with Ctrl+Z / vwt undo",
+                "Ctrl+Z · Undo last worktree operation",
                 "[ Cancel ]",
                 "[ Delete tag ]",
             ],

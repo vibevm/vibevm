@@ -499,12 +499,14 @@ fn g2c_f8_reversible_rollback_via_danger_confirm_and_ctrl_z_undo_roundtrip() {
         "a.txt",
         "Roll back 1 file?",
         "a.txt (1 of 2 hunks)",
-        "Reversible via Ctrl+Z / vwt undo",
+        "Ctrl+Z · Undo last worktree operation",
         "[ Roll back ]",
     ] {
         assert!(modal.contains(text), "{modal}");
     }
-    assert!(render(&s, UiLang::Ru, 160, 36, "Ctrl+S").contains("Обратимо через Ctrl+Z / vwt undo"));
+    assert!(
+        render(&s, UiLang::Ru, 160, 36, "Ctrl+S").contains("Ctrl+Z · Отменить последнюю операцию")
+    );
     key(&mut s, K::Enter, M::NONE);
     assert!(s.overlay.is_none() && rx.try_recv().is_err());
     assert_eq!(before, bytes(root));

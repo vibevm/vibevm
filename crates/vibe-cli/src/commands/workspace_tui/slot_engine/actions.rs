@@ -172,21 +172,34 @@ fn selector_forbidden(id: SlotActionId) -> bool {
 
 /// Includes disabled entries so dispatch can reject stale menu/search selections.
 pub fn resolve_actions(context: ActionContext) -> Vec<ResolvedAction> {
+    localized_actions(context, crate::commands::tg_i18n::UiLang::En)
+}
+
+fn localized_actions(
+    context: ActionContext,
+    lang: crate::commands::tg_i18n::UiLang,
+) -> Vec<ResolvedAction> {
     ACTIONS
         .iter()
         .map(|def| {
             let enabled = !(context.selector_mode && selector_forbidden(def.id));
             let vwt_rule_note = match def.id {
-                SlotActionId::CycleSlotProvider => {
-                    Some("vwt: Ctrl+T changes provider; MC marks items")
-                }
-                SlotActionId::Undo => {
-                    Some("vwt: Ctrl+Z undoes an operation; it does not suspend the shell")
-                }
-                SlotActionId::Search => Some("vwt: F1 searches actions; MC opens help"),
-                SlotActionId::PurgeNow => Some(
-                    "vwt: Shift+F8 purges only after a Cancel-default modal; unlike MC F8 deletion",
-                ),
+                SlotActionId::CycleSlotProvider => Some(lang.tr(
+                    "Worktree: Ctrl+T changes provider; MC marks items",
+                    "Рабочее дерево: Ctrl+T меняет источник; в MC отмечает элементы",
+                )),
+                SlotActionId::Undo => Some(lang.tr(
+                    "Worktree: Ctrl+Z undoes an operation; it does not suspend the shell",
+                    "Рабочее дерево: Ctrl+Z отменяет операцию, не приостанавливая оболочку",
+                )),
+                SlotActionId::Search => Some(lang.tr(
+                    "Worktree: F1 searches actions; MC opens help",
+                    "Рабочее дерево: F1 открывает поиск действий; в MC открывает справку",
+                )),
+                SlotActionId::PurgeNow => Some(lang.tr(
+                    "Worktree: Shift+F8 asks first and defaults to Cancel, unlike MC F8 deletion",
+                    "Рабочее дерево: Shift+F8 требует подтверждения; по умолчанию выбрана отмена, в отличие от F8 в MC",
+                )),
                 _ => None,
             };
             ResolvedAction {
@@ -198,7 +211,7 @@ pub fn resolve_actions(context: ActionContext) -> Vec<ResolvedAction> {
                 disabled_reason: if enabled {
                     None
                 } else {
-                    Some("disabled in +wtui selector mode")
+                    Some(lang.tr("Unavailable in selector mode", "Недоступно в режиме выбора"))
                 },
                 vwt_rule_note,
             }
@@ -303,7 +316,7 @@ pub(crate) fn draw_action_menu(
     let mut visual = Vec::new();
     let mut selected_start = 0;
     let mut selected_end = 0;
-    for (i, a) in resolve_actions(context).iter().enumerate() {
+    for (i, a) in localized_actions(context, lang).iter().enumerate() {
         let keys = wrap_action_text(a.shortcut, key_w);
         let labels = wrap_action_text(lang.tr(a.label_en, a.label_ru), act_w);
         let notes = wrap_action_text(a.disabled_reason.or(a.vwt_rule_note).unwrap_or(""), note_w);
@@ -378,5 +391,24 @@ pub(crate) fn draw_action_menu(
             inner.width as usize,
             theme.dim(),
         );
+    }
+}
+
+#[test]
+fn localized_menu_rows_are_clean() {
+    use crate::commands::tg_i18n::UiLang;
+    for lang in [UiLang::En, UiLang::Ru] {
+        for selector_mode in [true, false] {
+            for a in localized_actions(ActionContext { selector_mode }, lang) {
+                for text in [
+                    a.shortcut,
+                    lang.tr(a.label_en, a.label_ru),
+                    a.disabled_reason.unwrap_or_default(),
+                    a.vwt_rule_note.unwrap_or_default(),
+                ] {
+                    super::super::quick_actions::assert_clean_label(text);
+                }
+            }
+        }
     }
 }

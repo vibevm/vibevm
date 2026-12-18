@@ -369,10 +369,7 @@ fn selector_actions_are_hidden_and_disabled_with_a_reason() {
     ] {
         let action = all.iter().find(|a| a.id == id).unwrap();
         assert!(!action.enabled);
-        assert_eq!(
-            action.disabled_reason,
-            Some("disabled in +wtui selector mode")
-        );
+        assert_eq!(action.disabled_reason, Some("Unavailable in selector mode"));
         assert!(!visible.iter().any(|a| a.id == id));
     }
     for id in [

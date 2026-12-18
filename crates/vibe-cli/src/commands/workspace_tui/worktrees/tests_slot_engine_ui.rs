@@ -406,7 +406,7 @@ fn worktrees_f2_f9_unified_menu_virtual_places_history_undo_and_selector_gating(
         a.draw_slot_overlay(r, &mut b);
         let text = text(b);
         assert!(text.contains("Shift+1"));
-        assert!(text.contains("disabled in +wtui"));
+        assert!(text.contains("Unavailable in selector mode"));
         press(&mut a, K::Esc, M::NONE);
     }
     let _ = shell::handle(&Event::Key(KeyEvent::new(K::F(2), M::NONE)), &mut a).unwrap();

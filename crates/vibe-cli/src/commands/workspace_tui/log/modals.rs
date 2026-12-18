@@ -1,6 +1,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+use super::super::quick_actions::undo_hint;
 use super::*;
 use crate::commands::tree::tui::theme::Tier;
 use crate::commands::tree::tui::ui::{
@@ -320,11 +321,7 @@ impl Overlay {
                 l.tr("DANGER ZONE · Delete tag", "ОПАСНАЯ ЗОНА · Удалить тег"),
                 vec![
                     format!("{} {name} ({oid})?", l.tr("Delete tag", "Удалить тег")),
-                    l.tr(
-                        "Can be restored with Ctrl+Z / vwt undo",
-                        "Можно восстановить через Ctrl+Z / vwt undo",
-                    )
-                    .into(),
+                    undo_hint(l).into(),
                 ],
                 usize::MAX,
             ),
@@ -558,5 +555,14 @@ fn backtab_wraps_modal_fields_with_or_without_shift() {
         let mut i = 0;
         assert!(field(&mut i, KeyEvent::new(K::BackTab, mods), 6));
         assert_eq!(i, 5);
+    }
+}
+
+#[test]
+fn clean_log_labels() {
+    for l in [UiLang::En, UiLang::Ru] {
+        for text in [Overlay::Menu(0).bar(l), undo_hint(l)] {
+            super::super::quick_actions::assert_clean_label(text);
+        }
     }
 }
