@@ -10,6 +10,7 @@ mod scopes;
 pub use scopes::*;
 mod context;
 mod dispatch;
+pub(in crate::commands::workspace_tui) mod terminal_check;
 pub use context::WorkspaceActionCtx;
 pub(super) use dispatch::editor_action;
 pub(crate) use dispatch::surface_keymap;
