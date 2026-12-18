@@ -310,3 +310,24 @@ fn no_space_aborts_entire_batch() {
         assert_eq!(fs::read(path).unwrap(), b"safe");
     }
 }
+
+#[test]
+fn refresh_prunes_deleted_marks_before_probe() {
+    let (_dir, root, sink, _store) = fixture(false);
+    let mut w = FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None);
+    let path = root.join("marked.txt");
+    fs::write(&path, b"text").unwrap();
+    w.panes[0].marks.insert(path.clone());
+    let labels = [(UiLang::En, "1 marked"), (UiLang::Ru, "Отмечено: 1")];
+    for (lang, label) in labels {
+        assert!(render(&mut w, 80, 24, lang).contains(label));
+    }
+    FsOp::Delete(vec![path])
+        .run_with_sink(&[root], &sink)
+        .unwrap();
+    w.refresh();
+    assert!(w.panes[0].marks.is_empty());
+    for (lang, label) in labels {
+        assert!(!render(&mut w, 80, 24, lang).contains(label));
+    }
+}

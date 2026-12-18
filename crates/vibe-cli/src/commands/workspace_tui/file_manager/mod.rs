@@ -206,6 +206,9 @@ impl FileManagerWidget {
                 p.enter(p.root.clone());
                 continue;
             }
+            // Do not wait for the next async listing. Keep dangling links and
+            // marks that could not be checked due to a transient I/O error.
+            p.marks.retain(|path| !matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound));
             p.generation = p.generation.wrapping_add(1);
             p.pending = true;
         }

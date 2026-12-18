@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{pane::PaneViewMode::*, render::safe, *};
 use crate::commands::tree::tui::{theme::Theme, ui::hit_map::HitTarget};
@@ -157,9 +158,12 @@ impl FileManagerWidget {
         }
         if has_mini {
             let status = if p.up() {
-                "UP-DIR".into()
+                self.lang.tr("UP-DIR", "Вверх").into()
             } else if !p.marks.is_empty() {
-                format!("{} marked", p.marks.len())
+                match self.lang {
+                    UiLang::Ru => format!("Отмечено: {}", p.marks.len()),
+                    _ => format!("{} marked", p.marks.len()),
+                }
             } else {
                 p.selected()
                     .map(|(path, _)| {
