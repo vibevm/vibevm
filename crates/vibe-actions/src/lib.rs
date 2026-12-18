@@ -37,13 +37,17 @@ pub mod action;
 pub mod address;
 pub mod aiui;
 pub mod context;
+mod extension;
 pub mod gate;
 pub mod i18n;
 pub mod invoke;
 pub mod keymap;
 pub mod params;
 pub mod registry;
+pub mod scope;
 pub mod search;
+pub use extension::ExtensionActionRegistrar;
+pub use scope::*;
 
 pub use action::{
     Action, ActionBuildError, ActionBuilder, Capability, EnablementFn, Icon, InvokeFn, Msg,

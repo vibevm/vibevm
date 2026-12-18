@@ -14,6 +14,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-actions/PROP-039#action-value");
 
+use crate::{ActionScope, BindingPolicy};
 use std::fmt;
 
 use thiserror::Error;
@@ -27,7 +28,7 @@ use crate::params::{ParamSchema, ParamValues};
 /// A presentation string: the catalogue [`MessageKey`] (derived from the
 /// address) plus the inline English default carried at the declaration site
 /// (PROP-039 §8.1).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Msg {
     key: MessageKey,
     default_en: &'static str,
@@ -187,10 +188,19 @@ pub struct Action {
     enablement: EnablementFn,
     invoke: InvokeFn,
     capability: Capability,
+    scope: ActionScope,
+    policy: BindingPolicy,
     search_meta: SearchMeta,
 }
 
 impl Action {
+    pub fn scope(&self) -> &ActionScope {
+        &self.scope
+    }
+    pub fn policy(&self) -> BindingPolicy {
+        self.policy
+    }
+
     /// Start declaring an action at `addr` with its mandatory presentation —
     /// the inline English `name_en` and `description_en`, whose catalogue keys
     /// are derived from the address (§3.3, §8.1). The invoke body is supplied
@@ -318,10 +328,23 @@ pub struct ActionBuilder {
     params: ParamSchema,
     enablement: Option<EnablementFn>,
     capability: Capability,
+    scope: ActionScope,
+    policy: BindingPolicy,
     search_meta: SearchMeta,
 }
 
 impl ActionBuilder {
+    #[must_use]
+    pub fn scope(mut self, scope: ActionScope) -> Self {
+        self.scope = scope;
+        self
+    }
+    #[must_use]
+    pub fn policy(mut self, policy: BindingPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
     fn new(addr: ActionAddr, name_en: &'static str, description_en: &'static str) -> Self {
         let name = Msg::for_action(&addr, "name", name_en);
         let description = Msg::for_action(&addr, "description", description_en);
@@ -334,6 +357,8 @@ impl ActionBuilder {
             params: ParamSchema::empty(),
             enablement: None,
             capability: Capability::Safe,
+            scope: ActionScope::everywhere(),
+            policy: BindingPolicy::default(),
             search_meta: SearchMeta::default(),
         }
     }
@@ -463,103 +488,12 @@ impl ActionBuilder {
             enablement,
             invoke: Box::new(body),
             capability: self.capability,
+            scope: self.scope,
+            policy: self.policy,
             search_meta: self.search_meta,
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::invoke::InvokeOutcome;
-
-    fn addr() -> ActionAddr {
-        ActionAddr::parse("action://vibe.tree/copy.markdown").unwrap()
-    }
-
-    fn minimal() -> ActionBuilder {
-        Action::builder(
-            addr(),
-            "Copy as Markdown",
-            "Copy the selected node as a Markdown link",
-        )
-    }
-
-    #[test]
-    fn builder_produces_a_well_formed_action() {
-        let action = minimal()
-            .build(|_c, _v| Box::pin(async { Ok(InvokeOutcome::Done) }))
-            .unwrap();
-        assert_eq!(action.addr(), &addr());
-        assert_eq!(
-            action.presentation().name().default_en(),
-            "Copy as Markdown"
-        );
-        assert_eq!(action.capability(), Capability::Safe); // default
-        assert!(action.params().is_empty());
-    }
-
-    #[test]
-    fn name_key_is_derived_from_the_address() {
-        let action = minimal()
-            .build(|_c, _v| Box::pin(async { Ok(InvokeOutcome::Done) }))
-            .unwrap();
-        assert_eq!(
-            action.presentation().name().key().as_str(),
-            "action.vibe.tree/copy.markdown.name"
-        );
-        assert_eq!(
-            action.presentation().description().key().as_str(),
-            "action.vibe.tree/copy.markdown.description"
-        );
-    }
-
-    // Presence of name/description/invoke is now enforced by the construction
-    // signature, so the absence tests (MissingName / MissingDescription /
-    // MissingInvoke) are gone — only the value check (EmptyPresentation) is
-    // exercised below.
-
-    #[test]
-    fn build_rejects_an_empty_name() {
-        let err = Action::builder(addr(), "   ", "desc")
-            .build(|_c, _v| Box::pin(async { Ok(InvokeOutcome::Done) }))
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            ActionBuildError::EmptyPresentation { field: "name", .. }
-        ));
-    }
-
-    #[test]
-    fn build_rejects_an_empty_description() {
-        let err = Action::builder(addr(), "Copy", "   ")
-            .build(|_c, _v| Box::pin(async { Ok(InvokeOutcome::Done) }))
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            ActionBuildError::EmptyPresentation {
-                field: "description",
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn resolve_produces_an_immutable_snapshot() {
-        let action = minimal()
-            .build(|_c, _v| Box::pin(async { Ok(InvokeOutcome::Done) }))
-            .unwrap();
-        let cat = Catalogue::new("en");
-        let snap = action.resolve(&Ctx::new(), &cat);
-        assert_eq!(snap.addr, addr());
-        assert_eq!(snap.name.value(), "Copy as Markdown");
-        assert_eq!(snap.name.original_en(), "Copy as Markdown");
-        assert!(snap.enablement.enabled); // default predicate
-    }
-
-    #[test]
-    fn capabilities_are_ordered() {
-        assert!(Capability::Safe < Capability::Mutating);
-        assert!(Capability::Mutating < Capability::Dangerous);
-    }
-}
+mod tests;

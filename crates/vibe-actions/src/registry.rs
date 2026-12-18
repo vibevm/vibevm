@@ -26,6 +26,17 @@ use crate::address::ActionAddr;
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-actions/PROP-039#registry-collision"
 )]
 pub enum RegistryError {
+    #[error("invalid extension namespace: {0}")]
+    InvalidNamespace(#[from] crate::AddrError),
+    #[error("action {addr} must belong to {expected_prefix} or a subgroup")]
+    NamespaceViolation {
+        addr: ActionAddr,
+        expected_prefix: String,
+    },
+    #[error("extension action {addr} cannot be protected")]
+    ProtectedExtensionAction { addr: ActionAddr },
+    #[error("illegible extension action {addr}: {reason}")]
+    IllegibleExtensionAction { addr: ActionAddr, reason: String },
     /// A `(group, name)` was registered twice — the incumbent and newcomer are
     /// both named (§4.1).
     #[error(

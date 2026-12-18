@@ -66,7 +66,7 @@ impl fmt::Display for ReachabilityViolation {
 /// Classify a presentation string, returning *why* it is illegible — or `None`
 /// when it is acceptable. Rejects empty / whitespace-only text and a leading
 /// `TODO` / `FIXME` / `xxx` placeholder token (case-insensitive).
-fn illegible_reason(text: &str) -> Option<&'static str> {
+pub(crate) fn illegible_reason(text: &str) -> Option<&'static str> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Some("empty or whitespace-only");
