@@ -102,7 +102,8 @@ impl ShortcutsView {
         put(buf, Rect::new(x + 2, y, w - 2, 1), title, t.accent());
         y += 1;
         let toggle = match (self.press, ascii) {
-            (true, _) => l.tr("[Search | Tab]", "[Поиск | Tab]"),
+            (true, false) => l.tr("[Search · Tab]", "[Поиск · Tab]"),
+            (true, true) => l.tr("[Search | Tab]", "[Поиск | Tab]"),
             (false, true) => l.tr("[Press keys | Tab]", "[Нажать | Tab]"),
             _ => l.tr("[Press keys · Tab]", "[Нажать · Tab]"),
         };
@@ -150,19 +151,26 @@ impl ShortcutsView {
         let hint = if modal {
             l.tr(
                 "Enter Run | Tab/Alt+K Press keys | F1 Search Everywhere | Esc Close",
-                "Enter Пуск | Tab/Alt+K Нажать | F1 Поиск везде | Esc Закрыть",
+                "Enter Выполнить | Tab/Alt+K Нажать | F1 Поиск везде | Esc Закрыть",
             )
         } else {
             l.tr(
-                "Read-only | Tab/Alt+K Keys | Esc Back",
+                "Read-only | Tab/Alt+K Press keys | Esc Back",
                 "Только чтение | Tab/Alt+K Клавиши | Esc Назад",
             )
         };
-        put(buf, line(bottom), hint, t.dim());
+        let footer = |text: &'static str| {
+            if ascii {
+                std::borrow::Cow::Borrowed(text)
+            } else {
+                std::borrow::Cow::Owned(text.replace(" | ", " · "))
+            }
+        };
+        put(buf, line(bottom), &footer(hint), t.dim());
         bottom -= 1;
         if modal && f.height >= 24 && self.query.is_empty() {
             if self.screen == Some(Screen::Files) {
-                put(buf,line(bottom),l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown"),t.dim());
+                put(buf,line(bottom),&footer(l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown")),t.dim());
                 bottom -= 1;
             }
             if self.screen == Some(Screen::Branches) && !ascii {

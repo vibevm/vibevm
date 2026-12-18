@@ -194,7 +194,7 @@ fn settings_page_is_read_only() {
     );
     let text = snapshot_headless(&mut app, 80, 24, &[]).unwrap();
     assert_action_width(&text);
-    assert!(text.contains("Read-only |"));
+    assert!(text.contains("Read-only ·"));
     select(&mut app.help.page, "core", "screen.files");
     send(&mut app, key(K::Enter));
     assert_eq!(app.active, Screen::Settings);
@@ -278,6 +278,49 @@ fn authored_order_and_complete_wide_scopes() {
                     .map(|x| buf[(x, y)].symbol())
                     .collect();
                 assert!(text.trim_end().ends_with(&scope), "{scope}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tier_separators_and_localized_details() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let (_root, mut app) = fixture(Screen::Files);
+    for (tier, sep, wrong) in [(Tier::T3, " · ", "|"), (Tier::T0, " | ", "·")] {
+        app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        for lang in [UiLang::En, UiLang::Ru] {
+            app.lang = lang;
+            for host in [ShortcutsHost::HelpModal, ShortcutsHost::SettingsPage] {
+                let mut v = ShortcutsView::new(&app, host);
+                v.set_query("ctrl+x");
+                select(&mut v, "vibe.files", "preview");
+                let badge = lang.tr("Read-only", "Только чтение");
+                let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+                v.draw(buf.area, &mut buf, &app.theme, lang);
+                let line = |y| {
+                    (v.frame.x + 1..v.frame.right() - 1)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                };
+                assert_eq!(line(v.frame.bottom() - 3).trim(), badge);
+                let footer = line(v.frame.bottom() - 2);
+                let start = if host == ShortcutsHost::HelpModal {
+                    lang.tr("Enter Run", "Enter Выполнить")
+                } else {
+                    badge
+                };
+                assert!(
+                    footer.trim().starts_with(&format!("{start}{sep}Tab/Alt+K")),
+                    "{footer}"
+                );
+                assert!(!footer.contains(wrong));
+                v.press = true;
+                v.draw(buf.area, &mut buf, &app.theme, lang);
+                let button: String = (v.toggle.x..v.toggle.right())
+                    .map(|x| buf[(x, v.toggle.y)].symbol())
+                    .collect();
+                assert_eq!(button, format!("[{}{sep}Tab]", lang.tr("Search", "Поиск")));
             }
         }
     }

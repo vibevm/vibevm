@@ -131,7 +131,7 @@ impl WorkspaceActionBundle {
     pub fn policy_badge(&self, addr: &ActionAddr, lang: UiLang) -> Option<&'static str> {
         (self.registry.get(addr)?.policy() == BindingPolicy::ReadOnly
             && self.is_two_key_chord(addr))
-        .then(|| lang.tr("read-only", "только чтение"))
+        .then(|| lang.tr("Read-only", "Только чтение"))
     }
     pub fn shadow_note(&self, addr: &ActionAddr, lang: UiLang) -> Option<String> {
         let (en, ru) = match (addr.group(), addr.name()) {
