@@ -21,7 +21,7 @@ specmark::scope!(
 
 use vibe_actions::{
     Action, ActionAddr, Capability, Ctx, Enablement, InvokeOutcome, Key, KeyCode, KeyModifiers,
-    Keymap, ParamValues, Registry, SearchMeta,
+    Keymap, Registry, SearchMeta,
 };
 
 /// The enablement snapshot a `vibe.prefs` action reads (PROP-039 §6.2, the
@@ -296,17 +296,13 @@ pub fn parse_key(s: &str) -> Option<Key> {
 /// `#as-keymap`). Each entry's `key` string is parsed into a [`Key`] and bound
 /// to its address with default weight. Entries whose key fails to parse are
 /// skipped — the catalogue is asserted valid in tests, so the skip never fires.
-pub fn build_keymap() -> Keymap {
-    let mut km = Keymap::new();
-    for spec in PREFS_ACTIONS {
-        let Ok(addr) = ActionAddr::parse(spec.addr) else {
-            continue;
-        };
-        if let Some(key) = parse_key(spec.key) {
-            km.bind([key], addr, ParamValues::new(), 0);
-        }
-    }
-    km
+pub fn build_keymap() -> &'static Keymap {
+    static MAP: std::sync::LazyLock<Keymap> = std::sync::LazyLock::new(|| {
+        crate::commands::workspace_tui::actions_catalog::surface_keymap(
+            PREFS_ACTIONS.iter().map(|a| a.addr),
+        )
+    });
+    &MAP
 }
 
 #[cfg(test)]
@@ -451,11 +447,19 @@ mod tests {
     fn build_keymap_binds_every_action_and_resolves_each_by_key() {
         use vibe_actions::Match;
         let km = build_keymap();
-        assert_eq!(
-            km.bindings().len(),
-            PREFS_ACTIONS.len(),
-            "one binding per catalogue entry"
-        );
+        let bundle =
+            crate::commands::workspace_tui::actions_catalog::WorkspaceActionBundle::build();
+        for entry in PREFS_ACTIONS {
+            let addr = ActionAddr::parse(entry.addr).unwrap();
+            assert!(bundle.registry.check_ref(&addr));
+            let keys = |map: &Keymap| {
+                map.bindings_for(&addr)
+                    .iter()
+                    .map(|b| b.chord.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(keys(km), keys(&bundle.keymap));
+        }
         for spec in PREFS_ACTIONS {
             let key = parse_key(spec.key).unwrap_or_else(|| panic!("parses {}", spec.key));
             let addr = ActionAddr::parse(spec.addr).unwrap_or_else(|e| panic!("{e}"));

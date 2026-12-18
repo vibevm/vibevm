@@ -6,7 +6,7 @@ use super::{
 };
 use crate::commands::tree::tui::ui::Window;
 use ratatui_core::text::{Line, Span};
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
 
 #[derive(Default)]
 pub(super) struct Navigation {
@@ -256,11 +256,9 @@ impl WorkspaceApp {
             }
             return Ok(Some(Control::Changed));
         }
-        let trigger = matches!((k.code, k.modifiers), (KeyCode::F(1), KeyModifiers::NONE));
-        let trigger = trigger
-            || (matches!(k.code, KeyCode::Char('p' | 'P'))
-                && (k.modifiers == KeyModifiers::CONTROL
-                    || k.modifiers == (KeyModifiers::CONTROL | KeyModifiers::SHIFT)));
+        let trigger = self
+            .shell_action(event, false)
+            .is_some_and(|a| a.name() == "search");
         if trigger && k.kind == KeyEventKind::Press {
             if captures && !(self.active == Screen::Repos && self.repos.palette_allowed()) {
                 return Ok(None);

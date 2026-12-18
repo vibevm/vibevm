@@ -2,7 +2,6 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{PathBuf, UiLang};
 use crate::commands::tree::tui::{settings::keyboard_layout::EffectiveLayoutMap, theme::Role};
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as M};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Screen {
@@ -205,20 +204,4 @@ pub(crate) fn normalize_command_char(c: char) -> char {
             en[i] as char
         }
     })
-}
-pub(super) fn toggle_chord(k: KeyEvent) -> bool {
-    if k.kind != KeyEventKind::Press {
-        return false;
-    }
-    if k.code == KeyCode::F(11) {
-        return k.modifiers.is_empty();
-    }
-    let KeyCode::Char(c) = k.code else {
-        return false;
-    };
-    let c = normalize_command_char(c);
-    matches!(c, 'z' | 'Z')
-        && (k.modifiers == (M::CONTROL | M::SHIFT)
-            || k.modifiers == M::ALT
-            || c == 'Z' && (k.modifiers == M::CONTROL || k.modifiers == (M::ALT | M::SHIFT)))
 }

@@ -126,7 +126,9 @@ impl WorkspaceApp {
         if key.kind != KeyEventKind::Press || captures || self.is_selector() {
             return None;
         }
-        let back = key.code == KeyCode::Backspace && key.modifiers == M::ALT;
+        let back = self
+            .shell_action(&Event::Key(key), false)
+            .is_some_and(|a| a.name() == "return");
         let escape = key.code == KeyCode::Esc
             && key.modifiers == M::NONE
             && self.return_stack.peek().is_some_and(|f| {

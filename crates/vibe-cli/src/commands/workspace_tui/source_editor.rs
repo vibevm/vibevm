@@ -258,28 +258,34 @@ impl SourceEditor {
         if key.kind == KeyEventKind::Release {
             return Keep;
         }
-        match (key.code, key.modifiers) {
-            (K::Left, M::ALT) => return NavigateBack,
-            (K::Right, M::ALT) => return NavigateForward,
-            (K::Char('e' | 'E'), M::ALT) => return NavigateLastEdit,
+        let binding = super::actions_catalog::editor_action(key);
+        let name = binding.as_ref().map(|(addr, _)| addr.name());
+        match name {
+            Some("back") => return NavigateBack,
+            Some("forward") => return NavigateForward,
+            Some("last.edit.location") => return NavigateLastEdit,
             _ => {}
         }
         if let Some(overlay) = self.overlay.take() {
             return self.overlay_key(overlay, key);
         }
-        match (key.code, key.modifiers) {
-            (K::F(9), M::NONE) => {
+        match name {
+            Some("menu") => {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
             }
-            (K::F(10) | K::Esc, M::NONE) | (K::Char('w'), M::CONTROL) => return self.close(),
+            Some("close") => return self.close(),
             _ => {}
         }
         let version = self.document().version();
-        let action = self.widget.handle_key(KeyStroke {
-            code: key.code,
-            modifiers: key.modifiers,
-        });
+        let action = if let Some((_, Some(cmd))) = binding {
+            self.widget.execute(cmd)
+        } else {
+            self.widget.handle_key(KeyStroke {
+                code: key.code,
+                modifiers: key.modifiers,
+            })
+        };
         if self.document().version() != version {
             self.reveal_cursor();
             self.syntax_edited();

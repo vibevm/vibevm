@@ -175,6 +175,8 @@ fn handle_input(
     if matches!(event, Event::FocusGained | Event::FocusLost) {
         return Ok(Control::Continue);
     }
+    let resolved = app.shell_action(event, double_shift);
+    let action = resolved.as_ref().map(|a| a.name());
     if !app.navigation_open()
         && (app.file_edit_open() || app.embedded_focused() || app.active == Screen::Files)
         && !app.jobs_open()
@@ -183,9 +185,7 @@ fn handle_input(
         && !app.composer_open()
         && app.project_picker.is_none()
     {
-        if double_shift
-            || matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && matches!((k.code,k.modifiers),(KeyCode::F(1),KeyModifiers::NONE)|(KeyCode::Char('p'),KeyModifiers::CONTROL)))
-        {
+        if action == Some("search") {
             let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
                 KeyCode::F(1),
                 KeyModifiers::NONE,
@@ -195,8 +195,7 @@ fn handle_input(
                 .unwrap_or(Control::Changed));
         }
         if app.file_edit_open() {
-            if matches!(event, Event::Key(k) if k.code==KeyCode::F(11) && super::screens::toggle_chord(*k))
-            {
+            if matches!(event, Event::Key(k) if k.code==KeyCode::F(11) && action==Some("zen")) {
                 app.toggle_mode();
                 return Ok(Control::Changed);
             }
@@ -207,7 +206,7 @@ fn handle_input(
             return Ok(Control::Changed);
         }
     }
-    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('o') && k.modifiers == KeyModifiers::CONTROL)
+    if action == Some("subshell")
         && let Some(result) = super::subshell::handle_ctrl_o(app)
     {
         return Ok(result);
@@ -317,7 +316,7 @@ fn handle_input(
     if app.active == Screen::Files && matches!(event, Event::Paste(_)) && !app.navigation_open() {
         return Ok(app.file_input(event));
     }
-    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('k') && k.modifiers == KeyModifiers::CONTROL)
+    if action == Some("commit")
         && !app.navigation_open()
         && !app.help.open
         && !app.jobs_open()
@@ -374,7 +373,7 @@ fn handle_input(
     } else {
         event
     };
-    if double_shift && !captures {
+    if double_shift && action == Some("search") && !captures {
         let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
             KeyCode::F(1),
             KeyModifiers::NONE,
@@ -387,7 +386,7 @@ fn handle_input(
         return Ok(result);
     }
     if let Event::Key(key) = event {
-        if !captures && super::screens::toggle_chord(*key) {
+        if !captures && action == Some("zen") {
             app.toggle_mode();
             return Ok(Control::Changed);
         }
@@ -409,29 +408,20 @@ fn handle_input(
         }
         if !app.is_selector()
             && key.kind == KeyEventKind::Press
-            && key.code == KeyCode::Char('C')
-            && !key
-                .modifiers
-                .intersects(KeyModifiers::ALT | KeyModifiers::CONTROL)
+            && action == Some("cache")
             && ((app.active == Screen::Network && !captures && app.tg.telegram_selected())
                 || (app.active == Screen::Repos && app.repos.cache_shortcut_available()))
         {
             app.open_cache();
             return Ok(Control::Changed);
         }
-        if !captures
-            && key.kind == KeyEventKind::Press
-            && key.code == KeyCode::Char('?')
-            && !key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
+        if !captures && action == Some("shortcuts") {
             app.help.open = true;
             return Ok(Control::Changed);
         }
         if !captures && key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::ALT {
-            let intent = match key.code {
-                KeyCode::Char('5') if app.active == Screen::Tree => match &app.tree_origin {
+            let intent = match action {
+                Some("screen.worktrees") if app.active == Screen::Tree => match &app.tree_origin {
                     Some(super::TreeOrigin::Worktrees { common_dir, path }) => {
                         Some(super::NavIntent::FocusWorktree {
                             common_dir: common_dir.clone(),
@@ -440,7 +430,7 @@ fn handle_input(
                     }
                     _ => None,
                 },
-                KeyCode::Char('w') => {
+                Some("containing") => {
                     if let Some(row) = app.checkouts.containing(&app.root) {
                         Some(row.intent())
                     } else {
@@ -456,36 +446,12 @@ fn handle_input(
             }
         }
         if !captures {
-            if !app.is_selector()
-                && key.code == KeyCode::Char('o')
-                && key.modifiers == KeyModifiers::CONTROL
-                && matches!(
-                    app.active,
-                    Screen::Tree | Screen::Repos | Screen::Contribute
-                )
-            {
+            if !app.is_selector() && action == Some("picker") {
                 app.project_picker = Some(Default::default());
                 return Ok(Control::Changed);
             }
-            let target =
-                super::keyboard_modal::resolve_header_screen(app, *key, hint).or_else(|| {
-                    match (key.code, key.modifiers) {
-                        (KeyCode::Char(c), KeyModifiers::ALT) => {
-                            Screen::from_unshifted_digit(c, app.active)
-                        }
-                        (KeyCode::F(9), KeyModifiers::NONE)
-                            if !app.active.is_slot_screen() && !app.embedded_focused() =>
-                        {
-                            Some(Screen::Settings)
-                        }
-                        (KeyCode::F(4), KeyModifiers::NONE)
-                            if !app.active.is_slot_screen() && !app.embedded_focused() =>
-                        {
-                            Some(app.active.next(app.tree.is_some()))
-                        }
-                        _ => None,
-                    }
-                });
+            let layout = super::keyboard_modal::resolve_header_screen(app, *key, hint);
+            let target = app.header_target(layout, action);
             if let Some(target) = target {
                 app.navigate(target, super::NavIntent::Plain);
                 return Ok(Control::Changed);

@@ -54,23 +54,20 @@ mod task_runner;
 mod tests_cross_nav;
 mod tg;
 pub(crate) mod tui_store;
-
+use super::tg_i18n::{UiLang, current_lang};
+use super::tree::model::PackageTree;
+use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
 use super::tree::tui::{
     settings::ui_prefs::{EditorPrefs, read_editor_prefs},
     ui::editor::{
         EditLocationStack, EditorPosition, HistorySink, NavigationStack, NoopHistorySink,
     },
 };
-use std::{path::PathBuf, sync::Arc, time::Duration};
-
 use anyhow::Result;
 use rat_salsa::Control;
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::Event;
-
-use super::tg_i18n::{UiLang, current_lang};
-use super::tree::model::PackageTree;
-use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 mod dir_prober;
 mod event_loop;
@@ -109,6 +106,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    pub(crate) actions: actions_catalog::WorkspaceActionBundle,
     pub(super) log: log::LogScreenState,
     commit: commit::CommitScreenState,
     contrib: contrib::ContribState,
@@ -310,6 +308,7 @@ impl WorkspaceApp {
         }
         let mut app = Self {
             purpose: Purpose::Browse,
+            actions: actions_catalog::WorkspaceActionBundle::build(),
             commit: Default::default(),
             log: Default::default(),
             active,

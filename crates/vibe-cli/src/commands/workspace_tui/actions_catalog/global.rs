@@ -54,7 +54,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
             id,
             a.name,
             ru,
-            a.key,
+            if a.key == "F" { "Shift+F" } else { a.key },
             a.capability,
         );
     }
