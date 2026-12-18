@@ -26,12 +26,33 @@ const SERVE: &str = "org.example/editor@1.0.0#serve";
 const EDIT: &str = "org.example/editor@1.0.0#edit";
 const EDIT_NEXT: &str = "org.example/editor@1.1.0#edit";
 
-/// A PNG signature and `IHDR` chunk declaring a square of `size` pixels.
-fn png(size: u32) -> Vec<u8> {
-    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-    bytes.extend(size.to_be_bytes());
-    bytes.extend(size.to_be_bytes());
-    bytes.extend([8, 6, 0, 0, 0]);
+/// A solid white 256×256 RGBA icon, with unfiltered rows.
+fn png() -> Vec<u8> {
+    use flate2::{Compression, Crc, write::ZlibEncoder};
+    use std::io::Write;
+
+    fn chunk(bytes: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        let mut crc = Crc::new();
+        crc.update(kind);
+        crc.update(data);
+        bytes.extend((data.len() as u32).to_be_bytes());
+        bytes.extend(kind);
+        bytes.extend(data);
+        bytes.extend(crc.sum().to_be_bytes());
+    }
+
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = 256u32.to_be_bytes().repeat(2);
+    header.extend([8, 6, 0, 0, 0]);
+    chunk(&mut bytes, b"IHDR", &header);
+    let mut row = [255; 1 + 256 * 4];
+    row[0] = 0;
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    for _ in 0..256 {
+        encoder.write_all(&row).unwrap();
+    }
+    chunk(&mut bytes, b"IDAT", &encoder.finish().unwrap());
+    chunk(&mut bytes, b"IEND", &[]);
     bytes
 }
 
@@ -65,7 +86,7 @@ fn package(apps: &AppRegistry, version: &str) {
     .unwrap();
     fs::create_dir_all(dir.join("icons")).unwrap();
     fs::write(dir.join("icons/edit.svg"), "<svg/>").unwrap();
-    fs::write(dir.join("icons/edit-256.png"), png(256)).unwrap();
+    fs::write(dir.join("icons/edit-256.png"), png()).unwrap();
     script(&dir.join("payload/bin/edit"), "echo EDIT_RAN");
     // `exec` keeps one process, so the recorded pid is the sleeper itself.
     script(&dir.join("payload/bin/serve"), "exec sleep 60");
@@ -221,6 +242,19 @@ fn the_system_projection_writes_desktop_files_and_icons_and_removes_them() {
     assert_eq!(entries[0]["paths"][0], desktop.display().to_string());
     assert!(!desktop.exists(), "a dry run writes nothing");
 
+    // A plausible IHDR alone must not pass the launcher's icon decoder.
+    let icon = apps
+        .settings()
+        .join("applications/icons/org.example.editor@1.0.0/icons/edit-256.png");
+    let valid = fs::read(&icon).unwrap();
+    fs::write(&icon, &valid[..29]).unwrap();
+    let error = failed(&project(&["--export-system", "--json"]));
+    assert!(
+        error.contains("invalid icon asset") && error.contains("edit-256.png"),
+        "{error}"
+    );
+    fs::write(&icon, valid).unwrap();
+
     let written = json(&project(&["--export-system", "--json"]));
     assert_eq!(written["dry_run"], false);
     let text = fs::read_to_string(&desktop).unwrap();
@@ -231,9 +265,16 @@ fn the_system_projection_writes_desktop_files_and_icons_and_removes_them() {
         "{text}"
     );
     assert!(text.contains("\nCategories=Development;\n"), "{text}");
+    let runner = apps
+        .settings()
+        .join("applications/launchers/org.example-editor-edit");
     assert!(
-        text.contains("app start -g --json \"org.example/editor#edit\"\n"),
-        "the entry starts the current version detached: {text}"
+        text.contains(&format!("\nExec={}\n", runner.display())),
+        "{text}"
+    );
+    assert_ne!(
+        fs::metadata(&runner).unwrap().permissions().mode() & 0o111,
+        0
     );
     assert!(
         ok(&apps.vibe(&["app", "start", "-g", "org.example/editor#edit"])).contains("EDIT_RAN"),
@@ -246,7 +287,7 @@ fn the_system_projection_writes_desktop_files_and_icons_and_removes_them() {
     ok(&apps.vibe(&["app", "launcher", "-g", EDIT, "--hide"]));
     let pruned = json(&project(&["--export-system", "--json"]));
     assert_eq!(pruned["entries"], serde_json::json!([]));
-    assert!(!desktop.exists() && !png.exists() && !svg.exists());
+    assert!(!desktop.exists() && !runner.exists() && !png.exists() && !svg.exists());
     ok(&apps.vibe(&["app", "launcher", "-g", EDIT, "--show"]));
     ok(&project(&["--export-system"]));
     assert!(desktop.is_file());
@@ -258,15 +299,15 @@ fn the_system_projection_writes_desktop_files_and_icons_and_removes_them() {
         .iter()
         .map(|path| path.as_str().unwrap())
         .collect();
-    assert_eq!(gone.len(), 3, "{removed}");
-    assert!(!desktop.exists() && !png.exists() && !svg.exists());
+    assert_eq!(gone.len(), 4, "{removed}");
+    assert!(!desktop.exists() && !runner.exists() && !png.exists() && !svg.exists());
     assert!(!apps.settings().join("applications/exported.json").exists());
 
     // An uninstall removes what an export wrote for the package.
     ok(&project(&["--export-system"]));
     assert!(desktop.is_file());
     ok(&apps.vibe(&["uninstall", "-g", "org.example/editor@1.0.0"]));
-    assert!(!desktop.exists() && !png.exists() && !svg.exists());
+    assert!(!desktop.exists() && !runner.exists() && !png.exists() && !svg.exists());
 }
 
 #[test]
