@@ -93,6 +93,11 @@ pub fn settings_toml_path() -> Option<PathBuf> {
     Some(settings_dir()?.join("settings.toml"))
 }
 
+/// User-local shortcut overrides beside `settings.toml`.
+pub fn keymap_toml_path() -> Option<PathBuf> {
+    Some(settings_dir()?.join("keymap.toml"))
+}
+
 /// The applied site profile (`PROP-019#site-profile`):
 /// `<settings-dir>/site-profile.toml`, written only by `vibe self apply`.
 pub fn site_profile_path() -> Option<PathBuf> {
@@ -193,6 +198,22 @@ pub const USER_PROJECT_DIR: &str = "user-project";
 mod tests {
     use super::*;
     use specmark::verifies;
+
+    #[test]
+    fn keymap_follows_settings_override() {
+        let root = std::env::temp_dir().join("vibe-keymap-settings");
+        if std::env::var_os(SETTINGS_DIR_ENV).as_deref() == Some(root.as_os_str()) {
+            assert_eq!(keymap_toml_path(), Some(root.join("keymap.toml")));
+            return;
+        }
+        // Isolate the override from parallel tests without mutating process state.
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("keymap_follows_settings_override")
+            .env(SETTINGS_DIR_ENV, root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     #[verifies(
