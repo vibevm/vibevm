@@ -62,8 +62,11 @@ pub use invoke::{
     BoxFuture, CancellationToken, GrantedScope, InvokeError, InvokeOutcome, InvokeResult, invoke,
 };
 pub use keymap::{
-    Binding, Conflict, ConflictKind, Key, KeyCode, KeyModifiers, KeyParseError, Keymap, Match,
-    ScopedConflict, format_chord, normalize_key_query, parse_chord, parse_key_token,
+    Binding, BindingValidationError, Conflict, ConflictDisposition, ConflictKind, Key, KeyCode,
+    KeyModifiers, KeyParseError, Keymap, KeymapOverlay, Match, OverlayIssue, OverlayIssueKind,
+    RawBindingEntry, RebindCheck, ScopedConflict, format_chord, is_reserved_capture_key,
+    normalize_key_query, parse_chord, parse_key_token, validate_binding_candidate,
+    validate_general_binding, validate_unbind, would_empty_protected,
 };
 pub use params::{
     ParamError, ParamSchema, ParamSpec, ParamType, ParamValue, ParamValues, validate,

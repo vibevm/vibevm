@@ -25,10 +25,14 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-actions/PROP-039#keymap");
 
 mod conflicts;
+mod overlay;
+#[cfg(test)]
+mod overlay_tests;
 mod parse;
 use crate::address::ActionAddr;
 use crate::params::ParamValues;
 pub use conflicts::*;
+pub use overlay::*;
 pub use parse::*;
 
 /// A modifier-key bitset, abstracted away from any terminal toolkit.
