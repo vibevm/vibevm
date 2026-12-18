@@ -29,6 +29,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "explain",
     "extensions",
     "facts",
+    "files",
     "flow",
     "frame",
     "friends",
@@ -43,6 +44,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "operations",
     "outdated",
     "package",
+    "pkg",
     "prefs",
     "process",
     "progress",
@@ -89,4 +91,5 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "why",
     "workflow",
     "workspace",
+    "wt",
 ];

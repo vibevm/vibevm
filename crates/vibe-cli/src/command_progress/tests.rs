@@ -76,6 +76,22 @@ fn existing_roots_do_not_gain_duplicate_fallback_tasks() {
 }
 
 #[test]
+fn files_pack_and_worktrees_have_distinct_progress_policies() {
+    assert_eq!(
+        parsed_policy(&["vibe", "files"], true),
+        CommandPolicy::Interactive
+    );
+    assert_eq!(
+        parsed_policy(&["vibe", "pkg", "pack", "."], true),
+        CommandPolicy::FiniteFallback("Packing package")
+    );
+    assert_eq!(
+        parsed_policy(&["vibe", "wt"], true),
+        CommandPolicy::TerminalPassthrough
+    );
+}
+
+#[test]
 fn terminal_and_protocol_owners_get_no_generic_fallback() {
     for argv in [
         &["vibe", "mcp", "serve"][..],
