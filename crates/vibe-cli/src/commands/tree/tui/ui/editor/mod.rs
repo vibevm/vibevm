@@ -61,7 +61,10 @@ pub(crate) use self::{
         DecorationAction, DecorationKind, DecorationProvider, DecorationRegistry, DecorationSpan,
         DiagnosticSeverity, RevealPolicy,
     },
-    document::{HistoryEvent, HistorySink, NoopHistorySink, TextDocument},
+    document::{
+        DeletePreflight, HistoryEvent, HistoryOpKind, HistorySink, NoopHistorySink,
+        PreDeleteReport, TextDocument,
+    },
     encoding::{EncodeError, EncodingInfo, Eol, OpenClass},
     gutter::{GutterProvider, LineNumberGutter, LineNumberMode},
     keymap::{KeyStroke, Keymap},

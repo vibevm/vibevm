@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 
-use std::{ops::Range, path::PathBuf};
+use std::{ops::Range, path::PathBuf, sync::Arc};
 
 use ropey::Rope;
 use sha2::{Digest, Sha256};
@@ -13,27 +13,92 @@ use super::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum HistoryOpKind {
+    Delete,
+    Rename,
+    Move,
+    Copy,
+    Extract,
+    ExternalEditor,
+    Shell,
+    Create,
+    Chmod,
+    Link,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HistoryEvent {
     Opened {
         path: Option<PathBuf>,
         sha256: [u8; 32],
+        bytes: Option<Arc<[u8]>>,
     },
     Saved {
         path: Option<PathBuf>,
         sha256: [u8; 32],
+        bytes: Option<Arc<[u8]>>,
     },
     ExternalChange {
         path: Option<PathBuf>,
         sha256: [u8; 32],
+        bytes: Option<Arc<[u8]>>,
     },
     PreExternalOp {
+        op: HistoryOpKind,
+        dst: Option<PathBuf>,
+        op_id: Option<String>,
         path: Option<PathBuf>,
         label: String,
     },
+    OpOutcome {
+        op: HistoryOpKind,
+        path: Option<PathBuf>,
+        dst: Option<PathBuf>,
+        op_id: String,
+        committed: bool,
+    },
+}
+#[derive(Debug, Default)]
+pub(crate) struct DeletePreflight {
+    pub total_files: usize,
+    pub excluded_secrets: Vec<PathBuf>,
+    pub excluded_too_large: Vec<PathBuf>,
+    pub excluded_gitignored: Vec<PathBuf>,
+    pub skipped_symlinks: usize,
+    /// Exclusions beyond the per-category preview caps.
+    pub omitted: usize,
+}
+impl DeletePreflight {
+    pub fn has_exclusions(&self) -> bool {
+        self.excluded_total() != 0
+    }
+    pub fn excluded_total(&self) -> usize {
+        self.excluded_secrets.len()
+            + self.excluded_too_large.len()
+            + self.excluded_gitignored.len()
+            + self.skipped_symlinks
+            + self.omitted
+    }
+}
+#[derive(Debug, Default)]
+pub(crate) struct PreDeleteReport {
+    pub op_id: String,
+    pub saved_files: usize,
+    pub excluded_secrets: usize,
+    pub excluded_too_large: usize,
+    pub excluded_gitignored: usize,
+    pub restore_command: Option<String>,
 }
 
 pub(crate) trait HistorySink: Send + Sync {
     fn record(&self, event: HistoryEvent);
+    fn preflight_delete(&self, _paths: &[PathBuf]) -> DeletePreflight {
+        DeletePreflight::default()
+    }
+    fn capture_before_delete(&self, _paths: &[PathBuf]) -> Result<PreDeleteReport, String> {
+        Ok(PreDeleteReport::default())
+    }
+    fn flush(&self) {}
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -325,16 +390,40 @@ impl TextDocument {
     }
 
     pub(crate) fn notify_opened(&self, sink: &dyn HistorySink) {
+        if let Ok(bytes) = self.to_bytes() {
+            self.notify_opened_bytes(sink, bytes.into());
+        } else {
+            sink.record(HistoryEvent::Opened {
+                path: self.path.clone(),
+                sha256: self.sha256_digest(),
+                bytes: None,
+            });
+        }
+    }
+    pub(crate) fn notify_opened_bytes(&self, sink: &dyn HistorySink, raw: Arc<[u8]>) {
         sink.record(HistoryEvent::Opened {
             path: self.path.clone(),
-            sha256: self.sha256_digest(),
+            sha256: Sha256::digest(&raw).into(),
+            bytes: Some(raw),
         });
     }
 
     pub(crate) fn notify_saved(&self, sink: &dyn HistorySink) {
+        if let Ok(bytes) = self.to_bytes() {
+            self.notify_saved_bytes(sink, bytes.into());
+        } else {
+            sink.record(HistoryEvent::Saved {
+                path: self.path.clone(),
+                sha256: self.sha256_digest(),
+                bytes: None,
+            });
+        }
+    }
+    pub(crate) fn notify_saved_bytes(&self, sink: &dyn HistorySink, raw: Arc<[u8]>) {
         sink.record(HistoryEvent::Saved {
             path: self.path.clone(),
-            sha256: self.sha256_digest(),
+            sha256: Sha256::digest(&raw).into(),
+            bytes: Some(raw),
         });
     }
 }

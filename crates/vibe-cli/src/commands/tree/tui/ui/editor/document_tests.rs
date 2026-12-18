@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -100,7 +101,10 @@ fn selection_set_merges_overlaps_and_undo_redo_updates_rope_and_history_sink() {
     let recorded = events.lock().expect("lock");
     assert_eq!(recorded.len(), 2);
     assert!(matches!(recorded[0], HistoryEvent::Opened { .. }));
-    assert!(matches!(recorded[1], HistoryEvent::Saved { .. }));
+    assert!(matches!(
+        recorded[1],
+        HistoryEvent::Saved { bytes: Some(_), .. }
+    ));
 }
 
 #[test]

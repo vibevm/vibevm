@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     fs,
     sync::{Arc, Mutex, atomic::AtomicBool},
@@ -6,7 +7,7 @@ use std::{
 use tempfile::tempdir;
 
 use super::{ConflictChoice, FsOp, TransferKind, TransferPlan, run_shell_command_with_sink};
-use crate::commands::tree::tui::ui::editor::{HistoryEvent, HistorySink};
+use crate::commands::tree::tui::ui::editor::{HistoryEvent, HistoryOpKind, HistorySink};
 
 struct SpySink(Arc<Mutex<Vec<HistoryEvent>>>);
 
@@ -57,7 +58,7 @@ fn fs_ops_and_transfer_plan_emit_pre_external_op_only_when_approved() {
     assert_eq!(events.lock().expect("lock").len(), 1);
     assert!(matches!(
         &events.lock().expect("lock")[0],
-        HistoryEvent::PreExternalOp { path: Some(p), .. } if p == &dst
+        HistoryEvent::PreExternalOp { op:HistoryOpKind::Copy, path: Some(p), .. } if p == &dst
     ));
 
     // Rename, Delete, and Shell command record PreExternalOp before mutating.

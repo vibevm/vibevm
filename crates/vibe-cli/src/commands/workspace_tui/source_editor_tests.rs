@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     fs,
     sync::{Arc, Mutex},
@@ -100,7 +101,7 @@ fn f4_opens_source_editor_persists_minimap_toggle_nav_stack_and_history_sink() {
         assert!(
             recorded
                 .iter()
-                .any(|e| matches!(e, HistoryEvent::Saved { .. }))
+                .any(|e| matches!(e, HistoryEvent::Saved { bytes:Some(raw), .. } if raw.as_ref()==saved_disk.as_bytes()))
         );
     }
 

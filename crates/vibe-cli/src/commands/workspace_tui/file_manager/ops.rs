@@ -2,7 +2,9 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{native, ops_guard as guard};
-use crate::commands::tree::tui::ui::editor::{HistoryEvent, HistorySink, NoopHistorySink};
+use crate::commands::tree::tui::ui::editor::{
+    HistoryEvent, HistoryOpKind as Op, HistorySink, NoopHistorySink,
+};
 use anyhow::{Context, Result, ensure};
 use std::{
     ffi::OsString,
@@ -25,8 +27,11 @@ pub(crate) enum FsOp {
     Mkdir(PathBuf, OsString),
     Delete(Vec<PathBuf>),
 }
-fn pre_op(sink: &dyn HistorySink, path: &Path, label: impl Into<String>) {
+fn pre_op(sink: &dyn HistorySink, path: &Path, op: Op, label: impl Into<String>) {
     sink.record(HistoryEvent::PreExternalOp {
+        op,
+        dst: None,
+        op_id: None,
         path: Some(path.to_owned()),
         label: label.into(),
     });
@@ -40,7 +45,7 @@ impl FsOp {
         match self {
             Self::ExtractArchive(browser, dest_dir) => {
                 guard::parents(&dest_dir)?;
-                pre_op(sink, &dest_dir, "extract");
+                pre_op(sink, &dest_dir, Op::Extract, "extract");
                 browser.extract_selected(&dest_dir)
             }
             Self::MkdirNested(base, rel) => {
@@ -54,14 +59,14 @@ impl FsOp {
             Self::Chmod(path, modal) => {
                 guard::parents(&path)?;
                 guard::check(&path, roots)?;
-                pre_op(sink, &path, "chmod");
+                pre_op(sink, &path, Op::Chmod, "chmod");
                 modal.apply(&path, roots)?;
                 Ok("Permissions updated".into())
             }
             Self::Link(path, modal) => {
                 guard::parents(&path)?;
                 guard::check(&path, roots)?;
-                pre_op(sink, &path, "link");
+                pre_op(sink, &path, Op::Link, "link");
                 modal.apply(&path, roots)?;
                 Ok("Link created".into())
             }
@@ -77,7 +82,7 @@ impl FsOp {
                 let name = n.to_str().context("unsupported directory name")?;
                 let project = vibe_safefs::Project::open(&parent)?;
                 let dir = project.root_dir()?;
-                pre_op(sink, &target, "mkdir");
+                pre_op(sink, &target, Op::Create, "mkdir");
                 dir.create_child_exclusive(name)?;
                 Ok("Directory created".into())
             }
@@ -90,7 +95,7 @@ impl FsOp {
                     "Destination exists: {}",
                     dst.display()
                 );
-                pre_op(sink, &p, "rename");
+                pre_op(sink, &p, Op::Rename, "rename");
                 native::publish(&p, &dst)?;
                 Ok("Renamed".into())
             }
@@ -102,7 +107,7 @@ impl FsOp {
                 for p in paths {
                     guard::check(&p, roots)?;
                     let dst = dir.join(p.file_name().context("missing filename")?);
-                    pre_op(sink, &p, "move");
+                    pre_op(sink, &p, Op::Move, "move");
                     match native::publish(&p, &dst) {
                         Ok(()) => (),
                         Err(e) if native::is_cross_device_error(&e) => {
@@ -126,7 +131,7 @@ impl FsOp {
                     let payload = stage.path().join("payload");
                     let cancel = AtomicBool::new(false);
                     copy(&p, &payload, &cache, &mut stats, (&cancel, false))?;
-                    pre_op(sink, &target, "copy");
+                    pre_op(sink, &target, Op::Copy, "copy");
                     native::publish(&payload, &target)?;
                 }
                 Ok(if stats.reflinked_files > 0 {
@@ -143,7 +148,7 @@ impl FsOp {
                 for p in paths {
                     guard::check(&p, roots)?;
                     let meta = fs::symlink_metadata(&p)?;
-                    pre_op(sink, &p, "delete");
+                    pre_op(sink, &p, Op::Delete, "delete");
                     if is_symlink_or_junction(&meta) {
                         #[cfg(windows)]
                         {
@@ -190,7 +195,7 @@ pub(crate) fn run_shell_command_with_sink(
     let (shell, flag) = ("sh", "-c");
     let (reader, writer) = std::io::pipe()?;
     let stdout = writer.try_clone()?;
-    pre_op(sink, cwd, format!("shell:{cmd}"));
+    pre_op(sink, cwd, Op::Shell, format!("shell:{cmd}"));
     let mut child = Command::new(shell)
         .args([flag, cmd])
         .current_dir(cwd)
@@ -364,7 +369,12 @@ impl TransferPlan {
                 }
                 // EXDEV retries the same destination with a staged payload.
                 if !recorded {
-                    pre_op(sink, &d, if moving { "move" } else { "copy" });
+                    pre_op(
+                        sink,
+                        &d,
+                        if moving { Op::Move } else { Op::Copy },
+                        if moving { "move" } else { "copy" },
+                    );
                     recorded = true;
                 }
                 if occupied {
@@ -428,7 +438,7 @@ fn create_new_file_with_sink(p: &Path, sink: &dyn HistorySink) -> Result<()> {
     guard::parents(p)?;
     guard::relative_subpath(p.file_name().context("No name")?)?;
     ensure!(!guard::exists(p)?, "Destination exists: {}", p.display());
-    pre_op(sink, p, "create");
+    pre_op(sink, p, Op::Create, "create");
     fs::File::create_new(p)?;
     Ok(())
 }

@@ -18,6 +18,7 @@ mod jobs;
 mod keyboard_modal;
 #[cfg(test)]
 mod latency_gate;
+mod local_history_sink;
 pub(crate) mod log;
 mod mouse;
 mod omni;
@@ -463,6 +464,7 @@ impl From<Event> for AppEvent {
 }
 
 fn launch(mut app: WorkspaceApp) -> Result<Option<SelectorChoice>> {
+    app.set_history_sink(Arc::new(local_history_sink::LocalHistorySink::new()));
     let store = tui_store::TuiStoreLayout::discover();
     app.layout = store.clone();
     app.search_fts.worker = search_fts::Worker::start(
