@@ -382,3 +382,20 @@ fn g2a_message_history_picker_and_f2_gitignore_actions() {
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "working\n");
     }
 }
+
+#[test]
+fn shifted_jk_type_in_message_and_jump_in_tree() {
+    let dir = fixture();
+    let mut state = CommitScreenState::default();
+    state.load_sync_for_test(dir.path());
+    let first = state.current_path();
+    state.focus = CommitFocus::Message;
+    key(&mut state, K::Char('J'), M::SHIFT);
+    key(&mut state, K::Char('K'), M::SHIFT);
+    assert_eq!(state.message.text(), "JK");
+    state.focus = CommitFocus::Tree;
+    key(&mut state, K::Char('J'), M::SHIFT);
+    assert_ne!(state.current_path(), first);
+    key(&mut state, K::Char('K'), M::SHIFT);
+    assert_eq!(state.current_path(), first);
+}

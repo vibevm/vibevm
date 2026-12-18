@@ -113,8 +113,6 @@ impl CommitScreenState {
             (K::F(8), M::NONE) if self.focus != CommitFocus::Message => {
                 self.request_rollback(selector, lang);
             }
-            (K::Down, M::ALT) | (K::Char('J'), M::SHIFT) => self.jump_file(true),
-            (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
             (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),
             (K::F(7), M::NONE) if self.focus == CommitFocus::Diff => self.jump_hunk(true),
             (K::Char('K' | 'k'), mods) if mods == (M::CONTROL | M::SHIFT) => {
@@ -157,6 +155,8 @@ impl CommitScreenState {
                 self.overlay = Some(Overlay::Menu(self.menu_indices()[0]))
             }
             _ if self.focus == CommitFocus::Message => self.message.key(*key),
+            (K::Down, M::ALT) | (K::Char('J'), M::SHIFT) => self.jump_file(true),
+            (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
             (K::Char('v'), M::NONE)
                 if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
             {
