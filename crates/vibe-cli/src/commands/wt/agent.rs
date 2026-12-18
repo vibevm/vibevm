@@ -329,15 +329,15 @@ fn launch_inner(ctx: &Context, cwd: &Path, env: &WtEnv, yes: bool, req: Request)
         let settings = crate::commands::app::global::settings_root()?;
         let config = vibe_app::AgentsConfig::load(&settings).map_err(vibe_app::AppError::from)?;
         let launchers = crate::commands::agent::launchers::resolve_all(&settings, &config)?;
-        let names = launchers.iter().map(|l| &l.name).collect::<Vec<_>>();
-        let Some(i) = dialoguer::Select::new()
-            .with_prompt("Launch agent")
-            .items(&names)
-            .interact_opt()?
-        else {
+        let names = launchers
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect::<Vec<_>>();
+        let choices = crate::output::prompts::named(&names);
+        let Some(i) = crate::output::prompts::choose_opt("Launch agent", &choices, 0)? else {
             return Ok(0);
         };
-        request.name = Some(names[i].clone());
+        request.name = Some(launchers[i].name.clone());
     }
     let active_agent_lease = vibe_wt::lease::acquire_agent_session_lease(
         &repo.git_common_dir,
