@@ -44,6 +44,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "deletemessages", "Delete package messages", "Удалить сообщения пакета", "X", Dangerous;
     }
     rows! {b,SCOPE_NETWORK,"vibe.network";
+        "clear.filter", "Clear filter", "Очистить фильтр", "Esc", Safe;
         "up", "Previous connection", "Предыдущее подключение", "Up,k", Safe;
         "down", "Next connection", "Следующее подключение", "Down,j", Safe;
         "first", "First connection", "Первое подключение", "Home", Safe;

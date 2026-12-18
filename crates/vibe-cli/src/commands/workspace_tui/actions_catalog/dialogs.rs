@@ -53,6 +53,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "copy", "Copy shared link", "Копировать ссылку", "Enter,c", Safe;
     }
     rows! {b,SCOPE_MODALS_FIND,"vibe.modals.find";
+        "field", "Switch replace field", "Сменить поле замены", "Tab", Safe;
         "next", "Next match", "Следующее совпадение", "Enter,F3", Safe;
         "prev", "Previous match", "Предыдущее совпадение", "Shift+F3,Up", Safe;
         "all", "Replace all", "Заменить всё", "Alt+A", Mutating;
@@ -65,6 +66,10 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "cancel", "Cancel closing", "Отменить закрытие", "c,Esc", Safe;
     }
     rows! {b,SCOPE_FILES_VIEWER,"vibe.files.viewer";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
         "goto", "Go to position", "Перейти к позиции", "F5", Safe;
         "find", "Find text", "Найти текст", "F7,/", Safe;
         "next", "Next match", "Следующее совпадение", "n", Safe;
@@ -75,18 +80,29 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "close", "Close viewer", "Закрыть просмотр", "F3,F10,Esc,q", Safe;
     }
     rows! {b,SCOPE_FILES_DIFF,"vibe.files.diff";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
+        "first", "First row", "Первая строка", "Home", Safe;
+        "last", "Last row", "Последняя строка", "End", Safe;
         "next", "Next difference", "Следующее различие", "n,F7", Safe;
         "prev", "Previous difference", "Предыдущее различие", "p,F6", Safe;
         "mode", "Toggle comparison mode", "Сменить режим сравнения", "f,F2", Safe;
         "close", "Close comparison", "Закрыть сравнение", "Esc,F10,q", Safe;
     }
     rows! {b,SCOPE_FILES_ARCHIVE,"vibe.files.archive";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
         "open", "Open archive entry", "Открыть запись архива", "Enter", Safe;
         "view", "View archive entry", "Просмотреть файл архива", "F3", Safe;
         "extract", "Extract files", "Извлечь файлы", "F5", Mutating;
         "close", "Close archive", "Закрыть архив", "Esc,F10", Safe;
     }
     rows! {b,SCOPE_FILES_FIND,"vibe.files.find";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "field", "Switch field", "Сменить поле", "Tab,BackTab", Safe;
         "search", "Start file search", "Начать поиск файлов", "F7", Safe;
         "open", "Open search result", "Открыть результат поиска", "Enter", Safe;
         "view", "View result", "Просмотреть результат", "F3", Safe;
@@ -100,6 +116,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "delete", "Delete command", "Удалить команду", "Delete", Dangerous;
     }
     rows! {b,SCOPE_COMMIT_RESOLVER,"vibe.commit.resolver";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "start", "Scroll to line start", "К началу строки", "Home", Safe;
         "left", "Left pane", "Левая панель", "Left,h", Safe;
         "right", "Right pane", "Правая панель", "Right,l", Safe;
         "next", "Next conflict", "Следующий конфликт", "n", Safe;
@@ -121,6 +140,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "force", "Toggle forced reset", "Переключить принудительный сброс", "Space", Dangerous;
     }
     rows! {b,SCOPE_LOG_REBASE,"vibe.log.rebase";
+        "previous", "Previous step", "Предыдущий шаг", "Up", Safe;
+        "next", "Next step", "Следующий шаг", "Down", Safe;
+        "preview", "Preview rebase", "Предпросмотр перебазирования", "Tab", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
         "up", "Move commit up", "Сдвинуть коммит вверх", "Shift+Up,Alt+Up,K", Safe;
         "down", "Move commit down", "Сдвинуть коммит вниз", "Shift+Down,Alt+Down,J", Safe;
         "action", "Change rebase action", "Сменить действие перебазирования", "Enter,Space,a", Safe;
@@ -135,6 +159,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "cancel", "Cancel rebase", "Отменить перебазирование", "Esc", Safe;
     }
     rows! {b,SCOPE_BRANCHES_SNAPSHOT,"vibe.branches.snapshot";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
+        "first", "First row", "Первая строка", "Home", Safe;
+        "last", "Last row", "Последняя строка", "End", Safe;
         "open", "Open snapshot entry", "Открыть запись снимка", "Enter,Right", Safe;
         "parent", "Parent directory", "Родительский каталог", "Backspace,Left", Safe;
         "pane", "Switch pane", "Сменить панель", "Tab", Safe;

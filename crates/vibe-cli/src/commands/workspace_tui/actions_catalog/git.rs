@@ -95,6 +95,14 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "cancel", "Clear filter", "Очистить фильтр", "Esc", Safe;
     }
     rows! {b,SCOPE_COMMIT,"vibe.commit";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
+        "first", "First row", "Первая строка", "Home", Safe;
+        "last", "Last row", "Последняя строка", "End", Safe;
+        "collapse", "Collapse group", "Свернуть группу", "Left", Safe;
+        "expand", "Expand group", "Развернуть группу", "Right", Safe;
         "next", "Next pane", "Следующая панель", "Tab", Safe;
         "prev", "Previous pane", "Предыдущая панель", "BackTab", Safe;
         "back", "Return to tree", "Вернуться к дереву", "Esc", Safe;
@@ -111,7 +119,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "rollback", "Roll back changes", "Откатить изменения", "F8", Dangerous;
         "view", "Toggle diff mode", "Сменить режим сравнения", "v", Safe;
         "group", "Change grouping", "Сменить группировку", "g", Safe;
-        "secrets", "Reveal secrets", "Показать секреты", "r", Safe;
         "check", "Toggle inclusion", "Включить или исключить", "Space,Insert", Safe;
         "all", "Select all", "Выбрать всё", "a", Safe;
         "clear", "Clear selection", "Снять выделение", "n", Safe;
@@ -125,7 +132,14 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "file.next", "Next changed file", "Следующий изменённый файл", "Alt+Down,Shift+J", Safe;
         "file.prev", "Previous changed file", "Предыдущий изменённый файл", "Alt+Up,Shift+K", Safe;
     }
+    rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit";
+        "secrets", "Reveal secrets", "Показать секреты", "r", Safe;
+    }
     rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit.diff";
+        "up", "Move up", "Вверх", "Up", Safe;
+        "down", "Move down", "Вниз", "Down", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
         "prev", "Previous hunk", "Предыдущий фрагмент", "[,Shift+F7", Safe;
         "next", "Next hunk", "Следующий фрагмент", "],F7", Safe;
     }
