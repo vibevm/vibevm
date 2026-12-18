@@ -135,6 +135,26 @@ fn holders(
     }
     Ok(r.holders.iter().map(|h| h.pid).collect())
 }
+fn removal_checkout<'a>(
+    repo: &RepoContext,
+    path: &Path,
+    listed: Option<&'a WorktreeInfo>,
+    branch: Option<&str>,
+) -> WtResult<&'a WorktreeInfo> {
+    match listed {
+        Some(wt) if wt.branch.as_deref() == branch && path.is_dir() => return Ok(wt),
+        // A broken admin backlink can hide the real checkout or leave Git
+        // listing a prunable path whose branch the family cannot resolve.
+        None if path.is_dir() => {
+            verify_ownership_backlink(repo, path)?;
+        }
+        Some(wt) if wt.is_prunable && branch.is_none() && wt.branch.is_some() => {
+            verify_ownership_backlink(repo, path)?;
+        }
+        _ => {}
+    }
+    Err(invalid("checkout disappeared or changed"))
+}
 impl Plan {
     pub(super) fn paths(&self) -> BTreeSet<PathBuf> {
         self.removing_paths
@@ -268,12 +288,14 @@ impl Plan {
                 blockers.push(format!("{} ({}): {e}", n.id, node_label(n)));
                 Ok(())
             };
-            let wt = wts
-                .iter()
-                .find(|w| w.path == Path::new(&n.path) && w.branch == n.branch);
-            if wt.is_none() {
-                block(invalid("checkout disappeared or changed"))?
-            }
+            let listed = wts.iter().find(|w| w.path == Path::new(&n.path));
+            let wt = match removal_checkout(repo, path, listed, n.branch.as_deref()) {
+                Ok(wt) => wt,
+                Err(e) => {
+                    block(e)?;
+                    continue;
+                }
+            };
             if doc
                 .pending
                 .values()
@@ -421,18 +443,16 @@ impl Plan {
                     ))?
                 }
             }
-            if let Some(wt) = wt {
-                items.push(Item {
-                    wt: wt.clone(),
-                    node: n.clone(),
-                    depth,
-                    oid: inv.get(&n.git_id).and_then(|w| w.oid.clone()),
-                    effective_target,
-                    integration_check,
-                    filtered,
-                    backup,
-                })
-            }
+            items.push(Item {
+                wt: wt.clone(),
+                node: n.clone(),
+                depth,
+                oid: inv.get(&n.git_id).and_then(|w| w.oid.clone()),
+                effective_target,
+                integration_check,
+                filtered,
+                backup,
+            })
         }
         if opts.recursive {
             for h in find_incoming_symlink_borrowers(repo, &removing_paths, &configured)? {
@@ -461,5 +481,63 @@ impl Plan {
             holders: pids,
             configured,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, process::Command};
+
+    #[test]
+    fn removal_distinguishes_broken_backlink_from_checkout_drift() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output);
+        };
+        git(&["init", "-b", "main"]);
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ]);
+        git(&["worktree", "add", "-b", "topic", "linked"]);
+        let repo = RepoContext::discover(root).unwrap();
+        let path = canon(&root.join("linked"));
+        let wts = repo.list_worktrees().unwrap();
+        let listed = wts.iter().find(|w| w.path == path).unwrap();
+        let drift = invalid("checkout disappeared or changed").to_string();
+        let changed = removal_checkout(&repo, &path, Some(listed), Some("previous"));
+        assert_eq!(changed.unwrap_err().to_string(), drift);
+        let missing = removal_checkout(&repo, &root.join("missing"), None, Some("topic"));
+        assert_eq!(missing.unwrap_err().to_string(), drift);
+        let admin = verify_ownership_backlink(&repo, &path).unwrap();
+        let wrong = root.join("wrong");
+        fs::write(
+            admin.wt_admin_dir.join("gitdir"),
+            format!("{}/.git\n", wrong.display()),
+        )
+        .unwrap();
+        let corrupt = repo.list_worktrees().unwrap();
+        let prunable = corrupt.iter().find(|w| w.is_prunable).unwrap();
+        assert!(matches!(
+            removal_checkout(&repo, &prunable.path, Some(prunable), None),
+            Err(WtError::SafetyGate { gate, .. }) if gate == "ownership-backlink"
+        ));
+        assert!(matches!(
+            removal_checkout(&repo, &path, None, Some("topic")),
+            Err(WtError::SafetyGate { gate, .. }) if gate == "ownership-backlink"
+        ));
     }
 }
