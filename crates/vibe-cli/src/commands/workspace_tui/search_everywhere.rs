@@ -502,3 +502,6 @@ fn fuzzy(text: &str, query: &str) -> Option<(i64, Vec<(usize, usize)>)> {
 #[cfg(test)]
 #[path = "search_everywhere_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod registry_tests;
