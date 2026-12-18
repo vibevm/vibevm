@@ -180,6 +180,16 @@ An **id**, the **`spec://…#ANCHOR`** it came from where one exists, a one-line
 | @fact:B314-DISPOSITION **disposition** | `open` — parallelize file reads, preserve cancellation and durable capture before unlink, then repeat both benchmarks. |
 | @fact:B314-FILED **filed by** | vwt-local-history-2026-12, 2026-12-18 |
 
+### B-315 — Symlinked settings ancestors trigger false vibedeps CAS corruption errors {#b-315}
+
+| | |
+|---|---|
+| @fact:B315-ANCHOR **anchor** | spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS |
+| @fact:B315-LOCATOR **locator** | `crates/vibe-workspace/src/vibedeps/cas.rs:451-466,532-539` — `real_directory` walks every ancestor of non-canonicalized `$HOME/.vibe/opt` or `$VIBE_SETTINGS/opt` and reports symlinked ancestors such as macOS `/var -> /private/var` or a symlinked `$HOME` as `corrupt vibedeps CAS entry`. |
+| @fact:B315-SEVERITY **severity** | P2 — breaks real installs when user settings root sits under a symlinked ancestor while misreporting it as CAS corruption. |
+| @fact:B315-DISPOSITION **disposition** | `open` — define trusted ancestor canonicalization boundary for default settings root, separate ancestor-symlink diagnostics from CAS corruption, and preserve strict no-follow checks below the store/slot boundary. |
+| @fact:B315-FILED **filed by** | vwt-keymap-2026-12, 2026-12-18 |
+
 ### B-242 — `vibe validate` на голом дереве пакета пишет `.vibe/lifecycle.*` в само дерево пакета {#b-242}
 
 | | |
