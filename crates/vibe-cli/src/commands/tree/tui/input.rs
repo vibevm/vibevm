@@ -31,6 +31,7 @@ use super::copy;
 use super::dispatch;
 use super::keymap_bridge;
 use super::menu::{self, MenuState};
+pub(crate) use super::search::catalogue::{TREE_ACTIONS, TreeCtx};
 use super::search::{self, SearchState};
 use super::state::{App, RowNode};
 

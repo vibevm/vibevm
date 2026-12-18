@@ -101,6 +101,10 @@ impl Keymap {
         }
     }
 
+    pub(crate) fn bindings(&self) -> impl Iterator<Item = (KeyStroke, EditorCommand)> + '_ {
+        self.bindings.iter().copied()
+    }
+
     pub(crate) fn resolve(&self, stroke: KeyStroke) -> Option<EditorCommand> {
         if let Some((_, cmd)) = self.bindings.iter().find(|(key, _)| *key == stroke) {
             return Some(*cmd);

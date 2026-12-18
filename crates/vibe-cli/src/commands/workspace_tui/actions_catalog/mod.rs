@@ -1,0 +1,135 @@
+//! Workspace presentation and default bindings. Effects belong to the owning screen.
+#![deny(unsafe_code)]
+use super::{Screen, UiLang, WorkspaceApp};
+use vibe_actions::{
+    Action, ActionAddr, ActionScope, BUILTIN_DEFAULT_WEIGHT, BindingPolicy, Capability, Catalogue,
+    Ctx, Enablement, InvokeOutcome, Keymap, MessageKey, Msg, Registry, SearchMeta, format_chord,
+    parse_chord,
+};
+mod scopes;
+pub use scopes::*;
+mod context;
+pub use context::WorkspaceActionCtx;
+
+#[cfg(test)]
+mod tests;
+
+pub struct WorkspaceActionBundle {
+    pub registry: Registry,
+    pub keymap: Keymap,
+    pub ru: Catalogue,
+}
+
+// Each row names one action, not one shortcut. A comma separates alternatives;
+// spaces separate strokes of a chord.
+macro_rules! rows {
+ ($b:ident, $scope:ident, $group:literal; $($id:literal, $en:literal, $ru:literal, $keys:literal, $cap:ident;)*) => {
+ $($b.add(&$scope, $group, $id, $en, $ru, $keys, Capability::$cap);)*
+ };
+}
+mod dialogs;
+mod files;
+mod git;
+mod global;
+mod packages;
+mod source;
+impl WorkspaceActionBundle {
+    pub fn build() -> Self {
+        let mut b = Self {
+            registry: Registry::new(),
+            keymap: Keymap::new(),
+            ru: Catalogue::new("ru"),
+        };
+        scopes::translate(&mut b.ru);
+        global::register(&mut b);
+        source::register(&mut b);
+        files::register(&mut b);
+        git::register(&mut b);
+        packages::register(&mut b);
+        dialogs::register(&mut b);
+        b
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn add(
+        &mut self,
+        scope: &ActionScope,
+        group: &str,
+        id: &str,
+        en: &'static str,
+        ru: &'static str,
+        keys: &str,
+        cap: Capability,
+    ) {
+        let addr = ActionAddr::new(group, id).expect("valid built-in action address");
+        let policy = match scope.id {
+            "everywhere" if id == "search" => BindingPolicy::Protected,
+            "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
+            | "editor.source" => BindingPolicy::Rebindable,
+            _ => BindingPolicy::ReadOnly,
+        };
+        let synonyms = match (group, id) {
+            ("core", "search") => "palette палитра поиск",
+            ("core", "shortcuts") => "help hotkeys справка сочетания",
+            ("core", "zen") => "fullscreen полноэкранный",
+            ("vibe.prefs", "keyboard.probe") => "diagnostics диагностика",
+            ("vibe.prefs", "keyboard.assistant") => "layout раскладка",
+            _ => "",
+        };
+        let scope_id = scope.id;
+        let target = addr.clone();
+        let action = Action::builder(addr.clone(), en, en)
+            .scope(scope.clone())
+            .policy(policy)
+            .capability(cap)
+            .search_meta(SearchMeta::new(
+                synonyms.split_whitespace().map(str::to_owned).collect(),
+                vec![],
+            ))
+            .enablement(move |ctx| context::evaluate(ctx, scope_id, &target, cap))
+            .build(|_, _| Box::pin(async { Ok(InvokeOutcome::Done) }))
+            .expect("complete built-in presentation");
+        self.ru
+            .insert(action.presentation().name().key().clone(), ru);
+        self.ru
+            .insert(action.presentation().description().key().clone(), ru);
+        self.registry
+            .register(action)
+            .expect("unique built-in address");
+        for key in keys.split(',').filter(|k| !k.is_empty()) {
+            let chord =
+                parse_chord(key).unwrap_or_else(|_| panic!("invalid shortcut {key} for {addr}"));
+            self.keymap.bind(
+                chord,
+                addr.clone(),
+                Default::default(),
+                BUILTIN_DEFAULT_WEIGHT,
+            );
+        }
+    }
+    pub fn label_en_ru(&self, addr: &ActionAddr, lang: UiLang) -> (String, String) {
+        let Some(a) = self.registry.get(addr) else {
+            return Default::default();
+        };
+        let label = |m: &Msg| match lang {
+            UiLang::Ru => m.resolve(&self.ru).value().to_owned(),
+            _ => m.default_en().to_owned(),
+        };
+        (label(a.presentation().name()), label(&a.scope().label))
+    }
+    pub fn search_text(&self, addr: &ActionAddr) -> String {
+        let Some(a) = self.registry.get(addr) else {
+            return String::new();
+        };
+        let (en, s) = self.label_en_ru(addr, UiLang::En);
+        let (ru, r) = self.label_en_ru(addr, UiLang::Ru);
+        let mut parts = vec![en, ru, s, r];
+        parts.extend_from_slice(a.search_meta().synonyms());
+        parts.extend(
+            self.keymap
+                .bindings_for(addr)
+                .iter()
+                .map(|b| format_chord(&b.chord)),
+        );
+        parts.join(" ")
+    }
+}
