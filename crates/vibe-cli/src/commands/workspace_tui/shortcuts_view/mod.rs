@@ -118,3 +118,8 @@ pub(super) fn handle(
     let effect = view.input(event);
     execute::apply(app, effect, modal)
 }
+
+#[cfg(test)]
+mod captures_tests;
+#[cfg(test)]
+mod tests;
