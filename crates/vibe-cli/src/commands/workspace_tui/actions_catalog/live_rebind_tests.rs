@@ -55,7 +55,8 @@ fn load(app: &mut WorkspaceApp, bindings: &[(&str, &str)]) {
     let path = app.root.join("keymap.toml");
     let mut data = String::from("schema = 1\n[bindings]\n");
     for (addr, key) in bindings {
-        data.push_str(&format!("\"action://{addr}\" = [\"{key}\"]\n"));
+        let keys = key.split(',').collect::<Vec<_>>();
+        data.push_str(&format!("\"action://{addr}\" = {keys:?}\n"));
     }
     fs::write(&path, data).unwrap();
     app.user_keymap = UserKeymapState::from_path(path, &app.actions);
@@ -221,7 +222,7 @@ fn captures() {
                                     ("core/search", "F12"),
                                     ("core/shortcuts", "Alt+H"),
                                     ("vibe.files/mkdir", "Alt+M"),
-                                    ("vibe.commit/commit", "F7"),
+                                    ("vibe.commit/commit", "F7,Ctrl+Enter"),
                                     ("vibe.commit/amend", "Alt+B"),
                                     ("vibe.commit/push", "Alt+P"),
                                 ],

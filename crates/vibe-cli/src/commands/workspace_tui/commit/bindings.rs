@@ -94,7 +94,7 @@ impl CommitScreenState {
             .map(|word| {
                 let token = word.trim_end_matches([' ', ':', ',']);
                 let key = match token {
-                    "Ctrl+S/Ctrl+Enter" => self.shortcut("commit", token),
+                    "Ctrl+S/Ctrl+Enter" => self.keys.labels(GROUP, "commit", token),
                     "Ctrl+Shift+K" => self.shortcut("push", token),
                     "Ctrl+Z" if self.focus != CommitFocus::Message => self.shortcut("undo", token),
                     "F8" => self.shortcut("rollback", token),
@@ -138,6 +138,59 @@ impl CommitScreenState {
             .collect()
     }
 }
+#[test]
+fn live_rebind_commit_primary_and_secondary() {
+    use super::super::actions_catalog::WorkspaceActionBundle;
+    use super::tests::{key, render};
+    use vibe_actions::{ActionAddr, Key, KeymapOverlay};
+
+    let bundle = WorkspaceActionBundle::build();
+    let (defaults, registry) = (&bundle.keymap, &bundle.registry);
+    let addr = ActionAddr::new(GROUP, "commit").unwrap();
+    let mut overlay = KeymapOverlay::default();
+    // F7 belongs to Create changelist in the default map.
+    overlay
+        .replace_primary(defaults, registry, &addr, Key::parse("F7").unwrap(), true)
+        .unwrap();
+    for (secondary, labels) in [(true, "F7/Ctrl+Enter"), (false, "F7")] {
+        if !secondary {
+            overlay
+                .remove_binding(
+                    defaults,
+                    registry,
+                    &addr,
+                    &[Key::parse("Ctrl+Enter").unwrap()],
+                )
+                .unwrap();
+        }
+        let mut state = CommitScreenState::default();
+        state.set_keymap(defaults, &overlay.apply(defaults, registry));
+        state.focus_message();
+        for (w, h) in [(80, 24), (120, 36)] {
+            for (lang, action) in [(UiLang::En, "Commit"), (UiLang::Ru, "Коммит")] {
+                let frame = render(&state, lang, w, h, "Ctrl+S");
+                assert!(frame.contains(&format!("{labels}: {action}")), "{frame}");
+                assert!(frame.contains(&format!("[ {action} (F7) ]")), "{frame}");
+                assert_eq!(frame.contains("Ctrl+Enter"), secondary, "{frame}");
+            }
+        }
+        // An empty selection makes submit observable without writing a commit.
+        for (code, mods, submits) in [
+            (K::F(7), M::NONE, true),
+            (K::Enter, M::CONTROL, secondary),
+            (K::Char('s'), M::CONTROL, false),
+        ] {
+            state.notice = None;
+            key(&mut state, code, mods);
+            assert_eq!(
+                state.notice.as_deref(),
+                submits.then_some("Select files to commit"),
+                "{labels}: {code:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn live_rebind_commit_menu() {
     let mut s = CommitScreenState::default();

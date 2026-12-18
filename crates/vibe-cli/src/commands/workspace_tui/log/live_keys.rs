@@ -69,6 +69,28 @@ impl LiveKeys {
             .unwrap_or_else(|| "—".into())
     }
 
+    pub(in crate::commands::workspace_tui) fn labels(
+        &self,
+        group: &str,
+        name: &str,
+        fallback: &str,
+    ) -> String {
+        let addr = ActionAddr::new(group, name).expect("catalogue action");
+        if self.unchanged(&addr) {
+            return fallback.into();
+        }
+        let mut bindings = self.effective.bindings_for(&addr);
+        if bindings.is_empty() {
+            return "—".into();
+        }
+        bindings.sort_by_key(|b| std::cmp::Reverse(b.weight));
+        bindings
+            .iter()
+            .map(|b| vibe_actions::format_chord(&b.chord))
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
     pub fn default_label(&self, group: &str, k: KeyEvent, fallback: &str) -> String {
         let Some(key) = command_key(k) else {
             return fallback.into();
