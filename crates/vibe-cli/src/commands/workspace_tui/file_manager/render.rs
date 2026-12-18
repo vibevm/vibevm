@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use crate::commands::{
@@ -61,6 +62,7 @@ impl FileManagerWidget {
         cache: &DirMetaCache,
         lang: UiLang,
     ) {
+        self.lang = lang;
         self.hits.clear();
         if area.is_empty() {
             return;
@@ -317,18 +319,9 @@ impl FileManagerWidget {
                 );
             }
         }
-        if let Modal::Danger(paths, state) = &self.modal {
-            DangerModal::new(
-                "Delete selected entries?",
-                paths
-                    .iter()
-                    .take(6)
-                    .map(|p| safe(&p.display().to_string()))
-                    .collect(),
-                format!("{} selected; cannot undo", paths.len()),
-                lang,
-            )
-            .render(area, buf, theme, state)
+        if let Modal::Danger(paths, flight, state) = &self.modal {
+            let (title, items, summary) = history_ux::dialog(paths, flight, lang);
+            DangerModal::new(title, items, summary, lang).render(area, buf, theme, state)
         }
     }
 }

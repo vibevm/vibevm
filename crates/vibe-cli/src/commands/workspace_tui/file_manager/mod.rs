@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod compare_nodes;
+mod history_ux;
 mod hotlist;
 mod input;
 mod menu;
@@ -14,11 +15,14 @@ mod panel_view;
 mod panelize;
 mod render;
 mod viewer;
+#[cfg(test)]
+mod w3_local_history_tests;
 use super::{
     dir_prober::{AsyncDirProber, Listing, ProbeOwner, Update},
     tui_store::dir_meta_cache::DirMetaCache,
 };
-use crate::commands::tree::tui::ui::editor::{HistorySink, NoopHistorySink};
+use crate::commands::tg_i18n::UiLang;
+use crate::commands::tree::tui::ui::editor::{DeletePreflight, HistorySink, NoopHistorySink};
 use crate::commands::tree::tui::ui::{DangerModalState, hit_map::HitMap};
 pub(super) use ops::FsOp;
 #[cfg(test)]
@@ -45,6 +49,7 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    lang: UiLang,
     history_sink: Arc<dyn HistorySink>,
     slot_state: super::slot_engine::DualSlotState,
     owner_banner: Option<String>,
@@ -101,6 +106,7 @@ impl FileManagerWidget {
     }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            lang: UiLang::En,
             history_sink: Arc::new(NoopHistorySink),
             slot_state: super::slot_engine::DualSlotState::for_files(
                 left.clone(),
@@ -247,7 +253,10 @@ impl FileManagerWidget {
     }
     pub fn execute(&mut self, op: FsOp, root: PathBuf) {
         let sink = self.history_sink();
-        self.start_op(root, move |roots| op.run_with_sink(roots, sink.as_ref()));
+        let lang = self.lang;
+        self.start_op(root, move |roots| {
+            op.run_localized(roots, sink.as_ref(), lang)
+        });
     }
     pub(super) fn execute_transfer(&mut self, plan: ops::TransferPlan, root: PathBuf) {
         if self.is_busy() {

@@ -61,7 +61,7 @@ fn fs_ops_and_transfer_plan_emit_pre_external_op_only_when_approved() {
         HistoryEvent::PreExternalOp { op:HistoryOpKind::Copy, path: Some(p), .. } if p == &dst
     ));
 
-    // Rename, Delete, and Shell command record PreExternalOp before mutating.
+    // Rename emits a paired outcome; delete uses the synchronous capture barrier.
     FsOp::Rename(b.clone(), "beta2.txt".into())
         .run_with_sink(&[root.clone()], &sink)
         .expect("rename");
@@ -71,10 +71,7 @@ fn fs_ops_and_transfer_plan_emit_pre_external_op_only_when_approved() {
     let _ = run_shell_command_with_sink(&root, "true", &sink).expect("shell");
 
     let recorded = events.lock().expect("lock");
-    assert!(recorded.len() >= 4);
     assert!(
-        recorded
-            .iter()
-            .all(|e| matches!(e, HistoryEvent::PreExternalOp { .. }))
+        matches!(&recorded[1..], [HistoryEvent::PreExternalOp{op:HistoryOpKind::Rename,op_id:Some(id),path:Some(src),dst:Some(dst),..}, HistoryEvent::OpOutcome{op:HistoryOpKind::Rename,op_id,committed:true,..},HistoryEvent::PreExternalOp{op:HistoryOpKind::Shell,..}] if id==op_id && src==&b && dst==&root.join("beta2.txt"))
     );
 }

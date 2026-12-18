@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use crate::commands::tree::tui::ui::{DangerOutcome, hit_map::HitTarget};
@@ -201,7 +202,7 @@ impl FileManagerWidget {
                 }
                 return None;
             }
-            Modal::Danger(paths, state) => {
+            Modal::Danger(paths, _, state) => {
                 let choice = state.handle_key(*k);
                 if choice != DangerOutcome::Pending {
                     let paths = std::mem::take(paths);
@@ -415,7 +416,8 @@ impl FileManagerWidget {
             K::F(8) | K::Delete if k.code == K::F(8) || k.modifiers == M::SHIFT => {
                 let paths = p.sources();
                 if !paths.is_empty() {
-                    self.modal = Modal::Danger(paths, DangerModalState::new())
+                    let preflight = self.history_sink.preflight_delete(&paths);
+                    self.modal = Modal::Danger(paths, preflight, DangerModalState::new())
                 }
             }
             K::Char('a' | 'ф') => return Some(A::LaunchAgentHere(p.target().into())),

@@ -1,7 +1,7 @@
 //! All operations run off the UI thread; publication is never an implicit merge.
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
-use super::{native, ops_guard as guard};
+use super::{UiLang, history_ux, native, ops_guard as guard};
 use crate::commands::tree::tui::ui::editor::{
     HistoryEvent, HistoryOpKind as Op, HistorySink, NoopHistorySink,
 };
@@ -36,12 +36,74 @@ fn pre_op(sink: &dyn HistorySink, path: &Path, op: Op, label: impl Into<String>)
         label: label.into(),
     });
 }
+fn delete_without_history_capture(p: &Path, roots: &[PathBuf]) -> Result<()> {
+    guard::check(p, roots)?;
+    let meta = fs::symlink_metadata(p)?;
+
+    if is_symlink_or_junction(&meta) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 16 != 0 {
+                fs::remove_dir(p)?;
+                return Ok(());
+            }
+        }
+        fs::remove_file(p)?
+    } else if meta.is_dir() {
+        fs::remove_dir_all(p)?
+    } else {
+        fs::remove_file(p)?
+    }
+    Ok(())
+}
+fn relocate(
+    sink: &dyn HistorySink,
+    op: Op,
+    src: &Path,
+    dst: &Path,
+    apply: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let op_id = format!(
+        "files-{}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    sink.record(HistoryEvent::PreExternalOp {
+        label: if op == Op::Move { "move" } else { "rename" }.into(),
+        op: op.clone(),
+        path: Some(src.into()),
+        dst: Some(dst.into()),
+        op_id: Some(op_id.clone()),
+    });
+    let result = apply();
+    sink.record(HistoryEvent::OpOutcome {
+        op,
+        path: Some(src.into()),
+        dst: Some(dst.into()),
+        op_id,
+        committed: result.is_ok(),
+    });
+    result
+}
 impl FsOp {
     #[allow(dead_code)]
     pub fn run(self, roots: &[PathBuf]) -> Result<String> {
         self.run_with_sink(roots, &NoopHistorySink)
     }
     pub fn run_with_sink(self, roots: &[PathBuf], sink: &dyn HistorySink) -> Result<String> {
+        self.run_localized(roots, sink, UiLang::En)
+    }
+    pub(super) fn run_localized(
+        self,
+        roots: &[PathBuf],
+        sink: &dyn HistorySink,
+        lang: UiLang,
+    ) -> Result<String> {
         match self {
             Self::ExtractArchive(browser, dest_dir) => {
                 guard::parents(&dest_dir)?;
@@ -95,8 +157,7 @@ impl FsOp {
                     "Destination exists: {}",
                     dst.display()
                 );
-                pre_op(sink, &p, Op::Rename, "rename");
-                native::publish(&p, &dst)?;
+                relocate(sink, Op::Rename, &p, &dst, || native::publish(&p, &dst))?;
                 Ok("Renamed".into())
             }
             Self::Move(paths, dir) => {
@@ -104,19 +165,12 @@ impl FsOp {
                 for p in &paths {
                     guard::check(p, roots)?
                 }
-                for p in paths {
-                    guard::check(&p, roots)?;
-                    let dst = dir.join(p.file_name().context("missing filename")?);
-                    pre_op(sink, &p, Op::Move, "move");
-                    match native::publish(&p, &dst) {
-                        Ok(()) => (),
-                        Err(e) if native::is_cross_device_error(&e) => {
-                            TransferPlan(TransferKind::Move, vec![p], vec![dst])
-                                .run_strict_with_sink(roots, true, sink)?
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
+                let targets = paths
+                    .iter()
+                    .map(|p| Ok(dir.join(p.file_name().context("missing filename")?)))
+                    .collect::<Result<Vec<_>>>()?;
+                TransferPlan(TransferKind::Move, paths, targets)
+                    .run_strict_with_sink(roots, false, sink)?;
                 Ok("Moved".into())
             }
             Self::Copy(paths, dir) => {
@@ -145,27 +199,13 @@ impl FsOp {
                 for p in &paths {
                     guard::check(p, roots)?
                 }
-                for p in paths {
-                    guard::check(&p, roots)?;
-                    let meta = fs::symlink_metadata(&p)?;
-                    pre_op(sink, &p, Op::Delete, "delete");
-                    if is_symlink_or_junction(&meta) {
-                        #[cfg(windows)]
-                        {
-                            use std::os::windows::fs::MetadataExt;
-                            if meta.file_attributes() & 16 != 0 {
-                                fs::remove_dir(&p)?;
-                                continue;
-                            }
-                        }
-                        fs::remove_file(p)?
-                    } else if meta.is_dir() {
-                        fs::remove_dir_all(p)?
-                    } else {
-                        fs::remove_file(p)?
-                    }
+                let report = sink
+                    .capture_before_delete(&paths)
+                    .map_err(|e| history_ux::aborted(lang, e))?;
+                for p in &paths {
+                    delete_without_history_capture(p, roots)?;
                 }
-                Ok("Deleted".into())
+                Ok(history_ux::deleted(lang, report.restore_command))
             }
         }
     }
@@ -361,44 +401,44 @@ impl TransferPlan {
             guard::parents(&d)?;
             let m = s.symlink_metadata()?;
             let dir = m.is_dir() && !is_symlink_or_junction(&m);
-            let mut recorded = false;
-            let mut publish = |p: &Path| {
-                ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
-                if occupied {
-                    guard::check_leaf_overwrite(&d, dir, roots)?;
+            let transfer = || -> Result<()> {
+                let publish = |p: &Path| {
+                    ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
+                    if occupied {
+                        guard::check_leaf_overwrite(&d, dir, roots)?;
+                    }
+                    if !moving {
+                        pre_op(sink, &d, Op::Copy, "copy");
+                    }
+                    if occupied {
+                        native::replace_leaf(p, &d)
+                    } else {
+                        native::publish(p, &d)
+                    }
+                };
+                if moving && !force_cross_device_fallback {
+                    match publish(&s) {
+                        Ok(()) => return Ok(()),
+                        Err(e) if native::is_cross_device_error(&e) => (),
+                        Err(e) => return Err(e),
+                    }
                 }
-                // EXDEV retries the same destination with a staged payload.
-                if !recorded {
-                    pre_op(
-                        sink,
-                        &d,
-                        if moving { Op::Move } else { Op::Copy },
-                        if moving { "move" } else { "copy" },
-                    );
-                    recorded = true;
+                let tmp = tempfile::Builder::new()
+                    .prefix(".vibe-move-")
+                    .tempdir_in(d.parent().context("No parent")?)?;
+                let payload = tmp.path().join("payload");
+                let mut stats = CopyStats::default();
+                copy(&s, &payload, &cache, &mut stats, (cancel, moving))?;
+                publish(&payload)?;
+                if moving {
+                    delete_without_history_capture(&s, roots)?;
                 }
-                if occupied {
-                    native::replace_leaf(p, &d)
-                } else {
-                    native::publish(p, &d)
-                }
+                Ok(())
             };
-            if moving && !force_cross_device_fallback {
-                match publish(&s) {
-                    Ok(()) => continue,
-                    Err(e) if native::is_cross_device_error(&e) => (),
-                    Err(e) => return Err(e),
-                }
-            }
-            let tmp = tempfile::Builder::new()
-                .prefix(".vibe-move-")
-                .tempdir_in(d.parent().context("No parent")?)?;
-            let payload = tmp.path().join("payload");
-            let mut stats = CopyStats::default();
-            copy(&s, &payload, &cache, &mut stats, (cancel, moving))?;
-            publish(&payload)?;
             if moving {
-                FsOp::Delete(vec![s]).run_with_sink(roots, sink)?;
+                relocate(sink, Op::Move, &s, &d, transfer)?;
+            } else {
+                transfer()?;
             }
         }
         progress(total, total);
