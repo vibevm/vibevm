@@ -105,7 +105,8 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         return false;
     }
     match key.code {
-        KeyCode::Char('q') | KeyCode::Esc => return true,
+        KeyCode::Char('q') => return true,
+        KeyCode::Esc => return false,
         KeyCode::Char('/') => {
             let selected = state.selected_repo().map(|repo| repo.name.clone());
             state.searching = true;

@@ -63,6 +63,12 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let Some(settings) = &mut app.settings else {
         return Ok(Control::Continue);
     };
+    if !settings.form_focused
+        && !settings.captures_keys()
+        && matches!(event, Event::Key(k) if k.code == KeyCode::Esc)
+    {
+        return Ok(Control::Continue);
+    }
     if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE)
         && settings.form_focused
         && !settings.captures_keys()
@@ -133,4 +139,28 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         Control::Event(tui::AppEvent::Event(event)) => Control::Event(AppEvent::Terminal(event)),
         _ => Control::Continue,
     })
+}
+
+#[test]
+fn workspace_root_escape_stays_and_q_quits() -> Result<()> {
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let press = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    for screen in [
+        Screen::Repos,
+        Screen::Network,
+        Screen::Contribute,
+        Screen::Settings,
+    ] {
+        let root = tempfile::tempdir()?;
+        let mut app = WorkspaceApp::new(screen, None, root.path().into(), None, true);
+        if screen == Screen::Settings {
+            activate(&mut app)?;
+        }
+        let result = super::shell::handle(&press(KeyCode::Esc), &mut app)?;
+        assert!(!matches!(result, Control::Quit) && !app.quit, "{screen:?}");
+        assert_eq!(app.active, screen);
+        let result = super::shell::handle(&press(KeyCode::Char('q')), &mut app)?;
+        assert!(matches!(result, Control::Quit), "{screen:?}");
+    }
+    Ok(())
 }

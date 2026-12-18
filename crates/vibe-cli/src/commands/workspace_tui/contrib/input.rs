@@ -65,7 +65,8 @@ pub(super) fn handle(state: &mut ContribState, key: KeyEvent, lang: UiLang) -> O
         return Outcome::Keep;
     }
     match key.code {
-        KeyCode::Char('q') | KeyCode::Esc => return Outcome::Quit,
+        KeyCode::Char('q') => return Outcome::Quit,
+        KeyCode::Esc => return Outcome::Keep,
         KeyCode::Char('/') => state.searching = true,
         KeyCode::Tab | KeyCode::BackTab => {
             state.pane = if state.pane == Pane::Areas {

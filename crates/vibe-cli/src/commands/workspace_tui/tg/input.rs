@@ -63,7 +63,7 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
     match key.code {
         KeyCode::Char('q') => return Outcome::Quit,
         KeyCode::Esc if !state.filter.is_empty() => state.reset_filter(),
-        KeyCode::Esc => return Outcome::Quit,
+        KeyCode::Esc => return Outcome::None,
         KeyCode::Char('/') => state.filter_active = true,
         KeyCode::Char('?') => state.help_open = true,
         KeyCode::Tab | KeyCode::BackTab => {
