@@ -104,7 +104,12 @@ impl ShortcutsView {
             l.tr("Keyboard / Shortcuts", "Клавиатура / Сочетания клавиш")
         };
         put(buf, line(y), if ascii { "*" } else { "◆" }, t.accent());
-        put(buf, Rect::new(x + 2, y, w - 2, 1), title, t.accent());
+        let mut title = title.to_owned();
+        if self.only_modified {
+            title.push_str(if ascii { " | " } else { " · " });
+            title.push_str(l.tr("filter: modified", "фильтр: изменённые"));
+        }
+        put(buf, Rect::new(x + 2, y, w - 2, 1), &title, t.accent());
         y += 1;
         let overlay = Rect::new(x, y, w, f.bottom() - y - 1);
         let toggle = match (self.press, ascii) {
@@ -171,10 +176,6 @@ impl ShortcutsView {
             }
             y += 1;
         }
-        let wide_page = !modal && w >= 78;
-        if !wide_page && f.bottom() > y + 9 && w >= 46 {
-            y = self.toolbar(Rect::new(x, y, w, 2), buf, t, l);
-        }
         let mut bottom = f.bottom() - 2;
         let hint = if modal {
             l.tr(
@@ -194,18 +195,11 @@ impl ShortcutsView {
                 std::borrow::Cow::Owned(text.replace(" | ", " · "))
             }
         };
-        if wide_page {
-            self.toolbar(line(bottom), buf, t, l);
-            put(
-                buf,
-                Rect::new(x + w - width(hint), f.y + 1, width(hint), 1),
-                &footer(hint),
-                t.dim(),
-            );
-        } else {
-            put(buf, line(bottom), &footer(hint), t.dim());
-        }
+        put(buf, line(bottom), &footer(hint), t.dim());
         bottom -= 1;
+        if bottom >= y + 6 && w >= 46 {
+            bottom -= self.toolbar(Rect::new(x, bottom - 1, w, 2), buf, t, l);
+        }
         if modal && f.height >= 24 && self.query.is_empty() {
             if self.screen == Some(Screen::Files) {
                 put(buf,line(bottom),&footer(l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown")),t.dim());
@@ -261,7 +255,25 @@ impl ShortcutsView {
             );
             bottom -= 2;
         } else if let Some(e) = self.selected() {
-            let note = if e.modified {
+            let note = if !modal {
+                let sep = if ascii { " | " } else { " · " };
+                let status = if e.modified {
+                    l.tr("Modified", "Изменено")
+                } else {
+                    l.tr("Default", "Стандартное")
+                };
+                let keys = if e.keys.is_empty() {
+                    l.tr("Unbound", "Не назначено")
+                } else {
+                    &e.keys
+                };
+                let mut note = format!("{status}{sep}{keys}");
+                if e.disabled {
+                    note.push_str(sep);
+                    note.push_str(l.tr("Read-only", "Только чтение"));
+                }
+                note
+            } else if e.modified {
                 format!("{}  {}", l.tr("Modified", "Изменено"), e.note)
             } else {
                 e.note.clone()

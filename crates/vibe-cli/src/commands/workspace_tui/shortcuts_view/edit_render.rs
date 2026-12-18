@@ -9,22 +9,37 @@ impl ShortcutsView {
     pub(super) fn toolbar(&mut self, area: Rect, buf: &mut Buffer, t: &Theme, l: UiLang) -> u16 {
         use Command::*;
         let mut x = area.x;
-        let mut y = area.y;
-        for (cmd, label) in [
+        let labels = [
             (Replace, l.tr("[F4 Edit]", "[F4 Правка]")),
-            (Reset, l.tr("[F5 Reset]", "[F5 Сброс]")),
-            (Add, l.tr("[F6 Add]", "[F6 Доп.]")),
-            (Unbind, l.tr("[F8 Unbind]", "[F8 Убрать]")),
+            (Reset, l.tr("[F5 Reset]", "[F5 Сбросить]")),
+            (Add, l.tr("[F6 Add]", "[F6 Добавить]")),
+            (Unbind, l.tr("[F8 Remove]", "[F8 Убрать]")),
             (
                 Modified,
                 if self.only_modified {
-                    l.tr("[F7 * Modified]", "[F7 * Изменённые]")
+                    if t.tier().uses_ascii_frames() {
+                        l.tr("[F7 x Modified]", "[F7 x Изменённые]")
+                    } else {
+                        l.tr("[F7 ✓ Modified]", "[F7 ✓ Изменённые]")
+                    }
                 } else {
                     l.tr("[F7 Modified]", "[F7 Изменённые]")
                 },
             ),
-            (ResetAll, l.tr("[F9 Reset all]", "[F9 Сброс всё]")),
-        ] {
+            (ResetAll, l.tr("[F9 Reset all]", "[F9 Сбросить все]")),
+        ];
+        let total = labels
+            .iter()
+            .map(|(_, label)| label.chars().count() + 1)
+            .sum::<usize>()
+            - 1;
+        let rows = if total > usize::from(area.width) {
+            2
+        } else {
+            1
+        };
+        let mut y = area.bottom() - rows;
+        for (cmd, label) in labels {
             let len = label.chars().count() as u16;
             if x + len > area.right() {
                 y += 1;
@@ -46,7 +61,7 @@ impl ShortcutsView {
             );
             x += len + 1;
         }
-        y + 1
+        rows
     }
     pub(super) fn draw_dialog(&self, area: Rect, buf: &mut Buffer, t: &Theme, l: UiLang) {
         let Some(dialog) = &self.dialog else { return };

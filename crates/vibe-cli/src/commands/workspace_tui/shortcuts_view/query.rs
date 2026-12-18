@@ -115,7 +115,11 @@ impl ShortcutsView {
                 bindings,
                 group,
                 note,
-                disabled,
+                disabled: if host == ShortcutsHost::SettingsPage {
+                    !bundle.is_rebindable(addr)
+                } else {
+                    disabled
+                },
                 modified: false,
                 haystack: bundle.search_text_for(addr, map).to_lowercase(),
             });

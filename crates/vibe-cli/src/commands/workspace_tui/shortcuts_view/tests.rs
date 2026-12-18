@@ -103,7 +103,16 @@ fn columns_fit_visible_shortcuts_in_both_hosts() {
                 assert_columns(&app.help.page, &text, lang);
                 if w == 120 && matches!(lang, UiLang::Ru) {
                     assert!(text.contains("Показать или скрыть источник значения"));
-                    assert!(text.contains("Перейти к содержащему рабочему дереву "));
+                    // The wrapped Russian toolbar puts this row just below the fold.
+                    app.help
+                        .page
+                        .set_query("Перейти к содержащему рабочему дереву");
+                    let filtered = snapshot_headless(&mut app, w, h, &[]).unwrap();
+                    assert!(
+                        filtered.contains("Перейти к содержащему рабочему дереву "),
+                        "{filtered}"
+                    );
+                    app.help.page.set_query("");
                 }
             }
         }
@@ -371,12 +380,20 @@ fn tier_separators_and_localized_details() {
                         .map(|x| buf[(x, y)].symbol())
                         .collect::<String>()
                 };
-                assert_eq!(line(v.frame.bottom() - 3).trim(), badge);
-                let footer = if host == ShortcutsHost::SettingsPage {
-                    line(v.frame.y + 1)
+                let detail = line(v.frame.bottom() - 4);
+                if host == ShortcutsHost::SettingsPage {
+                    assert_eq!(
+                        detail.trim(),
+                        format!(
+                            "{}{sep}{}{sep}{badge}",
+                            lang.tr("Default", "Стандартное"),
+                            v.selected().unwrap().keys
+                        )
+                    );
                 } else {
-                    line(v.frame.bottom() - 2)
-                };
+                    assert_eq!(detail.trim(), badge);
+                }
+                let footer = line(v.frame.bottom() - 2);
                 let start = if host == ShortcutsHost::HelpModal {
                     lang.tr("Enter Run", "Enter Выполнить")
                 } else {
