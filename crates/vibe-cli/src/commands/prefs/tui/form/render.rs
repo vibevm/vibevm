@@ -192,7 +192,7 @@ pub(crate) fn render_with_hits(
     }
     if y.saturating_add(2) < area.bottom() {
         let prefix = lang.tr(" ↑↓ move · ", " ↑↓ выбор · ");
-        let label = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+        let (_, label) = footer_hint(lang, area.width);
         let x = area.x + Line::raw(prefix).width().min(usize::from(area.width)) as u16;
         let width = Line::raw(label).width() as u16;
         if x.saturating_add(width) <= area.right() {
@@ -215,8 +215,17 @@ fn render_body(
     let mut focus_end = 0;
 
     // Page description (dim, one row — wrapped/truncated to the pane width).
-    if !form.description.is_empty() {
-        for line in form.description.lines() {
+    use super::super::settings::terminal_keys_description;
+    let description = if [UiLang::En, UiLang::Ru]
+        .map(terminal_keys_description)
+        .contains(&form.description.as_str())
+    {
+        terminal_keys_description(lang)
+    } else {
+        &form.description
+    };
+    if !description.is_empty() {
+        for line in description.lines() {
             y = write_line(body, y, line, theme.dim(), buf);
         }
         y = advance(y, body);
@@ -233,7 +242,7 @@ fn render_body(
         if focused {
             focus_start = y as usize;
         }
-        let label = short_label(&field.key);
+        let label = short_label(&field.key, lang);
         let badge = field.applies_label();
 
         // Label row: `▸ short_label  [applies]`.
@@ -469,12 +478,33 @@ fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, b
         write_line(area, next, status, theme.accent(), buf);
     }
     if next.saturating_add(1) < area.y + area.height {
-        let hint = lang.tr(
-            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
-            " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
-        );
+        let (hint, _) = footer_hint(lang, area.width);
         write_line(area, next + 1, hint, theme.key_desc(), buf);
     }
+}
+
+fn footer_hint(lang: UiLang, width: u16) -> (&'static str, &'static str) {
+    let save = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+    let full = lang.tr(
+        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
+        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
+    );
+    let medium = lang.tr(
+        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change",
+        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить",
+    );
+    for hint in [full, medium] {
+        if Line::raw(hint).width() <= usize::from(width) {
+            return (hint, save);
+        }
+    }
+    (
+        lang.tr(
+            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Edit",
+            " ↑↓ выбор · Ctrl+S сохр. · r сброс · ←/→ изм.",
+        ),
+        lang.tr("Ctrl+S Save", "Ctrl+S сохр."),
+    )
 }
 
 /// The one-line descriptor for a layer (mirrors the role-marker wording, short).
@@ -487,12 +517,19 @@ fn layer_descriptor(layer: vibe_settings::loader::Layer, lang: UiLang) -> &'stat
 }
 
 /// The last segment of a dotted path (the field's short label).
-fn short_label(path: &str) -> &str {
+fn short_label(path: &str, lang: UiLang) -> &str {
     use crate::commands::tree::tui::settings::ui_prefs::{
         EDITOR_MINIMAP_STYLE, EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL,
+        KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
     };
-    let lang = crate::commands::tg_i18n::current_lang();
     match path {
+        KEYBOARD_LAYOUTS => return lang.tr("Keyboard layouts", "Раскладки клавиатуры"),
+        KEYBOARD_CUSTOM_SHIFT_DIGITS => {
+            return lang.tr("Custom Shift+digit symbols", "Свои символы Shift+цифр");
+        }
+        KEYBOARD_HINT_DISMISSED => {
+            return lang.tr("Hide layout hint", "Скрыть подсказку раскладки");
+        }
         EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль минимапа"),
         EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина минимапа"),
         EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать минимап"),

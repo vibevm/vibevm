@@ -61,3 +61,6 @@ mod spot_render;
 
 #[cfg(test)]
 mod w2_settings_syntax_tests;
+
+#[cfg(test)]
+mod terminal_keys_tests;

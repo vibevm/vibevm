@@ -67,6 +67,13 @@ const KEY_SHAPE: &str = "vibe.tree.shape";
 /// The static-first block-order key.
 const KEY_STATIC_FIRST: &str = "vibe.tree.static-first";
 
+pub(crate) fn terminal_keys_description(l: crate::commands::tg_i18n::UiLang) -> &'static str {
+    l.tr(
+        "Keyboard layouts and terminal key detection.",
+        "Раскладки клавиатуры и проверка клавиш терминала.",
+    )
+}
+
 /// Declare the built-in groups and their lazily constructed pages.
 pub fn builtin_registry() -> PageRegistry {
     PageRegistry::from(builtin_pages())
@@ -176,10 +183,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         PageDecl::new(
             PAGE_KEYBOARD_TERMINAL_KEYS,
             l.tr("Terminal keys", "Клавиши терминала"),
-            l.tr(
-                "Keyboard layouts and terminal key preferences.",
-                "Раскладки и настройки клавиш терминала.",
-            ),
+            terminal_keys_description(l),
         )
         .with_parent(GROUP_KEYBOARD)
         .with_weight(20)
