@@ -190,6 +190,7 @@ impl Engine {
         let cold_stop = || stale() || start.elapsed() >= Duration::from_secs(2);
         let mut cache = SyntaxLineCache::default();
         let mut dirty = Vec::new();
+        let mut shared_items = Vec::new();
         let mut previous = Vec::new();
         if self.baseline.as_ref().is_none_or(|(v, _, _)| *v != version) {
             let old = self.edited_tree(req, &mut dirty, &cold_stop);
@@ -230,7 +231,12 @@ impl Engine {
             if let Some(old) = &old
                 && self.baseline.as_ref()?.2.len_lines() == rope.len_lines()
             {
-                dirty.extend(old.changed_ranges(&tree));
+                if self.key.language.as_str() == "builtin.rust" {
+                    let (_, original, source) = self.baseline.as_ref()?;
+                    shared_items = shared_rust_items(original, source, &tree, rope);
+                } else {
+                    dirty.extend(old.changed_ranges(&tree));
+                }
                 previous = std::mem::take(&mut self.buckets);
             }
             // Never reuse buckets left behind by a cancelled refresh.
@@ -398,6 +404,7 @@ impl Engine {
             let tokens = if let Some(tokens) = colors.exact.get(&row) {
                 *tokens
             } else if let Some(tokens) = previous.get(index)
+                && shared_items.get(index).copied().unwrap_or(true)
                 && !dirty.iter().any(|r| {
                     r.start_byte < rope.line_to_byte(row + 1)
                         && r.end_byte >= rope.line_to_byte(row)
@@ -420,6 +427,35 @@ impl Engine {
         self.buckets.clone_from(&colors.buckets);
         Some(cache)
     }
+}
+
+// Rust highlights are local to top-level items. Compare only sampled lines
+// rather than walking the whole tree for changed ranges. Use the original
+// positions: journal edits can move lines even with unchanged line count.
+fn shared_rust_items(old: &Tree, source: &Rope, new: &Tree, rope: &Rope) -> Vec<bool> {
+    let mut before = old.walk();
+    let mut after = new.walk();
+    representatives(rope.len_lines())
+        .map(|row| {
+            let item = |cursor: &mut tree_sitter::TreeCursor, text: &Rope| {
+                let start = text.line_to_byte(row);
+                let end = text.char_to_byte(content_end(text, row));
+                cursor.goto_first_child_for_byte(start)?;
+                let node = cursor.node();
+                cursor.goto_parent();
+                if node.start_byte() > start || node.end_byte() < end || start == end {
+                    return None;
+                }
+                Some((
+                    node.id(),
+                    node.kind_id(),
+                    start - node.start_byte(),
+                    end - start,
+                ))
+            };
+            item(&mut before, source).is_some_and(|id| Some(id) == item(&mut after, rope))
+        })
+        .collect()
 }
 
 fn segments(rope: &Rope, row: usize, runs: &[TokenRun]) -> SegmentRow {
