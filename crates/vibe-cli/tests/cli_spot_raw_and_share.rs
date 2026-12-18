@@ -91,7 +91,11 @@ fn raw_lifecycle_and_share() {
     assert!(w(&["registry", "spot", "list"]).contains("raw archives"));
     let pkg = tmp.path().join("pkg");
     fs::create_dir_all(pkg.join("vibevm/vibespecs")).unwrap();
-    fs::write(pkg.join("vibevm/vibespecs/DEMO.xml"), "<spec/>\n").unwrap();
+    fs::write(
+        pkg.join("vibevm/vibespecs/DEMO.xml"),
+        "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Fixture</title></spec>\n",
+    )
+    .unwrap();
     let manifest = |kind: &str, v: &str| {
         fs::write(pkg.join("vibe.toml"),format!("[package]\ngroup='org.demo'\nname='fixture'\nkind='{kind}'\nversion='{v}'\nlicense='UPL-1.0'\ndescription='demo'\n")).unwrap()
     };

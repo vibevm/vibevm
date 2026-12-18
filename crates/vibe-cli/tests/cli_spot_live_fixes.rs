@@ -84,7 +84,11 @@ fn clap_refusals_keep_schema_not_values() {
 }
 fn package(path: &Path) {
     fs::create_dir_all(path.join("vibevm/vibespecs/common")).unwrap();
-    fs::write(path.join("vibevm/vibespecs/common/TEST.xml"), "<spec/>\n").unwrap();
+    fs::write(
+        path.join("vibevm/vibespecs/common/TEST.xml"),
+        "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Fixture</title></spec>\n",
+    )
+    .unwrap();
     fs::write(path.join("vibe.toml"),"[package]\ngroup='org.demo'\nname='fixture'\nkind='flow'\nversion='1.0.0'\nlicense='UPL-1.0'\ndescription='demo'\n").unwrap();
 }
 #[test]

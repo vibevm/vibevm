@@ -53,7 +53,7 @@ impl Fixture {
         fs::write(path.join("vibe.toml"), format!("[package]\ngroup='org.demo'\nname='torrent-flow'\nversion='{version}'\nkind='flow'\nlicense='UPL-1.0'\ndescription='Torrent fixture'\n")).unwrap();
         fs::write(
             path.join("vibevm/vibespecs/common/HELLO.xml"),
-            "<spec>Hello torrent</spec>\n",
+            "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Hello torrent</title></spec>\n",
         )
         .unwrap();
         path

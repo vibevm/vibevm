@@ -222,10 +222,41 @@ fn spot_cli_repository_lifecycle_and_publication() {
         "fixture",
         "--json",
     ];
-    let before = fs::read(&state).unwrap();
+    let snapshot =
+        || serde_json::from_slice::<serde_json::Value>(&fs::read(&state).unwrap()).unwrap();
+    let before = snapshot();
+    let unchanged = || {
+        let mut after = snapshot();
+        let calls = after["calls"].as_array_mut().unwrap();
+        // Preflight may resolve the invite and read the published index, but never post.
+        for call in calls.drain(before["calls"].as_array().unwrap().len()..) {
+            assert!(
+                matches!(
+                    call["op"].as_str(),
+                    Some(
+                        "check_or_join_invite"
+                            | "get_peer_info"
+                            | "get_message_by_id"
+                            | "download_document"
+                    )
+                ),
+                "{call}"
+            );
+        }
+        assert_eq!(before, after);
+    };
     args.push("--dry-run");
+    let invalid = run(home.path(), &state, project.path(), &args, "");
+    assert!(!invalid.status.success(), "{invalid:?}");
+    assert!(text(&invalid).contains("requires xmlns"));
+    unchanged();
+    fs::write(
+        pkg.path().join("vibevm/vibespecs/common/TEST.xml"),
+        "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Fixture</title></spec>\n",
+    )
+    .unwrap();
     ok(home.path(), &args, "");
-    assert_eq!(before, fs::read(&state).unwrap());
+    unchanged();
     args.pop();
     ok(home.path(), &args, "");
     ok(

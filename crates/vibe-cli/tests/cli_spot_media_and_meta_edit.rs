@@ -69,7 +69,11 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
         fs::write(pkg.path().join("vibe.toml"),format!("[package]\ngroup='org.demo'\nname='fixture'\nversion='{version}'\nkind='flow'\nlicense='UPL-1.0'\ndescription='fixture'\n")).unwrap()
     };
     fs::create_dir_all(pkg.path().join("vibevm/vibespecs")).unwrap();
-    fs::write(pkg.path().join("vibevm/vibespecs/DEMO.xml"), "<spec/>\n").unwrap();
+    fs::write(
+        pkg.path().join("vibevm/vibespecs/DEMO.xml"),
+        "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Fixture</title></spec>\n",
+    )
+    .unwrap();
     let doc = |peer: &str, name: &str| {
         mock.with_state(|s| {
             let v = serde_json::to_value(s).unwrap();
@@ -216,7 +220,11 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
         img,
     ]);
     assert!(human.contains("edited in place"), "{human}");
-    fs::write(pkg.path().join("vibevm/vibespecs/DEMO.xml"), "<changed/>\n").unwrap();
+    fs::write(
+        pkg.path().join("vibevm/vibespecs/DEMO.xml"),
+        "<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Changed</title></spec>\n",
+    )
+    .unwrap();
     let replaced = json(w(&[
         "publish",
         src,
