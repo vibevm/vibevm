@@ -188,3 +188,6 @@ impl WorkspaceActionBundle {
         parts.join(" ")
     }
 }
+
+#[cfg(test)]
+mod parity_tests;
