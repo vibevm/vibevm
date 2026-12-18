@@ -50,7 +50,7 @@ impl WorkspaceApp {
                                         shell::handle(&Event::Key(key), self)
                                             .unwrap_or(Control::Changed)
                                     } else {
-                                        self.worktree_key(key)
+                                        self.worktree_command(key)
                                     },
                                 );
                             }
@@ -179,7 +179,7 @@ impl WorkspaceApp {
         let mut selected = None;
         let lines = match overlay {
             WorktreeOverlay::Menu(row) => {
-                slot_engine::actions::draw_action_menu(
+                slot_engine::actions::draw_mapped_menu(
                     area,
                     buf,
                     &self.theme,
@@ -190,6 +190,11 @@ impl WorkspaceApp {
                         selector_mode: self.is_selector(),
                     },
                     *row,
+                    |a| {
+                        self.worktrees
+                            .keys
+                            .default_label("vibe.worktrees", a.id.key(), a.shortcut)
+                    },
                 );
                 return;
             }

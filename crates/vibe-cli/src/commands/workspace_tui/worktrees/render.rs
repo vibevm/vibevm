@@ -147,7 +147,7 @@ impl WorkspaceApp {
             buf.set_stringn(
                 x,
                 bar.y,
-                actions::format_keybar(selector, self.lang, self.theme.tier() == Tier::T0),
+                actions::format_keybar(selector, self.lang, self.theme.tier() == Tier::T0, w),
                 usize::from(bar.right() - x),
                 self.theme.dim(),
             );

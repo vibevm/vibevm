@@ -305,6 +305,20 @@ pub(crate) fn draw_action_menu(
     context: ActionContext,
     selected: usize,
 ) {
+    draw_mapped_menu(area, buf, theme, lang, title, context, selected, |a| {
+        a.shortcut.to_owned()
+    });
+}
+pub(crate) fn draw_mapped_menu(
+    area: ratatui_core::layout::Rect,
+    buf: &mut ratatui_core::buffer::Buffer,
+    theme: &crate::commands::tree::tui::theme::Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+    title: &str,
+    context: ActionContext,
+    selected: usize,
+    shortcut: impl Fn(&ResolvedAction) -> String,
+) {
     use crate::commands::tree::tui::ui::Window;
     use ratatui_core::layout::Rect;
     let width = area.width.min(92);
@@ -317,7 +331,7 @@ pub(crate) fn draw_action_menu(
     let mut selected_start = 0;
     let mut selected_end = 0;
     for (i, a) in localized_actions(context, lang).iter().enumerate() {
-        let keys = wrap_action_text(a.shortcut, key_w);
+        let keys = wrap_action_text(&shortcut(a), key_w);
         let labels = wrap_action_text(lang.tr(a.label_en, a.label_ru), act_w);
         let notes = wrap_action_text(a.disabled_reason.or(a.vwt_rule_note).unwrap_or(""), note_w);
         if i == selected {

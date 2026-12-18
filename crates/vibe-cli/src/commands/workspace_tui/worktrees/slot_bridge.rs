@@ -11,6 +11,7 @@ use slot_engine::{DualSlotState, SlotKind, SlotRootAnchor as Anchor, SlotState};
 impl Default for Worktrees {
     fn default() -> Self {
         Self {
+            keys: Default::default(),
             selector_prompt: None,
             selector_create: None,
             dialog: None,
@@ -316,7 +317,7 @@ impl WorkspaceApp {
                 return Some(self.request_foreground(ForegroundRequest::Agent(path)));
             }
             (M::NONE, K::F(7)) => {
-                return Some(self.worktree_key(KeyEvent::new(K::Char('n'), M::NONE)));
+                return Some(self.worktree_command(KeyEvent::new(K::Char('n'), M::NONE)));
             }
             (M::SHIFT, K::F(8) | K::Delete) => {
                 if self.is_selector() {
@@ -401,7 +402,7 @@ impl WorkspaceApp {
                         .unwrap_or_else(|| n.key.path.display().to_string()),
                 );
                 if k.code != K::Insert {
-                    return Some(self.worktree_key(KeyEvent::new(k.code, M::NONE)));
+                    return Some(self.worktree_command(KeyEvent::new(k.code, M::NONE)));
                 }
             }
             (M::NONE, K::Char('+' | '-' | '*')) => {

@@ -91,6 +91,9 @@ impl CommitScreenState {
             self.overlay_key(*key, selector, lang);
             return CommitAction::Handled;
         }
+        let Some(ref key) = self.translate(*key) else {
+            return CommitAction::Handled;
+        };
         if key.code == K::Char('m') && key.modifiers == M::ALT {
             self.toggle_amend(selector, lang);
             return CommitAction::Handled;

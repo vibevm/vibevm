@@ -271,7 +271,7 @@ impl CommitScreenState {
         let mut focus = None;
         let (title, text) = match overlay {
             Overlay::PushPreview(modal) => return modal.draw(area, buf, theme),
-            Overlay::ConflictResolver(modal) => { modal.draw(area, buf, theme, l); return; }
+            Overlay::ConflictResolver(modal) => { modal.draw_mapped(area, buf, theme, l, |h|self.resolver_hint(h)); return; }
             Overlay::RenameShelf { input, .. } => (
                 l.tr("Rename shelf", "Переименовать полку").into(),
                 format!("{}|\n[ {} ]", clean_text(input), l.tr("Rename", "Переименовать")),
@@ -345,7 +345,7 @@ impl CommitScreenState {
             Overlay::Menu(index) => (
                 l.tr("Context actions", "Действия").into(),
                 numbered(theme, &mut focus,
-                    self.menu_indices().into_iter().map(|i| (i,match i {5 if self.interactive().is_some()=>self.progress_label(l),6=>self.abort_label(l),_=>menu_labels(l)[i]})),
+                    self.menu_indices().into_iter().map(|i| (i,self.menu_label(i,match i {5 if self.interactive().is_some()=>self.progress_label(l),6=>self.abort_label(l),_=>menu_labels(l)[i]}))),
                     *index,
                     0,
                 ),

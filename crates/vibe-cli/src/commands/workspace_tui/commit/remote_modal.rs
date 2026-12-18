@@ -375,6 +375,7 @@ pub(super) fn button_lines(
     key: &str,
     disabled: Option<&str>,
 ) -> Vec<Line<'static>> {
+    let key = s.shortcut("commit", key);
     let mark = if s.amend_enabled() { "x" } else { " " };
     let amend = l.tr("Amend", "Дополнить последний");
     let action = if s.amend_enabled() {
@@ -382,7 +383,10 @@ pub(super) fn button_lines(
     } else {
         l.tr("Commit", "Коммит")
     };
-    let mut lines = vec![Line::raw(format!("[{mark}] {amend} (Alt+M)"))];
+    let mut lines = vec![Line::raw(format!(
+        "[{mark}] {amend} ({})",
+        s.shortcut("amend", "Alt+M")
+    ))];
     let style = |i| {
         if disabled.is_some() {
             theme.dim()
@@ -396,7 +400,7 @@ pub(super) fn button_lines(
     let mut second = format!("[ {} ]", l.tr("Commit and Push", "Коммит и Push"));
     let first_w = first.width();
     let cols = width as usize;
-    let hint = " (Ctrl+Shift+K)";
+    let hint = &format!(" ({})", s.shortcut("push", "Ctrl+Shift+K"));
     if s.ctrl_shift_k && first_w + 2 + Line::raw(&second).width() + hint.len() <= cols {
         second.push_str(hint);
     }

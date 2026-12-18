@@ -79,7 +79,7 @@ pub struct ConflictResolverModal {
     cursor: usize,
     pane: usize,
     compare_theirs: bool,
-    editor: Option<CommitMessageBuf>,
+    pub(super) editor: Option<CommitMessageBuf>,
     notice: Option<String>,
     last_layout: Cell<ResolverLayout>,
 }
@@ -341,6 +341,16 @@ impl ConflictResolverModal {
     }
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         ratatui_widgets::clear::Clear.render(area, buf);
+        self.draw_mapped(area, buf, theme, lang, str::to_owned);
+    }
+    pub(super) fn draw_mapped(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        label: impl Fn(&str) -> String,
+    ) {
         let layout = ResolverLayout::for_width(area.width);
         self.last_layout.set(layout);
         if area.height < 14 {
@@ -359,11 +369,10 @@ impl ConflictResolverModal {
         let path = clean_text(&self.rel_path);
         let remaining = self.unresolved_chunks();
         let status = if remaining == 0 {
-            lang.tr(
+            label(lang.tr(
                 "all resolved · Ctrl+S: save",
                 "все решены · Ctrl+S: сохранить",
-            )
-            .into()
+            ))
         } else {
             let word = if self.unresolved_conflicts() == 0 {
                 lang.tr("pending", "ожидают")
@@ -424,7 +433,7 @@ impl ConflictResolverModal {
         } else {
             resolver_hint(layout, area.width, lang)
         };
-        Paragraph::new(hint)
+        Paragraph::new(label(hint))
             .style(theme.dim())
             .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
     }

@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod bindings;
 pub(crate) mod conflict_resolver;
 mod conflict_whole;
 mod modals;
@@ -99,6 +100,7 @@ enum Overlay {
 }
 #[derive(Default)]
 pub(crate) struct CommitScreenState {
+    keys: super::log::live_keys::LiveKeys,
     render_cache: std::cell::RefCell<cache::CommitRenderCache>,
     root: Option<PathBuf>,
     requested: Option<RequestedTarget>,

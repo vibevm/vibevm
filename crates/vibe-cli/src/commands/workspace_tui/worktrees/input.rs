@@ -73,6 +73,38 @@ impl WorkspaceApp {
         if k.kind != ratatui_crossterm::crossterm::event::KeyEventKind::Press {
             return Control::Continue;
         }
+        if self.worktrees.has_blocking_overlay()
+            || self.embedded_focused() && self.embedded_files.captures()
+        {
+            return self.worktree_command(k);
+        }
+        let files = self.embedded_focused();
+        let Some(k) = self.worktrees.keys.event(k, |a| {
+            !files
+                || matches!(
+                    a.name(),
+                    "focus"
+                        | "swap"
+                        | "provider"
+                        | "menu"
+                        | "dual"
+                        | "relink"
+                        | "more"
+                        | "less"
+                        | "shrink"
+                        | "grow"
+                        | "view"
+                        | "family"
+                        | "colors"
+                        | "files"
+                        | "metric"
+                )
+        }) else {
+            return Control::Continue;
+        };
+        self.worktree_command(k)
+    }
+    pub(super) fn worktree_command(&mut self, k: KeyEvent) -> Control<AppEvent> {
         if let Some(result) = self.slot_key(k) {
             self.sync_embedded();
             return result;

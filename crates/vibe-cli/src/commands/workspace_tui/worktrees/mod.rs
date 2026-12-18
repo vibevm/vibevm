@@ -24,6 +24,7 @@ mod tests_actions;
 #[cfg(test)]
 mod tests_merge_modal;
 pub(super) use actions::{WorktreeJobRequest, format_keybar};
+mod bindings;
 mod bricks;
 mod embedded;
 mod input;
@@ -41,6 +42,7 @@ mod tests_embedded;
 mod tests_views;
 mod treemap;
 pub(super) struct Worktrees {
+    keys: super::log::live_keys::LiveKeys,
     pub(crate) selector_prompt: Option<(String, Option<String>)>,
     pub(crate) selector_create: Option<super::SelectorChoice>,
     dialog: Option<dialogs::Dialog>,

@@ -255,7 +255,7 @@ impl CommitScreenState {
                 )
             )
         };
-        Paragraph::new(hint)
+        Paragraph::new(self.live_hint(hint, category))
             .style(theme.dim())
             .render(areas[3], buf);
         if self.overlay.is_some() {

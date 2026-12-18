@@ -343,6 +343,7 @@ pub(in crate::commands::workspace_tui) fn format_keybar(
     selector: bool,
     lang: UiLang,
     ascii: bool,
+    w: &Worktrees,
 ) -> String {
     let sep = if ascii { " | " } else { " · " };
     let items = if selector {
@@ -352,7 +353,25 @@ pub(in crate::commands::workspace_tui) fn format_keybar(
     };
     items
         .iter()
-        .map(|h| format!("{}: {}", h.keys, lang.tr(h.en, h.ru)))
+        .map(|h| {
+            format!(
+                "{}: {}",
+                w.shortcut(
+                    match h.keys {
+                        "^N/n" => "create",
+                        "m" => "merge",
+                        "F8" => "remove",
+                        "d" => "remove.clean",
+                        "a" => "agent",
+                        "p" => "project",
+                        "Enter" => "enter",
+                        _ => "right",
+                    },
+                    h.keys
+                ),
+                lang.tr(h.en, h.ru)
+            )
+        })
         .collect::<Vec<_>>()
         .join(sep)
 }

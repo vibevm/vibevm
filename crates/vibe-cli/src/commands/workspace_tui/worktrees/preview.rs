@@ -142,10 +142,15 @@ impl WorkspaceApp {
             .cursor()
             .is_some_and(|i| !self.worktrees.model.nodes[i].children.is_empty())
         {
-            self.worktree_notice(self.lang.tr(
-                "Clean leaf only: worktree has children; use F8",
-                "Только чистый лист: есть дочерние деревья; используйте F8",
-            ));
+            self.worktree_notice(
+                &self
+                    .lang
+                    .tr(
+                        "Clean leaf only: worktree has children; use F8",
+                        "Только чистый лист: есть дочерние деревья; используйте F8",
+                    )
+                    .replace("F8", &self.worktrees.shortcut("remove", "F8")),
+            );
             return Control::Changed;
         }
         let clean = self.worktrees.selected.as_ref().is_some_and(|k| {
@@ -163,7 +168,10 @@ impl WorkspaceApp {
         {
             match self.lifecycle_request(actions::WorktreeCommand::Remove) {
                 Ok(job) => {
-                    self.worktree_notice("Move to trash; Ctrl+Z undo");
+                    self.worktree_notice(&format!(
+                        "Move to trash; {} undo",
+                        self.worktrees.shortcut("undo", "Ctrl+Z")
+                    ));
                     return self.submit(PendingAction::Worktree(Box::new(job)));
                 }
                 Err(e) => self.worktree_notice(&e.to_string()),
@@ -180,7 +188,7 @@ impl WorkspaceApp {
                     "Не удалось подтвердить чистый слитый лист; используйте F8",
                 )
             };
-            self.worktree_notice(reason);
+            self.worktree_notice(&reason.replace("F8", &self.worktrees.shortcut("remove", "F8")));
         }
         Control::Changed
     }
