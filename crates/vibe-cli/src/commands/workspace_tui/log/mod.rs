@@ -2,11 +2,13 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod bindings;
 mod cache;
 mod details_render;
 pub(crate) mod graph;
 mod history_ops;
 mod input;
+pub(super) mod live_keys;
 mod modals;
 mod modals_menu;
 pub(super) mod rebase_modal;
@@ -72,6 +74,7 @@ impl Default for Lanes {
 }
 #[derive(Default)]
 pub(crate) struct LogScreenState {
+    keys: super::log::live_keys::LiveKeys,
     root: Option<PathBuf>,
     worker: Option<LogWorker>,
     ctrl_shift_k: bool,

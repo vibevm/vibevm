@@ -301,9 +301,12 @@ impl LogScreenState {
         if let Event::Key(key) = event
             && key.kind == KeyEventKind::Press
         {
+            let Some(key) = self.translate(*key) else {
+                return LogAction::Handled;
+            };
             self.notice = None;
             if let Some(overlay) = self.overlay.take() {
-                self.modal_key(overlay, *key, selector, l);
+                self.modal_key(overlay, key, selector, l);
             } else {
                 return self.action(key.code, key.modifiers, selector, l);
             }

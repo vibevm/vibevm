@@ -266,7 +266,11 @@ impl Overlay {
         let mut breaks = Vec::new();
         let (title, mut lines, mut selected) = match self {
             HistoryDanger(m) => {
-                let (rows, boundaries, label) = m.rows(l, area.height.saturating_sub(2) as usize);
+                let (mut rows, boundaries, label) =
+                    m.rows(l, area.height.saturating_sub(2) as usize);
+                for row in &mut rows {
+                    *row = row.replace("Ctrl+Z", &state.shortcut("undo", "Ctrl+Z"));
+                }
                 breaks = boundaries;
                 let i = rows.len() - 1;
                 danger_title = if m.blocked() {
@@ -277,7 +281,7 @@ impl Overlay {
                 (danger_title.as_str(), rows, i)
             }
             PushPreview(m) => return m.draw(area, b, t, l),
-            RebaseEditor(m) => return m.draw(area, b, t, l),
+            RebaseEditor(m) => return m.draw(area, b, t, l, &state.keys),
             RewordInput(_, msg) => (
                 l.tr("Commit message", "Сообщение коммита"),
                 msg.split('\n').map(str::to_owned).collect(),
@@ -321,7 +325,7 @@ impl Overlay {
                 l.tr("DANGER ZONE · Delete tag", "ОПАСНАЯ ЗОНА · Удалить тег"),
                 vec![
                     format!("{} {name} ({oid})?", l.tr("Delete tag", "Удалить тег")),
-                    undo_hint(l).into(),
+                    undo_hint(l).replace("Ctrl+Z", &state.shortcut("undo", "Ctrl+Z")),
                 ],
                 usize::MAX,
             ),

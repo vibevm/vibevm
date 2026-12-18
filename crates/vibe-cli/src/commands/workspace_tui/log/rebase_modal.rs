@@ -92,7 +92,7 @@ pub(super) struct RebaseEditorModal {
     branch: String,
     messages: Vec<String>,
     cursor: usize,
-    editing: Option<String>,
+    pub(super) editing: Option<String>,
     pub preview_rev: u64,
     pub cached_preview: Option<RebasePreview>,
     pub error: bool,
@@ -213,7 +213,14 @@ impl RebaseEditorModal {
         self.invalidate();
         None
     }
-    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+    pub fn draw(
+        &self,
+        area: Rect,
+        b: &mut Buffer,
+        t: &Theme,
+        l: UiLang,
+        keys: &live_keys::LiveKeys,
+    ) {
         use ratatui_core::widgets::Widget;
         ratatui_widgets::clear::Clear.render(area, b);
         let title = format!(
@@ -236,9 +243,13 @@ impl RebaseEditorModal {
             b,
             t.accent(),
             &render::caption(
-                l.tr(
-                    "Space: pick → reword → squash → fixup → edit → drop",
-                    "Пробел: взять → изменить → объединить → добавить → правка → удалить",
+                &format!(
+                    "{}: {}",
+                    keys.label("vibe.log.rebase", "action", l.tr("Space", "Пробел")),
+                    l.tr(
+                        "pick → reword → squash → fixup → edit → drop",
+                        "взять → изменить → объединить → добавить → правка → удалить"
+                    )
                 ),
                 t,
             ),

@@ -213,7 +213,12 @@ pub(super) fn rows(
             "  "
         };
         let sign = if danger { "! " } else { "  " };
-        let room = width.saturating_sub(4 + key.len() as u16);
+        let key = if matches!(action, Key(K::F(8))) {
+            s.keys.label("vibe.log.branches", "delete", key)
+        } else {
+            s.log_label(key)
+        };
+        let room = width.saturating_sub(4 + Line::raw(&key).width() as u16);
         let name = ellipsize(label, room.saturating_sub(1), t);
         let pad = " ".repeat((room as usize).saturating_sub(Line::raw(&name).width()));
         rows.push(format!("{prefix}{sign}{name}{pad}{key}"));

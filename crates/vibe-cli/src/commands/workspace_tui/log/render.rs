@@ -147,7 +147,8 @@ impl LogScreenState {
                             .and_then(|i| s.steps.get(i))
                             .and_then(|step| self.rebase_step_subjects.get(&step.oid))
                             .map(String::as_str),
-                    ),
+                    )
+                    .replacen("F2", &self.shortcut("menu", "F2"), 1),
                     t,
                 ),
             );
@@ -224,7 +225,7 @@ impl LogScreenState {
         } else {
             l.tr("b: branches · f: family · /: filter · Ctrl+G: go to · t: tag · F2: menu · F3: diff · Ctrl+Z: undo","b: ветки · f: семья · /: фильтр · Ctrl+G: перейти · t: тег · F2: меню · F3: изменения · Ctrl+Z: отмена")
         };
-        let bar = caption(bar, t);
+        let bar = caption(&self.live_bar(bar), t);
         let sep = caption(" · ", t);
         let segments = bar.split(&sep).collect::<Vec<_>>();
         line(
@@ -237,7 +238,7 @@ impl LogScreenState {
     }
     fn strip(&self, l: UiLang) -> String {
         if let Some((en, ru)) = &self.notice {
-            return l.tr(en, ru).to_owned();
+            return self.live_notice(l.tr(en, ru));
         }
         if self.remote_busy {
             return l
@@ -245,7 +246,7 @@ impl LogScreenState {
                     "Remote operation in progress · Esc: cancel",
                     "Сетевая операция… · Esc: отмена",
                 )
-                .into();
+                .replace("Esc:", &format!("{}:", self.shortcut("cancel", "Esc")));
         }
         if let Some(s) = &self.rebase_state {
             let place = self
