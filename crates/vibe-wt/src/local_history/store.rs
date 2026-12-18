@@ -36,11 +36,26 @@ fn latest(db: &Connection, key: &str, path: &str) -> WtResult<Option<HistoryEntr
     .optional()
     .wt()
 }
-pub(super) fn path_text(path: &Path) -> WtResult<&str> {
+pub(super) fn path_text(path: &Path) -> WtResult<String> {
     if !crate::secret_filter::is_safe_relative_path(path) {
         return Err(invalid("expected safe relative path"));
     }
-    path.to_str().ok_or_else(|| invalid("invalid path"))
+    let mut key = String::with_capacity(path.as_os_str().len());
+    for component in path.components() {
+        let std::path::Component::Normal(part) = component else {
+            return Err(invalid("expected normal component"));
+        };
+        let part = part.to_str().ok_or_else(|| invalid("invalid path"))?;
+        // A nested drive prefix would redirect a component-wise join on Windows.
+        if !crate::secret_filter::is_safe_relative_path(Path::new(part)) {
+            return Err(invalid("invalid path component"));
+        }
+        if !key.is_empty() {
+            key.push('/');
+        }
+        key.push_str(part);
+    }
+    Ok(key)
 }
 impl LocalHistoryStore {
     pub fn record_bytes(&self, req: RecordRequest<'_>) -> WtResult<CaptureOutcome> {
@@ -91,7 +106,7 @@ impl LocalHistoryStore {
         }
         let time = now();
         let mut stats = (0, 0);
-        if let Some(prev) = latest(db, req.worktree_key, path)? {
+        if let Some(prev) = latest(db, req.worktree_key, &path)? {
             let old = prev
                 .sha256
                 .as_deref()
@@ -150,7 +165,7 @@ impl LocalHistoryStore {
         };
         let (_guard, db) = self.db()?;
         let path = path_text(path)?;
-        let prev = latest(&db, key, path)?.ok_or_else(|| invalid("no revision to label"))?;
+        let prev = latest(&db, key, &path)?.ok_or_else(|| invalid("no revision to label"))?;
         db.execute("INSERT INTO entries(created,updated,wt,path,op,reason,label,hash,deleted) VALUES(?1,?1,?2,?3,?4,?5,?6,?7,?8)",params![now(),key,path,op,encode(HistoryReason::Label)?,name,prev.sha256,prev.is_deleted]).wt()?;
         Ok(db.last_insert_rowid())
     }
@@ -179,14 +194,14 @@ impl LocalHistoryStore {
         let old = path_text(old)?;
         let (_guard, mut db) = self.db()?;
         let tx = db.transaction().wt()?;
-        let Some(prev) = latest(&tx, key, old)? else {
+        let Some(prev) = latest(&tx, key, &old)? else {
             return Ok(RenameOutcome::NoHistory);
         };
         if is_secret_path(new) {
             let n = tx
                 .execute(
                     "UPDATE entries SET secret_renamed=1 WHERE wt=? AND path=?",
-                    [key, old],
+                    [key, &old],
                 )
                 .wt()?;
             tx.commit().wt()?;
@@ -196,7 +211,7 @@ impl LocalHistoryStore {
         let n = tx
             .execute(
                 "UPDATE entries SET wt=?,path=? WHERE wt=? AND path=?",
-                [new_key, new, key, old],
+                [new_key, &new, key, &old],
             )
             .wt()?;
         tx.execute("INSERT INTO entries(created,updated,wt,path,old_path,op,reason,hash) VALUES(?1,?1,?2,?3,?4,?5,?6,?7)",params![now(),new_key,new,old,op,encode(HistoryReason::Rename)?,prev.sha256]).wt()?;
@@ -225,7 +240,7 @@ impl LocalHistoryStore {
         let mut stmt = db
             .prepare(&format!("{SELECT} WHERE wt=? AND path=? ORDER BY id DESC"))
             .wt()?;
-        let mut rows = stmt.query([key, path_text(rel)?]).wt()?;
+        let mut rows = stmt.query([key, &path_text(rel)?]).wt()?;
         let mut entries = vec![];
         let mut secret_warning = None;
         while let Some(row) = rows.next().wt()? {
@@ -277,6 +292,7 @@ impl LocalHistoryStore {
         let mut out = vec![];
         for row in stmt.query_map([key], entry).wt()? {
             let e = row.wt()?;
+            // Path compares whole components, including either Windows separator.
             if prefix.is_none_or(|p| e.rel_path.starts_with(p)) {
                 out.push(e)
             }

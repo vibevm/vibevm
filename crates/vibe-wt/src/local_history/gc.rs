@@ -44,7 +44,7 @@ impl LocalHistoryStore {
         let removed = tx
             .execute(
                 "DELETE FROM entries WHERE wt=? AND path=?",
-                [key, store::path_text(path)?],
+                [key, &store::path_text(path)?],
             )
             .wt()?;
         self.remove_unreferenced_blobs(tx, removed, true)

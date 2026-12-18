@@ -62,6 +62,27 @@ fn exact_roundtrip_and_reversible_restore() {
     }
 }
 #[test]
+fn canonical_keys_and_deleted_subtrees() {
+    let t = tempdir().unwrap();
+    let s = store(t.path());
+    let dir = Path::new("src").join("a");
+    let native = dir.join("file.rs");
+    let git = Path::new("src/a/file.rs");
+    assert_eq!(store::path_text(&native).unwrap(), "src/a/file.rs");
+    s.record_bytes(delete(native.to_str().unwrap(), b"original"))
+        .unwrap();
+    s.record_bytes(delete("src/ab/file.rs", b"other")).unwrap();
+    assert_eq!(s.list_file("k", git).unwrap().entries.len(), 1);
+    for prefix in [Path::new("src/a"), &dir, git] {
+        let deleted = s.list_deleted("k", Some(prefix)).unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0].rel_path.to_str(), Some("src/a/file.rs"));
+    }
+    s.restore_revision(t.path(), "k", git, 1, "restore")
+        .unwrap();
+    assert_eq!(fs::read(t.path().join(native)).unwrap(), b"original");
+}
+#[test]
 fn tree_delete_one_pack_and_restore() {
     let t = tempdir().unwrap();
     let s = store(t.path());
