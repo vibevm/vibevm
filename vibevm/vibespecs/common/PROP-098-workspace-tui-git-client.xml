@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-098 — Workspace TUI Git client ([3] Commit, [4] Log, conflict resolver, shelves, interactive rebase, and remote operations)</title>
+  <changes title="1. Commit selection and recovery">
+    <p><GIT-CLIENT-CHANGE-MODEL fact="true" status="impl/done">`[3] Commit` compares `HEAD..Worktree`. Each `ChangeEntry` preserves rename source (`old_path`), mode, submodule state and both index and worktree status. An `MM` warning distinguishes already staged content from subsequent edits. `changelists.json` stores assignments by stable place ID; shelving and switching preserve them. For selected hunks or lines, pure Rust synthesizes the selected bytes in a temporary index. Real Git hooks run on commit. `vwt undo` can reverse Amend and restore pre-rollback content from rollback trash. `vwt commit`, `vwt rollback` and `vwt changelist` expose `--json`.</GIT-CLIENT-CHANGE-MODEL></p>
+  </changes>
+  <conflicts title="2. Conflict resolution and shelves">
+    <p><GIT-CLIENT-CONFLICTS-AND-SHELF fact="true" status="impl/done">The three-way resolver reads base, ours and theirs from `:1:`, `:2:` and `:3:`, accounts for modify/delete conflicts and recognizes `|||||||` base markers. At 120 columns or more it shows ours, result and theirs; at 64–119 it pairs the result with a switchable side; below 64 it shows one pane at a time. `ShelfStore` shelves selected changes. Git stash entries support inspection and application; dropping an entry requires a backup. `vwt shelf` and `vwt conflicts` expose the corresponding CLI operations.</GIT-CLIENT-CONFLICTS-AND-SHELF></p>
+  </conflicts>
+  <log title="3. History navigation">
+    <p><GIT-CLIENT-LOG-AND-GRAPH fact="true" status="impl/done">`[4] Log` shares the branch tree widget with Branches. `LogWorker` streams commits to `GraphLayouter` for Unicode or T0 ASCII rendering. At 128 columns the tree, graph table and details appear side by side. At 84–127 the tree collapses; at 64–83 the table stacks above details when at least 20 rows fit. Narrower views switch panes. Compound filters, the family filter, `Ctrl+G` navigation and tags complement `vwt log` and `vwt tag`. With 50,000 commits, `draw()` performs zero I/O.</GIT-CLIENT-LOG-AND-GRAPH></p>
+  </log>
+  <replay title="4. Reversible history operations">
+    <p><GIT-CLIENT-REPLAY-AND-REBASE fact="true" status="impl/done">`InteractiveRebaseSession` uses `replay_core` for reordered `pick`, `reword`, `squash`, `fixup`, `edit` and `drop` steps. A cold restart recovers stops for conflicts or edits. Log offers cherry-pick, revert, reset, squash, reword and drop. Reset preserves worktree state on a shelf for `vwt undo`. A parent rewrite warns about child branches, retains a backup ref and marks affected descendants `needs_alignment` without rewriting sibling worktrees.</GIT-CLIENT-REPLAY-AND-REBASE></p>
+  </replay>
+  <remotes title="5. Network operations and failures">
+    <p><GIT-CLIENT-REMOTE-AND-FAULTS fact="true" status="impl/done">Only explicit actions initiate `vwt fetch`, `vwt pull` (merge or rebase) or `vwt push`. The TUI offers Fetch, Pull, Push and Commit and Push. Preview outgoing commits before push; a force push requires confirmation and `--force-with-lease` against the reviewed OID. Refresh `RemoteObservation` after network operations. SSH uses `BatchMode=yes`, `SSH_ASKPASS_REQUIRE=never`, closed stdin, a connection timeout and cancellable execution. The network fault matrix must exercise failed connections, timeout, cancellation and stale leases without silent retries or unconditional force.</GIT-CLIENT-REMOTE-AND-FAULTS></p>
+  </remotes>
+</spec>

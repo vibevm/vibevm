@@ -146,7 +146,10 @@ fn run_loop<W: Write>(
     let mut next_tick = Instant::now() + tick_interval;
     loop {
         let mut dirty = false;
-        let wait = next_tick.saturating_duration_since(Instant::now());
+        let mut wait = next_tick.saturating_duration_since(Instant::now());
+        if app.has_pending_syntax() {
+            wait = wait.min(Duration::from_millis(4));
+        }
         if event::poll(wait)? {
             let mut batch = vec![event::read()?];
             while batch.len() < 64 && event::poll(Duration::ZERO)? {
@@ -165,6 +168,7 @@ fn run_loop<W: Write>(
                 return Ok(());
             }
         }
+        dirty |= app.poll_syntax();
         let now = Instant::now();
         if now >= next_tick {
             next_tick = now + tick_interval;

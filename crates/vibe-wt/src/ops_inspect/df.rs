@@ -8,6 +8,8 @@ mod extents;
 mod windows;
 #[cfg(windows)]
 pub(crate) use windows::identity as file_identity;
+#[cfg(windows)]
+pub(crate) use windows::path_identity;
 
 #[derive(Default)]
 pub(super) struct Usage {
@@ -212,7 +214,7 @@ pub(super) fn measure_unique_across(paths: &[std::path::PathBuf]) -> Vec<u64> {
                 (m.dev(), m.ino())
             };
             #[cfg(windows)]
-            let Some(id) = file_identity(entry.path()) else {
+            let Some(id) = path_identity(entry.path()) else {
                 continue;
             };
             #[cfg(any(unix, windows))]

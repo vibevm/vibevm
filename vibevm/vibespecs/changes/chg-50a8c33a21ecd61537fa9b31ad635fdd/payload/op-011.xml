@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <markdown title="4. Shared Markdown layout">
+    <p><EDITOR-MARKDOWN-UNIFIED-MODES fact="true" status="impl/done">Live, Source, Split and Reading share the document and layout pipeline without losing editing or preview capabilities. Live reveals markup at the cursor, Source preserves literal text, Split follows the source cursor in preview and Reading rejects edits. Navigation follows visual rows. Safe image previews and Telegram mode retain their behavior across the migration.</EDITOR-MARKDOWN-UNIFIED-MODES></p>
+  </markdown>
+</spec>

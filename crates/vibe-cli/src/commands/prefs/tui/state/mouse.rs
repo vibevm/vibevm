@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use super::PrefsApp;
 use crate::commands::prefs::tui::form::control::FieldControl;
 
@@ -20,6 +22,9 @@ impl PrefsApp {
                     .is_some_and(|id| id.starts_with("vibe.prefs.spot.")) =>
             {
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)
+            }
+            3 if self.appearance_target().is_some() => {
+                KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)
             }
             _ => return None,
         };
@@ -75,12 +80,7 @@ impl PrefsApp {
                         return false;
                     }
                     let desired = selection.options()[option].clone();
-                    for _ in 0..selection.options().len() {
-                        if selection.selected_option() == desired {
-                            break;
-                        }
-                        selection.cycle_next();
-                    }
+                    selection.select_option(&desired);
                 }
                 _ => {}
             }

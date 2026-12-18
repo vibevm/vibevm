@@ -324,7 +324,7 @@ fn cache_bytes(repo: &RepoContext, root: &Path, cfg: &ResolvedConfig) -> WtResul
                 (m.dev(), m.ino())
             };
             #[cfg(windows)]
-            let Some(id) = super::df::file_identity(p) else {
+            let Some(id) = super::df::path_identity(p) else {
                 continue;
             };
             #[cfg(not(any(unix, windows)))]

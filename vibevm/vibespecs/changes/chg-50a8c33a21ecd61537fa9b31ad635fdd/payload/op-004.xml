@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <log title="3. History navigation">
+    <p><GIT-CLIENT-LOG-AND-GRAPH fact="true" status="impl/done">`[4] Log` shares the branch tree widget with Branches. `LogWorker` streams commits to `GraphLayouter` for Unicode or T0 ASCII rendering. At 128 columns the tree, graph table and details appear side by side. At 84–127 the tree collapses; at 64–83 the table stacks above details when at least 20 rows fit. Narrower views switch panes. Compound filters, the family filter, `Ctrl+G` navigation and tags complement `vwt log` and `vwt tag`. With 50,000 commits, `draw()` performs zero I/O.</GIT-CLIENT-LOG-AND-GRAPH></p>
+  </log>
+</spec>

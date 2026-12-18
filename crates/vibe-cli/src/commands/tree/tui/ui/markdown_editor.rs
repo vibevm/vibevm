@@ -17,6 +17,7 @@ mod config;
 mod decorations;
 #[path = "markdown_editor/fence_index.rs"]
 mod fence_index;
+mod fence_syntax;
 #[path = "markdown_editor/images.rs"]
 mod images;
 pub use config::MarkdownEditorConfig;
@@ -42,6 +43,10 @@ mod polish_tests;
 mod tests;
 #[path = "markdown_editor/view.rs"]
 mod view;
+mod visual_layout;
+#[cfg(test)]
+#[path = "markdown_editor/w2_md_caveats_b_tests.rs"]
+mod w2_md_caveats_b_tests;
 #[path = "markdown_editor/width.rs"]
 mod width;
 pub use width::EditorWidthMode;
@@ -90,6 +95,7 @@ pub struct MarkdownEditor {
     doc: TextDocument,
     saved: ropey::Rope,
     fences: FenceStateIndex,
+    fence_syntax: fence_syntax::FenceSyntax,
     metrics: DocumentMetrics,
     image_index: images::ImageIndex,
     last_layout_lines: usize,
@@ -103,7 +109,7 @@ pub struct MarkdownEditor {
     reading_locked: bool,
     pending_nav_checkpoint: Option<EditorPosition>,
     preview_scroll: usize,
-    viewport_width: u16,
+    viewport_width: visual_layout::PaneWidth,
     viewport_height: u16,
     dirty: bool,
     telegram_mode: bool,
@@ -142,6 +148,7 @@ impl MarkdownEditor {
             saved: doc.rope().clone(),
             doc,
             fences,
+            fence_syntax: Default::default(),
             image_index,
             metrics,
             last_layout_lines: 0,
@@ -155,7 +162,7 @@ impl MarkdownEditor {
             reading_locked: false,
             pending_nav_checkpoint: None,
             preview_scroll: 0,
-            viewport_width: 0,
+            viewport_width: Default::default(),
             viewport_height: 1,
             dirty: false,
             telegram_mode: config.telegram_mode,
@@ -181,6 +188,7 @@ impl MarkdownEditor {
         editor
             .images
             .refresh_index(editor.base_dir.as_deref(), &editor.image_index);
+        editor.sync_fence_syntax(None);
         editor.refresh_revision();
         editor
     }
@@ -347,7 +355,7 @@ impl MarkdownEditor {
 
     /// Renderer supplies total available width and editable content rows.
     pub fn set_viewport(&mut self, width: u16, height: u16) {
-        self.viewport_width = width;
+        self.viewport_width.cells = width;
         self.viewport_height = height.max(1);
         // Live preview uses visual rows; body rendering owns its scroll offset.
     }
@@ -450,7 +458,10 @@ impl MarkdownEditor {
             )
         {
             self.anchor(key.modifiers.contains(KeyModifiers::SHIFT));
-            if !matches!(key.code, KeyCode::Up | KeyCode::Down) {
+            if !matches!(
+                key.code,
+                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+            ) {
                 self.desired_visual_x = None;
             }
             if ctrl {
@@ -511,10 +522,12 @@ impl MarkdownEditor {
             (Some('c'), _) => self.wrap_word("`", "code"),
             (Some('h'), KeyCode::Char(c)) if alt => {
                 let text = self.line_text(self.cursor_row);
-                let line = text.trim_start_matches('#').trim_start();
+                let body = text.trim_start_matches(' ');
+                let padding = &text[..text.len() - body.len()];
+                let line = body.trim_start_matches('#').trim_start();
                 let prefix = format!("{} ", "#".repeat(c.to_digit(10).unwrap_or(1) as usize));
-                self.replace_line(&format!("{prefix}{line}"));
-                self.cursor_col = prefix.chars().count();
+                self.replace_line(&format!("{padding}{prefix}{line}"));
+                self.cursor_col = padding.len() + prefix.len();
             }
             (Some('h'), _) => self.cycle_heading(),
             (Some('q'), _) => self.cycle_quote(),

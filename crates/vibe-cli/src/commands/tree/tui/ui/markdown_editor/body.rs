@@ -16,12 +16,12 @@ mod tests;
 #[path = "body_tokens.rs"]
 mod tokens;
 
-struct Row {
-    line: Line<'static>,
-    pixels: Vec<Cell>,
-    source: usize,
-    first: bool,
-    columns: Vec<usize>,
+pub(super) struct Row {
+    pub(super) line: Line<'static>,
+    pub(super) pixels: Vec<Cell>,
+    pub(super) source: usize,
+    pub(super) first: bool,
+    pub(super) columns: Vec<usize>,
 }
 
 /// The caller supplies the centered writing column, excluding toolbar and footer.
@@ -56,7 +56,9 @@ pub(super) fn pane(
     };
     let width = usize::from(area.width) - gutter;
     if !reading {
-        editor.viewport_width = width as u16;
+        editor.viewport_width.cells = width as u16;
+        editor.viewport_width.tier = Some(theme.tier());
+        editor.viewport_width.split_source = editor.mode == PreviewMode::Split && source;
     }
     let mut rows = Vec::new();
     let mut cursor = None;
@@ -95,15 +97,35 @@ pub(super) fn pane(
         let byte = focused.then(|| tokens::byte_at(text, editor.cursor_col));
         let before = rows.len();
         let next = blocks::next_fence(fence, text);
+        let table_row = !source
+            && fence.is_none()
+            && next.is_none()
+            && !editor.telegram_mode()
+            && blocks::is_table(text, editor, number);
+        if !table_row {
+            table.clear();
+        }
+        let fence_body = || {
+            let runs = editor.fence_syntax.runs_for_line(number);
+            let base = if runs.is_some() {
+                theme.code().fg(theme.color(Role::Text))
+            } else {
+                theme.code()
+            };
+            blocks::literal_styled(text, base, runs.unwrap_or_default(), theme)
+        };
         if source {
-            let projection = if fence.is_some() || next.is_some() {
+            let projection = if fence.is_some() && fence == next {
+                fence_body()
+            } else if fence.is_some() || next.is_some() {
                 blocks::literal(text, theme.code())
             } else {
                 tokens::project(text, byte, true, theme)
             };
-            append(
+            append_projected(
                 &mut rows,
                 projection,
+                fence.is_none() && next.is_none() && prose(editor, text, number),
                 width,
                 number,
                 focused.then_some(editor.cursor_col),
@@ -132,7 +154,7 @@ pub(super) fn pane(
             } else {
                 append_code(
                     &mut rows,
-                    text,
+                    fence_body(),
                     width,
                     number,
                     focused.then_some(editor.cursor_col),
@@ -160,7 +182,15 @@ pub(super) fn pane(
                     if !focused && image.start > at {
                         let projection =
                             tokens::project(&text[at..image.start], None, false, theme);
-                        append(&mut rows, projection, width, number, None, &mut cursor);
+                        append_projected(
+                            &mut rows,
+                            projection,
+                            true,
+                            width,
+                            number,
+                            None,
+                            &mut cursor,
+                        );
                     }
                     blocks::append_image(
                         &mut rows,
@@ -174,9 +204,10 @@ pub(super) fn pane(
                     at = image.end;
                 }
                 if !focused && at < text.len() {
-                    append(
+                    append_projected(
                         &mut rows,
                         tokens::project(&text[at..], None, false, theme),
+                        true,
                         width,
                         number,
                         None,
@@ -192,9 +223,9 @@ pub(super) fn pane(
                     None,
                     &mut cursor,
                 );
-            } else if blocks::is_table(text) && !editor.telegram_mode() {
+            } else if table_row {
                 if table.is_empty() {
-                    table = blocks::table_widths(&lines[index..], width);
+                    table = blocks::table_widths(&lines[index..], width, editor, number);
                 }
                 let projection = if focused {
                     tokens::project(text, byte, false, theme)
@@ -210,10 +241,10 @@ pub(super) fn pane(
                     &mut cursor,
                 );
             } else {
-                table.clear();
-                append(
+                append_projected(
                     &mut rows,
                     tokens::project(text, byte, false, theme),
+                    prose(editor, text, number),
                     width,
                     number,
                     focused.then_some(editor.cursor_col),
@@ -348,6 +379,10 @@ pub(super) fn pane(
     }
 }
 
+fn prose(editor: &MarkdownEditor, text: &str, number: usize) -> bool {
+    !blocks::is_rule(text) && (editor.telegram_mode() || !blocks::is_table(text, editor, number))
+}
+
 fn append(
     rows: &mut Vec<Row>,
     projection: tokens::Projection,
@@ -356,77 +391,61 @@ fn append(
     character: Option<usize>,
     cursor: &mut Option<(usize, usize)>,
 ) {
-    let cursor_cell = character
-        .and_then(|index| projection.map.get(index))
-        .copied();
-    let mut line = Vec::new();
-    let mut used = 0;
-    let mut total = 0;
-    let mut columns = Vec::new();
-    let mut inverse = vec![None; projection.map.iter().copied().max().unwrap_or(0) + 1];
-    for (character, cell) in projection.map.iter().copied().enumerate() {
-        if inverse[cell].is_none() {
-            inverse[cell] = Some(character);
-        }
-    }
-    let mut previous = 0;
-    for cell in &mut inverse {
-        previous = cell.unwrap_or(previous);
-        *cell = Some(previous);
-    }
-    for span in &projection.spans {
-        for g in span.styled_graphemes(ratatui_core::style::Style::default()) {
-            let size = Span::raw(g.symbol).width();
-            if size > width {
-                continue;
-            }
-            if used + size > width {
-                rows.push(Row {
-                    line: Line::from(line),
-                    pixels: Vec::new(),
-                    source,
-                    first: false,
-                    columns: std::mem::take(&mut columns),
-                });
-                line = Vec::new();
-                used = 0;
-            }
-            if cursor_cell == Some(total) && cursor.is_none() {
-                *cursor = Some((used, rows.len()));
-            }
-            let character = inverse.get(total).copied().flatten().unwrap_or(0);
-            columns.extend(std::iter::repeat_n(character, size));
-            line.push(Span::styled(g.symbol.to_owned(), g.style));
-            used += size;
-            total += size;
-        }
-    }
-    if cursor_cell == Some(total) && cursor.is_none() {
-        if used == width {
-            rows.push(Row {
-                line: Line::from(line),
-                pixels: Vec::new(),
-                source,
-                first: false,
-                columns: std::mem::take(&mut columns),
-            });
-            line = Vec::new();
-            used = 0;
-        }
-        *cursor = Some((used, rows.len()));
-    }
-    rows.push(Row {
-        line: Line::from(line),
-        pixels: Vec::new(),
+    append_projected(rows, projection, false, width, source, character, cursor);
+}
+
+fn append_projected(
+    rows: &mut Vec<Row>,
+    projection: tokens::Projection,
+    word_wrap: bool,
+    width: usize,
+    source: usize,
+    character: Option<usize>,
+    cursor: &mut Option<(usize, usize)>,
+) {
+    super::visual_layout::append(
+        rows,
+        projection.spans,
+        &projection.map,
+        word_wrap,
+        width,
         source,
-        first: false,
-        columns: std::mem::take(&mut columns),
-    });
+        character,
+        cursor,
+    );
+}
+
+// Keep the private token and block implementations behind the same pane boundary as draw.
+pub(super) fn editable_line(
+    editor: &MarkdownEditor,
+    number: usize,
+    theme: &Theme,
+) -> (Vec<Span<'static>>, Vec<usize>, bool, usize) {
+    let text = editor.line_text(number);
+    let source = editor.mode == PreviewMode::Source
+        || (editor.mode == PreviewMode::Split && editor.viewport_width.split_source);
+    let fence = editor.fences.fence_before(number);
+    let next = blocks::next_fence(fence, &text);
+    let code = fence.is_some() || next.is_some();
+    let image = !source && !code && !editor.image_index.images_on_line(number).is_empty();
+    let framed = !source && (image || (code && fence == next)) && editor.viewport_width.cells >= 5;
+    let cursor = (number == editor.cursor_row).then(|| tokens::byte_at(&text, editor.cursor_col));
+    let projection = if code {
+        blocks::literal(&text, theme.code())
+    } else {
+        tokens::project(&text, cursor, source || image, theme)
+    };
+    (
+        projection.spans,
+        projection.map,
+        !code && !image && prose(editor, &text, number),
+        if framed { 2 } else { 0 },
+    )
 }
 
 fn append_code(
     rows: &mut Vec<Row>,
-    text: &str,
+    projection: tokens::Projection,
     width: usize,
     source: usize,
     character: Option<usize>,
@@ -434,21 +453,14 @@ fn append_code(
     theme: &Theme,
 ) {
     if width < 5 {
-        append(
-            rows,
-            blocks::literal(text, theme.code()),
-            width,
-            source,
-            character,
-            cursor,
-        );
+        append(rows, projection, width, source, character, cursor);
         return;
     }
     let mut inside = Vec::new();
     let mut local = None;
     append(
         &mut inside,
-        blocks::literal(text, theme.code()),
+        projection,
         width - 4,
         source,
         character,

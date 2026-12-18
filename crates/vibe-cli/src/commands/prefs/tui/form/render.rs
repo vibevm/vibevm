@@ -75,8 +75,14 @@ pub(crate) fn render_with_hits(
         return;
     }
     buf.set_style(area, theme.panel());
-    let footer_height = area.height.min(3);
-    let body_height = area.height.saturating_sub(footer_height);
+    let page = super::appearance::Page::of(form);
+    let footer_height = area
+        .height
+        .saturating_sub(if page.is_some() { 2 } else { 0 })
+        .min(3);
+    let content = area.height - footer_height;
+    let pinned = page.map_or(0, |p| p.pinned_rows(content));
+    let body_height = content - pinned;
     if body_height > 0 {
         // Compose into an off-screen buffer so partial radio groups and provenance
         // blocks scroll without ever writing outside the actual viewport.
@@ -162,7 +168,16 @@ pub(crate) fn render_with_hits(
             );
         }
     }
-    let y = area.y + body_height;
+    if let Some(page) = page {
+        page.render_pinned(
+            Rect::new(area.x, area.y + body_height, area.width, pinned),
+            buf,
+            theme,
+            lang,
+            hits,
+        );
+    }
+    let y = area.y + content;
     render_footer(area, y, form, theme, lang, buf);
     if y < area.bottom() {
         let width = Line::raw(format!(
@@ -388,19 +403,10 @@ fn render_control(
                 };
                 let marker = if selected { "●" } else { "○" };
                 let mut spans = vec![Span::styled(format!("  {marker} "), style)];
-                if field.key == "vibe.tree.palette" {
-                    use crate::commands::tree::tui::{settings::parse_palette, theme::Role};
-                    let name = parse_palette(Some(option));
-                    let sample = Theme::new(name, theme.tier());
-                    let tag = if sample.is_light() {
-                        lang.tr("light", "светлая")
-                    } else {
-                        lang.tr("dark", "тёмная")
-                    };
-                    spans.push(Span::styled(format!("{} ({tag}) ", name.label()), style));
-                    for role in [Role::Base, Role::Surface0, Role::Accent, Role::Text] {
-                        spans.push(Span::styled("██", theme.text().fg(sample.color(role))));
-                    }
+                if let Some(samples) =
+                    super::appearance::swatches(&field.key, option, style, theme, lang)
+                {
+                    spans.extend(samples);
                 } else {
                     let label = if field.key == "vibe.tree.tier" {
                         match option.as_str() {

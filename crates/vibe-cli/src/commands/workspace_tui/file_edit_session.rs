@@ -167,6 +167,25 @@ impl FileEditSession {
     }
 }
 impl WorkspaceApp {
+    pub(super) fn has_pending_syntax(&self) -> bool {
+        match self.file_edit.as_ref().map(|s| &s.editor) {
+            Some(Source(e)) => e.has_pending_syntax(),
+            Some(Markdown(e)) => e.has_pending_syntax(),
+            None => false,
+        }
+    }
+
+    pub(super) fn poll_syntax(&mut self) -> bool {
+        match self.file_edit.as_mut().map(|s| &mut s.editor) {
+            Some(Source(e)) => e.poll_syntax(),
+            Some(Markdown(e)) => {
+                use std::time::{Duration, Instant};
+                e.poll_syntax() | e.revalidate_images_due(Instant::now(), Duration::from_secs(2))
+            }
+            None => false,
+        }
+    }
+
     pub(super) fn file_edit_open(&self) -> bool {
         self.file_edit.is_some()
     }

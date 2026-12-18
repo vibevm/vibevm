@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <changes title="1. Commit selection and recovery">
+    <p><GIT-CLIENT-CHANGE-MODEL fact="true" status="impl/done">`[3] Commit` compares `HEAD..Worktree`. Each `ChangeEntry` preserves rename source (`old_path`), mode, submodule state and both index and worktree status. An `MM` warning distinguishes already staged content from subsequent edits. `changelists.json` stores assignments by stable place ID; shelving and switching preserve them. For selected hunks or lines, pure Rust synthesizes the selected bytes in a temporary index. Real Git hooks run on commit. `vwt undo` can reverse Amend and restore pre-rollback content from rollback trash. `vwt commit`, `vwt rollback` and `vwt changelist` expose `--json`.</GIT-CLIENT-CHANGE-MODEL></p>
+  </changes>
+</spec>

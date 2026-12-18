@@ -43,7 +43,21 @@ impl HistorySink for NoopHistorySink {
     fn record(&self, _event: HistoryEvent) {}
 }
 
+/// Coordinates are relative to the version immediately before each splice.
+#[derive(Clone, Debug)]
+pub(crate) struct SpliceRecord {
+    pub(crate) version: u64,
+    pub(crate) start_byte: usize,
+    pub(crate) old_end_byte: usize,
+    pub(crate) new_end_byte: usize,
+    pub(crate) start_char: usize,
+    pub(crate) old_end_char: usize,
+    pub(crate) new_end_char: usize,
+    pub(crate) inserted: std::sync::Arc<str>,
+}
+
 pub(crate) struct TextDocument {
+    journal: Option<Vec<SpliceRecord>>,
     rope: Rope,
     path: Option<PathBuf>,
     encoding: EncodingInfo,
@@ -74,6 +88,7 @@ impl TextDocument {
         };
         Self {
             rope: Rope::from_str(text),
+            journal: path.is_some().then(Vec::new),
             path,
             encoding: EncodingInfo {
                 encoding: encoding_rs::UTF_8,
@@ -91,6 +106,7 @@ impl TextDocument {
         let (text, encoding, eol) = decode_bytes(raw);
         Self {
             rope: Rope::from_str(&text),
+            journal: path.is_some().then(Vec::new),
             path,
             encoding,
             eol,
@@ -98,6 +114,19 @@ impl TextDocument {
             undo: UndoStack::default(),
             version: 0,
         }
+    }
+
+    /// File-backed editors opt in at construction; embedded buffers can opt in separately.
+    pub(crate) fn set_splice_journal(&mut self, enabled: bool) {
+        if enabled != self.journal.is_some() {
+            self.journal = enabled.then(Vec::new);
+        }
+    }
+
+    pub(crate) fn splice_records_since(&self, since_version: u64) -> Option<&[SpliceRecord]> {
+        let records = self.journal.as_ref()?;
+        let recent = &records[records.partition_point(|r| r.version <= since_version)..];
+        (self.version.checked_sub(since_version)? == recent.len() as u64).then_some(recent)
     }
 
     pub(crate) fn rope(&self) -> &Rope {
@@ -205,6 +234,27 @@ impl TextDocument {
         let start_line = self.rope.char_to_line(start);
         let old_end_line = self.rope.char_to_line(end);
         let new_char_len = text.chars().count();
+        if let Some(records) = &mut self.journal {
+            // Bound retained paste data as well as record count. Gaps force a rebuild.
+            if text.len() > 64 * 1024 {
+                records.clear();
+            } else {
+                if records.len() == 64 {
+                    records.remove(0);
+                }
+                let start_byte = self.rope.char_to_byte(start);
+                records.push(SpliceRecord {
+                    version: self.version + 1,
+                    start_byte,
+                    old_end_byte: self.rope.char_to_byte(end),
+                    new_end_byte: start_byte + text.len(),
+                    start_char: start,
+                    old_end_char: end,
+                    new_end_char: start + new_char_len,
+                    inserted: text.into(),
+                });
+            }
+        }
         self.rope.remove(start..end);
         self.rope.insert(start, text);
         self.version += 1;

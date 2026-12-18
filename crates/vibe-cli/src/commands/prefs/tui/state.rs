@@ -2,7 +2,7 @@
 //! resolved preferences (read-only — the surface owns no preference logic, §1
 //! `#surface-not-engine`), the page registry, the fold set + selection, the
 //! open page, and the active [`Theme`] (built from the resolved `vibe.tree.*`
-//! palette/tier so the settings UI matches the `vibe tree` TUI's look).
+//! palette, syntax theme and tier so the settings UI matches the `vibe tree` TUI's look).
 //!
 //! The rat-salsa fn-pointer entry points live in [`super`]; this module owns
 //! the model + the derived, scrollable [`PageRow`] list (built by
@@ -53,7 +53,7 @@ pub struct PrefsApp {
     /// The session context (L2 active or not).
     pub ctx: PrefsCtx,
     /// The active theme — colours + glyphs flow through this (PROP-037 §2.2),
-    /// built from the resolved `vibe.tree.palette`/`vibe.tree.tier`.
+    /// built from the resolved `vibe.tree.*` appearance settings.
     pub theme: Theme,
     pub lang: crate::commands::tg_i18n::UiLang,
     pub flash: Option<String>,
@@ -100,7 +100,7 @@ mod mouse;
 
 impl PrefsApp {
     /// Build the app over a resolved snapshot + schema + context. The theme is
-    /// derived from the resolved `vibe.tree.*` palette/tier so the settings UI
+    /// derived from the resolved `vibe.tree.*` palette, syntax theme and tier so the settings UI
     /// and the `vibe tree` TUI read as one surface (PROP-041 §1
     /// `#built-on-tree-tui`). The built-in page registry
     /// ([`super::settings`]) is installed; more pages register declarations
@@ -474,10 +474,7 @@ impl PrefsApp {
     }
 }
 
-/// Build the active [`Theme`] from the resolved `vibe.tree.palette`/`vibe.tree.
-/// tier` keys (PROP-037 §9, PROP-041 §1 `#built-on-tree-tui`). Reuses the tree
-/// TUI's settings bridge so the two surfaces share one look — a restyle of the
-/// palette key re-skins both.
+/// Share palette, syntax theme and tier resolution with the tree.
 fn build_theme(prefs: &ResolvedPrefs) -> Theme {
     tree_settings::TreeSettings::new().theme(prefs)
 }

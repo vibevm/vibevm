@@ -1,7 +1,9 @@
+#![deny(unsafe_code)]
+
 //! Settings drafts never write until explicitly applied.
 use super::*;
 use crate::commands::tg_i18n::UiLang;
-use crate::commands::tree::tui::theme::Tier;
+use crate::commands::tree::tui::theme::{SyntaxTheme, Tier};
 use rat_salsa::Control;
 use ratatui_crossterm::crossterm::event::KeyCode;
 pub(super) fn language(prefs: &ResolvedPrefs) -> UiLang {
@@ -51,6 +53,30 @@ impl PrefsApp {
         }
         self.form_focused = false;
     }
+    pub(super) fn appearance_target(&self) -> Option<&'static str> {
+        let form = self.form.as_ref()?;
+        let page = super::super::form::appearance::Page::of(form)?;
+        page.target(&self.theme)
+    }
+
+    pub(in crate::commands::prefs::tui) fn apply_appearance_match(&mut self) -> bool {
+        use super::super::form::control::FieldControl;
+        let Some(target) = self.appearance_target() else {
+            return false;
+        };
+        let Some(FieldControl::Selection(selection)) = self
+            .form
+            .as_mut()
+            .and_then(|f| f.focused_field_mut())
+            .map(|field| &mut field.control)
+        else {
+            return false;
+        };
+        selection.select_option(target);
+        self.refresh_appearance();
+        true
+    }
+
     pub(in crate::commands::prefs::tui) fn refresh_appearance(&mut self) {
         self.theme = build_theme(&self.prefs);
         self.lang = language(&self.prefs);
@@ -59,15 +85,22 @@ impl PrefsApp {
         };
         let mut palette = tree_settings::parse_palette(
             self.prefs
-                .get("vibe.tree.palette")
+                .get(tree_settings::KEY_PALETTE)
                 .and_then(toml::Value::as_str),
         );
+        let mut syntax = self.theme.syntax_theme();
         let mut tier = self.theme.tier();
         for field in &form.fields {
             let v = field.control.current_value();
             match field.key.as_str() {
-                "vibe.tree.palette" => palette = tree_settings::parse_palette(v.as_str()),
-                "vibe.tree.tier" => {
+                tree_settings::KEY_PALETTE => palette = tree_settings::parse_palette(v.as_str()),
+                tree_settings::KEY_SYNTAX_THEME => {
+                    syntax = v
+                        .as_str()
+                        .map(SyntaxTheme::parse_or_default)
+                        .unwrap_or_default();
+                }
+                tree_settings::KEY_TIER => {
                     tier = match v.as_str() {
                         Some("auto") => tree_settings::detect_env_tier(),
                         Some("0") => Tier::T0,
@@ -87,7 +120,15 @@ impl PrefsApp {
                 _ => {}
             }
         }
-        self.theme = Theme::new(palette, tier);
+        if (palette.label(), syntax, tier)
+            != (
+                self.theme.palette_name(),
+                self.theme.syntax_theme(),
+                self.theme.tier(),
+            )
+        {
+            self.theme = Theme::new_with_syntax(palette, syntax, tier);
+        }
     }
     pub(in crate::commands::prefs::tui) fn save(&mut self) -> bool {
         let Some(f) = self.form.as_mut() else {

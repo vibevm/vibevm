@@ -241,7 +241,10 @@ fn dispose(merge: bool) {
             }
             if cross {
                 assert_eq!(original["sibling_parent_trash"], true);
+                #[cfg(unix)]
                 substitute(m, &staged);
+                #[cfg(not(unix))]
+                let _ = &staged;
             }
             save(&p, &original);
             run(m, &["trash", "empty", "--yes"]);
@@ -252,6 +255,7 @@ fn dispose(merge: bool) {
         assert_eq!(oid(m, "topic"), old);
     }
 }
+#[cfg(unix)]
 fn substitute(m: &Path, staged: &Path) {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let d = staged.parent().unwrap();
@@ -455,6 +459,7 @@ fn undo_restores_merge_compensates_reconciles_protects_inflight_backups_and_repl
         } else {
             assert!(!d.exists());
             gc(m);
+            #[cfg(unix)]
             if cross {
                 substitute(m, &d)
             }

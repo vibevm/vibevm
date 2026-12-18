@@ -1,4 +1,5 @@
 //! Bounded block surfaces shared by live and reading layouts.
+#![deny(unsafe_code)]
 use super::{MarkdownEditor, Row, append, images, tokens::Projection};
 use crate::commands::tree::tui::theme::Theme;
 use crate::commands::tree::tui::ui::image_view;
@@ -11,24 +12,38 @@ pub(super) fn literal(text: &str, style: Style) -> Projection {
     out
 }
 
-pub(super) fn next_fence(state: Option<(char, usize)>, text: &str) -> Option<(char, usize)> {
-    let trimmed = text.trim_start_matches(' ');
-    if text.len() - trimmed.len() > 3 {
-        return state;
+pub(super) use super::super::fence_index::next_fence;
+
+pub(super) fn literal_styled(
+    text: &str,
+    base: Style,
+    runs: &[crate::commands::tree::tui::ui::editor::syntax::TokenRun],
+    theme: &Theme,
+) -> Projection {
+    let mut out = literal(text, base);
+    if runs.is_empty() {
+        return out;
     }
-    let Some(marker) = trimmed.chars().next().filter(|ch| matches!(ch, '`' | '~')) else {
-        return state;
-    };
-    let count = trimmed.chars().take_while(|ch| *ch == marker).count();
-    if count < 3 {
-        return state;
+    // Keep literal’s map and cell count. Only split spans at grapheme boundaries.
+    out.spans.clear();
+    let mut runs = runs.iter().peekable();
+    let mut col = 0;
+    for g in Span::raw(text).styled_graphemes(base) {
+        while runs.peek().is_some_and(|r| r.local_chars.end <= col) {
+            runs.next();
+        }
+        let style = runs
+            .peek()
+            .filter(|r| r.local_chars.contains(&col))
+            .map_or(base, |r| base.patch(theme.syntax_style(r.token)));
+        if let Some(span) = out.spans.last_mut().filter(|s| s.style == style) {
+            span.content.to_mut().push_str(g.symbol);
+        } else {
+            out.spans.push(Span::styled(g.symbol.to_owned(), style));
+        }
+        col += g.symbol.chars().count();
     }
-    match state {
-        Some((old, n)) if old == marker && count >= n && trimmed[count..].trim().is_empty() => None,
-        Some(_) => state,
-        None if marker != '`' || !trimmed[count..].contains('`') => Some((marker, count)),
-        None => None,
-    }
+    out
 }
 
 fn clip(text: &str, width: usize, theme: &Theme) -> String {
@@ -112,9 +127,12 @@ pub(super) fn rule(text: &str, width: usize, theme: &Theme) -> Projection {
     out
 }
 
-pub(super) fn is_table(text: &str) -> bool {
+pub(super) fn is_table(text: &str, editor: &MarkdownEditor, number: usize) -> bool {
     let trimmed = text.trim();
-    trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.matches('|').count() >= 2
+    trimmed.starts_with('|')
+        && trimmed.ends_with('|')
+        && trimmed.matches('|').count() >= 2
+        && editor.image_index.images_on_line(number).is_empty()
 }
 
 fn cells(text: &str) -> Vec<&str> {
@@ -131,9 +149,17 @@ fn separator(text: &str) -> bool {
     })
 }
 
-pub(super) fn table_widths(lines: &[String], width: usize) -> Vec<usize> {
+pub(super) fn table_widths(
+    lines: &[String],
+    width: usize,
+    editor: &MarkdownEditor,
+    start: usize,
+) -> Vec<usize> {
     let mut widths = Vec::new();
-    for line in lines.iter().take_while(|line| is_table(line)) {
+    for (offset, line) in lines.iter().enumerate() {
+        if !is_table(line, editor, start + offset) {
+            break;
+        }
         if separator(line) {
             continue;
         }
@@ -293,5 +319,45 @@ pub(super) fn append_image(
             first: false,
             columns: Vec::new(),
         });
+    }
+}
+
+#[test]
+fn images_and_fences_break_table_widths_in_both_directions() {
+    use super::{PreviewMode, pane};
+    use crate::commands::tg_i18n::UiLang;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let area = Rect::new(0, 0, 80, 24);
+    let narrow_row = |text: String| {
+        let mut editor = MarkdownEditor::new(text, "Draft", UiLang::En);
+        let mut buf = Buffer::empty(area);
+        pane(&mut editor, area, &mut buf, &theme, PreviewMode::Reading);
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .find(|row| row.contains(" a "))
+            .expect("narrow table row")
+    };
+    let narrow = "| a | b |\n| --- | --- |";
+    let wide = "| very_wide_column | second |\n| --- | --- |";
+    let expected = narrow_row(narrow.to_owned());
+    for separator in [
+        "![alt](pic.png)",
+        "| ![alt](pic.png) | x |",
+        "```\ncode\n```",
+    ] {
+        assert_eq!(
+            narrow_row(format!("{wide}\n{separator}\n{narrow}")),
+            expected
+        );
+        assert_eq!(
+            narrow_row(format!("{narrow}\n{separator}\n{wide}")),
+            expected
+        );
     }
 }

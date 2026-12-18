@@ -47,6 +47,12 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
         DEFAULT_VIEW => Some(WorktreeViewMode::OPTIONS),
         "vibe.editor.width" => Some(&["centered-column", "fit-to-screen"]),
         "vibe.ui.language" => Some(&["en", "ru"]),
+        "vibe.tree.syntax-theme" => {
+            use crate::commands::tree::tui::theme::SyntaxTheme;
+            static OPTIONS: std::sync::LazyLock<Vec<&str>> =
+                std::sync::LazyLock::new(|| SyntaxTheme::ALL.iter().map(|t| t.id()).collect());
+            Some(&OPTIONS)
+        }
         "vibe.tree.palette" => Some(&[
             "rose-pine",
             "catppuccin-mocha",
@@ -114,6 +120,12 @@ impl Selection {
 
     /// Cycle to the next option, wrapping (Space/Enter, §4 `#form-per-type`) —
     /// delegated to the widget's navigation verb.
+    pub(crate) fn select_option(&mut self, value: &str) {
+        if let Some(index) = self.options().iter().position(|o| o == value) {
+            self.group = self.group.clone().selected(index);
+        }
+    }
+
     pub fn cycle_next(&mut self) {
         self.group.select_down();
     }

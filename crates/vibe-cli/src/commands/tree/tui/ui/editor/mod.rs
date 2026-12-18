@@ -42,6 +42,7 @@ pub(crate) mod search;
 pub(crate) mod search_bar;
 #[allow(dead_code)]
 pub(crate) mod selection;
+pub(crate) mod syntax;
 #[allow(dead_code)]
 pub(crate) mod undo;
 #[allow(dead_code)]

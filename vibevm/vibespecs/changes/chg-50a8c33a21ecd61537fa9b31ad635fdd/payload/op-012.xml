@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <history title="5. Local history integration">
+    <p><EDITOR-LOCAL-HISTORY-SEAM fact="true" status="impl/done">The editor reports open and save events and the file manager reports delete, rename, move and overwrite through `HistoryEvent` and `HistorySink`. This interface is the integration boundary for local history (#1b); the editor core does not own retention or persistent history storage.</EDITOR-LOCAL-HISTORY-SEAM></p>
+  </history>
+</spec>

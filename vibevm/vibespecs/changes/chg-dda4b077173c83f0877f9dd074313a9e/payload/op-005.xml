@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <fences title="4. Markdown fences and editing invariants">
+    <p><SYNTAX-MARKDOWN-FENCES-AND-CAVEATS fact="true" status="impl/done">Live, Source, Split and Reading isolate each fence body for tree-sitter. Known languages start with `Role::Text` foreground on the `theme.code()` background. Borders and unlabelled or unknown fences retain `theme.code()`. The 186-row regression ledger covers eight corrections: vertical movement holds the projected column; paging counts visual rows and retains the selection anchor; list continuation handles plus and expandable quotes and resets checked boxes; heading and quote cycles preserve indentation; bounded SHA-256 disk image revalidation outside paint handles replacement, deletion, recreation and symlink swaps; prose wraps at word boundaries with cell fallback while code stays literal; Telegram conversion and diagnostics agree on backtick and tilde fences, indentation, marker length, CRLF and unclosed blocks; table widths reset across non-table rows, including images and rules.</SYNTAX-MARKDOWN-FENCES-AND-CAVEATS></p>
+  </fences>
+</spec>

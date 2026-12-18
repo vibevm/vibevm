@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <replay title="4. Reversible history operations">
+    <p><GIT-CLIENT-REPLAY-AND-REBASE fact="true" status="impl/done">`InteractiveRebaseSession` uses `replay_core` for reordered `pick`, `reword`, `squash`, `fixup`, `edit` and `drop` steps. A cold restart recovers stops for conflicts or edits. Log offers cherry-pick, revert, reset, squash, reword and drop. Reset preserves worktree state on a shelf for `vwt undo`. A parent rewrite warns about child branches, retains a backup ref and marks affected descendants `needs_alignment` without rewriting sibling worktrees.</GIT-CLIENT-REPLAY-AND-REBASE></p>
+  </replay>
+</spec>

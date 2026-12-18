@@ -272,7 +272,7 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            28,
+            29,
             "tree, editor, worktree and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
@@ -319,7 +319,7 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            26,
+            27,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
         let palette = keys
@@ -328,6 +328,12 @@ mod tests {
             .expect("palette resolves from its default");
         assert_eq!(palette.value.as_str(), Some("misanthropic-dark"));
         assert_eq!(palette.origin, Origin::Default);
+        let syntax = keys
+            .iter()
+            .find(|k| k.path == "vibe.tree.syntax-theme")
+            .expect("syntax theme resolves from its default");
+        assert_eq!(syntax.value.as_str(), Some("flat-vibrant"));
+        assert_eq!(syntax.origin, Origin::Default);
     }
 
     #[test]

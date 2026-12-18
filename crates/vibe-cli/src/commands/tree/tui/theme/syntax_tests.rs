@@ -48,3 +48,20 @@ fn syntax_style_projects_every_token_across_all_palettes_and_tiers() {
         );
     }
 }
+
+#[test]
+fn calm_uses_source_palette_and_shares_equal_indexed_shades() {
+    use super::super::{Role, SyntaxTheme};
+    let ui = PaletteName::Mocha;
+    let calm = SyntaxTheme::Calm(ui);
+    let theme = Theme::new_with_syntax(ui, calm, Tier::T3);
+    assert_eq!(
+        theme.syntax_style(SyntaxToken::Keyword).fg,
+        Some(theme.color(Role::Accent))
+    );
+    let indexed = Theme::new_with_syntax(ui, calm, Tier::T2);
+    assert_eq!(
+        indexed.syntax_style(SyntaxToken::Keyword).fg,
+        indexed.syntax_style(SyntaxToken::Heading).fg
+    );
+}

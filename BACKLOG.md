@@ -3424,3 +3424,8 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 - **P3 · `vwt-git-client` TUI remote completion strips (`crates/vibe-cli/src/commands/workspace_tui/{log,commit}/remote_modal.rs`).** `"Fetch complete"` / `"Pull complete"` / `"Push complete"` omit the concrete result; prefer e.g. `"Fetched origin: 3 new commits"`, `"Pushed 1 commit to origin/main"`, `"Already up to date"`. Size S.
 - **P3 · `vwt-git-client` CLI remote auth error wording (`crates/vibe-wt/src/display/errors.rs`, `cli/remote.rs`).** `"Authentication failed for remote operation."` does not name the remote (TUI names it), and `Why` duplicates `Fix`. Size S.
 - **P3 · `vwt-git-client` CLI abort-rebase wording (`crates/vibe-wt/src/cli/conflicts.rs`).** `"Aborted Rebase"` → `"Rebase aborted"`. Size S.
+
+
+## 2026-12-17 · `vwt-editor-syntax-2026-12` audit — third-party dependency notices
+
+- **P2 · No workspace-wide third-party license/notice bundler ships with the `vibe` release binary.** Only the root `LICENSE.md` and `#1c`'s embedded `crates/vibe-cli/THIRD-PARTY-SYNTAX-NOTICES.txt` (tree-sitter runtime/FFI/grammars) are collected; notices for the remaining Rust workspace dependencies are not automatically aggregated into release distributions. Add a workspace notice generation/check step (e.g. `cargo-about` or an offline lockfile notice collector verified by `self-check`). Size M.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <budgets title="5. Release syntax budgets">
+    <p><SYNTAX-PERFORMANCE-BUDGETS fact="true" status="impl/done">Measure the immediate frame separately from convergence to color. Cold 100 KiB opens must converge in &lt;= 250 ms. Warm 1 MiB opens require &lt;= 250 ms for Rust and SQL and &lt;= 400 ms for C++. Warm 2 MiB Rust and TypeScript require &lt;= 450 ms. For 2 MiB Rust, edit-to-color p95 must be &lt;= 50 ms. Immediate typing must stay within 8 ms and 450 B; block-comment cascades must converge in &lt;= 100 ms. Theme switches trigger zero additional parses and files &gt; 10 MiB trigger zero parses.</SYNTAX-PERFORMANCE-BUDGETS></p>
+  </budgets>
+</spec>

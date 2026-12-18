@@ -43,6 +43,7 @@ mod shell_dispatch;
 mod shortcut;
 pub(crate) mod slot_engine;
 mod source_editor;
+mod source_editor_syntax;
 mod subshell;
 mod subtree_modal;
 mod task_render;
@@ -589,3 +590,7 @@ mod tests_return_stack;
 #[cfg(test)]
 #[path = "w6_premerge_tests.rs"]
 mod w6_premerge_tests;
+
+#[cfg(test)]
+#[path = "w1c_syntax_session_tests.rs"]
+mod w1c_syntax_session_tests;
