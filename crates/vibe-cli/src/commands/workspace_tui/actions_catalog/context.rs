@@ -3,6 +3,7 @@ use super::super::{Source, shell_dispatch};
 use super::*;
 use crate::commands::{
     prefs::tui::catalogue::{PREFS_ACTIONS, PrefsActionCtx},
+    prefs::tui::settings::{PAGE_KEYBOARD_TERMINAL_KEYS, canonical_page_id},
     tree::tui::{
         input::{TREE_ACTIONS, TreeCtx},
         state::RowNode,
@@ -35,7 +36,6 @@ impl WorkspaceActionCtx {
             captures_keys: shell_dispatch::captures(app)
                 || app.jobs_open()
                 || app.cache_open()
-                || app.help.open
                 || app.navigation_open()
                 || app.composer_open()
                 || app.project_picker.is_some()
@@ -49,10 +49,9 @@ impl WorkspaceActionCtx {
                 _ => false,
             },
             lang: app.lang,
-            keyboard_page: app
-                .settings
-                .as_ref()
-                .is_some_and(|s| s.open_page.as_deref() == Some("vibe.prefs.appearance.keyboard")),
+            keyboard_page: app.settings.as_ref().is_some_and(|s| {
+                s.open_page.as_deref().map(canonical_page_id) == Some(PAGE_KEYBOARD_TERMINAL_KEYS)
+            }),
             dirty_settings: app
                 .settings
                 .as_ref()
@@ -162,7 +161,10 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
             "Перейдите на указанный экран",
         );
     }
-    if scope == "settings.keyboard" && !c.keyboard_page {
+    if scope == "settings.keyboard"
+        && !c.keyboard_page
+        && !matches!(id, "keyboard.probe" | "keyboard.assistant")
+    {
         return disabled("Open Keyboard settings", "Откройте настройки клавиатуры");
     }
     if scope == "tree" && id == "origin" && !c.tree_origin {

@@ -38,6 +38,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "create", "Create worktree", "Создать рабочее дерево", "F7,n,Ctrl+N", Mutating;
         "remove", "Remove worktree", "Удалить рабочее дерево", "F8,d", Dangerous;
         "purge", "Purge worktree permanently", "Безвозвратно удалить рабочее дерево", "Shift+F8,Shift+Delete", Dangerous;
+        "commit.dialog", "Commit dialog", "Диалог коммита", "C,Ctrl+K", Safe;
         "merge", "Merge worktree", "Слить рабочее дерево", "m", Mutating;
         "undo", "Undo last worktree operation", "Отменить последнюю операцию с рабочим деревом", "Ctrl+Z", Mutating;
         "recover", "Recover missing worktree", "Восстановить пропавшее рабочее дерево", "", Mutating;
@@ -107,8 +108,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "undo", "Undo last operation", "Отменить последнюю операцию", "Ctrl+Z", Mutating;
         "shelve", "Shelve changes", "Отложить изменения", "Alt+S", Mutating;
         "rollback", "Roll back changes", "Откатить изменения", "F8", Dangerous;
-        "file.next", "Next changed file", "Следующий изменённый файл", "Alt+Down,Shift+J", Safe;
-        "file.prev", "Previous changed file", "Предыдущий изменённый файл", "Alt+Up,Shift+K", Safe;
         "view", "Toggle diff mode", "Сменить режим сравнения", "v", Safe;
         "group", "Change grouping", "Сменить группировку", "g", Safe;
         "secrets", "Reveal secrets", "Показать секреты", "r", Safe;
@@ -121,6 +120,10 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "files", "Open in Files", "Открыть в файлах", "F4", Safe;
         "info", "File information", "Сведения о файле", "i", Safe;
         "resolve", "Resolve conflict", "Разрешить конфликт", "Enter", Safe;
+    }
+    rows! {b,SCOPE_COMMIT_TREE_DIFF,"vibe.commit";
+        "file.next", "Next changed file", "Следующий изменённый файл", "Alt+Down,Shift+J", Safe;
+        "file.prev", "Previous changed file", "Предыдущий изменённый файл", "Alt+Up,Shift+K", Safe;
     }
     rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit.diff";
         "prev", "Previous hunk", "Предыдущий фрагмент", "[,Shift+F7", Safe;

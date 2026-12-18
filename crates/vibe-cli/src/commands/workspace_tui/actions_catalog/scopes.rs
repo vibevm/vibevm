@@ -27,6 +27,7 @@ scopes! {
     SCOPE_PROJECTS, screen, "projects", "Projects", "Проекты";
     SCOPE_BOOKMARKS, screen, "bookmarks", "Bookmarks", "Закладки";
     SCOPE_LOG_BRANCHES, screen, "log.branches", "Log: branches", "История: ветки";
+    SCOPE_COMMIT_TREE_DIFF, screen, "commit.tree_diff", "Commit · Tree/Diff", "Коммит · Дерево/Дифф";
     SCOPE_COMMIT_DIFF, screen, "commit.diff", "Commit: diff", "Коммит: изменения";
     SCOPE_COMMIT_SHELF, screen, "commit.shelf", "Commit: shelf", "Коммит: полка";
     SCOPE_REPOS_PACKAGES, screen, "repos.packages", "Repositories: packages", "Репозитории: пакеты";

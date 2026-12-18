@@ -119,6 +119,51 @@ impl WorkspaceActionBundle {
         };
         (label(a.presentation().name()), label(&a.scope().label))
     }
+    pub fn is_two_key_chord(&self, addr: &ActionAddr) -> bool {
+        self.keymap
+            .bindings_for(addr)
+            .iter()
+            .any(|b| b.chord.len() == 2)
+    }
+    pub fn policy_badge(&self, addr: &ActionAddr, lang: UiLang) -> Option<&'static str> {
+        (self.registry.get(addr)?.policy() == BindingPolicy::ReadOnly
+            && self.is_two_key_chord(addr))
+        .then(|| lang.tr("read-only", "только чтение"))
+    }
+    pub fn shadow_note(&self, addr: &ActionAddr, lang: UiLang) -> Option<String> {
+        let (en, ru) = match (addr.group(), addr.name()) {
+            ("vibe.worktrees", "commit.dialog") => (
+                "Ctrl+K opens Commit instead",
+                "Ctrl+K открывает экран коммита",
+            ),
+            ("vibe.worktrees", "remove") => (
+                "d removes a clean leaf; use F8",
+                "d удаляет чистый лист; используйте F8",
+            ),
+            (_, "delete.line") => (
+                "In Commit message Ctrl+Shift+K commits and pushes",
+                "В сообщении Ctrl+Shift+K фиксирует и отправляет",
+            ),
+            ("vibe.repos.packages", "import") => (
+                "In Repositories i opens the repository card",
+                "В репозиториях i открывает карточку",
+            ),
+            ("vibe.repos.menu", "share") => (
+                "In Repositories s opens sharing",
+                "В репозиториях s открывает общий доступ",
+            ),
+            ("core", "search") | ("vibe.prefs", "search") => (
+                "F1 replaces local Tree and Settings search",
+                "F1 заменяет поиск дерева и настроек",
+            ),
+            ("core", "next") => (
+                "F4 switches screens instead of opening Tree settings",
+                "F4 меняет экран вместо настроек дерева",
+            ),
+            _ => return None,
+        };
+        Some(lang.tr(en, ru).to_owned())
+    }
     pub fn search_text(&self, addr: &ActionAddr) -> String {
         let Some(a) = self.registry.get(addr) else {
             return String::new();
