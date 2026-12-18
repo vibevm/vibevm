@@ -50,6 +50,9 @@ pub(super) fn draw_with_hits(
         height,
         theme,
     );
+    // Keep blank gutters in the border's foreground run. All content supplies
+    // its own ink; the raised modal background stays intact.
+    buf.set_style(inner, theme.border());
     hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
     hits.block(Rect::new(
         inner.x.saturating_sub(1),
@@ -295,7 +298,11 @@ fn draw_hit(
     } else {
         base
     };
-    buf.set_style(area, base);
+    if selected {
+        buf.set_style(area, base);
+    } else if disabled {
+        buf.set_style(area, Style::new().add_modifier(Modifier::DIM));
+    }
     let area = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     let role = match hit.item.category {
         Category::Worktree | Category::Dir | Category::Package => Role::Accent,
@@ -349,6 +356,15 @@ fn draw_hit(
     let [title, subtitle] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(secondary_width)])
             .areas(title_area);
+    // Carry bold ink from the badge through the separator and title padding
+    // instead of resetting it on either side of the title.
+    let title_style = base.add_modifier(Modifier::BOLD);
+    if !selected && !title_area.is_empty() {
+        buf.set_style(
+            Rect::new(title.x - 1, title.y, title.width + 1, 1),
+            title_style,
+        );
+    }
     let highlight = if selected {
         base.add_modifier(Modifier::UNDERLINED)
     } else {
@@ -356,26 +372,21 @@ fn draw_hit(
             .accent()
             .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
     };
-    let spans = hit
-        .item
-        .title
-        .char_indices()
-        .map(|(start, ch)| {
+    let line = if hit.highlights.is_empty() {
+        Line::styled(hit.item.title.as_str(), title_style)
+    } else {
+        Line::from_iter(hit.item.title.char_indices().map(|(start, ch)| {
             let matched = hit
                 .highlights
                 .iter()
                 .any(|&(from, to)| from <= start && start < to);
             Span::styled(
                 ch.to_string(),
-                if matched {
-                    highlight
-                } else {
-                    base.add_modifier(Modifier::BOLD)
-                },
+                if matched { highlight } else { title_style },
             )
-        })
-        .collect::<Vec<_>>();
-    Widget::render(Line::from(spans), title, buf);
+        }))
+    };
+    Widget::render(line, title, buf);
     Widget::render(
         Line::styled(secondary, if selected { base } else { theme.dim() }),
         subtitle,
