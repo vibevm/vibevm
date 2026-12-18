@@ -28,6 +28,7 @@ pub enum Command {
     #[command(display_order = grouped_help::PACKAGES)]
     List(ListArgs),
     /// Portable package archives.
+    #[command(display_order = grouped_help::PACKAGES)]
     Pkg(PkgArgs),
 
     /// List every extension declaration in the selected installed world.

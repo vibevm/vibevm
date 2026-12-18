@@ -42,8 +42,7 @@ const HELP_SUBCOMMAND: &str = "help";
 
 /// Walk the binary's command tree.
 ///
-/// The root comes first and its children follow in the order the help
-/// lists them, which is the order a reader meets them.
+/// The root comes first, then children in clap display order.
 pub fn tree(env: &SurfaceEnv) -> Result<Vec<SurfaceCommand>> {
     tree_from(&program_name(env), &mut |path| help_of(env, path))
 }
@@ -154,16 +153,14 @@ fn help_of(env: &SurfaceEnv, path: &[String]) -> std::result::Result<String, Str
 /// One help screen, read.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Help {
-    /// `(name, summary)` per subcommand, in the order the help lists
-    /// them.
+    /// `(name, summary)` per subcommand, in clap display order.
     pub subcommands: Vec<(String, String)>,
     pub flags: Vec<SurfaceFlag>,
 }
 
 /// Read a help screen.
 ///
-/// The grammar is the one clap prints and nothing more: a section opens
-/// with an unindented `Word:` line, an entry starts at two spaces of
+/// A section opens with an unindented heading, an entry starts at two spaces of
 /// indent, and anything indented further belongs to the entry above it —
 /// which is how a summary that did not fit the terminal comes back
 /// together.
@@ -246,6 +243,7 @@ fn opens_entry(section: Section, indent: usize, trimmed: &str) -> bool {
 /// already unwrapped into one line.
 fn entries(help: &str, section: &mut Section) -> Vec<(Section, String)> {
     let mut out: Vec<(Section, String)> = Vec::new();
+    let mut group_start: Option<usize> = None;
     for line in help.split('\n') {
         let indent = line.len() - line.trim_start().len();
         let trimmed = line.trim();
@@ -253,9 +251,31 @@ fn entries(help: &str, section: &mut Section) -> Vec<(Section, String)> {
             continue;
         }
         if indent == 0 {
+            // Grouped help prints declaration order. Clap orders equal
+            // display ranks by name; restore that order within this group only.
+            if let Some(start) = group_start.take() {
+                out[start..].sort_by(|a, b| a.1.cmp(&b.1));
+            }
             *section = match trimmed {
-                "Commands:" => Section::Commands,
-                "Options:" => Section::Options,
+                // The root groups command rows by task (PROP-089); nested
+                // screens use clap's ordinary heading. Ignore prose sections.
+                "Commands:" | "Команды:" => Section::Commands,
+                "Everyday SDD & Inspection:"
+                | "Project & Spec Authoring:"
+                | "Packages & Registry:"
+                | "Agents & MCP:"
+                | "Workspaces & Boot:"
+                | "Advanced / Plumbing:"
+                | "Повседневная работа и инспекция SDD:"
+                | "Проект и разработка спецификаций:"
+                | "Пакеты и реестры:"
+                | "Агенты и MCP:"
+                | "Рабочие пространства и загрузка:"
+                | "Расширенные и служебные команды:" => {
+                    group_start = Some(out.len());
+                    Section::Commands
+                }
+                "Options:" | "Параметры:" => Section::Options,
                 _ => Section::None,
             };
             continue;
@@ -284,6 +304,9 @@ fn entries(help: &str, section: &mut Section) -> Vec<(Section, String)> {
         last.1
             .push_str(if last.1.contains("  ") { " " } else { "  " });
         last.1.push_str(trimmed);
+    }
+    if let Some(start) = group_start {
+        out[start..].sort_by(|a, b| a.1.cmp(&b.1));
     }
     out
 }
