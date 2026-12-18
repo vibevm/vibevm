@@ -65,6 +65,18 @@ fn foundation_numbered_observation() {
             .join(ID)
             .join("delta.toml");
         fs::write(&path, delta(TARGET)).unwrap();
+        let pristine = report(vibe(&["--json", "change", "check", ID]), false);
+        for (name, body) in [
+            ("intent.md", "Remove the old payment rule."),
+            ("acceptance.md", "- [ ] Confirm PAY is absent."),
+        ] {
+            assert!(
+                pristine
+                    .to_string()
+                    .contains(&format!("untouched {name} scaffold"))
+            );
+            fs::write(path.with_file_name(name), body).unwrap();
+        }
         let alias = file.with_file_name(format!("PROP-021-other.{ext}"));
         if declared {
             // An unselected physical alias must not participate in this observation.

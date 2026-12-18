@@ -102,6 +102,20 @@ fn origin_problems(origins: Vec<super::ChangeOriginRow>, problems: &mut Vec<Stri
     }
 }
 
+pub(super) fn parent_exists_or_pending(
+    model: &super::ChangeModel,
+    docs: &DocumentSet,
+    parent: &str,
+) -> bool {
+    split_address(parent).is_some_and(|(document, id)| match id {
+        None => docs.get(&document).is_some(),
+        Some(_) => docs.live_unit(parent).is_some(),
+    }) || model
+        .operations
+        .iter()
+        .any(|op| op.class == OperationClass::AddDoc && op.target == parent)
+}
+
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
 fn check_baseline(
     model: &super::ChangeModel,
@@ -129,16 +143,7 @@ fn check_baseline(
             }
             // Only add and move declare a destination parent.
             if let Some(parent) = &op.parent {
-                let present = split_address(parent).is_some_and(|(document, id)| match id {
-                    None => docs.get(&document).is_some(),
-                    Some(_) => docs.live_unit(parent).is_some(),
-                });
-                if !present
-                    && !model
-                        .operations
-                        .iter()
-                        .any(|old| old.class == OperationClass::AddDoc && old.target == *parent)
-                {
+                if !parent_exists_or_pending(model, docs, parent) {
                     problems.push(format!("operation {} parent {parent} is missing", op.id));
                 }
             }

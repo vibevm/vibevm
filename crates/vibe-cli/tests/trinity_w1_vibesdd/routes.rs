@@ -418,7 +418,16 @@ fn w1_route_authority_boundary_tracks() {
     assert!(output.status.success(), "{output:?}");
     let text = std::str::from_utf8(&output.stdout).unwrap();
     let diagnosis = run_example(&c, "vibe workflow diagnose", "");
-    assert!(text.contains(diagnosis["project_binding"].as_str().unwrap()));
+    let binding = diagnosis["project_binding"].as_str().unwrap();
+    assert_eq!(binding.len(), 64);
+    assert!(!text.contains(binding));
+    let domains = diagnosis["domains"].as_array().unwrap();
+    assert!(text.contains(&format!("Domains: {}", domains.len())));
+    assert!(text.contains("Next: vibe workflow list"));
+    assert!(text.contains(&format!(
+        "{}: coverage ",
+        domains[0]["domain"].as_str().unwrap()
+    )));
     let (_, issued) = text.split_once("Session: `").unwrap();
     let (id, _) = issued.split_once('`').unwrap();
     assert_eq!(

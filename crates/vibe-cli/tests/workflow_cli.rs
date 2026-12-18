@@ -327,7 +327,17 @@ fn workflow_cli_contract() {
     let diagnose = ["diagnose", "--path", empty.to_str().unwrap()];
     assert_eq!(c.json(&diagnose, 0)["domains"][0]["level"], "unknown");
     assert_eq!(fs::read_dir(&empty).unwrap().count(), 0);
-    assert!(success(c.cmd(&["workflow", "diagnose"])).contains("# Workflow"));
+    let summary = success(c.cmd(&["workflow", "diagnose"]));
+    let report = c.json(&["diagnose"], 0);
+    let binding = report["project_binding"].as_str().unwrap();
+    assert_eq!(binding.len(), 64);
+    assert!(!summary.contains(binding));
+    let domains = report["domains"].as_array().unwrap();
+    assert!(summary.contains(&format!("Domains: {}", domains.len())));
+    assert!(summary.contains("Next: vibe workflow list"));
+    let name = domains[0]["domain"].as_str().unwrap();
+    let level = domains[0]["level"].as_str().unwrap();
+    assert!(summary.contains(&format!("{name}: coverage {level}")));
     let help = success(c.cmd(&["--help"]));
     let (_, authoring) = help.split_once("Project & Spec Authoring").unwrap();
     assert!(

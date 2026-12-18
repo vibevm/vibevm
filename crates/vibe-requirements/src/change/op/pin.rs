@@ -26,17 +26,7 @@ pub(super) fn finalize(
             return Err(unsupported("document already exists or is pending"));
         }
         if let Some(parent) = &op.parent {
-            let exists = crate::change::model::split_address(parent).is_some_and(|(doc, id)| {
-                if id.is_none() {
-                    docs.get(&doc).is_some()
-                } else {
-                    docs.live_unit(parent).is_some()
-                }
-            });
-            let pending = model.operations.iter().any(|old| {
-                old.class == crate::change::OperationClass::AddDoc && old.target == *parent
-            });
-            if !exists && !pending {
+            if !crate::change::check::parent_exists_or_pending(model, &docs, parent) {
                 return Err(unsupported(format!("parent {parent} is missing")));
             }
         }

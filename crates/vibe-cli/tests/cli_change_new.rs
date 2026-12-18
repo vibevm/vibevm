@@ -167,6 +167,19 @@ fn foundation_local_scaffold_uses_selected_member() {
     assert_eq!(saved.manifest.selected_node(), member);
     assert!(!w.change_dir(ID).exists());
     assert_eq!(fs::read_to_string(manifest).unwrap(), text);
+    let pristine = w.vibe(&["--json", "change", "check", ID, "--path", member]);
+    assert_eq!(pristine.status.code(), Some(1));
+    let dir = root.join(member).join("vibevm/vibespecs/changes").join(ID);
+    for (name, body) in [
+        ("intent.md", "Enable payouts for the shop."),
+        ("acceptance.md", "- [ ] Verify a shop payout succeeds."),
+    ] {
+        assert!(
+            String::from_utf8_lossy(&pristine.stdout)
+                .contains(&format!("untouched {name} scaffold"))
+        );
+        fs::write(dir.join(name), body).unwrap();
+    }
     for verb in ["show", "check"] {
         assert_success(w.vibe(&["change", verb, ID, "--path", member]));
     }

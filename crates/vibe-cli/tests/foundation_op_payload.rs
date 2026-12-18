@@ -49,6 +49,11 @@ impl World {
 )]
 fn foundation_payload_classes_add() {
     let w = World::new();
+    w.op("add", &format!("--parent {DOC} --title Alpha"), false);
+    w.run(
+        "spec new common/PROP-021-rules.xml --title Rules --id BASE --kind design",
+        true,
+    );
     let add = |args: &str| w.op("add", &format!("--parent {DOC} --title Alpha {args}"), true);
     for (flags, labels, digest) in [
         (

@@ -46,6 +46,29 @@ fn specdoc5_cli_label_matrix() {
         for &label in labels {
             args.extend(["--label", label]);
         }
+        let missing = w.vibe(&args);
+        assert!(!missing.status.success());
+        assert!(
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&missing.stdout),
+                String::from_utf8_lossy(&missing.stderr)
+            )
+            .contains("parent spec://org.consumer/demo/common/D is missing"),
+            "{missing:?}"
+        );
+        let seed = w.vibe(&[
+            "spec",
+            "new",
+            "common/D.xml",
+            "--title",
+            "Rules",
+            "--id",
+            "BASE",
+            "--kind",
+            "design",
+        ]);
+        assert!(seed.status.success(), "{seed:?}");
         let out = w.vibe(&args);
         assert!(
             out.status.success(),
