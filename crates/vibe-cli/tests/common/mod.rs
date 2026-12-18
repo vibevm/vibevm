@@ -81,6 +81,39 @@ pub fn workspace_tempdir() -> tempfile::TempDir {
     tempfile::tempdir_in(base).unwrap()
 }
 
+/// Run the whole fixture (including git and the CLI) with consistent creation
+/// modes. Changing umask in this process would race other test threads.
+/// Returns true in the parent after the exact child test has passed.
+pub fn ran_with_fixture_umask() -> bool {
+    #[cfg(unix)]
+    {
+        const CHILD: &str = "VIBE_TEST_UMASK_CHILD";
+        let thread = std::thread::current();
+        let test = thread.name().unwrap();
+        if std::env::var(CHILD).as_deref() == Ok(test) {
+            return false;
+        }
+        let tmp = workspace_tempdir();
+        let result = std::process::Command::new("sh")
+            .args(["-c", "umask 022 && exec \"$@\"", "fixture"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--test-threads=1"])
+            .env(CHILD, test)
+            .env("TMPDIR", tmp.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(
+            result.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        true
+    }
+    #[cfg(not(unix))]
+    false
+}
+
 /// Tamper with a projection, never the shared CAS inode behind it.
 pub fn replace_slot_file(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
     let path = path.as_ref();

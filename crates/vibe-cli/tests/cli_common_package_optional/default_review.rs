@@ -795,6 +795,9 @@ fn review_fixture() -> Fixture {
 }
 #[test]
 fn exact_review_applies_once_and_wrong_workspace_or_prior_lock_is_stale() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     let f = review_fixture();
     let path = f.project.join("vibe.lock");
     let prior = fs::read(&path).unwrap();
@@ -4211,6 +4214,9 @@ fn ordinary_dormant_guard_switch_retains_authored_choice_or_names_public_boundar
 
 #[test]
 fn guarded_leaf_update_retires_proved_slot_retains_backup_and_reactivates() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     let f = dormant_guard_fixture();
     f.install_ok();
     let active = f.lock();
@@ -4297,6 +4303,9 @@ fn guarded_leaf_update_retires_proved_slot_retains_backup_and_reactivates() {
 
 #[test]
 fn guarded_leaf_update_foreign_slots_refuse_and_other_root_keeps_the_leaf() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     for mutation in ["edited", "extra-file", "empty-directory"] {
         let f = dormant_guard_fixture();
         f.install_ok();
@@ -4398,6 +4407,9 @@ fn guarded_leaf_update_equal_bytes_changed_registry_refuses_before_effects() {
 
 #[test]
 fn guarded_leaf_update_removed_answer_and_ordinary_version_movement_remain_distinct() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     let f = dormant_guard_fixture();
     f.install_ok();
     set_guard_input(&f, false, false);
@@ -5286,6 +5298,9 @@ fn set_review_fixture(explicit: bool) -> Fixture {
 
 #[test]
 fn member_set_v2_review_actual_preview_apply_and_refusals() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     for world in [
         "apply",
         "explicit",

@@ -254,6 +254,9 @@ fn corrupt_displaced_start(project: &Path) {
 /// member nobody agreed to) or dropped (the only account of the close).
 #[test]
 fn a_trace_disabled_update_displaces_a_parked_traced_install_cleanly() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     let Some(parked) = park_traced_predecessor() else {
         return;
     };
@@ -360,6 +363,9 @@ fn a_trace_disabled_reinstall_displaces_a_parked_traced_install_cleanly() {
 /// epoch, a phantom run, or a second line of output.
 #[test]
 fn an_invalid_displaced_start_on_update_refuses_once_and_touches_nothing() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     let Some(parked) = park_traced_predecessor() else {
         return;
     };

@@ -315,6 +315,9 @@ fn install_is_consent_for_hooks_from_any_group() {
 
 #[test]
 fn reinstall_runs_post_hook_once_only_for_a_nonempty_force_diff() {
+    if common::ran_with_fixture_umask() {
+        return;
+    }
     if !git_available() {
         eprintln!("skipping hook rerun e2e: git not on PATH");
         return;
