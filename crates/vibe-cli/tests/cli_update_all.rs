@@ -310,7 +310,7 @@ fn update_all_repairs_a_tampered_slot_instead_of_reporting_unchanged() {
         .join(common::spec_rel("flows/q"))
         .join("RULES.md");
     let original = fs::read_to_string(&rules).unwrap();
-    fs::write(&rules, "tampered\n").unwrap();
+    common::replace_slot_file(&rules, "tampered\n");
     let report = f.update(&["--all"]);
     assert_eq!(report["ok"], true, "{report:#}");
     assert_eq!(report["unchanged"], false, "{report:#}");

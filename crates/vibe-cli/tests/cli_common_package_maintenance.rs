@@ -373,7 +373,7 @@ fn fresh_install_and_plain_reinstall_admit_the_actual_installed_provider() {
         let mut text = fs::read_to_string(&path).unwrap();
         text.push_str("\n[configuration]\n");
         Manifest::parse_str(&text).unwrap();
-        fs::write(path, text).unwrap();
+        common::replace_slot_file(path, text);
         f.refusal(
             "installed-provider",
             if reinstall {

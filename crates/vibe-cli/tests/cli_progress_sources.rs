@@ -270,7 +270,7 @@ fn installed_formats_use_original_identity_and_independent_binding() {
                             .unwrap();
                     changed.write(&lock_path).unwrap();
                 }
-                "record" => fs::write(&record_path, "invalid").unwrap(),
+                "record" => common::replace_slot_file(&record_path, "invalid"),
                 _ => fs::write(
                     &manifest_path,
                     format!(
@@ -287,7 +287,9 @@ fn installed_formats_use_original_identity_and_independent_binding() {
             assert_eq!(snapshot(tmp.path()), before);
             fs::write(slot.join(output), source).unwrap();
             fs::write(&lock_path, lock_bytes).unwrap();
-            fs::write(&record_path, record).unwrap();
+            if fault == "record" {
+                fs::write(&record_path, record).unwrap();
+            }
             fs::write(&manifest_path, manifest).unwrap();
         }
     }

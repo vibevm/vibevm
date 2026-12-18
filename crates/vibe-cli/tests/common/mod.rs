@@ -74,6 +74,32 @@ pub mod wire;
 /// keep working.
 pub use vibe_test_support::{UserScratch, vibe};
 
+/// Place projects on the build volume rather than a possibly tmpfs-backed /tmp.
+pub fn workspace_tempdir() -> tempfile::TempDir {
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-tmp");
+    fs::create_dir_all(&base).unwrap();
+    tempfile::tempdir_in(base).unwrap()
+}
+
+/// Tamper with a projection, never the shared CAS inode behind it.
+pub fn replace_slot_file(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert!(meta.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            assert!(
+                meta.permissions().readonly(),
+                "writable CAS hardlink: {path:?}"
+            );
+        }
+    }
+    fs::remove_file(path).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
 /// The `fixtures/registry/` directory at the repo root holds the
 /// hermetic fixture registry the non-`wal` e2e tests run against.
 /// Layout is the monorepo shape (`<group>/<name>/v<ver>/…`). The `wal`

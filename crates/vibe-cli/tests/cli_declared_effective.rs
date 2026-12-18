@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-SHOW-READ",
     r = 1
 );
+mod common;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -261,7 +262,7 @@ fn named_installed_outputs_use_bound_original_rows_and_literal_data() {
             .iter_mut()
             .find(|r| r.source.as_deref().unwrap_or(&r.path) == unselected)
             .unwrap();
-        write(&slot_path, &unselected_row.path, "<malformed native");
+        common::replace_slot_file(slot_path.join(&unselected_row.path), "<malformed native");
         unselected_row.sha256 = vibe_workspace::vibedeps::sha256_bytes(b"<malformed native");
         vibe_workspace::vibedeps::write_slot_record(&slot_path, &record).unwrap();
         let source_before = snapshot(registry.path());
@@ -340,11 +341,11 @@ fn named_installed_outputs_use_bound_original_rows_and_literal_data() {
         refuses(&user, root.path(), "not recorded");
         lock.write(root.path().join("vibe.lock")).unwrap();
         let record_bytes = fs::read(&record_path).unwrap();
-        fs::write(&record_path, "bad record").unwrap();
+        common::replace_slot_file(&record_path, "bad record");
         refuses(&user, root.path(), "record");
         fs::write(&record_path, &record_bytes).unwrap();
         let bytes = fs::read(slot_path.join(&output)).unwrap();
-        write(&slot_path, &output, "changed");
+        common::replace_slot_file(slot_path.join(&output), "changed");
         refuses(&user, root.path(), "digest");
         write(&slot_path, &output, &bytes);
         fs::remove_file(slot_path.join(&output)).unwrap();

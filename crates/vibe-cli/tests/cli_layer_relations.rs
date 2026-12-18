@@ -154,8 +154,12 @@ fn explicit_replacement_is_visible_in_tree_capture_and_compose_and_protected_tar
 
 #[test]
 fn package_declared_targets_keep_owner_and_version_across_independent_layers() {
-    let user = UserScratch::new();
-    let project = tempfile::tempdir().unwrap();
+    // Both layers require exclusively owned sources, including the personal
+    // project under settings. Keep both off the tmpfs hardlink fallback.
+    let settings = common::workspace_tempdir();
+    let mut user = UserScratch::new();
+    user.settings = settings.path().to_owned();
+    let project = common::workspace_tempdir();
     let registry = tempfile::tempdir().unwrap();
     user.init_project(project.path());
     fs::write(user.settings.join("registry.toml"), "").unwrap();
@@ -214,7 +218,7 @@ fn package_declared_targets_keep_owner_and_version_across_independent_layers() {
         .success();
     let tree = run(&user, project.path(), &["tree", "--layers", "--json"]);
     let relation = &tree["layers"][1]["relations"][0];
-    assert_eq!(relation["state"], "active");
+    assert_eq!(relation["state"], "active", "{relation}");
     assert_eq!(relation["source_owner"], "org.relations/style");
     assert_eq!(relation["target_owner"], "org.relations/style");
     assert_eq!(relation["source_version"], "2.0.0");

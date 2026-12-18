@@ -4,6 +4,7 @@ specmark::scope!(
     r = 1
 );
 
+mod common;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -236,7 +237,7 @@ fn installed_declared_outputs_map_original_source_in_all_materialized_formats() 
         } else {
             "<invalid"
         };
-        fs::write(slot_path.join(&unselected.path), invalid).unwrap();
+        common::replace_slot_file(slot_path.join(&unselected.path), invalid);
         unselected.sha256 = vibe_workspace::vibedeps::sha256_bytes(invalid.as_bytes());
         vibe_workspace::vibedeps::write_slot_record(&slot_path, &record).unwrap();
         let output = match format {
@@ -288,15 +289,15 @@ fn installed_declared_outputs_map_original_source_in_all_materialized_formats() 
         let mut emptied: toml::Value =
             toml::from_str(std::str::from_utf8(&installed_manifest_bytes).unwrap()).unwrap();
         emptied["package"]["sources"] = toml::Value::Array(Vec::new());
-        fs::write(&installed_manifest_path, toml::to_string(&emptied).unwrap()).unwrap();
+        common::replace_slot_file(&installed_manifest_path, toml::to_string(&emptied).unwrap());
         refuses(&user, root.path(), "manifest digest");
         fs::write(&installed_manifest_path, installed_manifest_bytes).unwrap();
-        fs::write(&record, "not a record").unwrap();
+        common::replace_slot_file(&record, "not a record");
         refuses(&user, root.path(), "record");
         fs::write(&record, &record_bytes).unwrap();
         let source_path = root.path().join(&selected);
         let bytes = fs::read(&source_path).unwrap();
-        fs::write(&source_path, "changed").unwrap();
+        common::replace_slot_file(&source_path, "changed");
         refuses(&user, root.path(), "digest");
         fs::write(&source_path, &bytes).unwrap();
         let mut coherent = vibe_workspace::vibedeps::read_slot_record(&slot_path).unwrap();
