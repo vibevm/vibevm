@@ -254,13 +254,17 @@ impl FileManagerWidget {
         use crate::commands::tree::tui::ui::{KeyBar, KeyCap, Window};
         use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
         let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+        let shortcuts = [
+            "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
+        ]
+        .map(|id| self.shortcut(id));
         let items = [
             "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn", "Quit",
         ]
         .into_iter()
         .enumerate()
         .map(|(i, label)| KeyCap {
-            num: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"][i],
+            num: if i == 0 { "F1" } else { &shortcuts[i - 1] },
             label,
             target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
             enabled: true,
@@ -297,7 +301,23 @@ impl FileManagerWidget {
                 );
                 return;
             }
-            let labels = menu::labels_for_lang(*tab, paths, lang);
+            let mut labels = menu::labels_for_lang(*tab, paths, lang);
+            if *tab < 6 {
+                for label in &mut labels {
+                    let id = match label.as_str() {
+                        "RenMov" => "move",
+                        "Hardlink" => "link",
+                        "QuickView" => "preview",
+                        "Compare" => "quick.compare",
+                        "DiffPair" => "diff",
+                        "View" | "Edit" | "Copy" | "Mkdir" | "Delete" | "Chmod" | "Symlink"
+                        | "History" | "Hotlist" | "Refresh" | "Info" | "Find" | "Panelize"
+                        | "Hidden" | "Agent" => &label.to_ascii_lowercase(),
+                        _ => continue,
+                    };
+                    *label = format!("{label}  {}", self.shortcut(id));
+                }
+            }
             let title = if *tab < 5 {
                 format!("Left File Command Options Right | {}", menu::TITLES[*tab])
             } else {

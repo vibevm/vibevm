@@ -11,6 +11,15 @@ use ratatui_crossterm::crossterm::event::{
 use viewer::viewer_diff::{CompareMode, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
+        let translated;
+        let event = if let Event::Key(k) = event
+            && (!self.captures() || self.cmdline_active)
+        {
+            translated = Event::Key(self.mapped_key(*k)?);
+            &translated
+        } else {
+            event
+        };
         let action = self.handle_inner(event, cache);
         self.sync_slots();
         action
@@ -70,18 +79,18 @@ impl FileManagerWidget {
                     Modal::Viewer(_) | Modal::Diff(_) | Modal::Archive(_) | Modal::Find(_)
                 ) && let HitTarget::Pane(n @ 2..=10) = hit
                 {
-                    return self.handle(&Event::Key(KeyEvent::new(K::F(n), M::NONE)), cache);
+                    return self.handle_inner(&Event::Key(KeyEvent::new(K::F(n), M::NONE)), cache);
                 }
                 match hit {
                     HitTarget::Key(code, mods) => {
-                        return self.handle(&Event::Key(KeyEvent::new(code, mods)), cache);
+                        return self.handle_inner(&Event::Key(KeyEvent::new(code, mods)), cache);
                     }
                     HitTarget::ToggleRow { pane, index } if !self.captures() => {
                         self.focus = pane as usize;
                         let p = &mut self.panes[self.focus];
                         match index {
                             0 => {
-                                return self.handle(
+                                return self.handle_inner(
                                     &Event::Key(KeyEvent::new(K::Backspace, M::NONE)),
                                     cache,
                                 );
@@ -146,7 +155,7 @@ impl FileManagerWidget {
         if matches!(self.modal, Modal::Menu(..)) {
             return match self.menu_key(k.code)? {
                 menu::MenuDispatch::Key(code, mods) => {
-                    self.handle(&Event::Key(KeyEvent::new(code, mods)), cache)
+                    self.handle_inner(&Event::Key(KeyEvent::new(code, mods)), cache)
                 }
                 menu::MenuDispatch::Shell(code, mods) => Some(A::DispatchShellKey(code, mods)),
             };
@@ -357,7 +366,7 @@ impl FileManagerWidget {
                 } else {
                     K::Insert
                 };
-                return self.handle(&Event::Key(KeyEvent::new(code, M::NONE)), cache);
+                return self.handle_inner(&Event::Key(KeyEvent::new(code, M::NONE)), cache);
             }
             _ => return self.normal(k, cache),
         }

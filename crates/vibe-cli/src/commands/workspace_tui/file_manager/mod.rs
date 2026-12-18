@@ -5,6 +5,7 @@ mod compare_nodes;
 mod history_ux;
 mod hotlist;
 mod input;
+mod live_keys;
 mod menu;
 mod modals_render;
 mod native;
@@ -56,6 +57,7 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    keymaps: Option<(vibe_actions::Keymap, vibe_actions::Keymap)>,
     lang: UiLang,
     history_sink: Arc<dyn HistorySink>,
     slot_state: super::slot_engine::DualSlotState,
@@ -114,6 +116,7 @@ impl FileManagerWidget {
     }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            keymaps: None,
             lang: UiLang::En,
             history_sink: Arc::new(NoopHistorySink),
             slot_state: super::slot_engine::DualSlotState::for_files(

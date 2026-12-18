@@ -1,4 +1,5 @@
 //! Files slot state and cached Finder geometry, without filesystem reads in draw.
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -103,7 +104,7 @@ impl FileManagerWidget {
         }
         let plan = slot_engine::columns::plan_columns(area, self.tree_columns, self.focus);
         if !plan.dual_pane {
-            "Tab: switch slot".into()
+            format!("{}: switch slot", self.shortcut("pane"))
         } else if self.columns_mode && plan.clamped {
             format!("Cols {}→{}", plan.requested_columns, plan.effective_columns)
         } else {
