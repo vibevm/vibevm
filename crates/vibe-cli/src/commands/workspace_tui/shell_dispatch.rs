@@ -17,6 +17,15 @@ pub(super) fn draw_active_screen(
     app: &mut WorkspaceApp,
 ) {
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
+    let label = |group: &str, name: &str, k: &str| {
+        super::actions_catalog::sync::live_label(
+            &app.user_keymap,
+            &app.actions.keymap,
+            group,
+            name,
+            k,
+        )
+    };
     match app.active {
         Screen::Commit => {
             app.commit.set_ctrl_shift_k(app.ctrl_shift_k_confirmed);
@@ -52,7 +61,9 @@ pub(super) fn draw_active_screen(
         ),
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {
-                tui::render::draw_with_hits(content, buf, tree, &mut app.mouse.hits)
+                tui::render::draw_live(content, buf, tree, &mut app.mouse.hits, &|n, k| {
+                    label("vibe.tree", n, k)
+                })
             }
         }
         Screen::Network => {
@@ -73,11 +84,12 @@ pub(super) fn draw_active_screen(
         }
         Screen::Settings => {
             if let Some(settings) = &mut app.settings {
-                super::super::prefs::tui::render::draw_with_hits(
+                super::super::prefs::tui::render::draw_live(
                     content,
                     buf,
                     settings,
                     &mut app.mouse.hits,
+                    &|n, k| label("vibe.prefs", n, k),
                 );
                 super::settings_screen::draw_shortcuts(content, buf, app);
             }

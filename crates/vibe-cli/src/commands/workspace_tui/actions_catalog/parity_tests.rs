@@ -73,7 +73,13 @@ fn every_default_has_metadata_and_round_trips() {
             _ if super::tests::PROTECTED.contains(&(addr.group(), addr.name())) => {
                 BindingPolicy::Protected
             }
-            "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
+            _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
+            "files" | "commit" | "commit.tree_diff" | "commit.diff" | "commit.shelf"
+            | "commit.resolver" | "log" | "log.branches" | "log.reset" | "log.rebase"
+            | "branches" | "branches.snapshot" | "worktrees" | "repos" | "repos.menu"
+            | "repos.packages" | "contributions" | "network" | "network.account"
+            | "network.spot" | "network.torrent" | "network.item" | "editor.markdown"
+            | "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
             | "editor.source" => BindingPolicy::Rebindable,
             _ => BindingPolicy::ReadOnly,
         };

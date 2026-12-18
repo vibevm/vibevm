@@ -388,7 +388,10 @@ impl WorkspaceApp {
         match &mut s.editor {
             Source(e) => {
                 e.set_lang(self.lang);
-                e.render(area, buf, t)
+                let (user, d) = (&self.user_keymap, &self.actions.keymap);
+                e.render_live(area, buf, t, &|n, k| {
+                    actions_catalog::sync::live_label(user, d, "vibe.editor", n, k)
+                })
             }
             Markdown(e) => {
                 e.render_with_keymap(area, buf, t, Some(self.user_keymap.effective_keymap()))

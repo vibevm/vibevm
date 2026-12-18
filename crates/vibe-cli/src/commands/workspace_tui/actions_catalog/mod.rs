@@ -10,6 +10,7 @@ mod scopes;
 pub use scopes::*;
 mod context;
 mod dispatch;
+pub(super) mod sync;
 pub(in crate::commands::workspace_tui) mod terminal_check;
 pub(super) mod user_keymap;
 #[cfg(test)]
@@ -74,9 +75,33 @@ impl WorkspaceActionBundle {
             ("core", "quit" | "back" | "shortcuts" | "screen.settings" | "settings" | "search")
             | ("vibe.tree", "quit" | "confirm" | "up" | "down")
             | ("vibe.prefs", "quit" | "up" | "down" | "page.open") => BindingPolicy::Protected,
+            ("vibe.files", _) if keys.starts_with("Ctrl+X ") => BindingPolicy::ReadOnly,
             _ if matches!(
                 scope.id,
-                "everywhere"
+                "files"
+                    | "commit"
+                    | "commit.tree_diff"
+                    | "commit.diff"
+                    | "commit.shelf"
+                    | "commit.resolver"
+                    | "log"
+                    | "log.branches"
+                    | "log.reset"
+                    | "log.rebase"
+                    | "branches"
+                    | "branches.snapshot"
+                    | "worktrees"
+                    | "repos"
+                    | "repos.menu"
+                    | "repos.packages"
+                    | "contributions"
+                    | "network"
+                    | "network.account"
+                    | "network.spot"
+                    | "network.torrent"
+                    | "network.item"
+                    | "editor.markdown"
+                    | "everywhere"
                     | "everywhere.project"
                     | "tree"
                     | "settings"

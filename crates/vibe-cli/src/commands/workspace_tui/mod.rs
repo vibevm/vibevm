@@ -376,6 +376,7 @@ impl WorkspaceApp {
         if active == Screen::Commit {
             app.commit.activate(app.root.clone());
         }
+        actions_catalog::sync::sync_all_screen_keymaps(&mut app);
         app.refresh_header_coords();
         app
     }

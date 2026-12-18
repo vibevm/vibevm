@@ -458,11 +458,20 @@ impl SourceEditor {
         }
     }
     pub(super) fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.render_live(area, buf, theme, &|_, k| k.into());
+    }
+    pub(super) fn render_live(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        label: &dyn Fn(&str, &str) -> String,
+    ) {
         let area = area.intersection(buf.area);
         if area.is_empty() {
             return;
         }
-        let body = self.draw_chrome(area, buf, theme);
+        let body = self.draw_chrome(area, buf, theme, label);
         self.capabilities = MinimapCapabilities {
             area_width: area.width,
             supports_braille: true,
@@ -486,7 +495,7 @@ impl SourceEditor {
         self.sync_syntax_viewport();
         chrome::fill_gaps(area, buf, theme);
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
-            self.draw_menu(area, buf, theme, selected);
+            self.draw_menu(area, buf, theme, selected, label);
         } else if let Some(SourceOverlay::LanguagePicker { selected }) = self.overlay {
             self.draw_language_picker(area, buf, theme, selected);
         }

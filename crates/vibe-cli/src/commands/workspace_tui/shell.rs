@@ -145,7 +145,11 @@ pub(super) fn handle_with_hint(
         app.worktrees.active_root_anchor().clone(),
         app.branches.active_root_anchor().cloned(),
     );
+    let revision = app.user_keymap.revision;
     let action = handle_input(event, hint, app);
+    if revision != app.user_keymap.revision {
+        super::actions_catalog::sync::sync_all_screen_keymaps(app);
+    }
     let after = (
         app.active,
         app.inventory_gen,
@@ -338,10 +342,7 @@ fn handle_input(
         && app.keyboard_modal.is_none()
         && !super::shell_dispatch::captures(app)
     {
-        if app.active == Screen::Commit {
-            app.commit.focus_message();
-            return Ok(Control::Changed);
-        }
+        // Commit owns its local message binding, distinct from core/commit.
         if matches!(
             app.active,
             Screen::Files | Screen::Worktrees | Screen::Branches | Screen::Log

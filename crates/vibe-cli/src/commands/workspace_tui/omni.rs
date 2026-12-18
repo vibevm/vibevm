@@ -297,8 +297,7 @@ impl WorkspaceApp {
                 .is_some_and(|a| a.name() == "repos"))
             || (self.active == Screen::Repos
                 && k.kind == KeyEventKind::Press
-                && k.code == KeyCode::Char('g')
-                && k.modifiers.is_empty())
+                && self.repos.tree_shortcut(*k))
         {
             if self.active == Screen::Tree && !captures {
                 self.update_links();

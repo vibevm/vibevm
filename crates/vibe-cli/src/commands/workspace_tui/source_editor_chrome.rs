@@ -36,7 +36,13 @@ fn row(buf: &mut Buffer, area: Rect, y: u16, text: &str, style: Style) {
 }
 
 impl SourceEditor {
-    pub(super) fn draw_chrome(&self, area: Rect, buf: &mut Buffer, theme: &Theme) -> Rect {
+    pub(super) fn draw_chrome(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        label: &dyn Fn(&str, &str) -> String,
+    ) -> Rect {
         let dirty = if self.is_dirty() { "* " } else { "" };
         let plain = if self.plain_only {
             "[PLAIN >10 MiB] "
@@ -60,8 +66,14 @@ impl SourceEditor {
             } else {
                 ["Сохранить", "Поиск", "Меню", "Закрыть"]
             };
+            let keys = [
+                label("save", "2"),
+                label("find", "7"),
+                label("menu", "9"),
+                label("close", "10"),
+            ];
             let items = std::array::from_fn::<_, 4, _>(|i| KeyCap {
-                num: ["2", "7", "9", "10"][i],
+                num: &keys[i],
                 label: labels[i],
                 target: None,
                 enabled: true,
@@ -134,9 +146,42 @@ impl SourceEditor {
         body
     }
 
-    pub(super) fn draw_menu(&self, area: Rect, buf: &mut Buffer, theme: &Theme, selected: usize) {
+    pub(super) fn draw_menu(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        selected: usize,
+        label: &dyn Fn(&str, &str) -> String,
+    ) {
         let title = self.lang.tr(" Actions ", " Действия ");
-        let labels = MENU.map(|(en, ru, _, _)| self.lang.tr(en, ru));
+        let names = [
+            "save",
+            "find",
+            "replace",
+            "goto.line",
+            "duplicate.line",
+            "back",
+            "forward",
+            "last.edit.location",
+            "toggle.wrap",
+            "toggle.minimap",
+        ];
+        let rows: Vec<_> = MENU
+            .iter()
+            .enumerate()
+            .map(|(i, &(en, ru, _, _))| {
+                let text = self.lang.tr(en, ru);
+                if let Some((title, keys)) = text.split_once(" (")
+                    && let Some(name) = names.get(i)
+                {
+                    format!("{title} ({})", label(name, keys.trim_end_matches(')')))
+                } else {
+                    text.to_string()
+                }
+            })
+            .collect();
+        let labels: Vec<_> = rows.iter().map(String::as_str).collect();
         self.draw_choices(area, buf, theme, selected, title, &labels);
     }
 

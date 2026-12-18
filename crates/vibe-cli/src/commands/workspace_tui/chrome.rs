@@ -28,59 +28,59 @@ impl WorkspaceApp {
         let l = self.lang;
         let action = action_pill(theme);
         let running = self.tg.daemon_running();
+        let user = &self.user_keymap;
+        let defaults = &self.actions.keymap;
+        let binding = |name: &str, default: &str| {
+            let addr = vibe_actions::ActionAddr::new("core", name).unwrap();
+            let hit = user
+                .effective_keymap()
+                .bindings_for(&addr)
+                .first()
+                .and_then(|b| shortcuts_view::event(b.chord[0]))
+                .and_then(|e| {
+                    if let Event::Key(k) = e {
+                        Some(HitTarget::Key(k.code, k.modifiers))
+                    } else {
+                        None
+                    }
+                });
+            (
+                actions_catalog::sync::live_label(user, defaults, "core", name, default),
+                hit,
+            )
+        };
         let mut pills = Vec::new();
-        if bar.width >= 116 {
-            pills.push((
-                l.tr("F11 Full screen", "F11 Полный экран"),
-                KeyCode::F(11),
-                action,
-            ));
+        for (name, key, title) in [
+            ("zen", "F11", l.tr("Full screen", "Полный экран")),
+            ("shortcuts", "?", l.tr("Help", "Справка")),
+            ("search", "F1", l.tr("Search", "Поиск")),
+        ] {
+            if name == "zen" && bar.width < 116 {
+                continue;
+            }
+            let (mut text, hit) = binding(name, key);
+            if bar.width >= 80 {
+                text.push(' ');
+                text.push_str(title);
+            }
+            pills.push((text, hit, action));
         }
-        pills.extend([
-            (
-                if bar.width >= 80 {
-                    l.tr("? Help", "? Справка")
-                } else {
-                    "?"
-                },
-                KeyCode::Char('?'),
-                action,
-            ),
-            (
-                if bar.width >= 80 {
-                    l.tr("F1 Search", "F1 Поиск")
-                } else {
-                    "F1"
-                },
-                KeyCode::F(1),
-                action,
-            ),
-            (
-                if running {
-                    theme.glyphs().flag_on
-                } else {
-                    theme.glyphs().flag_off
-                },
-                KeyCode::Null,
-                if running {
-                    theme.success()
-                } else {
-                    theme.dim()
-                },
-            ),
-        ]);
+        pills.push(if running {
+            (theme.glyphs().flag_on.to_string(), None, theme.success())
+        } else {
+            (theme.glyphs().flag_off.to_string(), None, theme.dim())
+        });
         if self.offline {
-            pills.push((l.tr("OFFLINE", "АВТОНОМНО"), KeyCode::Null, theme.warning()));
+            pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
         let mut right = bar.right();
-        for (label, key, mut style) in pills {
-            let w = Span::raw(label).width() as u16;
+        for (label, hit, mut style) in pills {
+            let w = Span::raw(&label).width() as u16;
             if right.saturating_sub(bar.x) < w + 2 {
                 break;
             }
             right -= w;
-            if key != KeyCode::Null {
-                let hit = HitTarget::Key(key, M::NONE);
+            if let Some(hit) = hit {
                 if self.mouse.hovered == Some(hit) {
                     style = style.add_modifier(Modifier::UNDERLINED);
                 }
@@ -211,10 +211,23 @@ impl WorkspaceApp {
             }
             let active = screen == self.active
                 || screen == Screen::Projects && self.active.block() == ScreenBlock::Projects;
+            let name = [
+                "screen.settings",
+                "cycle",
+                "screen.files",
+                "screen.commit",
+                "screen.log",
+                "screen.worktrees",
+                "screen.branches",
+                "screen.tree",
+                "screen.repos",
+                "screen.network",
+            ][screen.digit().to_digit(10).unwrap() as usize];
+            let (digit, hit) = binding(name, &screen.digit().to_string());
             let text = if narrow && !active {
-                format!("{}", screen.digit())
+                digit
             } else {
-                format!("{} {}", screen.digit(), label(screen, compact))
+                format!("{} {}", digit, label(screen, compact))
             };
             let mut style = if active {
                 active_selection(theme).add_modifier(Modifier::BOLD)
@@ -226,7 +239,7 @@ impl WorkspaceApp {
             {
                 style = style.add_modifier(Modifier::DIM);
             }
-            let hit = HitTarget::Key(KeyCode::Char(screen.digit()), M::NONE);
+            let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }

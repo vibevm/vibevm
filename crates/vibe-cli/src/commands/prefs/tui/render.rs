@@ -23,6 +23,15 @@ use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 
 /// Draw the whole settings surface for this frame.
 pub(crate) fn draw_with_hits(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
+    draw_live(area, buf, app, hits, &|_, k| k.into());
+}
+pub(crate) fn draw_live(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &mut PrefsApp,
+    hits: &mut HitMap,
+    label: &dyn Fn(&str, &str) -> String,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -36,14 +45,20 @@ pub(crate) fn draw_with_hits(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, h
 
     render_status(status, buf, app);
     render_body(body, buf, app, hits);
-    render_footer(footer, buf, app);
+    let save = label("apply", "Ctrl+S");
+    let focus = label("focus", "Tab");
+    render_footer(footer, buf, app, &save, &focus);
     if footer.height > 0
         && app.open_page.as_deref() != Some(super::settings::PAGE_KEYBOARD_SHORTCUTS)
     {
         let prefix = app
             .lang
-            .tr(" ↑↓ Move · Tab Switch pane · ", " ↑↓ Выбор · Tab Панель · ");
-        let label = app.lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+            .tr(" ↑↓ Move · Tab Switch pane · ", " ↑↓ Выбор · Tab Панель · ")
+            .replace("Tab", &focus);
+        let label = app
+            .lang
+            .tr("Ctrl+S Save", "Ctrl+S Сохранить")
+            .replace("Ctrl+S", &save);
         let x = footer.x.saturating_add(Line::raw(prefix).width() as u16);
         let width = Line::raw(label).width() as u16;
         if x.saturating_add(width) <= footer.right() {
@@ -281,7 +296,7 @@ fn open_title(app: &PrefsApp) -> String {
 /// navigation keys (`↑↓` move, `←→`/Space fold, `Esc` back) are appended as
 /// direct-hint entries because they are navigation, not catalogue actions
 /// (mirroring the `vibe tree` footer, which mixes keymap actions + direct nav).
-fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
+fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp, save: &str, focus: &str) {
     if area.width == 0 {
         return;
     }
@@ -297,14 +312,19 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
             " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
         )
     };
-    let hint = footer_separators(&app.theme, hint);
+    let hint = if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
+        hint.to_owned()
+    } else {
+        hint.replace("Ctrl+S", save).replace("Tab", focus)
+    };
+    let hint = footer_separators(&app.theme, &hint);
     Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
 }
 
-pub(super) fn footer_separators(
+pub(super) fn footer_separators<'a>(
     theme: &crate::commands::tree::tui::theme::Theme,
-    hint: &'static str,
-) -> std::borrow::Cow<'static, str> {
+    hint: &'a str,
+) -> std::borrow::Cow<'a, str> {
     if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
         hint.replace('·', "|").into()
     } else {

@@ -3,7 +3,31 @@ use super::*;
 #[test]
 fn catalogue_gates() {
     let b = WorkspaceActionBundle::build();
-    println!("{} actions", b.registry.len());
+    let chords: Vec<_> = b.order.iter().filter(|a| b.is_two_key_chord(a)).collect();
+    assert_eq!(chords.len(), 9);
+    assert!(
+        chords
+            .iter()
+            .all(|a| a.group() == "vibe.files" && !b.is_rebindable(a))
+    );
+    for scope in [
+        "files",
+        "commit",
+        "log",
+        "worktrees",
+        "branches",
+        "repos",
+        "network",
+        "contributions",
+        "editor.markdown",
+    ] {
+        assert!(
+            b.registry
+                .iter()
+                .any(|a| a.scope().id == scope && a.policy() == BindingPolicy::Rebindable),
+            "{scope}"
+        );
+    }
     vibe_actions::gate::legibility(&b.registry).unwrap();
     vibe_actions::gate::reachable(&b.registry).unwrap();
     let conflicts = vibe_actions::gate::no_default_same_scope_conflicts(&b.registry, &b.keymap);

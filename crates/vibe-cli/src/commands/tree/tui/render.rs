@@ -21,6 +21,9 @@ use super::{copy, modal, modes};
 
 /// Draw the whole surface for this frame.
 pub fn draw(area: Rect, buf: &mut Buffer, app: &mut App) {
+    draw_labels(area, buf, app, &|_, k| k.into());
+}
+fn draw_labels(area: Rect, buf: &mut Buffer, app: &mut App, label: &dyn Fn(&str, &str) -> String) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -39,7 +42,7 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &mut App) {
         DisplayMode::Tabs => render_tabs(body, buf, app),
         _ => render_table(body, buf, app),
     }
-    render_footer(footer, buf, app);
+    render_footer(footer, buf, app, label);
 
     // The card sits on top of everything, drawn last (§2.11).
     if app.modal_open {
@@ -76,11 +79,20 @@ pub(crate) fn draw_with_hits(
     app: &mut App,
     hits: &mut super::ui::hit_map::HitMap,
 ) {
+    draw_live(area, buf, app, hits, &|_, k| k.into());
+}
+pub(crate) fn draw_live(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &mut App,
+    hits: &mut super::ui::hit_map::HitMap,
+    label: &dyn Fn(&str, &str) -> String,
+) {
     use super::ui::hit_map::HitTarget;
     if area.is_empty() {
         return;
     }
-    draw(area, buf, app);
+    draw_labels(area, buf, app, label);
     hits.push(app.table.table_area, HitTarget::Pane(0));
     for (visible, rect) in app.table.row_areas.iter().enumerate() {
         let index = app.table.row_offset() + visible;
@@ -149,7 +161,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &App) {
 /// read as a balanced footer with visual rhythm, not one left-jammed line. Only
 /// the keys valid in the current context appear (the letter shortcuts the
 /// F-keys superseded are gone).
-fn render_footer(area: Rect, buf: &mut Buffer, app: &App) {
+fn render_footer(area: Rect, buf: &mut Buffer, app: &App, label: &dyn Fn(&str, &str) -> String) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -167,12 +179,18 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &App) {
     }
 
     // Row 1 — the F-key commands.
+    let sort = label("sort", "F2");
+    let mode = label("mode", "F3");
+    let copy = label("copy", "F6");
+    let fold = label("fold.toggle", "Space");
+    let details = label("card.open", "Enter");
+    let quit = label("confirm", "Esc");
     let fkeys: [(&str, &str); 5] = [
         ("F1", "search"),
-        ("F2", "sort"),
-        ("F3", "mode"),
+        (&sort, "sort"),
+        (&mode, "mode"),
         ("F4", "settings"),
-        ("F6", "copy"),
+        (&copy, "copy"),
     ];
     Widget::render(key_row(app, &fkeys), row1, buf);
 
@@ -182,15 +200,15 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &App) {
         ("\u{2190}\u{2192}", "pan"),
         // Every mode renders through the one Tree widget (PROP-037 §3.1, §4), so
         // Space folds in all of them.
-        ("Space", "fold"),
+        (&fold, "fold"),
     ];
     if app.display_mode == DisplayMode::Tabs {
         // Shift+←/→ switches tabs; plain ←/→ stays tree-pan (PROP-037 §5.3).
         // `Shift` is written `↑` per §5.2.
         nav.push(("\u{2191}\u{2190}\u{2191}\u{2192}", "tab"));
     }
-    nav.push(("Enter", "details"));
-    nav.push(("Esc", "quit"));
+    nav.push((&details, "details"));
+    nav.push((&quit, "quit"));
     Widget::render(key_row(app, &nav), row2, buf);
 }
 
