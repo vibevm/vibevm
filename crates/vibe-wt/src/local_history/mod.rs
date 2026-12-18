@@ -6,6 +6,9 @@ specmark::scope!(
 mod blobs;
 mod diff;
 mod gc;
+pub(crate) mod hooks;
+#[cfg(test)]
+mod hooks_tests;
 mod schema;
 mod store;
 #[cfg(test)]
@@ -64,6 +67,14 @@ pub enum HistoryReason {
     SwitchInPlace,
     Shell,
     Hook,
+    BeforeMerge,
+    BeforeRebase,
+    BeforeAdvance,
+    BeforeConflictResolve,
+    BeforeShelve,
+    BeforeUndo,
+    ExternalCommand,
+    Transferred,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorktreeScope {

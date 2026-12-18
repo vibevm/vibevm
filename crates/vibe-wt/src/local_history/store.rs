@@ -208,6 +208,15 @@ impl LocalHistoryStore {
         db.execute("UPDATE entries SET wt=? WHERE wt=?", [new, old])
             .wt()
     }
+    // A single statement is atomic and needs no temporary worktree identity.
+    pub(super) fn swap_worktree_lineage(&self, a: &str, b: &str) -> WtResult<usize> {
+        let (_guard, db) = self.db()?;
+        db.execute(
+            "UPDATE entries SET wt=CASE wt WHEN ?1 THEN ?2 ELSE ?1 END WHERE wt IN (?1,?2)",
+            [a, b],
+        )
+        .wt()
+    }
     pub fn list_file(&self, key: &str, rel: &Path) -> WtResult<FileHistoryView> {
         let (_guard, db) = self.db()?;
         Self::view(&db, key, rel)
