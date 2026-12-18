@@ -78,6 +78,7 @@ pub use vibe_test_support::{UserScratch, vibe};
 pub fn workspace_tempdir() -> tempfile::TempDir {
     let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-tmp");
     fs::create_dir_all(&base).unwrap();
+    let base = fs::canonicalize(&base).unwrap();
     tempfile::tempdir_in(base).unwrap()
 }
 
