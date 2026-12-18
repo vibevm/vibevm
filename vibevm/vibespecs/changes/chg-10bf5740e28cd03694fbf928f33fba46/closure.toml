@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-10bf5740e28cd03694fbf928f33fba46"
+delta_identity = "sha256:3766f699817c3ca61d8b736e85aeace7fee6d8640ede739e12ddd8c2ca5ad1b8"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
+base = "sha256:b3b9224e783f108c2f33268b4f1e45abbecb88f7974d1dc7b8d8090c081c9488"
+result = "sha256:d3f21bf7dff654a8b64da7bfc72623228cc541d0df4f65517175c1e3839d9582"

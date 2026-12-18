@@ -3429,3 +3429,7 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 ## 2026-12-17 · `vwt-editor-syntax-2026-12` audit — third-party dependency notices
 
 - **P2 · No workspace-wide third-party license/notice bundler ships with the `vibe` release binary.** Only the root `LICENSE.md` and `#1c`'s embedded `crates/vibe-cli/THIRD-PARTY-SYNTAX-NOTICES.txt` (tree-sitter runtime/FFI/grammars) are collected; notices for the remaining Rust workspace dependencies are not automatically aggregated into release distributions. Add a workspace notice generation/check step (e.g. `cargo-about` or an offline lockfile notice collector verified by `self-check`). Size M.
+
+## 2026-12-18 · Shared dependency storage
+
+- **P3 · Reclaim unused per-disk CAS entries.** Add an explicit garbage-collection command for `<settings>/opt/store/vibedeps/` that preserves entries still referenced by any project on the disk (PROP-072#VIBEDEPS-HYGIENE-AND-CAS). Size M.

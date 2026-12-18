@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-006"
+class = "retext"
+target = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
+base = "sha256:b3b9224e783f108c2f33268b4f1e45abbecb88f7974d1dc7b8d8090c081c9488"
+payload = "payload/op-006.xml"

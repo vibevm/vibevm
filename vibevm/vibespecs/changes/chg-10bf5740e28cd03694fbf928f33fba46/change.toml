@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-10bf5740e28cd03694fbf928f33fba46"
+selected_node = "."
+slug = "clarify-transfer-worktree-installation-search-and-workflow-contracts"
+title = "Clarify transfer, worktree, installation, search and workflow contracts"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
