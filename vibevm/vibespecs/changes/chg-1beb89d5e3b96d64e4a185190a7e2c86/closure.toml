@@ -1,0 +1,38 @@
+schema = 1
+change = "chg-1beb89d5e3b96d64e4a185190a7e2c86"
+delta_identity = "sha256:4942a6e5c9b3ccd1d0bc5ac1c19be57a2615b09caa3960508eb784415c6cfeb5"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#store"
+base = "absent"
+result = "sha256:368e084e75766338db5f8154b5739ecccd2a6c2e2135e3c72aa55d5a5549c859"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#filters"
+base = "absent"
+result = "sha256:f80b1e3a8a3f08594b14cf4126ab1dc00b58210d4938a2bb18a7a277d6d98626"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#mutations"
+base = "absent"
+result = "sha256:3b6048dca98420dca1ff5a03c3cb0205c7809c527117c147ece24db71fadde99"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#interface"
+base = "absent"
+result = "sha256:d93a096e636ff4182432eab3ae3f84b36fbe1fad4450077fec1c84175e904a1f"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#acceptance"
+base = "absent"
+result = "sha256:9e3a2cf3a91020175c5b55cd025bfaf2d108d97a6f31bc91d6e62b28d23689f4"

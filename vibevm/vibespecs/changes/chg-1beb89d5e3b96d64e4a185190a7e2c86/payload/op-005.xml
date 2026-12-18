@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <spec xmlns="https://vibevm.org/spec/1">
   <interface title="4. Recovery commands and Files feedback">
-    <p><LOCAL-HISTORY-CLI-AND-UX fact="true">Expose the same `&lt;file&gt;`, `show [--diff]`, `restore`, `deleted [dir]`, `label`, `purge`, `gc` and `status` operations under `vwt history` and `vibe wt history`. Support `--json` and `NO_COLOR`. Preserve the prior state so a restore can itself be reversed. Before deletion, Files shows `Modal::Danger` if any selected file is excluded. After deletion the status line names the recovery command.</LOCAL-HISTORY-CLI-AND-UX></p>
+    <p><LOCAL-HISTORY-CLI-AND-UX fact="true">Expose the same `&lt;file&gt;`, `show [--diff]`, `restore`, `deleted [dir]`, `label`, `purge`, `gc` and `status` operations under `vwt history` and `vibe wt history`. Support `--json` and `NO_COLOR`. Preserve the prior state so a restore can itself be reversed. Before deletion, Files shows `Modal::Danger` if any selected file is excluded. During pre-delete capture, Files shows live progress. Pressing `Esc` cancels capture and aborts deletion before the first unlink, leaving 100% of the files on disk. After deletion the status line names the recovery command.</LOCAL-HISTORY-CLI-AND-UX></p>
   </interface>
 </spec>
