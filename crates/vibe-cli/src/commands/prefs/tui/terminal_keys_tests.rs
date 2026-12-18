@@ -66,10 +66,18 @@ fn terminal_keys_localized_form_fits_settings_pane() {
                 } else {
                     lang.tr("↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit","↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить")
                 };
+                let sep = if tier == Tier::T0 { "|" } else { "·" };
+                let hint = hint.replace('·', sep);
+                assert!(
+                    text.lines()
+                        .last()
+                        .unwrap()
+                        .contains(&format!(" {sep} Ctrl+S"))
+                );
                 let y = height - 3;
                 let row = text.lines().nth(y as usize).unwrap();
                 assert!(
-                    row.trim_end_matches(['│', '|', ' ']).ends_with(hint),
+                    row.trim_end_matches(['│', '|', ' ']).ends_with(&hint),
                     "{text}"
                 );
                 let x = row[..row.find("Ctrl+S").unwrap()].chars().count() as u16;

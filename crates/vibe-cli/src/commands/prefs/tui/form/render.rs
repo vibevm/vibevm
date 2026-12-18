@@ -479,7 +479,8 @@ fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, b
     }
     if next.saturating_add(1) < area.y + area.height {
         let (hint, _) = footer_hint(lang, area.width);
-        write_line(area, next + 1, hint, theme.key_desc(), buf);
+        let hint = super::super::render::footer_separators(theme, hint);
+        write_line(area, next + 1, &hint, theme.key_desc(), buf);
     }
 }
 

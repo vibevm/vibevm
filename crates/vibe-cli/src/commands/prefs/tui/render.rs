@@ -287,7 +287,19 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
         " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
         " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
     );
+    let hint = footer_separators(&app.theme, hint);
     Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
+}
+
+pub(super) fn footer_separators(
+    theme: &crate::commands::tree::tui::theme::Theme,
+    hint: &'static str,
+) -> std::borrow::Cow<'static, str> {
+    if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+        hint.replace('·', "|").into()
+    } else {
+        hint.into()
+    }
 }
 
 fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, hits: &mut HitMap) {

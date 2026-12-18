@@ -175,6 +175,20 @@ fn activate(app: &mut WorkspaceApp, group: &str, name: &str) {
     send(app, key(K::Enter));
 }
 #[test]
+fn current_screen_menu_stays_enabled_during_search() {
+    let (_root, mut app) = fixture(Screen::Worktrees);
+    open(&mut app, "Worktree actions");
+    // Rebuild against the open overlay, not the pre-open snapshot.
+    open(&mut app, "Worktree actions");
+    let action = app.omni.search.matches[0].item.catalog().unwrap();
+    assert_eq!(action.addr.name(), "menu");
+    assert!(!action.disabled, "{}", action.note);
+    assert!(!frame(&mut app, 120, 36).contains("Finish the current input first"));
+    send(&mut app, key(K::Enter));
+    assert!(!app.navigation_open());
+    assert!(app.worktrees.has_blocking_overlay());
+}
+#[test]
 fn disabled_current_and_remote_execution() {
     let (_root, mut app) = fixture(Screen::Settings);
     settings_screen::activate(&mut app).unwrap();

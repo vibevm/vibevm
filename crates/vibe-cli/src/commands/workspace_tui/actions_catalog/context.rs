@@ -36,7 +36,7 @@ impl WorkspaceActionCtx {
             captures_keys: shell_dispatch::captures(app)
                 || app.jobs_open()
                 || app.cache_open()
-                || app.navigation_open()
+                || (app.navigation_open() && !app.omni.search.is_open())
                 || app.composer_open()
                 || app.project_picker.is_some()
                 || app.keyboard_modal.is_some(),
