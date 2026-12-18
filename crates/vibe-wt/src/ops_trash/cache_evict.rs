@@ -7,10 +7,11 @@ use super::{
     *,
 };
 use crate::git::RepoContext;
+pub use crate::secret_filter::is_protected_secret_or_config_path;
+use crate::secret_filter::is_safe_relative_path as relative;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
-    path::Component,
 };
 /// Required tag prefix.
 /// ```
@@ -44,45 +45,6 @@ pub const STRICT_DEP_CACHE_DIRS: &[&str] = &[
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub const MAX_CACHE_SCAN_ENTRIES: usize = 50_000;
-fn relative(p: &Path) -> bool {
-    !p.as_os_str().is_empty()
-        && p.components().all(|c| matches!(c, Component::Normal(_)))
-        && p.to_str().is_some_and(|s| {
-            !s.split(std::path::is_separator)
-                .any(|c| c == "." || c.is_empty())
-                && !s.contains('\0')
-        })
-}
-/// Reject unsafe components anywhere in a relative path.
-/// ```
-/// assert!(vibe_wt::ops_trash::is_protected_secret_or_config_path("x/.env".as_ref()));
-/// ```
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
-)]
-pub fn is_protected_secret_or_config_path(rel: &Path) -> bool {
-    !relative(rel)
-        || rel.iter().any(|c| {
-            let s = c.to_string_lossy().to_ascii_lowercase();
-            s.starts_with(".env")
-                || s.ends_with(".env")
-                || matches!(
-                    s.as_str(),
-                    ".vwt.toml"
-                        | ".vwt.local.toml"
-                        | ".worktreeinclude"
-                        | ".git"
-                        | ".hg"
-                        | ".jj"
-                        | ".svn"
-                        | ".worktrees"
-                )
-                || s.contains("secret")
-                || s.contains("credential")
-                || s.ends_with(".pem")
-                || s.ends_with(".key")
-        })
-}
 /// Verify the tag without following a linked directory or tag.
 /// ```
 /// assert!(!vibe_wt::ops_trash::has_valid_cachedir_tag(tempfile::tempdir().unwrap().path()));

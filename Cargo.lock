@@ -7937,6 +7937,7 @@ dependencies = [
  "core-ai-native-specmark",
  "dialoguer",
  "dirs",
+ "flate2",
  "getrandom 0.3.4",
  "glob",
  "indicatif",
@@ -7948,6 +7949,7 @@ dependencies = [
  "ratatui-widgets",
  "regex",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -7956,6 +7958,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "url",
  "vibe-reflink",
+ "vibe-safefs",
  "walkdir",
  "windows-sys 0.61.2",
 ]

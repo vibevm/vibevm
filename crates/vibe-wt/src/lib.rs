@@ -50,6 +50,7 @@ pub mod recover;
 /// use vibe_wt::replay_core::RebasePlan;
 /// ```
 pub mod replay_core;
+pub mod secret_filter;
 pub mod selector;
 pub mod shelf;
 pub mod shell;

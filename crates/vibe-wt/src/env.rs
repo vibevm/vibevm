@@ -76,6 +76,8 @@ pub struct WtEnv {
     pub vibe_settings: Option<PathBuf>,
     /// XDG configuration home override (`XDG_CONFIG_HOME`).
     pub xdg_config_home: Option<PathBuf>,
+    /// User data directory override (`XDG_DATA_HOME`).
+    pub xdg_data_home: Option<PathBuf>,
     /// Explicit user config file path override (`VWT_CONFIG_PATH`).
     pub config_path: Option<PathBuf>,
     pub https_proxy: Option<String>,
@@ -119,6 +121,7 @@ impl std::fmt::Debug for WtEnv {
             .field("home", &self.home)
             .field("vibe_settings", &self.vibe_settings)
             .field("xdg_config_home", &self.xdg_config_home)
+            .field("xdg_data_home", &self.xdg_data_home)
             .field("config_path", &self.config_path)
             .field(
                 "https_proxy",
@@ -243,6 +246,7 @@ impl WtEnv {
             rustup_toolchain: env::var("RUSTUP_TOOLCHAIN").ok(),
             home: non_empty_path("HOME").or_else(dirs::home_dir),
             xdg_config_home: non_empty_path("XDG_CONFIG_HOME"),
+            xdg_data_home: non_empty_path("XDG_DATA_HOME"),
             config_path: non_empty_path("VWT_CONFIG_PATH"),
         }
     }
@@ -287,6 +291,7 @@ impl WtEnv {
             home: None,
             vibe_settings: None,
             xdg_config_home: None,
+            xdg_data_home: None,
             config_path: None,
             https_proxy: None,
             https_proxy_var: None,
@@ -331,6 +336,21 @@ impl WtEnv {
             return Some(xdg.join("vwt"));
         }
         self.home.as_ref().map(|h| h.join(".config").join("vwt"))
+    }
+
+    /// Resolve persistent user data independently of the configuration directory.
+    #[must_use]
+    pub fn vwt_data_dir(&self) -> Option<PathBuf> {
+        if let Some(base) = &self.xdg_data_home {
+            return Some(base.join("vwt"));
+        }
+        self.home.as_ref().map(|base| base.join(".local/share/vwt"))
+    }
+
+    /// Local history root for files outside a Git worktree.
+    #[must_use]
+    pub fn history_nogit_dir(&self) -> Option<PathBuf> {
+        self.vwt_data_dir().map(|base| base.join("history/nogit"))
     }
 
     /// Resolve the effective per-user config file (`VWT_CONFIG_PATH` if set,
@@ -451,4 +471,25 @@ pub fn resolve_forge_token(var_name: &str) -> Option<SecretToken> {
         }
         _ => None,
     }
+}
+
+#[test]
+fn history_data_directory_precedence() {
+    let mut env = WtEnv::empty();
+    env.xdg_config_home = Some("config".into());
+    assert_eq!(env.vwt_data_dir(), None);
+    assert_eq!(env.history_nogit_dir(), None);
+    env.home = Some("home".into());
+    assert_eq!(env.vwt_data_dir(), Some("home/.local/share/vwt".into()));
+    assert_eq!(
+        env.history_nogit_dir(),
+        Some("home/.local/share/vwt/history/nogit".into())
+    );
+    env.xdg_data_home = Some("data".into());
+    assert_eq!(env.vwt_data_dir(), Some("data/vwt".into()));
+    env.home = None;
+    assert_eq!(
+        env.history_nogit_dir(),
+        Some("data/vwt/history/nogit".into())
+    );
 }

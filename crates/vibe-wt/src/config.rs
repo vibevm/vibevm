@@ -9,7 +9,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 mod approvals;
 mod user_prefs;
-pub use user_prefs::{SyncSourceMtime, UserPrefs, load_user_prefs};
+pub use user_prefs::{HistoryPrefs, SyncSourceMtime, UserPrefs, load_user_prefs};
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -167,6 +167,53 @@ impl Serialize for WtConfigLayer {
     }
 }
 
+/// Local history policy from the trusted user file only.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryPrefs {
+    pub enabled: bool,
+    pub retention_days: u32,
+    pub max_bytes: u64,
+    pub max_save_bytes: u64,
+    pub max_delete_binary_bytes: u64,
+    pub binary_quota_percent: u8,
+    pub include_gitignored: bool,
+}
+
+impl Default for HistoryPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            retention_days: 30,
+            max_bytes: 1_073_741_824,
+            max_save_bytes: 10 * 1024 * 1024,
+            max_delete_binary_bytes: 10 * 1024 * 1024,
+            binary_quota_percent: 25,
+            include_gitignored: false,
+        }
+    }
+}
+
+impl HistoryPrefs {
+    fn validate(&self, path: &std::path::Path) -> WtResult<()> {
+        let requirement = if self.retention_days == 0 {
+            "retention_days must be at least 1"
+        } else if self.max_bytes < 1_048_576 {
+            "max_bytes must be at least 1048576"
+        } else if self.max_save_bytes < 1024 {
+            "max_save_bytes must be at least 1024"
+        } else if self.binary_quota_percent > 100 {
+            "binary_quota_percent must not exceed 100"
+        } else {
+            return Ok(());
+        };
+        Err(WtError::ConfigParse {
+            path: path.to_owned(),
+            message: format!("history.{requirement}"),
+        })
+    }
+}
+
 /// Preferences from the trusted user file only.
 /// ```
 /// use vibe_wt::config::UserPrefs;
@@ -177,6 +224,7 @@ impl Serialize for WtConfigLayer {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct UserPrefs {
+    pub history: HistoryPrefs,
     pub lifetime_default: String,
     pub lifetime_auto_prune: bool,
     pub lifetime_sleep_after_secs: Option<u64>,
@@ -191,6 +239,7 @@ pub struct UserPrefs {
 impl std::fmt::Debug for UserPrefs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UserPrefs")
+            .field("history", &self.history)
             .field("lifetime_default", &self.lifetime_default)
             .field("lifetime_auto_prune", &self.lifetime_auto_prune)
             .field("lifetime_sleep_after_secs", &self.lifetime_sleep_after_secs)
@@ -212,6 +261,7 @@ impl std::fmt::Debug for UserPrefs {
 impl Default for UserPrefs {
     fn default() -> Self {
         Self {
+            history: HistoryPrefs::default(),
             undo_history_secs: crate::ops_journal::DEFAULT_UNDO_HISTORY_SECS,
             trash_retention_secs: 86_400,
             lifetime_default: "merged".to_owned(),
@@ -255,6 +305,8 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     }
     #[derive(Deserialize)]
     struct UserDoc {
+        #[serde(default)]
+        history: HistoryPrefs,
         lifetime: Option<Lifetime>,
         net: Option<Net>,
         trash: Option<Trash>,
@@ -266,6 +318,8 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     if let Some(path) = env.user_config_path()
         && let Some(doc) = read_optional::<UserDoc>(&path)?
     {
+        doc.history.validate(&path)?;
+        prefs.history = doc.history;
         if let Some(lt) = doc.lifetime {
             let duration = |field: &str, value: &str| {
                 crate::ops_remove::parse_duration_secs(value.trim())
@@ -313,4 +367,87 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
         }
     }
     Ok(prefs)
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn load(doc: &str) -> WtResult<HistoryPrefs> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, doc).unwrap();
+        let mut env = WtEnv::empty();
+        env.config_path = Some(path);
+        Ok(load_user_prefs(&env)?.history)
+    }
+
+    #[test]
+    fn defaults_and_partial_override() {
+        let defaults = HistoryPrefs {
+            enabled: true,
+            retention_days: 30,
+            max_bytes: 1 << 30,
+            max_save_bytes: 10_485_760,
+            max_delete_binary_bytes: 10_485_760,
+            binary_quota_percent: 25,
+            include_gitignored: false,
+        };
+        assert_eq!(load_user_prefs(&WtEnv::empty()).unwrap().history, defaults);
+        assert_eq!(load("[undo]\nhistory = \"1d\"").unwrap(), defaults);
+        assert_eq!(
+            load("[history]\nenabled = false").unwrap(),
+            HistoryPrefs {
+                enabled: false,
+                ..defaults
+            }
+        );
+    }
+
+    #[test]
+    fn all_overrides_at_valid_boundaries() {
+        let prefs = load(
+            "[history]
+            enabled = false
+            retention_days = 1
+            max_bytes = 1048576
+            max_save_bytes = 1024
+            max_delete_binary_bytes = 0
+            binary_quota_percent = 100
+            include_gitignored = true",
+        )
+        .unwrap();
+        assert_eq!(
+            prefs,
+            HistoryPrefs {
+                enabled: false,
+                retention_days: 1,
+                max_bytes: 1_048_576,
+                max_save_bytes: 1024,
+                max_delete_binary_bytes: 0,
+                binary_quota_percent: 100,
+                include_gitignored: true,
+            }
+        );
+    }
+
+    #[test]
+    fn refuse_invalid_limits() {
+        for entry in [
+            "retention_days = 0",
+            "max_bytes = 1048575",
+            "max_save_bytes = 1023",
+            "binary_quota_percent = 101",
+            "max_delete_binary_bytes = -1",
+            "enabled = 1",
+        ] {
+            assert!(
+                matches!(
+                    load(&format!("[history]\n{entry}")),
+                    Err(WtError::ConfigParse { .. })
+                ),
+                "{entry}"
+            );
+        }
+    }
 }
