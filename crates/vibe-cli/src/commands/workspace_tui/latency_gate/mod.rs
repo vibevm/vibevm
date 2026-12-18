@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
 mod editor_rows;
+mod keymap_rows;
 mod measuring_backend;
 mod surface;
 mod syntax_rows;
