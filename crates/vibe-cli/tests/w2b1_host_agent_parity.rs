@@ -10,14 +10,17 @@ fn vibe_wt_non_tty_usage_lists_wave2_canonical_verbs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
+    use clap::CommandFactory;
+    let standalone = vibe_wt::WtCli::command().render_long_help().to_string();
     for expected in [
         "  Changes & Integration: diff, squash, rebase, advance, merge, publish",
-        "  Worktrees:             switch, init, remove, relocate, swap, sleep, wake",
+        "  Worktrees:             switch, init, remove, relocate, swap, sleep, wake, branch",
         "  Inspection & Recovery: status, list, family, undo, trash, df, doctor",
         "  Agents & Maintenance:  agent, prune, hooks, resources, shell, for-each",
     ] {
         assert!(
-            stderr.lines().any(|line| line == expected),
+            stderr.lines().any(|line| line == expected)
+                && standalone.lines().any(|line| line == expected),
             "missing {expected:?}: {stderr}"
         );
     }

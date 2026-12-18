@@ -96,7 +96,17 @@ fn canonical_verbs_human_default_and_legacy_step_json_compat() {
         assert_eq!(branch(m), a);
         assert_eq!(branch(f), b);
     }
-    assert_eq!(r.run(m, &["move", "--help"]).status.code(), Some(2));
+    let help = r.wt(m, &["move", "--help"]);
+    assert!(help.contains("Move a subtree") && help.contains("--to"));
+    assert_eq!(
+        r.run(
+            m,
+            &["move", &id, "--to", "../moved", "--ownership-released"]
+        )
+        .status
+        .code(),
+        Some(2)
+    );
     let moved = home.join("moved");
     human(r.wt(
         m,

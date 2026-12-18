@@ -527,19 +527,20 @@ fn undo_restores_merge_compensates_reconciles_protects_inflight_backups_and_repl
     run(&m, &["git", "remote", "add", "origin", remote]);
     run(&f, &["publish"]);
     assert!(cmd(&m, &["undo"], false).contains("published"));
-    assert_eq!(
-        Command::new(env!("CARGO_BIN_EXE_vwt"))
-            .args(["move", "--help"])
-            .output()
-            .unwrap()
-            .status
-            .code(),
-        Some(2)
+    let help = run(&m, &["move", "--help"]);
+    assert!(help.contains("Move a subtree") && !help.contains("--ownership-released"));
+    assert!(
+        cmd(
+            &m,
+            &["move", "topic", "--to", "../moved", "--ownership-released"],
+            false
+        )
+        .contains("--ownership-released")
     );
     run(&m, &["step", "relocate", "--help"]);
     let names = shell::complete(None, ShellKind::Fish, 0, &[]);
     for name in ["relocate", "status", "undo", "move"] {
-        assert_eq!(names.lines().any(|s| s == name), name != "move")
+        assert!(names.lines().any(|s| s == name), "{name}")
     }
 }
 #[test]

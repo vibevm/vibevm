@@ -25,20 +25,29 @@ fn p1b_switch_here_and_in_shelves_staged_working_untracked_retains_ignored_slot_
     let index = git(&p, &["show", ":base"]);
     let before = snapshot(&p);
     let preview = preview_switch_in_place(&p, &owned_env, &opts("a", false)).unwrap();
-    assert!(
-        preview
-            .resource_state_warning
-            .unwrap()
-            .contains("vwt resources recreate path:")
+    let check_command = |warning: &str, id: &str| {
+        let selector = if id.is_empty() {
+            format!("path:{}", p.display())
+        } else {
+            id.to_owned()
+        };
+        assert_eq!(
+            warning.lines().last().unwrap().trim(),
+            format!("recreate with: vwt resources recreate {selector}")
+        );
+        selector
+    };
+    assert!(!preview.place_id.is_empty());
+    let preview_selector = check_command(
+        preview.resource_state_warning.as_deref().unwrap(),
+        &preview.place_id,
     );
     assert_eq!(snapshot(&p), before);
     let first = run_switch_in_place(&p, &owned_env, &opts("a", false)).unwrap();
-    assert!(
-        first
-            .resource_state_warning
-            .as_deref()
-            .unwrap()
-            .contains("vwt resources recreate path:")
+    assert_eq!(first.place_id, preview.place_id);
+    let selector = check_command(
+        first.resource_state_warning.as_deref().unwrap(),
+        &first.place_id,
     );
     assert_eq!(first.slot, Some(0));
     assert!(!p.join(".env.local").exists());
@@ -66,9 +75,20 @@ fn p1b_switch_here_and_in_shelves_staged_working_untracked_retains_ignored_slot_
     }
     assert!(!p.join("target/resources").exists());
     let before = snapshot(&p);
-    run_resources_recreate(&p, &owned_env, None, true, true, false, false).unwrap();
+    let fallback = format!("path:{}", p.display());
+    run_resources_recreate(&p, &owned_env, Some(&fallback), true, true, false, false).unwrap();
+    run_resources_recreate(
+        &p,
+        &owned_env,
+        Some(&preview_selector),
+        true,
+        true,
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(snapshot(&p), before);
-    run_resources_recreate(&p, &owned_env, None, false, true, false, false).unwrap();
+    run_resources_recreate(&p, &owned_env, Some(&selector), false, true, false, false).unwrap();
     assert_eq!(
         fs::read_to_string(p.join("target/resources")).unwrap(),
         "down:a:0\nup:a:0\n"

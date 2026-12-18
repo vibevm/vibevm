@@ -271,7 +271,24 @@ fn exercise(switch: bool) {
     put(&repo, "other", "t");
     g("add other");
     g("commit -qm target");
-    bad("merge", "fast-forwardable");
+    // A source already contained in the target needs no advance.
+    let plan = j("merge --keep");
+    assert_eq!(plan["fast_forward_ready"], false);
+    assert!(plan[sync].is_null());
+    let execute = |args: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_vwt"))
+            .current_dir(&wt)
+            .env("XDG_CONFIG_HOME", root.join("xdg"))
+            .args(["--json", "--offline"])
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let receipt = execute("merge --keep");
+    assert_eq!(receipt["no_changes"], true);
+    assert_eq!(receipt["new_target_oid"], plan["target_oid"]);
     let a = j("merge --rebase");
     assert!(a[sync].is_null());
     assert_eq!(a[verified], true);
@@ -282,14 +299,28 @@ fn exercise(switch: bool) {
     assert!(a[sync].is_string());
     assert_eq!(a[verified], false);
     g("restore other");
+    // Truly divergent tips still require explicit rebase.
+    bad("merge", "fast-forwardable");
+    let plan = j("merge --rebase --keep");
+    assert_eq!(plan["fast_forward_ready"], false);
+    assert_eq!(plan["would_rebase"], true);
+    let receipt = execute("merge --rebase --keep");
+    assert_eq!(receipt["rebased"], plan["would_rebase"]);
+    assert_eq!(receipt["old_target_oid"], plan["target_oid"]);
+    assert_eq!(receipt["target_worktree_synced"], plan[sync]);
+    assert_eq!(
+        receipt["worktree_removed"],
+        plan["would_remove_source_worktree"]
+    );
+    assert_eq!(fs::read(repo.join("f")).unwrap(), b"B");
     w("switch -c feat/squash-me main");
-    put(&wt, "f", "B");
+    put(&wt, "f", "A");
     w("commit -qam advance");
     assert_eq!(j("merge")["fast_forward_ready"], true);
     install();
     put(&repo, "f", "edit");
     put(&wt, "f", "C");
     bad(squash, "overlapping");
-    put(&wt, "f", "A");
+    put(&wt, "f", "B");
     assert_eq!(j(squash)[verified], true);
 }
