@@ -195,6 +195,12 @@ fn bilingual_frames() {
     let mut index = String::from("# Files — Local History\n\n");
     for (width, height) in [(80, 24), (120, 30)] {
         for (locale, lang) in [("en", UiLang::En), ("ru", UiLang::Ru)] {
+            let file = format!("{locale}-{width}x{height}-delete-progress.txt");
+            index.push_str(&format!("- [{file}]({file})\n"));
+            let progress = cancel_frame(width, height, lang);
+            if let Some(out) = &out {
+                fs::write(out.join(file), progress).unwrap();
+            }
             for kind in ["file", "directory"] {
                 for warning in [false, true] {
                     let (_dir, root, sink, _store) = fixture(true);
@@ -235,13 +241,26 @@ fn bilingual_frames() {
                     let frame = render(&mut w, width, height, lang);
                     let expected = match (ru, warning) {
                         (true, true) => "не вернуть",
-                        (true, false) => "в локальную историю",
+                        (true, false) => "Перед удалением сохраним в локальную историю: 1",
                         (false, true) => "cannot undo",
-                        (false, false) => "Local History before delete",
+                        (false, false) => "Saved to Local History before deletion: 1",
                     };
                     assert!(frame.contains(expected), "{frame}");
                     if warning {
-                        assert!(frame.contains(".env"));
+                        let path = if dir {
+                            Path::new("docs").join(".env")
+                        } else {
+                            PathBuf::from(".env")
+                        };
+                        let reason = lang.tr("secret, not saved", "секрет, не сохраняется");
+                        assert!(
+                            frame.contains(&format!("• {} — {reason}", path.display())),
+                            "{frame}"
+                        );
+                        assert_eq!(frame.matches(".env").count(), 1);
+                        if dir {
+                            assert!(frame.contains("• docs "));
+                        }
                     }
                     capture(if warning { "warning" } else { "confirm" }, &frame);
                     w.modal = Modal::None;

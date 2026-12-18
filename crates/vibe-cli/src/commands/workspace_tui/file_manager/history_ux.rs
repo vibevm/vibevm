@@ -12,22 +12,49 @@ pub(super) fn dialog(
     } else {
         "Delete selected entries?"
     };
+    let base = paths
+        .first()
+        .and_then(|p| p.parent())
+        .filter(|base| paths.iter().all(|p| p.parent() == Some(*base)));
+    let display = |p: &PathBuf| {
+        let short = base.and_then(|b| p.strip_prefix(b).ok()).unwrap_or(p);
+        safe(&short.display().to_string())
+    };
+    let reasons = [
+        (
+            &flight.excluded_secrets,
+            lang.tr("secret, not saved", "секрет, не сохраняется"),
+        ),
+        (
+            &flight.excluded_too_large,
+            lang.tr("too large, not saved", "слишком большой, не сохраняется"),
+        ),
+        (
+            &flight.excluded_gitignored,
+            lang.tr("gitignored, not saved", "в .gitignore, не сохраняется"),
+        ),
+    ];
     let mut items: Vec<_> = paths
         .iter()
         .take(3)
-        .map(|p| safe(&p.display().to_string()))
+        .map(|p| {
+            let name = display(p);
+            if let Some((_, reason)) = reasons.iter().find(|(list, _)| list.contains(p)) {
+                format!("{name} — {reason}")
+            } else {
+                name
+            }
+        })
         .collect();
     let summary = if flight.has_exclusions() {
         let n = flight.excluded_total();
-        for (list, en, ru_label) in [
-            (&flight.excluded_secrets, "secret", "секрет"),
-            (&flight.excluded_too_large, "too large", "размер"),
-            (&flight.excluded_gitignored, "ignored", "игнор"),
-        ] {
-            for p in list.iter().take(6 - items.len()) {
-                let label = if ru { ru_label } else { en };
-                let name = p.file_name().unwrap_or_default().to_string_lossy();
-                items.push(format!("! {label}: {}", safe(&name)));
+        for (list, reason) in reasons {
+            for p in list
+                .iter()
+                .filter(|p| !paths.iter().take(3).any(|q| q == *p))
+                .take(6 - items.len())
+            {
+                items.push(format!("{} — {reason}", display(p)));
             }
         }
         if ru {
@@ -36,11 +63,11 @@ pub(super) fn dialog(
             format!("! Not saved to Local History: {n} — cannot undo")
         }
     } else {
-        let n = paths.len();
+        let n = flight.total_files;
         if ru {
-            format!("Выбрано: {n}; до удаления — в локальную историю")
+            format!("Перед удалением сохраним в локальную историю: {n}")
         } else {
-            format!("{n} selected; save to Local History before delete")
+            format!("Saved to Local History before deletion: {n}")
         }
     };
     (title, items, summary)
