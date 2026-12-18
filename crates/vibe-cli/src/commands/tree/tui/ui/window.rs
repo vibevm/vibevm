@@ -70,7 +70,27 @@ impl Window {
         border_style: Style,
         theme: &Theme,
     ) -> Rect {
-        let popup = Self::popup_rect(area, width, height);
+        Self::paint_popup(
+            area,
+            buf,
+            title.into(),
+            Self::popup_rect(area, width, height),
+            border_style,
+            theme,
+            false,
+        )
+    }
+
+    /// Use the supplied title styling verbatim and strict ASCII frames on T0.
+    pub(crate) fn paint_popup(
+        area: Rect,
+        buf: &mut Buffer,
+        mut title: Line<'static>,
+        popup: Rect,
+        border_style: Style,
+        theme: &Theme,
+        explicit_title: bool,
+    ) -> Rect {
         let scrim_area = Rect::new(
             buf.area.x,
             buf.area.y,
@@ -79,13 +99,12 @@ impl Window {
         );
         let _ = super::scrim::apply_scrim_cached(scrim_area, popup, buf, theme);
         let block = match theme.tier() {
-            Tier::T0 if theme.uses_unicode_frames() => {
+            Tier::T0 if !explicit_title && theme.uses_unicode_frames() => {
                 Block::bordered().border_type(BorderType::Double)
             }
             Tier::T0 => Block::bordered().border_set(ASCII_DOUBLE_BORDER),
             _ => Block::bordered().border_type(BorderType::Rounded),
         };
-        let mut title = title.into();
         if let Some(first) = title.spans.iter_mut().find(|s| !s.content.is_empty())
             && !first.content.starts_with(' ')
         {
@@ -96,12 +115,14 @@ impl Window {
         {
             last.content.to_mut().push(' ');
         }
-        for span in &mut title.spans {
-            if span.style.bg.is_none() && title.style.bg.is_none() {
-                span.style = span.style.patch(active_selection(theme));
-            }
-            if theme.tier() == Tier::T0 {
-                span.style = span.style.add_modifier(Modifier::REVERSED);
+        if !explicit_title {
+            for span in &mut title.spans {
+                if span.style.bg.is_none() && title.style.bg.is_none() {
+                    span.style = span.style.patch(active_selection(theme));
+                }
+                if theme.tier() == Tier::T0 {
+                    span.style = span.style.add_modifier(Modifier::REVERSED);
+                }
             }
         }
         Widget::render(Clear, popup, buf);
