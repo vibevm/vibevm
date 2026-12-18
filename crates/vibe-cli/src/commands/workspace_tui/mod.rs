@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 //! Shared shell for the project tree and repository browser.
-
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
 pub(crate) mod branch_tree;
@@ -69,7 +68,6 @@ use rat_salsa::Control;
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::Event;
 use std::{path::PathBuf, sync::Arc, time::Duration};
-
 mod dir_prober;
 mod event_loop;
 #[cfg(test)]
@@ -98,7 +96,6 @@ enum PendingAction {
     ProfileBatch(Vec<repos::actions::PendingAction>),
     Tg(tg::actions::PendingAction),
 }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TreeOrigin {
     Contribute,
@@ -107,6 +104,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    pub(super) user_keymap: actions_catalog::user_keymap::UserKeymapState,
     pub(crate) actions: actions_catalog::WorkspaceActionBundle,
     pub(super) log: log::LogScreenState,
     commit: commit::CommitScreenState,
@@ -164,7 +162,6 @@ pub(crate) struct WorkspaceApp {
     last_draw_skipped_background: bool,
     fatal: Option<anyhow::Error>,
 }
-
 #[cfg(test)]
 use super::tree::tui::ui::editor::MinimapStyle;
 use file_edit_session::SessionEditor::Source;
@@ -213,7 +210,6 @@ impl WorkspaceApp {
         self.install_editor(origin, path, pos, md, true);
         Control::Changed
     }
-
     pub(super) fn apply_editor_prefs(&mut self, prefs: EditorPrefs) {
         self.editor_prefs = prefs;
         if let Some(Source(e)) = self.file_edit.as_mut().map(|s| &mut s.editor) {
@@ -307,9 +303,11 @@ impl WorkspaceApp {
         if active == Screen::Network {
             tg.activate();
         }
+        let actions = actions_catalog::WorkspaceActionBundle::build();
         let mut app = Self {
             purpose: Purpose::Browse,
-            actions: actions_catalog::WorkspaceActionBundle::build(),
+            user_keymap: actions_catalog::user_keymap::UserKeymapState::load(&actions),
+            actions,
             commit: Default::default(),
             log: Default::default(),
             active,

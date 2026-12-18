@@ -18,7 +18,7 @@ pub(super) fn apply(app: &mut WorkspaceApp, effect: Effect, modal: bool) -> Resu
         }
         Effect::Search => {
             app.help.open = false;
-            let _ = app.navigation_event(&Event::Key(KeyEvent::new(K::F(1), M::NONE)), false)?;
+            let _ = app.open_search_action(false)?;
             if app.omni.search.is_open() {
                 app.omni.search.query.clone_from(&app.help.modal.query);
                 app.refresh_search_items();
@@ -66,7 +66,7 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
             }
         }
         _ => {
-            let bindings = app.actions.keymap.bindings_for(addr);
+            let bindings = app.user_keymap.effective_keymap().bindings_for(addr);
             let Some(binding) = bindings.first() else {
                 app.help.open = true;
                 return changed;
@@ -83,7 +83,7 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
     }
     changed
 }
-fn event(key: vibe_actions::Key) -> Option<Event> {
+pub(in crate::commands::workspace_tui) fn event(key: vibe_actions::Key) -> Option<Event> {
     use vibe_actions::{KeyCode as Code, KeyModifiers as Mods};
     let mut mods = M::NONE;
     for (flag, m) in [

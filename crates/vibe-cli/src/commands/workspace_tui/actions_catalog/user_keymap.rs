@@ -1,0 +1,297 @@
+#![deny(unsafe_code)]
+//! Workspace-owned snapshot. Only construction and explicit mutations access the store.
+use super::{ActionAddr, Keymap, UiLang, WorkspaceActionBundle as Bundle};
+use std::{collections::BTreeSet, path::PathBuf};
+use vibe_actions::{BindingValidationError, Key, KeymapOverlay, OverlayIssueKind, RawBindingEntry};
+use vibe_core::keymap_store::{
+    KeymapFileIssueKind, LoadedKeymapFile, load_keymap_file, save_keymap_file,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeymapDiagnostic {
+    pub line: Option<usize>,
+    pub entry: Option<String>,
+    pub text_en: String,
+    pub text_ru: String,
+}
+impl KeymapDiagnostic {
+    fn new(line: Option<usize>, entry: Option<String>, en: &str, ru: &str) -> Self {
+        let (text_en, text_ru) = match line {
+            Some(n) => (
+                format!("keymap.toml line {n}: {en}"),
+                format!("keymap.toml, строка {n}: {ru}"),
+            ),
+            None => (format!("keymap.toml: {en}"), format!("keymap.toml: {ru}")),
+        };
+        Self {
+            line,
+            entry,
+            text_en,
+            text_ru,
+        }
+    }
+}
+
+pub struct UserKeymapState {
+    path: PathBuf,
+    // None means no settings root (also used for hermetic test fixtures).
+    loaded: Option<LoadedKeymapFile>,
+    overlay: KeymapOverlay,
+    effective: Keymap,
+    issues: Vec<KeymapDiagnostic>,
+    preserve_keys: BTreeSet<String>,
+    pub revision: u64,
+}
+
+#[derive(Debug)]
+pub enum EditError {
+    Validation(BindingValidationError),
+    Save(std::io::Error),
+}
+impl From<BindingValidationError> for EditError {
+    fn from(value: BindingValidationError) -> Self {
+        Self::Validation(value)
+    }
+}
+#[allow(dead_code)]
+impl EditError {
+    pub fn reason(&self, lang: UiLang) -> &'static str {
+        use BindingValidationError::*;
+        match self {
+            Self::Validation(ProtectedCannotBeEmpty | WouldEmptyProtected { .. }) => lang.tr(
+                "Keep at least one shortcut for this protected action",
+                "Оставьте хотя бы одно сочетание для защищённого действия",
+            ),
+            Self::Validation(UnknownAction) => lang.tr("Unknown action", "Неизвестное действие"),
+            Self::Validation(ReadOnlyAction) => {
+                lang.tr("Read-only action", "Действие только для чтения")
+            }
+            Self::Validation(TextInputBareChar) => lang.tr(
+                "Use Ctrl or Alt in text fields",
+                "В текстовом поле используйте Ctrl или Alt",
+            ),
+            Self::Validation(ReservedCaptureKey) => {
+                lang.tr("Reserved key", "Зарезервированная клавиша")
+            }
+            Self::Validation(SameScopeConflict { .. }) => {
+                lang.tr("Shortcut already in use", "Сочетание уже используется")
+            }
+            Self::Save(error) if error.kind() == std::io::ErrorKind::PermissionDenied => lang.tr(
+                "No permission to save keymap.toml",
+                "Нет прав на запись keymap.toml",
+            ),
+            Self::Save(_) => lang.tr(
+                "Cannot save keymap.toml; check the file and reload",
+                "Не удалось сохранить keymap.toml; проверьте и перечитайте файл",
+            ),
+        }
+    }
+}
+
+// The editor consumes the mutation API separately from the read-only views.
+#[allow(dead_code)]
+impl UserKeymapState {
+    pub fn load(bundle: &Bundle) -> Self {
+        #[cfg(not(test))]
+        if let Some(path) = vibe_core::settings::keymap_toml_path() {
+            return Self::from_path(path, bundle);
+        }
+        Self::default_in_memory(bundle)
+    }
+    pub fn default_in_memory(bundle: &Bundle) -> Self {
+        Self {
+            path: PathBuf::new(),
+            loaded: None,
+            overlay: Default::default(),
+            effective: bundle.keymap.clone(),
+            issues: vec![],
+            preserve_keys: Default::default(),
+            revision: 0,
+        }
+    }
+    pub fn from_path(path: PathBuf, bundle: &Bundle) -> Self {
+        let loaded = load_keymap_file(&path);
+        let raw = loaded
+            .entries
+            .iter()
+            .map(|(addr, entry)| {
+                (
+                    addr.clone(),
+                    RawBindingEntry {
+                        line: entry.line,
+                        keys: entry.keys.clone(),
+                    },
+                )
+            })
+            .collect();
+        let (mut overlay, invalid) = KeymapOverlay::from_raw_bindings(&raw, &bundle.registry);
+        overlay.prune_defaults(&bundle.keymap);
+        let mut issues = Vec::new();
+        for issue in &loaded.issues {
+            use KeymapFileIssueKind::*;
+            let (en, ru) = match issue.kind {
+                ReadError => ("cannot read file", "ошибка чтения"),
+                SyntaxError => ("syntax error", "ошибка синтаксиса"),
+                UnsupportedSchema => ("expected schema = 1", "ожидается schema = 1"),
+                InvalidBindingsTable => ("expected [bindings]", "ожидается [bindings]"),
+                InvalidBindingValue => ("expected a list of keys", "ожидается список клавиш"),
+            };
+            issues.push(KeymapDiagnostic::new(
+                issue.line,
+                issue.entry.clone(),
+                en,
+                ru,
+            ));
+        }
+        for issue in invalid {
+            use OverlayIssueKind::*;
+            let (en, ru) = match issue.kind {
+                InvalidAddress => ("invalid action name", "неверное имя действия"),
+                UnknownAction => ("unknown action", "неизвестное действие"),
+                ReadOnlyAction => ("read-only action", "действие только для чтения"),
+                MultiKeyChordUnsupported => (
+                    "expected a single key combination",
+                    "ожидается одно сочетание",
+                ),
+                ProtectedCannotBeEmpty => (
+                    "protected action needs a shortcut",
+                    "защищённому действию нужна клавиша",
+                ),
+                TextInputBareChar => (
+                    "text input needs Ctrl or Alt",
+                    "для ввода нужен Ctrl или Alt",
+                ),
+                InvalidKey => {
+                    let value = loaded.entries[&issue.address]
+                        .keys
+                        .iter()
+                        .find(|k| Key::parse(k).is_err())
+                        .expect("invalid key");
+                    let key: String = value.chars().filter(|c| !c.is_control()).take(32).collect();
+                    issues.push(KeymapDiagnostic::new(
+                        Some(issue.line),
+                        Some(issue.address),
+                        &format!("invalid key '{key}'"),
+                        &format!("неверная клавиша «{key}»"),
+                    ));
+                    continue;
+                }
+            };
+            issues.push(KeymapDiagnostic::new(
+                Some(issue.line),
+                Some(issue.address),
+                en,
+                ru,
+            ));
+        }
+        issues.sort_by_key(|i| i.line);
+        let preserve_keys = issues.iter().filter_map(|i| i.entry.clone()).collect();
+        let effective = overlay.apply(&bundle.keymap, &bundle.registry);
+        Self {
+            path,
+            loaded: Some(loaded),
+            overlay,
+            effective,
+            issues,
+            preserve_keys,
+            revision: 0,
+        }
+    }
+    pub fn effective_keymap(&self) -> &Keymap {
+        &self.effective
+    }
+    pub fn surface_keymap(&self, bundle: &Bundle, scopes: &[&str]) -> Keymap {
+        let mut map = Keymap::new();
+        for b in self.effective.bindings() {
+            if bundle
+                .registry
+                .get(&b.addr)
+                .is_some_and(|a| scopes.contains(&a.scope().id))
+            {
+                map.bind(b.chord.clone(), b.addr.clone(), b.params.clone(), b.weight);
+            }
+        }
+        map
+    }
+    pub fn is_modified(&self, addr: &ActionAddr, defaults: &Keymap) -> bool {
+        self.overlay.is_modified(addr, defaults)
+    }
+    pub fn issues(&self) -> &[KeymapDiagnostic] {
+        &self.issues
+    }
+    pub fn issue_banner(&self, lang: UiLang) -> Option<String> {
+        self.issues.first().map(|i| {
+            if matches!(lang, UiLang::Ru) {
+                i.text_ru.clone()
+            } else {
+                i.text_en.clone()
+            }
+        })
+    }
+    // Publish only after a successful compare-and-save, never on a stale-file error.
+    fn save(&mut self, b: &Bundle, next: KeymapOverlay) -> Result<(), EditError> {
+        let revision = self.revision + 1;
+        if let Some(prev) = &self.loaded {
+            save_keymap_file(
+                &self.path,
+                prev,
+                &next.to_raw_bindings(),
+                &self.preserve_keys,
+            )
+            .map_err(EditError::Save)?;
+            *self = Self::from_path(self.path.clone(), b);
+        } else {
+            self.effective = next.apply(&b.keymap, &b.registry);
+            self.overlay = next;
+        }
+        self.revision = revision;
+        Ok(())
+    }
+    pub fn replace_primary(
+        &mut self,
+        b: &Bundle,
+        addr: &ActionAddr,
+        key: Key,
+        steal: bool,
+    ) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.replace_primary(&b.keymap, &b.registry, addr, key, steal)?;
+        self.save(b, next)
+    }
+    pub fn add_secondary(
+        &mut self,
+        b: &Bundle,
+        addr: &ActionAddr,
+        key: Key,
+        steal: bool,
+    ) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.add_secondary(&b.keymap, &b.registry, addr, key, steal)?;
+        self.save(b, next)
+    }
+    pub fn remove_binding(
+        &mut self,
+        b: &Bundle,
+        addr: &ActionAddr,
+        chord: &[Key],
+    ) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.remove_binding(&b.keymap, &b.registry, addr, chord)?;
+        self.save(b, next)
+    }
+    pub fn unbind_all(&mut self, b: &Bundle, addr: &ActionAddr) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.unbind_all(&b.keymap, &b.registry, addr)?;
+        self.save(b, next)
+    }
+    pub fn reset_one(&mut self, b: &Bundle, addr: &ActionAddr) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.reset_one(addr);
+        self.save(b, next)
+    }
+    pub fn reset_all(&mut self, b: &Bundle) -> Result<(), EditError> {
+        let mut next = self.overlay.clone();
+        next.reset_all();
+        self.save(b, next)
+    }
+}

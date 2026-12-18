@@ -255,10 +255,20 @@ impl SourceEditor {
         }
     }
     pub(super) fn handle_key(&mut self, key: KeyEvent) -> SourceEditorOutcome {
+        self.handle_mapped_key(key, None)
+    }
+    fn handle_mapped_key(
+        &mut self,
+        key: KeyEvent,
+        map: Option<&vibe_actions::Keymap>,
+    ) -> SourceEditorOutcome {
         if key.kind == KeyEventKind::Release {
             return Keep;
         }
-        let binding = super::actions_catalog::editor_action(key);
+        let binding = match map {
+            Some(map) => super::actions_catalog::editor_action_for(map, key),
+            None => super::actions_catalog::editor_action(key),
+        };
         let name = binding.as_ref().map(|(addr, _)| addr.name());
         match name {
             Some("back") => return NavigateBack,
@@ -276,6 +286,14 @@ impl SourceEditor {
             }
             Some("close") => return self.close(),
             _ => {}
+        }
+        // Do not let the widget re-resolve a removed default. Overlay inputs
+        // above and ordinary literal text still belong to the editor.
+        if binding.is_none()
+            && map.is_some()
+            && super::actions_catalog::editor_action(key).is_some()
+        {
+            return Keep;
         }
         let version = self.document().version();
         let action = if let Some((_, Some(cmd))) = binding {
@@ -507,10 +525,15 @@ impl SessionEditor {
             Self::Markdown(e) => e.take_nav_checkpoint(),
         }
     }
-    pub(super) fn input(&mut self, event: &Event, theme: &Theme) -> SourceEditorOutcome {
+    pub(super) fn input(
+        &mut self,
+        event: &Event,
+        theme: &Theme,
+        map: &vibe_actions::Keymap,
+    ) -> SourceEditorOutcome {
         match self {
             Self::Source(e) => match event {
-                Event::Key(k) => e.handle_key(*k),
+                Event::Key(k) => e.handle_mapped_key(*k, Some(map)),
                 Event::Mouse(m) => e.handle_mouse(*m, theme),
                 Event::Paste(text) => {
                     e.handle_paste(text);

@@ -2,16 +2,31 @@
 use super::*;
 impl ShortcutsView {
     pub(in crate::commands::workspace_tui) fn new(app: &WorkspaceApp, host: ShortcutsHost) -> Self {
-        Self::build(
+        let mut view = Self::with_map(
             &app.actions,
+            app.user_keymap.effective_keymap(),
             &WorkspaceActionCtx::live(app),
             app.active,
             app.lang,
             host,
-        )
+        );
+        view.issue_banner = app.user_keymap.issue_banner(app.lang);
+        view.revision = app.user_keymap.revision;
+        view
     }
+    #[cfg(test)]
     pub(in crate::commands::workspace_tui) fn build(
         bundle: &WorkspaceActionBundle,
+        ctx: &Ctx,
+        screen: Screen,
+        lang: UiLang,
+        host: ShortcutsHost,
+    ) -> Self {
+        Self::with_map(bundle, &bundle.keymap, ctx, screen, lang, host)
+    }
+    fn with_map(
+        bundle: &WorkspaceActionBundle,
+        map: &vibe_actions::Keymap,
         ctx: &Ctx,
         screen: Screen,
         lang: UiLang,
@@ -45,8 +60,7 @@ impl ShortcutsView {
                 2
             };
             let (name, scope) = bundle.label_en_ru(addr, lang);
-            let bindings: Vec<_> = bundle
-                .keymap
+            let bindings: Vec<_> = map
                 .bindings_for(addr)
                 .iter()
                 .map(|b| format_chord(&b.chord))
@@ -98,7 +112,7 @@ impl ShortcutsView {
                 group,
                 note,
                 disabled,
-                haystack: bundle.search_text(addr).to_lowercase(),
+                haystack: bundle.search_text_for(addr, map).to_lowercase(),
             });
         }
         view.entries.sort_by_key(|e| e.group);

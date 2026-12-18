@@ -83,8 +83,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.draw_cache(area, buf);
     if app.help.open {
         app.mouse.hits.block(area);
-    }
-    if app.help.open {
+        super::shortcuts_view::refresh(app, true);
         super::help_modal::draw(area, buf, app);
     }
     if app.jobs_open() {
@@ -189,13 +188,7 @@ fn handle_input(
         && app.project_picker.is_none()
     {
         if action == Some("search") {
-            let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
-                KeyCode::F(1),
-                KeyModifiers::NONE,
-            ));
-            return Ok(app
-                .navigation_event(&open, false)?
-                .unwrap_or(Control::Changed));
+            return Ok(app.open_search_action(false)?.unwrap_or(Control::Changed));
         }
         if app.file_edit_open() {
             if matches!(event, Event::Key(k) if k.code==KeyCode::F(11) && action==Some("zen")) {
@@ -271,8 +264,7 @@ fn handle_input(
     // Approval, editing and unsaved-change decisions keep their original Esc behavior.
     let normalized;
     let event = if let Event::Key(k) = event
-        && k.modifiers == KeyModifiers::CONTROL
-        && matches!(k.code, KeyCode::Char('w' | 'W'))
+        && action == Some("back")
     {
         normalized = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent {
             code: KeyCode::Esc,
@@ -374,13 +366,7 @@ fn handle_input(
         event
     };
     if double_shift && action == Some("search") && !captures {
-        let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
-            KeyCode::F(1),
-            KeyModifiers::NONE,
-        ));
-        if let Some(result) = app.navigation_event(&open, false)? {
-            return Ok(result);
-        }
+        return Ok(app.open_search_action(false)?.unwrap_or(Control::Changed));
     }
     if let Some(result) = app.navigation_event(event, captures)? {
         return Ok(result);
@@ -395,13 +381,30 @@ fn handle_input(
         {
             return Ok(Control::Continue);
         }
-        if app.is_selector()
-            && !captures
-            && key.kind == KeyEventKind::Press
-            && key.modifiers.is_empty()
-            && matches!(key.code, KeyCode::Esc | KeyCode::Char('q'))
-        {
-            return Ok(Control::Quit);
+        if !captures && key.kind == KeyEventKind::Press {
+            let plain_q = key.modifiers.is_empty() && key.code == KeyCode::Char('q');
+            if app.is_selector()
+                && (action == Some("quit") || key.modifiers.is_empty() && key.code == KeyCode::Esc)
+            {
+                return Ok(Control::Quit);
+            }
+            // Preserve screen-specific exit confirmation and unsaved-change checks.
+            // Tree and Settings have independent local quit bindings.
+            if action == Some("quit") && !plain_q && key.code != KeyCode::F(10) {
+                return super::shell_dispatch::handle_active_screen_event(
+                    &Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
+                        KeyCode::Char('q'),
+                        KeyModifiers::NONE,
+                    )),
+                    app,
+                );
+            }
+            if (plain_q || key.code == KeyCode::F(10))
+                && action.is_none()
+                && !matches!(app.active, Screen::Tree | Screen::Settings)
+            {
+                return Ok(Control::Continue);
+            }
         }
         if let Some(result) = app.return_stack_key(*key, captures) {
             return Ok(result);
@@ -419,9 +422,13 @@ fn handle_input(
             super::help_modal::open(app);
             return Ok(Control::Changed);
         }
-        if !captures && key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::ALT {
+        if !captures && key.kind == KeyEventKind::Press {
+            let origin = app.active == Screen::Tree
+                && app
+                    .local_action(event, "tree")
+                    .is_some_and(|a| a.name() == "origin");
             let intent = match action {
-                Some("screen.worktrees") if app.active == Screen::Tree => match &app.tree_origin {
+                _ if origin => match &app.tree_origin {
                     Some(super::TreeOrigin::Worktrees { common_dir, path }) => {
                         Some(super::NavIntent::FocusWorktree {
                             common_dir: common_dir.clone(),

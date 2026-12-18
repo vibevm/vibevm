@@ -62,7 +62,7 @@ impl WorkspaceApp {
         self.global_key(key)
     }
     fn global_key(&self, key: Key) -> Option<ActionAddr> {
-        match self.actions.keymap.resolve(&[key], |a| {
+        match self.user_keymap.effective_keymap().resolve(&[key], |a| {
             a.group() == "core"
                 && match a.name() {
                     "picker" => matches!(
@@ -109,6 +109,12 @@ impl WorkspaceApp {
 // Text insertion is deliberately not a shortcut. Keep it literal even when
 // a command character in another layout would map to a Latin letter.
 pub(in crate::commands::workspace_tui) fn editor_action(
+    event: KeyEvent,
+) -> Option<(ActionAddr, Option<EditorCommand>)> {
+    editor_action_for(&DEFAULTS, event)
+}
+pub(in crate::commands::workspace_tui) fn editor_action_for(
+    map: &Keymap,
     mut event: KeyEvent,
 ) -> Option<(ActionAddr, Option<EditorCommand>)> {
     static COMMANDS: LazyLock<Vec<EditorCommand>> = LazyLock::new(|| {
@@ -119,7 +125,7 @@ pub(in crate::commands::workspace_tui) fn editor_action(
     });
     event.kind = KeyEventKind::Press;
     let key = command_key(event)?;
-    let Match::Found(addr, _) = DEFAULTS.resolve(&[key], |a| a.group() == "vibe.editor") else {
+    let Match::Found(addr, _) = map.resolve(&[key], |a| a.group() == "vibe.editor") else {
         return None;
     };
     let cmd = COMMANDS
@@ -127,4 +133,56 @@ pub(in crate::commands::workspace_tui) fn editor_action(
         .copied()
         .find(|&cmd| source::command(cmd).is_some_and(|(id, _, _)| id == addr.name()));
     Some((addr, cmd))
+}
+
+impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn local_action(
+        &self,
+        event: &Event,
+        scope: &str,
+    ) -> Option<ActionAddr> {
+        let Event::Key(k) = event else { return None };
+        let key = command_key(*k)?;
+        let enabled = |a: &ActionAddr| {
+            self.actions
+                .registry
+                .get(a)
+                .is_some_and(|a| a.scope().id == scope)
+        };
+        match self.user_keymap.effective_keymap().resolve(&[key], enabled) {
+            Match::Found(a, _) => Some(a),
+            _ => None,
+        }
+    }
+    // The local handlers also implement legacy direct keys, form behavior and
+    // enablement checks. Translate only changed bindings at their boundary,
+    // never before shell routing or while a modal owns literal input.
+    pub(in crate::commands::workspace_tui) fn local_event(
+        &self,
+        event: &Event,
+        scope: &str,
+    ) -> Option<Event> {
+        let Event::Key(k) = event else {
+            return Some(event.clone());
+        };
+        let Some(key) = command_key(*k) else {
+            return Some(event.clone());
+        };
+        let enabled = |a: &ActionAddr| {
+            self.actions
+                .registry
+                .get(a)
+                .is_some_and(|a| a.scope().id == scope)
+        };
+        let old = self.actions.keymap.resolve(&[key], enabled);
+        let new = self.user_keymap.effective_keymap().resolve(&[key], enabled);
+        if old == new {
+            return Some(event.clone());
+        }
+        let Match::Found(addr, _) = new else {
+            return None;
+        };
+        let binding = self.actions.keymap.bindings_for(&addr).first().copied()?;
+        super::super::shortcuts_view::event(binding.chord[0])
+    }
 }

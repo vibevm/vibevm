@@ -38,20 +38,19 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    let keyboard = app.local_action(event, "settings.keyboard");
     if app.settings.as_ref().is_some_and(|s| {
         s.form_focused
             && !s.captures_keys()
             && !s.has_unsaved_changes()
             && s.open_page.as_deref().map(canonical_page_id) == Some(PAGE_KEYBOARD_TERMINAL_KEYS)
-    }) && let Event::Key(k) = event
-        && k.kind == KeyEventKind::Press
-        && k.modifiers.is_empty()
-        && matches!(k.code, KeyCode::Enter | KeyCode::Char('a' | 't'))
+    }) && let Some(action) = keyboard
     {
-        if k.code != KeyCode::Char('t') && app.is_selector() {
+        let probe = action.name() == "keyboard.probe";
+        if !probe && app.is_selector() {
             return Ok(app.inspection_only());
         }
-        app.keyboard_modal = Some(if k.code == KeyCode::Char('t') {
+        app.keyboard_modal = Some(if probe {
             super::keyboard_modal::KeyboardModal::key_probe()
         } else {
             super::keyboard_modal::KeyboardModal::assistant()
@@ -61,6 +60,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     if app.is_selector() && !matches!(event, Event::Key(k) if app.allow_tab_key(*k)) {
         return Ok(app.inspection_only());
     }
+    let mapped;
+    let event = if !super::shell_dispatch::captures(app) {
+        let Some(local) = app.local_event(event, "settings") else {
+            return Ok(Control::Continue);
+        };
+        mapped = local;
+        &mapped
+    } else {
+        event
+    };
     let Some(settings) = &mut app.settings else {
         return Ok(Control::Continue);
     };
@@ -242,14 +251,11 @@ pub(super) fn draw_shortcuts(
     buf: &mut ratatui_core::buffer::Buffer,
     app: &mut WorkspaceApp,
 ) {
-    use super::shortcuts_view::{ShortcutsHost, ShortcutsView};
     if !shortcuts_visible(app) {
         app.help.page = Default::default();
         return;
     }
-    if !app.help.page.ready() {
-        app.help.page = ShortcutsView::new(app, ShortcutsHost::SettingsPage);
-    }
+    super::shortcuts_view::refresh(app, false);
     let left = (area.width / 3).clamp(16, 40).min(area.width);
     let pane = ratatui_core::layout::Rect::new(
         area.x + left,

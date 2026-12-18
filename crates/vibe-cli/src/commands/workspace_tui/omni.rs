@@ -12,6 +12,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
 #[derive(Default)]
 pub(super) struct Navigation {
     pub(super) search: SearchState,
+    keymap_revision: u64,
     links: Vec<PublishedLink>,
     chooser: Option<(Vec<PublishedLink>, usize)>,
 }
@@ -42,8 +43,12 @@ impl WorkspaceApp {
         self.omni.search.is_open = open;
         self.omni.search.supplemental = supplemental;
         self.omni.search.replace_items(items);
+        self.omni.keymap_revision = self.user_keymap.revision;
     }
     pub(super) fn poll_navigation(&mut self, changed: bool) -> bool {
+        let changed = changed
+            || (self.omni.search.is_open()
+                && self.omni.keymap_revision != self.user_keymap.revision);
         let index = self.repos.poll_index();
         let provider = if self.active != Screen::Network {
             search_providers::poll(self)
@@ -284,34 +289,17 @@ impl WorkspaceApp {
             .shell_action(event, false)
             .is_some_and(|a| a.name() == "search");
         if trigger && k.kind == KeyEventKind::Press {
-            if captures && !(self.active == Screen::Repos && self.repos.palette_allowed()) {
-                return Ok(None);
-            }
-            if self.active == Screen::Settings
-                && self
-                    .settings
-                    .as_ref()
-                    .is_some_and(|s| s.has_unsaved_changes())
-            {
-                self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
-                    self.lang.tr(
-                        "Save or reset settings before searching",
-                        "Сохраните или сбросьте изменения перед поиском",
-                    ),
-                    crate::commands::tree::tui::ui::ToastKind::Warning,
-                    std::time::Duration::from_secs(4),
-                ));
-            } else {
-                self.update_checkout_index();
-                self.flash = None;
-                let (items, _) = self.search_items();
-                self.omni
-                    .search
-                    .open(self.active, self.tree.is_some(), items);
-            }
-            return Ok(Some(Control::Changed));
+            return self.open_search_action(captures);
         }
-        if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('g') && k.modifiers.is_empty() {
+        if (self.active == Screen::Tree
+            && self
+                .local_action(event, "tree")
+                .is_some_and(|a| a.name() == "repos"))
+            || (self.active == Screen::Repos
+                && k.kind == KeyEventKind::Press
+                && k.code == KeyCode::Char('g')
+                && k.modifiers.is_empty())
+        {
             if self.active == Screen::Tree && !captures {
                 self.update_links();
                 match self.omni.links.as_slice() {
@@ -333,6 +321,38 @@ impl WorkspaceApp {
             }
         }
         Ok(None)
+    }
+    pub(super) fn open_search_action(
+        &mut self,
+        captures: bool,
+    ) -> Result<Option<Control<AppEvent>>> {
+        if captures && !(self.active == Screen::Repos && self.repos.palette_allowed()) {
+            return Ok(None);
+        }
+        if self.active == Screen::Settings
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.has_unsaved_changes())
+        {
+            self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+                self.lang.tr(
+                    "Save or reset settings before searching",
+                    "Сохраните или сбросьте изменения перед поиском",
+                ),
+                crate::commands::tree::tui::ui::ToastKind::Warning,
+                std::time::Duration::from_secs(4),
+            ));
+        } else {
+            self.update_checkout_index();
+            self.flash = None;
+            self.omni.keymap_revision = self.user_keymap.revision;
+            let (items, _) = self.search_items();
+            self.omni
+                .search
+                .open(self.active, self.tree.is_some(), items);
+        }
+        Ok(Some(Control::Changed))
     }
     fn teleport(&mut self, target: Target) -> Result<Control<AppEvent>> {
         let screen = match &target {

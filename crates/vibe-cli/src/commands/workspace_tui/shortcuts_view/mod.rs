@@ -9,6 +9,7 @@ use ratatui_crossterm::crossterm::event::{
 use std::time::{Duration, Instant};
 use vibe_actions::{ActionAddr, Capability, Ctx, format_chord, normalize_key_query};
 mod execute;
+pub(super) use execute::event;
 mod press_keys;
 mod query;
 mod render;
@@ -43,6 +44,8 @@ pub(super) struct ShortcutsView {
     query: String,
     press: bool,
     notice: bool,
+    issue_banner: Option<String>,
+    revision: u64,
     selected: usize,
     offset: usize,
     frame: Rect,
@@ -109,17 +112,34 @@ enum Effect {
     Probe,
     Search,
 }
+pub(super) fn refresh(app: &mut WorkspaceApp, modal: bool) {
+    let (old, host) = if modal {
+        (&app.help.modal, ShortcutsHost::HelpModal)
+    } else {
+        (&app.help.page, ShortcutsHost::SettingsPage)
+    };
+    if old.ready() && old.revision == app.user_keymap.revision {
+        return;
+    }
+    let mut view = ShortcutsView::new(app, host);
+    if old.ready() {
+        view.press = old.press;
+        view.query.clone_from(&old.query);
+        view.filter();
+    }
+    if modal {
+        app.help.modal = view;
+    } else {
+        app.help.page = view;
+    }
+}
+
 pub(super) fn handle(
     event: &Event,
     app: &mut WorkspaceApp,
     modal: bool,
 ) -> anyhow::Result<Control<AppEvent>> {
-    if !modal && !app.help.page.ready() {
-        app.help.page = ShortcutsView::new(app, ShortcutsHost::SettingsPage);
-    }
-    if modal && !app.help.modal.ready() {
-        super::help_modal::open(app);
-    }
+    refresh(app, modal);
     if !modal
         && matches!(event,Event::Mouse(m) if matches!(m.kind,MouseEventKind::Down(_)))
         && let Some(s) = &mut app.settings

@@ -147,6 +147,10 @@ impl ShortcutsView {
             );
         }
         y += 1;
+        if let Some(message) = &self.issue_banner {
+            put(buf, line(y), &format!("! {message}"), t.accent());
+            y += 1;
+        }
         let mut bottom = f.bottom() - 2;
         let hint = if modal {
             l.tr(

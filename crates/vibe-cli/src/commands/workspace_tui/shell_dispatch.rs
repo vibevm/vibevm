@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Active screen rendering, event dispatch, and input capture.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -203,6 +204,16 @@ pub(super) fn handle_active_screen_event(
             return Ok(Control::Changed);
         }
     }
+    let translated;
+    let event = if app.active == Screen::Tree && !captures(app) {
+        let Some(mapped) = app.local_event(event, "tree") else {
+            return Ok(Control::Continue);
+        };
+        translated = mapped;
+        &translated
+    } else {
+        event
+    };
     if app.active == Screen::Tree
         && let Some(tree) = &mut app.tree
     {

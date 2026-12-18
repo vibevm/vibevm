@@ -11,9 +11,12 @@ pub use scopes::*;
 mod context;
 mod dispatch;
 pub(in crate::commands::workspace_tui) mod terminal_check;
+pub(super) mod user_keymap;
+#[cfg(test)]
+mod user_keymap_tests;
 pub use context::WorkspaceActionCtx;
-pub(super) use dispatch::editor_action;
 pub(crate) use dispatch::surface_keymap;
+pub(super) use dispatch::{editor_action, editor_action_for};
 
 #[cfg(test)]
 mod tests;
@@ -67,10 +70,22 @@ impl WorkspaceActionBundle {
         cap: Capability,
     ) {
         let addr = ActionAddr::new(group, id).expect("valid built-in action address");
-        let policy = match scope.id {
-            "everywhere" if id == "search" => BindingPolicy::Protected,
-            "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
-            | "editor.source" => BindingPolicy::Rebindable,
+        let policy = match (group, id) {
+            ("core", "quit" | "back" | "shortcuts" | "screen.settings" | "settings" | "search")
+            | ("vibe.tree", "quit" | "confirm" | "up" | "down")
+            | ("vibe.prefs", "quit" | "up" | "down" | "page.open") => BindingPolicy::Protected,
+            _ if matches!(
+                scope.id,
+                "everywhere"
+                    | "everywhere.project"
+                    | "tree"
+                    | "settings"
+                    | "settings.keyboard"
+                    | "editor.source"
+            ) =>
+            {
+                BindingPolicy::Rebindable
+            }
             _ => BindingPolicy::ReadOnly,
         };
         let synonyms = match (group, id) {
@@ -129,6 +144,12 @@ impl WorkspaceActionBundle {
             .iter()
             .any(|b| b.chord.len() == 2)
     }
+    #[allow(dead_code)]
+    pub fn is_rebindable(&self, addr: &ActionAddr) -> bool {
+        self.registry
+            .get(addr)
+            .is_some_and(|a| a.policy() != BindingPolicy::ReadOnly)
+    }
     pub fn policy_badge(&self, addr: &ActionAddr, lang: UiLang) -> Option<&'static str> {
         (self.registry.get(addr)?.policy() == BindingPolicy::ReadOnly
             && self.is_two_key_chord(addr))
@@ -172,7 +193,11 @@ impl WorkspaceActionBundle {
         };
         Some(lang.tr(en, ru).to_owned())
     }
+    #[cfg(test)]
     pub fn search_text(&self, addr: &ActionAddr) -> String {
+        self.search_text_for(addr, &self.keymap)
+    }
+    pub fn search_text_for(&self, addr: &ActionAddr, map: &Keymap) -> String {
         let Some(a) = self.registry.get(addr) else {
             return String::new();
         };
@@ -181,8 +206,7 @@ impl WorkspaceActionBundle {
         let mut parts = vec![en, ru, s, r];
         parts.extend_from_slice(a.search_meta().synonyms());
         parts.extend(
-            self.keymap
-                .bindings_for(addr)
+            map.bindings_for(addr)
                 .iter()
                 .map(|b| format_chord(&b.chord)),
         );

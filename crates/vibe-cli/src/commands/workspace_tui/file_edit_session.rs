@@ -137,7 +137,7 @@ impl FileEditSession {
         }
         Ok(())
     }
-    fn input(&mut self, e: &Event, theme: &Theme) -> Outcome {
+    fn input(&mut self, e: &Event, theme: &Theme, map: &vibe_actions::Keymap) -> Outcome {
         use Outcome::*;
         if self.prompt.is_some() {
             return match file_edit_prompt::handle_prompt(&mut self.prompt, &self.buttons, e) {
@@ -146,7 +146,7 @@ impl FileEditSession {
                 _ => Keep,
             };
         }
-        self.editor.input(e, theme)
+        self.editor.input(e, theme, map)
     }
     fn location(&self) -> NavLocation {
         NavLocation {
@@ -308,7 +308,7 @@ impl WorkspaceApp {
         };
         let closing = s.prompt.is_some();
         let before_rev = s.editor.revision();
-        let outcome = s.input(e, &self.theme);
+        let outcome = s.input(e, &self.theme, self.user_keymap.effective_keymap());
         if let Some(position) = s.editor.take_nav_checkpoint() {
             self.editor_nav.push(NavLocation {
                 path: s.path.clone(),

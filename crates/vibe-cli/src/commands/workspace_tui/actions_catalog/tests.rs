@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 #[test]
 fn catalogue_gates() {
@@ -67,4 +68,32 @@ fn live_scope_and_shortcut_discovery() {
             Some(screen)
         );
     }
+}
+
+pub(super) const PROTECTED: [(&str, &str); 14] = [
+    ("core", "quit"),
+    ("core", "back"),
+    ("core", "shortcuts"),
+    ("core", "screen.settings"),
+    ("core", "settings"),
+    ("core", "search"),
+    ("vibe.tree", "quit"),
+    ("vibe.tree", "confirm"),
+    ("vibe.tree", "up"),
+    ("vibe.tree", "down"),
+    ("vibe.prefs", "quit"),
+    ("vibe.prefs", "up"),
+    ("vibe.prefs", "down"),
+    ("vibe.prefs", "page.open"),
+];
+#[test]
+fn exact_protected_actions() {
+    let b = WorkspaceActionBundle::build();
+    let protected: std::collections::BTreeSet<_> = b
+        .order
+        .iter()
+        .filter(|a| b.registry.get(a).unwrap().policy() == BindingPolicy::Protected)
+        .map(|a| (a.group(), a.name()))
+        .collect();
+    assert_eq!(protected, PROTECTED.into_iter().collect());
 }

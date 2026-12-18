@@ -70,7 +70,9 @@ fn every_default_has_metadata_and_round_trips() {
             );
         }
         let policy = match a.scope().id {
-            "everywhere" if addr.name() == "search" => BindingPolicy::Protected,
+            _ if super::tests::PROTECTED.contains(&(addr.group(), addr.name())) => {
+                BindingPolicy::Protected
+            }
             "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
             | "editor.source" => BindingPolicy::Rebindable,
             _ => BindingPolicy::ReadOnly,
