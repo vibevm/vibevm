@@ -342,3 +342,29 @@ fn capture_matrix() {
         fs::write(dir.join("INDEX.md"), index).unwrap();
     }
 }
+
+#[test]
+fn shortcuts_footer_tracks_capture() {
+    for lang in [UiLang::En, UiLang::Ru] {
+        for tier in [Tier::T3, Tier::T0] {
+            let (_root, mut app, _path) = setup(lang, tier, false);
+            select(&mut app.help.page, "vibe.prefs", "search");
+            for capturing in [false, true] {
+                if capturing {
+                    keys(&mut app, &["F4"]);
+                }
+                let text = snapshot_headless(&mut app, 80, 24, &[]).unwrap();
+                let footer = text.lines().last().unwrap().trim_end();
+                for stale in ["Ctrl+S", "←/→", "q Quit", "q Выход"] {
+                    assert!(!footer.contains(stale), "{footer}");
+                }
+                if capturing {
+                    assert_eq!(footer, lang.tr(" Esc Cancel", " Esc Отмена"));
+                } else {
+                    assert!(footer.contains(lang.tr("Enter Edit", "Enter Правка")));
+                    assert!(footer.contains(if tier == Tier::T0 { " | " } else { " · " }));
+                }
+            }
+        }
+    }
+}

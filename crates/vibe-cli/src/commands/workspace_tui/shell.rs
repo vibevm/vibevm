@@ -63,6 +63,26 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             app.mouse.hits.block(area);
         }
         super::shell_dispatch::draw_active_screen(area, content, buf, app);
+        if app.active == Screen::Settings
+            && app.help.page.editing()
+            && !content.is_empty()
+            && let Some(settings) = &app.settings
+            && settings.open_page.as_deref()
+                == Some(crate::commands::prefs::tui::settings::PAGE_KEYBOARD_SHORTCUTS)
+        {
+            let y = content.bottom() - 1;
+            for x in content.x..content.right() {
+                buf[(x, y)].reset();
+                buf[(x, y)].set_style(settings.theme.status_bar());
+            }
+            buf.set_stringn(
+                content.x,
+                y,
+                settings.lang.tr(" Esc Cancel", " Esc Отмена"),
+                usize::from(content.width),
+                settings.theme.key_desc(),
+            );
+        }
         app.draw_lifecycle(area, buf);
         if app.project_picker.is_some() {
             app.mouse.hits.block(area);

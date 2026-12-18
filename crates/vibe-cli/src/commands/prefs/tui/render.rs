@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The draw pass for the settings TUI (PROP-041 §3). Two panes: the left is
 //! the page tree (selectable, scrollable), the right is the open page's
 //! placeholder panel for S1 (S2 fills the form, §4). A status line and a
@@ -36,7 +37,9 @@ pub(crate) fn draw_with_hits(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, h
     render_status(status, buf, app);
     render_body(body, buf, app, hits);
     render_footer(footer, buf, app);
-    if footer.height > 0 {
+    if footer.height > 0
+        && app.open_page.as_deref() != Some(super::settings::PAGE_KEYBOARD_SHORTCUTS)
+    {
         let prefix = app
             .lang
             .tr(" ↑↓ Move · Tab Switch pane · ", " ↑↓ Выбор · Tab Панель · ");
@@ -283,10 +286,17 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
         return;
     }
     buf.set_style(area, app.theme.status_bar());
-    let hint = app.lang.tr(
-        " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
-        " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
-    );
+    let hint = if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
+        app.lang.tr(
+            " ↑↓ Select · Enter Edit · Tab Press keys · F5 Reset · Esc Back",
+            " ↑↓ Выбор · Enter Правка · Tab Нажать · F5 Сброс · Esc Назад",
+        )
+    } else {
+        app.lang.tr(
+            " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
+            " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
+        )
+    };
     let hint = footer_separators(&app.theme, hint);
     Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
 }
