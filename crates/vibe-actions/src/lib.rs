@@ -61,7 +61,10 @@ pub use i18n::{Catalogue, Localized, MessageKey, ResolvedLabel};
 pub use invoke::{
     BoxFuture, CancellationToken, GrantedScope, InvokeError, InvokeOutcome, InvokeResult, invoke,
 };
-pub use keymap::{Binding, Conflict, Key, KeyCode, KeyModifiers, Keymap, Match};
+pub use keymap::{
+    Binding, Conflict, ConflictKind, Key, KeyCode, KeyModifiers, KeyParseError, Keymap, Match,
+    ScopedConflict, format_chord, normalize_key_query, parse_chord, parse_key_token,
+};
 pub use params::{
     ParamError, ParamSchema, ParamSpec, ParamType, ParamValue, ParamValues, validate,
 };

@@ -156,6 +156,31 @@ pub fn reachable(reg: &Registry) -> Result<(), Vec<ReachabilityViolation>> {
     }
 }
 
+/// Report each repeated chord within a scope once per additional action.
+pub fn no_default_same_scope_conflicts(
+    registry: &Registry,
+    keymap: &crate::Keymap,
+) -> Vec<crate::ScopedConflict> {
+    let mut seen = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for b in keymap.bindings() {
+        let Some(action) = registry.get(&b.addr) else {
+            continue;
+        };
+        let scope_id = action.scope().id;
+        let incumbent = seen.entry((scope_id, &b.chord)).or_insert(action.addr());
+        if *incumbent != action.addr() {
+            out.push(crate::ScopedConflict {
+                chord: b.chord.clone(),
+                incumbent: (*incumbent).clone(),
+                scope_id,
+                kind: crate::ConflictKind::HardSameScope,
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -24,8 +24,12 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-actions/PROP-039#keymap");
 
+mod conflicts;
+mod parse;
 use crate::address::ActionAddr;
 use crate::params::ParamValues;
+pub use conflicts::*;
+pub use parse::*;
 
 /// A modifier-key bitset, abstracted away from any terminal toolkit.
 ///
@@ -77,6 +81,7 @@ impl KeyModifiers {
 /// cares about. Closed on purpose; a new key is a deliberate addition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyCode {
+    DoubleShift,
     /// A printable character. The surface applies its layout/IME result here.
     Char(char),
     /// `Space`.
@@ -340,146 +345,4 @@ impl Keymap {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    fn addr(s: &str) -> ActionAddr {
-        s.parse().unwrap()
-    }
-
-    fn always(_: &ActionAddr) -> bool {
-        true
-    }
-
-    fn never(_: &ActionAddr) -> bool {
-        false
-    }
-
-    #[test]
-    fn exact_single_key_match() {
-        let mut km = Keymap::new();
-        km.bind(
-            [Key::new(KeyCode::Esc)],
-            addr("action://vibe.tree/quit"),
-            ParamValues::new(),
-            0,
-        );
-        assert_eq!(
-            km.resolve(&[Key::new(KeyCode::Esc)], always),
-            Match::Found(addr("action://vibe.tree/quit"), ParamValues::new())
-        );
-    }
-
-    #[test]
-    fn chord_prefix_needs_more() {
-        let mut km = Keymap::new();
-        km.bind(
-            [Key::char('g'), Key::char('g')],
-            addr("action://vibe.tree/top"),
-            ParamValues::new(),
-            0,
-        );
-        assert_eq!(km.resolve(&[Key::char('g')], always), Match::NeedMoreChords);
-        assert_eq!(
-            km.resolve(&[Key::char('g'), Key::char('g')], always),
-            Match::Found(addr("action://vibe.tree/top"), ParamValues::new())
-        );
-    }
-
-    #[test]
-    fn no_match_for_unknown() {
-        let km = Keymap::new();
-        assert_eq!(km.resolve(&[Key::char('z')], always), Match::NoMatch);
-    }
-
-    #[test]
-    fn disabled_binding_is_invisible_and_no_prefix() {
-        let mut km = Keymap::new();
-        // A two-key chord whose first key is unique to the disabled binding.
-        km.bind(
-            [Key::char('q'), Key::char('q')],
-            addr("action://vibe.tree/quit"),
-            ParamValues::new(),
-            0,
-        );
-        // Everything disabled: 'q' alone is NoMatch (not NeedMoreChords).
-        assert_eq!(km.resolve(&[Key::char('q')], never), Match::NoMatch);
-        assert_eq!(
-            km.resolve(&[Key::char('q'), Key::char('q')], never),
-            Match::NoMatch
-        );
-    }
-
-    #[test]
-    fn weight_breaks_an_exact_tie() {
-        let mut km = Keymap::new();
-        km.bind(
-            [Key::new(KeyCode::F(1))],
-            addr("action://vibe.tree/help"),
-            ParamValues::new(),
-            1,
-        );
-        km.bind(
-            [Key::new(KeyCode::F(1))],
-            addr("action://vibe.tree/search"),
-            ParamValues::new(),
-            5,
-        );
-        assert_eq!(
-            km.resolve(&[Key::new(KeyCode::F(1))], always),
-            Match::Found(addr("action://vibe.tree/search"), ParamValues::new())
-        );
-    }
-
-    #[test]
-    fn conflicts_surfaced_for_same_chord() {
-        let mut km = Keymap::new();
-        km.bind(
-            [Key::new(KeyCode::F(2))],
-            addr("action://vibe.tree/a"),
-            ParamValues::new(),
-            0,
-        );
-        km.bind(
-            [Key::new(KeyCode::F(2))],
-            addr("action://vibe.tree/b"),
-            ParamValues::new(),
-            0,
-        );
-        let cs = km.conflicts(always);
-        assert_eq!(cs.len(), 1);
-        assert_eq!(cs[0].chord, vec![Key::new(KeyCode::F(2))]);
-        assert_eq!(cs[0].bindings.len(), 2);
-    }
-
-    #[test]
-    fn empty_chord_binding_is_dropped() {
-        let mut km = Keymap::new();
-        km.bind([], addr("action://vibe.tree/x"), ParamValues::new(), 0);
-        assert!(km.bindings().is_empty());
-    }
-
-    #[test]
-    fn modifiers_compose_and_test() {
-        let m = KeyModifiers::NONE.with_shift().with_ctrl();
-        assert!(m.contains(KeyModifiers::SHIFT));
-        assert!(m.contains(KeyModifiers::CTRL));
-        assert!(!m.contains(KeyModifiers::ALT));
-        assert_eq!(
-            m.with_alt().bits(),
-            KeyModifiers::SHIFT.bits() | KeyModifiers::CTRL.bits() | KeyModifiers::ALT.bits()
-        );
-    }
-
-    #[test]
-    fn shift_f6_roundtrips_through_key() {
-        let k = Key::new(KeyCode::F(6)).with_mods(KeyModifiers::SHIFT);
-        let again = Key {
-            code: KeyCode::F(6),
-            mods: KeyModifiers::SHIFT,
-        };
-        assert_eq!(k, again);
-    }
-}
+mod tests;
