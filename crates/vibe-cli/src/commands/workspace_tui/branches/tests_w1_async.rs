@@ -152,3 +152,15 @@ fn w1_branches_page_down_and_page_up_move_selection_and_ctrl_page_up_goes_up() {
         slot_engine::SlotRootAnchor::RepoRoot { .. }
     ));
 }
+
+#[test]
+fn column_shortcuts_accept_optional_shift() {
+    let mut state = BranchesState::new("/tmp/demo".into());
+    state.tree_columns = 2;
+    for mods in [M::ALT, M::ALT | M::SHIFT] {
+        state.handle_key(KeyEvent::new(K::Char('>'), mods), false);
+        assert_eq!(state.tree_columns, 3);
+        state.handle_key(KeyEvent::new(K::Char('<'), mods), false);
+        assert_eq!(state.tree_columns, 2);
+    }
+}

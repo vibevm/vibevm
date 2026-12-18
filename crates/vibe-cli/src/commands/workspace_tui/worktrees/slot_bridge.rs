@@ -279,7 +279,7 @@ impl WorkspaceApp {
                 w.dual.cycle_slot_kind(w.dual.focus);
                 w.sync_focus();
             }
-            (M::ALT, K::Char('>' | '<')) => {
+            (mods, K::Char('>' | '<')) if mods == M::ALT || mods == (M::ALT | M::SHIFT) => {
                 self.worktree_prefs.tree_columns = slot_engine::columns::adjust_tree_columns(
                     self.worktree_prefs.tree_columns,
                     if k.code == K::Char('>') { 1 } else { -1 },

@@ -47,7 +47,7 @@ impl FileManagerWidget {
     }
     pub(super) fn slot_key(&mut self, k: KeyEvent) -> bool {
         match (k.modifiers, k.code) {
-            (M::ALT, K::Char('>' | '<')) => {
+            (mods, K::Char('>' | '<')) if mods == M::ALT || mods == (M::ALT | M::SHIFT) => {
                 self.tree_columns = slot_engine::columns::adjust_tree_columns(
                     self.tree_columns,
                     if k.code == K::Char('>') { 1 } else { -1 },

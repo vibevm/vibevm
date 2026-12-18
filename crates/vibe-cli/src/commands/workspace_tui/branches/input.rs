@@ -103,7 +103,9 @@ impl BranchesState {
                 }
             }
             K::Char('h') if alt => self.overlay = Some(BranchOverlay::History(0)),
-            K::Char('>' | '<') if alt => {
+            K::Char('>' | '<')
+                if key.modifiers == M::ALT || key.modifiers == (M::ALT | M::SHIFT) =>
+            {
                 self.tree_columns = slot_engine::columns::adjust_tree_columns(
                     self.tree_columns,
                     if key.code == K::Char('>') { 1 } else { -1 },

@@ -59,10 +59,12 @@ fn columns_view_sliding_chain_auto_clamp_and_narrow_fallback() {
     assert!(a.worktrees.layout.places_rect.is_empty());
     assert_eq!(a.worktrees.layout.files_rect.width, 58);
     press(&mut a, K::Tab, M::NONE);
-    press(&mut a, K::Char('<'), M::ALT);
-    assert_eq!(a.worktree_prefs.tree_columns, 2);
-    press(&mut a, K::Char('>'), M::ALT);
-    assert_eq!(a.worktree_prefs.tree_columns, 3);
+    for mods in [M::ALT, M::ALT | M::SHIFT] {
+        press(&mut a, K::Char('<'), mods);
+        assert_eq!(a.worktree_prefs.tree_columns, 2);
+        press(&mut a, K::Char('>'), mods);
+        assert_eq!(a.worktree_prefs.tree_columns, 3);
+    }
     for expected in [View::Bricks, View::Treemap, View::List] {
         press(&mut a, K::Char('v'), M::NONE);
         assert_eq!(a.worktree_prefs.default_view, expected);
@@ -347,10 +349,12 @@ fn files_host_slot_engine_columns_narrow_fallback_unified_menu_and_danger_modal(
     assert!(draw(&mut w, 58).contains("Tab: switch slot"));
     press(&mut w, K::Tab, M::NONE);
     assert_eq!(w.slot_state().focus, 1);
-    press(&mut w, K::Char('>'), M::ALT);
-    assert!(draw(&mut w, 70).contains("Cols 3→2"));
-    press(&mut w, K::Char('<'), M::ALT);
-    assert_eq!(w.slot_state().tree_columns, 2);
+    for mods in [M::ALT, M::ALT | M::SHIFT] {
+        press(&mut w, K::Char('>'), mods);
+        assert!(draw(&mut w, 70).contains("Cols 3→2"));
+        press(&mut w, K::Char('<'), mods);
+        assert_eq!(w.slot_state().tree_columns, 2);
+    }
     let before = w.slot_state().active_root_anchor().clone();
     press(&mut w, K::Char('u'), M::CONTROL);
     assert_eq!(w.slot_state().active_root_anchor(), &before);
