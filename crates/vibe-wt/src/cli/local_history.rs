@@ -29,7 +29,7 @@ enum Action {
     /// List local revisions, newest first.
     #[command(long_about = None)]
     List { file: PathBuf },
-    /// Read a snapshot by position (1 or #1) or stable ID (id:42).
+    /// Read a snapshot by position (1 or #1).
     #[command(long_about = None)]
     Show {
         file: PathBuf,
@@ -41,7 +41,7 @@ enum Action {
         #[arg(long, conflicts_with = "diff")]
         raw: bool,
     },
-    /// Back up the current file and restore a revision (1, #1 or id:42).
+    /// Back up the current file and restore a revision (1 or #1).
     #[command(long_about = None)]
     Restore { file: PathBuf, rev: String },
     /// Find deleted files, optionally under a directory.
@@ -115,7 +115,7 @@ fn revision(store: &LocalHistoryStore, key: &str, path: &Path, rev: &str) -> WtR
         .parse::<usize>()
         .ok()
         .and_then(|i| i.checked_sub(1))
-        .ok_or_else(|| invalid("expected 1-based position or id:N"))?;
+        .ok_or_else(|| invalid("expected 1-based position (1 or #1)"))?;
     // Freeze the position before another writer can shift it. Never fall back
     // to a same-numbered ID if an index is out of range.
     let view = store.list_file(key, path)?;
@@ -197,7 +197,13 @@ pub(super) fn run(
             let (entry, bytes) = store.show_revision(key, &path, &spec)?;
             if diff {
                 let disk = current(&root, &path)?;
-                let old = format!("{} ({spec})", path.display());
+                let old = if policy == DisplayPolicy::Json {
+                    format!("{} ({spec})", path.display())
+                } else if rev.starts_with("id:") {
+                    format!("{} (snapshot)", path.display())
+                } else {
+                    format!("{} (#{})", path.display(), rev.trim_start_matches('#'))
+                };
                 let new = if disk.is_some() {
                     path.display().to_string()
                 } else {
@@ -214,18 +220,12 @@ pub(super) fn run(
             let spec = revision(&store, key, &path, &rev)?;
             let op = format!("restore-{}-{}", now_ms(), std::process::id());
             let report = store.restore_revision(&root, key, &path, spec, &op)?;
-            let backup = report
-                .saved_id
-                .map(|id| format!("backup id:{id}"))
-                .unwrap_or_else(|| "no previous file".into());
-            out.emit(
-                &report,
-                &format!(
-                    "Restored {} from id:{} ({backup})",
-                    path.display(),
-                    report.restored_id
-                ),
-            )
+            let backup = if report.saved_id.is_some() {
+                "previous file backed up"
+            } else {
+                "no previous file"
+            };
+            out.emit(&report, &format!("Restored {} ({backup})", path.display()))
         }
         Action::Deleted { dir } => {
             let prefix = dir.map(relative).transpose()?;
@@ -262,10 +262,7 @@ pub(super) fn run(
             } else {
                 let path = file.map(relative).transpose()?;
                 let id = store.add_label(key, &name, path.as_deref(), None)?;
-                out.emit(
-                    &json!({"label":name,"id":id}),
-                    &format!("Pinned {name} at id:{id}"),
-                )
+                out.emit(&json!({"label":name,"id":id}), &format!("Pinned {name}"))
             }
         }
         Action::Purge { file } => out.reclaimed(&store.purge_path(key, &relative(file)?)?),
