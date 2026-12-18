@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <filters title="2. Secret paths and binary limits">
+    <p><LOCAL-HISTORY-SECRETS-AND-BINARIES fact="true">Before staging any bytes, always apply `vibe_wt::secret_filter::is_secret_path(rel)`, even when Git-ignored files are enabled. Exclude `.env*`, `*.token`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.ssh/`, `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.pem`, `*.key`, `kubeconfig`, `.kube/config`, `.aws/credentials`, `.pgpass`, `.vault-token` and `secret`/`credential` data, config and extensionless files. Allow source such as `secrets.rs`. Keep `is_protected_secret_or_config_path(rel)` a strict superset preserving every `cache_evict`, `hydrate` and `restore` protection. Rename to a secret path stops capture; warn in `vwt history` about older entries and offer immediate `vwt history purge &lt;file&gt;`. Shared `is_binary_head` exempts UTF-16 LE/BE BOMs, otherwise detects NUL in the first 8 KiB. Save only text &lt;= 10 MiB. On delete admit binaries up to 10 MiB by default within a sub-quota &lt;= 25% of total bytes. GC evicts eligible binaries first.</LOCAL-HISTORY-SECRETS-AND-BINARIES></p>
+  </filters>
+</spec>

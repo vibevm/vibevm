@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-1beb89d5e3b96d64e4a185190a7e2c86"
+selected_node = "."
+slug = "workspace-tui-and-vwt-local-file-history"
+title = "Workspace TUI and vwt local file history"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

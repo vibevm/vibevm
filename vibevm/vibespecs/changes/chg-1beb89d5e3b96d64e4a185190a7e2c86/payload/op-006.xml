@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <acceptance title="5. Recovery and performance gates">
+    <p><LOCAL-HISTORY-ACCEPTANCE fact="true">Round-trip mixed line endings and encodings byte for byte. Recover after crashes mid-write and mid-delete. Find zero secret bytes in unpacked history. Compare before/after deletion of 10,000 files, measure real repository storage and keep Tier 1/2 latency unchanged. Capture CLI and TUI behavior at 80 and 120 columns.</LOCAL-HISTORY-ACCEPTANCE></p>
+  </acceptance>
+</spec>

@@ -1,0 +1,36 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add-doc"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#store"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#filters"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#mutations"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#interface"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-101#acceptance"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-101"
+payload = "payload/op-006.xml"

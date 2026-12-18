@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <store title="1. Storage and retention">
+    <p><LOCAL-HISTORY-STORE fact="true">Keep `ops-journal`, `trash` and `history` separate under `&lt;git_common_dir&gt;/vwt/`, linked by `op_id` from `ops_journal::next_op_id()`. Outside Git, `WtEnv::history_nogit_dir` uses `$XDG_DATA_HOME/vwt/history/nogit/` or `$HOME/.local/share/vwt/history/nogit/`. Restrict directories to 0700 and files to 0600. Quarantine and recreate a corrupt database with a visible notice so open, save and delete can continue. Serialize concurrent processes with one SQLite WAL transaction per batch (`busy_timeout = 5000ms`). Pack small or compressible blobs into `blobs/pack-&lt;id&gt;.dat` with one `sync_all()` and `sync_dir` per batch. Use loose CAS `blobs/loose/&lt;xx&gt;/&lt;sha256&gt;` for deletions &gt;= 1 MiB with same-filesystem rename or reflink. Use `flate2` with `zlib-rs` level 1; store raw if compressed size is &gt;= 90% of original. User-only `UserPrefs` in `~/.config/vwt/config.toml` default to `[history]` values `retention_days = 30`, `max_bytes = 1 GiB`, `max_delete_binary_bytes = 10 MiB`, `binary_quota_percent = 25`, `include_gitignored = false`, `enabled = true`. GC preserves labeled snapshots until label removal.</LOCAL-HISTORY-STORE></p>
+  </store>
+</spec>
