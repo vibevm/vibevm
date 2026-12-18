@@ -171,12 +171,38 @@ fn trusted_ratchet_cannot_be_raised_by_candidate_ci() {
             .output()
             .unwrap()
     };
-    let bin = std::env::var("VIBE_SLOP_TRUSTED_BIN").unwrap_or_default();
-    let sha = std::env::var("VIBE_SLOP_TRUSTED_SHA256").unwrap_or_default();
+    let trusted = tempfile::tempdir().unwrap();
+    let local = trusted.path().canonicalize().unwrap().join("vibe");
+    let (bin, sha) = if let Some(bin) = std::env::var_os("VIBE_SLOP_TRUSTED_BIN") {
+        (
+            bin.into_string().unwrap(),
+            std::env::var("VIBE_SLOP_TRUSTED_SHA256").unwrap(),
+        )
+    } else {
+        use sha2::{Digest, Sha256};
+        fs::copy(env!("CARGO_BIN_EXE_vibe"), &local).unwrap();
+        fs::set_permissions(&local, fs::Permissions::from_mode(0o555)).unwrap();
+        let mut hash = Sha256::new();
+        std::io::copy(&mut fs::File::open(&local).unwrap(), &mut hash).unwrap();
+        (
+            local.to_str().unwrap().to_owned(),
+            format!("{:x}", hash.finalize()),
+        )
+    };
+    let writable = run(
+        p.join("bin/vibe").canonicalize().unwrap().to_str().unwrap(),
+        &sha,
+        &[],
+    );
+    assert!(!writable.status.success());
+    assert!(String::from_utf8_lossy(&writable.stderr).contains("writable comparator"));
+    let mismatch = run(&bin, "wrong", &[]);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("release digest mismatch"));
     for o in [
         run("", "", &[]),
         run("vibe", "", &[]),
-        run(&bin, "wrong", &[]),
+        mismatch,
         run(&bin, &sha, &["--auto-control", "advisory"]),
     ] {
         assert!(!o.status.success());
