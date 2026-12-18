@@ -412,3 +412,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net",
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+[profile.bench-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = false
