@@ -302,21 +302,27 @@ fn slot_screens_keep_f4_f9_f1_modifier_actions_and_settings_keyboard_modals() ->
         "vibe.prefs.appearance.keyboard",
         "vibe.ui.keyboard_hint_dismissed",
     );
-    for code in [KeyCode::Enter, KeyCode::Char('a')] {
-        press(&mut a, code, M::NONE)?;
-        assert!(matches!(
-            a.keyboard_modal,
-            Some(KeyboardModal::Assistant(_))
-        ));
-        press(&mut a, KeyCode::Esc, M::NONE)?;
-        assert!(a.keyboard_modal.is_none());
-    }
+    press(&mut a, KeyCode::Enter, M::NONE)?;
+    assert!(matches!(
+        a.keyboard_modal,
+        Some(KeyboardModal::Assistant(_))
+    ));
+    press(&mut a, KeyCode::Esc, M::NONE)?;
+    assert!(a.keyboard_modal.is_none());
     press(&mut a, KeyCode::Char('a'), M::NONE)?;
+    assert!(a.keyboard_modal.is_none());
+    // Apply resets focus to the first text field. Return to the non-text row.
+    a.settings.as_mut().unwrap().open_page_focused(
+        "vibe.prefs.appearance.keyboard",
+        "vibe.ui.keyboard_hint_dismissed",
+    );
+    press(&mut a, KeyCode::Enter, M::NONE)?;
     press(&mut a, KeyCode::Char('a'), M::NONE)?;
     for c in ['@', '#', '!'] {
         press(&mut a, KeyCode::Char(c), M::NONE)?;
     }
-    assert!(snapshot_headless(&mut a, 120, 26, &[])?.contains("Confirm: us"));
+    let snapshot = snapshot_headless(&mut a, 120, 26, &[])?;
+    assert!(snapshot.contains("Confirm: us"), "{snapshot}");
     press(&mut a, KeyCode::Esc, M::NONE)?;
     press(&mut a, KeyCode::Char('t'), M::NONE)?;
     press(&mut a, KeyCode::F(6), M::SHIFT)?;

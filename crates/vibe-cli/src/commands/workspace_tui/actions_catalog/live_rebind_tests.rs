@@ -128,9 +128,12 @@ fn worktrees() {
 #[test]
 fn header() {
     let (_dir, mut app) = fixture(Screen::Files);
-    load(&mut app, &[("core/search", "F12")]);
+    assert!(draw(&mut app).contains("F10Quit"));
+    load(&mut app, &[("core/search", "F12"), ("core/quit", "Alt+Q")]);
     let text = draw(&mut app);
     assert!(text.contains("F12 Search") && !text.contains("F1 Search"));
+    assert!(text.contains("F12Search") && !text.contains("F1Search"));
+    assert!(text.contains("Alt+QQuit") && !text.contains("F10Quit"));
     send(&mut app, "F1");
     assert!(!app.omni.search.is_open());
     send(&mut app, "F12");

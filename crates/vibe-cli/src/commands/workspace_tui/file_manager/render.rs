@@ -255,7 +255,7 @@ impl FileManagerWidget {
         use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
         let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
         let shortcuts = [
-            "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
+            "search", "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
         ]
         .map(|id| self.shortcut(id));
         let items = [
@@ -264,7 +264,7 @@ impl FileManagerWidget {
         .into_iter()
         .enumerate()
         .map(|(i, label)| KeyCap {
-            num: if i == 0 { "F1" } else { &shortcuts[i - 1] },
+            num: &shortcuts[i],
             label,
             target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
             enabled: true,

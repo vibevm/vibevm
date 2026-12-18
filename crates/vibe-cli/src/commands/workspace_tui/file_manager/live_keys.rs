@@ -12,7 +12,10 @@ static DEFAULTS: LazyLock<Keymap> =
 
 fn project(map: &Keymap) -> Keymap {
     let mut result = Keymap::new();
-    for b in map.bindings().iter().filter(|b| b.addr.group() == GROUP) {
+    for b in map.bindings().iter().filter(|b| {
+        b.addr.group() == GROUP
+            || (b.addr.group() == "core" && matches!(b.addr.name(), "search" | "quit"))
+    }) {
         result.bind(b.chord.clone(), b.addr.clone(), b.params.clone(), b.weight);
     }
     result
@@ -30,8 +33,22 @@ impl FileManagerWidget {
 
     pub(super) fn shortcut(&self, id: &str) -> String {
         let map = self.keymaps.as_ref().map_or(&*DEFAULTS, |(_, map)| map);
-        map.primary_label(&ActionAddr::new(GROUP, id).expect("Files action"))
-            .unwrap_or_else(|| "—".into())
+        let group = if matches!(id, "search" | "quit") {
+            "core"
+        } else {
+            GROUP
+        };
+        let addr = ActionAddr::new(group, id).expect("Files keybar action");
+        if id == "quit"
+            && map.bindings_for(&addr).iter().any(|b| {
+                b.chord.len() == 1
+                    && b.chord[0].code == KeyCode::F(10)
+                    && b.chord[0].mods == KeyModifiers::NONE
+            })
+        {
+            return "F10".into();
+        }
+        map.primary_label(&addr).unwrap_or_else(|| "—".into())
     }
 
     // Only physical input passes this boundary. Menu and mouse targets already
@@ -67,7 +84,10 @@ impl FileManagerWidget {
             }
         }
         // The command line only owns the append shortcut; other keys are field input.
-        let enabled = |addr: &ActionAddr| !self.cmdline_active || addr.name() == "append";
+        // Core labels belong on the bar, but the shell dispatches their keys.
+        let enabled = |addr: &ActionAddr| {
+            addr.group() == GROUP && (!self.cmdline_active || addr.name() == "append")
+        };
         let old = defaults.resolve(&[key], enabled);
         let new = effective.resolve(&[key], enabled);
         if old == new {
