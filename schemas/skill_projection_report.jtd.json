@@ -33,7 +33,25 @@
       }
     }
   },
+  "optionalProperties": {
+    "unresolved_references": {
+      "elements": {
+        "ref": "unresolved_reference"
+      },
+      "metadata": {
+        "x-empty": "preserve",
+        "description": "Present on install, even when empty; absent on uninstall."
+      }
+    }
+  },
   "definitions": {
+    "unresolved_reference": {
+      "properties": {
+        "skill": { "type": "string" },
+        "file": { "type": "string" },
+        "reference": { "type": "string" }
+      }
+    },
     "skill_result": {
       "properties": {
         "skill": {

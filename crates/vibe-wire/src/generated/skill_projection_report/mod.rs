@@ -16,6 +16,10 @@ pub struct SkillProjectionReport {
     pub project: String,
 
     pub results: Vec<SkillResult>,
+
+    /// Present on install, even when empty; absent on uninstall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved_references: Option<Vec<UnresolvedReference>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,4 +37,13 @@ pub struct SkillResult {
     pub skill: String,
 
     pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnresolvedReference {
+    pub file: String,
+
+    pub reference: String,
+
+    pub skill: String,
 }

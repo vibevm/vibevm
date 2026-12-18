@@ -75,17 +75,34 @@ fn emit_reports(
     unresolved: Option<&[UnresolvedReference]>,
 ) -> Result<()> {
     if ctx.is_json() {
-        let mut document = serde_json::json!({
-            "ok": true,
-            "command": command,
-            "project": project_root.display().to_string(),
-            "count": reports.len(),
-            "results": reports,
-        });
-        if let Some(rows) = unresolved {
-            document["unresolved_references"] = serde_json::to_value(rows)?;
-        }
-        ctx.emit_json(&document)?;
+        use vibe_wire::generated::skill_projection_report as wire;
+
+        ctx.emit_json(&wire::SkillProjectionReport {
+            ok: true,
+            command: command.into(),
+            project: project_root.display().to_string(),
+            count: reports.len().try_into()?,
+            results: reports
+                .iter()
+                .map(|r| wire::SkillResult {
+                    skill: r.skill.clone(),
+                    agent: r.agent.clone(),
+                    scope: r.scope.into(),
+                    path: r.path.clone(),
+                    status: r.status.into(),
+                    note: r.note.clone(),
+                })
+                .collect(),
+            unresolved_references: unresolved.map(|rows| {
+                rows.iter()
+                    .map(|r| wire::UnresolvedReference {
+                        skill: r.skill.clone(),
+                        file: r.file.clone(),
+                        reference: r.reference.clone(),
+                    })
+                    .collect()
+            }),
+        })?;
     }
     Ok(())
 }
