@@ -132,7 +132,7 @@ impl Category {
         }
     }
 
-    pub(crate) fn badge(self) -> &'static str {
+    pub(crate) const fn badge(self) -> &'static str {
         match self {
             Self::Worktree => "WT",
             Self::Dir => "DIR",

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::super::search_everywhere::{Action, Item};
 use super::*;
 
@@ -137,7 +138,7 @@ fn selected_worktree_row_fills_border_to_border_and_keeps_selection_ink() {
     for x in [3, 96] {
         assert_eq!(buf[(x, 5)].style().bg, Some(theme.color(Role::Accent)));
     }
-    for (x, ch) in (9..).zip("Branch".chars()) {
+    for (x, ch) in (14..).zip("Branch".chars()) {
         assert_eq!(buf[(x, 5)].symbol(), ch.to_string());
         assert_eq!(buf[(x, 5)].style().fg, Some(theme.color(Role::Base)));
     }
@@ -176,5 +177,29 @@ fn preview_distinguishes_all_target_kinds() {
     for target in targets {
         assert!(target_hint(&target, UiLang::En).starts_with("Enter:"));
         assert!(target_hint(&target, UiLang::Ru).starts_with("Enter:"));
+    }
+}
+
+#[test]
+fn every_category_starts_titles_in_the_same_column() {
+    let state = state();
+    let mut hit = state.matches[0].clone();
+    let mut column = None;
+    for category in state.tabs.iter().flatten() {
+        hit.item.category = *category;
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 1));
+        draw_hit(
+            buf.area,
+            &mut buf,
+            &hit,
+            false,
+            &state.checkouts,
+            &Theme::default(),
+            UiLang::En,
+        );
+        let row = text(&buf);
+        assert!(row.contains(category.badge()), "{row}");
+        let x = row.find(&hit.item.title).unwrap();
+        assert_eq!(x, *column.get_or_insert(x), "{row}");
     }
 }

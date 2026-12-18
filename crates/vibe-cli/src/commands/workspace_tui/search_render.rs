@@ -320,7 +320,8 @@ fn draw_hit(
     } else {
         accent.map_or(base, |s| base.patch(s))
     };
-    let badge = format!(" {} ", hit.item.category.badge());
+    const BADGE_WIDTH: usize = Category::Contrib.badge().len();
+    let badge = format!(" {:<BADGE_WIDTH$} ", hit.item.category.badge());
     let [badge_area, title_area] = Layout::horizontal([
         Constraint::Length(badge.len() as u16 + 1),
         Constraint::Min(0),
