@@ -269,6 +269,7 @@ pub(super) fn run_mirror(
                     args.prune,
                     &operation,
                     root_offline,
+                    &progress,
                 )
             })?
         }

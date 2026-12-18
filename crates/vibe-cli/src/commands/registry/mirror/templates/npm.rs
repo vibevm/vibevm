@@ -2,6 +2,11 @@ use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use sha2::{Digest, Sha256, Sha512};
+use std::io::Read;
+use vibe_core::progress::{
+    Progress,
+    transfer::{self, Destination, Purpose, TransferRecord},
+};
 use vibe_core::{
     manifest::VersionSource,
     remap::{Artifact, ArtifactKind},
@@ -71,9 +76,16 @@ pub(super) fn verify_sri_sha512(bytes: &[u8], integrity: &str) -> Result<String>
     }
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
+pub(super) type Transport<'a> = (
+    &'a vibe_package_source::OperationHttpClient,
+    bool,
+    &'a Progress,
+);
+
 pub(super) struct Reader<'a> {
     client: &'a vibe_package_source::OperationHttpClient,
     offline: bool,
+    progress: &'a Progress,
     coordinate: String,
 }
 impl Reader<'_> {
@@ -96,11 +108,20 @@ impl Reader<'_> {
         if self.offline {
             bail!("offline: npm mirror needs uncached input");
         }
-        let response = self.client.get_anonymous(&chosen, &Default::default())?;
+        let response = self
+            .client
+            .get_anonymous(&chosen, self.progress.cancellation())?;
         if !response.status().is_success() {
             bail!("npm fetch failed: HTTP {}", response.status());
         }
-        Ok(response.bytes()?)
+        read_body(
+            self.progress,
+            &self.coordinate,
+            url,
+            &chosen,
+            response.content_length(),
+            response,
+        )
     }
     fn stage(&self, dist: &Value, expected: &str, scratch: &Path) -> Result<String> {
         let url = dist["tarball"]
@@ -127,7 +148,7 @@ pub(super) fn measure(
     v: &semver::Version,
     upstream: Option<&CachedVersionList>,
     scratch: &Path,
-    transport: (&vibe_package_source::OperationHttpClient, bool),
+    transport: Transport<'_>,
 ) -> Result<Option<NpmVersionDigests>> {
     let VersionSource::Npm {
         registry,
@@ -161,6 +182,7 @@ pub(super) fn measure(
     let reader = Reader {
         client: transport.0,
         offline: transport.1,
+        progress: transport.2,
         coordinate: row.package(),
     };
     let mut hashes = NpmVersionDigests::default();
@@ -305,4 +327,66 @@ fn inputs(t: &toml::Value) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     collect(t, &mut out);
     out
+}
+
+fn read_body(
+    progress: &Progress,
+    coordinate: &str,
+    declared: &str,
+    chosen: &str,
+    total: Option<u64>,
+    body: impl Read,
+) -> Result<Vec<u8>> {
+    let mut record = TransferRecord::http(Purpose::PackageSource, chosen, Destination::Work)
+        .package(coordinate)
+        .total(total);
+    if chosen != declared {
+        record = record.remapped_from(declared);
+    }
+    let task = progress.task_transferring(format!("npm  {coordinate}"), record.clone());
+    let mut reader = transfer::begin(record, Some(&task)).reader(body);
+    let mut bytes = Vec::new();
+    if let Err(error) = reader.read_to_end(&mut bytes) {
+        reader.fail("npm response read failed");
+        return Err(error.into());
+    }
+    reader.finish();
+    Ok(bytes)
+}
+
+#[test]
+fn npm_body_counts_bytes_and_redacts_both_urls() {
+    use transfer::{Outcome, Precision, TransferJournal, Transfers};
+    let home = tempfile::tempdir().unwrap();
+    let journal = TransferJournal::new(home.path());
+    let progress = Progress::default().with_transfers(Some(Transfers::new(
+        Some(journal.clone()),
+        None,
+        "registry mirror",
+    )));
+    let body = b"tarball";
+    let bytes = read_body(
+        &progress,
+        "org.example/demo",
+        "https://registry.example/demo.tgz?key=secret#frag",
+        "https://user:pass@mirror.example/demo.tgz?token=secret#frag",
+        None,
+        &body[..],
+    )
+    .unwrap();
+    assert_eq!(bytes, body);
+    let entry = &journal.history()[0];
+    assert_eq!(entry.outcome, Some(Outcome::Finished));
+    assert_eq!(entry.record.precision, Precision::Counted);
+    assert_eq!(entry.record.package.as_deref(), Some("org.example/demo"));
+    assert_eq!(entry.record.url, "https://mirror.example/demo.tgz");
+    assert_eq!(
+        entry.record.remapped_from.as_deref(),
+        Some("https://registry.example/demo.tgz")
+    );
+    assert_eq!(entry.bytes, body.len() as u64);
+    assert_eq!(
+        entry.series.iter().map(|bucket| bucket.bytes).sum::<u64>(),
+        entry.bytes
+    );
 }

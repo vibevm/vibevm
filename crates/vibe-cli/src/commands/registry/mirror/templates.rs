@@ -120,6 +120,7 @@ pub(super) struct Snapshots {
 /// versions this selection names, so the record, its `versions.json` and
 /// the digest files it drops are decided in the one place that writes
 /// them.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn snapshots(
     selection: &Selection,
     source_root: &Path,
@@ -128,6 +129,7 @@ pub(super) fn snapshots(
     prune: bool,
     operation: &vibe_package_source::SourceOperation,
     offline: bool,
+    progress: &vibe_core::progress::Progress,
 ) -> Result<Snapshots> {
     if selection.templates().is_empty() {
         return Ok(Snapshots::default());
@@ -152,6 +154,7 @@ pub(super) fn snapshots(
             (
                 &operation.http_client(std::time::Duration::from_secs(600)),
                 offline,
+                progress,
             ),
             &mut done,
         )?;
@@ -167,7 +170,7 @@ fn snapshot_row(
     target_root: &Path,
     scratch: &Path,
     prune: bool,
-    transport: (&vibe_package_source::OperationHttpClient, bool),
+    transport: npm::Transport<'_>,
     done: &mut Snapshots,
 ) -> Result<()> {
     let package = row.package();

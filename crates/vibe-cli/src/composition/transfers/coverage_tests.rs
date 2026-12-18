@@ -7,7 +7,8 @@
 //! The scan reads the sources as text. An HTTP reader is a file that sends
 //! a `reqwest` request (every response it gets has a body it may read) or
 //! begins a counted transfer; a git reader is a file whose argument list
-//! starts with `"clone"` or `"fetch"`. Wrapped means the file names a
+//! starts with `"clone"` or `"fetch"`,
+//! optionally preceded by Git `-c key=value` options. Wrapped means the file names a
 //! `TransferRecord` (HTTP) or runs git through `run_transferring` (git).
 
 use std::collections::BTreeMap;
@@ -171,6 +172,61 @@ const EXEMPT: &[(&str, Reader, &str)] = &[
         Reader::Http,
         "smart-HTTP discovery probe: reads at most the service-advertisement prefix before the counted Git transfer runs",
     ),
+    (
+        "vibe-wt/src/git_client/remote_ops.rs",
+        Reader::Git,
+        "user Git operation on owner command; vwt renders its own progress (PROP-068#coverage-git)",
+    ),
+    (
+        "vibe-wt/src/git_client/remote_pull.rs",
+        Reader::Git,
+        "user Git operation on owner command; vwt renders its own progress (PROP-068#coverage-git)",
+    ),
+    (
+        "vibe-wt/src/ops_switch/review.rs",
+        Reader::Git,
+        "user Git operation on owner command; vwt renders its own progress (PROP-068#coverage-git)",
+    ),
+    (
+        "vibe-publish/src/compat/git_baseline.rs",
+        Reader::Git,
+        "the publish side's compatibility preflight: shallow-fetches one prior release tag before publication (PROP-089#COMPAT-PUBLISH-GATE)",
+    ),
+    (
+        "vibe-wt/src/step/push.rs",
+        Reader::Git,
+        "the push preflight's conditional fetch of a missing destination branch for ancestry verification before upload",
+    ),
+    (
+        "vibe-registry/src/spot/route.rs",
+        Reader::Http,
+        "Spot route HEAD redirect probe (PROP-086#SPOT-ROUTE): no payload body is read",
+    ),
+    (
+        "vibe-workflow/src/frontier/observe.rs",
+        Reader::Git,
+        "local-only scratch clone of selected_root on disk for frontier observation (PROP-093#WF-IDEMPOTENT-FRONTIER): no remote is contacted",
+    ),
+    (
+        "vibe-wt/src/git/audit.rs",
+        Reader::Git,
+        "doc-comment example recording argv in memory; executes no git process",
+    ),
+    (
+        "vibe-wt/src/forge/transport.rs",
+        Reader::Http,
+        "standalone forge API metadata read, bounded to 1 MiB sentinel; not a package download",
+    ),
+    (
+        "vibe-cli/src/commands/wt/net.rs",
+        Reader::Http,
+        "hosted forge API metadata read, bounded to 1 MiB sentinel; not a package download",
+    ),
+    (
+        "vibe-wt/src/picker/collector.rs",
+        Reader::Git,
+        "inline local bare-clone test fixture on disk; no remote is contacted",
+    ),
 ];
 
 fn crates_root() -> PathBuf {
@@ -206,11 +262,26 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
     }
 }
 
-/// Whether an argument list in `text` starts with `"clone"` or `"fetch"`.
+/// Whether an argument list in `text` starts with `"clone"` or `"fetch"`,
+/// optionally preceded by Git `-c key=value` options.
 fn runs_clone_or_fetch(text: &str) -> bool {
     ["\"clone\"", "\"fetch\""].iter().any(|word| {
-        text.match_indices(word)
-            .any(|(at, _)| text[..at].trim_end().ends_with('['))
+        text.match_indices(word).any(|(at, _)| {
+            let mut prefix = text[..at].trim_end();
+            while let Some(args) = prefix.strip_suffix(',') {
+                let Some((before, value)) = args.rsplit_once(',') else {
+                    break;
+                };
+                let Some(rest) = before.trim_end().strip_suffix("\"-c\"") else {
+                    break;
+                };
+                if !value.contains('=') {
+                    break;
+                }
+                prefix = rest.trim_end();
+            }
+            prefix.ends_with('[')
+        })
     })
 }
 
@@ -294,6 +365,10 @@ fn the_package_clones_and_the_downloads_are_wrapped() {
         ),
         ("vibe-registry/src/index_client/catalog.rs", Reader::Http),
         ("vibe-app/src/installer/fetch.rs", Reader::Http),
+        (
+            "vibe-cli/src/commands/registry/mirror/templates/npm.rs",
+            Reader::Http,
+        ),
         ("vibe-cli/src/commands/vvm/bundle/download.rs", Reader::Http),
     ] {
         assert_eq!(
