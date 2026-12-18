@@ -316,12 +316,8 @@ fn snapshot_row(
         Some(found) => {
             let mut record = found.record;
             record.sync.vibe = vibe;
-            if !rows.is_empty()
-                || prune && !stale.is_empty()
-                || record.source.revision != template.revision.to_string()
-            {
-                record.sync.last = now;
-            }
+            // Record the successful observation even when the payload is unchanged.
+            record.sync.last = now;
             if prune {
                 record.versions.retain(|row| keeping.contains(&row.version));
             }
