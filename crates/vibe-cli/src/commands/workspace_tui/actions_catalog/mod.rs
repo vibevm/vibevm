@@ -225,3 +225,6 @@ impl WorkspaceActionBundle {
 
 #[cfg(test)]
 mod parity_tests;
+
+#[cfg(test)]
+mod live_rebind_tests;

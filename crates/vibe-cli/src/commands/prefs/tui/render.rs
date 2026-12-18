@@ -44,7 +44,7 @@ pub(crate) fn draw_live(
     .areas(area);
 
     render_status(status, buf, app);
-    render_body(body, buf, app, hits);
+    render_body(body, buf, app, hits, label);
     let save = label("apply", "Ctrl+S");
     let focus = label("focus", "Tab");
     render_footer(footer, buf, app, &save, &focus);
@@ -125,7 +125,13 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
 }
 
 /// The two-pane body: the page tree on the left, the open page on the right.
-fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
+fn render_body(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &mut PrefsApp,
+    hits: &mut HitMap,
+    label: &dyn Fn(&str, &str) -> String,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -143,7 +149,7 @@ fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitM
             hits.push(*rect, HitTarget::Row { pane: 0, index });
         }
     }
-    render_open_page(page_pane, buf, app, hits);
+    render_open_page(page_pane, buf, app, hits, label);
 }
 
 /// The flattened, scrollable, selectable page tree (PROP-041 §3 #tree-widget).
@@ -215,7 +221,13 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
 /// The open page's pane (PROP-041 §4 `#edit-form`). When a page is open, a
 /// themed titled panel frames the per-type edit form (built in
 /// [`PrefsApp::open_selected`]); when none, a hint nudges the user to open one.
-fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
+fn render_open_page(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &mut PrefsApp,
+    hits: &mut HitMap,
+    label: &dyn Fn(&str, &str) -> String,
+) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(if app.form_focused {
@@ -255,8 +267,8 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut
         return;
     }
     match app.form.as_mut() {
-        Some(form) => super::form::render::render_with_hits(
-            inner, buf, form, &app.prefs, &app.theme, app.lang, hits,
+        Some(form) => super::form::render::render_live(
+            inner, buf, form, &app.prefs, &app.theme, app.lang, hits, label,
         ),
         None => {
             let body = app.lang.tr(
@@ -374,4 +386,37 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, h
             style,
         );
     }
+}
+
+pub(super) fn footer_hint(
+    lang: crate::commands::tg_i18n::UiLang,
+    width: u16,
+    keys: &dyn Fn(&str, &str) -> String,
+) -> (String, String) {
+    let live = |text: &str| {
+        text.replace("Tab", &keys("focus", "Tab"))
+            .replace("Ctrl+S", &keys("apply", "Ctrl+S"))
+            .replace(" r ", &format!(" {} ", keys("reset", "r")))
+    };
+    let save = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+    let full = lang.tr(
+        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
+        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
+    );
+    let medium = lang.tr(
+        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change",
+        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить",
+    );
+    for hint in [full, medium] {
+        if Line::raw(live(hint)).width() <= usize::from(width) {
+            return (live(hint), live(save));
+        }
+    }
+    (
+        live(lang.tr(
+            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Edit",
+            " ↑↓ выбор · Ctrl+S сохр. · r сброс · ←/→ изм.",
+        )),
+        live(lang.tr("Ctrl+S Save", "Ctrl+S сохр.")),
+    )
 }

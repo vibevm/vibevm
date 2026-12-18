@@ -1,0 +1,255 @@
+#![deny(unsafe_code)]
+use super::{sync::sync_all_screen_keymaps, user_keymap::UserKeymapState, *};
+use crate::commands::{
+    tree::tui::theme::{PaletteName, Theme, Tier},
+    workspace_tui as ws,
+};
+use std::{fs, path::PathBuf};
+fn fixture(screen: Screen) -> (tempfile::TempDir, WorkspaceApp) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    let mut app = WorkspaceApp::new(screen, None, root, None, true);
+    app.lang = UiLang::En;
+    app.user_keymap = UserKeymapState::default_in_memory(&app.actions);
+    sync_all_screen_keymaps(&mut app);
+    if screen == Screen::Tree {
+        use crate::commands::tree::model::{
+            Boot, IndexLane, LaneState, PackageTree, Project, SCHEMA_VERSION,
+        };
+        app.tree = Some(crate::commands::tree::tui::state::App::new(PackageTree {
+            schema_version: SCHEMA_VERSION,
+            generated_at: None,
+            tool_version: None,
+            project: Project {
+                root: ".".into(),
+                name: None,
+                is_workspace: false,
+                self_coord: "g/test".into(),
+            },
+            roots: vec![],
+            packages: vec![],
+            boot: Boot {
+                renamed_anchors: vec![],
+                static_lane_name: "STATIC.md".into(),
+                static_md: None,
+                index_md: IndexLane {
+                    present: false,
+                    state: LaneState::Absent,
+                    error: None,
+                    path: Default::default(),
+                    static_pointer: None,
+                    entries: vec![],
+                },
+            },
+            in_place_specs: vec![],
+            diagnostics: vec![],
+        }));
+    }
+    if screen == Screen::Settings {
+        ws::settings_screen::activate(&mut app).unwrap();
+    }
+    (dir, app)
+}
+fn load(app: &mut WorkspaceApp, bindings: &[(&str, &str)]) {
+    let path = app.root.join("keymap.toml");
+    let mut data = String::from("schema = 1\n[bindings]\n");
+    for (addr, key) in bindings {
+        data.push_str(&format!("\"action://{addr}\" = [\"{key}\"]\n"));
+    }
+    fs::write(&path, data).unwrap();
+    app.user_keymap = UserKeymapState::from_path(path, &app.actions);
+    assert!(
+        app.user_keymap.issues().is_empty(),
+        "{bindings:?}: {:?}",
+        app.user_keymap.issues()
+    );
+    sync_all_screen_keymaps(app);
+}
+fn send(app: &mut WorkspaceApp, key: &str) {
+    let _ = ws::shell::handle(
+        &ws::shortcuts_view::event(vibe_actions::Key::parse(key).unwrap()).unwrap(),
+        app,
+    )
+    .unwrap();
+}
+fn draw(app: &mut WorkspaceApp) -> String {
+    ws::snapshot_headless(app, 200, 40, &[]).unwrap()
+}
+fn captured(app: &WorkspaceApp) -> bool {
+    ws::shell_dispatch::captures(app) || app.worktrees.has_blocking_overlay()
+}
+fn check(screen: Screen, addr: &str, old: &str, stale: &str) {
+    let (_dir, mut app) = fixture(screen);
+    let before = draw(&mut app);
+    assert!(before.contains(stale), "{addr}: {before}");
+    load(&mut app, &[(addr, "F12")]);
+    let after = draw(&mut app);
+    assert!(
+        after.contains("F12") && !after.contains(stale),
+        "{addr}: {after}"
+    );
+    send(&mut app, old);
+    assert!(!captured(&app), "{addr} still reacts to {old}");
+    send(&mut app, "F12");
+    assert!(captured(&app), "{addr} ignored F12");
+}
+macro_rules! screen_tests{($($test:ident,$screen:ident,$addr:literal,$key:literal,$text:literal;)*)=>{$(#[test] fn $test(){check(Screen::$screen,$addr,$key,$text);})*}}
+screen_tests! {
+ files,Files,"vibe.files/mkdir","F7","F7Mkdir";
+ commit,Commit,"vibe.commit/message","Ctrl+K","Ctrl+K: message";
+ log,Log,"vibe.log/filter","/","/: filter";
+ branches,Branches,"vibe.branches/menu","F2","F2: actions";
+ repos,Repos,"vibe.repos/filter","/","/ Filter";
+ network,Network,"vibe.network/filter","/","/ Filter";
+ contributions,Contribute,"vibe.contrib/filter","/","\n/ ";
+ tree,Tree,"vibe.tree/sort","F2","F2 sort";
+}
+#[test]
+fn worktrees() {
+    let (_dir, mut app) = fixture(Screen::Worktrees);
+    load(
+        &mut app,
+        &[
+            ("vibe.worktrees/menu", "F12"),
+            ("vibe.worktrees/remove", "Alt+M"),
+        ],
+    );
+    send(&mut app, "F2");
+    assert!(!captured(&app));
+    send(&mut app, "F12");
+    assert!(captured(&app));
+    let text = draw(&mut app);
+    assert!(
+        text.contains("F12") && !text.contains("F2 / F9") && text.contains("Alt+M"),
+        "{text}"
+    );
+}
+#[test]
+fn header() {
+    let (_dir, mut app) = fixture(Screen::Files);
+    load(&mut app, &[("core/search", "F12")]);
+    let text = draw(&mut app);
+    assert!(text.contains("F12 Search") && !text.contains("F1 Search"));
+    send(&mut app, "F1");
+    assert!(!app.omni.search.is_open());
+    send(&mut app, "F12");
+    assert!(app.omni.search.is_open());
+}
+#[test]
+fn settings() {
+    let (_dir, mut app) = fixture(Screen::Settings);
+    assert!(app.settings.as_mut().unwrap().select_search_target(
+        crate::commands::prefs::tui::settings::PAGE_KEYBOARD_TERMINAL_KEYS,
+        Some(crate::commands::tree::tui::settings::ui_prefs::KEYBOARD_HINT_DISMISSED)
+    ));
+    load(&mut app, &[("vibe.prefs/focus", "F12")]);
+    let text = draw(&mut app);
+    assert!(
+        text.contains("F12 Switch") && !text.contains("Tab Switch"),
+        "{text}"
+    );
+    let focus = |a: &WorkspaceApp| a.settings.as_ref().unwrap().form_focused;
+    let before = focus(&app);
+    send(&mut app, "Tab");
+    assert_eq!(focus(&app), before);
+    send(&mut app, "F12");
+    assert_ne!(focus(&app), before);
+}
+#[test]
+fn editors() {
+    for (md, addr, old, stale) in [
+        (true, "vibe.markdown.editor/view", "F3", "F3["),
+        (false, "vibe.editor/find", "F7", "7Find"),
+    ] {
+        let (_dir, mut app) = fixture(Screen::Files);
+        let path = app.root.join(if md { "notes.md" } else { "notes.txt" });
+        fs::write(&path, "hello").unwrap();
+        assert!(app.install_editor(ws::files_bridge::Origin::Files, path, None, md, false));
+        load(&mut app, &[(addr, "F12")]);
+        let text = draw(&mut app);
+        assert!(text.contains("F12") && !text.contains(stale), "{text}");
+        send(&mut app, "F9");
+        let menu = draw(&mut app);
+        assert!(
+            menu.contains("(F12)") && !menu.contains(&format!("({old}")),
+            "{menu}"
+        );
+        send(&mut app, "Esc");
+        let initial = draw(&mut app);
+        send(&mut app, old);
+        assert_eq!(initial, draw(&mut app));
+        send(&mut app, "F12");
+        assert_ne!(initial, draw(&mut app));
+    }
+}
+#[test]
+fn captures() {
+    let Some(dir) = std::env::var_os("VIBE_W2C_LABELS_CAPTURES").map(PathBuf::from) else {
+        return;
+    };
+    fs::create_dir_all(&dir).unwrap();
+    let mut index = String::from(
+        "# Live shortcut labels\n\nDefault and keymap.toml overrides: Search F1 → F12, Help ? → Alt+H, Mkdir F7 → Alt+M, Commit Ctrl+S → F7, Amend Alt+M → Alt+B, Commit and Push Ctrl+Shift+K → Alt+P.\n\n",
+    );
+    for (locale, lang) in [("en", UiLang::En), ("ru", UiLang::Ru)] {
+        for (level, tier) in [("T3", Tier::T3), ("T0", Tier::T0)] {
+            for (w, h) in [(120, 36), (80, 24)] {
+                for (name, screen) in [
+                    ("files", Screen::Files),
+                    ("menu", Screen::Files),
+                    ("commit", Screen::Commit),
+                ] {
+                    let (_root, mut app) = fixture(screen);
+                    app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+                    app.lang = lang;
+                    if name == "menu" {
+                        send(&mut app, "F9");
+                        send(&mut app, "Right");
+                    }
+                    if screen == Screen::Commit {
+                        app.commit.focus_message();
+                    }
+                    for stage in ["default", "rebound"] {
+                        if stage == "rebound" {
+                            load(
+                                &mut app,
+                                &[
+                                    ("core/search", "F12"),
+                                    ("core/shortcuts", "Alt+H"),
+                                    ("vibe.files/mkdir", "Alt+M"),
+                                    ("vibe.commit/commit", "F7"),
+                                    ("vibe.commit/amend", "Alt+B"),
+                                    ("vibe.commit/push", "Alt+P"),
+                                ],
+                            );
+                        }
+                        let raw = ws::snapshot_headless(&mut app, w, h, &[]).unwrap();
+                        // Hide only the temporary parent of the named fixture, keeping cell coordinates.
+                        let path = app.root.to_string_lossy();
+                        let frame = raw.replace(
+                            path.as_ref(),
+                            &format!("{:<width$}", "workspace", width = path.len()),
+                        );
+                        assert_eq!(frame.lines().count(), usize::from(h));
+                        assert!(frame.lines().all(|l|unicode_width::UnicodeWidthStr::width(l)==usize::from(w)));
+                        for leak in [
+                            "\x1b",
+                            "action://",
+                            "/tmp/",
+                            "+wtui",
+                            "vwt ",
+                            "TerminalKeyProbe",
+                        ] {
+                            assert!(!frame.contains(leak), "{leak}: {frame}");
+                        }
+                        let file = format!("{name}-{locale}-{level}-{w}x{h}-{stage}.txt");
+                        fs::write(dir.join(&file), frame).unwrap();
+                        index.push_str(&format!("- [{file}]({file})\n"));
+                    }
+                }
+            }
+        }
+    }
+    fs::write(dir.join("INDEX.md"), index).unwrap();
+}

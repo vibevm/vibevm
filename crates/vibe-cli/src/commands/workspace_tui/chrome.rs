@@ -265,7 +265,15 @@ impl WorkspaceApp {
             .into_iter()
             .enumerate()
         {
-            let hit = HitTarget::Key(KeyCode::Char((b'1' + i as u8) as char), M::SHIFT);
+            let (badge, hit) = binding(
+                [
+                    "screen.projects",
+                    "screen.bookmarks",
+                    "screen.contributions",
+                ][i],
+                &screen.key_badge(&self.layout_map),
+            );
+            let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
             let mut style = if self.active == screen {
                 active_selection(theme)
             } else {
@@ -277,11 +285,7 @@ impl WorkspaceApp {
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }
-            let text = format!(
-                "{} {}",
-                screen.key_badge(&self.layout_map),
-                screen.label(l, false)
-            );
+            let text = format!("{} {}", badge, screen.label(l, false));
             let (end, _) = buf.set_stringn(
                 x,
                 bar.y + 2,

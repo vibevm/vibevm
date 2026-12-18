@@ -71,6 +71,18 @@ pub(crate) fn render_with_hits(
     lang: UiLang,
     hits: &mut HitMap,
 ) {
+    render_live(area, buf, form, prefs, theme, lang, hits, &|_, k| k.into());
+}
+pub(crate) fn render_live(
+    area: Rect,
+    buf: &mut Buffer,
+    form: &Form,
+    prefs: &ResolvedPrefs,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
+    keys: &dyn Fn(&str, &str) -> String,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -178,7 +190,7 @@ pub(crate) fn render_with_hits(
         );
     }
     let y = area.y + content;
-    render_footer(area, y, form, theme, lang, buf);
+    render_footer(area, y, form, theme, lang, buf, keys);
     if y < area.bottom() {
         let width = Line::raw(format!(
             "{}{} ({})",
@@ -192,7 +204,7 @@ pub(crate) fn render_with_hits(
     }
     if y.saturating_add(2) < area.bottom() {
         let prefix = lang.tr(" ↑↓ move · ", " ↑↓ выбор · ");
-        let (_, label) = footer_hint(lang, area.width);
+        let (_, label) = super::super::render::footer_hint(lang, area.width, keys);
         let x = area.x + Line::raw(prefix).width().min(usize::from(area.width)) as u16;
         let width = Line::raw(label).width() as u16;
         if x.saturating_add(width) <= area.right() {
@@ -458,7 +470,15 @@ fn render_control(
 
 /// The write-layer selector + the keymap hint (PROP-041 §4 `#write-layer-choice`,
 /// §8 `#commands-are-actions`'s footer convention).
-fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, buf: &mut Buffer) {
+fn render_footer(
+    area: Rect,
+    y: u16,
+    form: &Form,
+    theme: &Theme,
+    lang: UiLang,
+    buf: &mut Buffer,
+    keys: &dyn Fn(&str, &str) -> String,
+) {
     if y >= area.y + area.height {
         return;
     }
@@ -478,34 +498,10 @@ fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, b
         write_line(area, next, status, theme.accent(), buf);
     }
     if next.saturating_add(1) < area.y + area.height {
-        let (hint, _) = footer_hint(lang, area.width);
-        let hint = super::super::render::footer_separators(theme, hint);
+        let (hint, _) = super::super::render::footer_hint(lang, area.width, keys);
+        let hint = super::super::render::footer_separators(theme, &hint);
         write_line(area, next + 1, &hint, theme.key_desc(), buf);
     }
-}
-
-fn footer_hint(lang: UiLang, width: u16) -> (&'static str, &'static str) {
-    let save = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
-    let full = lang.tr(
-        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
-        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
-    );
-    let medium = lang.tr(
-        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change",
-        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить",
-    );
-    for hint in [full, medium] {
-        if Line::raw(hint).width() <= usize::from(width) {
-            return (hint, save);
-        }
-    }
-    (
-        lang.tr(
-            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Edit",
-            " ↑↓ выбор · Ctrl+S сохр. · r сброс · ←/→ изм.",
-        ),
-        lang.tr("Ctrl+S Save", "Ctrl+S сохр."),
-    )
 }
 
 /// The one-line descriptor for a layer (mirrors the role-marker wording, short).

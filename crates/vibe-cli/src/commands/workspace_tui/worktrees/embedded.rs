@@ -39,9 +39,9 @@ impl WorkspaceApp {
                 "{} [{}]",
                 w.model.nodes[i].display_coordinate(),
                 if w.dual.link.linked {
-                    "linked"
+                    "linked".to_owned()
                 } else {
-                    "unlinked · F3 relink"
+                    format!("unlinked · {} relink", w.shortcut("relink", "F3"))
                 }
             )
         });

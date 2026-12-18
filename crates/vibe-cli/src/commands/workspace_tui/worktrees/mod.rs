@@ -23,7 +23,7 @@ mod slot_bridge;
 mod tests_actions;
 #[cfg(test)]
 mod tests_merge_modal;
-pub(super) use actions::{WorktreeJobRequest, format_keybar};
+pub(super) use actions::WorktreeJobRequest;
 mod bindings;
 mod bricks;
 mod embedded;
