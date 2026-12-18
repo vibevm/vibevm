@@ -318,6 +318,12 @@ pub(crate) fn run_uninstall(
         owned
     };
     let mut removal = mcp::preflight_unregister_global_package(ctx, &args.package, &agents)?;
+    // Even a partial removal edits another client's configuration.
+    if ctx.is_json() && !ctx.explicit_consent(args.assume_yes) {
+        bail!(
+            "`--json` does not imply consent for `vibe uninstall`; re-run with `--assume-yes` or `--unattended` to uninstall non-interactively"
+        );
+    }
     mcp::unregister_global_package(&mut removal)?;
     if !mcp::removes_global_package(&removal) {
         return mcp::report_global_uninstall(ctx, &removal);

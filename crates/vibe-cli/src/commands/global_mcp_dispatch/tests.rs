@@ -196,6 +196,48 @@ impl Harness {
     }
 }
 
+const PACKAGE: &str = "mcp:ai.lev/fpf";
+
+fn confirmed_removal(agent: &str) -> [&str; 7] {
+    [
+        "uninstall",
+        "-g",
+        PACKAGE,
+        "--agent",
+        agent,
+        "--assume-yes",
+        "--json",
+    ]
+}
+
+#[test]
+fn json_without_consent_preserves_partial_and_final_registrations() {
+    let h = Harness::new();
+    h.seed("fpf", "1.0.0");
+    h.install("codex,cursor");
+    let paths = [
+        h.config(Agent::Codex),
+        h.receipt(Agent::Codex),
+        h.config(Agent::Cursor),
+        h.receipt(Agent::Cursor),
+        h.user_project().join(Lockfile::FILENAME),
+        h.slot("1.0.0"),
+    ];
+    let snapshot = || paths.each_ref().map(|path| fs::read(path).unwrap());
+    let before = snapshot();
+    for flags in [&["--agent", "codex"][..], &["--agent", "all"], &[]] {
+        let mut args = vec!["uninstall", "-g", PACKAGE, "--json"];
+        args.extend_from_slice(flags);
+        let error = h.run(&args).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("`--json` does not imply consent")
+        );
+        assert_eq!(snapshot(), before);
+    }
+}
+
 #[test]
 #[specmark::verifies(
     "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#REG-GLOBAL-SELECTIVE-REMOVAL"
@@ -207,16 +249,7 @@ fn selected_agent_removes_both_servers_retains_other_agent_and_last_removes_slot
     harness.install("cursor");
     let cursor_before = fs::read(harness.config(Agent::Cursor)).unwrap();
     assert!(!harness.removal_deletes_package(&[Agent::Codex]));
-    harness
-        .run(&[
-            "uninstall",
-            "-g",
-            "mcp:ai.lev/fpf",
-            "--agent",
-            "codex",
-            "--json",
-        ])
-        .unwrap();
+    harness.run(&confirmed_removal("codex")).unwrap();
     assert!(harness.names(Agent::Codex).is_empty());
     assert_eq!(harness.names(Agent::Cursor), ["a", "b"]);
     assert_eq!(
@@ -225,16 +258,7 @@ fn selected_agent_removes_both_servers_retains_other_agent_and_last_removes_slot
     );
     assert!(harness.slot("1.0.0").exists());
     assert!(harness.removal_deletes_package(&[Agent::Cursor]));
-    harness
-        .run(&[
-            "uninstall",
-            "-g",
-            "mcp:ai.lev/fpf",
-            "--agent",
-            "cursor",
-            "--json",
-        ])
-        .unwrap();
+    harness.run(&confirmed_removal("cursor")).unwrap();
     assert!(!harness.slot("1.0.0").exists());
     assert!(!harness.receipt(Agent::Cursor).exists());
 }
@@ -244,14 +268,14 @@ fn explicit_all_json_unattended_and_assume_yes_remove_every_owned_registration()
     let harness = Harness::new();
     harness.seed("fpf", "1.0.0");
     for flags in [
-        vec!["--agent", "all", "--json"],
-        vec!["--json"],
+        vec!["--agent", "all", "--assume-yes", "--json"],
+        vec!["--assume-yes", "--json"],
         vec!["--unattended", "--json"],
         vec!["--assume-yes", "--quiet"],
     ] {
         harness.install("codex");
         harness.install("cursor");
-        let mut args = vec!["uninstall", "-g", "mcp:ai.lev/fpf"];
+        let mut args = vec!["uninstall", "-g", PACKAGE];
         args.extend(flags);
         harness.run(&args).unwrap();
         assert!(harness.names(Agent::Codex).is_empty());
@@ -311,14 +335,7 @@ fn final_package_guard_failure_restores_exact_config_and_receipt_bytes() {
         .materialization = Materialization::InPlace;
     lock.write(lock_path).unwrap();
     let error = harness
-        .run(&[
-            "uninstall",
-            "-g",
-            "mcp:ai.lev/fpf",
-            "--agent",
-            "codex",
-            "--json",
-        ])
+        .run(&["uninstall", "-g", PACKAGE, "--agent", "codex", "--quiet"])
         .unwrap_err();
     assert!(format!("{error:#}").contains("materialised in-place"));
     assert_eq!(fs::read(harness.config(Agent::Codex)).unwrap(), config);
@@ -333,14 +350,7 @@ fn quiet_human_subset_retains_referenced_package() {
     harness.install("codex");
     harness.install("cursor");
     harness
-        .run(&[
-            "uninstall",
-            "-g",
-            "mcp:ai.lev/fpf",
-            "--agent",
-            "codex",
-            "--quiet",
-        ])
+        .run(&["uninstall", "-g", PACKAGE, "--agent", "codex", "--quiet"])
         .unwrap();
     assert!(harness.names(Agent::Codex).is_empty());
     assert_eq!(harness.names(Agent::Cursor), ["a", "b"]);
@@ -492,16 +502,7 @@ fn explicit_agent_subset_selects_only_named_clients() {
     assert_eq!(harness.names(Agent::Codex), ["a", "b"]);
     assert_eq!(harness.names(Agent::Cursor), ["a", "b"]);
     assert!(!harness.config(Agent::QwenCode).exists());
-    harness
-        .run(&[
-            "uninstall",
-            "-g",
-            "mcp:ai.lev/fpf",
-            "--agent",
-            "cursor,codex",
-            "--json",
-        ])
-        .unwrap();
+    harness.run(&confirmed_removal("cursor,codex")).unwrap();
     assert!(!harness.slot("1.0.0").exists());
 }
 
