@@ -188,6 +188,40 @@ fn english_keybar_keeps_rebound_keys_and_words_whole() {
 
 #[cfg(test)]
 #[test]
+fn russian_keybar_uses_whole_labels_with_default_and_rebound_keys() {
+    for rebound in [false, true] {
+        for width in [80, 120] {
+            check_bar(
+                UiLang::Ru,
+                width,
+                rebound,
+                [
+                    "Поиск",
+                    "Меню",
+                    "Просм",
+                    "Правка",
+                    "Копия",
+                    "Перен",
+                    "Папка",
+                    "Удал",
+                    "Верх",
+                    "Выход",
+                ],
+            );
+        }
+        check_bar(
+            UiLang::Ru,
+            60,
+            rebound,
+            [
+                "Иск", "Меню", "Вид", "Прав", "Коп", "Пер", "Кат", "Уд", "Верх", "Вых",
+            ],
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn mkdir_rebind_updates_bar_menu_and_input_without_remapping_menu_commands() {
     use crate::commands::tree::tui::settings::{TreeSettings, ui_prefs::read_ui_prefs};
     use ratatui_core::{buffer::Buffer, layout::Rect};

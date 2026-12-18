@@ -52,14 +52,36 @@ fn perms(mode: u32) -> String {
     }
     text
 }
-fn keybar_slots(keys: &[String; 10], width: u16) -> [(&'static str, u16); 10] {
+fn keybar_slots(lang: UiLang, keys: &[String; 10], width: u16) -> [(&'static str, u16); 10] {
     use ratatui_core::text::Span;
-    let primary = [
-        "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn", "Quit",
-    ];
-    let short = [
-        "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Bar", "Quit",
-    ];
+    let (primary, short) = match lang {
+        UiLang::En => (
+            [
+                "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn",
+                "Quit",
+            ],
+            [
+                "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Bar", "Quit",
+            ],
+        ),
+        UiLang::Ru => (
+            [
+                "Поиск",
+                "Меню",
+                "Просм",
+                "Правка",
+                "Копия",
+                "Перен",
+                "Папка",
+                "Удал",
+                "Верх",
+                "Выход",
+            ],
+            [
+                "Иск", "Меню", "Вид", "Прав", "Коп", "Пер", "Кат", "Уд", "Верх", "Вых",
+            ],
+        ),
+    };
     let key_widths = keys.each_ref().map(|key| Span::raw(key.as_str()).width());
     let available = usize::from(width).saturating_sub(key_widths.iter().sum());
     let labels = [primary, short]
@@ -305,7 +327,10 @@ impl FileManagerWidget {
         ]
         .map(|id| self.shortcut(id));
         let mut x = bar.x;
-        for (i, (label, width)) in keybar_slots(&shortcuts, bar.width).into_iter().enumerate() {
+        for (i, (label, width)) in keybar_slots(lang, &shortcuts, bar.width)
+            .into_iter()
+            .enumerate()
+        {
             if width == 0 {
                 continue;
             }
