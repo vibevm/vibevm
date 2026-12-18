@@ -301,7 +301,7 @@ rename Shift+F6
 create F7,n,Ctrl+N
 remove F8,d
 purge Shift+F8,Shift+Delete
-commit.dialog C,Ctrl+K
+commit.dialog C
 merge m
 undo Ctrl+Z
 recover unbound

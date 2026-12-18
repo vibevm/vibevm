@@ -52,7 +52,8 @@ fn groups_ranking_aliases_and_languages() {
     );
     let results = ["ctrl+k", "ctrl k", "^k"].map(|q| {
         find(v, q);
-        assert_eq!(v.selected().unwrap().group, 0);
+        assert_eq!(v.selected().unwrap().group, 1);
+        assert_eq!(v.selected().unwrap().addr.name(), "commit");
         v.rows
             .iter()
             .map(|r| match r {

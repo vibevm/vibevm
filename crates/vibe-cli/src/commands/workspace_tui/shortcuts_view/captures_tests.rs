@@ -59,7 +59,7 @@ fn frames_and_public_labels() {
                     ("no-match", "zzzzz"),
                     ("press-keys", ""),
                     ("disabled", "Local Cache"),
-                    ("shadow", "ctrl+k"),
+                    ("shadow", ""),
                     ("read-only", "ctrl+x"),
                 ] {
                     app.active = if case == "read-only" {
@@ -72,7 +72,7 @@ fn frames_and_public_labels() {
                     match case {
                         "press-keys" => send(&mut app, Event::Key(KeyEvent::new(K::Tab, M::NONE))),
                         "disabled" => select(&mut app.help.modal, "core", "cache"),
-                        "shadow" => select(&mut app.help.modal, "vibe.worktrees", "commit.dialog"),
+                        "shadow" => select(&mut app.help.modal, "core", "search"),
                         "read-only" => select(&mut app.help.modal, "vibe.files", "preview"),
                         _ => {}
                     }

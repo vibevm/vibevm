@@ -157,10 +157,6 @@ impl WorkspaceActionBundle {
     }
     pub fn shadow_note(&self, addr: &ActionAddr, lang: UiLang) -> Option<String> {
         let (en, ru) = match (addr.group(), addr.name()) {
-            ("vibe.worktrees", "commit.dialog") => (
-                "Ctrl+K opens Commit instead",
-                "Ctrl+K открывает экран коммита",
-            ),
             ("vibe.worktrees", "remove") => (
                 "d removes a clean leaf; use F8",
                 "d удаляет чистый лист; используйте F8",

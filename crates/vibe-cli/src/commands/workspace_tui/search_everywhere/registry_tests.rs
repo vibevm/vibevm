@@ -105,7 +105,8 @@ fn complete_order_and_bilingual_ranking() {
                 let actual = ids(s);
                 assert!(!actual.is_empty());
                 assert_eq!(actual, *expected.get_or_insert(actual.clone()));
-                assert_eq!(s.matches[0].item.catalog().unwrap().group, 0);
+                assert_eq!(s.matches[0].item.catalog().unwrap().group, 1);
+                assert_eq!(actual[0].name(), "commit");
             }
             s.query.clear();
             s.refresh();
@@ -157,7 +158,6 @@ fn chord_matches_only_exact_then_extra_modifiers() {
         assert_eq!(
             bindings,
             [
-                "Ctrl+K",
                 "Ctrl+K",
                 "Ctrl+K",
                 "Ctrl+K",

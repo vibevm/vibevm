@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind as M};
@@ -81,11 +82,10 @@ impl WorkspaceApp {
         }
         if !self.is_selector()
             && !self.embedded_focused()
-            && (k.code == K::Char('C')
-                && !k
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                || matches!(k.code, K::Char('k' | 'K')) && k.modifiers == KeyModifiers::CONTROL)
+            && k.code == K::Char('C')
+            && !k
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
             if let Some(i) = self.worktrees.cursor() {
                 let path = &self.worktrees.model.nodes[i].key.path;

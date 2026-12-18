@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -182,8 +183,6 @@ fn p4b4_worktrees_shift_c_opens_commit_selected_and_commits_only_checked_file() 
     assert_eq!(git(&f.a, &["diff", "--name-only"])?, "a.txt");
     assert!(git(&f.a, &["diff", "--cached", "--name-only"])?.is_empty());
     let _ = app.worktree_key(KeyEvent::new(K::Char('k'), KeyModifiers::CONTROL));
-    assert!(app.worktrees.commit_modal.is_some());
-    press(&mut app, K::Esc);
     assert!(app.worktrees.commit_modal.is_none());
     Ok(())
 }
