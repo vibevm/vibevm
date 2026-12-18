@@ -76,12 +76,21 @@ pub(super) struct SourceEditor {
 }
 impl SourceEditor {
     pub(super) fn open(
-        mut file: std::fs::File,
+        file: std::fs::File,
         size: u64,
         path: &Path,
         lang: UiLang,
         prefs: EditorPrefs,
     ) -> anyhow::Result<Self> {
+        Self::open_with_bytes(file, size, path, lang, prefs).map(|(editor, _)| editor)
+    }
+    pub(super) fn open_with_bytes(
+        mut file: std::fs::File,
+        size: u64,
+        path: &Path,
+        lang: UiLang,
+        prefs: EditorPrefs,
+    ) -> anyhow::Result<(Self, Vec<u8>)> {
         let mut bytes = Vec::new();
         file.by_ref().take(8192).read_to_end(&mut bytes)?;
         let plain =
@@ -97,13 +106,8 @@ impl SourceEditor {
             .read_to_end(&mut bytes)?;
         anyhow::ensure!(bytes.len() as u64 == size, "File changed while opening");
         let doc = TextDocument::from_bytes(&bytes, Some(path.to_owned()));
-        Ok(Self::from_document(
-            doc,
-            path.display().to_string(),
-            lang,
-            prefs,
-            plain,
-        ))
+        let editor = Self::from_document(doc, path.display().to_string(), lang, prefs, plain);
+        Ok((editor, bytes))
     }
     pub(super) fn from_document(
         doc: TextDocument,

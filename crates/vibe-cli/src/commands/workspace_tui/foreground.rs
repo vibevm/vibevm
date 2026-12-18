@@ -1,4 +1,6 @@
 //! Foreground commands run only after rat-salsa has restored the terminal.
+#![deny(unsafe_code)]
+use super::file_edit_session::history;
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use std::process::Command;
@@ -20,9 +22,10 @@ impl ForegroundRequest {
         } else {
             None
         };
-        let mut cmd = match self {
+        let sink = app.history_sink.as_ref();
+        match self {
             Self::Login(action) => {
-                return tg::executor::execute(&action, &app.root, app.offline).map(|_| ());
+                tg::executor::execute(&action, &app.root, app.offline).map(|_| ())
             }
             Self::Agent(path) => {
                 let ctx = crate::output::Context::from_flags(
@@ -32,14 +35,16 @@ impl ForegroundRequest {
                     false,
                     crate::cli::AgentModeArg::Auto,
                 );
-                let exit = crate::commands::wt::agent::run_picker(
-                    &ctx,
-                    &path,
-                    &vibe_wt::WtEnv::from_process(),
-                    app.offline,
-                )?;
-                anyhow::ensure!(exit == 0, "agent exited with status {exit}");
-                return Ok(());
+                history::shell(sink, &path, "agent", || {
+                    let exit = crate::commands::wt::agent::run_picker(
+                        &ctx,
+                        &path,
+                        &vibe_wt::WtEnv::from_process(),
+                        app.offline,
+                    )?;
+                    anyhow::ensure!(exit == 0, "agent exited with status {exit}");
+                    Ok(())
+                })
             }
             Self::Subshell(dir) => {
                 let (var, default) = if cfg!(windows) {
@@ -48,8 +53,8 @@ impl ForegroundRequest {
                     ("SHELL", "/bin/sh")
                 };
                 let mut cmd = Command::new(program_setting(&[var], default));
-                cmd.current_dir(dir);
-                cmd
+                cmd.current_dir(&dir);
+                history::shell(sink, &dir, "subshell", || run_command(&mut cmd))
             }
             Self::Editor(path) | Self::EditorAt(path, _) => {
                 let value = program_setting(
@@ -76,17 +81,21 @@ impl ForegroundRequest {
                 {
                     cmd.arg(format!("+{n}"));
                 }
-                if !path.try_exists()? {
-                    file_edit_session::parent(&path)?;
-                    std::fs::File::create_new(&path)?;
-                }
-                cmd.arg(path);
-                cmd
+                history::editor(sink, &path, || {
+                    if !path.try_exists()? {
+                        file_edit_session::parent(&path)?;
+                        std::fs::File::create_new(&path)?;
+                    }
+                    cmd.arg(&path);
+                    run_command(&mut cmd)
+                })
             }
-        };
-        anyhow::ensure!(cmd.status()?.success(), "foreground command failed");
-        Ok(())
+        }
     }
+}
+fn run_command(cmd: &mut Command) -> Result<()> {
+    anyhow::ensure!(cmd.status()?.success(), "foreground command failed");
+    Ok(())
 }
 
 fn program_setting(names: &[&str], default: &str) -> std::ffi::OsString {

@@ -9,6 +9,7 @@ use crate::commands::tree::tui::ui::{
     MarkdownEditor, MarkdownEditorConfig,
     editor::{EditorPosition, EncodeError, EncodingInfo, Eol, NavLocation, encoding},
 };
+pub(super) mod history;
 use SessionEditor::*;
 use anyhow::ensure;
 pub(super) enum SessionEditor {
@@ -48,8 +49,9 @@ impl FileEditSession {
             regular(&fs::symlink_metadata(&path)?)?;
             let file = options().read(true).open(&path)?;
             let stamp = regular(&file.metadata()?)?;
-            let editor = SourceEditor::open(file, stamp.0, &path, lang, app.editor_prefs)?;
-            editor.document().notify_opened(app.history_sink.as_ref());
+            let (editor, raw) =
+                SourceEditor::open_with_bytes(file, stamp.0, &path, lang, app.editor_prefs)?;
+            history::opened(app.history_sink.as_ref(), &path, raw.into());
             (
                 Source(Box::new(editor)),
                 Some(stamp),
@@ -58,17 +60,8 @@ impl FileEditSession {
                 "",
             )
         } else {
-            let (snapshot, (text, info, eol, trailing)) = match fs::symlink_metadata(&path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    (None, file_edit_prompt::read_markdown(std::io::empty())?)
-                }
-                m => {
-                    regular(&m?)?;
-                    let file = options().read(true).open(&path)?;
-                    let stamp = regular(&file.metadata()?)?;
-                    (Some(stamp), file_edit_prompt::read_markdown(file)?)
-                }
-            };
+            let (snapshot, (text, info, eol, trailing)) =
+                history::open_markdown(&path, app.history_sink.as_ref())?;
             let config =
                 MarkdownEditorConfig::document(path.display().to_string(), lang).with_base_dir(dir);
             let mut editor = MarkdownEditor::with_config(&text, config);
@@ -120,28 +113,27 @@ impl FileEditSession {
             }
         }
         .map_err(|err| anyhow::anyhow!(encode_notice(err, lang)))?;
+        let bytes: std::sync::Arc<[u8]> = bytes.into();
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
         temp.write_all(&bytes)?;
         temp.flush()?;
         temp.as_file().sync_all()?;
         if let Some(stamp) = self.snapshot {
             let m = fs::symlink_metadata(&self.path)?;
-            ensure!(
-                regular(&m)? == stamp,
-                "File changed externally; save refused"
-            );
+            if regular(&m)? != stamp {
+                history::conflict(sink, &self.path);
+                anyhow::bail!("File changed externally; save refused");
+            }
             temp.as_file().set_permissions(m.permissions())?;
             temp.persist(&self.path)?;
         } else {
             temp.persist_noclobber(&self.path)?;
         }
+        history::saved(sink, &self.path, bytes);
         self.snapshot = Some(regular(&fs::symlink_metadata(&self.path)?)?);
         match &mut self.editor {
             Markdown(e) => e.mark_saved(),
-            Source(e) => {
-                e.mark_saved();
-                e.document().notify_saved(sink);
-            }
+            Source(e) => e.mark_saved(),
         }
         Ok(())
     }
