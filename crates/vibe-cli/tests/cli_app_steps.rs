@@ -372,8 +372,18 @@ fn a_step_list_plans_installs_fails_resumes_and_restarts() {
 
     // --from-step restarts at a named step; an unknown id is refused.
     fs::write(package.join("FAIL"), "").unwrap();
-    failed(&fixture.app(&user, &["install", "-g"], name, &[]));
-    let error = failed(&fixture.app(&user, &["install", "-g"], name, &["--from-step", "nope"]));
+    let before = fixture.log();
+    common::app_registry::assert_drift_noop(&user, || {
+        fixture.app(&user, &["install", "-g"], name, &["--json"])
+    });
+    assert_eq!(fixture.log(), before);
+    failed(&fixture.app(&user, &["install", "-g"], name, &["--refresh"]));
+    let error = failed(&fixture.app(
+        &user,
+        &["install", "-g"],
+        name,
+        &["--refresh", "--from-step", "nope"],
+    ));
     assert!(error.contains("names no step"), "{error}");
     fs::remove_file(package.join("FAIL")).unwrap();
     let before = fixture.log();
@@ -474,7 +484,17 @@ fn the_log_mode_decides_what_child_output_reaches_the_terminal() {
 
     // A failing step shows its log tail before the error names the step.
     fs::write(package.join("FAIL"), "").unwrap();
-    let failure = fixture.app(&user, &["install", "-g"], name, &["--log", "quiet"]);
+    let before = fixture.log();
+    common::app_registry::assert_drift_noop(&user, || {
+        fixture.app(&user, &["install", "-g"], name, &["--json"])
+    });
+    assert_eq!(fixture.log(), before);
+    let failure = fixture.app(
+        &user,
+        &["install", "-g"],
+        name,
+        &["--refresh", "--log", "quiet"],
+    );
     let error = failed(&failure);
     let log = named_log(&error);
     assert!(
@@ -493,7 +513,7 @@ fn the_log_mode_decides_what_child_output_reaches_the_terminal() {
     );
 
     // --json keeps its one envelope and says nothing of the tail.
-    let envelope = fixture.app(&user, &["install", "-g"], name, &["--json"]);
+    let envelope = fixture.app(&user, &["install", "-g"], name, &["--refresh", "--json"]);
     let json_error = failed(&envelope);
     assert!(!json_error.contains("✗ build"), "{json_error}");
     assert!(json_error.contains("step_failed"), "{json_error}");
@@ -670,17 +690,17 @@ fn deferred_reinstall_preserves_existing_receipt_payload_and_foreign_command() {
         format!("{original}needs=['command:vibe-fixture-missing']\n"),
     )
     .unwrap();
-    let output = fixture.app(
-        &user,
-        &["install", "-g"],
-        "org.example/protected",
-        &[
-            "--on-missing-command=defer",
-            "--json",
-            "--unattended",
-            "--force",
-        ],
-    );
+    let mut args = vec![
+        "--on-missing-command=defer",
+        "--json",
+        "--unattended",
+        "--force",
+    ];
+    common::app_registry::assert_drift_noop(&user, || {
+        fixture.app(&user, &["install", "-g"], "org.example/protected", &args)
+    });
+    args.push("--refresh");
+    let output = fixture.app(&user, &["install", "-g"], "org.example/protected", &args);
     assert_eq!(output.status.code(), Some(2), "{}", failed(&output));
     let (_, envelope) = common::fake_agent::refused(&output);
     assert_eq!(envelope["code"], "prerequisite_deferred");

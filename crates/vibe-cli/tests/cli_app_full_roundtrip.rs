@@ -290,20 +290,27 @@ fn journey(json_encoding: bool) {
     changed["intent"]["features"] = value!(["extra"]);
     assert_installed(&b, FIRST, &changed, &b_data, true);
     let repair_cwd = changed_cwd(&b, "repair-cwd");
-    let repaired = json(&b.vibe_in(
-        &repair_cwd,
-        &[
-            "install",
-            "-g",
-            "org.example/full-roundtrip@=1.0.0",
-            "--force",
-            "--registry",
-            b.registry().to_str().unwrap(),
-            "--offline",
-            "--unattended",
-            "--json",
-        ],
-    ));
+    // The recipe appends to executions inside the package, changing its digest.
+    let registry = b.registry();
+    let mut repair = vec![
+        "install",
+        "-g",
+        "org.example/full-roundtrip@=1.0.0",
+        "--force",
+        "--registry",
+        registry.to_str().unwrap(),
+        "--offline",
+        "--unattended",
+        "--json",
+    ];
+    common::app_registry::assert_drift_noop(&b.user, || b.vibe_in(&repair_cwd, &repair));
+    assert_installed(&b, FIRST, &changed, &b_data, true);
+    assert_eq!(
+        fs::read_to_string(first_source.join("executions")).unwrap(),
+        "run\nrun\n"
+    );
+    repair.push("--refresh");
+    let repaired = json(&b.vibe_in(&repair_cwd, &repair));
     assert_eq!(repaired["ok"], true);
     assert_installed(&b, FIRST, &changed, &b_data, true);
     assert_eq!(

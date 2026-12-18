@@ -155,6 +155,25 @@ pub fn failed(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// A changed package at the installed version needs explicit consent, even with --force.
+pub fn assert_drift_noop(user: &UserScratch, install_json: impl FnOnce() -> Output) {
+    let index = user.settings.join("applications/index.json");
+    let before = fs::read(&index).unwrap();
+    let output = install_json();
+    let report = json(&output);
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["status"], "noop");
+    assert_eq!(report["unchanged"], true);
+    assert_eq!(report["warning"], "same_version_digest_drift");
+    assert_eq!(report["remediation"], "--refresh");
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        warning.contains("Installation left untouched") && warning.contains("--refresh"),
+        "{warning}"
+    );
+    assert_eq!(fs::read(index).unwrap(), before);
+}
+
 pub fn json(output: &Output) -> Value {
     serde_json::from_str(&ok(output)).unwrap()
 }

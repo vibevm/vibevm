@@ -314,7 +314,8 @@ fn source_build_installs_runs_caches_fails_visibly_and_uninstalls() {
         "echo RECIPE >> '{}'\nmkdir -p \"$VIBE_OUT/partial\"\nexit 3\n",
         fixture.log.display()
     ));
-    let error = failed(&fixture.install(&user, &[]));
+    common::app_registry::assert_drift_noop(&user, || fixture.install(&user, &["--json"]));
+    let error = failed(&fixture.install(&user, &["--refresh"]));
     assert!(error.contains("exited with code 3"), "{error}");
     assert!(error.contains("kept for inspection"), "{error}");
     let build_root = user.settings.join("cache/app-work");
@@ -340,7 +341,8 @@ fn source_build_installs_runs_caches_fails_visibly_and_uninstalls() {
     fixture.recipe(&good_recipe(&fixture.log));
     fixture.manifest(&"0".repeat(64));
     let log_before = fixture.log();
-    let error = failed(&fixture.install(&user, &[]));
+    common::app_registry::assert_drift_noop(&user, || fixture.install(&user, &["--json"]));
+    let error = failed(&fixture.install(&user, &["--refresh"]));
     assert!(
         error.contains("does not match its declared sha256"),
         "{error}"
