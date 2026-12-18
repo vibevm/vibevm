@@ -586,6 +586,8 @@ mod tests;
 
 #[cfg(test)]
 mod tests_header_and_shell;
+#[cfg(test)]
+mod ui_architecture_tests;
 
 #[cfg(test)]
 mod tests_return_stack;

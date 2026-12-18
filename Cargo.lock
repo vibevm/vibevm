@@ -7042,6 +7042,7 @@ dependencies = [
  "sha2 0.10.9",
  "signal-hook",
  "smallvec",
+ "syn 2.0.117",
  "tar",
  "tempfile",
  "thiserror 2.0.18",

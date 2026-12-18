@@ -186,6 +186,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+syn.workspace = true
 ring.workspace = true
 vibe-template.workspace = true
 walkdir.workspace = true
