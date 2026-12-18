@@ -14,67 +14,67 @@ pub(super) enum Overlay {
     Goto(String),
 }
 
-const ACTIONS: &[(&str, &str, K, M)] = &[
+const ACTIONS: &[(&str, &str, &str, K, M)] = &[
+    ("save", "Save", "Сохранить", K::F(2), M::NONE),
+    ("find", "Find", "Поиск", K::F(7), M::NONE),
+    ("replace", "Replace", "Замена", K::Char('r'), M::CONTROL),
     (
-        "Save (F2 / Ctrl+S)",
-        "Сохранить (F2 / Ctrl+S)",
-        K::F(2),
-        M::NONE,
-    ),
-    (
-        "Find (F7 / Ctrl+F)",
-        "Поиск (F7 / Ctrl+F)",
-        K::F(7),
-        M::NONE,
-    ),
-    (
-        "Replace (Ctrl+R)",
-        "Замена (Ctrl+R)",
-        K::Char('r'),
-        M::CONTROL,
-    ),
-    (
-        "Go to line (Ctrl+G)",
-        "Перейти к строке (Ctrl+G)",
+        "goto",
+        "Go to line",
+        "Перейти к строке",
         K::Char('g'),
         M::CONTROL,
     ),
     (
-        "Duplicate line (Ctrl+D)",
-        "Дублировать строку (Ctrl+D)",
+        "duplicate",
+        "Duplicate line",
+        "Дублировать строку",
         K::Char('d'),
         M::CONTROL,
     ),
-    ("Back (Alt+Left)", "Назад (Alt+Left)", K::Left, M::ALT),
+    ("back", "Back", "Назад", K::Left, M::ALT),
+    ("forward", "Forward", "Вперёд", K::Right, M::ALT),
     (
-        "Forward (Alt+Right)",
-        "Вперёд (Alt+Right)",
-        K::Right,
-        M::ALT,
-    ),
-    (
-        "Last edit location (Alt+E)",
-        "Место последней правки (Alt+E)",
+        "last",
+        "Last edit location",
+        "Место последней правки",
         K::Char('e'),
         M::ALT,
     ),
-    ("Next mode (F3)", "Следующий режим (F3)", K::F(3), M::NONE),
-    ("Toggle Split (F4)", "Режим Split (F4)", K::F(4), M::NONE),
+    ("view", "Next mode", "Следующий режим", K::F(3), M::NONE),
+    ("split", "Toggle Split", "Режим Split", K::F(4), M::NONE),
     (
-        "Toggle width (Alt+Z)",
-        "Ширина колонки (Alt+Z)",
+        "width",
+        "Toggle width",
+        "Ширина колонки",
         K::Char('z'),
         M::ALT,
     ),
     (
-        "Toggle Telegram (Alt+T)",
-        "Режим Telegram (Alt+T)",
+        "telegram",
+        "Toggle Telegram",
+        "Режим Telegram",
         K::Char('t'),
         M::ALT,
     ),
 ];
 
+pub(super) fn shortcut(map: &vibe_actions::Keymap, id: &str) -> String {
+    let addr = vibe_actions::ActionAddr::new("vibe.markdown.editor", id).expect("Markdown action");
+    map.primary_label(&addr).unwrap_or_else(|| "—".into())
+}
+
 impl MarkdownEditor {
+    pub(crate) fn owns_dialog_key(&self, key: KeyEvent) -> bool {
+        match self.overlay {
+            Overlay::Closed => {
+                self.search.open && matches!(key.code, K::Esc | K::Enter | K::Tab | K::Backspace)
+            }
+            Overlay::Actions(_) => matches!(key.code, K::Esc | K::Up | K::Down | K::Enter),
+            Overlay::Goto(_) => true,
+        }
+    }
+
     pub(super) fn overlay_key(&mut self, key: KeyEvent) -> Option<EditorOutcome> {
         match &mut self.overlay {
             Overlay::Closed => match key.code {
@@ -89,7 +89,7 @@ impl MarkdownEditor {
                 K::Down => *selected = (*selected + 1) % ACTIONS.len(),
                 K::Up => *selected = (*selected + ACTIONS.len() - 1) % ACTIONS.len(),
                 K::Enter => {
-                    let (_, _, code, modifiers) = ACTIONS[*selected];
+                    let (_, _, _, code, modifiers) = ACTIONS[*selected];
                     self.overlay = Overlay::Closed;
                     self.search.open = false;
                     return Some(self.handle_key(KeyEvent::new(code, modifiers)));
@@ -117,7 +117,13 @@ impl MarkdownEditor {
         Some(EditorOutcome::Keep)
     }
 
-    pub(super) fn draw_overlay(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    pub(super) fn draw_overlay(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        map: Option<&vibe_actions::Keymap>,
+    ) {
         let selected = match &self.overlay {
             Overlay::Closed => return,
             Overlay::Goto(digits) => {
@@ -136,7 +142,19 @@ impl MarkdownEditor {
             Overlay::Actions(selected) => *selected,
         };
         let title = self.lang.tr(" Actions ", " Действия ");
-        let labels = ACTIONS.iter().map(|&(en, ru, _, _)| self.lang.tr(en, ru));
+        let labels = ACTIONS.iter().map(|&(id, en, ru, code, mods)| {
+            let key = map.map_or_else(
+                || {
+                    crate::commands::tree::tui::keymap_bridge::event_to_key(
+                        &ratatui_crossterm::crossterm::event::Event::Key(KeyEvent::new(code, mods)),
+                    )
+                    .expect("menu key")
+                    .to_string()
+                },
+                |map| shortcut(map, id),
+            );
+            format!("{} ({key})", self.lang.tr(en, ru))
+        });
         let longest = labels
             .clone()
             .map(|label| ratatui_core::text::Span::raw(label).width())

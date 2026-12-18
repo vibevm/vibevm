@@ -36,6 +36,15 @@ fn column(area: Rect, mode: EditorWidthMode, column_width: u16) -> Rect {
 
 impl MarkdownEditor {
     pub fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.render_with_keymap(area, buf, theme, None);
+    }
+    pub(crate) fn render_with_keymap(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        map: Option<&vibe_actions::Keymap>,
+    ) {
         self.last_layout_lines = 0;
         let area = area.intersection(buf.area);
         if area.is_empty() {
@@ -107,9 +116,10 @@ impl MarkdownEditor {
                 ),
                 buf,
                 theme,
+                map,
             );
         }
-        self.draw_overlay(area, buf, theme);
+        self.draw_overlay(area, buf, theme, map);
     }
 
     fn toolbar(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -219,7 +229,13 @@ impl MarkdownEditor {
         }
     }
 
-    fn status(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn status(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        map: Option<&vibe_actions::Keymap>,
+    ) {
         Clear.render(area, buf);
         buf.set_style(area, theme.status_bar());
         let l = self.lang;
@@ -298,21 +314,23 @@ impl MarkdownEditor {
         if area.height > 1 {
             let y = area.bottom() - 1;
             let mut x = area.x;
-            for (n, label) in [
-                (2, l.tr("[Save]", "[Принять]")),
-                (3, l.tr("[Mode]", "[Вид]")),
-                (4, l.tr("[Split]", "[Сплит]")),
-                (7, l.tr("[Find]", "[Найти]")),
-                (9, l.tr("[Actions]", "[Действия]")),
-                (10, l.tr("[Close]", "[Закрыть]")),
+            for (id, n, label) in [
+                ("save", 2, l.tr("[Save]", "[Принять]")),
+                ("view", 3, l.tr("[Mode]", "[Вид]")),
+                ("split", 4, l.tr("[Split]", "[Сплит]")),
+                ("find", 7, l.tr("[Find]", "[Найти]")),
+                ("menu", 9, l.tr("[Actions]", "[Действия]")),
+                ("close", 10, l.tr("[Close]", "[Закрыть]")),
             ] {
-                let digits = n.to_string();
-                let size = digits.len() + Span::raw(label).width();
+                let digits =
+                    map.map_or_else(|| n.to_string(), |map| super::menu::shortcut(map, id));
+                let key_width = Span::raw(&digits).width();
+                let size = key_width + Span::raw(label).width();
                 if size > usize::from(area.right() - x) {
                     break;
                 }
                 buf.set_string(x, y, &digits, theme.key_desc());
-                buf.set_string(x + digits.len() as u16, y, label, theme.selection());
+                buf.set_string(x + key_width as u16, y, label, theme.selection());
                 self.mouse_keys.push((
                     Rect::new(x, y, size as u16, 1),
                     super::KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE),

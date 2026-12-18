@@ -10,6 +10,7 @@ use crate::commands::tree::tui::ui::{
     editor::{EditorPosition, EncodeError, EncodingInfo, Eol, NavLocation, encoding},
 };
 pub(super) mod history;
+mod markdown_keys;
 use SessionEditor::*;
 use anyhow::ensure;
 pub(super) enum SessionEditor {
@@ -303,12 +304,15 @@ impl WorkspaceApp {
         moved
     }
     pub(super) fn edit_event(&mut self, e: &Event, busy: bool) {
+        let Some(event) = self.markdown_event(e) else {
+            return;
+        };
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
         let closing = s.prompt.is_some();
         let before_rev = s.editor.revision();
-        let outcome = s.input(e, &self.theme, self.user_keymap.effective_keymap());
+        let outcome = s.input(&event, &self.theme, self.user_keymap.effective_keymap());
         if let Some(position) = s.editor.take_nav_checkpoint() {
             self.editor_nav.push(NavLocation {
                 path: s.path.clone(),
@@ -386,7 +390,9 @@ impl WorkspaceApp {
                 e.set_lang(self.lang);
                 e.render(area, buf, t)
             }
-            Markdown(e) => e.render(area, buf, t),
+            Markdown(e) => {
+                e.render_with_keymap(area, buf, t, Some(self.user_keymap.effective_keymap()))
+            }
         }
         if !s.notice.is_empty() && !area.is_empty() {
             buf.set_stringn(area.x, area.y, &s.notice, area.width as usize, t.panel());
