@@ -24,6 +24,7 @@ pub mod hydrate;
 pub mod lease;
 pub mod lifetime;
 pub mod list;
+pub mod local_history;
 pub mod lock_guard;
 pub mod ops_advance;
 pub mod ops_branch;
