@@ -1,4 +1,5 @@
 //! Local maintainer workbench. Rendering never writes preferences or scans disk.
+mod bindings;
 pub(super) mod deploy;
 mod helpers;
 mod input;
@@ -56,6 +57,7 @@ pub(super) struct PackageInfo {
 }
 #[derive(Default)]
 pub(crate) struct ContribState {
+    keys: super::log::live_keys::LiveKeys,
     pub(crate) store: ContribStore,
     pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     layout: Option<TuiStoreLayout>,

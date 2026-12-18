@@ -7,13 +7,27 @@ use crate::commands::{
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-pub(super) fn footer_hits(area: Rect, buf: &Buffer, lang: UiLang, hits: &mut HitMap) {
-    for (dy, needle, code) in [
-        (1, lang.tr("P deploy", "P публикация"), 'P'),
-        (1, lang.tr("e settings", "e настройки"), 'e'),
-        (2, lang.tr("+ add", "+ добавить"), '+'),
-        (2, lang.tr("m members", "m состав"), 'm'),
+pub(super) fn footer_hits(
+    state: &ContribState,
+    area: Rect,
+    buf: &Buffer,
+    lang: UiLang,
+    hits: &mut HitMap,
+) {
+    for (dy, needle, code, name) in [
+        (1, lang.tr("P deploy", "P публикация"), 'P', "deploy"),
+        (1, lang.tr("e settings", "e настройки"), 'e', "edit"),
+        (2, lang.tr("+ add", "+ добавить"), '+', "add"),
+        (2, lang.tr("m members", "m состав"), 'm', "members"),
     ] {
+        let needle = state.legend(needle);
+        let Some(key) = state.keys.primary(
+            super::bindings::GROUP,
+            name,
+            KeyEvent::new(KeyCode::Char(code), KeyModifiers::NONE),
+        ) else {
+            continue;
+        };
         let y = area.y.saturating_add(dy);
         if y >= area.bottom() {
             continue;
@@ -25,14 +39,14 @@ pub(super) fn footer_hits(area: Rect, buf: &Buffer, lang: UiLang, hits: &mut Hit
             starts.push((line.len(), x));
             line.push_str(symbol);
         }
-        if let Some(byte) = line.find(needle)
+        if let Some(byte) = line.find(&needle)
             && let Some((_, x)) = starts.iter().find(|(offset, _)| *offset == byte)
         {
             let width = Line::raw(needle).width() as u16;
             if x.saturating_add(width) <= area.right() {
                 hits.push(
                     Rect::new(*x, y, width, 1),
-                    HitTarget::Key(KeyCode::Char(code), KeyModifiers::NONE),
+                    HitTarget::Key(key.code, key.modifiers),
                 );
             }
         }
@@ -51,7 +65,11 @@ impl ContribState {
             return false;
         }
         if toggle {
-            self.handle(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), lang);
+            super::input::command(
+                self,
+                KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+                lang,
+            );
         }
         true
     }

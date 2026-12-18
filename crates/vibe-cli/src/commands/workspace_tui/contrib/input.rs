@@ -40,6 +40,15 @@ pub(super) fn handle(state: &mut ContribState, key: KeyEvent, lang: UiLang) -> O
         state.package_selection = 0;
         return Outcome::Keep;
     }
+    let Some(key) = state
+        .keys
+        .event(key, |a| a.group() == super::bindings::GROUP)
+    else {
+        return Outcome::Keep;
+    };
+    command(state, key, lang)
+}
+pub(super) fn command(state: &mut ContribState, key: KeyEvent, lang: UiLang) -> Outcome {
     if key.kind == KeyEventKind::Press
         && key.modifiers.is_empty()
         && state.pane == Pane::Packages

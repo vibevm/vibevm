@@ -347,8 +347,8 @@ pub(super) fn draw_with_hits(
         buf,
         theme,
     );
-    Paragraph::new(vec![Line::styled(format!("/ {}{}  {}", safe(&state.filter), if state.searching { "▏" } else { "" }, safe(&state.status)), theme.dim()), Line::styled(lang.tr("Tab panes · Space stage/fold · a/u all · P deploy · e settings · t tree · f files · w worktree", "Tab панели · Space выбор/свернуть · a/u все · P публикация · e настройки · t дерево · f файлы · w рабочее дерево"), theme.dim()), Line::styled(lang.tr("+ add · n area · r rename · x area delete · X remove package · m members · d default · z accordion", "+ добавить · n область · r имя · x удалить область · X убрать пакет · m состав · d по умолчанию · z аккордеон"), theme.dim())]).render(footer, buf);
-    super::mouse::footer_hits(footer, buf, lang, hits);
+    Paragraph::new(vec![Line::styled(format!("{} {}{}  {}", state.shortcut("filter","/"),safe(&state.filter), if state.searching { "▏" } else { "" }, safe(&state.status)), theme.dim()), Line::styled(state.legend(lang.tr("Tab panes · Space stage/fold · a/u all · P deploy · e settings · t tree · f files · w worktree", "Tab панели · Space выбор/свернуть · a/u все · P публикация · e настройки · t дерево · f файлы · w рабочее дерево")), theme.dim()), Line::styled(state.legend(lang.tr("+ add · n area · r rename · x area delete · X remove package · m members · d default · z accordion", "+ добавить · n область · r имя · x удалить область · X убрать пакет · m состав · d по умолчанию · z аккордеон")), theme.dim())]).render(footer, buf);
+    super::mouse::footer_hits(state, footer, buf, lang, hits);
     if let Some(modal) = &state.modal {
         hits.block(area);
         modals::draw_with_hits(modal, state, area, buf, theme, lang, hits);
