@@ -28,6 +28,7 @@ pub mod global_registry;
 pub mod host_owner;
 pub mod index_checkout;
 pub mod judgment;
+pub mod keymap_store;
 pub mod layout;
 pub mod layout_registry;
 pub mod lifecycle;
