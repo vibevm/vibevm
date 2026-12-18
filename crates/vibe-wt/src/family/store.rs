@@ -114,7 +114,7 @@ impl FamilyStore {
 
 #[test]
 fn vfs1_family_store_read_rejects_oversized_symlink_special_and_write_overflow_without_lock() {
-    use super::migration::{MAX_BYTES, check_size, read_snapshot};
+    use super::migration::{MAX_BYTES, MAX_V2_BYTES, check_size, read_snapshot};
     use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let store = FamilyStore::new(dir.path());
@@ -132,7 +132,8 @@ fn vfs1_family_store_read_rejects_oversized_symlink_special_and_write_overflow_w
     fs::write(&p, &bytes).unwrap();
     assert_eq!(store.read().unwrap(), doc);
     bytes.push(b' ');
-    assert!(check_size(bytes.len()).is_err());
+    assert!(check_size(MAX_V2_BYTES).is_ok());
+    assert!(check_size(MAX_V2_BYTES + 1).is_err());
     assert_eq!(store.read().unwrap(), doc);
     fs::write(&p, bytes).unwrap();
     assert!(store.read().unwrap_err().to_string().contains("1 MiB"));

@@ -73,10 +73,10 @@ pub fn ensure_initialized(common_dir: &Path) -> WtResult<InitReport> {
         reconcile::overlay(&mut doc, inventory::read(common_dir)?, common_dir)?;
         doc.validate()?;
         let bytes = serde_json::to_vec(&doc).map_err(|e| invalid(e.to_string()))?;
-        migration::check_size(bytes.len())?;
         (doc.revision, bytes, false)
     };
     let mut db = store.writer()?;
+    migration::check_size(bytes.len())?;
     let engine = backend::initialize(&mut db, &bytes)?;
     let _ = db.project(engine, "family.json", false);
     Ok(InitReport {

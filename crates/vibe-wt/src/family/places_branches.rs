@@ -48,7 +48,7 @@ pub enum PlaceAttachment {
         branch: String,
     },
     Detached {
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         oid: Option<String>,
     },
     Unborn {
@@ -78,11 +78,11 @@ impl PlaceAttachment {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeadCursor {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_oid: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached_branch: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflog_tip_entry: Option<String>,
 }
 /// Stable physical checkout identity.
@@ -107,7 +107,7 @@ pub struct PlaceRecord {
     #[serde(deserialize_with = "Option::deserialize")]
     pub reparented_from: Option<String>,
     pub attachment: PlaceAttachment,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_cursor: Option<HeadCursor>,
     pub created_at_ms: u64,
 }
@@ -227,7 +227,7 @@ pub struct PullRequestObservation {
     pub head_oid: String,
     pub base_ref: String,
     pub observed_at_ms: u64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
 }
 impl PullRequestObservation {
@@ -258,12 +258,12 @@ impl PullRequestObservation {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteObservation {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracking_ref: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_oid: Option<String>,
     pub observed_at_ms: u64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<PullRequestObservation>,
 }
 /// Logical branch keyed by full ref, never by an ambiguous display name.
@@ -276,19 +276,19 @@ pub struct RemoteObservation {
 pub struct BranchRecord {
     pub full_ref: String,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_tip: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logical_parent: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_target: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fork_frontier: Vec<String>,
     pub fork_confidence: ForkConfidence,
     pub home: BranchHome,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelf_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_cache: Option<RemoteObservation>,
     pub updated_at_ms: u64,
 }

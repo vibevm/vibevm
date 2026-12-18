@@ -135,6 +135,9 @@ fn large_offline_inventory_dense_lifetimes_and_merged_targets_scale_cleanly() {
     let doc = vibe_wt::family::overlay_live_inventory(&vibe_wt::family::FamilyStore::new(&common))
         .unwrap();
     assert_eq!(doc.nodes.len(), 1501);
+    // Measure the compact writer payload without pre-initializing the store before switch.
+    let bytes = serde_json::to_vec(&doc).unwrap().len();
+    assert!(bytes <= 3 * 1_048_576 / 2, "family size: {bytes} bytes");
     assert!(!common.join("vwt").exists());
     let report = vibe_wt::ops_inspect::run_list(&root, &vibe_wt::WtEnv::empty(), false).unwrap();
     assert_eq!(report.worktrees.len(), 1501);

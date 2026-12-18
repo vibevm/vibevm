@@ -179,9 +179,12 @@ pub fn reject_v1_writer_on_snapshot(bytes: &[u8]) -> WtResult<()> {
 }
 pub(super) const MAX_BYTES: usize = 1_048_576;
 
+// V2 indexes both physical places and their legacy node projections.
+pub(super) const MAX_V2_BYTES: usize = 3 * 1_048_576;
+
 pub(super) fn check_size(size: usize) -> WtResult<()> {
-    if size > MAX_BYTES {
-        return Err(invalid("family.json exceeds the 1 MiB limit"));
+    if size > MAX_V2_BYTES {
+        return Err(invalid("family.json exceeds the 3 MiB limit"));
     }
     Ok(())
 }
@@ -250,6 +253,7 @@ impl FamilyStore {
                 write_v1_backup_once(&self.common, &raw)?;
             }
             let bytes = serde_json::to_vec(&doc).map_err(|e| invalid(e.to_string()))?;
+            check_size(bytes.len())?;
             let revision = super::backend::initialize(db, &bytes)?;
             let _ = db.project(revision, "family.json", false);
         }
