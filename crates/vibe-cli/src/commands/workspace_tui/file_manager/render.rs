@@ -52,6 +52,52 @@ fn perms(mode: u32) -> String {
     }
     text
 }
+fn keybar_slots(keys: &[String; 10], width: u16) -> [(&'static str, u16); 10] {
+    use ratatui_core::text::Span;
+    let primary = [
+        "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn", "Quit",
+    ];
+    let short = [
+        "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Bar", "Quit",
+    ];
+    let key_widths = keys.each_ref().map(|key| Span::raw(key.as_str()).width());
+    let available = usize::from(width).saturating_sub(key_widths.iter().sum());
+    let labels = [primary, short]
+        .into_iter()
+        .find(|labels| labels.iter().map(|&s| Span::raw(s).width()).sum::<usize>() <= available)
+        .unwrap_or([""; 10]);
+    // If even keys alone overflow, omit whole slots rather than split a key.
+    let mut remaining = usize::from(width);
+    let mut slots: [(_, u16); 10] = std::array::from_fn(|i| {
+        let needed = key_widths[i] + Span::raw(labels[i]).width();
+        if needed > remaining {
+            return ("", 0);
+        }
+        remaining -= needed;
+        (labels[i], needed as u16)
+    });
+    if remaining >= 9 {
+        for (_, width) in &mut slots[..9] {
+            if *width > 0 {
+                *width += 1;
+            }
+        }
+    }
+    // Reserve oversized cells first, sharing the rest evenly among shorter ones.
+    let mut order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    order.sort_by_key(|&i| std::cmp::Reverse(slots[i].1));
+    let mut space = width;
+    let mut count = slots.iter().filter(|slot| slot.1 > 0).count() as u16;
+    for i in order {
+        if slots[i].1 == 0 {
+            break;
+        }
+        slots[i].1 = slots[i].1.max(space / count);
+        space -= slots[i].1;
+        count -= 1;
+    }
+    slots
+}
 impl FileManagerWidget {
     pub fn draw(
         &mut self,
@@ -258,19 +304,21 @@ impl FileManagerWidget {
             "search", "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
         ]
         .map(|id| self.shortcut(id));
-        let items = [
-            "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn", "Quit",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, label)| KeyCap {
-            num: &shortcuts[i],
-            label,
-            target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
-            enabled: true,
-        })
-        .collect::<Vec<_>>();
-        KeyBar { items: &items }.render(bar, buf, theme, Some(&mut self.hits));
+        let mut x = bar.x;
+        for (i, (label, width)) in keybar_slots(&shortcuts, bar.width).into_iter().enumerate() {
+            if width == 0 {
+                continue;
+            }
+            let items = [KeyCap {
+                num: &shortcuts[i],
+                label,
+                target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
+                enabled: true,
+            }];
+            let slot = Rect::new(x, bar.y, width, 1);
+            KeyBar { items: &items }.render(slot, buf, theme, Some(&mut self.hits));
+            x += width;
+        }
         if !footer.is_empty() && area.height >= 2 {
             buf.set_stringn(
                 area.x,
