@@ -19,13 +19,41 @@ fn fixture_library(stem: &str) -> PathBuf {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
-    // `deps/` first: the copy this test binary was built with.
-    [deps, profile]
+    if let Some(path) = [deps, profile]
+        .map(|dir| dir.join(&exact))
         .into_iter()
-        .flat_map(|directory| fs::read_dir(directory).unwrap())
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.file_name().is_some_and(|name| name == exact.as_str()))
-        .unwrap_or_else(|| panic!("fixture cdylib `{exact}`"))
+        .find(|p| p.is_file())
+    {
+        return path;
+    }
+
+    // Separated test outputs have no sibling dependency directory. Let Cargo
+    // select the current artifacts instead of guessing among cached hashes.
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("native-fixtures");
+    static BUILD: std::sync::Once = std::sync::Once::new();
+    BUILD.call_once(|| {
+        let output = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "build",
+                "--locked",
+                "--offline",
+                "-p",
+                "vibe-native-loader-json-backend-fixture",
+                "-p",
+                "vibe-native-loader-compiler-fixture",
+            ])
+            .arg("--target-dir")
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    });
+    target.join("debug").join(exact)
 }
 
 fn fixture_libraries() -> (PathBuf, PathBuf) {
