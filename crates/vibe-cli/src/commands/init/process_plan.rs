@@ -157,10 +157,73 @@ pub(super) fn create(
         path,
         interactive && (source.is_none() || external),
     )?;
-    let boot = if seeded {
+    let boot = if seeded || (existed && pending_onboarding(&root, &plan.manifest)?) {
         Boot::Deferred(preset.as_ref())
     } else {
         preset.as_ref().map_or(Boot::Generate, Boot::WithDialect)
     };
     super::write_project(ctx, path, config, plan, boot, no_commit)?.report(ctx)
+}
+
+// Only the seeded pair and an unpopulated lock identify minute-zero onboarding.
+// A populated lock with missing files is a broken install, not a reason to skip boot.
+fn pending_onboarding(root: &Path, manifest: &vibe_core::manifest::Manifest) -> Result<bool> {
+    use vibe_core::manifest::Lockfile;
+    let Some(project) = &manifest.project else {
+        return Ok(false);
+    };
+    let flow = match project.process_mode {
+        Some(ProcessMode::VibeSdd) => "vibesdd",
+        Some(ProcessMode::OpenSpec) => "vibeopenspec",
+        Some(ProcessMode::SpecKit) => "vibespeckit",
+        _ => return Ok(false),
+    };
+    let packages = &manifest.requires.packages;
+    if packages.len() != 2
+        || !manifest.requires.git_packages.is_empty()
+        || ![flow, "bounded"].iter().all(|name| {
+            packages.iter().any(|p| {
+                p.kind == Some(vibe_core::PackageKind::Flow)
+                    && p.group
+                        .as_ref()
+                        .is_some_and(|g| g.as_str() == "org.vibevm.sdd")
+                    && p.name.as_str() == *name
+            })
+        })
+    {
+        return Ok(false);
+    }
+    let lock = root.join(Lockfile::FILENAME);
+    Ok(!lock.try_exists()? || Lockfile::read(lock)?.packages.is_empty())
+}
+
+#[test]
+fn repeat_init_defers_only_pending_onboarding() {
+    use clap::Parser;
+    for (mode, generate) in [("vibesdd", false), ("classic", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().to_str().unwrap();
+        let marker = dir.path().join("CLAUDE.md");
+        for _ in 0..2 {
+            let crate::cli::Command::Init(args) =
+                crate::cli::Cli::try_parse_from(["vibe", "init", target, "--process-mode", mode])
+                    .unwrap()
+                    .command
+            else {
+                unreachable!()
+            };
+            let ctx = output::Context::from_flags(
+                true,
+                false,
+                None,
+                true,
+                crate::cli::AgentModeArg::Auto,
+            );
+            super::run(&ctx, args, None, true).unwrap();
+            assert_eq!(marker.exists(), generate, "{mode}");
+            if generate {
+                std::fs::remove_file(&marker).unwrap();
+            }
+        }
+    }
 }
