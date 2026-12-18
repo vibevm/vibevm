@@ -286,7 +286,7 @@ impl Overlay {
                 KeyCode::Char('i') => Kind::Info,
                 KeyCode::Char('D' | 'm') => Kind::Start,
                 KeyCode::Char('K') => Kind::Stop,
-                KeyCode::Char('C') => Kind::Clear,
+                KeyCode::F(8) if key.modifiers.is_empty() => Kind::Clear,
                 KeyCode::Char('u') => Kind::Social,
                 KeyCode::Char('P') => Kind::Pin,
                 _ => return Reply::Pass,

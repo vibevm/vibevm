@@ -6,7 +6,7 @@
 //! `#modal-stack`). The tree-nav keys (↑/↓ move, ←/→ fold, Enter open, q quit)
 //! act at the base screen. When a page is open, the form captures input: ↑/↓
 //! move field focus, Space/Enter toggle/select, Tab cycles the write-layer,
-//! typing edits a focused text field, `a` applies, `r` resets, `?` toggles the
+//! typing edits a focused text field, `a` applies, `r` resets, `F6` toggles the
 //! provenance view, `x` clears the focused field at the write-layer (from the
 //! provenance view), `c` opens the check-all-layers modal, `/` or `F1` opens
 //! Search Everywhere, Esc pops the modal stack (provenance first, then the
@@ -178,7 +178,7 @@ fn handle_lint(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
 /// §6 `#lint-all`). Routes the terminal event to the open form's field model.
 /// `↑`/`↓` move field focus; `Space`/`Enter` toggle a bool / cycle a selection;
 /// `Tab` cycles the write-layer; printable chars + `Backspace` edit a focused
-/// text field; `?` toggles the provenance view; `x` clears the focused field at
+/// text field; `F6` toggles the provenance view; `x` clears the focused field at
 /// the write-layer (from the provenance view); `c` opens the lint modal; `a`
 /// applies the form; `r` resets; `Esc` closes the page (back to the tree).
 fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
@@ -310,12 +310,14 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
             form.cycle_write_layer();
             Control::Changed
         }
-        // `?` toggles the provenance view for the focused field (PROP-041 §5
-        // #provenance-view). Never types (`?` is Shift+/; a text field types it
-        // only via the `Char(c) if focused_is_text` arm below, which shadows
-        // this only when a text field is focused — provenance is reachable from
-        // a toggle/selection field first, or by moving focus after toggling).
-        KeyCode::Char('?') if !focused_is_text => {
+        // F6 also works while typing. Keep the standalone ? alias off text fields.
+        KeyCode::F(6) if k.modifiers.is_empty() => {
+            form.toggle_provenance();
+            Control::Changed
+        }
+        KeyCode::Char('p' | '?')
+            if !focused_is_text && (k.code == KeyCode::Char('?') || k.modifiers.is_empty()) =>
+        {
             form.toggle_provenance();
             Control::Changed
         }

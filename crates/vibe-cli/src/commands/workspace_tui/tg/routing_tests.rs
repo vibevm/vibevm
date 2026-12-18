@@ -175,3 +175,18 @@ fn disallowed_account_keys_on_provider_and_repo_do_nothing() {
     state.handle(key(KeyCode::Char('n')), UiLang::En);
     assert!(!state.overlay.active());
 }
+
+#[test]
+fn telegram_f8_requires_confirmation_before_clearing_cache() {
+    let mut state = fixture();
+    assert!(matches!(
+        state.handle(key(KeyCode::F(8)), UiLang::En),
+        Outcome::None
+    ));
+    assert!(state.overlay.active());
+    state.handle(key(KeyCode::Right), UiLang::En);
+    assert!(matches!(
+        state.handle(key(KeyCode::Enter), UiLang::En),
+        Outcome::Action(actions::PendingAction::Clear { confirmed: true })
+    ));
+}

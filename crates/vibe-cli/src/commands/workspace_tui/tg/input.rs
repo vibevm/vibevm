@@ -101,13 +101,16 @@ fn action_key(node: Option<Row>, key: KeyCode) -> bool {
     ) {
         return false;
     }
+    if key == KeyCode::F(8) {
+        return matches!(node, Some(Row::Provider(super::TransportKind::Telegram)));
+    }
     if matches!(key, KeyCode::Char('a') | KeyCode::F(2)) {
         return true;
     }
     match node {
         Some(Row::Provider(_)) | None => matches!(
             key,
-            KeyCode::Char('l' | 'S' | 'D' | 'K' | 'X' | 'm' | 'P' | 'C' | 'u')
+            KeyCode::Char('l' | 'S' | 'D' | 'K' | 'X' | 'm' | 'P' | 'u')
         ),
         Some(Row::TelegramAccount(_)) => {
             matches!(key, KeyCode::Char('d' | 's' | 'n' | 'c' | 'x' | 'X'))

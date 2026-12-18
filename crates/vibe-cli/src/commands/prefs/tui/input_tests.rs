@@ -282,7 +282,11 @@ fn focused_text_keeps_printable_shortcuts() {
         field: crate::commands::tree::tui::ui::TextField::new(),
         kind: super::super::form::control::TextKind::String,
     };
-    for c in "caq1234 /".chars() {
+    for open in [true, false] {
+        let _ = handle(&press(KeyCode::F(6)), &mut app).unwrap();
+        assert_eq!(app.form.as_ref().unwrap().provenance_open, open);
+    }
+    for c in "capq1234 /".chars() {
         let _ = handle(&press(KeyCode::Char(c)), &mut app).unwrap();
     }
     assert!(app.lint.is_none() && app.search.is_none() && app.captures_keys());
@@ -295,6 +299,19 @@ fn focused_text_keeps_printable_shortcuts() {
             .control
             .current_value()
             .as_str(),
-        Some("caq1234 /")
+        Some("capq1234 /")
     );
+}
+
+#[test]
+fn provenance_shortcuts_toggle_on_non_text_fields() {
+    let mut app = app();
+    app.table.select(Some(1));
+    app.open_selected();
+    for code in [KeyCode::Char('p'), KeyCode::F(6)] {
+        for open in [true, false] {
+            let _ = handle(&press(code), &mut app).unwrap();
+            assert_eq!(app.form.as_ref().unwrap().provenance_open, open);
+        }
+    }
 }

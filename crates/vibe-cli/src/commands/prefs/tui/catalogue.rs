@@ -36,7 +36,7 @@ pub struct PrefsActionCtx {
     pub page_open: bool,
     /// A leaf page is selected in the tree (openable via `Enter`).
     pub leaf_selected: bool,
-    /// The focused form field is non-text (apply/reset/layer/provenance are
+    /// The focused form field is non-text (apply/reset/layer are
     /// reachable; a text field would swallow the letter keys as typing).
     pub form_editable: bool,
     /// The form has a blocking validation error — `apply` is gated off
@@ -160,14 +160,14 @@ pub const PREFS_ACTIONS: &[PrefsActionSpec] = &[
         addr: "action://vibe.prefs/provenance.toggle",
         name: "Toggle provenance",
         desc: "Show where the focused field's value comes from (per layer).",
-        key: "?",
+        key: "F6",
         synonyms: &["origin", "source", "layer", "inspect", "why"],
         capability: Capability::Safe,
         enablement: |c| {
-            if c.page_open && c.form_editable {
+            if c.page_open {
                 Enablement::enabled()
             } else {
-                Enablement::disabled("open a page and focus a non-text field")
+                Enablement::disabled("open a page")
             }
         },
     },
@@ -427,7 +427,7 @@ mod tests {
         assert!(labels.contains(&"c"), "lint is live at base");
         assert!(labels.contains(&"q"), "quit is live at base");
         assert!(!labels.contains(&"a"), "apply is not live at base");
-        // On an open form: apply/reset/layer/provenance are live, search/quit are not.
+        // On an open form: apply/reset/layer are live, search/quit are not.
         let form = PrefsActionCtx {
             at_base: false,
             page_open: true,
@@ -441,7 +441,7 @@ mod tests {
         assert!(labels.contains(&"r"), "reset is live on the form");
         assert!(labels.contains(&"l"), "layer.next is live on the form");
         assert!(
-            labels.contains(&"?"),
+            labels.contains(&"F6"),
             "provenance.toggle is live on the form"
         );
         assert!(!labels.contains(&"/"), "search is not live on the form");
