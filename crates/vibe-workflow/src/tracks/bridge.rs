@@ -97,6 +97,26 @@ fn proposed(p: &Project, file: &StagedFile) -> Result<Vec<u8>> {
         .map_err(|_| InvalidState)?
         .replacement)
 }
+fn verify_hygiene(p: &Project, file: &StagedFile) -> Result<()> {
+    // Only the fresh install form is deterministic. Never replace custom ignore rules.
+    let expected = match file.path.as_str() {
+        "vibevm/vibedeps/.gitattributes" => vibedeps::GITATTRIBUTES_CONTENT,
+        "vibevm/vibedeps/.editorconfig" => vibedeps::EDITORCONFIG_CONTENT,
+        "vibevm/vibedeps/.gitignore" => {
+            "# Build output produced inside materialised dependency slots.\n\
+             # Managed by vibe; additional entries are preserved until `vibe clean`.\n\
+             **/target/\n**/node_modules/\n"
+        }
+        _ => return Err(UnsafePath),
+    };
+    let current = p.read_source_bytes(&file.path).map_err(|_| UnsafePath)?;
+    if current.is_some_and(|b| !b.is_empty() && b != expected.as_bytes())
+        || proposed(p, file).map_err(|_| UnsafePath)? != expected.as_bytes()
+    {
+        return Err(UnsafePath);
+    }
+    Ok(())
+}
 fn identities(lock: &Lockfile) -> Result<Value> {
     let mut ids = Vec::new();
     for (name, version) in PAIR {
@@ -162,7 +182,7 @@ pub(crate) fn proposal(p: &Project) -> Result<Proposal> {
             return Err(InvalidState);
         }
     }
-    for path in files.keys() {
+    for (path, file) in &files {
         let slot = old.packages.iter().chain(&lock.packages).any(|r| {
             path.starts_with(&format!(
                 "{}/",
@@ -187,7 +207,7 @@ pub(crate) fn proposal(p: &Project) -> Result<Proposal> {
                     | "vibevm/vibespecs/boot/INDEX.md"
             )
         {
-            return Err(UnsafePath);
+            verify_hygiene(p, file)?;
         }
     }
     Ok((
@@ -254,4 +274,43 @@ pub(crate) fn installed(p: &Project, effect: &EffectManifest, base: &str) -> Res
     Ok(
         json!({"manifest_sha256":sha256(&manifest),"lock_sha256":sha256(&lock),"installed":installed}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn only_exact_installer_hygiene_is_admitted() {
+        let generated = tempfile::tempdir().unwrap();
+        vibedeps::ensure_vibedeps_hygiene(generated.path()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("vibevm/vibedeps")).unwrap();
+        let p = Project::open(root.path()).unwrap();
+        let check = |name: &str, replacement: Option<&[u8]>| {
+            let file = StagedFile {
+                path: format!("vibevm/vibedeps/{name}"),
+                patch: "patch.json".into(),
+            };
+            let hunk = json!({"before":null,"replacement":replacement});
+            fs::write(root.path().join(&file.patch), hunk.to_string()).unwrap();
+            verify_hygiene(&p, &file)
+        };
+        for name in vibedeps::MANAGED_HYGIENE_DOTFILES {
+            let mut data = fs::read(generated.path().join(name)).unwrap();
+            assert_eq!(check(name, Some(&data)), Ok(()));
+            assert_eq!(check(".unknown", Some(&data)), Err(UnsafePath));
+            assert_eq!(check(name, None), Err(UnsafePath));
+            data.push(b' ');
+            assert_eq!(check(name, Some(&data)), Err(UnsafePath));
+            #[cfg(unix)]
+            {
+                let target = root.path().join("vibevm/vibedeps").join(name);
+                std::os::unix::fs::symlink(generated.path().join(name), target).unwrap();
+                data.pop();
+                assert_eq!(check(name, Some(&data)), Err(UnsafePath));
+            }
+        }
+    }
 }
