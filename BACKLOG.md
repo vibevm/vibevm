@@ -3461,3 +3461,7 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 ## 2026-12-18 · Workspace TUI Search Everywhere
 
 - **P3 · Search Everywhere tab strip truncates at 80 columns (`crates/vibe-cli/src/commands/workspace_tui/search_render.rs`).** At 80 columns the Russian tab strip cuts off mid-label at «Деревья Gi» and drops later tabs such as Actions. Keep this out of the current keymap work; address it with horizontal tab scrolling or compact labels in a later UI pass. Size S.
+
+## 2026-12-19 · Workspace CLI JSON error format
+
+- **P3 · `vwt --json` argument parse errors embed human `Usage:` text (`crates/vibe-cli/src/main.rs`, `crates/vibe-wt/src/main.rs`, `findings-cli.md` 1.12).** Kept untouched during `vwt-ui-system-2026-12` to preserve strict byte-for-byte `--json` compatibility; revisit only under an explicit CLI JSON protocol revision. Size S.
