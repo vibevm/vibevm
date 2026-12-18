@@ -399,3 +399,13 @@ fn shifted_jk_type_in_message_and_jump_in_tree() {
     key(&mut state, K::Char('K'), M::SHIFT);
     assert_eq!(state.current_path(), first);
 }
+
+#[test]
+fn backtab_wraps_focus_with_or_without_shift() {
+    for mods in [M::NONE, M::SHIFT] {
+        let mut state = CommitScreenState::default();
+        state.focus = CommitFocus::Tree;
+        key(&mut state, K::BackTab, mods);
+        assert_eq!(state.focus(), CommitFocus::Buttons);
+    }
+}

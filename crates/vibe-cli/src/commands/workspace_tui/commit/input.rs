@@ -135,7 +135,7 @@ impl CommitScreenState {
                     });
                 }
             }
-            (K::Tab, M::NONE) | (K::BackTab, M::SHIFT) => {
+            (K::Tab, M::NONE) | (K::BackTab, M::NONE | M::SHIFT) => {
                 let order = [
                     CommitFocus::Tree,
                     CommitFocus::Diff,
@@ -143,7 +143,7 @@ impl CommitScreenState {
                     CommitFocus::Buttons,
                 ];
                 let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
-                self.focus = order[(i + if key.modifiers == M::SHIFT { 3 } else { 1 }) % 4];
+                self.focus = order[(i + if key.code == K::BackTab { 3 } else { 1 }) % 4];
             }
             (K::Esc, M::NONE) => self.focus = CommitFocus::Tree,
             (K::Char('r'), M::CONTROL) => {

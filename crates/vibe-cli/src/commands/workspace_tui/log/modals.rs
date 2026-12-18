@@ -59,7 +59,9 @@ pub(super) fn edit(value: &mut String, k: KeyEvent) {
 fn field(i: &mut usize, k: KeyEvent, n: usize) -> bool {
     match (k.code, k.modifiers) {
         (K::Tab | K::Down, M::NONE) => *i = (*i + 1) % n,
-        (K::BackTab | K::Tab, M::SHIFT) | (K::Up, M::NONE) => *i = (*i + n - 1) % n,
+        (K::BackTab, M::NONE | M::SHIFT) | (K::Tab, M::SHIFT) | (K::Up, M::NONE) => {
+            *i = (*i + n - 1) % n
+        }
         _ => return false,
     }
     true
@@ -549,3 +551,12 @@ fn buttons(
 #[cfg(test)]
 #[path = "tests_w2c_modals.rs"]
 mod tests_w2c_modals;
+
+#[test]
+fn backtab_wraps_modal_fields_with_or_without_shift() {
+    for mods in [M::NONE, M::SHIFT] {
+        let mut i = 0;
+        assert!(field(&mut i, KeyEvent::new(K::BackTab, mods), 6));
+        assert_eq!(i, 5);
+    }
+}
