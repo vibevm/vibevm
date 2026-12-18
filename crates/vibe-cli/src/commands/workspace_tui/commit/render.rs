@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Rendering and tree projection use the controller's accepted snapshot only.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -107,7 +108,11 @@ impl CommitScreenState {
                 C::Length(1),
                 C::Length(u16::from(conflict.is_some())),
                 C::Min(0),
-                C::Length(1),
+                C::Length(if self.focus == CommitFocus::Message && area.width < 75 {
+                    2
+                } else {
+                    1
+                }),
             ])
             .split(area);
         Paragraph::new(cells(
@@ -221,13 +226,25 @@ impl CommitScreenState {
             )
             .into()
         } else if self.focus == CommitFocus::Message {
-            format!(
-                "{} · {submit_key}: {} · Tab: {} · Esc: {}",
-                self.ctrl_z_hint(lang),
-                lang.tr("Commit", "Коммит"),
-                lang.tr("next pane", "следующая панель"),
-                lang.tr("tree", "дерево")
-            )
+            let actions = lang.tr(
+                "Ctrl+S/Ctrl+Enter: Commit · Esc, then Ctrl+Shift+K: Commit and Push",
+                "Ctrl+S/Ctrl+Enter: Коммит · Esc, затем Ctrl+Shift+K: Коммит и отправка",
+            );
+            if area.width < 75 {
+                format!(
+                    "Ctrl+S/Ctrl+Enter: {} · {}\n{}",
+                    lang.tr("Commit", "Коммит"),
+                    self.ctrl_z_hint(lang),
+                    lang.tr(
+                        "Esc, then Ctrl+Shift+K: Commit and Push",
+                        "Esc, затем Ctrl+Shift+K: Коммит и отправка"
+                    )
+                )
+            } else if area.width < 105 {
+                actions.into()
+            } else {
+                format!("{actions} · {}", self.ctrl_z_hint(lang))
+            }
         } else {
             format!(
                 "{} · {}",

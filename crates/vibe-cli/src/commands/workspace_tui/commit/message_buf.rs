@@ -99,9 +99,9 @@ impl CommitMessageBuf {
             modifiers: key.modifiers,
         };
         if stroke.modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT
-            && stroke.code == KeyCode::Char('Z')
+            && let KeyCode::Char(c @ ('Z' | 'K')) = stroke.code
         {
-            stroke.code = KeyCode::Char('z');
+            stroke.code = KeyCode::Char(c.to_ascii_lowercase());
         }
         match KEYS.resolve(stroke) {
             None | Some(Save | Close | Find | Replace | GotoLine | ToggleMinimap) => {}

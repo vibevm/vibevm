@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -115,7 +116,9 @@ impl CommitScreenState {
             }
             (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),
             (K::F(7), M::NONE) if self.focus == CommitFocus::Diff => self.jump_hunk(true),
-            (K::Char('K' | 'k'), mods) if mods == (M::CONTROL | M::SHIFT) => {
+            (K::Char('K' | 'k'), mods)
+                if self.focus != CommitFocus::Message && mods == (M::CONTROL | M::SHIFT) =>
+            {
                 if self.refuse_mutation(selector, lang) {
                     return CommitAction::Handled;
                 }

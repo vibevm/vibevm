@@ -161,10 +161,6 @@ impl WorkspaceActionBundle {
                 "d removes a clean leaf; use F8",
                 "d удаляет чистый лист; используйте F8",
             ),
-            (_, "delete.line") => (
-                "In Commit message Ctrl+Shift+K commits and pushes",
-                "В сообщении Ctrl+Shift+K фиксирует и отправляет",
-            ),
             ("vibe.repos.packages", "import") => (
                 "In Repositories i opens the repository card",
                 "В репозиториях i открывает карточку",

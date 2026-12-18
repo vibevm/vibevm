@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::CommitScreenState;
 
 #[test]
@@ -111,6 +112,30 @@ fn prepare(s: &mut CommitScreenState, msg: &str) {
 }
 fn shortcut(s: &mut CommitScreenState) {
     key(s, K::Char('K'), M::CONTROL | M::SHIFT);
+}
+
+#[test]
+fn message_deletes_line_before_escape_then_commit_and_push() {
+    let (local, bare, mut s) = setup();
+    let initial = head(local.path());
+    prepare(&mut s, "subject\nremove\nkeep");
+    s.focus = CommitFocus::Message;
+    press(&mut s, K::Up);
+    shortcut(&mut s);
+    assert_eq!(s.message.text(), "subject\nkeep");
+    assert!(!s.push_after_commit && s.overlay.is_none());
+    assert_eq!(head(local.path()), initial);
+    for lang in [UiLang::En, UiLang::Ru] {
+        let hint = render(&s, lang, 80, 24, "Ctrl+S");
+        assert!(hint.contains("Ctrl+S/Ctrl+Enter") && hint.contains("Ctrl+Shift+K"));
+    }
+    press(&mut s, K::Esc);
+    assert_eq!(s.focus, CommitFocus::Tree);
+    shortcut(&mut s);
+    idle(&mut s);
+    assert_ne!(head(local.path()), initial);
+    assert_eq!(head(bare.path()), initial);
+    assert_focus(&s, "[ Push ]");
 }
 
 #[test]
@@ -233,6 +258,7 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
     assert!(s.cursor < second);
     key(&mut s, K::Char('k'), M::CONTROL);
     assert_eq!(s.focus, CommitFocus::Message);
+    press(&mut s, K::Esc);
     shortcut(&mut s);
     idle(&mut s);
     assert!(matches!(s.overlay, Some(Overlay::PushPreview(_))));
