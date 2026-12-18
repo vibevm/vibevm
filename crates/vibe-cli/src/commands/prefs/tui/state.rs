@@ -324,6 +324,7 @@ impl PrefsApp {
     /// that field", and §6 `#lint-all`'s jump-to-field). A no-op on the form
     /// side when the page id is unknown (the registry find returns `None`).
     pub fn open_page_focused(&mut self, page_id: &str, key: &str) {
+        let page_id = super::settings::canonical_page_id(page_id);
         // Only open when the page is actually declared (a search hit always
         // carries a real page id, but a lint jump may name a key no page owns).
         if !self.registry.pages().iter().any(|d| d.id == page_id) {
@@ -348,6 +349,7 @@ impl PrefsApp {
             );
             return false;
         }
+        let page_id = super::settings::canonical_page_id(page_id);
         if !self.registry.pages().iter().any(|p| p.id == page_id) {
             return false;
         }

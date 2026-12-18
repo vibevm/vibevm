@@ -7,6 +7,7 @@ use ratatui_crossterm::crossterm::event::Event;
 use vibe_settings::resolver;
 
 use super::{AppEvent, Screen, WorkspaceApp};
+use crate::commands::prefs::tui::settings::{PAGE_KEYBOARD_TERMINAL_KEYS, canonical_page_id};
 use crate::commands::prefs::tui::state::{PrefsApp, PrefsCtx};
 use crate::commands::prefs::{self, tui};
 use crate::commands::tree::tui::{settings::parse_palette, theme::Theme};
@@ -41,7 +42,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         s.form_focused
             && !s.captures_keys()
             && !s.has_unsaved_changes()
-            && s.open_page.as_deref() == Some("vibe.prefs.appearance.keyboard")
+            && s.open_page.as_deref().map(canonical_page_id) == Some(PAGE_KEYBOARD_TERMINAL_KEYS)
     }) && let Event::Key(k) = event
         && k.kind == KeyEventKind::Press
         && k.modifiers.is_empty()
@@ -162,5 +163,52 @@ fn workspace_root_escape_stays_and_q_quits() -> Result<()> {
         let result = super::shell::handle(&press(KeyCode::Char('q')), &mut app)?;
         assert!(matches!(result, Control::Quit), "{screen:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn terminal_keys_open_assistant_and_probe_after_direct_or_legacy_navigation() -> Result<()> {
+    use super::keyboard_modal::KeyboardModal;
+    use crate::commands::prefs::tui::settings::{
+        LEGACY_PAGE_APPEARANCE_KEYBOARD, PAGE_KEYBOARD_SHORTCUTS,
+    };
+    use crate::commands::tree::tui::settings::ui_prefs::{
+        KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
+    };
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let root = tempfile::tempdir()?;
+    let mut app = WorkspaceApp::new(Screen::Settings, None, root.path().into(), None, true);
+    activate(&mut app)?;
+    let press = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    for id in [LEGACY_PAGE_APPEARANCE_KEYBOARD, PAGE_KEYBOARD_TERMINAL_KEYS] {
+        let settings = app.settings.as_mut().unwrap();
+        assert!(settings.select_search_target(id, Some(KEYBOARD_LAYOUTS)));
+        assert_eq!(
+            settings.open_page.as_deref(),
+            Some(PAGE_KEYBOARD_TERMINAL_KEYS)
+        );
+        assert!(settings.captures_keys());
+        assert!(settings.select_search_target(id, Some(KEYBOARD_HINT_DISMISSED)));
+        for code in [KeyCode::Enter, KeyCode::Char('a')] {
+            let _ = handle(&press(code), &mut app)?;
+            assert!(matches!(
+                app.keyboard_modal.take(),
+                Some(KeyboardModal::Assistant(_))
+            ));
+        }
+        let _ = handle(&press(KeyCode::Char('t')), &mut app)?;
+        assert!(matches!(
+            app.keyboard_modal.take(),
+            Some(KeyboardModal::KeyProbe(_))
+        ));
+    }
+    assert!(
+        app.settings
+            .as_mut()
+            .unwrap()
+            .select_search_target(PAGE_KEYBOARD_SHORTCUTS, None)
+    );
+    let _ = handle(&press(KeyCode::Enter), &mut app)?;
+    assert!(app.keyboard_modal.is_none());
     Ok(())
 }

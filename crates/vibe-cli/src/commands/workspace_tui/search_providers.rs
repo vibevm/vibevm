@@ -8,7 +8,10 @@ use super::{
 };
 use crate::commands::prefs::tui::{
     registry::PageScope,
-    settings::localized_page_name,
+    settings::{
+        LEGACY_PAGE_APPEARANCE_KEYBOARD, PAGE_KEYBOARD_SHORTCUTS, PAGE_KEYBOARD_TERMINAL_KEYS,
+        localized_page_name,
+    },
     state::{PrefsApp, PrefsCtx},
 };
 use crate::commands::tree::tui::state::App as TreeApp;
@@ -157,13 +160,32 @@ fn settings_items(app: &PrefsApp, lang: UiLang, items: &mut Vec<Item>) {
         let en = localized_page_name(&page.id, &page.display_name, UiLang::En);
         let ru = localized_page_name(&page.id, &page.display_name, UiLang::Ru);
         let title = localized_page_name(&page.id, &page.display_name, lang).to_owned();
-        let aliases = vec![
+        let mut aliases = vec![
             en.into(),
             ru.into(),
             page.id.clone(),
             page.description.clone(),
             "settings preferences настройки параметры".into(),
         ];
+        let extra: &[&str] = match page.id.as_str() {
+            PAGE_KEYBOARD_SHORTCUTS => &[
+                "keyboard shortcuts",
+                "hotkeys",
+                "keymap",
+                "клавиши",
+                "сочетания",
+                "горячие клавиши",
+            ],
+            PAGE_KEYBOARD_TERMINAL_KEYS => &[
+                "keyboard layout",
+                "раскладка клавиатуры",
+                "Keyboard & Terminal Keys",
+                "Клавиатура и клавиши",
+                LEGACY_PAGE_APPEARANCE_KEYBOARD,
+            ],
+            _ => &[],
+        };
+        aliases.extend(extra.iter().map(|s| s.to_string()));
         items.push(Item {
             title: title.clone(),
             subtitle: page.id.clone(),
@@ -337,6 +359,18 @@ mod tests {
         assert!(app.form.is_none() && app.open_page.is_none());
         assert!(!app.has_unsaved_changes());
         for (page, en, ru) in [
+            (PAGE_KEYBOARD_SHORTCUTS, "Shortcuts", "Сочетания клавиш"),
+            (PAGE_KEYBOARD_SHORTCUTS, "hotkeys", "keymap"),
+            (
+                PAGE_KEYBOARD_TERMINAL_KEYS,
+                "Terminal keys",
+                "Клавиши терминала",
+            ),
+            (
+                PAGE_KEYBOARD_TERMINAL_KEYS,
+                "Keyboard & Terminal Keys",
+                "keyboard layout",
+            ),
             ("vibe.prefs.appearance.palette", "Palette", "Палитра"),
             (
                 "vibe.prefs.spot.accounts",

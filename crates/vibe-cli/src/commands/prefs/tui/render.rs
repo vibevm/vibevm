@@ -219,6 +219,19 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
+        use ratatui_widgets::paragraph::{Paragraph, Wrap};
+        let summary = app.lang.tr(
+            "Manage shortcuts in the workspace Shortcuts table.",
+            "Настройте сочетания клавиш в таблице «Сочетания клавиш» рабочего пространства.",
+        );
+        Widget::render(
+            Paragraph::new(summary).wrap(Wrap { trim: true }),
+            inner,
+            buf,
+        );
+        return;
+    }
     if let (Some(inventory), Some(id)) = (&app.inventory, &app.open_page) {
         super::spot_render::render_with_hits(inventory, inner, buf, &app.theme, app.lang, id, hits);
         return;

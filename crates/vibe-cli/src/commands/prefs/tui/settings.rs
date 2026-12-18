@@ -31,6 +31,18 @@ use crate::commands::tree::tui::settings::ui_prefs::{
 /// The "Appearance" group — presentation keys (palette + rendering tier).
 pub const GROUP_APPEARANCE: &str = "vibe.prefs.appearance";
 
+pub const GROUP_KEYBOARD: &str = "vibe.prefs.keyboard";
+pub const PAGE_KEYBOARD_SHORTCUTS: &str = "vibe.prefs.keyboard.shortcuts";
+pub const PAGE_KEYBOARD_TERMINAL_KEYS: &str = "vibe.prefs.keyboard.terminal-keys";
+pub const LEGACY_PAGE_APPEARANCE_KEYBOARD: &str = "vibe.prefs.appearance.keyboard";
+
+pub fn canonical_page_id(id: &str) -> &str {
+    match id {
+        LEGACY_PAGE_APPEARANCE_KEYBOARD => PAGE_KEYBOARD_TERMINAL_KEYS,
+        _ => id,
+    }
+}
+
 /// Worktree family colors, view and grouping.
 pub const GROUP_WORKTREES: &str = "vibe.prefs.worktrees";
 
@@ -55,21 +67,14 @@ const KEY_SHAPE: &str = "vibe.tree.shape";
 /// The static-first block-order key.
 const KEY_STATIC_FIRST: &str = "vibe.tree.static-first";
 
-/// Declare the built-in page set over `vibe.tree.*` and return the registry
-/// (PROP-041 §2). Two groups — "Appearance" (palette + tier) and "Tree" (mode +
-/// sort + shape + static-first) — each carrying leaf pages whose `keys` point
-/// at the underlying preference paths. Every leaf pins the default lazy body
-/// ([`default_body`], §2 `#page-lazy-body` — the §4 form over its keys; no
-/// built-in composes a bespoke body). All pages are [`PageScope::Application`]
-/// (the `vibe.tree.*` keys are all `Scope::User` in PROP-040 §7, so they show
-/// in every session).
+/// Declare the built-in groups and their lazily constructed pages.
 pub fn builtin_registry() -> PageRegistry {
     PageRegistry::from(builtin_pages())
 }
 
 /// The built-in page declarations, in a stable registration order (groups
 /// before their children so the registry's parent-resolution sees them). The
-/// two group declarations carry no body — a group is never opened (it folds);
+/// group declarations carry no body — a group is never opened (it folds);
 /// each leaf's body is the default §4 form, built on first open.
 pub fn builtin_pages() -> Vec<PageDecl> {
     let l = crate::commands::tg_i18n::current_lang();
@@ -150,15 +155,34 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_keys(&[DEFAULT_MODE])
         .with_body(default_body),
         PageDecl::new(
-            "vibe.prefs.appearance.keyboard",
-            l.tr("Keyboard & Terminal Keys", "Клавиатура и клавиши"),
+            GROUP_KEYBOARD,
+            l.tr("Keyboard", "Клавиатура"),
+            l.tr(
+                "Shortcuts and terminal keys.",
+                "Сочетания клавиш и клавиши терминала.",
+            ),
+        )
+        .with_weight(15),
+        PageDecl::new(
+            PAGE_KEYBOARD_SHORTCUTS,
+            l.tr("Shortcuts", "Сочетания клавиш"),
+            l.tr(
+                "Workspace keyboard shortcuts.",
+                "Сочетания клавиш рабочего пространства.",
+            ),
+        )
+        .with_parent(GROUP_KEYBOARD)
+        .with_weight(10),
+        PageDecl::new(
+            PAGE_KEYBOARD_TERMINAL_KEYS,
+            l.tr("Terminal keys", "Клавиши терминала"),
             l.tr(
                 "Keyboard layouts and terminal key preferences.",
                 "Раскладки и настройки клавиш терминала.",
             ),
         )
-        .with_parent(GROUP_APPEARANCE)
-        .with_weight(60)
+        .with_parent(GROUP_KEYBOARD)
+        .with_weight(20)
         .with_keys(&[
             KEYBOARD_LAYOUTS,
             KEYBOARD_CUSTOM_SHIFT_DIGITS,
@@ -322,8 +346,12 @@ pub(crate) fn localized_page_name<'a>(
         ("vibe.prefs.worktrees.color", "Color" | "Цвет") => lang.tr("Color", "Цвет"),
         ("vibe.prefs.worktrees.view", "View" | "Вид") => lang.tr("View", "Вид"),
 
-        ("vibe.prefs.appearance.keyboard", "Keyboard & Terminal Keys" | "Клавиатура и клавиши") => {
-            lang.tr("Keyboard & Terminal Keys", "Клавиатура и клавиши")
+        (GROUP_KEYBOARD, "Keyboard" | "Клавиатура") => lang.tr("Keyboard", "Клавиатура"),
+        (PAGE_KEYBOARD_SHORTCUTS, "Shortcuts" | "Сочетания клавиш") => {
+            lang.tr("Shortcuts", "Сочетания клавиш")
+        }
+        (PAGE_KEYBOARD_TERMINAL_KEYS, "Terminal keys" | "Клавиши терминала") => {
+            lang.tr("Terminal keys", "Клавиши терминала")
         }
         ("vibe.prefs.appearance.editor", "Editor") => lang.tr("Editor", "Редактор"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
@@ -392,16 +420,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_four_groups_and_seventeen_leaf_pages() {
+    fn builtin_registry_has_five_groups_and_eighteen_leaf_pages() {
         let r = builtin_registry();
-        // Four groups + seventeen leaf pages.
-        assert_eq!(r.pages().len(), 21);
+        assert_eq!(r.pages().len(), 23);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 17);
+        assert_eq!(leaves, 18);
     }
 
     #[test]
-    fn builtin_tree_resolves_four_groups_with_their_children() {
+    fn builtin_tree_resolves_five_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -412,12 +439,27 @@ mod tests {
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(
             group_ids,
-            [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT, GROUP_WORKTREES]
+            [
+                GROUP_APPEARANCE,
+                GROUP_KEYBOARD,
+                GROUP_TREE,
+                GROUP_SPOT,
+                GROUP_WORKTREES
+            ]
         );
         // Appearance has language + palette + syntax highlighting + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 7);
+        assert_eq!(appearance.children.len(), 6);
+        let keyboard = &roots[1];
+        assert_eq!(
+            keyboard
+                .children
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
+            [PAGE_KEYBOARD_SHORTCUTS, PAGE_KEYBOARD_TERMINAL_KEYS]
+        );
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let worktrees = roots.iter().find(|n| n.id == GROUP_WORKTREES).unwrap();
