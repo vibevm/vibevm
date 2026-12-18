@@ -78,15 +78,26 @@ fn groups_ranking_aliases_and_languages() {
         assert_eq!(screen_for_scope(a.scope().id), Some(Screen::Commit));
     }
 }
+fn assert_action_width(text: &str) {
+    let header = text.lines().find(|line| line.contains("Where")).unwrap();
+    let (_, columns) = header.split_once("Action").unwrap();
+    let (gap, _) = columns.split_once("Keys").unwrap();
+    let action_width = "Action".len() + gap.len() - 1;
+    assert!(action_width >= 26, "{header}");
+}
 #[test]
 fn frame_is_fixed_and_columns_survive_filtering() {
     let (_root, mut app) = fixture(Screen::Worktrees);
     send(&mut app, key(K::Char('?')));
     assert!(app.help.open);
     let draw = |a: &mut WorkspaceApp| snapshot_headless(a, 80, 24, &[]).unwrap();
-    assert!(draw(&mut app).contains('…'));
+    let empty = draw(&mut app);
+    assert_action_width(&empty);
+
     let frame = app.help.modal.frame;
     assert!(app.help.modal.rows.len() > 500);
+    find(&mut app.help.modal, "ctrl+shift+p");
+    assert!(draw(&mut app).contains("F1/Ctrl+P/Ctrl…"));
     find(&mut app.help.modal, "ctrl+k");
     let text = draw(&mut app);
     assert_eq!(frame, app.help.modal.frame);
@@ -181,7 +192,9 @@ fn settings_page_is_read_only() {
             .unwrap()
             .select_search_target(PAGE_KEYBOARD_SHORTCUTS, None)
     );
-    snapshot_headless(&mut app, 80, 24, &[]).unwrap();
+    let text = snapshot_headless(&mut app, 80, 24, &[]).unwrap();
+    assert_action_width(&text);
+    assert!(text.contains("Read-only |"));
     select(&mut app.help.page, "core", "screen.files");
     send(&mut app, key(K::Enter));
     assert_eq!(app.active, Screen::Settings);

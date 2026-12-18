@@ -28,9 +28,9 @@ fn put(buf: &mut Buffer, r: Rect, s: &str, style: Style) {
 }
 fn cells(buf: &mut Buffer, r: Rect, values: [&str; 3], cols: [u16; 3], style: Style, ascii: bool) {
     let mut x = r.x;
-    for (i, (s, w)) in values.into_iter().zip(cols).enumerate() {
+    for (s, w) in values.into_iter().zip(cols) {
         let span = Rect::new(x, r.y, w, 1);
-        if i == 0 && width(s) > w && w > 3 {
+        if width(s) > w && w > 3 {
             let dots = if ascii { "..." } else { "…" };
             put(buf, span, s, style);
             put(
@@ -154,8 +154,8 @@ impl ShortcutsView {
             )
         } else {
             l.tr(
-                "Read-only in Step 1 | Tab/Alt+K Keys | Esc Back",
-                "Шаг 1: только чтение | Tab/Alt+K Клавиши | Esc Назад",
+                "Read-only | Tab/Alt+K Keys | Esc Back",
+                "Только чтение | Tab/Alt+K Клавиши | Esc Назад",
             )
         };
         put(buf, line(bottom), hint, t.dim());
@@ -216,8 +216,11 @@ impl ShortcutsView {
                 sw = sw.max(width(&e.scope));
             }
         }
-        sw = sw.min(w.saturating_sub(12) / 2 + 4);
-        kw = kw.min(w.saturating_sub(sw + 10));
+        // Reserve 26 cells for actions and two separators when both side columns fit.
+        let budget = w.saturating_sub(28).max(16).min(w - 2);
+        let (keys_cap, where_cap) = if w < 82 { (15, 16) } else { (18, 18) };
+        sw = sw.min(where_cap).min(budget / 2);
+        kw = kw.min(keys_cap).min(budget - sw);
         let cols = [w.saturating_sub(kw + sw + 2), kw, sw];
         cells(
             buf,
