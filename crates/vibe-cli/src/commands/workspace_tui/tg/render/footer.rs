@@ -1,6 +1,6 @@
 //! Contextual chips use the same selected-node routing contract as keyboard input.
 use super::*;
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui_crossterm::crossterm::event::KeyCode;
 
 pub(super) fn draw_with_hits(
     state: &TgState,
@@ -40,14 +40,21 @@ pub(super) fn draw_with_hits(
         if width <= available
             && let Some(key) = key
         {
-            hits.push(
-                Rect::new(x, y, width, 1),
-                ui::hit_map::HitTarget::Key(key, KeyModifiers::NONE),
-            );
-            if label.starts_with("D/K") {
-                hits.push(
-                    Rect::new(x + 2, y, 1, 1),
-                    ui::hit_map::HitTarget::Key(KeyCode::Char('K'), KeyModifiers::NONE),
+            let mut add = |code, x, w| {
+                if let Some(event) = state.chip_key(code) {
+                    hits.push(
+                        Rect::new(x, y, w, 1),
+                        ui::hit_map::HitTarget::Key(event.code, event.modifiers),
+                    );
+                }
+            };
+            add(key, x, width);
+            if key == KeyCode::Char('D') {
+                let offset = Line::raw(state.shortcut("start", "D")).width() as u16 + 1;
+                add(
+                    KeyCode::Char('K'),
+                    x + offset,
+                    Line::raw(state.shortcut("stop", "K")).width() as u16,
                 );
             }
         }

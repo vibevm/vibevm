@@ -1,5 +1,6 @@
 //! Telegram account and repository browser. Loading never runs on the render path.
 pub(super) mod actions;
+mod bindings;
 mod danger;
 mod data;
 pub(super) mod executor;
@@ -41,6 +42,7 @@ pub(super) enum Outcome {
 }
 
 pub(super) struct TgState {
+    keys: super::log::live_keys::LiveKeys,
     snapshot: data::Snapshot,
     selected: usize,
     provider_collapsed: bool,
@@ -70,6 +72,7 @@ impl Default for TgState {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            keys: Default::default(),
             snapshot: data::Snapshot::default(),
             selected: 0,
             provider_collapsed: false,

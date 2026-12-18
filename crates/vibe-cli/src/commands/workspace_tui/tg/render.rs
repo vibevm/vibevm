@@ -56,10 +56,18 @@ pub(super) fn draw_with_hits(
     if filter.height > 0 {
         Paragraph::new(Line::styled(
             format!(
-                " / {}: {}  {}",
+                " {} {}: {}  {}",
+                state.shortcut("filter", "/"),
                 lang.tr("Filter", "Фильтр"),
                 data::label(&state.filter),
-                lang.tr("Esc clear", "Esc очистить")
+                lang.tr("Esc clear", "Esc очистить").replace(
+                    "Esc",
+                    &if state.filter_active {
+                        "Esc".to_owned()
+                    } else {
+                        state.shortcut("clear.filter", "Esc")
+                    }
+                )
             ),
             theme.key(),
         ))
@@ -253,6 +261,12 @@ fn draw_daemon(
         ];
         let mut x = footer.x;
         for (key, label) in actions {
+            let code = ratatui_crossterm::crossterm::event::KeyCode::Char(key);
+            let key = match key {
+                'D' => state.shortcut("start", "D"),
+                'K' => state.shortcut("stop", "K"),
+                _ => key.to_string(),
+            };
             let line = Line::styled(format!("[{key}] {label}  "), theme.key());
             let width =
                 (line.width().min(u16::MAX as usize) as u16).min(footer.right().saturating_sub(x));
@@ -260,13 +274,12 @@ fn draw_daemon(
                 break;
             }
             buf.set_line(x, footer.y, &line, width);
-            hits.push(
-                Rect::new(x, footer.y, width, 1),
-                ui::hit_map::HitTarget::Key(
-                    ratatui_crossterm::crossterm::event::KeyCode::Char(key),
-                    ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
-                ),
-            );
+            if let Some(event) = state.chip_key(code) {
+                hits.push(
+                    Rect::new(x, footer.y, width, 1),
+                    ui::hit_map::HitTarget::Key(event.code, event.modifiers),
+                );
+            }
             x += width;
         }
     }

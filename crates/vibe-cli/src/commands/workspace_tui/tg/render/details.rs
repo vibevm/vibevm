@@ -38,7 +38,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         && !state.loading
         && !state.error
     {
-        onboarding(inner, buf, theme, lang);
+        onboarding(state, inner, buf, theme, lang);
         return;
     }
     if matches!(
@@ -73,10 +73,12 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
                 "Выберите учётную запись для всей ветки.",
             )),
             Line::styled(
-                lang.tr(
-                    "[f] Rebind all · Space fold",
-                    "[f] Привязать все · Пробел свернуть",
-                ),
+                state
+                    .legend(lang.tr(
+                        "[f] Rebind all · Space fold",
+                        "[f] Привязать все · Пробел свернуть",
+                    ))
+                    .replace("[f]", &format!("[{}]", state.shortcut("rebind", "f"))),
                 theme.key(),
             ),
         ],
@@ -383,7 +385,7 @@ pub(super) fn cache_meter(bytes: u64, total: u64) -> String {
     )
 }
 
-fn onboarding(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+fn onboarding(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -402,7 +404,10 @@ fn onboarding(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
     ))
     .render(heading, buf);
     Paragraph::new(vec![
-        Line::raw(lang.tr("1. Log in [l]", "1. Войдите [l]")),
+        Line::raw(
+            lang.tr("1. Log in [l]", "1. Войдите [l]")
+                .replace("[l]", &format!("[{}]", state.shortcut("login", "l"))),
+        ),
         Line::raw(lang.tr(
             "2. Daemon & Write-Gate protect writes",
             "2. Служба и Write-Gate защищают запись",
@@ -414,7 +419,10 @@ fn onboarding(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
     ])
     .wrap(Wrap { trim: true })
     .render(steps, buf);
-    ui::Button::new(lang.tr("[l] Log in to Telegram", "[l] Войти в Telegram"))
-        .focused(true)
-        .render(cta, buf, theme);
+    ui::Button::new(
+        lang.tr("[l] Log in to Telegram", "[l] Войти в Telegram")
+            .replace("[l]", &format!("[{}]", state.shortcut("login", "l"))),
+    )
+    .focused(true)
+    .render(cta, buf, theme);
 }

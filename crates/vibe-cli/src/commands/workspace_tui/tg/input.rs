@@ -43,6 +43,9 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
         }
         return Outcome::None;
     }
+    let Some(key) = state.translate(key) else {
+        return Outcome::None;
+    };
     if (state.torrent_modal.active()
         || matches!(
             state.selected_node(),

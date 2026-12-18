@@ -99,7 +99,10 @@ impl TgState {
     fn repo_matches(&self, repo: &data::Repo) -> bool {
         self.matches(&repo.name) || self.matches(&repo.channel_label)
     }
-    pub(super) fn context_help(&self, lang: UiLang) -> &'static str {
+    pub(super) fn context_help(&self, lang: UiLang) -> String {
+        self.legend(self.context_text(lang))
+    }
+    fn context_text(&self, lang: UiLang) -> &'static str {
         match self.selected_node() {
             Some(NetworkNode::Provider(TransportKind::Torrent)) => lang.tr(
                 "d DHT · u uTP · U UPnP · t add tracker · Space fold · R refresh",
@@ -121,7 +124,10 @@ impl TgState {
                 "f привязать все · Пробел свернуть · a/F2 действия"),
         }
     }
-    pub(super) fn global_help(&self, lang: UiLang) -> &'static str {
+    pub(super) fn global_help(&self, lang: UiLang) -> String {
+        self.legend(self.global_text(lang))
+    }
+    fn global_text(&self, lang: UiLang) -> &'static str {
         if !self.telegram_selected() {
             return lang.tr(
                 "F1 Search · / Filter · ? Help · Tab focus · q Quit",
@@ -209,6 +215,22 @@ pub(super) fn draw_inline(
             lang.tr(
                 "↑/↓ select · ←/→ fold · Esc close help",
                 "↑/↓ выбор · ←/→ свернуть · Esc закрыть справку",
+            )
+            .replace(
+                "↑/↓",
+                &format!(
+                    "{}/{}",
+                    state.shortcut("up", "↑"),
+                    state.shortcut("down", "↓")
+                ),
+            )
+            .replace(
+                "←/→",
+                &format!(
+                    "{}/{}",
+                    state.shortcut("collapse", "←"),
+                    state.shortcut("expand", "→")
+                ),
             ),
         ]
         .iter()
