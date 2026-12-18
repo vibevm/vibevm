@@ -170,6 +170,16 @@ An **id**, the **`spec://…#ANCHOR`** it came from where one exists, a one-line
 
 ## P2 — the next wave drains from here {#p2}
 
+### B-314 — Read files in parallel during pre-delete Local History capture {#b-314}
+
+| | |
+|---|---|
+| @fact:B314-ANCHOR **anchor** | spec://org.vibevm.core/vibevm/common/PROP-101#LOCAL-HISTORY-MUTATION-HOOKS |
+| @fact:B314-LOCATOR **locator** | `capture_before_delete_tree` release deltas for 10,000 files (78.125 MiB): Linux `+1,723.5 ms` (estimate `+0.3–0.7 s`); Windows `base` `+2,813.1 ms` (estimate `+1–2.5 s`). |
+| @fact:B314-SEVERITY **severity** | P2 — capture delays large tree deletions beyond estimates on both platforms. |
+| @fact:B314-DISPOSITION **disposition** | `open` — parallelize file reads, preserve cancellation and durable capture before unlink, then repeat both benchmarks. |
+| @fact:B314-FILED **filed by** | vwt-local-history-2026-12, 2026-12-18 |
+
 ### B-242 — `vibe validate` на голом дереве пакета пишет `.vibe/lifecycle.*` в само дерево пакета {#b-242}
 
 | | |
