@@ -36,7 +36,9 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         return false;
     }
     if state.menu_selection.is_some() {
-        menu::handle(state, key, lang);
+        if let Some(key) = state.translate(key) {
+            menu::handle(state, key, lang);
+        }
         return false;
     }
     if state.profile.active() {
@@ -64,6 +66,9 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         state.load_selected(false);
         return false;
     }
+    let Some(key) = state.translate(key) else {
+        return false;
+    };
     if key.modifiers == KeyModifiers::ALT {
         use super::super::tui_store::repositories::SortColumn;
         let column = match key.code {

@@ -88,12 +88,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         .skip(start)
         .take(height)
         .map(|(i, kind)| {
-            let shortcut = match kind.shortcut() {
-                KeyCode::Char(' ') => "Space".to_owned(),
-                KeyCode::Char(c) => c.to_string(),
-                KeyCode::Delete => "Del".to_owned(),
-                code => format!("{code:?}"),
-            };
+            let shortcut = state.menu_label(*kind);
             let style = if !kind.available(&target) {
                 theme.dim()
             } else if i == selection {
@@ -106,10 +101,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         .collect();
     if ActionKind::ALL.len() >= start && lines.len() < height {
         lines.push(Line::styled(
-            lang.tr(
-                "   F5  Dual-pane copy / Cherry-pick",
-                "   F5  Две панели / Копирование",
-            ),
+            state.copy_label(lang),
             if selection == ActionKind::ALL.len() {
                 theme.row_selection()
             } else {
@@ -161,19 +153,10 @@ pub(super) fn draw_with_hits(
             if !kind.available(&target) {
                 continue;
             }
-            let shortcut = match kind.shortcut() {
-                KeyCode::Char(' ') => "Space".to_owned(),
-                KeyCode::Char(c) => c.to_string(),
-                KeyCode::Delete => "Del".to_owned(),
-                code => format!("{code:?}"),
-            };
+            let shortcut = state.menu_label(*kind);
             format!("{shortcut:>5}  {}", kind.label(lang))
         } else {
-            lang.tr(
-                "   F5  Dual-pane copy / Cherry-pick",
-                "   F5  Две панели / Копирование",
-            )
-            .into()
+            state.copy_label(lang)
         };
         let len = Line::raw(label).width() as u16;
         if len <= inner.width {

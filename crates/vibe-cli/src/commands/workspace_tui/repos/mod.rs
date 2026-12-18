@@ -1,4 +1,5 @@
 //! Repository browser state. Disk and network work is kept off the render path.
+mod bindings;
 mod mouse;
 #[cfg(test)]
 use crate::commands::tree::tui::theme::Theme;
@@ -65,6 +66,7 @@ enum Packages {
 }
 
 pub(crate) struct ReposState {
+    keys: super::log::live_keys::LiveKeys,
     root: PathBuf,
     index: index::OfflineIndex,
     initial: Option<String>,
@@ -106,6 +108,7 @@ impl ReposState {
     pub(crate) fn new(root: PathBuf, selected: Option<String>, offline: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            keys: Default::default(),
             root,
             index: Default::default(),
             initial: selected,

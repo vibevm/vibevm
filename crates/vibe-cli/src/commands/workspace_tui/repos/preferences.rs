@@ -101,7 +101,17 @@ impl ReposState {
             SortDirection::Asc => "asc",
             SortDirection::Desc => "desc",
         };
-        format!("Alt+n/v/k sort: {column} {direction}")
+        let keys = [
+            self.shortcut("name", "Alt+n"),
+            self.shortcut("version", "Alt+v"),
+            self.shortcut("kind", "Alt+k"),
+        ];
+        let label = if keys == ["Alt+n", "Alt+v", "Alt+k"] {
+            "Alt+n/v/k".to_owned()
+        } else {
+            keys.join("/")
+        };
+        format!("{label} sort: {column} {direction}")
     }
 }
 

@@ -39,16 +39,18 @@ impl ReposState {
         )
     }
     pub(in crate::commands::workspace_tui) fn update_local_hint(&mut self, theme: &Theme) {
+        let files = self.shortcut("files", "f");
+        let worktrees = self.shortcut("worktrees", "w");
         let hint = self.local_selection().map(|p| {
             self.checkouts
                 .marker(p, theme)
                 .map(|s| {
                     Span::styled(
-                        format!("{} [w] Worktrees · [f] Files · ", s.content),
+                        format!("{} [{worktrees}] Worktrees · [{files}] Files · ", s.content),
                         s.style,
                     )
                 })
-                .unwrap_or_else(|| Span::raw("[f] Files · "))
+                .unwrap_or_else(|| Span::raw(format!("[{files}] Files · ")))
         });
         if let Some(c) = self.profile.card.as_mut() {
             c.local_hint = hint;
@@ -58,6 +60,9 @@ impl ReposState {
         &self,
         key: KeyEvent,
     ) -> Option<(Screen, NavIntent)> {
+        let key = self.keys.event(key, |a| {
+            a.group() == super::bindings::GROUP && matches!(a.name(), "files" | "worktrees")
+        })?;
         if key.kind != KeyEventKind::Press || key.modifiers != KeyModifiers::NONE {
             return None;
         }

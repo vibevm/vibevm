@@ -53,7 +53,17 @@ impl ReposState {
             && self.profile.card.as_ref().is_some_and(|c| c.in_view())
     }
     pub(in crate::commands::workspace_tui) fn set_return_hint(&mut self, project: Option<&str>) {
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         if let Some(card) = self.profile.card.as_mut() {
+            let group = super::bindings::GROUP;
+            card.tree_key = (
+                self.keys.label(group, "tree", "g"),
+                self.keys.primary(
+                    group,
+                    "tree",
+                    KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+                ),
+            );
             let p = card.package();
             card.tree_link = project
                 .is_some_and(|s| s.split_once('/') == Some((p.group.as_str(), p.name.as_str())));

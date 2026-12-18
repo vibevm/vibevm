@@ -112,12 +112,12 @@ pub(super) fn draw_with_hits(
     }
     draw_packages(state, right, buf, theme, lang, hits);
     let filter = if state.searching || !state.filter.is_empty() {
-        format!("/{}", safe(&state.filter))
+        format!("{}{}", state.shortcut("filter", "/"), safe(&state.filter))
     } else {
         state.sort_label()
     };
     Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())),
-        Line::from(vec![Span::styled("F1 ", theme.key()), Span::styled(lang.tr("Search · Enter Card · s Share · a/F2 Actions · p Publish · I Install · / Filter · ? Help", "Поиск · Enter Карточка · s Ссылка · a/F2 Действия · p Публикация · I Установка · / Фильтр · ? Справка"), theme.dim())])]).render(footer, buf);
+        Line::from(vec![Span::styled("F1 ", theme.key()), Span::styled(state.legend(lang.tr("Search · Enter Card · s Share · a/F2 Actions · p Publish · I Install · / Filter · ? Help", "Поиск · Enter Карточка · s Ссылка · a/F2 Действия · p Публикация · I Установка · / Фильтр · ? Справка")), theme.dim())])]).render(footer, buf);
     if state.profile.active() {
         hits.block(area);
         modal::draw(state, area, buf, theme, lang, hits);

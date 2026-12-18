@@ -147,14 +147,13 @@ fn draw_impl(
     } else {
         lang.tr("Read only · [I] Install  [s] Share  [v] Cover  [V] Zoom  [Esc] Close", "Только чтение · [I] Установить  [s] Поделиться  [v] Обложка  [V] Увеличить  [Esc] Закрыть")
     };
+    let tree_label = format!(
+        "[{}] ↩ {}",
+        card.tree_key.0,
+        lang.tr("Open in Project Tree", "Открыть в дереве проекта")
+    );
     let help = if card.tree_link && !card.editing {
-        format!(
-            "{} · {help}",
-            lang.tr(
-                "[g] ↩ Open in Project Tree",
-                "[g] ↩ Открыть в дереве проекта"
-            )
-        )
+        format!("{tree_label} · {help}")
     } else {
         help.to_owned()
     };
@@ -172,6 +171,17 @@ fn draw_impl(
     if let Some(hits) = hits.as_deref_mut()
         && !card.editing
     {
+        if card.tree_link
+            && let Some(key) = card.tree_key.1
+        {
+            super::mouse::label_hits(
+                footer,
+                buf,
+                &tree_label,
+                HitTarget::Key(key.code, key.modifiers),
+                hits,
+            );
+        }
         for (label, code) in [
             (
                 lang.tr("[e] Edit Profile", "[e] Редактировать"),
@@ -183,13 +193,6 @@ fn draw_impl(
             (lang.tr("[V] Zoom", "[V] Увеличить"), KeyCode::Char('V')),
             (lang.tr("[d] Remove", "[d] Удалить"), KeyCode::Char('d')),
             (lang.tr("[Esc] Close", "[Esc] Закрыть"), KeyCode::Esc),
-            (
-                lang.tr(
-                    "[g] ↩ Open in Project Tree",
-                    "[g] ↩ Открыть в дереве проекта",
-                ),
-                KeyCode::Char('g'),
-            ),
         ] {
             super::mouse::label_hits(
                 footer,

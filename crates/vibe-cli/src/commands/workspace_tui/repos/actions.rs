@@ -44,6 +44,7 @@ macro_rules! actions {
                 match self { $( Self::$name => PendingAction::$name(v) ),+ }
             }
             pub fn label(self, lang: UiLang) -> &'static str { match self { $( Self::$name => lang.tr($en, $ru) ),+ } }
+            pub(super) fn action_name(self)->String {match self { $(Self::$name=>stringify!($name).to_ascii_lowercase()),+ }}
             pub fn shortcut(self) -> KeyCode { match self { $( Self::$name => $key ),+ } }
         }
     };

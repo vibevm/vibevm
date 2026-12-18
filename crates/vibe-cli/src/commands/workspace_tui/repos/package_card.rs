@@ -51,6 +51,7 @@ pub(super) struct PackageCard {
     new_meta: bool,
     editing: bool,
     pub(super) tree_link: bool,
+    pub(super) tree_key: (String, Option<KeyEvent>),
     pub(super) local_hint: Option<ratatui_core::text::Span<'static>>,
     focus: usize,
     text_edit: Option<super::forms::TextEdit>,
@@ -104,6 +105,10 @@ impl PackageCard {
             new_meta: false,
             editing: false,
             tree_link: false,
+            tree_key: (
+                "g".into(),
+                Some(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+            ),
             local_hint: None,
             focus: 0,
             text_edit: None,
