@@ -1,4 +1,5 @@
 //! Unconditional history exclusions and stricter worktree operation guards.
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
@@ -26,6 +27,11 @@ fn sensitive_word(name: &str) -> bool {
     name.contains("secret") || name.contains("credential")
 }
 
+fn config_variant(name: &str, base: &str) -> bool {
+    name.strip_prefix(base)
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['.', '-', '_']))
+}
+
 fn sensitive_component(name: &str) -> bool {
     matches!(
         name,
@@ -37,13 +43,20 @@ fn sensitive_component(name: &str) -> bool {
             | ".pypirc"
             | ".pgpass"
             | ".vault-token"
-            | "kubeconfig"
+            | ".envrc"
+            | ".gnupg"
+            | ".htpasswd"
             | ".git"
             | ".hg"
             | ".jj"
             | ".svn"
     ) || name.starts_with(".env.")
+        || config_variant(name, "kubeconfig")
+        || name.contains(".tfstate.")
         || [
+            ".gpg",
+            ".asc",
+            ".tfstate",
             ".env",
             ".token",
             ".pem",
@@ -77,9 +90,10 @@ pub fn is_secret_path(rel: &Path) -> bool {
             return true;
         }
         if let Some(next) = parts.peek() {
-            if (name == ".kube" && next.eq_ignore_ascii_case(std::ffi::OsStr::new("config")))
-                || (name == ".aws"
-                    && next.eq_ignore_ascii_case(std::ffi::OsStr::new("credentials")))
+            let next = next.to_string_lossy();
+            if (name == ".kube" && config_variant(&next.to_ascii_lowercase(), "config"))
+                || (name == ".docker" && next.eq_ignore_ascii_case("config.json"))
+                || (name == ".aws" && next.eq_ignore_ascii_case("credentials"))
             {
                 return true;
             }
@@ -178,6 +192,21 @@ mod tests {
             ".pypirc",
             ".pgpass",
             ".vault-token",
+            ".envrc",
+            ".Docker/Config.JSON",
+            ".gnupg",
+            "key.GPG",
+            "public.asc",
+            "prod.tfstate",
+            "prod.tfstate.backup",
+            "prod.tfstate.123.rs",
+            ".htpasswd",
+            "kubeconfig.yaml",
+            "kubeconfig.yml",
+            "kubeconfig-prod",
+            "KUBECONFIG_DEV",
+            ".kube/config.yaml",
+            ".kube/config-prod",
             "kubeconfig",
             ".KuBe/CONFIG",
             ".aws/credentials",
@@ -229,6 +258,20 @@ mod tests {
             assert!(is_protected_secret_or_config_path(&path));
         }
         for raw in [
+            "envrc",
+            "Dockerfile",
+            "docker-compose.yml",
+            ".docker/daemon.json",
+            "config.json",
+            "gnupg/main.rs",
+            "key.gpg.txt",
+            "key.ascii",
+            "main.tf",
+            "variables.tf",
+            "main.tfstates",
+            "htpasswd.txt",
+            "kubeconfiguration.yaml",
+            ".kube/configuration",
             "id_rsa.pub",
             "id_ed25519.pub",
             "id_ecdsa.pub",
@@ -237,6 +280,7 @@ mod tests {
             "src/config",
             ".github/workflows/test.yml",
         ] {
+            assert!(!is_secret_path(Path::new(raw)), "{raw}");
             assert!(!is_protected_secret_or_config_path(Path::new(raw)), "{raw}");
         }
     }
