@@ -44,6 +44,12 @@ impl BranchesState {
         if self.overlay.is_some() {
             return self.overlay_key(key, selector_mode);
         }
+        let Some(key) = self.translate(key) else {
+            return Handled;
+        };
+        self.command(key, selector_mode)
+    }
+    fn command(&mut self, key: KeyEvent, selector_mode: bool) -> BranchActionOutcome {
         let ctrl = key.modifiers.contains(M::CONTROL);
         let alt = key.modifiers.contains(M::ALT);
         let shift = key.modifiers.contains(M::SHIFT);
@@ -350,7 +356,10 @@ impl BranchesState {
             return match result {
                 Ok(_) => {
                     self.refresh_from_repo(&self.repo_root.clone());
-                    Notice(format!("Deleted branch {name} · Ctrl+Z undo"))
+                    Notice(format!(
+                        "Deleted branch {name} · {} undo",
+                        self.shortcut("undo", "Ctrl+Z")
+                    ))
                 }
                 Err(e) => Notice(e.to_string()),
             };
@@ -423,7 +432,7 @@ impl BranchesState {
                 match key.code {
                     K::Up => *row = row.saturating_sub(1),
                     K::Down => *row = (*row + 1).min(actions.len() - 1),
-                    K::Enter => return self.handle_key(actions[*row].id.key(), selector_mode),
+                    K::Enter => return self.command(actions[*row].id.key(), selector_mode),
                     _ => {}
                 }
             }

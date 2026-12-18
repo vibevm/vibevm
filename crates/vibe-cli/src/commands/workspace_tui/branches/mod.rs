@@ -1,6 +1,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod bindings;
 mod input;
 mod merge_modal;
 mod render;
@@ -136,6 +137,7 @@ pub(crate) enum BranchOverlay {
     History(usize),
 }
 pub(crate) struct BranchesState {
+    keys: super::log::live_keys::LiveKeys,
     pub(crate) dual: slot_engine::DualSlotState,
     pub(crate) inventory: Option<vibe_wt::BranchTreeInventory>,
     pub(crate) tags: Vec<BranchTagItem>,
@@ -158,6 +160,7 @@ pub(crate) struct BranchesState {
 impl BranchesState {
     pub(crate) fn new(repo_root: PathBuf) -> Self {
         Self {
+            keys: Default::default(),
             dual: slot_engine::DualSlotState::for_branches(PathBuf::new(), String::new()),
             inventory: None,
             places: vec![],

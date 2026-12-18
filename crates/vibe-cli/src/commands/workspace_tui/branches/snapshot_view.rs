@@ -145,6 +145,16 @@ impl BranchSnapshotViewer {
         true
     }
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        self.draw_with_keys(area, buf, theme, lang, &Default::default())
+    }
+    pub(super) fn draw_with_keys(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        keys: &super::super::log::live_keys::LiveKeys,
+    ) {
         use super::render::{ellipsize, frame, line};
         let short: String = self.commit_oid.chars().take(7).collect();
         let title = format!(
@@ -247,17 +257,24 @@ impl BranchSnapshotViewer {
                 );
             }
         }
-        let hint = self.notice.as_deref().unwrap_or(if self.preview.is_some() {
-            "Backspace / Esc: back to tree"
-        } else {
-            "Enter: open · Backspace: up · Esc: close"
+        let parent = keys.label(bindings::SNAP, "parent", "Backspace");
+        let close = keys.label(bindings::SNAP, "close", "Esc");
+        let hint = self.notice.clone().unwrap_or_else(|| {
+            if self.preview.is_some() {
+                format!("{parent} / {close}: back to tree")
+            } else {
+                format!(
+                    "{}: open · {parent}: up · {close}: close",
+                    keys.label(bindings::SNAP, "open", "Enter")
+                )
+            }
         });
         line(
             inner,
             inner.height.saturating_sub(1),
             buf,
             theme.dim(),
-            &repos::safe_text(hint),
+            &repos::safe_text(&hint),
         );
     }
 }

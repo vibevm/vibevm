@@ -11,7 +11,6 @@ use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use ratatui_widgets::clear::Clear;
 use slot_engine::{
     SlotKind,
-    actions::{ActionContext, draw_action_menu},
     columns::{build_sliding_chain, plan_columns},
 };
 impl BranchesState {
@@ -21,10 +20,10 @@ impl BranchesState {
             return;
         }
         let mut bar = if area.width < 64 {
-            "Tab: switch slot".into()
+            format!("{}: switch slot", self.shortcut("focus", "Tab"))
         } else {
             format!(
-                "[{}] {}{} F3: files · F6: place · F2: actions",
+                "[{}] {}{} {}",
                 if self.columns_mode { "Columns" } else { "List" },
                 if self.filter.is_empty() {
                     String::new()
@@ -35,7 +34,8 @@ impl BranchesState {
                     String::new()
                 } else {
                     format!("{} marks ", self.dual.marks.ids().len())
-                }
+                },
+                self.bar()
             )
         };
         let footer = u16::from(area.height >= 5);
@@ -105,7 +105,7 @@ impl BranchesState {
     fn draw_slot(&self, index: usize, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         if index == 1 {
             if let Some(viewer) = &self.snapshot_viewer {
-                viewer.draw(area, buf, theme, lang);
+                viewer.draw_with_keys(area, buf, theme, lang, &self.keys);
                 return;
             }
             if self.dual.quick_preview {
@@ -135,7 +135,13 @@ impl BranchesState {
                         " Changes "
                     },
                 );
-                line(inner, 0, buf, theme.dim(), "F3: inspect selected branch");
+                line(
+                    inner,
+                    0,
+                    buf,
+                    theme.dim(),
+                    &format!("{}: inspect selected branch", self.shortcut("files", "F3")),
+                );
             }
         }
     }
@@ -343,18 +349,10 @@ impl BranchesState {
     fn draw_places(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         let inner = frame(area, buf, theme, " Places ");
         let home = self.selected_node().map(|n| &n.home);
-        let banner = match home {
-            Some(BranchHome::Shelved) => {
-                "shelved — no active place (F3: read-only snapshot · F6: open in place)"
-            }
-            Some(BranchHome::RemoteOnly { .. }) => {
-                "remote only — no local place (F3: read-only snapshot)"
-            }
-            _ => "",
-        };
+        let banner = self.place_banner(home);
         let mut row = 0;
         if !banner.is_empty() {
-            for text in slot_engine::actions::wrap_action_text(banner, inner.width) {
+            for text in slot_engine::actions::wrap_action_text(&banner, inner.width) {
                 line(inner, row, buf, theme.dim(), &text);
                 row += 1;
             }
@@ -403,7 +401,11 @@ impl BranchesState {
             format!("Shelf: {}", n.shelf_summary.as_deref().unwrap_or("none")),
             format!("Tip OID: {}", n.tip_oid.as_deref().unwrap_or("missing")),
             format!("Needs alignment: {}", n.needs_alignment),
-            "Space / Esc: close".into(),
+            format!(
+                "{} / {}: close",
+                self.shortcut("preview", "Space"),
+                self.shortcut("cancel", "Esc")
+            ),
         ]
         .iter()
         .enumerate()
@@ -434,15 +436,7 @@ impl BranchesState {
         match overlay {
             BranchOverlay::Merge(m) => merge_modal::draw_branch_merge_modal(m, area, buf, theme),
             BranchOverlay::Subtree { modal, .. } => modal.draw(area, buf, theme),
-            BranchOverlay::Menu(row) => draw_action_menu(
-                area,
-                buf,
-                theme,
-                lang,
-                "Actions · Branches",
-                ActionContext { selector_mode },
-                *row,
-            ),
+            BranchOverlay::Menu(row) => self.menu(area, buf, theme, lang, *row, selector_mode),
             BranchOverlay::DeleteConfirm {
                 branch,
                 summary,
@@ -450,7 +444,10 @@ impl BranchesState {
             } => DangerModal::new(
                 format!("Delete branch {}?", repos::safe_text(branch)),
                 summary.iter().map(|s| repos::safe_text(s)).collect(),
-                "A backup ref is kept. Ctrl+Z restores the branch.",
+                &format!(
+                    "A backup ref is kept. {} restores the branch.",
+                    self.shortcut("undo", "Ctrl+Z")
+                ),
                 lang,
             )
             .with_buttons("[ Cancel ]", "[ Delete branch ]")
