@@ -38,6 +38,9 @@ mod tests;
 mod trash;
 pub use lifecycle::{ResourcesArgs, ResourcesSubcommand, SleepArgs, WakeArgs};
 mod history_ops;
+mod local_history;
+mod local_history_render;
+pub use local_history::HistoryArgs;
 mod remote;
 pub use history_ops::*;
 pub use remote::{FetchArgs, PullArgs, RemotePushArgs};
@@ -182,6 +185,9 @@ pub enum WtCommand {
     Shelf(ShelfArgs),
     /// Inspect commit history.
     Log(LogArgs),
+    /// Browse and restore local file history.
+    #[command(long_about = None)]
+    History(HistoryArgs),
     /// List, create or delete local tags.
     Tag(TagArgs),
     /// Inspect and resolve in-progress Git conflicts.

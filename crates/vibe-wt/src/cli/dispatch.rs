@@ -168,6 +168,7 @@ fn dispatch(
     let footer = !args.plain && !matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
     commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::History(c) => super::local_history::run(&cwd, effective_env, c, policy),
         WtCommand::Log(c) => super::log_tag::log(&cwd, c, policy),
         WtCommand::Tag(c) => super::log_tag::tag(&cwd, c, policy),
         WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
