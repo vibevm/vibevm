@@ -412,6 +412,8 @@ fn transaction(
         boundary("before-done", &m)?;
         phase(&p, &mut m, "done")?;
     }
+    let env = crate::WtEnv::from_process();
+    crate::local_history::hooks::rebind_worktree_path(common, &env, &m.old, &m.new);
     let mut report = serde_json::to_value(&m).map_err(|e| refused(&p, e.to_string()))?;
     report["ide_path_warnings"] = serde_json::json!(warnings(&m));
     Ok(report)

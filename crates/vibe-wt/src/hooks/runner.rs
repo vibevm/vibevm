@@ -308,6 +308,13 @@ fn run_pipeline_inner(
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
+            crate::local_history::hooks::record_external_label(
+                Path::new(&env.common),
+                &env.ctx.worktree_path,
+                &crate::WtEnv::from_process(),
+                Some(&env.id),
+                &format!("hook:{}", step_phase.as_str()),
+            );
             let mut child = Owned::spawn(&mut cmd).map_err(|e| {
                 s.reaped = Some(true);
                 WtError::io(&dir, e)

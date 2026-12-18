@@ -135,6 +135,14 @@ pub(crate) fn checked_switch_checkout(
         &live,
         dest.oid(),
     )?;
+    crate::local_history::hooks::before_worktree_mutation(
+        &r.git_common_dir,
+        root,
+        &crate::WtEnv::from_process(),
+        None,
+        crate::local_history::HistoryReason::SwitchInPlace,
+        Some("switch in-place"),
+    );
     match &dest {
         CheckedSwitchDest::ExistingBranch {
             branch,
@@ -357,6 +365,14 @@ pub(crate) fn drive_pending_in_place_state_machine(
 ) -> WtResult<usize> {
     use PendingInPlacePhase::*;
     let c = &r.git_common_dir;
+    crate::local_history::hooks::before_worktree_mutation(
+        c,
+        &m.worktree_path,
+        &crate::WtEnv::from_process(),
+        Some(&m.op_id),
+        crate::local_history::HistoryReason::SwitchInPlace,
+        Some("switch in-place"),
+    );
     let mut restored = 0;
     loop {
         match m.phase {

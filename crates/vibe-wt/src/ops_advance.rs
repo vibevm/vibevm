@@ -335,6 +335,17 @@ where
         )
     };
 
+    // Capture before CAS: afterwards HEAD no longer matches even a clean index.
+    if let Some(path) = &twt {
+        crate::local_history::hooks::before_worktree_mutation(
+            common,
+            path,
+            env,
+            None,
+            crate::local_history::HistoryReason::BeforeAdvance,
+            Some("advance"),
+        );
+    }
     update(&local, &new, &old)?;
     report.backup_ref = Some(backup.clone());
     if let Some(path) = twt {

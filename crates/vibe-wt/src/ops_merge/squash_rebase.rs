@@ -122,6 +122,16 @@ pub(super) fn commit_tree_with_fallback_author(
         })
     }
 }
+pub(super) fn before_merge(repo: &RepoContext, path: &Path, env: &crate::WtEnv) {
+    crate::local_history::hooks::before_worktree_mutation(
+        &repo.git_common_dir,
+        path,
+        env,
+        None,
+        crate::local_history::HistoryReason::BeforeMerge,
+        Some("merge"),
+    );
+}
 pub(super) fn execute_squash_and_rebase(
     repo: &RepoContext,
     path: &Path,
@@ -129,10 +139,21 @@ pub(super) fn execute_squash_and_rebase(
     target: &str,
     old: &str,
     opts: &MergeOptions,
+    env: &crate::WtEnv,
 ) -> WtResult<()> {
     if source == target {
         return Ok(());
     }
+    let capture = || {
+        crate::local_history::hooks::before_worktree_mutation(
+            &repo.git_common_dir,
+            path,
+            env,
+            None,
+            crate::local_history::HistoryReason::BeforeRebase,
+            Some("merge rebase"),
+        );
+    };
     let head = repo.git_checked(path, &["rev-parse", "--verify", "HEAD"])?;
     if opts.squash {
         let parent = if opts.rebase {
@@ -172,12 +193,14 @@ pub(super) fn execute_squash_and_rebase(
             .clone()
             .unwrap_or_else(|| format!("squash: merge {source} into {target}"));
         let oid = commit_tree_with_fallback_author(repo, path, &tree, &parent, &msg)?;
+        capture();
         repo.git_checked(path, &["reset", "--hard", &oid])?;
         if parent == old {
             return Ok(());
         }
     }
     if opts.rebase {
+        capture();
         repo.git_checked(
             path,
             &["rebase", "--no-update-refs", "--end-of-options", target],

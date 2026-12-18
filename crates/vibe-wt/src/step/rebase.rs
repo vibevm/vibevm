@@ -19,6 +19,14 @@ pub(super) fn run(p: &Path, t: Option<&str>, dry: bool) -> WtResult<Value> {
     let jlock = acquire_journal_lock(common)?;
     let save = backup::create(p, &s.branch, &s.head)?;
     s.check(p)?;
+    crate::local_history::hooks::before_worktree_mutation(
+        common,
+        p,
+        &crate::WtEnv::from_process(),
+        None,
+        crate::local_history::HistoryReason::BeforeRebase,
+        Some("rebase"),
+    );
     git(p,&["-c","rebase.autoSquash=false","rebase","--no-autostash","--no-update-refs","--no-fork-point",&dest]).map_err(|e|error(format!("{e}; backup {save}. Check git status; if rebase is in progress use git rebase --continue or git rebase --abort")))?;
     r["backup"] = json!(save);
     let new = oid(p, "HEAD")?;

@@ -349,6 +349,7 @@ fn exchange_inner(
             phase: "planned".into(),
         }
     };
+    let env = crate::WtEnv::from_process();
     for _ in 0..4 {
         require(&[(&j.a.root, &j.a.admin), (&j.b.root, &j.b.admin)], wait)?;
         ensure_base(repo, &j.a)?;
@@ -364,6 +365,9 @@ fn exchange_inner(
             return serde_json::to_value(&j).map_err(|e| refused(&p, e.to_string()));
         }
         if step == 3 {
+            let swap = || {
+                crate::local_history::hooks::swap_worktree_paths(common, &env, &j.a.root, &j.b.root)
+            };
             if let Some(e) = undo {
                 mark_entry_undone_locked(
                     common,
@@ -376,6 +380,7 @@ fn exchange_inner(
                 hook("before-done")?;
                 j.phase = "done".into();
                 journal::json(&p, &j)?;
+                swap();
                 return Ok(serde_json::Value::Null);
             }
             let [a, b] = backups(repo, &j)?;
@@ -403,6 +408,7 @@ fn exchange_inner(
             before_done();
             j.phase = "done".into();
             journal::json(&p, &j)?;
+            swap();
             let mut val = serde_json::to_value(j).map_err(|e| refused(&p, e.to_string()))?;
             val["undo_id"] = serde_json::json!(id);
             return Ok(val);
@@ -431,6 +437,14 @@ fn exchange_inner(
                 vec!["switch", "--no-overwrite-ignore", "--", &j.a.branch],
             ),
         };
+        crate::local_history::hooks::before_worktree_mutation(
+            common,
+            root,
+            &env,
+            Some(&j.id),
+            crate::local_history::HistoryReason::SwitchInPlace,
+            Some("promote"),
+        );
         repo.git_checked(root, &args).map_err(|e| {
             let e = crate::lock_guard::mutation_error(root, e);
             refused(

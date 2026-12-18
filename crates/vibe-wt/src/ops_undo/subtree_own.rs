@@ -80,7 +80,18 @@ pub(super) fn preflight(repo: &RepoContext, p: &Path, b: &SubtreeBranchMoveUndo)
     }
     Ok(true)
 }
+pub(super) fn capture_undo(repo: &RepoContext, p: &Path, id: Option<&str>) {
+    crate::local_history::hooks::before_worktree_mutation(
+        &repo.git_common_dir,
+        p,
+        &crate::WtEnv::from_process(),
+        id,
+        crate::local_history::HistoryReason::BeforeUndo,
+        Some("undo"),
+    );
+}
 pub(crate) fn clear_checkout(repo: &RepoContext, p: &Path, oid: &str) -> WtResult<()> {
+    capture_undo(repo, p, None);
     repo.git_checked(p, &["reset", "--hard", oid])?;
     repo.git_checked(p, &["clean", "-fd"])?;
     Ok(())

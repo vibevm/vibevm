@@ -121,6 +121,19 @@ pub(crate) fn compute_owned_digest_nofollow(path: &Path) -> WtResult<String> {
     hash(path, &mut h)?;
     Ok(format!("dir:{:x}", h.finalize()))
 }
+fn capture_path(root: &Path, rel: &Path) {
+    if let Ok(repo) = crate::RepoContext::discover(root) {
+        crate::local_history::hooks::before_paths_mutation(
+            &repo.git_common_dir,
+            root,
+            &crate::WtEnv::from_process(),
+            &[rel.to_owned()],
+            None,
+            crate::local_history::HistoryReason::BeforeMerge,
+            Some("subtree symlink"),
+        );
+    }
+}
 pub(crate) fn materialize_parent_symlinks(
     wt_root: &Path,
     resolve_origin_root: Option<&Path>,
@@ -208,6 +221,7 @@ pub(crate) fn materialize_parent_symlinks(
                 return Err(e);
             }
         };
+        capture_path(wt_root, &rel);
         ledger.push(PendingSubtreeSymlinkRecord {
             wt_root: wt_root.into(),
             rel_path: rel,
@@ -270,6 +284,7 @@ pub(crate) fn rollback_materialized_symlink_record(
     if existing.is_some_and(|m| vibe_reflink::is_symlink_or_junction(&m)) {
         return Ok(());
     }
+    capture_path(&s.wt_root, &s.rel_path);
     remove(&dst)?;
     link(&s.original_raw_target, &dst, s.was_dir_link)
 }

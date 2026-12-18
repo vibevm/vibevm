@@ -321,6 +321,7 @@ pub fn run_merge_with_purge(
         &target_branch,
         &old_target_oid,
         opts,
+        env,
     )?;
     let source_after_oid = repo.git_checked(&canon_source, &["rev-parse", "HEAD"])?;
     let no_changes = is_ancestor(&repo, &source_after_oid, &old_target_oid)?;
@@ -368,6 +369,9 @@ pub fn run_merge_with_purge(
                 &old_target_oid,
             )?,
         );
+        if let Some(twt) = target_wt {
+            squash_rebase::before_merge(&repo, &twt.path, env);
+        }
         // Atomic CAS ref advance: update-ref refs/heads/<target> <new> <old>
         let common = repo.git_common_dir.to_string_lossy().into_owned();
         repo.git_checked(

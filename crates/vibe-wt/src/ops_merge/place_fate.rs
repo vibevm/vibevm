@@ -118,6 +118,17 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> WtResult<()> {
         .map_err(|e| WtError::io(path, e.error))?;
     Ok(())
 }
+fn capture_carry(repo: &RepoContext, target: &Path, paths: &[PathBuf], id: Option<&str>) {
+    crate::local_history::hooks::before_paths_mutation(
+        &repo.git_common_dir,
+        target,
+        &crate::WtEnv::from_process(),
+        paths,
+        id,
+        crate::local_history::HistoryReason::BeforeMerge,
+        Some("merge carry"),
+    );
+}
 pub(crate) fn carry(
     repo: &RepoContext,
     source: &Path,
@@ -132,6 +143,7 @@ pub(crate) fn carry(
     let names = validate_paths(source, Some(target), paths)?;
     let id = crate::ops_journal::next_op_id();
     let dir = backup_dir(repo, &id, true)?;
+    capture_carry(repo, target, paths, Some(&id));
     extra.carry_backup_id = Some(id);
     for rel in &names {
         let copy = || -> WtResult<CarriedFileUndo> {
@@ -209,6 +221,14 @@ pub(crate) fn restore_carry(
         }
     }
     if !dry {
+        if !extra.carried_files.is_empty() {
+            let paths: Vec<_> = extra
+                .carried_files
+                .iter()
+                .map(|f| PathBuf::from(&f.rel_path))
+                .collect();
+            capture_carry(repo, target, &paths, extra.carry_backup_id.as_deref());
+        }
         for file in extra.carried_files.iter().rev() {
             if file.existed_before {
                 let bytes = read_file(

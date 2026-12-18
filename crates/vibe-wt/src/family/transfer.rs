@@ -202,6 +202,19 @@ impl Snapshot {
         if line(&git(child, None, &["write-tree"])?)? != self.tree {
             return Err(invalid("child index differs from snapshot"));
         }
+        if let Ok(repo) = crate::RepoContext::discover(parent) {
+            let paths: Vec<_> = copied_dirty.union(&self.others).cloned().collect();
+            if !paths.is_empty() {
+                crate::local_history::hooks::copy_transferred_lineage(
+                    &repo.git_common_dir,
+                    &crate::WtEnv::from_process(),
+                    parent,
+                    child,
+                    &paths,
+                    None,
+                );
+            }
+        }
         Ok(copied_dirty)
     }
     pub(crate) fn verify(&self) -> WtResult<()> {

@@ -343,6 +343,18 @@ fn advance(repo: &RepoContext, s: &mut SubtreeOwnSession) -> WtResult<()> {
     Ok(())
 }
 fn materialize(repo: &RepoContext, s: &mut SubtreeOwnSession, i: usize) -> WtResult<()> {
+    if !s.copy
+        && let Some(p) = &s.branches[i].path
+    {
+        crate::local_history::hooks::before_worktree_mutation(
+            &repo.git_common_dir,
+            p,
+            &crate::WtEnv::from_process(),
+            Some(&s.op_id),
+            crate::local_history::HistoryReason::BeforeRebase,
+            Some("subtree replay"),
+        );
+    }
     s.prepare_checkout(repo, i)?;
     let b = s.branches[i].clone();
     let base = b.tip.as_ref().ok_or_else(|| err("missing conflict base"))?;

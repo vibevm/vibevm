@@ -13,6 +13,16 @@ use crate::{
 use RebasePhase::*;
 use std::fs;
 
+fn capture_rebase(r: &RepoContext, s: &InteractiveRebaseState) {
+    crate::local_history::hooks::before_worktree_mutation(
+        &r.git_common_dir,
+        &s.worktree_path,
+        &crate::WtEnv::from_process(),
+        Some(&s.op_id),
+        crate::local_history::HistoryReason::BeforeRebase,
+        Some("rebase"),
+    );
+}
 fn file(c: &Path) -> PathBuf {
     c.join("vwt/interactive-rebase-session.json")
 }
@@ -88,6 +98,7 @@ impl Session {
         s.backup_ref =
             backup_refs::create_unified_backup_ref_at_common(c, &s.branch, &s.before_oid)?;
         require(oid(p, &s.backup_ref)? == s.before_oid, "invalid backup")?;
+        capture_rebase(repo, &s);
         let hash = fingerprint(repo, p)?;
         if let Some(m) = ShelfStore::new(c).shelve_worktree(repo, p, &s.branch, None, false)? {
             s.shelf_id = Some(m.shelf_id);
@@ -130,6 +141,7 @@ impl Session {
                     "uncaptured environment changes",
                 )?;
                 unobstructed(p, &s.before_oid)?;
+                capture_rebase(r, s);
                 git(p, &["reset", "--hard", &s.before_oid])?;
             } else {
                 clean(p)?;
@@ -158,6 +170,7 @@ impl Session {
                 || (b.is_none() && (h == s.current_oid || Some(&h) == self.checkout.as_ref())),
             "unexpected checkout",
         )?;
+        capture_rebase(r, s);
         unobstructed(p, &s.current_oid)?;
         git(
             p,
@@ -325,6 +338,7 @@ impl Session {
         clean(p)?;
         let target = if abort { &s.before_oid } else { &s.current_oid };
         let h = oid(p, "HEAD")?;
+        capture_rebase(r, s);
         if branch(p)?.is_none() {
             require(
                 h == *target || Some(&h) == self.checkout.as_ref() || h == s.current_oid,
@@ -369,6 +383,7 @@ impl Session {
                 "unrelated unmerged entries",
             )?;
             unobstructed(p, &s.current_oid)?;
+            capture_rebase(r, s);
             self.phase(r, Aborting)?;
             git(&self.state.worktree_path, &["cherry-pick", "--abort"])?;
         } else {

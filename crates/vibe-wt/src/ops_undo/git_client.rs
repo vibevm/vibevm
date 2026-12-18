@@ -348,6 +348,9 @@ fn undo_history(
         if fresh && e.verb == Reset {
             save(&m)?;
         }
+        if mode != "soft" {
+            super::subtree_own::capture_undo(r, p, Some(&e.op_id));
+        }
         if head == after {
             cas(before, after)?;
         }

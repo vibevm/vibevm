@@ -498,6 +498,20 @@ impl ApprovedHookPlan {
             if SCHEDULE.get().machine_output {
                 command.stdout(std::io::stderr());
             }
+            if let Some(common) = self
+                .repo_key
+                .as_deref()
+                .map(Path::new)
+                .filter(|p| p.is_absolute())
+            {
+                crate::local_history::hooks::record_external_label(
+                    common,
+                    &ctx.worktree_path,
+                    &WtEnv::from_process(),
+                    None,
+                    &format!("hook:{}", phase.as_str()),
+                );
+            }
             let status = command
                 .status()
                 .map_err(|e| WtError::io(&ctx.worktree_path, e))?;

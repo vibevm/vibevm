@@ -489,6 +489,7 @@ fn run(
     }
 }
 pub(crate) fn sync_tree(repo: &RepoContext, p: &Path, old: &str, new: &str) -> WtResult<()> {
+    subtree_own::capture_undo(repo, p, None);
     repo.git_checked(
         p,
         &[
