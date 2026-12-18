@@ -72,7 +72,20 @@ fn group_untrusted_human_and_json_replay() {
                 .output()
                 .unwrap();
             assert_eq!(refused.status.code(), Some(1));
-            let envelope: Value = serde_json::from_slice(&refused.stderr).unwrap();
+            let plan: Value = serde_json::from_slice(&refused.stdout).unwrap();
+            assert_eq!(plan["command"], "install:plan");
+            assert_eq!(plan["packages"].as_array().unwrap().len(), 1);
+            assert_eq!(plan["packages"][0]["package"], "org.example/hooked");
+            assert_eq!(plan["packages"][0]["version"], "0.1.0");
+            assert_eq!(plan["hostings"], serde_json::json!([]));
+            assert!(!plan.to_string().contains("warning:"));
+            let stderr = String::from_utf8(refused.stderr).unwrap();
+            let (warning, refusal) = stderr.split_once('\n').unwrap();
+            assert_eq!(
+                warning,
+                "warning: `--json` no longer implies consent for `vibe install`; pass `--assume-yes` or `--unattended` explicitly (will become an error in a future release)"
+            );
+            let envelope: Value = serde_json::from_str(refusal).unwrap();
             assert_eq!(envelope["ok"], false);
             envelope["error"].as_str().unwrap().to_owned()
         } else {

@@ -62,7 +62,32 @@ fn six_questions_and_groups() {
     }
     assert_eq!(
         snapshot,
-        include_str!("snapshots/inspector_help.txt").trim_end()
+        "Where did this text come from?  vibe where <phrase>
+What would this change do?  vibe change review <id>
+Which requirements have test evidence?  vibe coverage --change <id>
+What is ready to work on?  vibe process status --change <id>
+What units are in force?  vibe units --space baseline
+What supplies the boot lane?  vibe tree --json --schema-version 2
+
+Everyday SDD & Inspection:
+check facts requirements units coverage change why process tree explain query select where
+
+Project & Spec Authoring:
+kit init validate generate build test run app create verify doc dialect workflow derive refactor flow contrib spec
+
+Packages & Registry:
+list pkg extensions install package deploy undeploy deployments outdated search uninstall update reinstall registry repo torrent publish cache
+
+Agents & MCP:
+ai tg agent mcp aiui skill agentic prompt
+
+Workspaces & Boot:
+hook remap storage show prefs files workspace wt user
+
+Advanced / Plumbing:
+secrets lang shell clean scrape term frame command friends self transfers operations dl artifacts tool tools bin specmap trace vars progress capabilities version
+
+help"
     );
     assert!(names.remove("help"));
     assert!(!names.contains("review") && !names.contains("diff"));

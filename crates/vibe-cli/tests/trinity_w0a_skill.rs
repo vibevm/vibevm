@@ -11,7 +11,7 @@ use vibe_agent_projection::agents::Scope;
 use vibe_agent_projection::pkgskill::{DeclaredSkillFilter, prepare_declared_skill_projection};
 use vibe_wire::generated::package_skill::e3::receipt::PackageSkillReceipt;
 
-const LOADERS: &[&str] = &["claude", "opencode", "codex", "qwen-code", "pi"];
+const LOADERS: &[&str] = &["claude", "opencode", "codex", "qwen-code", "pi", "agy"];
 const SKIPPED: &[&str] = &["cursor", "claude-desktop", "hermes"];
 
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {

@@ -35,7 +35,7 @@ fn snapshot(root: &Path) -> BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
 }
 
 #[test]
-fn personal_reads_refuse_absent_and_invalid_without_creating_or_repairing() {
+fn global_reads_preserve_absent_and_invalid_personal_state() {
     let user = UserScratch::new();
     let cwd = tempfile::tempdir().unwrap();
     for verb in ["list", "check"] {
@@ -46,8 +46,14 @@ fn personal_reads_refuse_absent_and_invalid_without_creating_or_repairing() {
             .args([verb, "-g", "--json"])
             .output()
             .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("vibe user init"));
+        if verb == "list" {
+            assert!(output.status.success(), "{output:?}");
+            let aggregate: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(aggregate["packages"], serde_json::json!([]));
+        } else {
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("vibe user init"));
+        }
         assert_eq!(snapshot(&user.settings), before);
     }
     let root = user.settings.join("user-project");
