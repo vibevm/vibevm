@@ -52,26 +52,25 @@ fn project(extensions: &str) -> (UserScratch, tempfile::TempDir) {
     let user = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
     user.vibe()
-        .args(["init", "--no-registry", "--author", "Agent"])
+        .args([
+            "init",
+            "--no-registry",
+            "--author",
+            "Agent",
+            "--group",
+            "org.demo",
+            "--name",
+            "demo",
+        ])
         .arg("--path")
         .arg(project.path())
         .assert()
         .success();
     let manifest_path = project.path().join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    let mut patched = String::new();
-    for line in manifest.lines() {
-        let line = if line.starts_with("name = ") && !line.contains("demo") {
-            "name = \"demo\"".to_string()
-        } else {
-            line.to_string()
-        };
-        patched.push_str(&line);
-        patched.push('\n');
-        if line.starts_with("name = ") && !patched.contains("group = ") {
-            patched.push_str("group = \"org.demo\"\n");
-        }
-    }
+    let mut patched = fs::read_to_string(&manifest_path).unwrap();
+    let manifest: toml::Table = patched.parse().unwrap();
+    assert_eq!(manifest["project"]["group"].as_str(), Some("org.demo"));
+    assert_eq!(manifest["project"]["name"].as_str(), Some("demo"));
     patched.push_str(extensions);
     fs::write(&manifest_path, patched).unwrap();
     let specs = project.path().join("vibevm/vibespecs/common");
@@ -212,20 +211,14 @@ fn a_cancelled_slot_row_reports_a_sentinel_point_and_no_guessed_provenance() {
     let project = common::hosted_slot::project_at(&user, outer.path());
     configure_provider(&user, &provider.endpoint());
     let manifest_path = project.path().join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    fs::write(
-        &manifest_path,
-        format!(
-            "{}{}",
-            manifest.replace(
-                "name = \"demo\"",
-                "name = \"demo\"
-group = \"org.demo\""
-            ),
-            declarations("slot:post-install"),
-        ),
-    )
-    .unwrap();
+    let mut manifest: toml::Table = fs::read_to_string(&manifest_path).unwrap().parse().unwrap();
+    manifest["project"]
+        .as_table_mut()
+        .unwrap()
+        .insert("group".into(), "org.demo".into());
+    let mut patched = toml::to_string(&manifest).unwrap();
+    patched.push_str(&declarations("slot:post-install"));
+    fs::write(&manifest_path, patched).unwrap();
     let specs = project.path().join("vibevm/vibespecs/common");
     fs::create_dir_all(&specs).unwrap();
     fs::write(

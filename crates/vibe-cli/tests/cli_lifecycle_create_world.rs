@@ -64,17 +64,11 @@ fn seed_slot(root: &Path, group: &str, name: &str, version: &str, marker: &str) 
 /// that address the HOST rename it to a stable coordinate first.
 fn rename_project_to_demo(project: &Path) {
     let manifest_path = project.join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    let mut patched = String::new();
-    for line in manifest.lines() {
-        if line.starts_with("name = ") && !patched.contains("name = \"demo\"") {
-            patched.push_str("name = \"demo\"\ngroup = \"org.demo\"\n");
-        } else {
-            patched.push_str(line);
-            patched.push('\n');
-        }
-    }
-    fs::write(manifest_path, patched).unwrap();
+    let mut manifest: toml::Table = fs::read_to_string(&manifest_path).unwrap().parse().unwrap();
+    let host = manifest["project"].as_table_mut().unwrap();
+    host.insert("name".into(), "demo".into());
+    host.insert("group".into(), "org.demo".into());
+    fs::write(manifest_path, toml::to_string(&manifest).unwrap()).unwrap();
 }
 
 fn init(user: &UserScratch, dir: &Path) {

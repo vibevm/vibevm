@@ -499,26 +499,25 @@ fn the_destructive_clean_runner_refuses_a_hosted_agent_row_without_wiping() {
     let user = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
     user.vibe()
-        .args(["init", "--no-registry", "--author", "Agent"])
+        .args([
+            "init",
+            "--no-registry",
+            "--author",
+            "Agent",
+            "--group",
+            "org.demo",
+            "--name",
+            "demo",
+        ])
         .arg("--path")
         .arg(project.path())
         .assert()
         .success();
     let manifest_path = project.path().join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    let mut patched = String::new();
-    for line in manifest.lines() {
-        let line = if line.starts_with("name = ") && !line.contains("demo") {
-            "name = \"demo\"".to_string()
-        } else {
-            line.to_string()
-        };
-        patched.push_str(&line);
-        patched.push('\n');
-        if line.starts_with("name = ") && !patched.contains("group = ") {
-            patched.push_str("group = \"org.demo\"\n");
-        }
-    }
+    let mut patched = fs::read_to_string(&manifest_path).unwrap();
+    let manifest: toml::Table = patched.parse().unwrap();
+    assert_eq!(manifest["project"]["group"].as_str(), Some("org.demo"));
+    assert_eq!(manifest["project"]["name"].as_str(), Some("demo"));
     patched.push_str(
         r#"
 [[extension]]

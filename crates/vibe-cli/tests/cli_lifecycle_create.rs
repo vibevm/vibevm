@@ -48,7 +48,16 @@ fn project(extensions: &str) -> (UserScratch, tempfile::TempDir) {
     let user = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
     user.vibe()
-        .args(["init", "--no-registry", "--author", "Agent"])
+        .args([
+            "init",
+            "--no-registry",
+            "--author",
+            "Agent",
+            "--group",
+            "org.demo",
+            "--name",
+            "demo",
+        ])
         .arg("--path")
         .arg(project.path())
         .assert()
@@ -57,15 +66,10 @@ fn project(extensions: &str) -> (UserScratch, tempfile::TempDir) {
     // The host must be a package coordinate for its own `spec://` prompt to
     // resolve at all (B-031: the host is addressed by `<group>/<name>`).
     let manifest_path = project.path().join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    let mut patched = String::new();
-    for line in manifest.lines() {
-        patched.push_str(line);
-        patched.push('\n');
-        if line.starts_with("name = ") && !patched.contains("group = ") {
-            patched.push_str("group = \"org.demo\"\n");
-        }
-    }
+    let mut patched = fs::read_to_string(&manifest_path).unwrap();
+    let manifest: toml::Table = patched.parse().unwrap();
+    assert_eq!(manifest["project"]["group"].as_str(), Some("org.demo"));
+    assert_eq!(manifest["project"]["name"].as_str(), Some("demo"));
     patched.push_str(extensions);
     fs::write(&manifest_path, patched).unwrap();
 
@@ -77,26 +81,6 @@ fn project(extensions: &str) -> (UserScratch, tempfile::TempDir) {
     )
     .unwrap();
     (user, project)
-}
-
-/// The `[project]` name `vibe init` derives is the temp directory name, so the
-/// address in [`CONTRACT`] would not match it. Rename the project instead of
-/// guessing the directory name.
-fn rename_project_to_demo(project: &Path) {
-    let manifest_path = project.join("vibe.toml");
-    let manifest = fs::read_to_string(&manifest_path).unwrap();
-    let patched = manifest
-        .lines()
-        .map(|line| {
-            if line.starts_with("name = ") && !line.contains("demo") {
-                "name = \"demo\"".to_string()
-            } else {
-                line.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    fs::write(manifest_path, patched).unwrap();
 }
 
 fn create(user: &UserScratch, project: &Path, force: bool) -> std::process::Output {
@@ -132,7 +116,6 @@ fn agent_row(
 fn create_writes_the_declared_outputs_then_is_fresh_and_force_calls_again() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let output = create(&user, project.path(), false);
@@ -196,7 +179,6 @@ fn create_writes_the_declared_outputs_then_is_fresh_and_force_calls_again() {
 fn a_host_prompt_edited_between_runs_reruns_instead_of_fresh_skipping() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
     let prompt = project
         .path()
@@ -241,7 +223,6 @@ fn a_host_prompt_edited_between_runs_reruns_instead_of_fresh_skipping() {
 fn a_deleted_or_emptied_output_reruns_instead_of_reporting_phantom_fresh() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     assert!(create(&user, project.path(), false).status.success());
@@ -284,7 +265,6 @@ fn a_project_without_an_agent_contribution_never_reaches_the_provider() {
         "\n[[extension]]\nid = \"plain\"\npoint = \"phase:create\"\n\
          handler = { kind = \"builtin\", name = \"log\" }\nconfig = { message = \"ALGORITHMIC\" }\n",
     );
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let output = create(&user, project.path(), false);
@@ -304,7 +284,6 @@ fn a_project_without_an_agent_contribution_never_reaches_the_provider() {
 fn a_missing_provider_fails_the_agent_contribution_with_remediation() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     // Deliberately no `[llm]` anywhere.
 
     let output = create(&user, project.path(), false);
@@ -330,7 +309,6 @@ fn a_result_that_breaks_the_contract_writes_nothing_and_stops_the_phase() {
     let provider =
         MockProvider::serving(r#"{"outputs":[{"path":"docs/guide.md","content":"only one"}]}"#);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let output = create(&user, project.path(), false);
@@ -365,7 +343,6 @@ fn a_prompt_outside_the_declaring_provider_refuses_before_the_call() {
         PROMPT_ADDRESS,
         "spec://org.other/elsewhere/common/agent-prompt#root",
     ));
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let output = create(&user, project.path(), false);
@@ -383,7 +360,6 @@ fn a_prompt_outside_the_declaring_provider_refuses_before_the_call() {
 fn an_unknown_acceptance_predicate_refuses_before_the_call() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(&CONTRACT.replace("non-empty file", "exists"));
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let output = create(&user, project.path(), false);
@@ -401,7 +377,6 @@ fn an_unknown_acceptance_predicate_refuses_before_the_call() {
 fn a_declared_output_escaping_the_project_refuses_before_the_call() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(&CONTRACT.replace("docs/guide.md", "../escape.md"));
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
 
     let outside = project.path().parent().unwrap().join("escape.md");
@@ -415,7 +390,6 @@ fn a_declared_output_escaping_the_project_refuses_before_the_call() {
 fn an_unresolvable_prompt_refuses_before_the_call() {
     let provider = MockProvider::serving(GOOD_RESULT);
     let (user, project) = project(CONTRACT);
-    rename_project_to_demo(project.path());
     configure_provider(&user, &provider.endpoint());
     fs::remove_file(
         project

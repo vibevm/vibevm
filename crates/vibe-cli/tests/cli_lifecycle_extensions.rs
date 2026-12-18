@@ -298,12 +298,11 @@ fn lifecycle_plan_keeps_phase_lock_declaration_and_control_tier_order() {
         .assert()
         .success();
     let report = last_lifecycle(&assert.get_output().stdout);
-    let host_name = vibe_core::manifest::Manifest::read(project.path().join("vibe.toml"))
+    let host = vibe_core::manifest::Manifest::read(project.path().join("vibe.toml"))
         .unwrap()
         .project
-        .unwrap()
-        .name;
-    let host_key = format!("__host__/{host_name}#host-build");
+        .unwrap();
+    let host_key = format!("{}/{}#host-build", host.group.unwrap(), host.name);
     let keys: Vec<_> = report
         .contributions
         .iter()
