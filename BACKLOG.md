@@ -3457,3 +3457,7 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 ## 2026-12-18 · Shared dependency storage
 
 - **P3 · Reclaim unused per-disk CAS entries.** Add an explicit garbage-collection command for `<settings>/opt/store/vibedeps/` that preserves entries still referenced by any project on the disk (PROP-072#VIBEDEPS-HYGIENE-AND-CAS). Size M.
+
+## 2026-12-18 · Workspace TUI Search Everywhere
+
+- **P3 · Search Everywhere tab strip truncates at 80 columns (`crates/vibe-cli/src/commands/workspace_tui/search_render.rs`).** At 80 columns the Russian tab strip cuts off mid-label at «Деревья Gi» and drops later tabs such as Actions. Keep this out of the current keymap work; address it with horizontal tab scrolling or compact labels in a later UI pass. Size S.
