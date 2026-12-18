@@ -203,3 +203,20 @@ fn every_category_starts_titles_in_the_same_column() {
         assert_eq!(x, *column.get_or_insert(x), "{row}");
     }
 }
+
+#[test]
+fn match_counter_agrees_with_number() {
+    for (counts, expected) in [
+        (&[1, 21][..], "совпадение"),
+        (&[2, 3, 4, 22, 23, 24], "совпадения"),
+        (&[0, 5, 11, 12, 13, 14, 25, 111, 112, 114], "совпадений"),
+    ] {
+        for &n in counts {
+            assert_eq!(match_label(n, UiLang::Ru), expected, "{n}");
+            assert_eq!(
+                match_label(n, UiLang::En),
+                if n == 1 { "match" } else { "matches" }
+            );
+        }
+    }
+}

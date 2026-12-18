@@ -1,4 +1,5 @@
 //! The human search answer: measured hits, issued short names and registries.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-index/PROP-005#root");
 
 use anyhow::Result;
@@ -61,7 +62,7 @@ fn view_in(report: &SearchReport, width: usize, rule: usize, l: UiLang) -> Strin
         let rows = report.hits.iter().map(|hit| {
             let mut meta = vec![
                 Meta::note(&hit.registry),
-                Meta::note(format!("{} {}", l.tr("score", "совпадений:"), hit.score)),
+                Meta::note(format!("{} {}", l.tr("score", "оценка:"), hit.score)),
             ];
             if hit.source == "provider" {
                 meta.push(Meta::State("provider".into()));

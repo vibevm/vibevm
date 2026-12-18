@@ -1,4 +1,5 @@
 //! The human answer of vibe search at a fixed width. Glyphs asserted here: └ ✗ ○.
+#![deny(unsafe_code)]
 
 use super::super::report::{HitRow, UnreachableRegistry};
 use super::*;
@@ -12,6 +13,7 @@ fn russian_search_preserves_coordinates() {
     let ru = view_in(&report, 100, 100, UiLang::Ru);
     assert!(ru.contains("Результаты поиска"));
     assert!(ru.contains("Короткие имена"));
+    assert!(ru.contains("оценка: 1"), "{ru}");
     assert!(ru.contains(&qualified(&report.hits[0])));
     let mut empty = report;
     empty.hits.clear();

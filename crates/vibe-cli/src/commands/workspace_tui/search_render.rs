@@ -82,11 +82,8 @@ pub(super) fn draw_with_hits(
     .areas(query);
     Widget::render(Line::styled(button, theme.accent()), shortcut, buf);
     hits.push(shortcut, HitTarget::Key(KeyCode::F(2), KeyModifiers::NONE));
-    let count = format!(
-        " {} {} ",
-        state.matches.len(),
-        lang.tr("matches", "совпадений")
-    );
+    let n = state.matches.len();
+    let count = format!(" {n} {} ", match_label(n, lang));
     let count_width = Line::raw(count.clone()).width() as u16;
     let [input, count_area] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(count_width)]).areas(query);
@@ -198,6 +195,16 @@ pub(super) fn draw_with_hits(
         keys,
         buf,
     );
+}
+
+fn match_label(n: usize, lang: UiLang) -> &'static str {
+    let ru = match (n % 10, n % 100) {
+        (_, 11..=14) => "совпадений",
+        (1, _) => "совпадение",
+        (2..=4, _) => "совпадения",
+        _ => "совпадений",
+    };
+    lang.tr(if n == 1 { "match" } else { "matches" }, ru)
 }
 
 fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
