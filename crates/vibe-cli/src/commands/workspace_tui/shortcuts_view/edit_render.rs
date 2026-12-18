@@ -52,7 +52,9 @@ impl ShortcutsView {
         let Some(dialog) = &self.dialog else { return };
         let ascii = t.tier().uses_ascii_frames();
         let title = match dialog {
-            EditDialog::ConfirmReset => l.tr(" Reset all shortcuts? ", " Сбросить все сочетания? "),
+            EditDialog::ConfirmReset(_) => {
+                l.tr(" Reset all shortcuts? ", " Сбросить все сочетания? ")
+            }
             EditDialog::Refusal(_) => l.tr(" Cannot change ", " Нельзя изменить "),
             EditDialog::Capture {
                 preview: Some(p), ..
@@ -100,14 +102,8 @@ impl ShortcutsView {
         };
         let cancel = l.tr("Esc Cancel", "Esc Отмена");
         match dialog {
-            EditDialog::ConfirmReset => {
-                push(
-                    l.tr(
-                        "Reset all shortcuts to defaults?",
-                        "Сбросить все сочетания к стандартным?",
-                    ),
-                    t.accent(),
-                );
+            EditDialog::ConfirmReset(msg) => {
+                push(msg, t.accent());
                 push(
                     l.tr(
                         "Enter Confirm · Esc Cancel",
@@ -182,10 +178,7 @@ impl ShortcutsView {
                         "Enter Reassign (old action will be left unbound)",
                         "Enter Переназначить (старое действие останется без клавиши)",
                     ),
-                    Some(p) if p.steal => l.tr(
-                        "Enter Reassign (removes this key from old action)",
-                        "Enter Переназначить (убрать сочетание у прежнего действия)",
-                    ),
+                    Some(p) if p.steal => l.tr("Enter Reassign", "Enter Переназначить"),
                     _ => l.tr("Enter Save", "Enter Сохранить"),
                 };
                 push(&format!("{save} · {cancel}"), t.selection());

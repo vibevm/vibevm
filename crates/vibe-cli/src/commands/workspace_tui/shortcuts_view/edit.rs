@@ -23,7 +23,7 @@ pub(super) enum EditDialog {
         replace: bool,
         preview: Option<Preview>,
     },
-    ConfirmReset,
+    ConfirmReset(String),
     Refusal(String),
 }
 
@@ -88,12 +88,29 @@ impl Preview {
                     });
                     if would_empty_protected(&b.registry, map, &c.incumbent, &[key]) {
                         p.blocked = true;
-                        p.messages.push(lockout(&name, l));
+                        p.messages.push(lockout(&key.to_string(), &name, l));
                     } else if !b.is_rebindable(&c.incumbent) {
                         p.blocked = true;
                         p.messages.push(readonly(l).into());
                     }
-                    p.leaves_unbound |= map.bindings_for(&c.incumbent).len() == 1;
+                    if !p.blocked {
+                        let remaining = map
+                            .bindings_for(&c.incumbent)
+                            .iter()
+                            .filter(|b| &b.chord[..] != [key])
+                            .map(|b| format_chord(&b.chord))
+                            .collect::<Vec<_>>()
+                            .join("/");
+                        if remaining.is_empty() {
+                            p.leaves_unbound = true;
+                        } else {
+                            p.messages.push(if ru {
+                                format!("у «{name}» останется {remaining}")
+                            } else {
+                                format!("«{name}» will keep {remaining}")
+                            });
+                        }
+                    }
                 }
                 ConflictKind::ShadowGlobalVsScreen { winner } => {
                     let winner = b.label_en_ru(&winner, l).0;
@@ -109,11 +126,46 @@ impl Preview {
         p
     }
 }
-fn lockout(name: &str, l: UiLang) -> String {
+fn lockout(key: &str, name: &str, l: UiLang) -> String {
     if matches!(l, UiLang::Ru) {
-        format!("Нельзя забрать: у «{name}» должна остаться клавиша")
+        format!(
+            "{key} — единственная клавиша действия «{name}». Сначала добавьте ему другую клавишу (F6)"
+        )
     } else {
-        format!("Cannot reassign: {name} must keep a key")
+        format!("{key} is the only shortcut for «{name}». Add another key first (F6)")
+    }
+}
+
+pub(super) fn reset_message(n: usize, preserve: bool, l: UiLang) -> String {
+    if n == 0 {
+        return l
+            .tr(
+                "No modified shortcuts to reset.",
+                "Изменённых сочетаний нет.",
+            )
+            .into();
+    }
+    if matches!(l, UiLang::Ru) {
+        let plural = match (n % 100, n % 10) {
+            (11..=14, _) => "изменённых сочетаний",
+            (_, 1) => "изменённое сочетание",
+            (_, 2..=4) => "изменённых сочетания",
+            _ => "изменённых сочетаний",
+        };
+        let outcome = if preserve {
+            "Ваши правки в keymap.toml будут очищены."
+        } else {
+            "Файл keymap.toml будет удалён."
+        };
+        format!("Сбросить {n} {plural} к стандартным? {outcome}")
+    } else {
+        let noun = if n == 1 { "shortcut" } else { "shortcuts" };
+        let outcome = if preserve {
+            "Your overrides in keymap.toml will be cleared."
+        } else {
+            "keymap.toml will be deleted."
+        };
+        format!("Reset {n} modified {noun} to defaults? {outcome}")
     }
 }
 fn readonly(l: UiLang) -> &'static str {
@@ -186,7 +238,7 @@ impl ShortcutsView {
                     self.dialog = None;
                     return Effect::Stay;
                 }
-                (K::Enter, M::NONE, ConfirmReset) => state.reset_all(b),
+                (K::Enter, M::NONE, ConfirmReset(_)) => state.reset_all(b),
                 (
                     K::Enter,
                     M::NONE,
@@ -234,7 +286,15 @@ impl ShortcutsView {
                 return Effect::Stay;
             }
             if cmd == ResetAll {
-                self.dialog = Some(ConfirmReset);
+                let n = self.entries.iter().filter(|e| e.modified).count();
+                // The loader preserves exactly the diagnostics with a named entry.
+                let preserve = state.issues().iter().any(|issue| issue.entry.is_some());
+                let msg = reset_message(n, preserve, l);
+                self.dialog = Some(if n == 0 {
+                    Refusal(msg)
+                } else {
+                    ConfirmReset(msg)
+                });
                 return Effect::Stay;
             }
             let Some(entry) = self.selected() else {
@@ -261,7 +321,15 @@ impl ShortcutsView {
                     if b.registry.get(addr).unwrap().policy()
                         == vibe_actions::BindingPolicy::Protected
                     {
-                        self.dialog = Some(Refusal(lockout(&entry.name, l)));
+                        self.dialog = Some(Refusal(if entry.bindings.len() == 1 {
+                            lockout(&entry.keys, &entry.name, l)
+                        } else {
+                            l.tr(
+                                "Cannot remove all shortcuts: this action must keep a key",
+                                "Нельзя убрать все сочетания: у действия должна остаться клавиша",
+                            )
+                            .into()
+                        }));
                         return Effect::Stay;
                     }
                     state.unbind_all(b, addr)

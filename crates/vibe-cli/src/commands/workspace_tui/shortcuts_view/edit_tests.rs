@@ -176,7 +176,7 @@ fn shadow_and_separate_screens() {
     );
     let pane = text
         .lines()
-        .filter_map(|row| row.split('│').nth(3))
+        .filter_map(|row| row.split('│').nth(4))
         .map(str::trim)
         .collect::<Vec<_>>()
         .join(" ");
@@ -203,11 +203,15 @@ fn protected_and_readonly_never_write() {
     for id in ["quit", "back", "shortcuts", "screen.settings", "search"] {
         select(&mut app.help.page, "core", id);
         keys(&mut app, &["F8"]);
-        assert!(frame(&mut app).contains("must keep a key"));
+        let text = frame(&mut app);
+        assert!(
+            text.contains("must keep a key") || text.contains("(F6)"),
+            "{text}"
+        );
         keys(&mut app, &["Esc"]);
     }
     capture(&mut app, "core", "zen", "?");
-    assert!(frame(&mut app).contains("must keep a key"));
+    assert!(frame(&mut app).contains("? is the only shortcut"));
     keys(&mut app, &["Enter", "Esc"]);
     select(&mut app.help.page, "vibe.files", "preview");
     for key in ["Enter", "F4", "F6", "F8"] {
@@ -278,9 +282,9 @@ fn capture_matrix() {
                         l.tr("Overlaps with", "Перекрывается с")
                     }
                     "refusal-lockout" => {
-                        select(&mut app.help.page, "core", "quit");
+                        select(&mut app.help.page, "core", "shortcuts");
                         keys(&mut app, &["F8"]);
-                        l.tr("Cannot reassign", "Нельзя забрать")
+                        l.tr("only shortcut", "единственная клавиша")
                     }
                     "refusal-text-input" => {
                         capture(&mut app, "vibe.editor", "duplicate.line", "a");
@@ -366,5 +370,52 @@ fn shortcuts_footer_tracks_capture() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn conflict_describes_remaining_bindings() {
+    let (_root, mut app, _path) = fixture();
+    capture(&mut app, "vibe.prefs", "up", "/");
+    assert!(frame(&mut app).contains("old action will be left unbound"));
+    keys(&mut app, &["Esc"]);
+    select(&mut app.help.page, "vibe.prefs", "search");
+    keys(&mut app, &["F6", "Ctrl+Alt+A", "Enter"]);
+    capture(&mut app, "vibe.prefs", "up", "/");
+    let text = frame(&mut app);
+    assert!(text.contains("will keep Ctrl+Alt+A"), "{text}");
+    assert!(!text.contains("left unbound"));
+}
+#[test]
+fn reset_counts_and_file_consequences() {
+    use edit::reset_message;
+    for (n, ending) in [
+        (1, "изменённое сочетание"),
+        (2, "изменённых сочетания"),
+        (4, "изменённых сочетания"),
+        (5, "изменённых сочетаний"),
+        (11, "изменённых сочетаний"),
+        (14, "изменённых сочетаний"),
+        (21, "изменённое сочетание"),
+    ] {
+        assert!(reset_message(n, false, UiLang::Ru).contains(&format!("{n} {ending}")));
+    }
+    for bad in [false, true] {
+        let (_root, mut app, path) = setup(UiLang::En, Tier::T3, bad);
+        keys(&mut app, &["F9", "Enter"]);
+        assert_eq!(path.exists(), bad);
+        capture(&mut app, "vibe.prefs", "search", "Ctrl+Alt+A");
+        keys(&mut app, &["Enter", "F9"]);
+        let text = frame(&mut app);
+        assert!(
+            text.contains("Reset 1 modified shortcut to defaults?"),
+            "{text}"
+        );
+        assert!(
+            text.contains(if bad { "cleared." } else { "deleted." }),
+            "{text}"
+        );
+        keys(&mut app, &["Enter"]);
+        assert_eq!(path.exists(), bad);
     }
 }
