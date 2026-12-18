@@ -100,7 +100,8 @@ fn read(path: &Path) -> String {
 }
 
 fn assert_user_home_untouched(user: &UserScratch) {
-    for entry in ["applications", "opt", "storage.toml"] {
+    common::leftovers::assert_only_vibedeps_store(&user.settings);
+    for entry in ["applications", "storage.toml"] {
         assert!(
             !user.settings.join(entry).exists(),
             "the user home gained `{entry}`"

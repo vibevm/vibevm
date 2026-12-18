@@ -1,5 +1,7 @@
 //! Install the classic provider in one project and follow its discovery card for another.
 
+mod common;
+
 use std::{
     collections::BTreeMap,
     fs, io,
@@ -317,6 +319,7 @@ fn w3_enhanced_boot_keeps_bindings_inert() {
         let provider: toml::Table =
             toml::from_str(&document(&root.join(ENHANCED).join("vibe.toml"))).unwrap();
         assert!(!provider.contains_key("bootstrap") && !provider.contains_key("process"));
+        common::leftovers::assert_only_vibedeps_store(&user.settings);
         for binding in ["project-binding", "local-binding"] {
             assert!(
                 root.join(ENHANCED)
@@ -329,6 +332,7 @@ fn w3_enhanced_boot_keeps_bindings_inert() {
                         root.join("vibevm/vibedeps"),
                         root.join(".vibe/cache"),
                         user.settings.join("cache"),
+                        user.settings.join("opt/store/vibedeps"),
                     ]
                     .contains(&e.path().to_owned())
                 }) {

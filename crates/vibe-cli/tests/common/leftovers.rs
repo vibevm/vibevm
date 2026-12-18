@@ -67,6 +67,9 @@ impl Watched {
         let mut out = BTreeMap::new();
         for (name, root) in &self.0 {
             if root.exists() {
+                if *name == "settings" {
+                    assert_only_vibedeps_store(root);
+                }
                 visit(name, root, root, &mut out);
             }
         }
@@ -91,6 +94,91 @@ fn visit(name: &str, root: &Path, at: &Path, out: &mut BTreeMap<(String, PathBuf
     }
 }
 
+/// A project operation may populate the shared store, never install an app
+/// or publish a partial image there. Check the entire inventory, not just
+/// the prefix: even a read-only extra file inside a valid key is a leak.
+pub fn assert_only_vibedeps_store(settings: &Path) {
+    use vibe_workspace::vibedeps::{SLOT_RECORD_FILENAME, read_slot_record, sha256_bytes};
+    let opt = settings.join("opt");
+    if let Err(e) = fs::symlink_metadata(&opt) {
+        assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        return;
+    }
+    let store = opt.join("store/vibedeps");
+    let lock = store.join(".vibe-store.lock");
+    let mut expected = std::collections::BTreeSet::from([
+        opt.clone(),
+        opt.join("store"),
+        store.clone(),
+        lock.clone(),
+    ]);
+    let mut actual = std::collections::BTreeSet::new();
+    for entry in walkdir::WalkDir::new(&opt).follow_root_links(false) {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        actual.insert(path.to_owned());
+        let kind = entry.file_type();
+        assert!(
+            kind.is_file() || kind.is_dir(),
+            "unexpected link or special file: {path:?}"
+        );
+        if path == lock {
+            assert!(kind.is_file() && entry.metadata().unwrap().len() == 0);
+        } else if kind.is_file() {
+            assert!(
+                entry.metadata().unwrap().permissions().readonly(),
+                "mutable store member: {path:?}"
+            );
+        }
+        if entry.depth() != 5 || !kind.is_dir() || !path.starts_with(&store) {
+            continue;
+        }
+        let key = entry.file_name().to_str().unwrap();
+        assert!(
+            key.len() == 16
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "invalid store key: {path:?}"
+        );
+        let record = read_slot_record(path).unwrap();
+        let manifest = vibe_core::manifest::Manifest::parse_str(
+            &fs::read_to_string(path.join("vibe.toml")).unwrap(),
+        )
+        .unwrap();
+        let package = manifest.require_package().unwrap();
+        assert_eq!(
+            path,
+            store
+                .join(format!("{}.{}", package.group, package.name))
+                .join(package.version.to_string())
+                .join(key)
+        );
+        expected.insert(path.join(SLOT_RECORD_FILENAME));
+        for file in record.files {
+            let member = path.join(file.path);
+            assert!(
+                member.starts_with(path)
+                    && !member
+                        .components()
+                        .any(|c| c == std::path::Component::ParentDir)
+            );
+            assert_eq!(
+                sha256_bytes(&fs::read(&member).unwrap()),
+                file.sha256,
+                "{member:?}"
+            );
+            expected.extend(
+                member
+                    .ancestors()
+                    .take_while(|p| *p != opt)
+                    .map(Path::to_owned),
+            );
+        }
+    }
+    assert_eq!(actual, expected, "unexpected settings/opt inventory");
+}
+
 /// The difference is empty but for `allow`; a failure lists every
 /// unexplained entry with what happened to it.
 pub fn assert_no_leftovers(before: &Snapshot, after: &Snapshot, allow: &[Allowed]) {
@@ -101,6 +189,10 @@ pub fn assert_no_leftovers(before: &Snapshot, after: &Snapshot, allow: &[Allowed
             continue;
         }
         let (root, rel) = key;
+        // Only additions to the validated shared cache survive rollback.
+        if root == "settings" && old.is_none() && rel.starts_with("opt") {
+            continue;
+        }
         if allow
             .iter()
             .any(|rule| rule.root == root && (rule.matches)(rel, new))

@@ -171,7 +171,7 @@ fn explicit_personal_install_list_check_update_uninstall_from_nonproject_directo
     );
     assert!(fs::read_dir(cwd.path()).unwrap().next().is_none());
     assert!(!user.settings.join("mcp").exists());
-    assert!(!user.settings.join("opt").exists());
+    common::leftovers::assert_only_vibedeps_store(&user.settings);
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn automatic_global_spec_install_selects_personal_project_without_explicit_selec
     let root = user.settings.join("user-project");
     let lock = Lockfile::read(root.join("vibe.lock")).unwrap();
     assert_eq!(lock.packages[0].version.to_string(), "1.0.0");
-    assert!(!user.settings.join("opt").exists());
+    common::leftovers::assert_only_vibedeps_store(&user.settings);
     assert!(fs::read_dir(cwd.path()).unwrap().next().is_none());
 }
 
@@ -432,7 +432,7 @@ fn automatic_personal_held_source_refuses_without_writes_and_explicit_uses_held_
         "1.0.0"
     );
     assert!(!user.settings.join("mcp").exists());
-    assert!(!user.settings.join("opt").exists());
+    common::leftovers::assert_only_vibedeps_store(&user.settings);
 }
 
 #[cfg(target_os = "linux")]
