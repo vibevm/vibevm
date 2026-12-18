@@ -51,6 +51,32 @@ impl ShortcutsView {
     pub(super) fn draw_dialog(&self, area: Rect, buf: &mut Buffer, t: &Theme, l: UiLang) {
         let Some(dialog) = &self.dialog else { return };
         let ascii = t.tier().uses_ascii_frames();
+        let title = match dialog {
+            EditDialog::ConfirmReset => l.tr(" Reset all shortcuts? ", " Сбросить все сочетания? "),
+            EditDialog::Refusal(_) => l.tr(" Cannot change ", " Нельзя изменить "),
+            EditDialog::Capture {
+                preview: Some(p), ..
+            } if p.blocked => l.tr(" Cannot change ", " Нельзя изменить "),
+            EditDialog::Capture {
+                preview: Some(p), ..
+            } if !p.messages.is_empty() => l.tr(" Shortcut in use ", " Сочетание занято "),
+            _ => l.tr(" Assign key ", " Назначить клавишу "),
+        };
+        // Geometry depends only on the host, never on the captured chord.
+        let w = area.width.saturating_sub(2).min(72);
+        let h = area.height.min(11);
+        if w < 6 || h < 5 {
+            return;
+        }
+        let frame = Rect::new(
+            area.x + (area.width - w) / 2,
+            area.y + (area.height - h) / 2,
+            w,
+            h,
+        );
+        render::paint_frame(frame, buf, t);
+        buf.set_stringn(frame.x + 2, frame.y, title, usize::from(w - 4), t.accent());
+        let area = Rect::new(frame.x + 2, frame.y + 1, w - 4, h - 2);
         let mut lines = Vec::new();
         let mut push = |s: &str, style: Style| {
             let text = if ascii {

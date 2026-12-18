@@ -176,13 +176,14 @@ fn shadow_and_separate_screens() {
     );
     let pane = text
         .lines()
-        .filter_map(|row| {
-            row.split_once("││")
-                .map(|(_, right)| right.trim_end_matches('│').trim())
-        })
+        .filter_map(|row| row.split('│').nth(3))
+        .map(str::trim)
         .collect::<Vec<_>>()
         .join(" ");
-    assert!(pane.contains("Keyboard Shortcuts takes precedence"));
+    assert!(
+        pane.contains("Keyboard Shortcuts takes precedence"),
+        "{text}"
+    );
     keys(&mut app, &["Esc"]);
     assert!(!path.exists());
     capture(&mut app, "vibe.editor", "duplicate.line", "Ctrl+Alt+A");

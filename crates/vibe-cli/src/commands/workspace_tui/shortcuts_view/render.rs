@@ -45,6 +45,30 @@ fn cells(buf: &mut Buffer, r: Rect, values: [&str; 3], cols: [u16; 3], style: St
         x += w + 1;
     }
 }
+pub(super) fn paint_frame(f: Rect, buf: &mut Buffer, t: &Theme) {
+    let ascii = t.tier().uses_ascii_frames();
+    let border = if ascii {
+        ['+', '+', '+', '+', '-', '|']
+    } else {
+        ['╭', '╮', '╰', '╯', '─', '│']
+    };
+    for y in f.y..f.bottom() {
+        for x in f.x..f.right() {
+            let c = match (x - f.x, y - f.y) {
+                (0, 0) => border[0],
+                (0, j) if j == f.height - 1 => border[2],
+                (i, 0) if i == f.width - 1 => border[1],
+                (i, j) if i == f.width - 1 && j == f.height - 1 => border[3],
+                (_, j) if j == 0 || j == f.height - 1 => border[4],
+                (i, _) if i == 0 || i == f.width - 1 => border[5],
+                _ => ' ',
+            };
+            let cell = &mut buf[(x, y)];
+            cell.reset();
+            cell.set_char(c).set_style(t.panel());
+        }
+    }
+}
 impl ShortcutsView {
     pub(in crate::commands::workspace_tui) fn draw(
         &mut self,
@@ -65,27 +89,7 @@ impl ShortcutsView {
         if f.width < 12 || f.height < 8 {
             return;
         }
-        let border = if ascii {
-            ['+', '+', '+', '+', '-', '|']
-        } else {
-            ['╭', '╮', '╰', '╯', '─', '│']
-        };
-        for y in f.y..f.bottom() {
-            for x in f.x..f.right() {
-                let c = match (x - f.x, y - f.y) {
-                    (0, 0) => border[0],
-                    (0, j) if j == f.height - 1 => border[2],
-                    (i, 0) if i == f.width - 1 => border[1],
-                    (i, j) if i == f.width - 1 && j == f.height - 1 => border[3],
-                    (_, j) if j == 0 || j == f.height - 1 => border[4],
-                    (i, _) if i == 0 || i == f.width - 1 => border[5],
-                    _ => ' ',
-                };
-                let cell = &mut buf[(x, y)];
-                cell.reset();
-                cell.set_char(c).set_style(t.panel());
-            }
-        }
+        paint_frame(f, buf, t);
         let pad = if modal && f.width >= 90 { 3 } else { 1 };
         let x = f.x + pad;
         let w = f.width - 2 * pad;
@@ -102,10 +106,7 @@ impl ShortcutsView {
         put(buf, line(y), if ascii { "*" } else { "◆" }, t.accent());
         put(buf, Rect::new(x + 2, y, w - 2, 1), title, t.accent());
         y += 1;
-        if self.editing() {
-            self.draw_dialog(Rect::new(x, y, w, f.bottom() - y - 1), buf, t, l);
-            return;
-        }
+        let overlay = Rect::new(x, y, w, f.bottom() - y - 1);
         let toggle = match (self.press, ascii) {
             (true, false) => l.tr("[Search · Tab]", "[Поиск · Tab]"),
             (true, true) => l.tr("[Search | Tab]", "[Поиск | Tab]"),
@@ -271,6 +272,7 @@ impl ShortcutsView {
             bottom -= 1;
         }
         if bottom <= y {
+            self.draw_dialog(overlay, buf, t, l);
             return;
         }
         let table_h = bottom - y;
@@ -355,5 +357,6 @@ impl ShortcutsView {
                 }
             }
         }
+        self.draw_dialog(overlay, buf, t, l);
     }
 }
