@@ -175,9 +175,9 @@ fn an_answer_line_is_the_prompt_then_the_value() {
 /// way `dialoguer`'s bare `SimpleTheme` comes back; a `console::style`, a
 /// hand-written `✓`, a box glyph hidden behind a `\u{25…}` escape, a raw
 /// escape or a `vibe: warning:` prefix is the one way a command grows a
-/// look of its own again. The full-screen interfaces (`tree`, `prefs`) are their
-/// own surface, outside a line-oriented terminal's blocks, and test modules
-/// name the glyphs they assert.
+/// look of its own again. The full-screen interfaces (`tree`, `prefs`,
+/// `workspace_tui`) draw outside a line-oriented terminal's blocks, and
+/// test modules name the glyphs they assert.
 #[test]
 fn nothing_is_styled_outside_the_language_module() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -190,6 +190,7 @@ fn nothing_is_styled_outside_the_language_module() {
         output.join("progress").join("vocabulary.rs"),
         src.join("commands").join("tree").join("tui"),
         src.join("commands").join("prefs").join("tui"),
+        src.join("commands").join("workspace_tui"),
         // The terminal-title OSC of `vibe tree` inside vibeterm: a
         // protocol message to the host, not a style.
         src.join("commands").join("tree").join("host.rs"),

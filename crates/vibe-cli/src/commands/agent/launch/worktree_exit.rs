@@ -417,13 +417,10 @@ pub(crate) fn finish(
                 if lease.owned() {
                     options.push(("Remove", Strategy::Remove));
                 }
-                let names = options.iter().map(|(name, _)| name).collect::<Vec<_>>();
+                let names = options.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+                let choices = crate::output::prompts::named(&names);
                 if let Some(i) =
-                    dialoguer::Select::with_theme(&dialoguer::theme::ColorfulTheme::default())
-                        .with_prompt("After agent exit")
-                        .items(&names)
-                        .default(0)
-                        .interact_opt()?
+                    crate::output::prompts::choose_opt("After agent exit", &choices, 0)?
                     && lease.verify(repo).is_ok()
                 {
                     effective_choice_made = true;
