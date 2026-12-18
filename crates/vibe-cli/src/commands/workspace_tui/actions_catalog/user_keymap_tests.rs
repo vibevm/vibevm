@@ -12,9 +12,11 @@ use std::{fs, path::PathBuf};
 use vibe_actions::{BindingValidationError, Key};
 
 fn fixture(screen: Screen, source: &str) -> (tempfile::TempDir, WorkspaceApp, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keymap.toml");
-    let mut app = WorkspaceApp::new(screen, None, dir.path().into(), None, true);
+    let dir = tempfile::Builder::new().prefix("km-").tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    fs::create_dir_all(&ws).unwrap();
+    let path = ws.join("keymap.toml");
+    let mut app = WorkspaceApp::new(screen, None, ws, None, true);
     if !source.is_empty() {
         fs::write(&path, source).unwrap();
     }
@@ -209,6 +211,14 @@ fn preserves_invalid_unknown_and_rejects_stale_saves() {
 "#;
     let (_dir, mut app, path) = fixture(Screen::Worktrees, src);
     assert_eq!(fs::read_to_string(&path).unwrap(), src);
+    assert_eq!(
+        app.user_keymap.issue_banner(UiLang::En).unwrap(),
+        "keymap.toml line 3: unknown action · entry skipped"
+    );
+    assert_eq!(
+        app.user_keymap.issue_banner(UiLang::Ru).unwrap(),
+        "keymap.toml, строка 3: неизвестное действие · запись пропущена"
+    );
     let issues = app.user_keymap.issues();
     assert_eq!(issues.len(), 3);
     assert!(issues[0].text_en.contains("line 3: unknown action"));
@@ -249,7 +259,12 @@ fn banner_frames() {
         ("ru", UiLang::Ru, "keymap.toml, строка 4"),
     ] {
         for (level, tier) in [("T3", Tier::T3), ("T0", Tier::T0)] {
-            let (_dir, mut app, _) = fixture(Screen::Settings, BROKEN);
+            let (_dir, mut app, path) = fixture(Screen::Settings, BROKEN);
+            let banner = lang.tr(
+                "keymap.toml line 4: syntax error · default shortcuts in effect",
+                "keymap.toml, строка 4: ошибка синтаксиса · действуют стандартные сочетания",
+            );
+            assert_eq!(app.user_keymap.issue_banner(lang).unwrap(), banner);
             app.lang = lang;
             app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
             ws::settings_screen::activate(&mut app).unwrap();
@@ -260,6 +275,12 @@ fn banner_frames() {
             for (w, h) in [(120, 36), (80, 24)] {
                 let text = ws::snapshot_headless(&mut app, w, h, &[]).unwrap();
                 assert!(text.contains(needle), "{text}");
+                assert!(text.contains(banner.split_once(" · ").unwrap().1), "{text}");
+                assert!(text.lines().next().unwrap().contains("workspace"));
+                assert!(
+                    text.contains(&format!("{} {}", lang.tr("File:", "Файл:"), path.display())),
+                    "{text}"
+                );
                 assert_eq!(text.lines().count(), h as usize);
                 assert!(text.lines().all(|l| l.chars().count() == w as usize));
                 for leak in [

@@ -11,6 +11,7 @@ impl ShortcutsView {
             host,
         );
         view.issue_banner = app.user_keymap.issue_banner(app.lang);
+        view.issue_path = app.user_keymap.issue_detail_path(app.lang);
         view.revision = app.user_keymap.revision;
         view
     }

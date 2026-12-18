@@ -221,14 +221,32 @@ impl UserKeymapState {
     }
     pub fn issue_banner(&self, lang: UiLang) -> Option<String> {
         self.issues.first().map(|i| {
-            if matches!(lang, UiLang::Ru) {
-                i.text_ru.clone()
+            let reason = if matches!(lang, UiLang::Ru) {
+                &i.text_ru
             } else {
-                i.text_en.clone()
-            }
+                &i.text_en
+            };
+            let outcome = if self.loaded.as_ref().is_some_and(|f| f.syntax_corrupt) {
+                lang.tr(
+                    "default shortcuts in effect",
+                    "действуют стандартные сочетания",
+                )
+            } else {
+                lang.tr("entry skipped", "запись пропущена")
+            };
+            format!("{reason} · {outcome}")
         })
     }
     // Publish only after a successful compare-and-save, never on a stale-file error.
+    pub(in crate::commands::workspace_tui) fn issue_detail_path(
+        &self,
+        lang: UiLang,
+    ) -> Option<String> {
+        (!self.issues.is_empty()).then(|| {
+            format!("{} {}", lang.tr("File:", "Файл:"), self.path.display())
+                .replace(char::is_control, "�")
+        })
+    }
     fn save(&mut self, b: &Bundle, next: KeymapOverlay) -> Result<(), EditError> {
         let revision = self.revision + 1;
         if let Some(prev) = &self.loaded {

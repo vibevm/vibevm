@@ -45,6 +45,7 @@ pub(super) struct ShortcutsView {
     press: bool,
     notice: bool,
     issue_banner: Option<String>,
+    issue_path: Option<String>,
     revision: u64,
     selected: usize,
     offset: usize,

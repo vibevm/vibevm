@@ -148,7 +148,21 @@ impl ShortcutsView {
         }
         y += 1;
         if let Some(message) = &self.issue_banner {
-            put(buf, line(y), &format!("! {message}"), t.accent());
+            let message = if ascii {
+                message.replace(" · ", " | ")
+            } else {
+                message.clone()
+            };
+            if width(&message) + 2 > w
+                && let Some((reason, outcome)) =
+                    message.rsplit_once(if ascii { " | " } else { " · " })
+            {
+                put(buf, line(y), &format!("! {reason}"), t.accent());
+                y += 1;
+                put(buf, line(y), &format!("  {outcome}"), t.accent());
+            } else {
+                put(buf, line(y), &format!("! {message}"), t.accent());
+            }
             y += 1;
         }
         let mut bottom = f.bottom() - 2;
@@ -186,6 +200,21 @@ impl ShortcutsView {
                         "○ чисто · ✎ изменения · ☁ удалённая · ! отсутствует",
                     ),
                     t.dim(),
+                );
+                bottom -= 1;
+            }
+        }
+        if let Some(path) = &self.issue_path {
+            let chars: Vec<_> = path.chars().collect();
+            for chunk in chars.chunks(w as usize).rev() {
+                if bottom <= y + 2 {
+                    break;
+                }
+                put(
+                    buf,
+                    line(bottom),
+                    &chunk.iter().collect::<String>(),
+                    t.accent(),
                 );
                 bottom -= 1;
             }
