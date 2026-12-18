@@ -322,37 +322,40 @@ fn a_download_with_a_known_total_draws_a_bytes_bar() {
 /// task leaves no row.
 #[test]
 fn a_download_draws_on_its_step_with_the_samples_rate() {
-    use std::io::Read;
-    use vibe_core::progress::transfer::{Destination, Purpose, Transfer, TransferRecord};
+    use vibe_core::progress::transfer::{Destination, Purpose, TransferRecord};
 
-    let (terminal, renderer) = panelled(8, 80, 5, false);
+    let (terminal, renderer) = panelled(8, 100, 5, false);
     let progress = Progress::new(renderer.clone());
     let fetch = progress.task("fetch (sources)  Fetch the sources");
+    let total = Some(10 * 1024 * 1024);
     let record = TransferRecord::http(
         Purpose::PackageSource,
         "https://example.test/tool.tar.gz",
         Destination::Cache,
     )
-    .total(Some(10 * 1024 * 1024));
-    let body = vec![0u8; 5 * 1024 * 1024];
-    let mut reader = Transfer::begin(record, Some(&fetch), None).reader(&body[..]);
-    std::io::copy(
-        &mut reader.by_ref().take(5 * 1024 * 1024),
-        &mut std::io::sink(),
-    )
-    .unwrap();
+    .total(total);
+    // Replay a one-second sample instead of timing a memory copy.
+    let transfer = Some(record.id.clone());
+    let download = fetch.progress().task_transferring("Downloading", record);
+    renderer.observe(ProgressEvent {
+        task_id: download.id(),
+        parent_id: Some(fetch.id()),
+        elapsed: Duration::from_secs(1),
+        kind: ProgressEventKind::Progress {
+            completed: 5 * 1024 * 1024,
+            total,
+            unit: "bytes".into(),
+            transfer,
+            rate_bps: Some(5 * 1024 * 1024),
+            disk_written_bytes: None,
+        },
+    });
     renderer.suspend(|| ());
     let running = terminal.contents();
-    assert!(
-        running.contains("Fetch the sources") && running.contains("of 10.00 MiB · "),
-        "the step's bar carries the bytes and the rate: {running:?}"
-    );
-    assert!(running.contains("/s"), "{running:?}");
-    assert!(
-        !running.contains("Downloading"),
-        "no row of its own: {running:?}"
-    );
-    reader.finish();
+    assert!(running.contains("Fetch the sources"), "{running:?}");
+    assert!(running.contains("of 10.00 MiB · 5.00 MiB/s"), "{running:?}");
+    assert!(!running.contains("Downloading"), "{running:?}");
+    download.finish();
     fetch.finish();
     renderer.suspend(|| ());
     assert!(!terminal.contents().contains("Downloading"));
