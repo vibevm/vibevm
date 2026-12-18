@@ -94,7 +94,7 @@ fn installed_shim_reports_new_version_after_explicit_kit_upgrade() {
     let shim_bytes = fs::read(&shim).unwrap();
 
     // Newer release B: the CLI under test, published as a produced kit.
-    let cli = fs::read(cli_path).unwrap();
+    let cli = build::distribution_cli();
     let bundle = build::versioned_bundle(&cli, newer, b"newer index");
     let installer = b"not executed: the installer library runs from the test binary";
     let profile = b"schema=1\nname='upgrade-shim'\n[path]\nfix='never'\n";

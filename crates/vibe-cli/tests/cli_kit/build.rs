@@ -7,6 +7,18 @@
 //! recipe-reading `vibe`) and `NST_KIT_HISTORICAL_INPUTS` (directory of admitted
 //! Windows and macOS bundles and installers).
 use super::*;
+#[cfg(target_os = "linux")]
+#[path = "payload.rs"]
+mod payload;
+
+#[cfg(target_os = "linux")]
+pub(super) fn distribution_cli() -> Vec<u8> {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("vibe");
+    payload::stage_cli(&path);
+    fs::read(path).unwrap()
+}
+
 use std::io::{Cursor, Write};
 use vibe_wire::behaviour::release_manifest::{
     BundleDistributionManifest, DistributionComponent, DistributionComponentName,
@@ -88,7 +100,7 @@ fn kit_producer_publishes_and_native_consumer_installs_exact_output() {
     fs::create_dir(&source).unwrap();
     let output = root.join("produced kit");
     let user = UserScratch::new();
-    let cli = fs::read(env!("CARGO_BIN_EXE_vibe")).unwrap();
+    let cli = distribution_cli();
     let installer = fs::read(
         std::env::var_os("NST_KIT_INSTALLER").expect("exact existing native installer artifact"),
     )
@@ -237,7 +249,7 @@ fn produced_kit_native_upgrade_preserves_existing_install_on_corrupt_input() {
     let source = root.join("source");
     fs::create_dir(&source).unwrap();
     let user = UserScratch::new();
-    let cli = fs::read(env!("CARGO_BIN_EXE_vibe")).unwrap();
+    let cli = distribution_cli();
     let old = std::env::var_os("NST_KIT_OLD_CLI").expect("exact historical 1.0.11 artifact");
     let old_bytes = fs::read(&old).unwrap();
     let old_dir = root.join("historical A");

@@ -8,6 +8,8 @@
 #![cfg(target_os = "linux")]
 
 mod common;
+#[path = "cli_kit/payload.rs"]
+mod payload;
 
 use std::fs;
 use std::io::Write;
@@ -158,7 +160,8 @@ fn copy_executable(from: &str, to: &Path) {
 fn bare_dir(dir: &Path, with_proxy: bool) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     let vibe = dir.join("vibe");
-    copy_executable(env!("CARGO_BIN_EXE_vibe"), &vibe);
+    payload::stage_cli(&vibe);
+    fs::set_permissions(&vibe, fs::Permissions::from_mode(0o755)).unwrap();
     if with_proxy {
         copy_executable(
             env!("CARGO_BIN_EXE_vibe-app-proxy"),
