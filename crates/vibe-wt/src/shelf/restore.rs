@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Total isolated three-way planning followed by a lock-continuous commit phase.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::*;
@@ -477,6 +478,14 @@ impl ShelfStore {
         let staged_delta = delta(&dest, &staged);
         let working_delta = delta(&staged, &working);
         let next = tmp.path().join("next_real_index");
+        crate::local_history::hooks::before_worktree_mutation(
+            &self.common_dir,
+            worktree,
+            &crate::WtEnv::empty(),
+            Some(shelf_id),
+            crate::local_history::HistoryReason::BeforeRestore,
+            Some("unshelve"),
+        );
         let applied = (|| {
             checked(worktree, Some(&next), None, &["read-tree", &dest_head_tree])?;
             for p in &staged_delta {

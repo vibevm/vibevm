@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Compatibility operations for pre-existing Git stashes; never creates a stash.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -158,6 +159,14 @@ pub fn apply_git_stash(
     } else {
         None
     };
+    crate::local_history::hooks::before_worktree_mutation(
+        &repo.git_common_dir,
+        &root,
+        &crate::WtEnv::empty(),
+        None,
+        crate::local_history::HistoryReason::BeforeRestore,
+        Some("stash apply"),
+    );
     checked(&root, None, None, &["stash", "apply", &oid]).map_err(|e| {
         invalid(format!(
             "{e}; stash retained{}",

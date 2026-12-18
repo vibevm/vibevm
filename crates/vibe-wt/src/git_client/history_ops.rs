@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -279,6 +280,14 @@ fn sequence(
         args.push("--no-edit");
     }
     args.extend(ids.iter().map(String::as_str));
+    crate::local_history::hooks::before_worktree_mutation(
+        c,
+        p,
+        &crate::WtEnv::empty(),
+        Some(&h.op_id),
+        crate::local_history::HistoryReason::BeforeMerge,
+        Some(&h.verb),
+    );
     let result = git(r, p, &args);
     h.after_oid = commit_oid(r, p, "HEAD")?;
     if let Err(e) = result {
@@ -362,6 +371,14 @@ impl PendingHistoryOp {
             || !git(r, p, &["status", "--porcelain", "-uno"])?.is_empty()
         {
             check_obstructions(r, p, &before_oid)?;
+            crate::local_history::hooks::before_worktree_mutation(
+                c,
+                p,
+                &crate::WtEnv::empty(),
+                Some(&op_id),
+                crate::local_history::HistoryReason::BeforeRollback,
+                Some("abort reset"),
+            );
             git(r, p, &["reset", "--hard", &before_oid])?;
         }
         log::clear_session(c, "pending-history-op")
@@ -387,6 +404,16 @@ fn reset(
             .map(|m| m.shelf_id);
     }
     let name = format!("{mode:?}").to_lowercase();
+    if mode != ResetMode::Soft {
+        crate::local_history::hooks::before_worktree_mutation(
+            c,
+            p,
+            &crate::WtEnv::empty(),
+            Some(&h.op_id),
+            crate::local_history::HistoryReason::BeforeRollback,
+            Some(&format!("reset --{name}")),
+        );
+    }
     git(r, p, &["reset", &format!("--{name}"), &h.after_oid])?;
     let payload = Payload::Reset {
         before_oid: h.before_oid.clone(),

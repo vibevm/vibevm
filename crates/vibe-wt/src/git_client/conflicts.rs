@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -372,6 +373,18 @@ fn run_operation<T>(
             git(&repo, &root, &args)?;
         }
     }
+    crate::local_history::hooks::before_worktree_mutation(
+        &repo.git_common_dir,
+        &root,
+        &crate::WtEnv::empty(),
+        None,
+        crate::local_history::HistoryReason::BeforeConflictResolve,
+        Some(if continuing {
+            "conflict continue"
+        } else {
+            "conflict abort"
+        }),
+    );
     let out = crate::git::run_git(
         &root,
         &[

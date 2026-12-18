@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -427,6 +428,14 @@ pub fn pull_remote(path: &Path, o: &PullOptions) -> WtResult<PullReport> {
             phase: PullPhase::Running,
         };
         m.save(c)?;
+        crate::local_history::hooks::before_worktree_mutation(
+            c,
+            p,
+            &crate::WtEnv::empty(),
+            Some(&h.op_id),
+            crate::local_history::HistoryReason::Pull,
+            Some("pull"),
+        );
         let result = match o.mode {
             PullMode::Merge => git(r, p, &["merge", "--no-edit", &target]),
             PullMode::Rebase => git(r, p, &["rebase", &target]),

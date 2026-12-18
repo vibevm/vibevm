@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Selected shelf layers with isolated merge planning and durable publication.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -269,6 +270,18 @@ pub fn shelve_selected(
             if head(&root)? != m.base_oid {
                 return Err(invalid("HEAD changed before clearing"));
             }
+            crate::local_history::hooks::before_paths_mutation(
+                &repo.git_common_dir,
+                &root,
+                &crate::WtEnv::empty(),
+                &updates
+                    .keys()
+                    .map(std::path::PathBuf::from)
+                    .collect::<Vec<_>>(),
+                Some(&shelf_id),
+                crate::local_history::HistoryReason::BeforeShelve,
+                Some("shelve selected"),
+            );
             for (p, before) in &originals {
                 if &capture::disk(&root, p)? != before {
                     return Err(invalid("source changed before clearing"));
@@ -433,6 +446,18 @@ fn restore_selected(
         });
     };
     let applied = (|| {
+        crate::local_history::hooks::before_paths_mutation(
+            &repo.git_common_dir,
+            root,
+            &crate::WtEnv::empty(),
+            &paths
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+            Some(&m.shelf_id),
+            crate::local_history::HistoryReason::BeforeRestore,
+            Some("unshelve selected"),
+        );
         for (p, before) in &original {
             if &capture::disk(root, p)? != before {
                 return Err(invalid("destination changed during preflight"));

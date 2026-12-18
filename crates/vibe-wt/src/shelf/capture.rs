@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Capture separate layers, verify before publication, and clear under the index lease.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::*;
@@ -474,6 +475,14 @@ impl ShelfStore {
                     }
                     obstructions(worktree, &clear_plan, &base, &snap)
                 };
+                crate::local_history::hooks::before_worktree_mutation(
+                    &self.common_dir,
+                    worktree,
+                    &crate::WtEnv::empty(),
+                    Some(&shelf_id),
+                    crate::local_history::HistoryReason::BeforeShelve,
+                    Some("shelve"),
+                );
                 verify().map_err(|e| {
                     recovery(
                         &shelf_id,

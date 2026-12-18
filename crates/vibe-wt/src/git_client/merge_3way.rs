@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Stage-based three-way alignment, independent of worktree conflict marker style.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -348,6 +349,17 @@ pub fn save_resolved_conflict(
         "retry conflict resolution",
     )?;
     let stages = stages(&repo, worktree_root, rel_path)?;
+    let snapshot = || {
+        crate::local_history::hooks::before_paths_mutation(
+            &repo.git_common_dir,
+            worktree_root,
+            &crate::WtEnv::empty(),
+            &[rel_path.into()],
+            None,
+            crate::local_history::HistoryReason::BeforeConflictResolve,
+            Some("conflict resolve"),
+        );
+    };
     match resolution {
         ConflictResolution::ResolvedBytes(bytes) => {
             if markers(&bytes) {
@@ -382,6 +394,7 @@ pub fn save_resolved_conflict(
             tmp.as_file()
                 .sync_all()
                 .map_err(|e| WtError::io(&dest, e))?;
+            snapshot();
             safe_path(worktree_root, rel_path)?;
             if crate::ops_trash::dir_identity_nofollow(parent)? != identity
                 || fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink())
@@ -394,9 +407,11 @@ pub fn save_resolved_conflict(
             git(&repo, worktree_root, &["add", "--", rel_path])?;
         }
         ConflictResolution::DeleteFile => {
+            snapshot();
             git(&repo, worktree_root, &["rm", "-f", "--", rel_path])?;
         }
         side => {
+            snapshot();
             let ours = side == ConflictResolution::AcceptOurs;
             if stages[if ours { 1 } else { 2 }].is_none() {
                 git(&repo, worktree_root, &["rm", "-f", "--", rel_path])?;

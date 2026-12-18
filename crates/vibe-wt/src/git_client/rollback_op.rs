@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Reversible rollback with a retained recovery payload at every failure boundary.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -362,6 +363,15 @@ pub fn rollback_selected_changes_with_failpoint(
             .write_all(&fs::read(&next).map_err(|e| WtError::io(&next, e))?)
             .and_then(|_| locked.sync_all())
             .map_err(|e| WtError::io(&lock_path, e))?;
+        crate::local_history::hooks::before_paths_mutation(
+            c,
+            &p,
+            &crate::WtEnv::empty(),
+            &snapshot_paths.iter().map(PathBuf::from).collect::<Vec<_>>(),
+            Some(&op_id),
+            crate::local_history::HistoryReason::BeforeRollback,
+            Some("rollback"),
+        );
         for (rel, target) in &targets {
             apply(&p, rel, &target.state)?;
             if fp == RollbackFailpoint::AfterWorktreeBeforeJournal {
