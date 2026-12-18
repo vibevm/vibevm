@@ -1,0 +1,42 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add-doc"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102"
+base = "absent"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102#registry"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-102"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102#shortcuts"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-102"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102#settings"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-102"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102#storage"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-102"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-102#parity"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-102"
+payload = "payload/op-006.xml"

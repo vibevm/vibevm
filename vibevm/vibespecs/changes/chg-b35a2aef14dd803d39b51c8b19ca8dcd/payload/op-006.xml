@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <parity title="5. Extensions and dispatch parity">
+    <p><KEYMAP-EXTENSIONS-AND-PARITY fact="true">Admit extension actions only through `ExtensionActionRegistrar` under the registering package namespace `action://ext.&lt;pkg_group&gt;.&lt;pkg_name&gt;/&lt;name&gt;`. Enforce `gate::legibility`, reject foreign namespaces, `override_of` and `Protected` claims, and assign weight 0 below built-in 10 and user 100. Automate parity in both directions: exercise each table row in its declared screen and focus context, checking the actual winner for marked shadows, and fail if any handled screen shortcut lacks a row. Keep typing within #1a budgets: `w1_tier2_release_latency_gate` 77/77 and `w1c_syntax_release_probe` 18/18. Perform no I/O in `draw()`.</KEYMAP-EXTENSIONS-AND-PARITY></p>
+  </parity>
+</spec>

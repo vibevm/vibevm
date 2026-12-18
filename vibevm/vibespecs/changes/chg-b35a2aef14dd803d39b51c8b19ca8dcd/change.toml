@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-b35a2aef14dd803d39b51c8b19ca8dcd"
+selected_node = "."
+slug = "workspace-tui-keymap-shortcuts-action-registry"
+title = "Workspace TUI Keymap, Shortcuts & Action Registry"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
