@@ -18,16 +18,16 @@ pub(super) enum ShortcutsHost {
     HelpModal,
     SettingsPage,
 }
-struct Entry {
-    addr: ActionAddr,
-    name: String,
-    scope: String,
-    keys: String,
+pub(super) struct Entry {
+    pub(super) addr: ActionAddr,
+    pub(super) name: String,
+    pub(super) scope: String,
+    pub(super) keys: String,
     haystack: String,
-    bindings: Vec<String>,
-    group: usize,
-    note: String,
-    disabled: bool,
+    pub(super) bindings: Vec<String>,
+    pub(super) group: usize,
+    pub(super) note: String,
+    pub(super) disabled: bool,
 }
 #[derive(Clone, Copy)]
 enum Row {
@@ -53,6 +53,9 @@ pub(super) struct ShortcutsView {
     click: Option<(usize, Instant)>,
 }
 impl ShortcutsView {
+    pub(super) fn action_entries(app: &WorkspaceApp) -> Vec<Entry> {
+        Self::new(app, ShortcutsHost::HelpModal).entries
+    }
     pub(super) fn set_query(&mut self, q: &str) {
         self.press = false;
         q.clone_into(&mut self.query);

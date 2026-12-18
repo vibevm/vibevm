@@ -1,4 +1,5 @@
 //! Pure rendering for universal search; no provider loading or transport work.
+#![deny(unsafe_code)]
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -71,6 +72,16 @@ pub(super) fn draw_with_hits(
         Constraint::Length(1),
     ])
     .areas(padded);
+    let ascii = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
+    let display = |s: String| if ascii { s.replace('·', "|") } else { s };
+    let button = display(lang.tr("[Shortcuts · F2]", "[Клавиши · F2]").into());
+    let [query, shortcut] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(Line::raw(&button).width() as u16),
+    ])
+    .areas(query);
+    Widget::render(Line::styled(button, theme.accent()), shortcut, buf);
+    hits.push(shortcut, HitTarget::Key(KeyCode::F(2), KeyModifiers::NONE));
     let count = format!(
         " {} {} ",
         state.matches.len(),
@@ -127,7 +138,7 @@ pub(super) fn draw_with_hits(
         lang.tr("Searching selected category", "Поиск в выбранной категории")
             .to_owned()
     };
-    Widget::render(Line::styled(description, theme.dim()), hint, buf);
+    Widget::render(Line::styled(display(description), theme.dim()), hint, buf);
     draw_results(
         Rect::new(inner.x, results.y, inner.width, results.height),
         buf,
@@ -138,7 +149,25 @@ pub(super) fn draw_with_hits(
     );
     let preview_text = state
         .selected_item()
-        .map(|item| target_hint(&item.target, lang))
+        .map(|item| {
+            if let Some(e) = item.catalog() {
+                if e.disabled {
+                    return e.note.clone();
+                }
+                if e.group == 2 {
+                    return lang
+                        .tr(
+                            "Enter: switch screen only",
+                            "Enter: только переход к экрану",
+                        )
+                        .into();
+                }
+                if !e.note.is_empty() {
+                    return e.note.clone();
+                }
+            }
+            target_hint(&item.target, lang)
+        })
         .unwrap_or_else(|| {
             lang.tr(
                 "Type to search across the workspace",
@@ -146,11 +175,18 @@ pub(super) fn draw_with_hits(
             )
             .to_owned()
         });
-    Widget::render(Line::styled(preview_text, theme.accent()), preview, buf);
+    Widget::render(
+        Line::styled(display(preview_text), theme.accent()),
+        preview,
+        buf,
+    );
     Widget::render(
         Line::styled(
             if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-                "Up/Dn select | Tab scope | Enter open | Esc close"
+                lang.tr(
+                    "Up/Dn select | Tab scope | Enter open | Esc close",
+                    "Up/Dn выбор | Tab категория | Enter открыть | Esc закрыть",
+                )
             } else {
                 lang.tr(
                     "↑/↓ select · Tab scope · Enter open · Esc close",
@@ -246,6 +282,12 @@ fn draw_hit(
     } else {
         theme.text()
     };
+    let disabled = hit.item.catalog().is_some_and(|e| e.disabled);
+    let base = if disabled {
+        base.add_modifier(Modifier::DIM)
+    } else {
+        base
+    };
     buf.set_style(area, base);
     let area = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     let role = match hit.item.category {
@@ -289,6 +331,11 @@ fn draw_hit(
         format!("{} · {}", lang.tr("recent", "недавно"), hit.item.subtitle)
     } else {
         hit.item.subtitle.clone()
+    };
+    let secondary = if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+        secondary.replace('·', "|")
+    } else {
+        secondary
     };
     let secondary_width = (Line::raw(secondary.clone()).width() as u16).min(title_area.width / 2);
     let [title, subtitle] =

@@ -1,4 +1,5 @@
 //! Shell-level search and published-package navigation. All painting uses snapshots.
+#![deny(unsafe_code)]
 use super::{
     published::PublishedLink,
     search_everywhere::{Activation, Item, SearchOutcome, SearchState, Target},
@@ -35,7 +36,10 @@ impl WorkspaceApp {
         (items, supplemental)
     }
     pub(super) fn refresh_search_items(&mut self) {
+        // Evaluate actions against the underlying screen, not the search overlay.
+        let open = std::mem::take(&mut self.omni.search.is_open);
         let (items, supplemental) = self.search_items();
+        self.omni.search.is_open = open;
         self.omni.search.supplemental = supplemental;
         self.omni.search.replace_items(items);
     }
@@ -181,7 +185,27 @@ impl WorkspaceApp {
             return Ok(None);
         };
         if self.omni.search.is_open() {
+            use ratatui_crossterm::crossterm::event::KeyModifiers as M;
+            if k.kind == KeyEventKind::Press
+                && matches!(
+                    (k.code, k.modifiers),
+                    (KeyCode::F(2), M::NONE) | (KeyCode::Char('k' | 'K'), M::ALT)
+                )
+            {
+                self.omni.search.close();
+                let query = self.omni.search.query.clone();
+                help_modal::open_with_query(self, &query);
+                return Ok(Some(Control::Changed));
+            }
             if let SearchOutcome::Selected { target, activation } = self.omni.search.handle(*k) {
+                if let Target::Action(search_everywhere::Action::Catalog(entry)) = &target {
+                    if activation == Activation::Alternate || entry.disabled {
+                        return Ok(Some(Control::Changed));
+                    }
+                    self.omni.search.accept(target.clone());
+                    return shortcuts_view::run_action(self, &entry.addr, entry.group == 2)
+                        .map(Some);
+                }
                 if let Target::Action(action) = &target
                     && !self.allow_action(action)
                 {

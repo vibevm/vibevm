@@ -1,14 +1,70 @@
 //! Command palette actions use the same forms, dry runs and approval paths as keyboard input.
+#![deny(unsafe_code)]
 use super::{
     search_everywhere::{Action, Category, Item, Target},
     *,
 };
-use crate::commands::prefs::tui::settings::PAGE_KEYBOARD_SHORTCUTS;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use search_everywhere::CatalogAction;
 
 pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     use Action::*;
-    let mut list = Vec::new();
+    let mut entries: std::collections::HashMap<_, _> =
+        shortcuts_view::ShortcutsView::action_entries(app)
+            .into_iter()
+            .map(|e| (e.addr.clone(), e))
+            .collect();
+    let mut list: Vec<_> = app
+        .actions
+        .order
+        .iter()
+        .map(|addr| {
+            let e = entries.remove(addr).expect("registered shortcut");
+            let mut aliases = vec![
+                app.actions.label_en_ru(addr, UiLang::En).0,
+                app.actions.label_en_ru(addr, UiLang::Ru).0,
+            ];
+            aliases.extend_from_slice(
+                app.actions
+                    .registry
+                    .get(addr)
+                    .unwrap()
+                    .search_meta()
+                    .synonyms(),
+            );
+            let title = if addr.group() == "core" && addr.name() == "shortcuts" {
+                app.lang.tr("Keyboard shortcuts", "Сочетания клавиш").into()
+            } else {
+                e.name
+            };
+            let subtitle = if addr.group() == "vibe.prefs"
+                && matches!(addr.name(), "keyboard.assistant" | "keyboard.probe")
+            {
+                let path = app.lang.tr(
+                    "Settings · Keyboard → Terminal keys",
+                    "Настройки · Клавиатура → Клавиши терминала",
+                );
+                format!("{} · {} · {path}", e.keys, e.scope)
+            } else if e.keys.is_empty() {
+                e.scope
+            } else {
+                format!("{} · {}", e.keys, e.scope)
+            };
+            Item {
+                category: Category::Action,
+                title,
+                subtitle,
+                aliases,
+                target: Target::Action(Catalog(CatalogAction {
+                    addr: e.addr,
+                    group: e.group,
+                    disabled: e.disabled,
+                    note: e.note,
+                    bindings: e.bindings,
+                })),
+            }
+        })
+        .collect();
     let mut add = |action, en: &str, ru: &str, keys: &str| {
         if !app.allow_action(&action) {
             return;
@@ -21,101 +77,7 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             aliases: vec![en.into(), ru.into(), keys.into()],
         })
     };
-    let terminal_keys = app.lang.tr(
-        "Settings · Keyboard → Terminal keys",
-        "Настройки · Клавиатура → Клавиши терминала",
-    );
     for (act, en, ru, keys) in [
-        (
-            ReturnPrevious,
-            "Return to previous screen",
-            "Вернуться на предыдущий экран",
-            "Alt+Backspace",
-        ),
-        (
-            WorktreeRecover,
-            "Recover missing worktree",
-            "Восстановить рабочее дерево",
-            app.lang.tr("[5] Worktrees", "[5] Рабочие деревья"),
-        ),
-        (
-            KeyboardAssistant,
-            "Keyboard Layout Assistant",
-            "Помощник раскладки",
-            terminal_keys,
-        ),
-        (
-            TerminalKeyProbe,
-            "Test terminal keys",
-            "Проверить клавиши терминала",
-            terminal_keys,
-        ),
-        (
-            SlotOpenDual,
-            "Open in Files",
-            "Открыть в Файлах",
-            "Shift+F3",
-        ),
-        (SlotRelabel, "Rename / relabel", "Имя / метка", "Shift+F6"),
-        (
-            SlotPurge,
-            "Purge permanently",
-            "Удалить навсегда",
-            "Shift+F8 / Shift+Delete",
-        ),
-        (SlotMoreColumns, "More columns", "Больше колонок", "Alt+>"),
-        (SlotFewerColumns, "Fewer columns", "Меньше колонок", "Alt+<"),
-        (
-            SlotVirtualPlaces,
-            "Virtual places",
-            "Виртуальные места",
-            "Ctrl+\\",
-        ),
-        (
-            ToggleShellMode,
-            "Toggle Zen / Full",
-            "Полный режим / Дзен",
-            "F11",
-        ),
-        (Publish, "Publish package", "Опубликовать пакет", "[8] p"),
-        (
-            Create,
-            "Create Spot repository",
-            "Создать Spot-репозиторий",
-            "[8] c",
-        ),
-        (Add, "Add repository", "Добавить репозиторий", "[8] +"),
-        (
-            Gc,
-            "Inspect orphaned Spot posts (GC dry-run)",
-            "Предпросмотр очистки Spot (GC)",
-            "[8] g",
-        ),
-        (
-            Sync,
-            "Sync Git registries",
-            "Синхронизировать Git-реестры",
-            "[8] S",
-        ),
-        (
-            Refresh,
-            "Refresh repositories",
-            "Обновить репозитории",
-            "[8] r",
-        ),
-        (Login, "Telegram login", "Войти в Telegram", "[9] l"),
-        (
-            StartDaemon,
-            "Start Telegram daemon",
-            "Запустить демон Telegram",
-            "[9] D",
-        ),
-        (
-            StopDaemon,
-            "Stop Telegram daemon",
-            "Остановить демон Telegram",
-            "[9] K",
-        ),
         (
             Palette,
             "Switch color palette",
@@ -148,78 +110,17 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "Worktrees: treemap",
             "Рабочие деревья: карта",
         ),
-        (
-            ToggleWorktreeFamily,
-            "Toggle worktree family",
-            "Переключить семейства",
-        ),
-        (
-            ToggleWorktreeColor,
-            "Toggle worktree colors",
-            "Переключить цвета деревьев",
-        ),
-        (
-            ToggleWorktreeTreemapMetric,
-            "Toggle treemap area (Disk / Family)",
-            "Переключить площадь карты (Диск / Семья)",
-        ),
-        (
-            WorktreeNewChild,
-            "Create child worktree",
-            "Создать дочернее дерево",
-        ),
     ] {
         add(act, en, ru, "[5]");
     }
-    for screen in Screen::ORDER {
-        let en = format!("Open {}", screen.label(UiLang::En, false));
-        let ru = format!("Открыть {}", screen.label(UiLang::Ru, false));
-        let key = match screen {
-            Screen::Projects => "Shift+1".into(),
-            Screen::Bookmarks => "Shift+2".into(),
-            Screen::Contribute => "Shift+3".into(),
-            _ => screen.digit().to_string(),
-        };
-        if screen != Screen::Tree || app.tree.is_some() {
-            add(
-                Open(screen),
-                &en,
-                &ru,
-                if app.last_screen == Some(screen) {
-                    app.lang.tr("Last screen", "Последний экран")
-                } else {
-                    &key
-                },
-            );
-        }
-    }
     if app.active == Screen::Tree {
-        add(Sort, "Sort tree rows", "Сортировка строк дерева", "F2");
         add(
             Shape,
             "Change tree shape",
             "Изменить вид дерева",
             "F2 · Tab",
         );
-        add(
-            Mode,
-            "Change tree display mode",
-            "Режим отображения дерева",
-            "F3",
-        );
     }
-    let en = "Keyboard shortcuts";
-    let ru = "Сочетания клавиш";
-    list.push(Item {
-        category: Category::Action,
-        target: Target::Setting {
-            page: PAGE_KEYBOARD_SHORTCUTS.into(),
-            key: None,
-        },
-        title: app.lang.tr(en, ru).into(),
-        subtitle: "?".into(),
-        aliases: vec![en.into(), ru.into(), "?".into()],
-    });
     list
 }
 fn key(code: KeyCode, mods: KeyModifiers) -> Event {
@@ -232,6 +133,7 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
         return Ok(app.inspection_only());
     }
     match action {
+        Catalog(entry) => return shortcuts_view::run_action(app, &entry.addr, entry.group == 2),
         ReturnPrevious => {
             if app.return_stack.is_empty() {
                 app.worktree_notice("Nothing to return to");
@@ -475,12 +377,8 @@ fn bilingual_search_labels_and_shortcuts() {
         let entries = items(&app);
         assert!(entries.iter().any(|i| i.title
             == lang.tr("Keyboard shortcuts", "Сочетания клавиш")
-            && i.subtitle == "?"
-            && i.target
-                == Target::Setting {
-                    page: PAGE_KEYBOARD_SHORTCUTS.into(),
-                    key: None
-                }));
+            && i.subtitle.starts_with('?')
+            && matches!(&i.target, Target::Action(Action::Catalog(e)) if e.addr.name()=="shortcuts")));
         for item in entries {
             assert_clean_label(&item.title);
             assert_clean_label(&item.subtitle);

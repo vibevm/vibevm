@@ -1,7 +1,10 @@
 //! In-session universal search model. Providers supply data; the shell executes targets.
+#![deny(unsafe_code)]
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+mod catalog;
 use super::Screen;
+pub(super) use catalog::CatalogAction;
 use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -11,9 +14,10 @@ pub(crate) enum WorktreeView {
     Treemap,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Action {
+    Catalog(CatalogAction),
     ReturnPrevious,
     WorktreeRecover,
     KeyboardAssistant,
@@ -45,6 +49,22 @@ pub(crate) enum Action {
     Sort,
     Shape,
     Mode,
+}
+
+impl PartialEq for Action {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            // Old Zen recents refer to the same global command.
+            (Self::ToggleShellMode, Self::Catalog(e))
+            | (Self::Catalog(e), Self::ToggleShellMode) => {
+                e.addr.group() == "core" && e.addr.name() == "zen"
+            }
+            (Self::Catalog(a), Self::Catalog(b)) => a == b,
+            (Self::Open(a), Self::Open(b)) => a == b,
+            (Self::SetWorktreeView(a), Self::SetWorktreeView(b)) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -328,7 +348,7 @@ impl SearchState {
         self.recents.truncate(8);
         self.close();
     }
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         self.is_open = false;
         self.palette_session = self.palette_session.wrapping_add(1);
     }
@@ -342,13 +362,19 @@ impl SearchState {
     fn refresh(&mut self) {
         let scope = self.tabs.get(self.tab_idx).copied().flatten();
         let empty = self.query.trim().is_empty();
+        let action_query = catalog::Query::new(&self.query);
         let tokens: Vec<_> = self.query.split_whitespace().collect();
         self.matches = self
             .items
             .iter()
             .filter(|item| scope.is_none_or(|cat| cat == item.category))
             .filter_map(|item| {
-                let (score, highlights) = match_item(item, &tokens).or_else(|| {
+                let (score, highlights) = if item.category == Category::Action && !empty {
+                    action_query.matches(item)
+                } else {
+                    match_item(item, &tokens)
+                }
+                .or_else(|| {
                     self.supplemental
                         .contains(&item.target)
                         .then(|| (i64::MIN, Vec::new()))
