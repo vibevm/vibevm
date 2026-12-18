@@ -12,10 +12,10 @@ use rat_widget::table::Table;
 use rat_widget::table::textdata::{Cell, Row};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Constraint, Layout, Rect};
+use ratatui_core::symbols::border;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::{StatefulWidget, Widget};
 use ratatui_widgets::block::Block;
-use ratatui_widgets::borders::BorderType;
 
 use super::state::PrefsApp;
 use crate::commands::tree::tui::ui::Window;
@@ -59,6 +59,7 @@ pub(crate) fn draw_live(
             .lang
             .tr("Ctrl+S Save", "Ctrl+S Сохранить")
             .replace("Ctrl+S", &save);
+        let prefix = footer_separators(&app.theme, &prefix);
         let x = footer.x.saturating_add(Line::raw(prefix).width() as u16);
         let width = Line::raw(label).width() as u16;
         if x.saturating_add(width) <= footer.right() {
@@ -152,26 +153,42 @@ fn render_body(
     render_open_page(page_pane, buf, app, hits, label);
 }
 
+fn pane_block(app: &PrefsApp, focused: bool, title: &str) -> Block<'static> {
+    let theme = &app.theme;
+    let g = theme.glyphs();
+    let frame = if theme.tier().uses_ascii_frames() {
+        border::Set {
+            top_left: g.corner_tl,
+            top_right: g.corner_tr,
+            bottom_left: g.corner_bl,
+            bottom_right: g.corner_br,
+            horizontal_top: g.tree_horizontal,
+            horizontal_bottom: g.tree_horizontal,
+            vertical_left: g.tree_vertical,
+            vertical_right: g.tree_vertical,
+        }
+    } else {
+        border::ROUNDED
+    };
+    let title = if focused {
+        format!(" {} {title} ", g.flag_on)
+    } else {
+        format!(" {title} ")
+    };
+    Block::bordered()
+        .border_set(frame)
+        .border_style(if focused {
+            theme.accent()
+        } else {
+            theme.border()
+        })
+        .title(Line::styled(title, theme.title()))
+        .style(theme.panel())
+}
+
 /// The flattened, scrollable, selectable page tree (PROP-041 §3 #tree-widget).
 fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
-    // Frame the pane with a themed titled block — the same rounded-border +
-    // title-in-accent recipe the tree TUI uses for its chrome.
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(if !app.form_focused {
-            app.theme.accent()
-        } else {
-            app.theme.border()
-        })
-        .title(Line::styled(
-            format!(
-                " {}{} ",
-                if !app.form_focused { "● " } else { "" },
-                app.lang.tr("Pages", "Страницы")
-            ),
-            app.theme.title(),
-        ))
-        .style(app.theme.panel());
+    let block = pane_block(app, !app.form_focused, app.lang.tr("Pages", "Страницы"));
     let inner = block.inner(area);
     Widget::render(block, area, buf);
     if inner.width == 0 || inner.height == 0 {
@@ -228,22 +245,7 @@ fn render_open_page(
     hits: &mut HitMap,
     label: &dyn Fn(&str, &str) -> String,
 ) {
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(if app.form_focused {
-            app.theme.accent()
-        } else {
-            app.theme.border()
-        })
-        .title(Line::styled(
-            format!(
-                " {}{} ",
-                if app.form_focused { "● " } else { "" },
-                open_title(app)
-            ),
-            app.theme.title(),
-        ))
-        .style(app.theme.panel());
+    let block = pane_block(app, app.form_focused, &open_title(app));
     let inner = block.inner(area);
     Widget::render(block, area, buf);
     if inner.width == 0 || inner.height == 0 {
@@ -337,8 +339,11 @@ pub(super) fn footer_separators<'a>(
     theme: &crate::commands::tree::tui::theme::Theme,
     hint: &'a str,
 ) -> std::borrow::Cow<'a, str> {
-    if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-        hint.replace('·', "|").into()
+    if theme.tier().uses_ascii_frames() {
+        hint.replace('·', "|")
+            .replace("↑↓", "Up/Dn")
+            .replace("←/→", "<-/->")
+            .into()
     } else {
         hint.into()
     }
@@ -377,7 +382,8 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, h
                 HitTarget::UnsavedSettings(i),
             );
         }
-        let marker = if i == choice { "●" } else { "○" };
+        let g = app.theme.glyphs();
+        let marker = if i == choice { g.flag_on } else { g.flag_off };
         buf.set_stringn(
             inner.x,
             inner.y + i as u16,
@@ -389,12 +395,14 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, h
 }
 
 pub(super) fn footer_hint(
+    theme: &crate::commands::tree::tui::theme::Theme,
     lang: crate::commands::tg_i18n::UiLang,
     width: u16,
     keys: &dyn Fn(&str, &str) -> String,
 ) -> (String, String) {
     let live = |text: &str| {
-        text.replace("Tab", &keys("focus", "Tab"))
+        footer_separators(theme, text)
+            .replace("Tab", &keys("focus", "Tab"))
             .replace("Ctrl+S", &keys("apply", "Ctrl+S"))
             .replace(" r ", &format!(" {} ", keys("reset", "r")))
     };

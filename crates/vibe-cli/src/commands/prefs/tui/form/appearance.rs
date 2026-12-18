@@ -315,7 +315,7 @@ mod tests {
             );
             let action_y = area.bottom() - 4;
             let y = (area.y..action_y - 6)
-                .find(|&y| buf[(area.x + 2, y)].symbol() == "●")
+                .find(|&y| buf[(area.x + 2, y)].symbol() == theme.glyphs().flag_on)
                 .unwrap();
             assert_eq!(
                 hits.hit(area.x + 2, y),

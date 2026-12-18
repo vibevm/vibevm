@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The settings tree widget — the left pane (PROP-041 §3 `#tree-widget`).
 //! Renders the page hierarchy (groups → pages) through the same visual language
 //! as the `vibe tree` TUI: `│├└─` connectors, `▾`/`▸` fold glyphs, theme
@@ -96,9 +97,9 @@ fn walk(
     let connector = if is_root {
         String::new()
     } else if is_last {
-        format!("{prefix}{}\u{2500} ", glyphs.tree_corner)
+        format!("{prefix}{}{} ", glyphs.tree_corner, glyphs.tree_horizontal)
     } else {
-        format!("{prefix}{}\u{2500} ", glyphs.tree_branch)
+        format!("{prefix}{}{} ", glyphs.tree_branch, glyphs.tree_horizontal)
     };
 
     let is_folded = folded.contains(&node.id);

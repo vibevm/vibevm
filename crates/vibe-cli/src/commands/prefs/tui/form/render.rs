@@ -203,8 +203,9 @@ pub(crate) fn render_live(
         hits.push(Rect::new(area.x, y, width, 1), HitTarget::SettingsAction(1));
     }
     if y.saturating_add(2) < area.bottom() {
-        let prefix = lang.tr(" ↑↓ move · ", " ↑↓ выбор · ");
-        let (_, label) = super::super::render::footer_hint(lang, area.width, keys);
+        let prefix =
+            super::super::render::footer_separators(theme, lang.tr(" ↑↓ move · ", " ↑↓ выбор · "));
+        let (_, label) = super::super::render::footer_hint(theme, lang, area.width, keys);
         let x = area.x + Line::raw(prefix).width().min(usize::from(area.width)) as u16;
         let width = Line::raw(label).width() as u16;
         if x.saturating_add(width) <= area.right() {
@@ -422,7 +423,8 @@ fn render_control(
                 } else {
                     theme.dim()
                 };
-                let marker = if selected { "●" } else { "○" };
+                let g = theme.glyphs();
+                let marker = if selected { g.flag_on } else { g.flag_off };
                 let mut spans = vec![Span::styled(format!("  {marker} "), style)];
                 if let Some(samples) =
                     super::appearance::swatches(&field.key, option, style, theme, lang)
@@ -491,15 +493,18 @@ fn render_footer(
     let next = write_line_obj(area, y, line, buf);
     if next < area.y + area.height {
         let status = if form.is_modified() {
-            lang.tr("● Unsaved changes", "● Есть несохранённые изменения")
+            &format!(
+                "{} {}",
+                theme.glyphs().flag_on,
+                lang.tr("Unsaved changes", "Есть несохранённые изменения")
+            )
         } else {
             ""
         };
         write_line(area, next, status, theme.accent(), buf);
     }
     if next.saturating_add(1) < area.y + area.height {
-        let (hint, _) = super::super::render::footer_hint(lang, area.width, keys);
-        let hint = super::super::render::footer_separators(theme, &hint);
+        let (hint, _) = super::super::render::footer_hint(theme, lang, area.width, keys);
         write_line(area, next + 1, &hint, theme.key_desc(), buf);
     }
 }
