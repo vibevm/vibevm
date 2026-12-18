@@ -27,6 +27,12 @@ fn upgrade_plan_keeps_file_authority_separate_from_release() {
     let fixture = AppRegistry::new();
     let root = fixture.root.path().join("consumer");
     let home = fixture.home();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::create_dir_all(&home).unwrap();
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let manifest = "[project]\ngroup='org.example'\nname='desk'\nversion='1.0.0'\n[requires.packages]\n'org.example/alpha'='^1.0.14'\n'org.example/other'='=1.0.14'\n";
     let legacy = "[package]\nname=\"demo\"\ngroup=\"org.example\"\nkind=\"flow\"\nversion=\"1.1.0\"\nmaterialization=\"snapshot\"\n";
     put(&root, "vibe.toml", manifest);
@@ -124,6 +130,15 @@ fn upgrade_plan_keeps_file_authority_separate_from_release() {
     put(&root, slot, "changed");
     assert!(!ack(&view, review.clone(), false)["ok"].as_bool().unwrap());
     fs::remove_file(root.join(slot)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o720, 0o702] {
+            fs::set_permissions(&home, fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(ack(&view, review.clone(), false)["code"], "WF-UNSAFE-PATH");
+        }
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let issued = ack(&view, review, true);
     assert_eq!(issued["step_id"], "update-lock");
     assert!(
