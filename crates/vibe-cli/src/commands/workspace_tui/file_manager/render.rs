@@ -95,7 +95,7 @@ impl FileManagerWidget {
                 }
             ),
             Modal::Loading(_) => "Reading preview…".into(),
-            _ if self.op.is_some() => "Working…".into(),
+            _ if self.op.is_some() => lang.tr("Working…", "Выполнение…").into(),
             _ if !self.status.is_empty() => {
                 if g.wt_stripe.is_ascii() {
                     self.status.replace("CoW ✓", "CoW OK")
@@ -112,6 +112,18 @@ impl FileManagerWidget {
         }
         if let Some(owner) = &self.owner_banner {
             footer = format!("{owner} {footer}");
+        }
+        if let Some(progress) = &self.delete_progress
+            && !progress.deleting.load(Relaxed)
+        {
+            let done = progress.done.load(std::sync::atomic::Ordering::Acquire);
+            let total = progress.total.load(Relaxed);
+            footer = match lang {
+                UiLang::Ru => {
+                    format!("Сохранение в локальную историю: {done}/{total} (Esc отмена)")
+                }
+                _ => format!("Saving to Local History: {done}/{total} (Esc cancel)"),
+            };
         }
         let reserve = u16::from(!footer.is_empty() && area.height >= 2);
         let content = Rect::new(area.x, area.y, area.width, area.height - 1 - reserve);

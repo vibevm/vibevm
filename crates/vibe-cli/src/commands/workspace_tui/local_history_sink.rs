@@ -9,7 +9,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
 };
 use vibe_reflink::is_symlink_or_junction;
 use vibe_wt::{
@@ -167,10 +170,16 @@ impl LocalHistorySink {
         });
         Self { tx, env }
     }
-    fn capture(&self, paths: &[PathBuf]) -> Result<PreDeleteReport> {
+    fn capture(
+        &self,
+        paths: &[PathBuf],
+        cancel: &AtomicBool,
+        on_progress: &(dyn Fn(usize, usize) + Send + Sync),
+    ) -> Result<PreDeleteReport> {
         self.flush();
         let mut groups = BTreeMap::<Route, Vec<PathBuf>>::new();
         for path in paths {
+            ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
             let (route, rel) = Route::resolve(path)?;
             groups.entry(route).or_default().push(rel);
         }
@@ -184,10 +193,12 @@ impl LocalHistorySink {
             ),
             ..Default::default()
         };
+        let mut completed = 0;
         for (route, targets) in groups {
+            ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
             let store = route.open(&self.env)?;
             let failure = std::cell::RefCell::new(None);
-            let result = store.capture_before_delete_tree(
+            let result = store.capture_before_delete_tree_with_progress(
                 &route.root,
                 route.key(),
                 &targets,
@@ -198,7 +209,10 @@ impl LocalHistorySink {
                         true
                     })
                 },
+                cancel,
+                &mut |done, total| on_progress(completed + done, completed + total),
             )?;
+            completed += result.saved_files;
             if let Some(err) = failure.into_inner() {
                 return Err(err);
             }
@@ -252,7 +266,16 @@ impl HistorySink for LocalHistorySink {
         }
     }
     fn capture_before_delete(&self, paths: &[PathBuf]) -> Result<PreDeleteReport, String> {
-        self.capture(paths).map_err(|e| e.to_string())
+        self.capture_before_delete_cancellable(paths, &AtomicBool::new(false), &|_, _| {})
+    }
+    fn capture_before_delete_cancellable(
+        &self,
+        paths: &[PathBuf],
+        cancel: &AtomicBool,
+        on_progress: &(dyn Fn(usize, usize) + Send + Sync),
+    ) -> Result<PreDeleteReport, String> {
+        self.capture(paths, cancel, on_progress)
+            .map_err(|e| e.to_string())
     }
     fn preflight_delete(&self, paths: &[PathBuf]) -> DeletePreflight {
         let mut report = DeletePreflight::default();

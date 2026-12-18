@@ -1,5 +1,7 @@
+#![deny(unsafe_code)]
 use super::*;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // On Linux pin each directory while visiting its children, including the
 // destination of a restore. A concurrent symlink swap cannot redirect a read.
@@ -68,6 +70,35 @@ impl LocalHistoryStore {
         op: &str,
         ignored: &dyn Fn(&Path) -> bool,
     ) -> WtResult<CaptureReport> {
+        self.capture_before_delete_tree_with_progress(
+            root,
+            key,
+            targets,
+            op,
+            ignored,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn capture_before_delete_tree_with_progress(
+        &self,
+        root: &Path,
+        key: &str,
+        targets: &[PathBuf],
+        op: &str,
+        ignored: &dyn Fn(&Path) -> bool,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(usize, usize),
+    ) -> WtResult<CaptureReport> {
+        let check = || {
+            if cancel.load(Ordering::Relaxed) {
+                Err(invalid("cancelled"))
+            } else {
+                Ok(())
+            }
+        };
+        check()?;
         let mut report = CaptureReport {
             op_id: op.into(),
             ..Default::default()
@@ -87,6 +118,7 @@ impl LocalHistoryStore {
         let mut files = vec![];
         let limit = self.prefs.max_delete_binary_bytes;
         while let Some(rel) = pending.pop() {
+            check()?;
             if is_secret_path(&rel) {
                 report.excluded_secrets += 1;
                 continue;
@@ -111,6 +143,7 @@ impl LocalHistoryStore {
             if meta.is_dir() {
                 let dir = Directory::open(&path)?;
                 for entry in fs::read_dir(&dir.path).map_err(|e| WtError::io(&path, e))? {
+                    check()?;
                     pending.push(rel.join(entry.map_err(|e| WtError::io(&path, e))?.file_name()))
                 }
             } else if !meta.is_file() {
@@ -121,38 +154,54 @@ impl LocalHistoryStore {
                 files.push(rel)
             }
         }
+        let total = files.len();
+        on_progress(0, total);
+        check()?;
         if files.is_empty() {
             return Ok(report);
         }
         let (_guard, mut db) = self.db()?;
         let tx = db.transaction().wt()?;
         let mut batch = blobs::Batch::default();
-        for rel in files {
-            let parent = Directory::parents(root, &rel, false)?
-                .ok_or_else(|| invalid("directory replaced by symlink"))?;
-            let path = parent.path.join(rel.file_name().unwrap());
-            let bytes = read_limited(&path, limit)?;
-            if bytes.len() as u64 > limit {
-                report.excluded_too_large += 1;
-                continue;
+        let capture = (|| -> WtResult<()> {
+            for (i, rel) in files.into_iter().enumerate() {
+                check()?;
+                let parent = Directory::parents(root, &rel, false)?
+                    .ok_or_else(|| invalid("directory replaced by symlink"))?;
+                let path = parent.path.join(rel.file_name().unwrap());
+                check()?;
+                let bytes = read_limited(&path, limit)?;
+                check()?;
+                if bytes.len() as u64 > limit {
+                    report.excluded_too_large += 1;
+                    on_progress(i + 1, total);
+                    continue;
+                }
+                self.insert(
+                    &tx,
+                    &mut batch,
+                    RecordRequest {
+                        worktree_key: key,
+                        rel_path: &rel,
+                        bytes: &bytes,
+                        reason: HistoryReason::BeforeDelete,
+                        label: None,
+                        op_id: Some(op),
+                        is_delete: true,
+                    },
+                )?;
+                report.saved_files += 1;
+                report.saved_bytes += bytes.len() as u64;
+                on_progress(i + 1, total);
             }
-            self.insert(
-                &tx,
-                &mut batch,
-                RecordRequest {
-                    worktree_key: key,
-                    rel_path: &rel,
-                    bytes: &bytes,
-                    reason: HistoryReason::BeforeDelete,
-                    label: None,
-                    op_id: Some(op),
-                    is_delete: true,
-                },
-            )?;
-            report.saved_files += 1;
-            report.saved_bytes += bytes.len() as u64;
+            check()?;
+            batch.finish(&self.blobs())?;
+            check()
+        })();
+        if let Err(err) = capture {
+            batch.discard(&self.blobs())?;
+            return Err(err);
         }
-        batch.finish(&self.blobs())?;
         tx.commit().wt()?;
         Ok(report)
     }
@@ -214,4 +263,41 @@ impl LocalHistoryStore {
             restored_bytes: bytes.len() as u64,
         })
     }
+}
+
+#[test]
+fn cancel_tree_rolls_back_pack_and_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let store = LocalHistoryStore::open_git(root, HistoryPrefs::default()).unwrap();
+    let paths = [PathBuf::from("a"), PathBuf::from("b")];
+    for path in &paths {
+        fs::write(root.join(path), b"safe").unwrap();
+    }
+    let entries = || {
+        fs::read_dir(store.blobs())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect::<BTreeSet<_>>()
+    };
+    let before = entries();
+    let cancel = AtomicBool::new(false);
+    let result = store.capture_before_delete_tree_with_progress(
+        root,
+        "work",
+        &paths,
+        "delete",
+        &|_| false,
+        &cancel,
+        &mut |done, total| {
+            assert_eq!(total, 2);
+            if done == 1 {
+                assert_ne!(entries(), before);
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    assert!(result.unwrap_err().to_string().contains("cancelled"));
+    assert_eq!(entries(), before);
+    assert!(store.list_deleted("work", None).unwrap().is_empty());
 }

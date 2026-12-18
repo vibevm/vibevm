@@ -331,3 +331,79 @@ fn refresh_prunes_deleted_marks_before_probe() {
         assert!(!render(&mut w, 80, 24, lang).contains(label));
     }
 }
+
+fn cancel_frame(width: u16, height: u16, lang: UiLang) -> String {
+    use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use std::{sync::Mutex, time::Duration};
+    struct Paused(LocalHistorySink, SyncSender<()>, Mutex<Receiver<()>>);
+    impl HistorySink for Paused {
+        fn record(&self, _: HistoryEvent) {}
+        fn capture_before_delete_cancellable(
+            &self,
+            paths: &[PathBuf],
+            cancel: &AtomicBool,
+            progress: &(dyn Fn(usize, usize) + Send + Sync),
+        ) -> Result<PreDeleteReport, String> {
+            self.0
+                .capture_before_delete_cancellable(paths, cancel, &|done, total| {
+                    progress(done, total);
+                    if done == 1 {
+                        self.1.send(()).unwrap();
+                        self.2
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10))
+                            .unwrap();
+                    }
+                })
+        }
+    }
+    let (_dir, root, sink, store) = fixture(true);
+    let paths = [root.join("one"), root.join("two")];
+    for p in &paths {
+        fs::write(p, b"safe").unwrap();
+    }
+    let mut w = FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None);
+    let (ready, rx) = sync_channel(1);
+    let (resume, wait) = sync_channel(1);
+    w.set_history_sink(Arc::new(Paused(sink, ready, Mutex::new(wait))));
+    w.lang = lang;
+    w.execute(FsOp::Delete(paths.to_vec()), root.clone());
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(w.tick() && w.captures());
+    let frame = render(&mut w, width, height, lang);
+    assert!(
+        frame.contains(lang.tr(
+            "Saving to Local History: 1/2 (Esc cancel)",
+            "Сохранение в локальную историю: 1/2 (Esc отмена)"
+        )),
+        "{frame}"
+    );
+    w.handle(
+        &Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        &mut DirMetaCache::default(),
+    );
+    resume.send(()).unwrap();
+    let start = Instant::now();
+    while w.op.is_some() {
+        w.tick();
+        assert!(start.elapsed().as_secs() < 10);
+        std::thread::yield_now();
+    }
+    assert_eq!(w.status, lang.tr("Delete cancelled", "Удаление отменено"));
+    assert!(!w.captures());
+    for path in paths {
+        assert_eq!(fs::read(path).unwrap(), b"safe");
+    }
+    assert!(
+        store
+            .list_deleted(root.to_str().unwrap(), None)
+            .unwrap()
+            .is_empty()
+    );
+    frame
+}
+#[test]
+fn esc_mid_capture_preserves_entire_batch() {
+    cancel_frame(80, 24, UiLang::En);
+}

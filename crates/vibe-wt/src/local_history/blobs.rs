@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use schema::{private_dir, regular};
@@ -46,6 +47,7 @@ pub(super) fn pack_path(dir: &Path, name: &str) -> WtResult<PathBuf> {
 #[derive(Default)]
 pub(super) struct Batch {
     pack: Option<(String, File, u64)>,
+    new_loose: Vec<PathBuf>,
 }
 impl Batch {
     pub(super) fn write(
@@ -63,6 +65,9 @@ impl Batch {
             let p = loose(dir, hash)?;
             private_dir(&dir.join("loose"))?;
             private_dir(p.parent().unwrap())?;
+            if !p.try_exists().map_err(|e| WtError::io(&p, e))? {
+                self.new_loose.push(p.clone());
+            }
             atomic(&p, raw)?;
             (None, 0, raw.len() as u64)
         } else {
@@ -92,8 +97,25 @@ impl Batch {
         db.execute("INSERT INTO blobs(hash,pack,pos,span,size,binary) VALUES(?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET pack=excluded.pack,pos=excluded.pos,span=excluded.span",params![hash,pack,pos as i64,span as i64,raw.len() as i64,is_binary_head(raw)]).wt()?;
         Ok(())
     }
-    pub(super) fn finish(self, dir: &Path) -> WtResult<()> {
-        if let Some((_, file, _)) = self.pack {
+    // Called under the store lock, before the transaction can commit. Packs
+    // are exclusive to this batch; existing loose blobs may be shared.
+    pub(super) fn discard(mut self, dir: &Path) -> WtResult<()> {
+        if let Some((name, file, _)) = self.pack.take() {
+            drop(file);
+            self.new_loose.push(pack_path(dir, &name)?);
+        }
+        let mut failure = None;
+        for path in self.new_loose {
+            if let Err(e) = fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                failure = Some(WtError::io(&path, e));
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+    pub(super) fn finish(&self, dir: &Path) -> WtResult<()> {
+        if let Some((_, file, _)) = &self.pack {
             file.sync_all().map_err(|e| WtError::io(dir, e))?;
             sync_dir(dir)?
         }

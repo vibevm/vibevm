@@ -98,6 +98,14 @@ pub(crate) trait HistorySink: Send + Sync {
     fn capture_before_delete(&self, _paths: &[PathBuf]) -> Result<PreDeleteReport, String> {
         Ok(PreDeleteReport::default())
     }
+    fn capture_before_delete_cancellable(
+        &self,
+        paths: &[PathBuf],
+        _cancel: &std::sync::atomic::AtomicBool,
+        _on_progress: &(dyn Fn(usize, usize) + Send + Sync),
+    ) -> Result<PreDeleteReport, String> {
+        self.capture_before_delete(paths)
+    }
     fn flush(&self) {}
 }
 

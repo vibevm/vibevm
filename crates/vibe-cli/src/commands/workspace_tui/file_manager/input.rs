@@ -16,6 +16,19 @@ impl FileManagerWidget {
         action
     }
     fn handle_inner(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
+        if let Some(progress) = &self.delete_progress {
+            if matches!(
+                event,
+                Event::Key(KeyEvent {
+                    code: K::Esc,
+                    kind: KeyEventKind::Press,
+                    ..
+                })
+            ) {
+                progress.cancel.store(true, Relaxed);
+            }
+            return None;
+        }
         if let Event::Paste(value) = event {
             match &mut self.modal {
                 Modal::Filter => self.panes[self.focus].filter.push_str(value),

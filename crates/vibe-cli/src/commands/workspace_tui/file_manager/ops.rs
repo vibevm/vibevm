@@ -104,6 +104,15 @@ impl FsOp {
         sink: &dyn HistorySink,
         lang: UiLang,
     ) -> Result<String> {
+        self.run_with_progress(roots, sink, lang, None)
+    }
+    pub(super) fn run_with_progress(
+        self,
+        roots: &[PathBuf],
+        sink: &dyn HistorySink,
+        lang: UiLang,
+        progress: Option<&super::DeleteProgress>,
+    ) -> Result<String> {
         match self {
             Self::ExtractArchive(browser, dest_dir) => {
                 guard::parents(&dest_dir)?;
@@ -199,9 +208,22 @@ impl FsOp {
                 for p in &paths {
                     guard::check(p, roots)?
                 }
-                let report = sink
-                    .capture_before_delete(&paths)
-                    .map_err(|e| history_ux::aborted(lang, e))?;
+                let fallback = super::DeleteProgress::default();
+                let progress = progress.unwrap_or(&fallback);
+                let result = sink.capture_before_delete_cancellable(
+                    &paths,
+                    &progress.cancel,
+                    &|done, total| {
+                        progress.total.store(total, Ordering::Relaxed);
+                        progress.done.store(done, Ordering::Release);
+                    },
+                );
+                // Cancellation is all-or-nothing. Once deletion begins never stop halfway.
+                progress.deleting.store(true, Ordering::Relaxed);
+                if progress.cancel.load(Ordering::Relaxed) {
+                    return Ok(lang.tr("Delete cancelled", "Удаление отменено").into());
+                }
+                let report = result.map_err(|e| history_ux::aborted(lang, e))?;
                 for p in &paths {
                     delete_without_history_capture(p, roots)?;
                 }

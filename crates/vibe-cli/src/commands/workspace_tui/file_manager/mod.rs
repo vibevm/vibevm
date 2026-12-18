@@ -43,6 +43,13 @@ use std::sync::{
     mpsc::{SyncSender, sync_channel},
 };
 type Reply = SyncSender<ops::ConflictChoice>;
+#[derive(Default)]
+struct DeleteProgress {
+    cancel: AtomicBool,
+    done: AtomicUsize,
+    total: AtomicUsize,
+    deleting: AtomicBool,
+}
 struct Transfer {
     state: Arc<(AtomicUsize, AtomicUsize, AtomicBool)>,
     conflicts: Receiver<(PathBuf, Reply)>,
@@ -71,6 +78,7 @@ pub(super) struct FileManagerWidget {
     prefer_external_md: bool,
     host_focused: bool,
     transfer: Option<Transfer>,
+    delete_progress: Option<Arc<DeleteProgress>>,
     cmdline: Prompt,
     cmdline_active: bool,
     modal: Modal,
@@ -131,6 +139,7 @@ impl FileManagerWidget {
             prefer_external_md: false,
             host_focused: true,
             transfer: None,
+            delete_progress: None,
             cmdline: Prompt::new(String::new()),
             cmdline_active: false,
             modal: Modal::None,
@@ -198,7 +207,10 @@ impl FileManagerWidget {
         matches!(e,ratatui_crossterm::crossterm::event::Event::Mouse(m) if self.hits.hit(m.column,m.row).is_some())
     }
     pub fn captures(&self) -> bool {
-        self.cmdline_active || self.transfer.is_some() || !matches!(self.modal, Modal::None)
+        self.cmdline_active
+            || self.delete_progress.is_some()
+            || self.transfer.is_some()
+            || !matches!(self.modal, Modal::None)
     }
     pub fn refresh(&mut self) {
         for p in &mut self.panes {
@@ -257,8 +269,12 @@ impl FileManagerWidget {
     pub fn execute(&mut self, op: FsOp, root: PathBuf) {
         let sink = self.history_sink();
         let lang = self.lang;
+        if !self.is_busy() && matches!(op, FsOp::Delete(_)) {
+            self.delete_progress = Some(Arc::default());
+        }
+        let progress = self.delete_progress.clone();
         self.start_op(root, move |roots| {
-            op.run_localized(roots, sink.as_ref(), lang)
+            op.run_with_progress(roots, sink.as_ref(), lang, progress.as_deref())
         });
     }
     pub(super) fn execute_transfer(&mut self, plan: ops::TransferPlan, root: PathBuf) {
@@ -404,6 +420,7 @@ impl FileManagerWidget {
             self.status = result.unwrap_or_else(|e| format!("{e:#}"));
             self.op = None;
             self.transfer = None;
+            self.delete_progress = None;
             self.refresh();
             changed = true
         }
@@ -418,7 +435,7 @@ impl FileManagerWidget {
             changed = true
         }
         self.sync_slots();
-        changed
+        changed || self.delete_progress.is_some()
     }
 }
 
