@@ -760,7 +760,13 @@ fn a_closed_network_machine_is_configured_by_one_profile() {
     let project_arg = project.path().display().to_string();
     ok(&observed(
         "init",
-        &["--unattended", "init", "--path", &project_arg],
+        &[
+            "--unattended",
+            "init",
+            "--no-sdd-flow",
+            "--path",
+            &project_arg,
+        ],
         None,
     ));
     ok(&observed(

@@ -136,15 +136,18 @@ impl Consumer {
                     "--registry",
                 ])
                 .arg(&reg));
-            if xml {
-                let manifest = root.join("vibe.toml");
-                let mut m: toml::Table = fs::read_to_string(&manifest).unwrap().parse().unwrap();
-                m["project"]
-                    .as_table_mut()
-                    .unwrap()
-                    .insert("spec_format".into(), "xml".into());
-                fs::write(manifest, toml::to_string(&m).unwrap()).unwrap();
+            // Historical engines reject unknown project fields. Keep the enrolled
+            // consumer in the Wave 1 dialect for both README formats.
+            let manifest = root.join("vibe.toml");
+            let mut m: toml::Table = fs::read_to_string(&manifest).unwrap().parse().unwrap();
+            let project = m["project"].as_table_mut().unwrap();
+            for field in ["process_mode", "epoch", "format", "license"] {
+                project.remove(field);
             }
+            if xml {
+                project.insert("spec_format".into(), "xml".into());
+            }
+            fs::write(manifest, toml::to_string(&m).unwrap()).unwrap();
         }
         ok(isolated(cli, &root, &home)
             .args(["--offline", "install", "--assume-yes", "--registry"])

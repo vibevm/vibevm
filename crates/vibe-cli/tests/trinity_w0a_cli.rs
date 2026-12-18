@@ -376,8 +376,7 @@ fn assert_package_fields(path: &Path) {
     assert_eq!(package.license.as_deref(), Some("UPL-1.0"));
 }
 
-// Give the selector a controlling terminal. Supply every other field so only
-// the project/package decision needs a key, and bound a missing-prompt failure.
+// Accept normal storage and the default process, then select the requested role.
 #[cfg(unix)]
 fn choose_init_role(
     user: &UserScratch,
@@ -391,6 +390,8 @@ keys = sys.argv[1].encode()
 pid, fd = pty.fork()
 if pid == 0:
     os.execv(sys.argv[2], sys.argv[2:])
+prompts = [b"Storage mode", b"Project process", b"Spec format (vibedeps)", b"Materialization [F1]",
+           b"Commit materialized vibedeps/ in Git?"]
 transcript = bytearray()
 deadline = time.monotonic() + 45
 try:
@@ -407,7 +408,10 @@ try:
             break
         sys.stdout.buffer.write(data)
         transcript.extend(data)
-        if keys and b'Root declaration' in transcript and b'package' in transcript.split(b'Root declaration')[-1]:
+        if prompts and prompts[0] in transcript:
+            prompts.pop(0)
+            os.write(fd, b"\r")
+        elif keys and b'Root declaration' in transcript and b'package' in transcript.split(b'Root declaration')[-1]:
             os.write(fd, keys)
             keys = b''
 finally:
@@ -452,7 +456,7 @@ sys.exit(os.waitstatus_to_exitcode(status))
 
 #[test]
 #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE")]
-fn project_metadata_refusal_preserves_nested_package_fields() {
+fn project_metadata_parity_preserves_nested_package_fields() {
     let user = UserScratch::new();
     let scratch = tempfile::tempdir().unwrap();
     let cwd = scratch.path();
@@ -482,25 +486,53 @@ fn project_metadata_refusal_preserves_nested_package_fields() {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        for flag in flags.iter().step_by(2).copied().chain(["--type package"]) {
+        for &flag in flags {
             assert!(diagnostic.contains(flag), "missing {flag}: {diagnostic}");
         }
         assert_eq!(snapshot(), before);
     };
 
-    let project = cwd.join("project");
-    for flags in [&METADATA[..2], &METADATA[2..], &METADATA[..]] {
-        refusal(&project, flags, &|| {
-            run(&project, &["--type", "project"], flags)
-        });
+    let assert_project = |target: &Path, flags: &[&str]| {
+        let manifest = vibe_core::manifest::Manifest::read(target.join("vibe.toml")).unwrap();
+        let project = manifest.project.unwrap();
+        if flags.contains(&"--license") {
+            assert_eq!(project.license.as_deref(), Some("UPL-1.0"));
+        }
+        if flags.contains(&"--description") {
+            assert_eq!(project.description.as_deref(), Some(DESCRIPTION));
+        }
+    };
+    for (i, flags) in [&METADATA[..2], &METADATA[2..], &METADATA[..]]
+        .into_iter()
+        .enumerate()
+    {
+        let project = cwd.join(format!("project{i}"));
+        success(run(&project, &["--type", "project"], flags));
+        assert_project(&project, flags);
     }
-    refusal(&project, &METADATA, &|| run(&project, &[], &METADATA));
-    success(run(&project, &["--type", "project"], &[]));
-    refusal(&project, &METADATA, &|| run(&project, &[], &METADATA));
+    let project = cwd.join("project");
+    success(run(&project, &[], &METADATA));
+    assert_project(&project, &METADATA);
+    success(run(&project, &[], &METADATA));
+    assert_project(&project, &METADATA);
     let detect = cwd.join("detect");
     fs::create_dir(&detect).unwrap();
-    refusal(&detect, &METADATA, &|| {
-        run(&detect, &["--detect-stack", "--plan-only"], &METADATA)
+    let before = inventory(&detect);
+    success(run(&detect, &["--detect-stack", "--plan-only"], &METADATA));
+    assert_eq!(inventory(&detect), before);
+    refusal(&detect, &["--detect-stack", "--type package"], &|| {
+        run(
+            &detect,
+            &["--type", "package", "--detect-stack", "--plan-only"],
+            &METADATA,
+        )
+    });
+    refusal(&project, &["--type", "init package"], &|| {
+        run(
+            &project,
+            &["package", "org.example/demo", "--type", "project"],
+            &METADATA,
+        )
     });
 
     let root = cwd.join("root");
@@ -526,7 +558,8 @@ fn project_metadata_refusal_preserves_nested_package_fields() {
         .parse()
         .unwrap();
     let project = manifest["project"].as_table().unwrap();
-    assert!(!project.contains_key("license") && !project.contains_key("description"));
+    assert_eq!(project["license"].as_str(), Some("UPL-1.0"));
+    assert!(!project.contains_key("description"));
     assert_package_fields(
         &container
             .join(vibe_core::layout::current_packages_root())
@@ -536,9 +569,9 @@ fn project_metadata_refusal_preserves_nested_package_fields() {
     #[cfg(unix)]
     {
         let target = cwd.join("interactive");
-        refusal(&target, &METADATA, &|| {
-            choose_init_role(&user, cwd, &target, false)
-        });
+        success(choose_init_role(&user, cwd, &target, false));
+        assert_project(&target, &METADATA);
+        let target = cwd.join("interactive-package");
         success(choose_init_role(&user, cwd, &target, true));
         assert_package_fields(&target);
     }

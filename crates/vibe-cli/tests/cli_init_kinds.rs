@@ -333,21 +333,27 @@ try:
             if not chunk:
                 break
             capture.extend(chunk)
-            if stage == 0 and b'Group (reverse-DNS) \xe2\x80\xba ' in capture:
-                os.write(master, b'org.example\r')
+            if stage == 0 and b"Storage mode (normal / stealth) [F1]" in capture:
+                os.write(master, b"\r")
                 stage = 1
-            elif stage == 1 and b'Name within the group' in capture:
-                os.write(master, b'demo\r')
+            elif stage == 1 and b"Project process [F1]" in capture:
+                os.write(master, b"\r")
                 stage = 2
-            elif stage == 2 and b'Root declaration' in capture and b'\xe2\x9d\xaf project\r\n  package' in capture:
+            elif stage == 2 and b"Group (reverse-DNS) [F1]" in capture:
+                os.write(master, b'org.example\r')
+                stage = 3
+            elif stage == 3 and b'Name within the group' in capture:
+                os.write(master, b'demo\r')
+                stage = 4
+            elif stage == 4 and b'Root declaration' in capture and b'\xe2\x9d\xaf project\r\n  package' in capture:
                 # Text inputs ignore Escape; cancel the supported role selector
                 # while identity collection still precedes every scaffold write.
                 os.write(master, b'\x1b')
                 cancelled = True
-                stage = 3
+                stage = 5
         elif child.poll() is not None:
             break
-    assert cancelled and stage == 3, 'identity role selector was not reached'
+    assert cancelled and stage == 5, 'identity role selector was not reached'
     child.wait(timeout=5)
 finally:
     if child.poll() is None:
@@ -367,7 +373,12 @@ assert not (root / 'project').exists()
     assert!(output.status.success(), "{}", screen(&output));
     let text = String::from_utf8(output.stdout).unwrap();
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(normalized.contains("Your project or package will be named like org.acme/package-name: org.acme is the group, package-name is the name within the group."), "{normalized}");
+    assert!(
+        normalized.contains(
+            "Your project or package is identified as <group>/<name> (e.g. org.acme/billing-api)."
+        ),
+        "{normalized}"
+    );
     assert!(!normalized.contains('`'), "{normalized}");
 }
 
