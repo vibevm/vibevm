@@ -242,6 +242,7 @@ pub(super) fn shortcuts_focused(app: &WorkspaceApp, event: &Event) -> bool {
         return false;
     }
     match event {
+        Event::Mouse(_) if app.help.page.editing() => true,
         Event::Mouse(m) => app.help.page.contains(m.column, m.row),
         _ => app.settings.as_ref().is_some_and(|s| s.form_focused),
     }

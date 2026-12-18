@@ -57,6 +57,7 @@ impl ShortcutsView {
         let ascii = t.tier().uses_ascii_frames();
         let f = frame(area, modal);
         self.frame = f;
+        self.buttons.clear();
         self.search = Rect::default();
         self.toggle = Rect::default();
         self.probe = Rect::default();
@@ -101,6 +102,10 @@ impl ShortcutsView {
         put(buf, line(y), if ascii { "*" } else { "◆" }, t.accent());
         put(buf, Rect::new(x + 2, y, w - 2, 1), title, t.accent());
         y += 1;
+        if self.editing() {
+            self.draw_dialog(Rect::new(x, y, w, f.bottom() - y - 1), buf, t, l);
+            return;
+        }
         let toggle = match (self.press, ascii) {
             (true, false) => l.tr("[Search · Tab]", "[Поиск · Tab]"),
             (true, true) => l.tr("[Search | Tab]", "[Поиск | Tab]"),
@@ -165,16 +170,20 @@ impl ShortcutsView {
             }
             y += 1;
         }
+        let wide_page = !modal && w >= 78;
+        if !wide_page && f.bottom() > y + 9 && w >= 46 {
+            y = self.toolbar(Rect::new(x, y, w, 2), buf, t, l);
+        }
         let mut bottom = f.bottom() - 2;
         let hint = if modal {
             l.tr(
-                "Enter Run | Tab/Alt+K Press keys | F1 Search Everywhere | Esc Close",
-                "Enter Выполнить | Tab/Alt+K Нажать | F1 Поиск везде | Esc Закрыть",
+                "Enter Run | F4 Edit | Tab Press keys | F1 Search | Esc Close",
+                "Enter Выполнить | F4 Правка | Tab Клавиши | F1 Поиск | Esc Закрыть",
             )
         } else {
             l.tr(
-                "Read-only | Tab/Alt+K Press keys | Esc Back",
-                "Только чтение | Tab/Alt+K Клавиши | Esc Назад",
+                "Enter Edit | Saves immediately | Esc Back",
+                "Enter Правка | Сохраняется сразу | Esc Назад",
             )
         };
         let footer = |text: &'static str| {
@@ -184,7 +193,17 @@ impl ShortcutsView {
                 std::borrow::Cow::Owned(text.replace(" | ", " · "))
             }
         };
-        put(buf, line(bottom), &footer(hint), t.dim());
+        if wide_page {
+            self.toolbar(line(bottom), buf, t, l);
+            put(
+                buf,
+                Rect::new(x + w - width(hint), f.y + 1, width(hint), 1),
+                &footer(hint),
+                t.dim(),
+            );
+        } else {
+            put(buf, line(bottom), &footer(hint), t.dim());
+        }
         bottom -= 1;
         if modal && f.height >= 24 && self.query.is_empty() {
             if self.screen == Some(Screen::Files) {
@@ -241,7 +260,12 @@ impl ShortcutsView {
             );
             bottom -= 2;
         } else if let Some(e) = self.selected() {
-            put(buf, line(bottom), &e.note, t.accent());
+            let note = if e.modified {
+                format!("{}  {}", l.tr("Modified", "Изменено"), e.note)
+            } else {
+                e.note.clone()
+            };
+            put(buf, line(bottom), &note, t.accent());
             bottom -= 1;
             put(buf, line(bottom), &e.name, t.panel());
             bottom -= 1;
@@ -263,7 +287,7 @@ impl ShortcutsView {
         for row in visible.clone() {
             if let Row::Item(i) = row {
                 let e = &self.entries[*i];
-                kw = kw.max(width(&e.keys));
+                kw = kw.max(width(&e.keys) + if e.modified { 2 } else { 0 });
                 sw = sw.max(width(&e.scope));
             }
         }
@@ -291,7 +315,11 @@ impl ShortcutsView {
             put(
                 buf,
                 line(y),
-                l.tr("No matching shortcuts", "Сочетания не найдены"),
+                if self.only_modified {
+                    l.tr("No modified shortcuts", "Изменённых сочетаний нет")
+                } else {
+                    l.tr("No matching shortcuts", "Сочетания не найдены")
+                },
                 t.dim(),
             );
         }
@@ -318,7 +346,12 @@ impl ShortcutsView {
                         t.panel()
                     };
                     buf.set_style(r, style);
-                    cells(buf, r, [&e.name, &e.keys, &e.scope], cols, style, ascii);
+                    let keys = if e.modified {
+                        format!("* {}", e.keys)
+                    } else {
+                        e.keys.clone()
+                    };
+                    cells(buf, r, [&e.name, &keys, &e.scope], cols, style, ascii);
                 }
             }
         }

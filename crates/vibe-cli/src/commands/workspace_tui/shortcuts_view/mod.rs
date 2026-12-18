@@ -8,6 +8,8 @@ use ratatui_crossterm::crossterm::event::{
 };
 use std::time::{Duration, Instant};
 use vibe_actions::{ActionAddr, Capability, Ctx, format_chord, normalize_key_query};
+mod edit;
+mod edit_render;
 mod execute;
 pub(super) use execute::event;
 mod press_keys;
@@ -29,6 +31,7 @@ pub(super) struct Entry {
     pub(super) group: usize,
     pub(super) note: String,
     pub(super) disabled: bool,
+    modified: bool,
 }
 #[derive(Clone, Copy)]
 enum Row {
@@ -38,6 +41,9 @@ enum Row {
 #[derive(Default)]
 pub(super) struct ShortcutsView {
     host: ShortcutsHost,
+    only_modified: bool,
+    dialog: Option<edit::EditDialog>,
+    buttons: Vec<(Rect, edit::Command)>,
     screen: Option<Screen>,
     entries: Vec<Entry>,
     rows: Vec<Row>,
@@ -125,8 +131,17 @@ pub(super) fn refresh(app: &mut WorkspaceApp, modal: bool) {
     let mut view = ShortcutsView::new(app, host);
     if old.ready() {
         view.press = old.press;
+        view.only_modified = old.only_modified;
         view.query.clone_from(&old.query);
         view.filter();
+        if let Some(selected) = old.selected()
+            && let Some(i) = view
+                .rows
+                .iter()
+                .position(|row| matches!(row,Row::Item(i) if view.entries[*i].addr==selected.addr))
+        {
+            view.selected = i;
+        }
     }
     if modal {
         app.help.modal = view;
@@ -152,7 +167,10 @@ pub(super) fn handle(
     } else {
         &mut app.help.page
     };
-    let effect = view.input(event);
+    let effect = view.edit_input(event, &app.actions, &mut app.user_keymap, app.lang);
+    if view.revision != app.user_keymap.revision {
+        refresh(app, modal);
+    }
     execute::apply(app, effect, modal)
 }
 

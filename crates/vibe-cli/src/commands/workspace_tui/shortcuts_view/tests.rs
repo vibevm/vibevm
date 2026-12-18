@@ -249,7 +249,7 @@ fn disabled_current_other_and_everywhere() {
     assert_eq!(app.omni.search.query, "branch");
 }
 #[test]
-fn settings_page_is_read_only() {
+fn settings_page_edits_without_running() {
     let (_root, mut app) = fixture(Screen::Settings);
     settings_screen::activate(&mut app).unwrap();
     assert!(
@@ -260,11 +260,13 @@ fn settings_page_is_read_only() {
     );
     let text = snapshot_headless(&mut app, 80, 24, &[]).unwrap();
     assert_action_width(&text);
-    assert!(text.contains("Read-only ·"));
+    assert!(text.contains("Enter Edit ·"));
     select(&mut app.help.page, "core", "screen.files");
     send(&mut app, key(K::Enter));
     assert_eq!(app.active, Screen::Settings);
     assert!(app.settings.as_ref().unwrap().form_focused);
+    assert!(app.help.page.editing());
+    send(&mut app, key(K::Esc));
     send(&mut app, key(K::Tab));
     assert!(app.help.page.press);
     send(&mut app, key(K::Esc));
@@ -370,16 +372,17 @@ fn tier_separators_and_localized_details() {
                         .collect::<String>()
                 };
                 assert_eq!(line(v.frame.bottom() - 3).trim(), badge);
-                let footer = line(v.frame.bottom() - 2);
+                let footer = if host == ShortcutsHost::SettingsPage {
+                    line(v.frame.y + 1)
+                } else {
+                    line(v.frame.bottom() - 2)
+                };
                 let start = if host == ShortcutsHost::HelpModal {
                     lang.tr("Enter Run", "Enter Выполнить")
                 } else {
-                    badge
+                    lang.tr("Enter Edit", "Enter Правка")
                 };
-                assert!(
-                    footer.trim().starts_with(&format!("{start}{sep}Tab/Alt+K")),
-                    "{footer}"
-                );
+                assert!(footer.trim().contains(&format!("{start}{sep}")), "{footer}");
                 assert!(!footer.contains(wrong));
                 v.press = true;
                 v.draw(buf.area, &mut buf, &app.theme, lang);

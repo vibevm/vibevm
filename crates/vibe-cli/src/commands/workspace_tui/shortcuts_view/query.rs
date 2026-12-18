@@ -10,6 +10,9 @@ impl ShortcutsView {
             app.lang,
             host,
         );
+        for e in &mut view.entries {
+            e.modified = app.user_keymap.is_modified(&e.addr, &app.actions.keymap);
+        }
         view.issue_banner = app.user_keymap.issue_banner(app.lang);
         view.issue_path = app.user_keymap.issue_detail_path(app.lang);
         view.revision = app.user_keymap.revision;
@@ -113,6 +116,7 @@ impl ShortcutsView {
                 group,
                 note,
                 disabled,
+                modified: false,
                 haystack: bundle.search_text_for(addr, map).to_lowercase(),
             });
         }
@@ -129,6 +133,9 @@ impl ShortcutsView {
         self.notice = press_keys::ambiguous(key.as_deref().unwrap_or(&q));
         let mut section = None;
         for (i, e) in self.entries.iter().enumerate() {
+            if self.only_modified && !e.modified {
+                continue;
+            }
             if q.is_empty() {
                 if section != Some(e.group) {
                     section = Some(e.group);
