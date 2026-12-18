@@ -96,6 +96,7 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
     })
 }
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
+    let start = b.order.len();
     for (stroke, cmd) in EditorMap::default_editor().bindings() {
         let (id, en, ru) = command(cmd).expect("named editor command");
         let addr = ActionAddr::new("vibe.editor", id).unwrap();
@@ -129,4 +130,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "back","Navigate back","Назад","Alt+Left",Safe;
     "forward","Navigate forward","Вперёд","Alt+Right",Safe;
     }
+    b.order[start..].sort_by_key(|a| match a.name() {
+        "move.up" | "move.down" | "move.left" | "move.right" => 0,
+        "move.word.left" | "move.word.right" | "move.line.start" | "move.line.end"
+        | "move.doc.start" | "move.doc.end" | "page.up" | "page.down" => 1,
+        "back" | "forward" | "find" | "goto.line" | "last.edit.location" => 2,
+        "close" => 4,
+        _ => 3,
+    });
 }

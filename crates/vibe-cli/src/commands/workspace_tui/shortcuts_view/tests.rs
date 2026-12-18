@@ -205,3 +205,80 @@ fn settings_page_is_read_only() {
     send(&mut app, key(K::Esc));
     assert!(!app.settings.as_ref().unwrap().form_focused);
 }
+
+#[test]
+fn clean_terminal_keys_does_not_run_assistant_as_apply() {
+    use crate::commands::{
+        prefs::tui::settings::PAGE_KEYBOARD_TERMINAL_KEYS,
+        tree::tui::settings::ui_prefs::KEYBOARD_HINT_DISMISSED,
+    };
+    let (_root, mut app) = fixture(Screen::Settings);
+    settings_screen::activate(&mut app).unwrap();
+    let s = app.settings.as_mut().unwrap();
+    assert!(s.select_search_target(PAGE_KEYBOARD_TERMINAL_KEYS, Some(KEYBOARD_HINT_DISMISSED)));
+    assert!(!s.has_unsaved_changes());
+    help_modal::open_with_query(&mut app, "Apply");
+    let selected = app.help.modal.selected().unwrap();
+    assert_eq!(selected.addr.name(), "apply");
+    assert!(selected.disabled && selected.note.contains("assistant"));
+    let addr = selected.addr.clone();
+    let _ = run_action(&mut app, &addr, false).unwrap();
+    assert!(app.help.open && app.keyboard_modal.is_none());
+    let addr = ActionAddr::new("vibe.worktrees", "remove").unwrap();
+    let _ = run_action(&mut app, &addr, true).unwrap();
+    assert_eq!(app.active, Screen::Worktrees);
+    assert!(!app.help.open && !app.worktrees.has_blocking_overlay());
+}
+
+#[test]
+fn authored_order_and_complete_wide_scopes() {
+    for lang in [UiLang::En, UiLang::Ru] {
+        let (_root, mut app) = fixture(Screen::Settings);
+        settings_screen::activate(&mut app).unwrap();
+        app.lang = lang;
+        let s = app.settings.as_mut().unwrap();
+        s.lang = lang;
+        assert!(s.select_search_target(PAGE_KEYBOARD_SHORTCUTS, None));
+        snapshot_headless(&mut app, 120, 36, &[]).unwrap();
+        help_modal::open(&mut app);
+        snapshot_headless(&mut app, 120, 36, &[]).unwrap();
+        for v in [&mut app.help.modal, &mut app.help.page] {
+            assert_eq!(v.selected().unwrap().addr.name(), "up");
+            for group in 0..3 {
+                let names: Vec<_> = v
+                    .entries
+                    .iter()
+                    .filter(|e| e.group == group)
+                    .map(|e| e.addr.name())
+                    .collect();
+                let pos = |id: &str| names.iter().position(|n| *n == id).unwrap();
+                match group {
+                    0 => assert!(pos("down") < pos("apply") && pos("apply") < pos("quit")),
+                    1 => assert!(pos("next") < pos("zen") && pos("zen") < pos("quit")),
+                    _ => assert!(pos("move.up") < pos("save") && pos("save") < pos("close")),
+                }
+            }
+            let mut seen = std::collections::HashSet::new();
+            for row in 0..v.rows.len() {
+                let Row::Item(i) = v.rows[row] else { continue };
+                let scope = v.entries[i].scope.clone();
+                if !seen.insert(scope.clone()) {
+                    continue;
+                }
+                v.selected = row;
+                let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+                let area = if v.host == ShortcutsHost::HelpModal {
+                    buf.area
+                } else {
+                    v.frame
+                };
+                v.draw(area, &mut buf, &app.theme, lang);
+                let y = v.table.y + (row - v.offset) as u16;
+                let text: String = (v.table.x..v.table.right())
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect();
+                assert!(text.trim_end().ends_with(&scope), "{scope}: {text}");
+            }
+        }
+    }
+}

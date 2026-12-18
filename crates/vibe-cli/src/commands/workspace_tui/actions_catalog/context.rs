@@ -161,6 +161,18 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
             "Перейдите на указанный экран",
         );
     }
+    // Replaying Apply here would dispatch the assistant instead.
+    if scope == "settings"
+        && id == "apply"
+        && c.keyboard_page
+        && !c.dirty_settings
+        && !c.captures_keys
+    {
+        return disabled(
+            "No edits: a opens the keyboard assistant",
+            "Нет изменений: a открывает помощник раскладки",
+        );
+    }
     if scope == "settings.keyboard"
         && !c.keyboard_page
         && !matches!(id, "keyboard.probe" | "keyboard.assistant")

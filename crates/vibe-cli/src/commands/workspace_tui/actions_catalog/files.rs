@@ -15,13 +15,15 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "swap", "Swap panes", "Поменять панели местами", "Ctrl+U", Safe;
         "sync", "Synchronize opposite pane", "Синхронизировать соседнюю панель", "Alt+I", Safe;
         "opposite", "Open directory opposite", "Открыть каталог напротив", "Alt+O", Safe;
-        "more", "More columns", "Больше столбцов", "Alt+>", Safe;
-        "less", "Fewer columns", "Меньше столбцов", "Alt+<", Safe;
         "back", "Previous directory", "Предыдущий каталог", "Alt+Y", Safe;
         "forward", "Next directory", "Следующий каталог", "Alt+U", Safe;
         "history", "Directory history", "История каталогов", "Alt+H", Safe;
         "history.other", "Opposite pane history", "История соседней панели", "Alt+Shift+H", Safe;
         "hotlist", "Directory hotlist", "Избранные каталоги", "Ctrl+\\", Safe;
+        "project", "Open project", "Открыть проект", "o", Safe;
+        "worktree", "Jump to worktree", "Перейти к рабочему дереву", "w", Safe;
+        "more", "More columns", "Больше столбцов", "Alt+>", Safe;
+        "less", "Fewer columns", "Меньше столбцов", "Alt+<", Safe;
         "view.mode", "Cycle view", "Сменить вид", "Alt+T", Safe;
         "hidden", "Toggle hidden files", "Показать скрытые файлы", ".", Safe;
         "refresh", "Refresh listing", "Обновить список", "Ctrl+R", Safe;
@@ -43,15 +45,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "delete", "Delete files", "Удалить файлы", "F8,Shift+Delete", Dangerous;
         "user", "User menu", "Меню пользователя", "F2", Safe;
         "menu", "Menu bar", "Строка меню", "F9", Safe;
-        "quit", "Exit Files", "Выйти из файлов", "F10,q", Safe;
         "command", "Command line", "Командная строка", ":", Safe;
         "append", "Append file name", "Вставить имя файла", "Alt+Enter", Safe;
         "diff", "Compare file pair", "Сравнить пару файлов", "d", Safe;
         "compare", "Compare with parent", "Сравнить с родителем", "=", Safe;
         "dual", "Open dual Files", "Открыть две файловые панели", "f", Safe;
         "agent", "Launch agent", "Запустить агента", "a", Safe;
-        "project", "Open project", "Открыть проект", "o", Safe;
-        "worktree", "Jump to worktree", "Перейти к рабочему дереву", "w", Safe;
         "preview", "Quick view", "Быстрый просмотр", "Ctrl+X q", Safe;
         "info", "File information", "Сведения о файле", "Ctrl+X i", Safe;
         "chmod", "Change permissions", "Изменить права доступа", "Ctrl+X c", Mutating;
@@ -61,10 +60,15 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "quick.compare", "Quick comparison", "Быстрое сравнение", "Ctrl+X d", Safe;
         "size.compare", "Compare sizes", "Сравнить размеры", "Ctrl+X z", Safe;
         "hash.compare", "Compare SHA256 hashes", "Сравнить хэши SHA256", "Ctrl+X D", Safe;
+        "quit", "Exit Files", "Выйти из файлов", "F10,q", Safe;
     }
     rows! {b,SCOPE_MARKDOWN_EDITOR,"vibe.markdown.editor";
+        "back", "Navigate back", "Назад", "Alt+Left", Safe;
+        "forward", "Navigate forward", "Вперёд", "Alt+Right", Safe;
+        "last", "Last edit location", "Последняя правка", "Alt+E", Safe;
+        "goto", "Go to line", "Перейти к строке", "Ctrl+G", Safe;
+        "find", "Find text", "Найти текст", "F7,Ctrl+F", Safe;
         "save", "Save Markdown", "Сохранить Markdown", "F2,Ctrl+S", Mutating;
-        "close", "Close editor", "Закрыть редактор", "Esc,F10,Ctrl+W", Safe;
         "menu", "Actions menu", "Меню действий", "F9", Safe;
         "view", "Cycle view", "Сменить вид", "F3,Ctrl+E", Safe;
         "split", "Toggle split preview", "Переключить предпросмотр", "F4,Alt+P", Safe;
@@ -72,12 +76,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "width", "Toggle centered column", "Переключить центрирование", "Alt+Z", Safe;
         "narrow", "Narrow column", "Сузить столбец", "Alt+[,Ctrl+-", Safe;
         "wide", "Widen column", "Расширить столбец", "Alt+],Ctrl+=,Ctrl++", Safe;
-        "find", "Find text", "Найти текст", "F7,Ctrl+F", Safe;
         "replace", "Replace text", "Заменить текст", "Ctrl+R", Safe;
-        "goto", "Go to line", "Перейти к строке", "Ctrl+G", Safe;
-        "back", "Navigate back", "Назад", "Alt+Left", Safe;
-        "forward", "Navigate forward", "Вперёд", "Alt+Right", Safe;
-        "last", "Last edit location", "Последняя правка", "Alt+E", Safe;
         "undo", "Undo", "Отменить", "Ctrl+Z", Safe;
         "redo", "Redo", "Повторить", "Ctrl+Y,Ctrl+Shift+Z", Safe;
         "copy", "Copy", "Копировать", "Ctrl+C", Safe;
@@ -97,5 +96,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "two", "Heading level two", "Заголовок второго уровня", "Alt+2", Safe;
         "three", "Heading level three", "Заголовок третьего уровня", "Alt+3", Safe;
         "heading", "Cycle heading", "Сменить уровень заголовка", "Ctrl+H", Safe;
+        "close", "Close editor", "Закрыть редактор", "Esc,F10,Ctrl+W", Safe;
     }
 }

@@ -2,7 +2,6 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_WORKTREES,"vibe.worktrees";
-        "menu", "Worktree actions", "Действия с рабочим деревом", "F2,F9", Safe;
         "up", "Previous worktree", "Предыдущее рабочее дерево", "Up,k", Safe;
         "down", "Next worktree", "Следующее рабочее дерево", "Down,j", Safe;
         "left", "Move left or collapse", "Влево или свернуть", "Left", Safe;
@@ -15,6 +14,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "project", "Open project in Tree", "Открыть проект в дереве", "p", Safe;
         "parent", "Go to parent", "Перейти к родителю", "Backspace,Ctrl+PageUp", Safe;
         "focus", "Switch focus", "Сменить фокус", "Tab", Safe;
+        "back", "Previous place", "Предыдущее место", "Alt+Y", Safe;
+        "forward", "Next place", "Следующее место", "Alt+U", Safe;
+        "history", "Slot history", "История панели", "Alt+H", Safe;
+        "places", "Virtual places", "Виртуальные места", "Ctrl+\\", Safe;
+        "files", "Toggle Files pane", "Переключить файловую панель", "z", Safe;
+        "menu", "Worktree actions", "Действия с рабочим деревом", "F2,F9", Safe;
         "swap", "Swap slots", "Поменять панели местами", "Ctrl+U", Safe;
         "provider", "Cycle provider", "Сменить провайдера", "Ctrl+T", Safe;
         "more", "More columns", "Больше столбцов", "Alt+>", Safe;
@@ -23,7 +28,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "grow", "Grow split", "Увеличить панель", "]", Safe;
         "view", "Cycle view", "Сменить вид", "v", Safe;
         "family", "Toggle family", "Переключить семейство", "h", Safe;
-        "files", "Toggle Files pane", "Переключить файловую панель", "z", Safe;
         "colors", "Cycle colors", "Сменить цвета", "c", Safe;
         "metric", "Cycle area metric", "Сменить метрику площади", "w", Safe;
         "preview", "Quick preview", "Быстрый просмотр", "Space", Safe;
@@ -42,10 +46,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "merge", "Merge worktree", "Слить рабочее дерево", "m", Mutating;
         "undo", "Undo last worktree operation", "Отменить последнюю операцию с рабочим деревом", "Ctrl+Z", Mutating;
         "recover", "Recover missing worktree", "Восстановить пропавшее рабочее дерево", "", Mutating;
-        "back", "Previous place", "Предыдущее место", "Alt+Y", Safe;
-        "forward", "Next place", "Следующее место", "Alt+U", Safe;
-        "history", "Slot history", "История панели", "Alt+H", Safe;
-        "places", "Virtual places", "Виртуальные места", "Ctrl+\\", Safe;
         "filter", "Filter worktrees", "Фильтр рабочих деревьев", "/", Safe;
         "mark", "Mark worktree", "Отметить рабочее дерево", "Insert", Safe;
         "mark.up", "Mark upwards", "Отметить вверх", "Shift+Up", Safe;
@@ -56,7 +56,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "quit", "Quit workspace", "Выйти из рабочего пространства", "q", Safe;
     }
     rows! {b,SCOPE_BRANCHES,"vibe.branches";
-        "menu", "Branch actions", "Действия с ветками", "F2,F9", Safe;
         "up", "Previous branch", "Предыдущая ветка", "Up", Safe;
         "down", "Next branch", "Следующая ветка", "Down", Safe;
         "left", "Move left", "Влево", "Left", Safe;
@@ -68,6 +67,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "open", "Open branch", "Открыть ветку", "Enter", Safe;
         "parent", "Go to parent", "Перейти к родителю", "Backspace,Ctrl+PageUp", Safe;
         "focus", "Switch focus", "Сменить фокус", "Tab", Safe;
+        "back", "Previous place", "Предыдущее место", "Alt+Y", Safe;
+        "forward", "Next place", "Следующее место", "Alt+U", Safe;
+        "history", "Slot history", "История панели", "Alt+H", Safe;
+        "files", "Open files or snapshot", "Открыть файлы или снимок", "F3", Safe;
+        "menu", "Branch actions", "Действия с ветками", "F2,F9", Safe;
         "swap", "Swap slots", "Поменять панели местами", "Ctrl+U", Safe;
         "provider", "Cycle provider", "Сменить провайдера", "Ctrl+T", Safe;
         "view", "Cycle view", "Сменить вид", "v", Safe;
@@ -75,8 +79,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "less", "Fewer columns", "Меньше столбцов", "Alt+<", Safe;
         "preview", "Quick preview", "Быстрый просмотр", "Space", Safe;
         "filter", "Filter branches", "Фильтр веток", "/", Safe;
-        "cancel", "Clear filter", "Очистить фильтр", "Esc", Safe;
-        "files", "Open files or snapshot", "Открыть файлы или снимок", "F3", Safe;
         "dual", "Open dual Files", "Открыть две файловые панели", "Shift+F3", Safe;
         "switch", "Switch branch in place", "Переключить ветку на месте", "F4,F6", Mutating;
         "rename", "Rename branch", "Переименовать ветку", "Shift+F6", Mutating;
@@ -86,23 +88,22 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "copy", "Copy subtree", "Копировать поддерево", "F5", Mutating;
         "move", "Move subtree", "Переместить поддерево", "M", Mutating;
         "undo", "Undo branch operation", "Отменить операцию с веткой", "Ctrl+Z", Mutating;
-        "back", "Previous place", "Предыдущее место", "Alt+Y", Safe;
-        "forward", "Next place", "Следующее место", "Alt+U", Safe;
-        "history", "Slot history", "История панели", "Alt+H", Safe;
         "mark", "Mark branch", "Отметить ветку", "Insert", Safe;
         "select", "Select branches", "Выделить ветки", "+", Safe;
         "clear", "Clear selection", "Снять выделение", "-", Safe;
         "invert", "Invert selection", "Обратить выделение", "*", Safe;
+        "cancel", "Clear filter", "Очистить фильтр", "Esc", Safe;
     }
     rows! {b,SCOPE_COMMIT,"vibe.commit";
         "next", "Next pane", "Следующая панель", "Tab", Safe;
         "prev", "Previous pane", "Предыдущая панель", "BackTab", Safe;
         "back", "Return to tree", "Вернуться к дереву", "Esc", Safe;
         "message", "Focus message", "Перейти к сообщению", "Ctrl+K", Safe;
+        "history", "Message history", "История сообщений", "Alt+H", Safe;
+        "files", "Open in Files", "Открыть в файлах", "F4", Safe;
         "commit", "Commit changes", "Зафиксировать изменения", "Ctrl+S,Ctrl+Enter", Mutating;
         "push", "Commit and push", "Зафиксировать и отправить", "Ctrl+Shift+K", Mutating;
         "amend", "Toggle amend", "Изменить последний коммит", "Alt+M", Safe;
-        "history", "Message history", "История сообщений", "Alt+H", Safe;
         "menu", "Commit actions", "Действия с коммитом", "F2,F9", Safe;
         "refresh", "Refresh changes", "Обновить изменения", "Ctrl+R", Safe;
         "undo", "Undo last operation", "Отменить последнюю операцию", "Ctrl+Z", Mutating;
@@ -117,7 +118,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "filter", "Filter changes", "Фильтр изменений", "/", Safe;
         "list", "Create changelist", "Создать список изменений", "F7", Mutating;
         "move", "Move to changelist", "Перенести в список изменений", "F6", Mutating;
-        "files", "Open in Files", "Открыть в файлах", "F4", Safe;
         "info", "File information", "Сведения о файле", "i", Safe;
         "resolve", "Resolve conflict", "Разрешить конфликт", "Enter", Safe;
     }
@@ -130,9 +130,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "next", "Next hunk", "Следующий фрагмент", "],F7", Safe;
     }
     rows! {b,SCOPE_COMMIT_SHELF,"vibe.commit.shelf";
+        "fold", "Toggle shelf", "Свернуть или развернуть полку", "Space", Safe;
         "apply", "Restore shelved or stashed changes", "Восстановить отложенные изменения", "Enter", Mutating;
         "delete", "Delete shelf or stash", "Удалить отложенные изменения", "Delete", Dangerous;
-        "fold", "Toggle shelf", "Свернуть или развернуть полку", "Space", Safe;
     }
     rows! {b,SCOPE_LOG,"vibe.log";
         "next", "Next pane", "Следующая панель", "Tab", Safe;
@@ -146,9 +146,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "branches", "Toggle branches sidebar", "Переключить панель веток", "b", Safe;
         "details", "Focus details", "Перейти к сведениям", "Enter", Safe;
         "files", "Open file in Files", "Открыть в файлах", "F4", Safe;
+        "goto", "Go to commit", "Перейти к коммиту", "Ctrl+G", Safe;
         "filter", "Filter history", "Фильтр истории", "/", Safe;
         "family", "Toggle family filter", "Фильтр семейства", "f", Safe;
-        "goto", "Go to commit", "Перейти к коммиту", "Ctrl+G", Safe;
         "refresh", "Refresh history", "Обновить историю", "Ctrl+R", Safe;
         "mark", "Mark commit", "Отметить коммит", "Space,Insert", Safe;
         "copy", "Copy commit hash", "Скопировать хэш коммита", "y", Safe;
@@ -161,8 +161,8 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "undo", "Undo history operation", "Отменить операцию с историей", "Ctrl+Z", Mutating;
         "menu", "History actions", "Действия с историей", "F2,F9", Safe;
         "error", "Show remote error", "Показать ошибку сервера", "v", Safe;
-        "cancel", "Cancel remote operation", "Отменить удалённую операцию", "Esc", Safe;
         "hint", "Show branch hint", "Показать подсказку ветки", "n,F7", Safe;
+        "cancel", "Cancel remote operation", "Отменить удалённую операцию", "Esc", Safe;
     }
     rows! {b,SCOPE_LOG_BRANCHES,"vibe.log.branches";
         "delete", "Delete tag", "Удалить тег", "F8", Dangerous;

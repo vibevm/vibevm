@@ -53,6 +53,11 @@ pub(super) struct ShortcutsView {
     click: Option<(usize, Instant)>,
 }
 impl ShortcutsView {
+    pub(super) fn set_query(&mut self, q: &str) {
+        self.press = false;
+        q.clone_into(&mut self.query);
+        self.filter();
+    }
     pub(super) fn ready(&self) -> bool {
         self.screen.is_some()
     }
@@ -84,6 +89,14 @@ impl ShortcutsView {
             }
         }
     }
+}
+
+pub(super) fn run_action(
+    app: &mut WorkspaceApp,
+    addr: &ActionAddr,
+    other_screen: bool,
+) -> anyhow::Result<Control<AppEvent>> {
+    execute::run(app, addr, other_screen)
 }
 
 enum Effect {

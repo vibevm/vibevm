@@ -36,7 +36,7 @@ scopes! {
     SCOPE_NETWORK_SPOT, screen, "network.spot", "Spot repository", "Репозиторий Spot";
     SCOPE_NETWORK_TORRENT, screen, "network.torrent", "Torrent provider", "Провайдер Torrent";
     SCOPE_NETWORK_ITEM, screen, "network.item", "Torrent item", "Раздача";
-    SCOPE_SETTINGS_KEYBOARD, screen, "settings.keyboard", "Keyboard", "Страница клавиатуры";
+    SCOPE_SETTINGS_KEYBOARD, screen, "settings.keyboard", "Keyboard", "Клавиатура";
     SCOPE_FILES_VIEWER, screen, "files.viewer", "File viewer", "Просмотр файла";
     SCOPE_FILES_DIFF, screen, "files.diff", "File comparison", "Сравнение файлов";
     SCOPE_FILES_ARCHIVE, screen, "files.archive", "Archive", "Архив";

@@ -3,9 +3,10 @@ use super::*;
 use crate::commands::{prefs::tui::catalogue::PREFS_ACTIONS, tree::tui::input::TREE_ACTIONS};
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_EVERYWHERE,"core";
-    "search","Search Everywhere","Поиск везде","F1,Ctrl+P,Ctrl+Shift+P,DoubleShift",Safe;
-    "shortcuts","Keyboard Shortcuts","Сочетания клавиш","?",Safe;
     "cycle","Cycle project screens","Сменить экран проектов","1,Alt+1",Safe;
+    "return","Return to previous screen","Вернуться на предыдущий экран","Alt+Backspace",Safe;
+    "next","Next screen","Следующий экран","F4",Safe;
+    "containing","Jump to containing worktree","Перейти к содержащему рабочему дереву","Alt+W",Safe;
     "screen.projects","Open Projects","Открыть проекты","Shift+1",Safe;
     "screen.bookmarks","Open Bookmarks","Открыть закладки","Shift+2",Safe;
     "screen.contributions","Open Contributions","Открыть публикации","Shift+3",Safe;
@@ -18,11 +19,10 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "screen.repos","Open Repositories","Открыть репозитории","8,Alt+8",Safe;
     "screen.network","Open Network","Открыть сеть","9,Alt+9",Safe;
     "screen.settings","Open Settings screen","Открыть экран настроек","0,Alt+0",Safe;
-    "next","Next screen","Следующий экран","F4",Safe;
+    "search","Search Everywhere","Поиск везде","F1,Ctrl+P,Ctrl+Shift+P,DoubleShift",Safe;
+    "shortcuts","Keyboard Shortcuts","Сочетания клавиш","?",Safe;
     "settings","Open Settings","Открыть настройки","F9",Safe;
     "zen","Toggle Zen or Full mode","Переключить режим дзен или полный","F11,Ctrl+Shift+Z,Alt+Z,Alt+Shift+Z",Safe;
-    "return","Return to previous screen","Вернуться на предыдущий экран","Alt+Backspace",Safe;
-    "back","Close overlay or go back","Закрыть окно или вернуться","Ctrl+W",Safe;
     "commit","Open Commit or focus message","Открыть коммит или перейти к сообщению","Ctrl+K",Safe;
     "subshell","Launch subshell","Открыть командную оболочку","Ctrl+O",Safe;
     }
@@ -30,10 +30,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "picker","Open project picker","Выбрать проект","Ctrl+O",Safe;
     }
     rows! {b,SCOPE_EVERYWHERE,"core";
-    "containing","Jump to containing worktree","Перейти к содержащему рабочему дереву","Alt+W",Safe;
     "cache","Open Local Cache","Открыть локальный кэш","C",Safe;
+    "back","Close overlay or go back","Закрыть окно или вернуться","Ctrl+W",Safe;
     "quit","Quit workspace","Выйти из рабочего пространства","q,F10",Safe;
     }
+    let tree = b.order.len();
     for a in TREE_ACTIONS {
         let id = a.addr.trim_start_matches("action://vibe.tree/");
         let ru = match id {
@@ -71,6 +72,13 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "down","Next row","Следующая строка","Down",Safe;
     "confirm","Confirm exit","Подтвердить выход","Esc",Safe;
     }
+    b.order[tree..].sort_by_key(|a| match a.name() {
+        "up" | "down" | "pan.left" | "pan.right" => 0,
+        "tab.next" | "tab.prev" | "repos" | "origin" => 1,
+        "confirm" | "quit" => 3,
+        _ => 2,
+    });
+    let settings = b.order.len();
     for a in PREFS_ACTIONS {
         let id = a.addr.trim_start_matches("action://vibe.prefs/");
         let ru = match id {
@@ -107,6 +115,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "keyboard.assistant","Keyboard layout assistant","Помощник раскладки клавиатуры","a,Enter",Safe;
     "keyboard.probe","Terminal key probe","Проверка клавиш терминала","t",Safe;
     }
+    b.order[settings..].sort_by_key(|a| match a.name() {
+        "up" | "down" | "fold" | "expand" | "focus" => 0,
+        "page.open" | "search" => 1,
+        "quit" => 3,
+        _ => 2,
+    });
     for (group, id, keys) in [
         ("tree", "tab.next", "Shift+Right"),
         ("tree", "tab.prev", "Shift+Left"),

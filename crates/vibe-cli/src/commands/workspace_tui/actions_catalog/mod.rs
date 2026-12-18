@@ -18,6 +18,7 @@ pub(crate) use dispatch::surface_keymap;
 mod tests;
 
 pub struct WorkspaceActionBundle {
+    pub order: Vec<ActionAddr>,
     pub registry: Registry,
     pub keymap: Keymap,
     pub ru: Catalogue,
@@ -39,6 +40,7 @@ mod source;
 impl WorkspaceActionBundle {
     pub fn build() -> Self {
         let mut b = Self {
+            order: Vec::new(),
             registry: Registry::new(),
             keymap: Keymap::new(),
             ru: Catalogue::new("ru"),
@@ -98,6 +100,7 @@ impl WorkspaceActionBundle {
         self.registry
             .register(action)
             .expect("unique built-in address");
+        self.order.push(addr.clone());
         for key in keys.split(',').filter(|k| !k.is_empty()) {
             let chord =
                 parse_chord(key).unwrap_or_else(|_| panic!("invalid shortcut {key} for {addr}"));
@@ -155,6 +158,10 @@ impl WorkspaceActionBundle {
             ("core", "search") | ("vibe.prefs", "search") => (
                 "F1 replaces local Tree and Settings search",
                 "F1 заменяет поиск дерева и настроек",
+            ),
+            ("vibe.prefs", "apply" | "keyboard.assistant") => (
+                "On Terminal keys, a opens the assistant unless there are edits",
+                "На странице клавиш терминала без изменений a открывает помощник",
             ),
             ("core", "next") => (
                 "F4 switches screens instead of opening Tree settings",

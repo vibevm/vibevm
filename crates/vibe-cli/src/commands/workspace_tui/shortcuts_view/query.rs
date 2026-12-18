@@ -32,8 +32,8 @@ impl ShortcutsView {
             host,
             ..Default::default()
         };
-        for a in bundle.registry.iter() {
-            let addr = a.addr();
+        for addr in &bundle.order {
+            let a = bundle.registry.get(addr).expect("registered action");
             let scope_id = a.scope().id;
             let current = scope_id == active
                 || (editor.is_none() && screen_for_scope(scope_id) == Some(screen));
@@ -130,6 +130,22 @@ impl ShortcutsView {
                 }
             }
             self.rows.push(Row::Item(i));
+        }
+        if !q.is_empty() {
+            // Stable ties retain the authored order within each group.
+            self.rows.sort_by_cached_key(|row| {
+                let Row::Item(i) = row else { unreachable!() };
+                let e = &self.entries[*i];
+                let name = e.name.to_lowercase();
+                let rank = if key.as_ref().is_some_and(|k| e.bindings.contains(k)) || name == q {
+                    0
+                } else if name.starts_with(&q) {
+                    1
+                } else {
+                    2
+                };
+                (e.group, rank)
+            });
         }
         self.selected = usize::from(matches!(self.rows.first(), Some(Row::Heading(_))));
     }

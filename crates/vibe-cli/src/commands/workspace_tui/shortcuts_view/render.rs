@@ -218,8 +218,12 @@ impl ShortcutsView {
         }
         // Reserve 26 cells for actions and two separators when both side columns fit.
         let budget = w.saturating_sub(28).max(16).min(w - 2);
-        let (keys_cap, where_cap) = if w < 82 { (15, 16) } else { (18, 18) };
-        sw = sw.min(where_cap).min(budget / 2);
+        let keys_cap = if w < 82 { 15 } else { 18 };
+        if w < 72 {
+            sw = sw.min(16).min(budget / 2);
+        } else {
+            sw = sw.min(budget - keys_cap);
+        }
         kw = kw.min(keys_cap).min(budget - sw);
         let cols = [w.saturating_sub(kw + sw + 2), kw, sw];
         cells(

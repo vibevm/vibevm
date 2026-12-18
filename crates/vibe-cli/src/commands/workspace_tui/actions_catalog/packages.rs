@@ -6,6 +6,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "up", "Previous row", "Предыдущая строка", "Up,k", Safe;
         "down", "Next row", "Следующая строка", "Down,j", Safe;
         "open", "Open card", "Открыть карточку", "Enter", Safe;
+        "files", "Open in Files", "Открыть в файлах", "f", Safe;
+        "worktrees", "Open in Worktrees", "Открыть в рабочих деревьях", "w", Safe;
+        "tree", "Return to Tree", "Вернуться к дереву", "g", Safe;
         "info", "Repository card", "Карточка репозитория", "i", Safe;
         "menu", "Repository actions", "Действия с репозиторием", "a,F2", Safe;
         "filter", "Filter packages", "Фильтр пакетов", "/", Safe;
@@ -15,9 +18,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "kind", "Sort by kind", "Сортировать по типу", "Alt+K", Safe;
         "copy", "Cherry-pick packages", "Выборочно скопировать пакеты", "F5", Mutating;
         "share", "Share package", "Поделиться пакетом", "s", Safe;
-        "files", "Open in Files", "Открыть в файлах", "f", Safe;
-        "worktrees", "Open in Worktrees", "Открыть в рабочих деревьях", "w", Safe;
-        "tree", "Return to Tree", "Вернуться к дереву", "g", Safe;
         "quit", "Quit workspace", "Выйти из рабочего пространства", "q", Safe;
     }
     rows! {b,SCOPE_REPOS_PACKAGES,"vibe.repos.packages";
@@ -52,9 +52,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "collapse", "Collapse provider", "Свернуть провайдера", "Left", Safe;
         "expand", "Expand provider", "Развернуть провайдера", "Right", Safe;
         "fold", "Toggle provider", "Переключить провайдера", "Space", Safe;
+        "open", "Open in Repositories", "Открыть в репозиториях", "Enter", Safe;
         "filter", "Filter connections", "Фильтр подключений", "/", Safe;
         "reload", "Reload network", "Обновить сеть", "r,R", Safe;
-        "open", "Open in Repositories", "Открыть в репозиториях", "Enter", Safe;
         "menu", "Network actions", "Сетевые действия", "a,F2", Safe;
         "login", "Sign in to Telegram", "Войти в Telegram", "l", Mutating;
         "check", "Check all Telegram accounts", "Проверить все аккаунты Telegram", "S", Safe;
@@ -101,12 +101,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "prev", "Previous page", "Предыдущая страница", "PageUp", Safe;
         "next", "Next page", "Следующая страница", "PageDown", Safe;
         "fold", "Toggle accordion", "Свернуть или развернуть раздел", "z", Safe;
-        "mark", "Stage package", "Отметить пакет", "Space", Safe;
-        "all", "Stage all", "Отметить всё", "a", Safe;
-        "clear", "Unstage all", "Снять все отметки", "u", Safe;
         "tree", "Open in Tree", "Открыть в дереве", "Enter,t", Safe;
         "files", "Open in Files", "Открыть в файлах", "f", Safe;
         "worktrees", "Open in Worktrees", "Открыть в рабочих деревьях", "w", Safe;
+        "mark", "Stage package", "Отметить пакет", "Space", Safe;
+        "all", "Stage all", "Отметить всё", "a", Safe;
+        "clear", "Unstage all", "Снять все отметки", "u", Safe;
         "add", "Add package", "Добавить пакет", "+,A", Mutating;
         "new", "Create area", "Создать область", "n", Mutating;
         "rename", "Rename area", "Переименовать область", "r", Mutating;

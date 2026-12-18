@@ -2,25 +2,25 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_MODALS,"vibe.modals";
-        "close", "Close dialog", "Закрыть диалог", "Esc", Safe;
-        "confirm", "Confirm selection", "Подтвердить выбор", "Enter", Safe;
         "next", "Next item", "Следующий элемент", "Tab,Down", Safe;
         "prev", "Previous item", "Предыдущий элемент", "BackTab,Up", Safe;
         "left", "Previous option", "Предыдущий вариант", "Left", Safe;
         "right", "Next option", "Следующий вариант", "Right", Safe;
         "page.up", "Scroll up", "Прокрутить вверх", "PageUp", Safe;
         "page.down", "Scroll down", "Прокрутить вниз", "PageDown", Safe;
+        "confirm", "Confirm selection", "Подтвердить выбор", "Enter", Safe;
         "help", "Close keyboard shortcuts", "Закрыть сочетания клавиш", "?", Safe;
         "auto", "Detect keyboard layout", "Определить раскладку клавиатуры", "a", Safe;
+        "close", "Close dialog", "Закрыть диалог", "Esc", Safe;
     }
     rows! {b,SCOPE_MODALS_SEARCH,"vibe.modals.search";
-        "tree", "Open result in Tree", "Открыть результат в дереве", "Alt+Enter", Safe;
-        "clear", "Clear query", "Очистить запрос", "Ctrl+U", Safe;
-        "erase", "Erase character", "Удалить символ", "Backspace", Safe;
         "first", "First result", "Первый результат", "Home", Safe;
         "last", "Last result", "Последний результат", "End", Safe;
         "next", "Next category", "Следующая категория", "Tab", Safe;
         "prev", "Previous category", "Предыдущая категория", "BackTab", Safe;
+        "tree", "Open result in Tree", "Открыть результат в дереве", "Alt+Enter", Safe;
+        "clear", "Clear query", "Очистить запрос", "Ctrl+U", Safe;
+        "erase", "Erase character", "Удалить символ", "Backspace", Safe;
     }
     rows! {b,SCOPE_MODALS_CACHE,"vibe.modals.cache";
         "select", "Select entry", "Выбрать запись", "Space", Safe;
@@ -65,12 +65,12 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "cancel", "Cancel closing", "Отменить закрытие", "c,Esc", Safe;
     }
     rows! {b,SCOPE_FILES_VIEWER,"vibe.files.viewer";
-        "wrap", "Toggle wrapping", "Переключить перенос", "F2", Safe;
-        "hex", "Hexadecimal mode", "Шестнадцатеричный режим", "F4", Safe;
         "goto", "Go to position", "Перейти к позиции", "F5", Safe;
         "find", "Find text", "Найти текст", "F7,/", Safe;
         "next", "Next match", "Следующее совпадение", "n", Safe;
         "prev", "Previous match", "Предыдущее совпадение", "N", Safe;
+        "wrap", "Toggle wrapping", "Переключить перенос", "F2", Safe;
+        "hex", "Hexadecimal mode", "Шестнадцатеричный режим", "F4", Safe;
         "lines", "Toggle line numbers", "Переключить номера строк", "F8", Safe;
         "close", "Close viewer", "Закрыть просмотр", "F3,F10,Esc,q", Safe;
     }
@@ -104,13 +104,13 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "right", "Right pane", "Правая панель", "Right,l", Safe;
         "next", "Next conflict", "Следующий конфликт", "n", Safe;
         "prev", "Previous conflict", "Предыдущий конфликт", "p", Safe;
+        "switch", "Switch pane", "Сменить панель", "s,Tab", Safe;
         "ours", "Accept ours", "Принять наши изменения", "1,a", Mutating;
         "theirs", "Accept theirs", "Принять их изменения", "2,b", Mutating;
         "both", "Accept both", "Принять оба варианта", "3", Mutating;
         "auto", "Resolve automatically", "Разрешить автоматически", "A", Mutating;
         "edit", "Edit result", "Изменить результат", "e", Safe;
         "finish", "Finish editing", "Завершить правку", "Ctrl+E", Safe;
-        "switch", "Switch pane", "Сменить панель", "s,Tab", Safe;
         "save", "Save resolution", "Сохранить решение", "Ctrl+S,Enter", Mutating;
         "cancel", "Cancel resolution", "Отменить разрешение", "Esc", Safe;
     }

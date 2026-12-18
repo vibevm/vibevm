@@ -30,53 +30,55 @@ pub(super) fn apply(app: &mut WorkspaceApp, effect: Effect, modal: bool) -> Resu
             let Some(entry) = app.help.modal.selected() else {
                 return changed;
             };
-            let a = app.actions.registry.get(&entry.addr).unwrap();
             if entry.disabled {
                 return changed;
             }
-            if entry.group == 2
-                && let Some(target) = screen_for_scope(a.scope().id)
-            {
-                app.help.open = false;
+            return run_action(app, &entry.addr.clone(), entry.group == 2);
+        }
+    }
+    changed
+}
+pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool) -> Result {
+    let changed = Ok(Control::Changed);
+    let Some(a) = app.actions.registry.get(addr) else {
+        return changed;
+    };
+    if other_screen && let Some(target) = screen_for_scope(a.scope().id) {
+        app.help.open = false;
+        app.navigate(target, NavIntent::Plain);
+        return changed;
+    }
+    if !a.evaluate(&WorkspaceActionCtx::live(app)).enabled {
+        return changed;
+    }
+    app.help.open = false;
+    match (addr.group(), addr.name()) {
+        ("vibe.prefs", "keyboard.probe") => app.keyboard_modal = Some(KeyboardModal::key_probe()),
+        ("vibe.prefs", "keyboard.assistant") if !app.is_selector() => {
+            app.keyboard_modal = Some(KeyboardModal::assistant())
+        }
+        ("core", "zen") => app.toggle_mode(),
+        ("core", "cache") => app.open_cache(),
+        ("core", "search") => return apply(app, Effect::Search, true),
+        ("core", id) if id.starts_with("screen.") => {
+            if let Some(target) = screen_for_scope(&id[7..]) {
                 app.navigate(target, NavIntent::Plain);
+            }
+        }
+        _ => {
+            let bindings = app.actions.keymap.bindings_for(addr);
+            let Some(binding) = bindings.first() else {
+                app.help.open = true;
                 return changed;
-            }
-            if !a.evaluate(&WorkspaceActionCtx::live(app)).enabled {
-                return changed;
-            }
-            let addr = entry.addr.clone();
-            app.help.open = false;
-            match (addr.group(), addr.name()) {
-                ("vibe.prefs", "keyboard.probe") => {
-                    app.keyboard_modal = Some(KeyboardModal::key_probe())
-                }
-                ("vibe.prefs", "keyboard.assistant") if !app.is_selector() => {
-                    app.keyboard_modal = Some(KeyboardModal::assistant())
-                }
-                ("core", "zen") => app.toggle_mode(),
-                ("core", "cache") => app.open_cache(),
-                ("core", "search") => return apply(app, Effect::Search, true),
-                ("core", id) if id.starts_with("screen.") => {
-                    if let Some(target) = screen_for_scope(&id[7..]) {
-                        app.navigate(target, NavIntent::Plain);
-                    }
-                }
-                _ => {
-                    let bindings = app.actions.keymap.bindings_for(&addr);
-                    let Some(binding) = bindings.first() else {
-                        app.help.open = true;
-                        return changed;
-                    };
-                    let keys = binding.chord.clone();
-                    let mut result = Control::Changed;
-                    for key in keys {
-                        if let Some(event) = event(key) {
-                            result = shell::handle(&event, app)?;
-                        }
-                    }
-                    return Ok(result);
+            };
+            let keys = binding.chord.clone();
+            let mut result = Control::Changed;
+            for key in keys {
+                if let Some(event) = event(key) {
+                    result = shell::handle(&event, app)?;
                 }
             }
+            return Ok(result);
         }
     }
     changed
