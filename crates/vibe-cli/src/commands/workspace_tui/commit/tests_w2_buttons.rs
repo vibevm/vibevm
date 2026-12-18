@@ -1,8 +1,22 @@
+#![deny(unsafe_code)]
 use super::button_lines;
 use crate::commands::{
     tg_i18n::UiLang, tree::tui::theme::Theme, workspace_tui::commit::CommitScreenState,
 };
 use ratatui_core::{buffer::Buffer, layout::Rect};
+
+#[test]
+fn russian_commit_and_push_button_matches_message_hint() {
+    let mut state = CommitScreenState::default();
+    state.focus_message();
+    for (w, h) in [(80, 24), (120, 36)] {
+        let frame = super::super::tests::render(&state, UiLang::Ru, w, h, "Ctrl+S");
+        assert!(frame.contains("[ Коммит (Ctrl+S) ]"), "{frame}");
+        assert!(frame.contains("[ Коммит и отправка ]"), "{frame}");
+        assert!(frame.contains("Ctrl+Shift+K: Коммит и отправка"), "{frame}");
+        assert!(!frame.contains("[ Коммит и Push ]"), "{frame}");
+    }
+}
 
 #[test]
 fn w2_commit_button_lines_have_blank_line_after_amend_centered_row_and_reason_below() {

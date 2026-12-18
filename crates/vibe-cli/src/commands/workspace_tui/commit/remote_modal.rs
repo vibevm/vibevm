@@ -1,4 +1,5 @@
 //! Reviewed push destination, controls and remote worker dispatch.
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -397,7 +398,7 @@ pub(super) fn button_lines(
         }
     };
     let first = Span::styled(format!("[ {action} ({key}) ]"), style(0));
-    let mut second = format!("[ {} ]", l.tr("Commit and Push", "Коммит и Push"));
+    let mut second = format!("[ {} ]", l.tr("Commit and Push", "Коммит и отправка"));
     let first_w = first.width();
     let cols = width as usize;
     let hint = &format!(" ({})", s.shortcut("push", "Ctrl+Shift+K"));
