@@ -84,14 +84,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     if app.help.open {
         app.mouse.hits.block(area);
     }
-    app.help.draw(
-        area,
-        buf,
-        &app.theme,
-        app.lang,
-        app.active,
-        &mut app.mouse.hits,
-    );
+    if app.help.open {
+        super::help_modal::draw(area, buf, app);
+    }
     if app.jobs_open() {
         app.mouse.hits.block(area);
     }
@@ -158,6 +153,14 @@ fn handle_input(
 ) -> Result<Control<AppEvent>> {
     if super::keyboard_modal::handle(event, hint, app) {
         return Ok(Control::Changed);
+    }
+    if !matches!(event, Event::Resize(..)) {
+        if app.help.open {
+            return super::shortcuts_view::handle(event, app, true);
+        }
+        if super::settings_screen::shortcuts_focused(app, event) {
+            return super::shortcuts_view::handle(event, app, false);
+        }
     }
     if app.is_selector()
         && matches!(event, Event::Paste(_))
@@ -288,9 +291,6 @@ fn handle_input(
     if let Some(result) = app.job_event(event) {
         return Ok(result);
     }
-    if app.help.handle(event) {
-        return Ok(Control::Changed);
-    }
     if let Some(result) = app.cache_event(event) {
         return Ok(result);
     }
@@ -416,7 +416,7 @@ fn handle_input(
             return Ok(Control::Changed);
         }
         if !captures && action == Some("shortcuts") {
-            app.help.open = true;
+            super::help_modal::open(app);
             return Ok(Control::Changed);
         }
         if !captures && key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::ALT {

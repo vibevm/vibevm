@@ -77,7 +77,8 @@ pub(super) fn draw_active_screen(
                     buf,
                     settings,
                     &mut app.mouse.hits,
-                )
+                );
+                super::settings_screen::draw_shortcuts(content, buf, app);
             }
         }
     }

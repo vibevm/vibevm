@@ -43,6 +43,7 @@ mod share_modal;
 mod shell;
 mod shell_dispatch;
 mod shortcut;
+mod shortcuts_view;
 pub(crate) mod slot_engine;
 mod source_editor;
 mod source_editor_syntax;

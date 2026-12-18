@@ -212,3 +212,50 @@ fn terminal_keys_open_assistant_and_probe_after_direct_or_legacy_navigation() ->
     assert!(app.keyboard_modal.is_none());
     Ok(())
 }
+
+fn shortcuts_visible(app: &WorkspaceApp) -> bool {
+    app.active == Screen::Settings
+        && app.settings.as_ref().is_some_and(|s| {
+            s.open_page.as_deref() == Some(tui::settings::PAGE_KEYBOARD_SHORTCUTS)
+                && s.lint.is_none()
+                && s.search.is_none()
+                && s.unsaved_choice().is_none()
+        })
+}
+pub(super) fn shortcuts_focused(app: &WorkspaceApp, event: &Event) -> bool {
+    if !shortcuts_visible(app)
+        || app.navigation_open()
+        || app.jobs_open()
+        || app.cache_open()
+        || app.composer_open()
+        || app.project_picker.is_some()
+    {
+        return false;
+    }
+    match event {
+        Event::Mouse(m) => app.help.page.contains(m.column, m.row),
+        _ => app.settings.as_ref().is_some_and(|s| s.form_focused),
+    }
+}
+pub(super) fn draw_shortcuts(
+    area: ratatui_core::layout::Rect,
+    buf: &mut ratatui_core::buffer::Buffer,
+    app: &mut WorkspaceApp,
+) {
+    use super::shortcuts_view::{ShortcutsHost, ShortcutsView};
+    if !shortcuts_visible(app) {
+        app.help.page = Default::default();
+        return;
+    }
+    if !app.help.page.ready() {
+        app.help.page = ShortcutsView::new(app, ShortcutsHost::SettingsPage);
+    }
+    let left = (area.width / 3).clamp(16, 40).min(area.width);
+    let pane = ratatui_core::layout::Rect::new(
+        area.x + left,
+        area.y + 1,
+        area.width - left,
+        area.height.saturating_sub(2),
+    );
+    app.help.page.draw(pane, buf, &app.theme, app.lang);
+}

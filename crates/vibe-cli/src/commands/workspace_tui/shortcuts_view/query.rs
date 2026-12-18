@@ -1,0 +1,136 @@
+#![deny(unsafe_code)]
+use super::*;
+impl ShortcutsView {
+    pub(in crate::commands::workspace_tui) fn new(app: &WorkspaceApp, host: ShortcutsHost) -> Self {
+        Self::build(
+            &app.actions,
+            &WorkspaceActionCtx::live(app),
+            app.active,
+            app.lang,
+            host,
+        )
+    }
+    pub(in crate::commands::workspace_tui) fn build(
+        bundle: &WorkspaceActionBundle,
+        ctx: &Ctx,
+        screen: Screen,
+        lang: UiLang,
+        host: ShortcutsHost,
+    ) -> Self {
+        let editor = ctx.get::<WorkspaceActionCtx>().and_then(|c| {
+            if c.in_source_editor {
+                Some(ActiveEditorKind::Source)
+            } else if c.in_markdown_editor {
+                Some(ActiveEditorKind::Markdown)
+            } else {
+                None
+            }
+        });
+        let active = scope_for_screen(screen, editor);
+        let mut view = Self {
+            screen: Some(screen),
+            host,
+            ..Default::default()
+        };
+        for a in bundle.registry.iter() {
+            let addr = a.addr();
+            let scope_id = a.scope().id;
+            let current = scope_id == active
+                || (editor.is_none() && screen_for_scope(scope_id) == Some(screen));
+            let group = if current {
+                0
+            } else if scope_id.starts_with("everywhere") {
+                1
+            } else {
+                2
+            };
+            let (name, scope) = bundle.label_en_ru(addr, lang);
+            let bindings: Vec<_> = bundle
+                .keymap
+                .bindings_for(addr)
+                .iter()
+                .map(|b| format_chord(&b.chord))
+                .collect();
+            let keys = bindings.join("/");
+            let state = a.evaluate(ctx);
+            let switch = group == 2
+                && screen_for_scope(scope_id).is_some()
+                && editor.is_none()
+                && ctx
+                    .get::<WorkspaceActionCtx>()
+                    .is_none_or(|c| !c.is_selector || a.capability() == Capability::Safe);
+            // A dialog's key can mean something entirely different on its parent screen.
+            let needs_pane = current
+                && scope_id != active
+                && !matches!(scope_id, "settings.keyboard" | "commit.tree_diff");
+            let disabled =
+                needs_pane || (!state.enabled && !switch) || (current && bindings.is_empty());
+            let note = if needs_pane {
+                bundle.shadow_note(addr, lang).unwrap_or_else(|| {
+                    lang.tr(
+                        "Open the indicated pane or dialog first",
+                        "Сначала откройте нужную панель или диалог",
+                    )
+                    .into()
+                })
+            } else if current && bindings.is_empty() {
+                lang.tr("No key assigned", "Клавиша не назначена").into()
+            } else if disabled {
+                state.reason.map(|r| r.to_string()).unwrap_or_default()
+            } else if let Some(note) = bundle.shadow_note(addr, lang) {
+                note
+            } else if let Some(badge) = bundle.policy_badge(addr, lang) {
+                badge.into()
+            } else if a.capability() == Capability::Dangerous {
+                lang.tr("asks for confirmation", "с подтверждением").into()
+            } else if switch {
+                lang.tr("Switch screen only", "Только переход к экрану")
+                    .into()
+            } else {
+                String::new()
+            };
+            view.entries.push(Entry {
+                addr: addr.clone(),
+                name,
+                scope,
+                keys,
+                bindings,
+                group,
+                note,
+                disabled,
+                haystack: bundle.search_text(addr).to_lowercase(),
+            });
+        }
+        view.entries.sort_by_key(|e| e.group);
+        view.filter();
+        view
+    }
+    pub(super) fn filter(&mut self) {
+        self.offset = 0;
+        self.click = None;
+        self.rows.clear();
+        let q = self.query.trim().to_lowercase();
+        let key = normalize_key_query(&self.query).map(|k| format_chord(&k));
+        self.notice = press_keys::ambiguous(key.as_deref().unwrap_or(&q));
+        let mut section = None;
+        for (i, e) in self.entries.iter().enumerate() {
+            if q.is_empty() {
+                if section != Some(e.group) {
+                    section = Some(e.group);
+                    self.rows.push(Row::Heading(e.group));
+                }
+            } else {
+                let bound = key.as_ref().is_some_and(|key| {
+                    e.bindings.iter().any(|b| {
+                        b == key || b.strip_prefix(key).is_some_and(|s| s.starts_with(' '))
+                    })
+                });
+                if !bound && (self.press || !e.haystack.contains(&q)) {
+                    continue;
+                }
+            }
+            self.rows.push(Row::Item(i));
+        }
+        self.selected = usize::from(matches!(self.rows.first(), Some(Row::Heading(_))));
+    }
+}
