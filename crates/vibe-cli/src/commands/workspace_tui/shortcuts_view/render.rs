@@ -216,8 +216,18 @@ impl ShortcutsView {
         if bottom <= y {
             return;
         }
-        let (mut kw, mut sw) = (8, 8);
-        for row in &self.rows {
+        let table_h = bottom - y;
+        self.table = Rect::new(x, y + 1, w, table_h);
+        self.offset = self
+            .offset
+            .min(self.selected)
+            .max((self.selected + 1).saturating_sub(table_h as usize));
+        let visible = self.rows.iter().skip(self.offset).take(table_h as usize);
+        let keys = l.tr("Keys", "Клавиши");
+        let scope = l.tr("Where", "Где");
+        let mut kw = width(keys).max(8);
+        let mut sw = width(scope).max(6);
+        for row in visible.clone() {
             if let Row::Item(i) = row {
                 let e = &self.entries[*i];
                 kw = kw.max(width(&e.keys));
@@ -227,31 +237,23 @@ impl ShortcutsView {
         // Reserve 26 cells for actions and two separators when both side columns fit.
         let budget = w.saturating_sub(28).max(16).min(w - 2);
         let keys_cap = if w < 82 { 15 } else { 18 };
-        if w < 72 {
-            sw = sw.min(16).min(budget / 2);
+        let where_cap = if w < 72 {
+            16.min(budget / 2)
         } else {
-            sw = sw.min(budget - keys_cap);
-        }
+            budget - keys_cap
+        };
+        sw = sw.min(where_cap);
         kw = kw.min(keys_cap).min(budget - sw);
         let cols = [w.saturating_sub(kw + sw + 2), kw, sw];
         cells(
             buf,
             line(y),
-            [
-                l.tr("Action", "Действие"),
-                l.tr("Keys", "Клавиши"),
-                l.tr("Where", "Где"),
-            ],
+            [l.tr("Action", "Действие"), keys, scope],
             cols,
             t.accent(),
             ascii,
         );
         y += 1;
-        self.table = Rect::new(x, y, w, bottom - y + 1);
-        self.offset = self
-            .offset
-            .min(self.selected)
-            .max((self.selected + 1).saturating_sub(self.table.height as usize));
         if self.rows.is_empty() && !self.notice {
             put(
                 buf,
@@ -260,13 +262,7 @@ impl ShortcutsView {
                 t.dim(),
             );
         }
-        for (n, row) in self
-            .rows
-            .iter()
-            .skip(self.offset)
-            .take(self.table.height as usize)
-            .enumerate()
-        {
+        for (n, row) in visible.enumerate() {
             let r = line(y + n as u16);
             match row {
                 Row::Heading(i) => put(

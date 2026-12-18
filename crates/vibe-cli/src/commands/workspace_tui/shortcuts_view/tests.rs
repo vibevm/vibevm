@@ -78,6 +78,72 @@ fn groups_ranking_aliases_and_languages() {
         assert_eq!(screen_for_scope(a.scope().id), Some(Screen::Commit));
     }
 }
+#[test]
+fn columns_fit_visible_shortcuts_in_both_hosts() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    for lang in [UiLang::En, UiLang::Ru] {
+        for tier in [Tier::T3, Tier::T0] {
+            let (_root, mut app) = fixture(Screen::Worktrees);
+            app.lang = lang;
+            app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+            help_modal::open(&mut app);
+            for (w, h) in [(120, 36), (80, 24)] {
+                let text = snapshot_headless(&mut app, w, h, &[]).unwrap();
+                assert_columns(&app.help.modal, &text, lang);
+            }
+            app.help.open = false;
+            app.active = Screen::Settings;
+            settings_screen::activate(&mut app).unwrap();
+            let s = app.settings.as_mut().unwrap();
+            s.lang = lang;
+            s.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+            assert!(s.select_search_target(PAGE_KEYBOARD_SHORTCUTS, None));
+            for (w, h) in [(120, 36), (80, 24)] {
+                let text = snapshot_headless(&mut app, w, h, &[]).unwrap();
+                assert_columns(&app.help.page, &text, lang);
+                if w == 120 && matches!(lang, UiLang::Ru) {
+                    assert!(text.contains("Показать или скрыть источник значения"));
+                    assert!(text.contains("Перейти к содержащему рабочему дереву "));
+                }
+            }
+        }
+    }
+}
+
+fn assert_columns(v: &ShortcutsView, text: &str, lang: UiLang) {
+    let t = v.table;
+    let mut keys = 8;
+    let mut scope = 6;
+    for row in v.rows.iter().skip(v.offset).take(t.height as usize) {
+        if let Row::Item(i) = row {
+            keys = keys.max(v.entries[*i].keys.chars().count());
+            scope = scope.max(v.entries[*i].scope.chars().count());
+        }
+    }
+    if v.host != ShortcutsHost::HelpModal {
+        assert!(scope <= 12);
+    }
+    let keys = keys.min(if t.width < 82 { 15 } else { 18 });
+    let action = t.width as usize - keys - scope - 2;
+    let header: String = text
+        .lines()
+        .nth(t.y as usize - 1)
+        .unwrap()
+        .chars()
+        .skip(t.x as usize)
+        .take(t.width as usize)
+        .collect();
+    assert_eq!(
+        header,
+        format!(
+            "{:<action$} {:<keys$} {:<scope$}",
+            lang.tr("Action", "Действие"),
+            lang.tr("Keys", "Клавиши"),
+            lang.tr("Where", "Где"),
+        )
+    );
+}
+
 fn assert_action_width(text: &str) {
     let header = text.lines().find(|line| line.contains("Where")).unwrap();
     let (_, columns) = header.split_once("Action").unwrap();
