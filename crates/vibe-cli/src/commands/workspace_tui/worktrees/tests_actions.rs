@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{actions::*, *};
 use anyhow::{Context, ensure};
@@ -114,12 +115,12 @@ fn wtw3_views_bind_b_refuse_same_branch_path_aba_and_ignore_row_order() -> Resul
     git(&f.b, &["commit", "--allow-empty", "-qm", "unmerged"])?;
     let mut a = f.app(&f.b)?;
     let mut captured = vec![];
-    for (view, ch) in [(View::List, 'd'), (View::Bricks, 'в'), (View::Treemap, 'd')] {
+    for view in [View::List, View::Bricks, View::Treemap] {
         a.worktree_prefs.default_view = view;
         let r = Rect::new(0, 0, 120, 40);
         a.draw_worktrees(r, &mut Buffer::empty(r));
         assert_eq!(a.worktrees.layout.view, view);
-        let _ = shell::handle(&key(K::Char(ch)), &mut a)?;
+        let _ = shell::handle(&key(K::F(8)), &mut a)?;
         let job = a.worktrees.dialog.take().context("no dialog")?.job;
         assert_eq!(job.target.canonical_path, f.b);
         let Operation::Remove(mode) = job.operation else {

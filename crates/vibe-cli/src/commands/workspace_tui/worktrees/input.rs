@@ -151,7 +151,9 @@ impl WorkspaceApp {
         if self.embedded_focused() {
             return self.embedded_input(&Event::Key(KeyEvent { code, ..k }));
         }
-        if let Some(command) = actions::WorktreeCommand::from_key(code) {
+        if let Some(command) = actions::WorktreeCommand::from_key(code)
+            && (code != K::F(8) || k.modifiers.is_empty())
+        {
             if self.is_selector() {
                 if matches!(command, actions::WorktreeCommand::Create) {
                     self.worktrees.selector_prompt = Some((String::new(), None));

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Provider identity, navigation and refresh are independent of screen geometry.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -323,7 +324,7 @@ impl WorkspaceApp {
                 }
                 self.open_purge();
             }
-            (M::NONE, K::F(8) | K::Char('d' | 'в')) => {
+            (M::NONE, K::Char('d' | 'в')) => {
                 if self.is_selector() {
                     return Some(self.inspection_only());
                 }

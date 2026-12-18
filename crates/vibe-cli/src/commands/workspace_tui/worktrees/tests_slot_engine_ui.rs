@@ -210,8 +210,8 @@ fn git(path: &std::path::Path, args: &[&str]) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
-#[path = "tests_commit_keys.rs"]
-mod tests_commit_keys;
+#[path = "tests_shortcuts.rs"]
+mod tests_shortcuts;
 
 fn live() -> (tempfile::TempDir, WorkspaceApp, PathBuf, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
@@ -268,7 +268,7 @@ fn quick_preview_space_properties_card_i_and_inline_relabel_shift_f6() {
 }
 
 #[test]
-fn clean_leaf_f8_vs_dirty_unmerged_parent_and_purge_now_modal() {
+fn clean_leaf_d_vs_dirty_unmerged_parent_and_purge_now_modal() {
     for (code, mods) in [(K::F(8), M::SHIFT), (K::Delete, M::SHIFT)] {
         let (_tmp, mut a, _root, leaf) = live();
         let k = KeyEvent {
@@ -299,7 +299,7 @@ fn clean_leaf_f8_vs_dirty_unmerged_parent_and_purge_now_modal() {
         assert!(a.worktrees.dialog.is_some() && !a.jobs_open());
     }
     let (_tmp, mut a, root, leaf) = live();
-    press(&mut a, K::F(8), M::NONE);
+    press(&mut a, K::Char('d'), M::NONE);
     assert!(a.worktrees.dialog.is_none());
     assert!(a.jobs_open());
     let end = std::time::Instant::now() + Duration::from_secs(10);

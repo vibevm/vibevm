@@ -40,7 +40,8 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "move", "Move subtree", "Переместить поддерево", "F6", Mutating;
         "rename", "Rename place", "Переименовать место", "Shift+F6", Mutating;
         "create", "Create worktree", "Создать рабочее дерево", "F7,n,Ctrl+N", Mutating;
-        "remove", "Remove worktree", "Удалить рабочее дерево", "F8,d", Dangerous;
+        "remove", "Remove worktree", "Удалить рабочее дерево", "F8", Dangerous;
+        "remove.clean", "Remove clean leaf", "Удалить чистый лист", "d", Dangerous;
         "purge", "Purge worktree permanently", "Безвозвратно удалить рабочее дерево", "Shift+F8,Shift+Delete", Dangerous;
         "commit.dialog", "Commit dialog", "Диалог коммита", "C", Safe;
         "merge", "Merge worktree", "Слить рабочее дерево", "m", Mutating;

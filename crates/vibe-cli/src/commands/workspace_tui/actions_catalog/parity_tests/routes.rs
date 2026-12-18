@@ -299,7 +299,8 @@ copy F5
 move F6
 rename Shift+F6
 create F7,n,Ctrl+N
-remove F8,d
+remove F8
+remove.clean d
 purge Shift+F8,Shift+Delete
 commit.dialog C
 merge m

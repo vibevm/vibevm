@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Read-only snapshots are refreshed by events, never by rendering.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -136,18 +137,30 @@ impl WorkspaceApp {
         });
     }
     pub(super) fn remove_clean_leaf(&mut self) -> Control<AppEvent> {
+        if self
+            .worktrees
+            .cursor()
+            .is_some_and(|i| !self.worktrees.model.nodes[i].children.is_empty())
+        {
+            self.worktree_notice(self.lang.tr(
+                "Clean leaf only: worktree has children; use F8",
+                "Только чистый лист: есть дочерние деревья; используйте F8",
+            ));
+            return Control::Changed;
+        }
         let clean = self.worktrees.selected.as_ref().is_some_and(|k| {
             vibe_wt::classify_clean_leaf_place(&k.path, &vibe_wt::WtEnv::empty(), None)
                 .is_ok_and(|v| v == vibe_wt::CleanLeafVerdict::CleanLeaf)
         });
         self.refresh_place_preview();
-        let integrated = self
+        let report = self
             .worktrees
             .preview_cache
             .as_ref()
-            .and_then(|c| c.report.as_ref())
-            .is_some_and(|p| p.integrated && p.ahead_of_target == 0);
-        if clean && integrated {
+            .and_then(|c| c.report.as_ref());
+        if clean
+            && report.is_some_and(|p| p.integrated && p.ahead_of_target == 0 && p.dirty_count == 0)
+        {
             match self.lifecycle_request(actions::WorktreeCommand::Remove) {
                 Ok(job) => {
                     self.worktree_notice("Move to trash; Ctrl+Z undo");
@@ -156,7 +169,18 @@ impl WorkspaceApp {
                 Err(e) => self.worktree_notice(&e.to_string()),
             }
         } else {
-            self.open_lifecycle(actions::WorktreeCommand::Remove);
+            let reason = if report.is_some_and(|p| p.dirty_count > 0) {
+                self.lang.tr(
+                    "Clean leaf only: worktree has changes; use F8",
+                    "Только чистый лист: в рабочем дереве есть изменения; используйте F8",
+                )
+            } else {
+                self.lang.tr(
+                    "Cannot verify a clean, merged leaf; use F8",
+                    "Не удалось подтвердить чистый слитый лист; используйте F8",
+                )
+            };
+            self.worktree_notice(reason);
         }
         Control::Changed
     }

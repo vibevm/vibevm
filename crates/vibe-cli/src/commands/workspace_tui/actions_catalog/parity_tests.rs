@@ -310,8 +310,7 @@ fn tree_and_settings_dispatch() {
 fn intentional_shadows_distinguish_scope_conflicts_from_focus_guards() {
     let b = WorkspaceActionBundle::build();
     for (group, name, key, expected) in [
-        ("vibe.worktrees", "remove", "d", &[][..]),
-        ("vibe.repos.packages", "import", "i", &[]),
+        ("vibe.repos.packages", "import", "i", &[][..]),
         ("vibe.repos.menu", "share", "s", &[]),
         ("core", "search", "F1", &[]),
         (
@@ -365,6 +364,8 @@ fn split_shortcuts_have_no_shadow_notes() {
     for (group, id) in [
         ("vibe.worktrees", "commit.dialog"),
         ("vibe.editor", "delete.line"),
+        ("vibe.worktrees", "remove"),
+        ("vibe.worktrees", "remove.clean"),
     ] {
         let addr = ActionAddr::new(group, id).unwrap();
         for lang in [UiLang::En, UiLang::Ru] {

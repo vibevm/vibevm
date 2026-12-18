@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Capture a command against the displayed inventory, never against a row ordinal.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
@@ -19,7 +20,7 @@ impl WorktreeCommand {
         Some(match key {
             K::Char('n' | 'т') => Self::Create,
             K::Char('m' | 'ь') => Self::Merge,
-            K::Char('d' | 'в') => Self::Remove,
+            K::F(8) => Self::Remove,
             _ => return None,
         })
     }
@@ -296,9 +297,14 @@ const BROWSE_KEYBAR: &[WorktreeKeyHint] = &[
         ru: "Слить",
     },
     WorktreeKeyHint {
-        keys: "d",
+        keys: "F8",
         en: "Remove",
         ru: "Удалить",
+    },
+    WorktreeKeyHint {
+        keys: "d",
+        en: "Remove clean leaf",
+        ru: "Удалить чистый лист",
     },
     WorktreeKeyHint {
         keys: "a",
