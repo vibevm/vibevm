@@ -174,22 +174,31 @@ mod tests {
         };
         let row = make_hit_row(&hit, "corp");
         assert_eq!(row.group.as_deref(), Some("org.vibevm"));
-        let serialized = serde_json::to_value(&row).unwrap();
-        assert!(serialized.get("group").is_none(), "{serialized}");
-        assert_eq!(
-            serialized,
-            serde_json::json!({
-                "kind": "flow",
-                "name": "wal",
-                "latest_stable": "0.1.0",
-                "score": 3,
-                "matched_tokens": ["wal"],
-                "description": "Write-ahead log",
-                "short_names": [],
-                "registry": "corp",
-                "source": "index"
-            })
-        );
+        let mut expected = serde_json::json!({
+            "kind": "flow",
+            "group": "org.vibevm",
+            "name": "wal",
+            "latest_stable": "0.1.0",
+            "score": 3,
+            "matched_tokens": ["wal"],
+            "description": "Write-ahead log",
+            "short_names": [],
+            "registry": "corp",
+            "source": "index"
+        });
+        assert_eq!(serde_json::to_value(&row).unwrap(), expected);
+
+        let provider = HitRow {
+            source: "provider",
+            ..row
+        };
+        expected["source"] = "provider".into();
+        assert_eq!(serde_json::to_value(provider).unwrap(), expected);
+
+        let ungrouped = make_hit_row(&SearchHit { group: None, ..hit }, "corp");
+        expected["source"] = "index".into();
+        expected.as_object_mut().unwrap().remove("group");
+        assert_eq!(serde_json::to_value(ungrouped).unwrap(), expected);
     }
 }
 

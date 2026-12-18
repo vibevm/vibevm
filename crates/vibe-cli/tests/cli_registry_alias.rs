@@ -387,13 +387,14 @@ fn search_json_preserves_hit_shape() {
     let found = site.vibe(&["search", "--json", "qwen"]);
     ok(&found, "vibe search --json qwen");
     let parsed: serde_json::Value = serde_json::from_str(&stdout(&found)).unwrap();
-    let hit = parsed["hits"]
-        .as_array()
-        .expect("hits is an array")
-        .iter()
-        .find(|hit| hit["name"] == "qwen-code")
-        .unwrap_or_else(|| panic!("no qwen-code hit: {parsed}"));
-    assert!(hit.get("group").is_none(), "{parsed}");
+    assert_eq!(
+        parsed["hits"],
+        serde_json::json!([{
+            "kind": "app", "group": "org.vibevm.qwen", "name": "qwen-code",
+            "latest_stable": "1.0.0", "score": 1, "matched_tokens": ["qwen"],
+            "description": null, "short_names": [], "registry": "corp", "source": "index"
+        }])
+    );
 }
 
 /// The three authoring refusals a maintainer meets.
