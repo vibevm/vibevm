@@ -178,3 +178,6 @@ pub(super) fn handle(
 mod captures_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod edit_tests;
