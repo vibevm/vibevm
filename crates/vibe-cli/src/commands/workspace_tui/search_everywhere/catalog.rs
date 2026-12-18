@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::{Action, Item, Target, match_item};
-use vibe_actions::{ActionAddr, format_chord, normalize_key_query};
+use vibe_actions::{ActionAddr, Key, KeyCode, normalize_key_query, parse_chord};
 
 // Only the stable address belongs in recents. Resolve presentation on each open.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -31,39 +31,58 @@ impl Item {
 }
 pub(super) struct Query {
     text: String,
-    key: Option<String>,
+    key: Option<Vec<Key>>,
 }
 impl Query {
     pub(super) fn new(q: &str) -> Self {
         Self {
             text: q.trim().to_lowercase(),
-            key: normalize_key_query(q).map(|k| format_chord(&k)),
+            key: normalize_key_query(q),
         }
     }
     pub(super) fn matches(&self, item: &Item) -> Option<(i64, Vec<(usize, usize)>)> {
         let entry = item.catalog();
         let group = entry.map_or(1, |e| e.group) as i64;
-        let exact_key = entry
-            .zip(self.key.as_ref())
-            .is_some_and(|(e, k)| e.bindings.contains(k));
+        if let Some(keys) = &self.key {
+            let mut superset = false;
+            for binding in &entry?.bindings {
+                let Ok(bound) = parse_chord(binding) else {
+                    continue;
+                };
+                if bound == *keys {
+                    return Some((i64::MAX - group, vec![]));
+                }
+                superset |= bound.len() == keys.len()
+                    && bound.iter().zip(keys).all(|(b, q)| {
+                        // Shift changes the stored case of modified ASCII letters.
+                        b == q
+                            || (b.mods != q.mods
+                                && b.mods.contains(q.mods)
+                                && match (b.code, q.code) {
+                                    (KeyCode::Char(x), KeyCode::Char(y)) => {
+                                        x.eq_ignore_ascii_case(&y)
+                                    }
+                                    (x, y) => x == y,
+                                })
+                    });
+            }
+            return superset.then(|| (i64::MAX / 2 - group, vec![]));
+        }
         // The first two aliases are the authored English and Russian names.
         let names = std::iter::once(&item.title).chain(item.aliases.iter().take(2));
         let exact_name = names.clone().any(|name| name.to_lowercase() == self.text);
-        if exact_key || exact_name {
+        if exact_name {
             return Some((i64::MAX - group, vec![]));
         }
         // A standalone verb also finds qualified titles such as “Удалить файлы”.
-        if self.key.is_none()
-            && names.clone().any(|name| {
-                name.to_lowercase()
-                    .strip_prefix(&self.text)
-                    .is_some_and(|s| s.starts_with(' '))
-            })
-        {
+        if names.clone().any(|name| {
+            name.to_lowercase()
+                .strip_prefix(&self.text)
+                .is_some_and(|s| s.starts_with(' '))
+        }) {
             return Some((i64::MAX - 3 - group, vec![]));
         }
-        let query = self.key.as_deref().unwrap_or(&self.text);
-        let tokens: Vec<_> = query.split_whitespace().collect();
+        let tokens: Vec<_> = self.text.split_whitespace().collect();
         let (score, ranges) = match_item(item, &tokens)?;
         Some((score - group, ranges))
     }

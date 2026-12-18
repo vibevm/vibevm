@@ -196,6 +196,7 @@ pub(crate) struct SearchState {
     pub selected: usize,
     pub matches: Vec<Match>,
     items: Vec<Item>,
+    fallbacks: Vec<Item>,
     pub(super) recents: Vec<Target>,
 }
 
@@ -214,6 +215,7 @@ impl Default for SearchState {
             selected: 0,
             matches: Vec::new(),
             items: Vec::new(),
+            fallbacks: Vec::new(),
             recents: Vec::new(),
         }
     }
@@ -223,6 +225,7 @@ impl SearchState {
     pub(crate) fn open(&mut self, context: Screen, has_tree: bool, items: Vec<Item>) {
         self.palette_session = self.palette_session.wrapping_add(1);
         self.supplemental.clear();
+        self.fallbacks.clear();
         self.context = context;
         self.items = items;
         self.query.clear();
@@ -375,8 +378,7 @@ impl SearchState {
                     match_item(item, &tokens)
                 }
                 .or_else(|| {
-                    self.supplemental
-                        .contains(&item.target)
+                    (item.category != Category::Action && self.supplemental.contains(&item.target))
                         .then(|| (i64::MIN, Vec::new()))
                 })?;
                 Some(Match {
@@ -411,6 +413,20 @@ impl SearchState {
                     .then_with(|| contextual(b).cmp(&contextual(a)))
             }
         });
+        // Query shortcuts follow every ranked result, even after provider refreshes.
+        self.matches.extend(
+            self.fallbacks
+                .iter()
+                .filter(|item| {
+                    item.title == self.query && scope.is_none_or(|cat| cat == item.category)
+                })
+                .map(|item| Match {
+                    item: item.clone(),
+                    score: i64::MIN,
+                    highlights: vec![],
+                    recent: false,
+                }),
+        );
     }
 }
 

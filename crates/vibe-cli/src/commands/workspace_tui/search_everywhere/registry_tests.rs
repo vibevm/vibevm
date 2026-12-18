@@ -21,7 +21,9 @@ fn key(code: K) -> Event {
     Event::Key(KeyEvent::new(code, M::NONE))
 }
 fn open(app: &mut WorkspaceApp, q: &str) {
-    let mut items = quick_actions::items(app);
+    let items = quick_actions::items(app);
+    let s = &mut app.omni.search;
+    s.open(app.active, true, items);
     for (category, target) in [
         (Category::Dir, Target::Dir { path: q.into() }),
         (
@@ -33,7 +35,7 @@ fn open(app: &mut WorkspaceApp, q: &str) {
         ),
         (Category::Tree, Target::Tree(q.into())),
     ] {
-        items.push(Item {
+        s.fallbacks.push(Item {
             title: q.into(),
             subtitle: "".into(),
             aliases: vec![],
@@ -41,8 +43,6 @@ fn open(app: &mut WorkspaceApp, q: &str) {
             target,
         });
     }
-    let s = &mut app.omni.search;
-    s.open(app.active, true, items);
     s.query = q.into();
     s.refresh();
 }
@@ -134,6 +134,66 @@ fn complete_order_and_bilingual_ranking() {
         }
     }
 }
+#[test]
+fn chord_matches_only_exact_then_extra_modifiers() {
+    let (_root, mut app) = fixture(Screen::Worktrees);
+    for q in ["ctrl+k", "ctrl k", "^k"] {
+        open(&mut app, q);
+        let bindings: Vec<_> = app
+            .omni
+            .search
+            .matches
+            .iter()
+            .filter(|m| m.item.category == Category::Action)
+            .map(|m| {
+                let bindings = &m.item.catalog().unwrap().bindings;
+                bindings
+                    .iter()
+                    .find(|b| *b == "Ctrl+K" || *b == "Ctrl+Shift+K")
+                    .unwrap_or_else(|| panic!("unexpected bindings: {bindings:?}"))
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(
+            bindings,
+            [
+                "Ctrl+K",
+                "Ctrl+K",
+                "Ctrl+K",
+                "Ctrl+K",
+                "Ctrl+Shift+K",
+                "Ctrl+Shift+K",
+                "Ctrl+Shift+K"
+            ]
+        );
+    }
+}
+
+#[test]
+fn query_shortcuts_follow_real_results() {
+    let (_root, mut app) = fixture(Screen::Worktrees);
+    for q in ["ctrl+k", "branch", "удалить"] {
+        open(&mut app, q);
+        let s = &mut app.omni.search;
+        let mut items = s.items.clone();
+        let mut repo = s.fallbacks[1].clone();
+        repo.title = format!("real {q}");
+        items.push(repo.clone());
+        s.replace_items(items);
+        let (real, shortcuts) = s.matches.split_at(s.matches.len() - 3);
+        assert!(real.iter().any(|m| m.item == repo));
+        assert!(real.iter().any(|m| m.item.catalog().is_some()));
+        assert!(real.iter().all(|m| !s.fallbacks.contains(&m.item)));
+        assert_eq!(
+            shortcuts
+                .iter()
+                .map(|m| m.item.category)
+                .collect::<Vec<_>>(),
+            [Category::Dir, Category::Repo, Category::Tree]
+        );
+    }
+}
+
 #[test]
 fn keyboard_and_click_roundtrip() {
     let (_root, mut app) = fixture(Screen::Worktrees);
