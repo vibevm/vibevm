@@ -169,10 +169,6 @@ impl WorkspaceActionBundle {
                 "F1 replaces local Tree and Settings search",
                 "F1 заменяет поиск дерева и настроек",
             ),
-            ("vibe.prefs", "apply" | "keyboard.assistant") => (
-                "On Terminal keys, a opens the assistant unless there are edits",
-                "На странице клавиш терминала без изменений a открывает помощник",
-            ),
             ("core", "next") => (
                 "F4 switches screens instead of opening Tree settings",
                 "F4 меняет экран вместо настроек дерева",

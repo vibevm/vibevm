@@ -298,10 +298,10 @@ fn clean_terminal_keys_does_not_run_assistant_as_apply() {
     help_modal::open_with_query(&mut app, "Apply");
     let selected = app.help.modal.selected().unwrap();
     assert_eq!(selected.addr.name(), "apply");
-    assert!(selected.disabled && selected.note.contains("assistant"));
+    assert!(!selected.disabled && !selected.note.contains("assistant"));
     let addr = selected.addr.clone();
     let _ = run_action(&mut app, &addr, false).unwrap();
-    assert!(app.help.open && app.keyboard_modal.is_none());
+    assert!(!app.help.open && app.keyboard_modal.is_none());
     let addr = ActionAddr::new("vibe.worktrees", "remove").unwrap();
     let _ = run_action(&mut app, &addr, true).unwrap();
     assert_eq!(app.active, Screen::Worktrees);

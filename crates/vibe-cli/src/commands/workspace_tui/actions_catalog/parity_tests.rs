@@ -328,8 +328,6 @@ fn intentional_shadows_distinguish_scope_conflicts_from_focus_guards() {
                 "worktrees",
             ],
         ),
-        ("vibe.prefs", "apply", "a", &[]),
-        ("vibe.prefs", "keyboard.assistant", "a", &[]),
     ] {
         let addr = ActionAddr::new(group, name).unwrap();
         let chord = parse_chord(key).unwrap();
@@ -366,6 +364,8 @@ fn split_shortcuts_have_no_shadow_notes() {
         ("vibe.editor", "delete.line"),
         ("vibe.worktrees", "remove"),
         ("vibe.worktrees", "remove.clean"),
+        ("vibe.prefs", "apply"),
+        ("vibe.prefs", "keyboard.assistant"),
     ] {
         let addr = ActionAddr::new(group, id).unwrap();
         for lang in [UiLang::En, UiLang::Ru] {

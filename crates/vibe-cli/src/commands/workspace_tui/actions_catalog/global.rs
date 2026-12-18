@@ -112,7 +112,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "focus","Switch focus","Сменить фокус","Tab,BackTab",Safe;
     }
     rows! {b,SCOPE_SETTINGS_KEYBOARD,"vibe.prefs";
-    "keyboard.assistant","Keyboard layout assistant","Помощник раскладки клавиатуры","a,Enter",Safe;
+    "keyboard.assistant","Keyboard layout assistant","Помощник раскладки клавиатуры","Enter",Safe;
     "keyboard.probe","Terminal key probe","Проверка клавиш терминала","t",Safe;
     }
     b.order[settings..].sort_by_key(|a| match a.name() {

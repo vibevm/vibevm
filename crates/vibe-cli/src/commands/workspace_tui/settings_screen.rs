@@ -198,18 +198,23 @@ fn terminal_keys_open_assistant_and_probe_after_direct_or_legacy_navigation() ->
         );
         assert!(settings.captures_keys());
         assert!(settings.select_search_target(id, Some(KEYBOARD_HINT_DISMISSED)));
-        for code in [KeyCode::Enter, KeyCode::Char('a')] {
-            let _ = handle(&press(code), &mut app)?;
-            assert!(matches!(
-                app.keyboard_modal.take(),
-                Some(KeyboardModal::Assistant(_))
-            ));
-        }
+        let _ = handle(&press(KeyCode::Enter), &mut app)?;
+        assert!(matches!(
+            app.keyboard_modal.take(),
+            Some(KeyboardModal::Assistant(_))
+        ));
         let _ = handle(&press(KeyCode::Char('t')), &mut app)?;
         assert!(matches!(
             app.keyboard_modal.take(),
             Some(KeyboardModal::KeyProbe(_))
         ));
+        let apply = press(KeyCode::Char('a'));
+        assert_eq!(
+            app.local_action(&apply, "settings").unwrap().name(),
+            "apply"
+        );
+        assert!(matches!(handle(&apply, &mut app)?, Control::Changed));
+        assert!(app.keyboard_modal.is_none());
     }
     assert!(
         app.settings

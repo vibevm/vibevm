@@ -39,7 +39,7 @@ fold Left
 expand Right,Space
 focus Tab,BackTab
 [settings.keyboard vibe.prefs]
-keyboard.assistant a,Enter
+keyboard.assistant Enter
 keyboard.probe t
 [editor.source vibe.editor]
 close Ctrl+W,F10
