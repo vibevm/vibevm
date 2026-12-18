@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <hygiene title="3. Automated checks and evidence">
+    <p><TUI-CAPTURE-HYGIENE fact="true">Check every `.txt` automatically for the exact viewport row count and column count on every line, measuring Unicode display width with `wcwidth` including trailing spaces. Reject any ESC byte (`0x1b`) or leaked internal or process token, including struct names, raw CLI command names, campaign step labels and attribution markers. Decode every `.png` as RGB, verify pixel dimensions against columns × cell width and rows × cell height, and reject uniform images or missing expected color variation. Verify one-to-one text parity with the paired `.ansi` or `.txt` grid cell by cell and compare decoded pixels with a deterministic rendering of the paired buffer. In every capture directory list the verified commit hash, all files, matrix coverage and explicit exceptions with reasons in `INDEX.md`.</TUI-CAPTURE-HYGIENE></p>
+  </hygiene>
+</spec>

@@ -1,0 +1,35 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add-doc"
+target = "spec://org.vibevm.core/vibevm/common/PROP-103"
+base = "absent"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-103#modes"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-103"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-103#matrix"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-103"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-103#hygiene"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-103"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-103#review"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-103"
+payload = "payload/op-005.xml"

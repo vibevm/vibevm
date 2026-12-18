@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <modes title="1. Capture modes">
+    <p><TUI-CAPTURE-MODES fact="true">Use deterministic headless captures for repeatable screen states. For layout, truncation, localization and modal chrome, export the `ratatui::backend::TestBackend` cell grid as plain UTF-8 `.txt` without ESC bytes. For colors, syntax highlighting, themes, palettes or minimaps, pair each styled `.ansi` frame with exactly one `.png`. Rasterize that exact ANSI buffer on a monospace cell grid with fixed font and cell metrics, preserving foreground and background RGB, text styles and selection highlights. For OS or terminal input protocols such as macOS Terminal.app Option-key bytes or SGR mouse events, capture real PTY traffic and the resulting screen, for example with `pty.fork()` and a VT100 emulator. Store captures with `INDEX.md` in campaign capture directories outside Git history.</TUI-CAPTURE-MODES></p>
+  </modes>
+</spec>

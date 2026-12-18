@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <matrix title="2. Acceptance matrix">
+    <p><TUI-CAPTURE-MATRIX fact="true">Capture each applicable state at both 120×36 and 80×24 in both `en` and `ru` on T3 (Unicode and truecolor, `·` separators, rounded borders, `…`) and T0 (ASCII fallback, `|` separators, ASCII borders, `...`). Include T1 (16 colors) for palette or syntax contrast checks. Cover the default and initially empty views, active search or filter, empty results after no match, disabled actions and errors with visible reasons, danger confirmation, cancellable progress and its `Esc` outcome, and both sides of cross-screen transitions or redirects. At 80×24 never silently truncate keys, scopes, action buttons or footers.</TUI-CAPTURE-MATRIX></p>
+  </matrix>
+</spec>

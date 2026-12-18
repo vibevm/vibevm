@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <review title="4. Direct visual inspection">
+    <p><TUI-CAPTURE-EYES-ON-REVIEW fact="true">Automated checks alone cannot establish acceptance. Before submitting a UI wave, the reviewer must directly inspect representative `.txt` frames and `.png` images across `en` and `ru`, 80×24 and 120×36, and T3 and T0. Check for falsely disabled actions when an overlay blocks enablement, cramped columns beside unused space, clipped footers, stale selection counters, separators from the wrong tier and low contrast. Fix every defect found, add regression tests, then refresh, recheck and inspect the affected captures before delivery.</TUI-CAPTURE-EYES-ON-REVIEW></p>
+  </review>
+</spec>

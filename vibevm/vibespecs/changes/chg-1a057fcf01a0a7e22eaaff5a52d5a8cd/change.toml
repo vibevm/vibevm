@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-1a057fcf01a0a7e22eaaff5a52d5a8cd"
+selected_node = "."
+slug = "workspace-tui-visual-captures-png-rendering-and-inspection"
+title = "Workspace TUI visual captures, PNG rendering and inspection"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
