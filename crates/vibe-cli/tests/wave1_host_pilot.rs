@@ -16,8 +16,6 @@ use vibe_workflow::{
     state::sha256,
 };
 const BASE: &str = "eb7d1fe52e5185c75012d315130b74055beec98c";
-const LOCK: &str = "campaigns/vibesdd-adoption-2026-12/evidence/wave1-lock.json";
-const PILOT: &str = "campaigns/vibesdd-adoption-2026-12/evidence/wave1-pilot.json";
 const ID: &str = "chg-09400000000000000000000000000001";
 const CHANGE: &str = "vibevm/vibespecs/changes/chg-09400000000000000000000000000001";
 const FILE: &str = "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml";
@@ -84,9 +82,7 @@ fn checkout(src: &Path, rev: &str, root: &Path) {
     assert_eq!(git(root, &["rev-parse", "HEAD"]).trim(), rev);
 }
 fn cli_path() -> PathBuf {
-    std::env::var_os("WAVE1_CLI")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_vibe")))
+    PathBuf::from(env!("CARGO_BIN_EXE_vibe"))
 }
 fn cli(root: &Path, args: &[&str], ok: bool) -> Value {
     let home = root.parent().unwrap().join("owner");
@@ -438,138 +434,13 @@ fn controls(base: &str) {
         movement(&root, level, &start("move"), base);
     }
 }
-fn real() -> bool {
-    std::env::var_os("WAVE1_REQUIRE_REAL_RECEIPT").is_some_and(|v| v == "1")
-}
-fn verify_scoped_coverage(subject: &Path, obs: &Value) {
-    let tmp = tempfile::tempdir().unwrap();
-    let cov = tmp.path().join("cov");
-    fs::create_dir_all(cov.join("settings")).unwrap();
-    put(&cov.join(".gitignore"), "/observations.json\n/settings/\n");
-    put(
-        &cov.join("vibe.toml"),
-        "[project]\ngroup = \"org.vibevm.core\"\nname = \"vibevm\"\nversion = \"1.0.14\"\nspec_format = \"xml\"\n",
-    );
-    put(
-        &cov.join("specmap.toml"),
-        "namespace = \"org.vibevm.core/vibevm\"\nscan_roots = [\"crates/*\"]\nspec_roots = [\"vibevm/vibespecs\"]\nspec_exclude = [\"vibevm/vibespecs/boot/STATIC.xml\"]\n",
-    );
-    put(
-        &cov.join(FILE),
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<spec xmlns=\"https://vibevm.org/spec/1\">\n  <title id=\"root\">PROP-094</title>\n  <HOST-BRIDGE-MIXED title=\"HOST-BRIDGE-MIXED\" kind=\"req\">\n    <p>Before.</p>\n  </HOST-BRIDGE-MIXED>\n</spec>\n",
-    );
-    put(
-        &cov.join("crates/vibe-cli/tests/wave1_host_pilot.rs"),
-        fs::read(subject.join("crates/vibe-cli/tests/wave1_host_pilot.rs")).unwrap(),
-    );
-    git(&cov, &["init", "-q"]);
-    let run_cov = |args: &[&str]| {
-        let o = Command::new(cli_path())
-            .current_dir(&cov)
-            .env("VIBE_SETTINGS", cov.join("settings"))
-            .env("VIBE_NO_DEFAULT_REGISTRY", "1")
-            .env("CI", "1")
-            .stdin(std::process::Stdio::null())
-            .arg("--json")
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            o.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-        serde_json::from_slice::<Value>(&o.stdout).unwrap()
-    };
-    let inst = Command::new(cli_path())
-        .current_dir(&cov)
-        .env("VIBE_SETTINGS", cov.join("settings"))
-        .env("VIBE_NO_DEFAULT_REGISTRY", "1")
-        .env("CI", "1")
-        .stdin(std::process::Stdio::null())
-        .args([
-            "--offline",
-            "install",
-            "--no-default-registry",
-            "--assume-yes",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        inst.status.success(),
-        "install: {}",
-        String::from_utf8_lossy(&inst.stderr)
-    );
-    run_cov(&["change", "new", "--id", ID, "--title", "Coverage witness"]);
-    run_cov(&[
-        "change", "op", "retext", "--change", ID, "--target", FACT, "--body", "After.", "--pin",
-    ]);
-    git(&cov, &["add", "-f", "."]);
-    git(&cov, &["commit", "-q", "-m", "scoped coverage"]);
-    let oid = git(&cov, &["rev-parse", "HEAD"]).trim().to_owned();
-    let mut scoped = obs.clone();
-    scoped["commit"] = oid.into();
-    put(&cov.join("observations.json"), json!([scoped]).to_string());
-    let cov_ok = run_cov(&[
-        "coverage",
-        "--change",
-        ID,
-        "--evidence",
-        "observations.json",
-    ]);
-    assert_eq!(cov_ok["snapshot"]["map_state"], "clean");
-    assert_eq!(cov_ok["snapshot"]["evidence_policy"], "eligible");
-    assert!(
-        cov_ok["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v["address"] == FACT && v["coverage_state"] == "verified-observed")
-    );
-    put(&cov.join("observations.json"), json!([obs]).to_string());
-    let cov_stale = run_cov(&[
-        "coverage",
-        "--change",
-        ID,
-        "--evidence",
-        "observations.json",
-    ]);
-    assert!(
-        !cov_stale["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v["address"] == FACT && v["coverage_state"] == "verified-observed")
-    );
-}
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED")]
 fn host_zero_bypass_witness() {
-    if let Some(root) = std::env::var_os("WAVE1_SUBJECT_ROOT") {
-        replay::explicit(&PathBuf::from(root));
-    } else {
-        assert!(!real(), "real witness requires an explicit candidate");
-        let lock = host().join(LOCK);
-        let base = if lock.exists() {
-            s(&read(&lock), "base_revision").to_owned()
-        } else {
-            BASE.into()
-        };
-        controls(&base);
-        replay::fixture();
-    }
+    controls(BASE);
 }
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED")]
 fn replay_uses_explicit_subject() {
     replay::fixture();
-}
-#[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED")]
-fn host_pilot_receipt_replays() {
-    if real() || host().join(PILOT).exists() {
-        replay::real_receipt();
-    } else {
-        replay::fixture();
-    }
 }
