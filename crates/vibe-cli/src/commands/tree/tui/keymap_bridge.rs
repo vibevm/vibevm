@@ -9,7 +9,6 @@
 //!
 //! Drop rules (§13.3):
 //! - non-`Press` events (Release/Repeat) → `None`;
-//! - `CONTROL`-modified events → `None` (the TUI has no ctrl-chord bindings);
 //! - unsupported codes (media keys, etc.) → `None`.
 //!
 //! Crossterm sends the spacebar as `Char(' ')`, which is mapped to
@@ -40,20 +39,36 @@ pub(crate) fn event_to_key(event: &Event) -> Option<Key> {
 
 /// The inner conversion — assumes the event is already a Press.
 fn key_event_to_key(k: &KeyEvent) -> Option<Key> {
-    // The TUI has no ctrl-chord bindings today; drop them so the resolver never
-    // sees a partial chord it cannot match.
-    if k.modifiers.contains(CtKeyModifiers::CONTROL) {
-        return None;
-    }
-    let code = map_code(k.code)?;
-    let mut key = Key::new(code);
+    let mut mods = KeyModifiers::NONE;
     if k.modifiers.contains(CtKeyModifiers::SHIFT) {
-        key = key.with_mods(KeyModifiers::SHIFT);
+        mods = mods.with_shift();
+    }
+    if k.modifiers.contains(CtKeyModifiers::CONTROL) {
+        mods = mods.with_ctrl();
     }
     if k.modifiers.contains(CtKeyModifiers::ALT) {
-        key = key.with_mods(KeyModifiers::ALT);
+        mods = mods.with_alt();
     }
-    Some(key)
+    Some(Key::new(map_code(k.code)?).with_mods(mods))
+}
+
+// Only translate command keys; editors receive the original event.
+fn command_char(ch: char) -> char {
+    const RU: &str = "йцукенгшщзфывапролдячсмить";
+    const EN: &[u8] = b"qwertyuiopasdfghjklzxcvbnm";
+    if ch.is_ascii() {
+        return ch;
+    }
+    let lower = ch.to_lowercase().next().unwrap_or(ch);
+    let Some(i) = RU.chars().position(|c| c == lower) else {
+        return ch;
+    };
+    let latin = char::from(EN[i]);
+    if ch.is_uppercase() {
+        latin.to_ascii_uppercase()
+    } else {
+        latin
+    }
 }
 
 /// Map a crossterm [`KeyCode`] to the `vibe_actions` equivalent. Returns `None`
@@ -61,7 +76,7 @@ fn key_event_to_key(k: &KeyEvent) -> Option<Key> {
 fn map_code(code: CtKeyCode) -> Option<KeyCode> {
     Some(match code {
         CtKeyCode::Char(' ') => KeyCode::Space,
-        CtKeyCode::Char(ch) => KeyCode::Char(ch),
+        CtKeyCode::Char(ch) => KeyCode::Char(command_char(ch)),
         CtKeyCode::Enter => KeyCode::Enter,
         CtKeyCode::Tab => KeyCode::Tab,
         CtKeyCode::BackTab => KeyCode::BackTab,
@@ -115,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn drops_release_repeat_and_ctrl_events() {
+    fn drops_release_and_repeat_events() {
         // A Release event is dropped.
         let release = Event::Key(KeyEvent {
             code: CtKeyCode::Enter,
@@ -125,9 +140,33 @@ mod tests {
         });
         assert_eq!(event_to_key(&release), None);
 
-        // Ctrl-modified events are dropped.
-        let ctrl_c = press(CtKeyCode::Char('c'), CtKeyModifiers::CONTROL);
-        assert_eq!(event_to_key(&ctrl_c), None);
+        let mut repeat = release;
+        if let Event::Key(k) = &mut repeat {
+            k.kind = KeyEventKind::Repeat;
+        }
+        assert_eq!(event_to_key(&repeat), None);
+    }
+
+    #[test]
+    fn preserves_command_modifiers_and_physical_letters() {
+        use CtKeyModifiers as C;
+        use KeyModifiers as M;
+        for (c, mods, expected, mapped) in [
+            ('k', C::CONTROL, 'k', M::CTRL),
+            ('K', C::CONTROL | C::SHIFT, 'K', M::CTRL.with_shift()),
+            ('Z', C::ALT | C::SHIFT, 'Z', M::ALT.with_shift()),
+            ('л', C::CONTROL, 'k', M::CTRL),
+            ('Я', C::ALT | C::SHIFT, 'Z', M::ALT.with_shift()),
+        ] {
+            assert_eq!(
+                event_to_key(&press(CtKeyCode::Char(c), mods)),
+                Some(Key::new(KeyCode::Char(expected)).with_mods(mapped))
+            );
+        }
+        assert_eq!(
+            event_to_key(&press(CtKeyCode::F(3), C::SHIFT)),
+            Some(Key::new(KeyCode::F(3)).with_mods(M::SHIFT))
+        );
     }
 
     #[test]
