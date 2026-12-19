@@ -190,9 +190,6 @@ impl FileManagerWidget {
         if !hint.is_empty() {
             footer = format!("{hint} {footer}");
         }
-        if let Some(owner) = &self.owner_banner {
-            footer = format!("{owner} {footer}");
-        }
         if let Some(progress) = &self.delete_progress
             && !progress.deleting.load(Relaxed)
         {

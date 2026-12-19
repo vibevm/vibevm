@@ -147,7 +147,9 @@ impl FileManagerWidget {
             b.set_stringn(x, y, label, w as usize, badge);
         }
         if has_mini {
-            let status = if p.up() {
+            let status = if let Some(banner) = &self.owner_banner {
+                banner.clone()
+            } else if p.up() {
                 self.lang.tr("UP-DIR", "НАВЕРХ").into()
             } else if !p.marks.is_empty() {
                 match self.lang {

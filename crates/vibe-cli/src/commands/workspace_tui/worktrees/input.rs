@@ -23,6 +23,24 @@ impl WorkspaceApp {
             return Some(self.embedded_input(event));
         }
         let click = m.kind == M::Down(MouseButton::Left);
+        if click
+            && let Some(&(_, n)) = self
+                .worktrees
+                .layout
+                .key_hits
+                .iter()
+                .find(|(r, _)| r.contains(point))
+        {
+            return Some(match n {
+                1 => self
+                    .open_search_action(false)
+                    .ok()
+                    .flatten()
+                    .unwrap_or(Control::Continue),
+                10 => Control::Quit,
+                _ => self.worktree_command(KeyEvent::new(K::F(n), KeyModifiers::NONE)),
+            });
+        }
         if over_files {
             if click {
                 self.set_embedded_focus(true);
@@ -359,7 +377,7 @@ fn ctrl_n_creates_in_browse_and_selector_while_f1_stays_search_everywhere_and_ke
             (0..160)
                 .map(|x| b[(x, y)].symbol())
                 .collect::<String>()
-                .contains("^N/n: New")
+                .contains("F7: New")
         }));
     };
     let mut sel = app(1, false);

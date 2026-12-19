@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::tree::tui::theme::{Role, Tier};
 use crate::commands::tree::tui::ui::system::{
     cursor::{CursorState, paint_row_bg},
-    hint_bar::{HintBar, HintEntry},
+    hint_bar::McKeyBar,
     panel::Panel,
     screen_frame::ScreenFrame,
     table::*,
@@ -88,33 +88,6 @@ impl WorkspaceApp {
             frame.body.y = row.y;
             frame.body.height += 1;
         }
-        let w = &self.worktrees;
-        let mut keys = vec![
-            (w.shortcut("menu", "F2"), lang.tr("Menu", "Меню")),
-            (w.shortcut("view", "v"), lang.tr("View", "Вид")),
-        ];
-        keys.extend(actions::key_hints(self.is_selector(), lang, w));
-        let mut entries: Vec<_> = keys
-            .iter()
-            .enumerate()
-            .map(|(i, (key, label))| HintEntry {
-                key,
-                label,
-                priority: i as u8,
-                is_help: false,
-            })
-            .collect();
-        let help = w.shortcut("help", "?");
-        entries.push(HintEntry {
-            key: &help,
-            label: lang.tr("Help", "Справка"),
-            priority: 0,
-            is_help: true,
-        });
-        if !w.is_files_focused() || w.dual.quick_preview || !self.worktree_prefs.right_pane_visible
-        {
-            HintBar::paint(frame.hints, &entries, false, &self.theme, buf);
-        }
         let bar = frame.context;
         if bar.is_empty() {
             self.worktrees.layout = Layout::default();
@@ -123,6 +96,7 @@ impl WorkspaceApp {
         a = frame.body;
         if self.worktrees.columns_mode {
             self.draw_worktree_columns(bar, a, frame.hints, buf);
+            self.draw_worktree_keys(frame.hints, buf);
             return;
         }
         let p = self.worktree_prefs;
@@ -517,5 +491,80 @@ impl WorkspaceApp {
                 Some(frame.hints),
             );
         }
+        self.draw_worktree_keys(frame.hints, buf);
+    }
+    fn draw_worktree_keys(&mut self, row: Rect, buf: &mut Buffer) {
+        if self.embedded_focused() && !self.worktrees.dual.quick_preview {
+            return;
+        }
+        let l = self.lang;
+        let names = [
+            "search", "menu", "relink", "agent", "copy", "move", "create", "remove", "menu", "quit",
+        ];
+        let labels = match l {
+            UiLang::En => [
+                "Search", "Menu", "Relink", "Agent", "Copy", "Move", "New", "Remove", "Menu",
+                "Quit",
+            ],
+            UiLang::Ru => [
+                "Поиск",
+                "Меню",
+                "Связать",
+                "Агент",
+                "Копировать",
+                "Перенести",
+                "Новое",
+                "Удалить",
+                "Меню",
+                "Выход",
+            ],
+        };
+        let compact = match l {
+            UiLang::En => [
+                "Find", "Menu", "Link", "Agent", "Copy", "Move", "New", "Del", "Menu", "Quit",
+            ],
+            UiLang::Ru => [
+                "Поиск",
+                "Меню",
+                "Связь",
+                "Агент",
+                "Коп.",
+                "Пер.",
+                "Новое",
+                "Удал.",
+                "Меню",
+                "Выход",
+            ],
+        };
+        let mut slots = vec![];
+        for (i, name) in names.into_iter().enumerate() {
+            let default = format!("F{}", i + 1);
+            let key = if self.is_selector() && matches!(i, 3..=5 | 7) {
+                String::new()
+            } else if matches!(i, 0 | 9) {
+                actions_catalog::sync::live_label(
+                    &self.user_keymap,
+                    &self.actions.keymap,
+                    "core",
+                    name,
+                    &default,
+                )
+            } else {
+                self.worktrees.shortcut(name, &default)
+            };
+            slots.push((key, labels[i], compact[i]));
+        }
+        if slots[8].0 == slots[1].0 {
+            slots[8].0.clear();
+        }
+        self.worktrees.layout.key_hits = McKeyBar::paint(row, &slots, &self.theme, buf)
+            .into_iter()
+            .map(|h| {
+                (
+                    Rect::new(h.x, row.y, h.width, 1),
+                    h.original_index as u8 + 1,
+                )
+            })
+            .collect();
     }
 }

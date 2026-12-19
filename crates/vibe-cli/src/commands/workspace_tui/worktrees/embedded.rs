@@ -35,10 +35,9 @@ impl WorkspaceApp {
             w.files_anchor(path);
             w.embedded_target = Some(key);
         }
-        let banner = w.cursor().map(|i| {
+        let banner = w.cursor().map(|_| {
             format!(
-                "{} [{}]",
-                w.model.nodes[i].display_coordinate(),
+                "[{}]",
                 if w.dual.link.linked {
                     self.lang.tr("files linked", "файлы связаны").to_owned()
                 } else {

@@ -79,6 +79,7 @@ struct Layout {
     files_rect: Rect,
     tiles: Vec<Tile>,
     order: Vec<usize>,
+    key_hits: Vec<(Rect, u8)>,
     pills: Vec<(Rect, char)>,
     page_size: usize,
     fallback: bool,
