@@ -328,3 +328,41 @@ impl WorkspaceApp {
         self.lifecycle_request(actions::WorktreeCommand::Create)
     }
 }
+
+#[cfg(test)]
+impl WorkspaceApp {
+    pub(super) fn atlas_worktrees(&mut self, name: &str) {
+        let mut model = tests_views::model(4, true);
+        for (i, (place, branch)) in [
+            ("atlas", "main"),
+            ("clock", "feature/clock"),
+            ("maps", "feature/maps"),
+            ("review", "review"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let n = &mut model.nodes[i];
+            n.place_label = place.into();
+            n.label = place.into();
+            n.branch = Some(branch.into());
+            n.slot = i as u64;
+            n.key.path = PathBuf::from("/tmp/vwt-uis").join(place);
+        }
+        self.worktrees.install(model);
+        self.worktrees.columns_mode = name.ends_with("columns");
+        self.worktree_prefs.tree_columns = 2;
+        self.worktree_prefs.family_mode = true;
+        self.worktree_prefs.right_pane_visible = true;
+        self.worktree_prefs.split_percent = 50;
+        self.worktree_prefs.color_heuristic = true;
+        self.worktree_prefs.default_view = if name.ends_with("bricks") {
+            View::Bricks
+        } else {
+            View::List
+        };
+        self.worktrees.embedded_target = self.worktrees.selected.clone();
+        self.embedded_files.atlas_files(true, false);
+        self.sync_embedded();
+    }
+}

@@ -444,3 +444,6 @@ fn atlas_columns_keep_whole_authors_or_yield_to_subject() {
         assert!(view.contains("f670947"));
     }
 }
+
+#[path = "tests_w2_captures.rs"]
+mod comparisons;

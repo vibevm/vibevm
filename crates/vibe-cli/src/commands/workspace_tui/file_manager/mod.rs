@@ -486,3 +486,48 @@ fn wtw1_busy_retarget_keeps_receiver_and_both_roots() {
 mod tests_parity;
 #[cfg(test)]
 mod tests_w1_hotspots;
+
+#[cfg(test)]
+impl FileManagerWidget {
+    pub(super) fn atlas_files(&mut self, embedded: bool, viewer: bool) {
+        let root = PathBuf::from(if embedded {
+            "/tmp/vwt-uis/atlas/"
+        } else {
+            "/tmp/vwt-uis/atlas"
+        });
+        for (i, p) in self.panes.iter_mut().enumerate() {
+            *p = pane::Pane::new(root.clone());
+            let mut meta = std::collections::HashMap::new();
+            let rows = [
+                ("atlas.rs", 4085),
+                ("changes.md", 315),
+                ("guide.md", 1292),
+                ("routes.csv", 19),
+            ]
+            .into_iter()
+            .map(|(name, size)| {
+                let path = root.join(name);
+                meta.insert(
+                    path.clone(),
+                    super::dir_prober::FileEntryMeta {
+                        size,
+                        mtime_secs: 1797636000,
+                        ..Default::default()
+                    },
+                );
+                (path, false)
+            })
+            .collect();
+            p.update(rows, false);
+            p.meta = meta;
+            p.cursor = if !embedded && i == 0 { 2 } else { 1 };
+        }
+        if viewer {
+            let text = "- Bootstrap route planner\n- Read the regional timetable\n- Validate station names\n- Reject empty transfers\n- Resolve platform numbers\n- Export the station list\n- Cache timetable lookups\n- Add city aliases\n- Filter inactive routes\n- Prefer express trains\n- Sort departures by time\n- Keep invalid stops out of results\n";
+            self.modal = Modal::Viewer(viewer::Viewer::from_bytes(
+                "/tmp/vwt-uis/atlas/changes.md".into(),
+                text.as_bytes().to_vec(),
+            ));
+        }
+    }
+}
