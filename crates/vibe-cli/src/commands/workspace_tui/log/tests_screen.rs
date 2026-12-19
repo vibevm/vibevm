@@ -106,6 +106,7 @@ fn cached_render_after_removal_all_layouts_languages_tiers() {
                 if l == Ru {
                     assert!(
                         !text.contains("BRANCH")
+                            && !text.contains("Branch")
                             && !text.contains("Author")
                             && !text.contains("Details")
                     );
@@ -436,6 +437,7 @@ fn log_table_and_details_at_140_columns() {
         "[r…",
         "[HEAD]",
         "WHERE",
+        "Where",
         "HEAD (1)",
         "In tags:",
         &s.commits[0].oid,

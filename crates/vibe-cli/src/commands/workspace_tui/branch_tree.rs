@@ -277,7 +277,7 @@ fn rows_with_options(
         .unwrap_or(0);
     let mut cols = vec![TableCol {
         id: "branch",
-        title: lang.tr("BRANCH", "ВЕТКА").into(),
+        title: lang.tr("Branch", "Ветка").into(),
         min: 16,
         weight: 1,
         align: TableAlign::Left,
@@ -298,7 +298,7 @@ fn rows_with_options(
     if options.show_where {
         cols.push(TableCol {
             id: "where",
-            title: lang.tr("WHERE", "ГДЕ").into(),
+            title: lang.tr("Where", "Где").into(),
             min: 14,
             weight: 2,
             align: TableAlign::Left,

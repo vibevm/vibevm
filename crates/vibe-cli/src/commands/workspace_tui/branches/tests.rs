@@ -135,7 +135,8 @@ fn branches_tree_where_home_highlight_columns_b5_and_narrow_fallback() {
     select(&mut state, "feat/base");
     let view = rendered(&state, 180);
     for expected in [
-        "WHERE",
+        "Branch",
+        "Where",
         "open in wt1",
         "shelved",
         "remote (origin)",

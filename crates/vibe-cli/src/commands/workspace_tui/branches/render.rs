@@ -263,7 +263,7 @@ impl BranchesState {
                         delta: None,
                         where_label: tag.target_oid.chars().take(7).collect(),
                         glyph_ascii: "t",
-                        glyph_unicode: "🏷",
+                        glyph_unicode: "◇",
                         needs_alignment: false,
                     })
                     .collect(),
