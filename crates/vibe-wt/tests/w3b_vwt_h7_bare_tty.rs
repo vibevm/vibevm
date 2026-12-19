@@ -209,12 +209,23 @@ fn bare_vwt_tty_summary_renders_family_lease_hooks_trash_recent_undo_and_leaves_
     assert!(!common.join("vwt").exists());
     let before = snapshot(&p);
     print_bare_tty_summary(Some(&p), &env()).unwrap();
-    let primary = tty(&p);
+    let plain = |text: String| {
+        regex::Regex::new(r"\x1b\[[0-9;]*m")
+            .unwrap()
+            .replace_all(&text, "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let primary = plain(tty(&p));
     assert!(
-        primary.contains("main, slot 0, primary, clean"),
+        primary.contains("(primary)")
+            && primary.contains("main")
+            && primary.contains("slot 0")
+            && primary.contains("Changes: clean"),
         "{primary}"
     );
-    for label in ["Lifetime:", "Sleep:      awake (0 B reclaimable)", "Build:"] {
+    for label in ["Lifetime:", "Sleep: awake (0 B reclaimable)", "Build:"] {
         assert!(primary.contains(label), "{primary}")
     }
     assert_eq!(before, snapshot(&p));
@@ -236,20 +247,19 @@ fn bare_vwt_tty_summary_renders_family_lease_hooks_trash_recent_undo_and_leaves_
     )
     .unwrap();
     let s = run_status(&child, &env(), None).unwrap();
-    let text = tty(&child);
+    let text = plain(tty(&child));
     for expected in [
-        "Sleep:      sleeping (",
-        "Resources:  1 unreleased resource (run `vwt resources status`)",
-        "Family:     node ",
+        "Sleep: sleeping (",
+        "Resources: 1 unreleased; run `vwt resources status`",
+        "Family: wt",
         ", parent main, 0 children",
-        "Target:     +1 / -0",
-        "Lease:      tester (pid ",
+        "Target: main (1 ahead, 0 behind)",
+        "Lease: tester (PID ",
         "UTC",
-        "Hooks:      1 running",
-        "Trash:      1 recoverable folder",
+        "Hooks: 1 active",
+        "Trash: 1 ready",
         &format!("Recent undo: squash child ({id})"),
-        &format!("Next: {}", s.next_step_hint),
-        "Tip:  run `vwt switch` to pick a branch, or `vwt --help` for commands.",
+        &format!("Hint: {}", s.next_step_hint),
     ] {
         assert!(text.contains(expected), "missing {expected}: {text}");
     }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Read-only dispatch before startup can write repository metadata.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
@@ -203,6 +204,10 @@ pub(super) fn dispatch_dry_run(
                 c.purge_now,
                 c.confirm_kill,
             )?;
+            if let Some(h) = crate::display::human(policy) {
+                render_w1::removing(h, &r);
+                return Ok(());
+            }
             show(policy, r, |r| {
                 render_w4::planned(&r.planned_resources);
                 format_remove_dry_run_human(&r)

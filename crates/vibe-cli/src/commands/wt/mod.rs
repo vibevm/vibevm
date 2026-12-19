@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Vibe-specific post-init work; Git, slots and approvals stay in `vibe-wt`.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
@@ -81,7 +82,19 @@ fn mutation_cwd(
 }
 
 pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
-    run_inner(ctx, args, offline).map_err(sanitize_wt_anyhow)
+    let result = run_inner(ctx, args, offline);
+    if !ctx.is_json()
+        && !ctx.is_plain()
+        && !ctx.is_quiet()
+        && !ctx.is_unattended()
+        && let Err(e) = &result
+        && !crate::exit_code::is_cancelled(e)
+        && let Some(wt) = e.downcast_ref::<WtError>()
+        && vibe_wt::display::print_terminal_error(wt, &[])
+    {
+        return Ok(1);
+    }
+    result.map_err(sanitize_wt_anyhow)
 }
 
 pub(crate) fn sanitize_wt_anyhow(err: anyhow::Error) -> anyhow::Error {

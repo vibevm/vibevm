@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -159,6 +160,8 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
             if policy == DisplayPolicy::Json {
                 commits.extend(batch);
             } else if policy != DisplayPolicy::Quiet {
+                let mut rows = vec![];
+                let mut printer = crate::display::human(policy);
                 for row in batch {
                     let mut labels = vec![];
                     if let Some(decs) = refs.by_oid.get(&row.oid) {
@@ -180,7 +183,22 @@ pub(super) fn log(root: &Path, a: LogArgs, policy: DisplayPolicy) -> WtResult<()
                             })
                             .collect();
                     }
-                    println!("{}", format_log_line(&row, &labels, width));
+                    if printer.is_some() {
+                        rows.push(vec![
+                            format!("{:.7}", row.oid),
+                            chrono::DateTime::from_timestamp(row.author_timestamp, 0)
+                                .map(|d| d.date_naive().to_string())
+                                .unwrap_or_default(),
+                            row.author_name,
+                            row.subject,
+                            labels.join(", "),
+                        ]);
+                    } else {
+                        println!("{}", format_log_line(&row, &labels, width));
+                    }
+                }
+                if let Some(h) = &mut printer {
+                    h.table(&["HASH", "DATE", "AUTHOR", "SUBJECT", "REFS"], &rows)
                 }
             }
             true

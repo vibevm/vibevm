@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Single-remote CLI operations and display-only URL filtering.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -239,6 +240,15 @@ pub(crate) fn pull(path: &Path, c: PullArgs, offline: bool, policy: DisplayPolic
             .conflict_paths
             .first()
             .map_or_else(|| "<path>".into(), |s| safe_text(s));
+        if let Some(mut h) = crate::display::human(policy) {
+            h.paragraph(
+                "",
+                &format!("Pull halted ({mode}): conflicts in {files}"),
+                2,
+            );
+            h.paragraph("Resolve: ",&format!("`vwt conflicts resolve {first}` then `vwt conflicts continue`, or `vwt conflicts abort`"),9);
+            return Ok(());
+        }
         println!("Pull halted on conflict ({mode}): conflict in {files}");
         println!(
             "Resolve: vwt conflicts resolve {first} … · then: vwt conflicts continue · or: vwt conflicts abort"

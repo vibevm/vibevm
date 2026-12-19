@@ -13,6 +13,9 @@ fn run(mut argv: Vec<OsString>, env: &WtEnv, json_err: &mut bool) -> WtResult<i3
     *json_err = false;
     let has_json = |slice: &[OsString]| slice.iter().any(|a| a.as_encoded_bytes() == b"--json");
     let args = &argv[1..];
+    if vibe_wt::display::terminal_help(args, "vwt") {
+        return Ok(0);
+    }
     if let Some(i) = agent_index(args) {
         *json_err = has_json(&args[..i]);
         forward(&args[..i], &args[i + 1..], env)?;
@@ -99,7 +102,9 @@ fn run(mut argv: Vec<OsString>, env: &WtEnv, json_err: &mut bool) -> WtResult<i3
                     serde_json::json!({"ok":false,"error":err.to_string().trim()})
                 );
             } else {
-                let _ = err.print();
+                if !vibe_wt::display::terminal_parse_error(args, err.kind()) {
+                    let _ = err.print();
+                }
             }
             return Ok(2);
         }
@@ -125,6 +130,14 @@ fn main() {
         Ok(code) => code,
         Err(WtError::CommandExit { code, .. }) => code.unwrap_or(1),
         Err(err) => {
+            if !json_err
+                && vibe_wt::display::print_terminal_error(
+                    &err,
+                    &std::env::args_os().skip(1).collect::<Vec<_>>(),
+                )
+            {
+                std::process::exit(1)
+            }
             let rendered = vibe_wt::display::format_user_error(&err);
             if json_err {
                 eprintln!("{}", serde_json::json!({"ok":false,"error":rendered}));

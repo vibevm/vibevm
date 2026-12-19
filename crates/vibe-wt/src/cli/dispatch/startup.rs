@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Cache-only and repository-independent entry points precede recovery.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
@@ -126,6 +127,10 @@ pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()>
                 .map_err(|e| WtError::io(".", e))?,
         };
         let s = crate::ops_inspect::run_status(&cwd, env, None)?;
+        if let Some(h) = crate::display::human(crate::display::interactive_policy(env)) {
+            super::terminal::status(h, &s);
+            return Ok(());
+        }
         let name = safe_text(s.repo_name.as_deref().unwrap_or("-"));
         if !s.in_repository {
             println!("Not inside a Git repository.");

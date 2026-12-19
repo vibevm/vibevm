@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! History commands and interactive replay lifecycle.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -76,10 +77,25 @@ pub struct DropArgs {
     pub dry_run: bool,
 }
 
-fn evidence(path: &Path, parent: &str, pushed: &[String], children: &[String]) {
+fn evidence(
+    policy: DisplayPolicy,
+    path: &Path,
+    parent: &str,
+    pushed: &[String],
+    children: &[String],
+) {
     for name in pushed {
         let name = name.strip_prefix("refs/remotes/").unwrap_or(name);
-        println!("Warning: pushed to {}", safe_text(name));
+        if let Some(mut h) = crate::display::human(policy) {
+            h.label(
+                crate::display::Role::Warning,
+                "vwt warning: ",
+                &format!("Pushed to {name}"),
+                13,
+            )
+        } else {
+            println!("Warning: pushed to {}", safe_text(name));
+        }
     }
     if children.is_empty() {
         return;
@@ -141,6 +157,43 @@ fn history(
     let noun = noun(count);
     let before = &r.before_oid[..7];
     let after = &r.after_oid[..7];
+    if let Some(mut h) = crate::display::human(p) {
+        let a = h.arrow();
+        let summary = if let Some((mode, _)) = &reset {
+            let verb = if r.dry_run { "Would reset" } else { "Reset" };
+            format!(
+                "{verb} {branch} ({before} {a} {after}, {})",
+                format!("{mode:?}").to_lowercase()
+            )
+        } else {
+            let verb = match (pick, r.dry_run) {
+                (true, true) => "Would cherry-pick",
+                (true, false) => "Cherry-picked",
+                (false, true) => "Would revert",
+                _ => "Reverted",
+            };
+            let delta = if r.dry_run {
+                String::new()
+            } else {
+                format!(" ({before} {a} {after})")
+            };
+            format!("{verb} {count} {noun} on {branch}{delta}")
+        };
+        evidence(p, path, &branch, &r.pushed_refs, &r.aligned_children);
+        if r.shelf_id.is_some() {
+            h.paragraph(
+                "",
+                if r.dry_run {
+                    "Would save working tree changes to a shelf."
+                } else {
+                    "Working tree changes saved to a shelf."
+                },
+                2,
+            )
+        }
+        h.finish(&summary, !r.dry_run);
+        return Ok(());
+    }
     if let Some((mode, _)) = reset {
         let mode = format!("{mode:?}").to_lowercase();
         if r.dry_run {
@@ -162,7 +215,7 @@ fn history(
         };
         println!("{verb} {count} {noun} {prep} {branch}{delta}");
     }
-    evidence(path, &branch, &r.pushed_refs, &r.aligned_children);
+    evidence(p, path, &branch, &r.pushed_refs, &r.aligned_children);
     if r.shelf_id.is_some() {
         println!("Working tree changes saved to shelf (restored by vwt undo)");
     }
@@ -294,7 +347,7 @@ fn render(
                 .into_iter()
                 .map(|b| b.branch)
                 .collect::<Vec<_>>();
-            evidence(path, &branch, &v.safety.pushed_refs, &children);
+            evidence(policy, path, &branch, &v.safety.pushed_refs, &children);
         }
         Executed(Completed {
             before_oid,
@@ -335,7 +388,7 @@ fn render(
                     println!("Rebased {branch}: {input} commits → {output}{extra}");
                 }
             }
-            evidence(path, &branch, &pushed_refs, &aligned_children);
+            evidence(policy, path, &branch, &pushed_refs, &aligned_children);
             println!("Undo: vwt undo");
         }
         Executed(HaltedConflict {

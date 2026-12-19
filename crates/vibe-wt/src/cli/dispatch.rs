@@ -1,8 +1,10 @@
+#![deny(unsafe_code)]
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 mod commands;
 pub(super) mod preview;
 mod render_w1;
+mod terminal;
 use render_w1::*;
 mod render_w2;
 mod render_w3;
@@ -376,7 +378,11 @@ fn dispatch(
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_remove_human(&report, footer);
+                if let Some(h) = crate::display::human(policy) {
+                    render_w1::removed(h, &report, footer)
+                } else {
+                    print_remove_human(&report, footer)
+                }
             }
             Ok(())
         }
@@ -441,7 +447,7 @@ fn dispatch(
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_merge_human(&report, footer);
+                print_merge_human(&report, footer, policy);
             }
             Ok(())
         }
@@ -457,7 +463,11 @@ fn dispatch(
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_df_table(&report);
+                if let Some(h) = crate::display::human(policy) {
+                    terminal::df(h, &report)
+                } else {
+                    print_df_table(&report);
+                }
             }
             Ok(())
         }

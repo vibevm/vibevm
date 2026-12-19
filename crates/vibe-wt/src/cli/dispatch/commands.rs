@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Command-specific adapters; mutation and verification stay in the domain handlers.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
@@ -179,7 +180,13 @@ pub(super) fn trash(
     use render_w2::*;
     let common = RepoContext::discover(cwd)?.git_common_dir;
     match c {
-        TrashSubcommand::Status => show(&trash_status(&common)?, p, print_trash_status_human),
+        TrashSubcommand::Status => show(&trash_status(&common)?, p, |v| {
+            if let Some(h) = crate::display::human(p) {
+                super::terminal::trash(h, v)
+            } else {
+                print_trash_status_human(v)
+            }
+        }),
         TrashSubcommand::Empty { wait, dry_run } => show(
             &trash_empty(&common, *wait, *dry_run)?,
             p,
@@ -244,7 +251,13 @@ pub(super) fn hooks(
             } else {
                 hook_status(common, run_id.as_deref())?
             };
-            show(&status, p, print_hooks_status_human)
+            show(&status, p, |v| {
+                if let Some(h) = crate::display::human(p) {
+                    super::terminal::hooks(h, v)
+                } else {
+                    print_hooks_status_human(v)
+                }
+            })
         }
         HooksSubcommand::Logs { run_id, follow } => {
             let repo = RepoContext::discover(cwd)?;
@@ -368,6 +381,25 @@ pub(super) fn step(
         }
         _ => crate::step::run(cwd, c, p)?,
     };
+    if let StepSubcommand::Promote {
+        branch, dry_run, ..
+    } = c
+        && let Some(mut h) = crate::display::human(p)
+    {
+        h.finish(
+            &format!(
+                "{} {} to the primary worktree.",
+                if *dry_run {
+                    "Would promote"
+                } else {
+                    "Promoted"
+                },
+                branch.as_deref().unwrap_or("the linked branch")
+            ),
+            !*dry_run && value["undo_id"].is_string(),
+        );
+        return Ok(());
+    }
     output(value, p)
 }
 pub(super) fn doctor(cwd: &Path, env: &WtEnv, policy: DisplayPolicy) -> WtResult<()> {
@@ -375,13 +407,29 @@ pub(super) fn doctor(cwd: &Path, env: &WtEnv, policy: DisplayPolicy) -> WtResult
     match policy {
         DisplayPolicy::Json => print_json(&report)?,
         DisplayPolicy::Quiet => (),
-        _ => print!("{}", report.human()),
+        _ => {
+            if let Some(h) = crate::display::human(policy) {
+                report.terminal(h)
+            } else {
+                print!("{}", report.human())
+            }
+        }
     }
     Ok(())
 }
 
 pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> WtResult<()> {
-    let report = crate::list::progressive_list(cwd, env, c, p, None)?;
+    let printer = crate::display::human(p);
+    let progress = if printer.is_some() {
+        DisplayPolicy::Quiet
+    } else {
+        p
+    };
+    let report = crate::list::progressive_list(cwd, env, c, progress, None)?;
+    if let Some(h) = printer {
+        super::terminal::list(h, &report);
+        return Ok(());
+    }
     for row in report["worktrees"].as_array().into_iter().flatten() {
         if !matches!(p, DisplayPolicy::Json | DisplayPolicy::Quiet) {
             let text = |key: &str| safe_text(row[key].as_str().unwrap_or("-"));

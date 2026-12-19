@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Invocation-wide output policy. Progress owns stderr only; stdout remains the result channel.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
@@ -258,3 +259,8 @@ pub fn count_noun(n: usize, singular: &str, plural: &str) -> String {
     let noun = if n == 1 { singular } else { plural };
     format!("{n} {noun}")
 }
+
+mod human;
+pub(crate) use human::{HumanPrinter, Role, human};
+mod interactive;
+pub use interactive::*;

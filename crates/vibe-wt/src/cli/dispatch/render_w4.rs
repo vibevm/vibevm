@@ -89,6 +89,10 @@ pub(super) fn prune(
     p: DisplayPolicy,
     footer: bool,
 ) -> WtResult<()> {
+    if let Some(h) = crate::display::human(p) {
+        terminal::prune(h, r, None, footer);
+        return Ok(());
+    }
     out(r, p, || {
         use crate::display::count_noun;
         let mut parts = vec![
@@ -174,6 +178,10 @@ pub(super) fn prune_with_branches(
         return print_json(&value);
     }
     if p == DisplayPolicy::Quiet {
+        return Ok(());
+    }
+    if let Some(h) = crate::display::human(p) {
+        terminal::prune(h, r, Some(branches), footer);
         return Ok(());
     }
     let action = if r.dry_run { "to prune" } else { "pruned" };

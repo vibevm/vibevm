@@ -135,6 +135,9 @@ fn message(what: &str, why: &str, fix: &str) -> String {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub fn format_user_error(err: &WtError) -> String {
+    explain(err, message)
+}
+pub(super) fn explain<T>(err: &WtError, message: fn(&str, &str, &str) -> T) -> T {
     use WtError::*;
     match err {
         WorktreeLeased {
@@ -276,7 +279,7 @@ pub fn format_user_error(err: &WtError) -> String {
             &format_exit_code(*code),
             "inspect hook output and `.vwt.toml`",
         ),
-        SafetyGate { gate, path, reason } => gate_message(gate, path, reason),
+        SafetyGate { gate, path, reason } => gate_message(gate, path, reason, message),
         DirtyWorktree { path, detail } => message(
             &format!("worktree `{}` has uncommitted changes", path.display()),
             &format!("modified or untracked: {detail}"),
@@ -361,7 +364,7 @@ pub fn format_user_error(err: &WtError) -> String {
     }
 }
 
-fn gate_message(gate: &str, path: &Path, reason: &str) -> String {
+fn gate_message<T>(gate: &str, path: &Path, reason: &str, message: fn(&str, &str, &str) -> T) -> T {
     let (what, fix) = match gate {
         "sibling-worktree" => {
             let (verb, detail) = reason

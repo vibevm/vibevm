@@ -18,7 +18,7 @@ def run(cmd, mode):
         termios.tcsetwinsize(fd, (24,80))
     out, err = [subprocess.PIPE if name in mode.split("--")[0] else fd for name, fd in zip('oe', slaves)]
     args = [exe] + [x for x in mode.split() if x.startswith('--')] + cmd.split()
-    r = subprocess.run(args, cwd=root / ".git" / "outside" if cmd == "doctor" else root, env={**env, **({'NO_COLOR':'1'} if mode=='NC' else {})},
+    r = subprocess.run(args, cwd=root / ".git" / "outside" if cmd == "doctor" and mode != "TTY" else root, env={**env, **({'NO_COLOR':'1'} if mode=='NC' else {})},
                        stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=10)
     for fd in slaves:
         os.close(fd)
@@ -57,6 +57,22 @@ try:
         if record:
             expected[key] = actual
         assert actual == expected[key], (key, actual, expected[key])
+    if not record:
+        env["LC_ALL"] = "C.UTF-8"
+        for cmd, marker in [("status", b"Git operation:"), ("list", b"BRANCH"),
+                            ("df", b"TOTAL"), ("log", b"AUTHOR"),
+                            ("doctor", b"Found 0 leaks."),
+                            ("hooks status", b"No active hooks."),
+                            ("shelf list", b"No shelves or Git stashes."),
+                            ("agent --help", b"+wt=<name>"),
+                            ("move", b"vwt relocate"), ("moove", b"Unknown worktree command"),
+                            ("undo 9999", b"vwt error:")]:
+            status, out, err = run(cmd, "TTY")
+            assert marker in out + err, (cmd, status, out, err)
+            assert b"spec://" not in out + err and b"PROP-" not in out + err
+        env["TERM"] = "dumb"
+        status, out, err = run("status", "TTY")
+        assert status == 0 and b"\x1b" not in out + err and b"Git operation:" in out
     if record:
         path.write_text("{\n" + "".join(f"{k!r}: {v!r},\n" for k,v in expected.items()) + "}\n")
 finally:

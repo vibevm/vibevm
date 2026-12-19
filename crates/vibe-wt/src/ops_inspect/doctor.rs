@@ -1,6 +1,8 @@
+#![deny(unsafe_code)]
 //! Diagnose the local filesystem, prospective hydration and VibeVM store placement.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod terminal;
 use crate::{
     RepoContext, ResolvedConfig, WtEnv, WtError, WtResult,
     display::safe_text,

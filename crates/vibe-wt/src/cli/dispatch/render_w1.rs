@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
@@ -116,7 +117,7 @@ pub(super) fn print_remove_human(r: &RemoveReport, footer: bool) {
         println!("Undo: vwt undo")
     }
 }
-pub(super) fn print_merge_human(r: &MergeReport, footer: bool) {
+pub(super) fn print_merge_human(r: &MergeReport, footer: bool, policy: DisplayPolicy) {
     let mut lines = vec![format!(
         "Merged {} -> {} ({:.8} -> {:.8})",
         r.source_branch, r.target_branch, r.old_target_oid, r.new_target_oid
@@ -148,6 +149,18 @@ pub(super) fn print_merge_human(r: &MergeReport, footer: bool) {
         None,
         None,
     );
+    if let Some(mut h) = crate::display::human(policy) {
+        let a = h.arrow();
+        h.block(&lines[1..]);
+        h.finish(
+            &format!(
+                "Merged {} {a} {} ({:.7} {a} {:.7})",
+                r.source_branch, r.target_branch, r.old_target_oid, r.new_target_oid
+            ),
+            footer && r.undo_id.is_some(),
+        );
+        return;
+    }
     for l in lines {
         println!("{}", safe_text(&l))
     }
@@ -327,7 +340,13 @@ pub(super) fn run_and_render_df(
     match policy {
         DisplayPolicy::Json => print_json(&report)?,
         DisplayPolicy::Quiet => (),
-        _ => print_df_table(&report),
+        _ => {
+            if let Some(h) = crate::display::human(policy) {
+                super::terminal::df(h, &report)
+            } else {
+                print_df_table(&report)
+            }
+        }
     }
     Ok(())
 }
@@ -450,3 +469,6 @@ pub(super) fn print_for_each(report: &ForEachReport) {
         );
     }
 }
+
+mod removal;
+pub(super) use removal::{removed, removing};

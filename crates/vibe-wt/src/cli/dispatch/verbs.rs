@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Canonical worktree verbs share the domain operations with legacy steps.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
@@ -185,7 +186,13 @@ pub(super) fn status(
             crate::run_status(cwd, env, c.target.as_deref())?
         },
         p,
-        render_w3::print_status_human,
+        |r| {
+            if let Some(h) = crate::display::human(p) {
+                super::terminal::status(h, r)
+            } else {
+                render_w3::print_status_human(r)
+            }
+        },
     )
 }
 pub(super) fn undo(
@@ -207,6 +214,12 @@ pub(super) fn undo(
             consent,
         )?,
         p,
-        render_w3::print_undo_human,
+        |r| {
+            if let Some(h) = crate::display::human(p) {
+                super::terminal::undo(h, r)
+            } else {
+                render_w3::print_undo_human(r)
+            }
+        },
     )
 }

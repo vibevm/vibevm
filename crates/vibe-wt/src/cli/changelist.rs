@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Named changelist CLI with read-only live inspection.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -257,6 +258,34 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             serde_json::to_string_pretty(&output).map_err(|e| invalid(e.to_string()))?
         );
     } else {
+        if action.is_none()
+            && let Some(mut h) = crate::display::human(policy)
+        {
+            h.paragraph("", &format!("{place_id}: {branch}"), 2);
+            h.section();
+            let rows = view
+                .lists
+                .iter()
+                .map(|l| {
+                    vec![
+                        name(l).to_owned(),
+                        if l.id == view.active_id {
+                            "active".into()
+                        } else {
+                            String::new()
+                        },
+                        l.paths.len().to_string(),
+                    ]
+                })
+                .collect::<Vec<_>>();
+            h.table(&["CHANGELIST", "STATE", ">FILES"], &rows);
+            for l in &view.lists {
+                for path in &l.paths {
+                    h.paragraph(&format!("{}: ", name(l)), path, 4)
+                }
+            }
+            return Ok(());
+        }
         println!("{place_id} : {}", safe_text(&branch));
         if let (Some(action), Some(list)) = (action, affected) {
             let verb = match action {

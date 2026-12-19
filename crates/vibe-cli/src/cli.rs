@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Command-line argument schema.
 //!
 //! Spec: `VIBEVM-SPEC.md` §9.1.
@@ -358,6 +359,10 @@ impl Cli {
     #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary")]
     pub(crate) fn parse_invocation(terminal_vocabulary: bool) -> (Self, bool) {
         let args: Vec<_> = std::env::args_os().collect();
+        let wt = args.get(1).is_some_and(|a| a == "wt");
+        if wt && vibe_wt::display::terminal_help(&args[2..], "vibe wt") {
+            std::process::exit(0)
+        }
         // Clap normally quotes rejected tokens. The secrets and tg surfaces must never
         // reproduce a mistakenly supplied value, including malformed invocations.
         let language = crate::commands::tg_i18n::current_lang();
@@ -386,6 +391,9 @@ impl Cli {
                 clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
             ) {
                 usage::exit(error, &args, terminal_vocabulary);
+            }
+            if wt && !json && vibe_wt::display::terminal_parse_error(&args[2..], error.kind()) {
+                std::process::exit(2)
             }
             if let Some(surface) = surface {
                 let message = usage::render_protected(&error, surface, language);

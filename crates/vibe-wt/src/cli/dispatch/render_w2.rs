@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Human output for canonical commands; JSON preserves domain reports.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
@@ -200,6 +201,30 @@ pub(super) fn print_approvals_report(
     r: &crate::ops_inspect::ApprovalsReport,
     p: DisplayPolicy,
 ) -> WtResult<()> {
+    if let Some(mut h) = crate::display::human(p) {
+        let count = r.projects.values().map(|cmds| cmds.len()).sum();
+        for (project, cmds) in &r.projects {
+            h.paragraph("Project: ", project, 9);
+            for cmd in cmds {
+                h.paragraph("  ", cmd, 4)
+            }
+        }
+        let verb = match r.action.as_str() {
+            "revoke" => "Revocation complete. Still approved:",
+            "add" => "Approval complete. Now approved:",
+            "clear" => "Approvals cleared. Remaining:",
+            _ => "Recorded",
+        };
+        h.finish(
+            &format!(
+                "{verb} {} across {}.",
+                crate::display::count_noun(count, "command", "commands"),
+                crate::display::count_noun(r.projects.len(), "project", "projects")
+            ),
+            false,
+        );
+        return Ok(());
+    }
     show(r, p, |r| {
         println!(
             "Approvals ({}): {}",
