@@ -1,0 +1,366 @@
+#![deny(unsafe_code)]
+use super::{
+    contribution::{EditorShellContribution, StatusDropOrder as DropAt, StatusSegment},
+    glyphs::ChromeGlyphs,
+    marks::{Mark, describe_char_for_status},
+};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::{
+        settings::page_prefs::StatusBarMode,
+        theme::{Theme, Tier},
+    },
+};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
+use unicode_width::UnicodeWidthStr;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusClickTarget {
+    GotoLine,
+    Stats,
+    CycleMode,
+    SelectMode(usize),
+    WidthMinus,
+    WidthPlus,
+    WidthSlider,
+    CustomAction(&'static str),
+}
+use StatusClickTarget as Target;
+
+#[derive(Default, Debug)]
+pub(crate) struct StatusHitPlan {
+    pub hits: Vec<(Rect, Target)>,
+}
+impl StatusHitPlan {
+    pub fn hit_test(&self, x: u16, y: u16) -> Option<Target> {
+        self.hits
+            .iter()
+            .find(|(rect, _)| rect.contains((x, y).into()))
+            .map(|(_, target)| *target)
+    }
+}
+
+/// One-based position and optional (current, total) heading from the editor's
+/// cached outline. Notices are supplied only for the event that raised them.
+pub(crate) struct StatusBar<'a> {
+    pub mode: StatusBarMode,
+    pub lang: UiLang,
+    pub glyphs: ChromeGlyphs,
+    pub line: usize,
+    pub column: usize,
+    pub heading: Option<(usize, usize)>,
+    pub words: usize,
+    pub selected_words: Option<usize>,
+    /// UTF-16 units, limit and unsupported items.
+    pub telegram: Option<(usize, usize, usize)>,
+    pub encoding: &'a str,
+    pub eol: &'a str,
+    pub show_all: bool,
+    pub no_wrap: bool,
+    pub unlocked: bool,
+    pub width: u16,
+    pub effective_width: u16,
+    pub chrome_hint: Option<&'a str>,
+    pub transient_notice: Option<&'a str>,
+    pub char_under_caret: Option<char>,
+}
+
+struct Part {
+    text: String,
+    target: Option<Target>,
+}
+#[derive(Default)]
+struct Run(Vec<Part>);
+impl Run {
+    fn add(&mut self, text: impl Into<String>, target: Option<Target>) {
+        self.0.push(Part {
+            text: text.into(),
+            target,
+        });
+    }
+    fn width(&self) -> usize {
+        self.0.iter().map(|p| p.text.width()).sum()
+    }
+    fn segment(&mut self, sep: &str, text: impl Into<String>, target: Option<Target>) {
+        if !self.0.is_empty() {
+            self.add(sep, None);
+        }
+        self.add(text, target);
+    }
+    fn paint(
+        self,
+        area: Rect,
+        ink: Style,
+        muted: Style,
+        buf: &mut Buffer,
+        plan: &mut StatusHitPlan,
+    ) {
+        let mut x = area.x;
+        for Part { text, target } in self.0 {
+            let (end, _) = buf.set_stringn(
+                x,
+                area.y,
+                &text,
+                usize::from(area.right() - x),
+                if target.is_some() { ink } else { muted },
+            );
+            if let Some(target) = target.filter(|_| end > x) {
+                plan.hits.push((Rect::new(x, area.y, end - x, 1), target));
+            }
+            x = end;
+            if x >= area.right() {
+                break;
+            }
+        }
+    }
+}
+
+impl StatusBar<'_> {
+    fn message(&self, tier: Tier) -> Option<String> {
+        if let Some(text) = self.transient_notice.or(self.chrome_hint) {
+            return Some(text.into());
+        }
+        let ch = self.char_under_caret?;
+        (tier == Tier::T0 && ch != ' ' && Mark::of(ch).is_some())
+            .then(|| describe_char_for_status(ch, self.lang))
+    }
+
+    fn left(&self, stage: Option<DropAt>, tight: bool, available: usize) -> Run {
+        let mut out = Run::default();
+        let l = self.lang;
+        let quiet = self.mode == StatusBarMode::Quiet;
+        let sep = if tight {
+            " "
+        } else if self.glyphs.mono {
+            " | "
+        } else {
+            " · "
+        };
+        if !quiet
+            && stage < Some(DropAt::Section)
+            && let Some((n, m)) = self.heading
+            && m > 0
+        {
+            out.add(
+                format!(
+                    "{} {n} {} {m}",
+                    l.tr("Heading", "Заголовок"),
+                    l.tr("of", "из")
+                ),
+                None,
+            );
+        }
+        let position = if quiet || stage >= Some(DropAt::Position) {
+            format!("{}:{}", self.line, self.column)
+        } else {
+            format!(
+                "{} {}, {} {}",
+                l.tr("Line", "Строка"),
+                self.line,
+                l.tr("Col", "столбец"),
+                self.column
+            )
+        };
+        out.segment(sep, position, Some(Target::GotoLine));
+        let selected = self
+            .selected_words
+            .map(|n| format!("{n} {} ", l.tr("of", "из")))
+            .unwrap_or_default();
+        out.segment(
+            sep,
+            format!("{}: {selected}{}", l.tr("Words", "Слов"), self.words),
+            Some(Target::Stats),
+        );
+        if !quiet {
+            if let Some((units, limit, count)) = self.telegram {
+                let meter = if tight {
+                    format!("UTF-16:{units}/{limit} !{count}")
+                } else {
+                    format!(
+                        "UTF-16: {units} / {limit}{sep}{}: {count}",
+                        l.tr("not for Telegram", "не для Telegram")
+                    )
+                };
+                out.segment(sep, meter, None);
+            }
+            if stage < Some(DropAt::Encoding) {
+                out.segment(sep, format!("{}{sep}{}", self.encoding, self.eol), None);
+            }
+        }
+        let nowrap = l.tr("no wrap", "без переноса");
+        let unlocked = l.tr("unlocked", "замок открыт");
+        let flags = usize::from(self.show_all) * 6
+            + usize::from(self.no_wrap) * (nowrap.width() + 1)
+            + usize::from(self.unlocked) * (unlocked.width() + 1);
+        let abbreviate = tight && out.width() + flags > available;
+        if self.show_all {
+            out.segment(
+                sep,
+                format!("{} {}", self.glyphs.paragraph, l.tr("all", "все")),
+                None,
+            );
+        }
+        if self.no_wrap {
+            out.segment(
+                sep,
+                if abbreviate {
+                    l.tr("nowrap", "без пер.")
+                } else {
+                    nowrap
+                },
+                None,
+            );
+        }
+        if self.unlocked {
+            out.segment(
+                sep,
+                if abbreviate {
+                    self.glyphs.unlocked
+                } else {
+                    unlocked
+                },
+                None,
+            );
+        }
+        out
+    }
+
+    /// A Modes segment contains space-separated choices and the active label
+    /// in compact. Other segments use their registry action and compact text.
+    fn right(&self, stage: Option<DropAt>, segments: &[StatusSegment]) -> Run {
+        let mut out = Run::default();
+        let quiet = self.mode == StatusBarMode::Quiet;
+        let g = self.glyphs;
+        for s in segments {
+            let compact = quiet || stage >= Some(s.order);
+            if s.order == DropAt::Modes {
+                if compact {
+                    if let Some(active) = &s.compact {
+                        let label = if quiet {
+                            active.clone()
+                        } else {
+                            format!("{active} {}", g.list)
+                        };
+                        out.segment("  ", label, Some(Target::CycleMode));
+                    }
+                } else {
+                    for (i, label) in s.label.split_whitespace().enumerate() {
+                        out.segment(" ", label, Some(Target::SelectMode(i)));
+                    }
+                }
+            } else {
+                let label = if compact {
+                    s.compact
+                        .as_ref()
+                        .or_else(|| (s.order == DropAt::Never).then_some(&s.label))
+                } else {
+                    Some(&s.label)
+                };
+                if let Some(label) = label {
+                    out.segment("  ", label, s.action.map(Target::CustomAction));
+                }
+            }
+        }
+        if !quiet {
+            let width = if self.effective_width < self.width {
+                format!("{} ({})", self.width, self.effective_width)
+            } else {
+                self.width.to_string()
+            };
+            // Locked arrows focus the control; only unlocked arrows change size.
+            let arrow = |action| {
+                Some(if self.unlocked {
+                    action
+                } else {
+                    Target::WidthSlider
+                })
+            };
+            out.segment("  ", g.left, arrow(Target::WidthMinus));
+            out.add(" ", None);
+            if stage.is_none() {
+                let rail = g.slider.repeat(2);
+                out.add(
+                    format!("{rail}{}{rail}", g.thumb),
+                    Some(Target::WidthSlider),
+                );
+            } else {
+                out.add(&width, Some(Target::WidthSlider));
+            }
+            out.add(" ", None);
+            out.add(g.right, arrow(Target::WidthPlus));
+            if stage.is_none() {
+                out.add(" ", None);
+                out.add(width, Some(Target::WidthSlider));
+            }
+        }
+        out
+    }
+}
+
+pub(crate) fn draw_status_bar(
+    area: Rect,
+    state: &StatusBar<'_>,
+    contribution: &dyn EditorShellContribution,
+    theme: &Theme,
+    buf: &mut Buffer,
+) -> StatusHitPlan {
+    let mut plan = StatusHitPlan::default();
+    let mut area = area.intersection(buf.area);
+    if area.is_empty() {
+        return plan;
+    }
+    area.height = 1;
+    let (surface, muted) = match state.mode {
+        StatusBarMode::Word => (
+            theme.ribbon_band(),
+            theme.chrome_muted_on(theme.ribbon_band()),
+        ),
+        StatusBarMode::Quiet => (theme.canvas(), theme.canvas_secondary_style()),
+    };
+    let ink = theme.editor_text_on(surface);
+    for x in area.x..area.right() {
+        buf[(x, area.y)].reset();
+        buf[(x, area.y)].set_style(surface);
+    }
+    let available = usize::from(area.width);
+    if let Some(message) = state.message(theme.tier()) {
+        buf.set_stringn(area.x, area.y, message, available, ink);
+        return plan;
+    }
+    let segments = contribution.status_segments();
+    for stage in [
+        None,
+        Some(DropAt::Width),
+        Some(DropAt::Encoding),
+        Some(DropAt::Modes),
+        Some(DropAt::Section),
+        Some(DropAt::Position),
+    ] {
+        let right = state.right(stage, &segments);
+        let gap = usize::from(!right.0.is_empty());
+        let mut left = state.left(stage, false, available);
+        if left.width() + gap + right.width() > available {
+            if state.mode != StatusBarMode::Quiet && stage != Some(DropAt::Position) {
+                continue;
+            }
+            left = state.left(stage, true, available);
+        }
+        if left.width() + gap + right.width() <= available {
+            let width = right.width() as u16;
+            right.paint(
+                Rect::new(area.right() - width, area.y, width, 1),
+                ink,
+                muted,
+                buf,
+                &mut plan,
+            );
+        }
+        left.paint(area, ink, muted, buf, &mut plan);
+        break;
+    }
+    plan
+}
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod status_tests;

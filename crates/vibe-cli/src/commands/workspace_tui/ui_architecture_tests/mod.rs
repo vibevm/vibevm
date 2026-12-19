@@ -22,6 +22,7 @@ fn owned(path: &str, rule: &str) -> bool {
     }
     if rule == "MC_KEYBAR" {
         return path == "src/commands/tree/tui/ui/system/hint_bar.rs"
+            || path == "src/commands/tree/tui/ui/editor_chrome/keybar.rs"
             || path.starts_with("src/commands/tree/tui/ui/markdown_editor/")
             || path
                 .strip_prefix("src/commands/workspace_tui/")

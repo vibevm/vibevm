@@ -16,9 +16,12 @@ pub(crate) mod glyphs;
 pub(crate) mod height_plan;
 
 pub(crate) mod contribution;
+pub(crate) mod keybar;
 pub(crate) mod marks;
 pub(crate) mod scroll;
 pub(crate) mod sheet;
+pub(crate) mod stats_modal;
+pub(crate) mod status_bar;
 pub(crate) mod wrap_rules;
 
 use crate::commands::tree::tui::settings::page_prefs::SpecialChars;

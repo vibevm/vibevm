@@ -1,0 +1,302 @@
+#![deny(unsafe_code)]
+use super::super::{
+    contribution::{KeybarSlot, WrapPolicy},
+    keybar::draw_keybar,
+    stats_modal::*,
+};
+use super::*;
+use crate::commands::tree::tui::{settings::page_prefs::IconSet, theme::PaletteName};
+
+struct Editor(bool);
+impl EditorShellContribution for Editor {
+    fn wrap_policy(&self) -> WrapPolicy {
+        if self.0 {
+            WrapPolicy::Prose
+        } else {
+            WrapPolicy::Code {
+                continuation_indent: 4,
+            }
+        }
+    }
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        if self.0 {
+            vec![StatusSegment {
+                label: "Чтение Живой Исходник Рядом".into(),
+                compact: Some("Живой".into()),
+                order: DropAt::Modes,
+                action: None,
+            }]
+        } else {
+            vec![
+                StatusSegment {
+                    label: "Rust".into(),
+                    compact: None,
+                    order: DropAt::Never,
+                    action: Some("language"),
+                },
+                StatusSegment {
+                    label: "пробелы: 4".into(),
+                    compact: None,
+                    order: DropAt::Encoding,
+                    action: None,
+                },
+            ]
+        }
+    }
+    fn keybar_slots(&self) -> Vec<KeybarSlot> {
+        if !self.0 {
+            return vec![];
+        }
+        vec![
+            KeybarSlot {
+                number: 3,
+                label: "Режим".into(),
+                action: "mode",
+            },
+            KeybarSlot {
+                number: 4,
+                label: "Рядом".into(),
+                action: "split",
+            },
+        ]
+    }
+}
+fn theme(tier: Tier) -> Theme {
+    Theme::new(PaletteName::MisanthropicDark, tier)
+}
+fn state() -> StatusBar<'static> {
+    StatusBar {
+        mode: StatusBarMode::Word,
+        lang: UiLang::Ru,
+        glyphs: ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false),
+        line: 3,
+        column: 12,
+        heading: Some((1, 4)),
+        words: 98,
+        selected_words: None,
+        telegram: None,
+        encoding: "UTF-8",
+        eol: "LF",
+        show_all: false,
+        no_wrap: false,
+        unlocked: true,
+        width: 78,
+        effective_width: 78,
+        chrome_hint: None,
+        transient_notice: None,
+        char_under_caret: None,
+    }
+}
+fn text(buf: &Buffer) -> String {
+    buf.content.iter().map(|c| c.symbol()).collect()
+}
+fn render(w: u16, s: &StatusBar<'_>, markdown: bool) -> (String, StatusHitPlan) {
+    let area = Rect::new(4, 7, w, 1);
+    let mut buf = Buffer::empty(area);
+    let plan = draw_status_bar(
+        area,
+        s,
+        &Editor(markdown),
+        &theme(if s.glyphs.mono { Tier::T0 } else { Tier::T3 }),
+        &mut buf,
+    );
+    (text(&buf), plan)
+}
+#[test]
+fn exact_degradation_order() {
+    for (width, step) in [
+        (160, 0),
+        (120, 0),
+        (119, 1),
+        (113, 2),
+        (100, 3),
+        (80, 4),
+        (64, 4),
+        (61, 5),
+    ] {
+        let (row, _) = render(width, &state(), true);
+        for (i, label) in ["━━●━━", "UTF-8", "Чтение", "Заголовок", "Строка"]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(row.contains(label), i >= step, "{width}: {row}");
+        }
+        for label in [
+            "Слов: 98",
+            "замок открыт",
+            if step == 5 {
+                "3:12"
+            } else {
+                "столбец 12"
+            },
+            if step == 0 { "▸ 78" } else { "◂ 78 ▸" },
+            if step >= 3 {
+                "Живой ▾"
+            } else {
+                "Живой Исходник"
+            },
+        ] {
+            assert!(row.contains(label), "{width}: {row}");
+        }
+    }
+}
+#[test]
+fn quiet_flags_and_source() {
+    let mut s = state();
+    s.mode = StatusBarMode::Quiet;
+    s.unlocked = false;
+    s.selected_words = Some(45);
+    let (row, plan) = render(80, &s, false);
+    assert_eq!(row.trim_end_matches("Rust").trim(), "3:12 · Слов: 45 из 98");
+    assert_eq!(plan.hit_test(83, 7), Some(Target::CustomAction("language")));
+    s.unlocked = true;
+    s.no_wrap = true;
+    s.show_all = true;
+    let row = render(80, &s, true).0;
+    assert!(row.contains("¶ все · без переноса · замок открыт"));
+    assert!(row.ends_with("Живой"));
+}
+#[test]
+fn telegram_and_clamped_width() {
+    let mut s = state();
+    s.telegram = Some((870, 1024, 2));
+    s.effective_width = 60;
+    let row = render(180, &s, true).0;
+    assert!(row.contains("UTF-16: 870 / 1024 · не для Telegram: 2"));
+    assert!(row.ends_with("78 (60)"));
+    let row = render(64, &s, true).0;
+    for label in ["3:12", "Слов: 98", "UTF-16", "870", "1024", "замок открыт"] {
+        assert!(row.contains(label), "{row}");
+    }
+}
+#[test]
+fn overrides_hide_hits() {
+    let mut s = state();
+    s.char_under_caret = Some('\u{a0}');
+    s.glyphs = ChromeGlyphs::for_config(Tier::T0, IconSet::Full, false);
+    for (hint, notice, expected) in [
+        (None, None, "U+00A0 неразрывный пробел"),
+        (Some("Жирный · Ctrl+B"), None, "Жирный · Ctrl+B"),
+        (Some("Ширина"), Some("Сохранено"), "Сохранено"),
+    ] {
+        s.chrome_hint = hint;
+        s.transient_notice = notice;
+        let (row, plan) = render(80, &s, true);
+        assert_eq!(row.trim(), expected);
+        assert!(plan.hits.is_empty());
+    }
+}
+#[test]
+fn hit_rects_match_cells_and_lock() {
+    let mut s = state();
+    let (row, plan) = render(160, &s, true);
+    for (needle, target) in [
+        ("Строка 3, столбец 12", Target::GotoLine),
+        ("Слов: 98", Target::Stats),
+        ("Живой", Target::SelectMode(1)),
+        ("◂", Target::WidthMinus),
+        ("━━●━━", Target::WidthSlider),
+        ("▸", Target::WidthPlus),
+    ] {
+        let x = 4 + row[..row.find(needle).unwrap()].width() as u16;
+        for col in x..x + needle.width() as u16 {
+            assert_eq!(plan.hit_test(col, 7), Some(target));
+        }
+        assert_eq!(plan.hit_test(x, 8), None);
+        assert_eq!(plan.hit_test(x - 1, 7), None);
+    }
+    s.unlocked = false;
+    let (_, plan) = render(64, &s, true);
+    assert!(plan.hits.iter().any(|(_, t)| *t == Target::CycleMode));
+    assert_eq!(plan.hit_test(67, 7), Some(Target::WidthSlider));
+}
+#[test]
+fn stats_unicode_and_paragraphs() {
+    assert_eq!(DocumentStats::compute("", None), DocumentStats::default());
+    let s = DocumentStats::compute("Привет мир\r\nHello\r\n\r\nWorld", Some("мир Hello"));
+    assert_eq!(
+        s,
+        DocumentStats {
+            words: 4,
+            selected_words: Some(2),
+            chars_with_spaces: 20,
+            chars_without_spaces: 19,
+            paragraphs: 2,
+            lines: 4,
+            reading_minutes: 1
+        }
+    );
+    assert_eq!(
+        DocumentStats::compute(&"word ".repeat(201), None).reading_minutes,
+        2
+    );
+}
+#[test]
+fn m1_dialogs() {
+    for tier in [Tier::T3, Tier::T0] {
+        for (w, h) in [(120, 36), (80, 24)] {
+            let area = Rect::new(0, 0, w, h);
+            let t = theme(tier);
+            let mut buf = Buffer::empty(area);
+            let stats = StatsModal(DocumentStats::compute("Привет мир", Some("мир")));
+            let layout = stats.draw(area, UiLang::Ru, &t, &mut buf);
+            assert_eq!(layout.buttons.len(), 1);
+            let screen = text(&buf);
+            for label in [
+                "Статистика",
+                "Слова в выделении",
+                "Время чтения",
+                "1 мин",
+                "Закрыть",
+            ] {
+                assert!(screen.contains(label), "{screen}");
+            }
+            let mut buf = Buffer::empty(area);
+            let info = FileInfoModal {
+                path: "/docs/test.md",
+                encoding: "UTF-8",
+                eol: "CRLF",
+                byte_size: 1234,
+                words: 2,
+                lines: 1,
+            };
+            let layout = info.draw(area, UiLang::Ru, &t, &mut buf);
+            assert_eq!(layout.buttons.len(), 1);
+            let screen = text(&buf);
+            for label in [
+                "Сведения",
+                "/docs/test.md",
+                "UTF-8",
+                "CRLF",
+                "1234",
+                "Закрыть",
+            ] {
+                assert!(screen.contains(label), "{screen}");
+            }
+        }
+    }
+}
+#[test]
+fn shared_keybar() {
+    for md in [true, false] {
+        for lang in [UiLang::Ru, UiLang::En] {
+            let area = Rect::new(2, 23, 80, 1);
+            let mut buf = Buffer::empty(area);
+            let hits = draw_keybar(area, lang, &Editor(md), &theme(Tier::T3), &mut buf);
+            let row = text(&buf);
+            assert_eq!(row.matches(lang.tr("Close", "Закрыть")).count(), 1);
+            assert!(row.ends_with(lang.tr("F10: Close", "F10: Закрыть")));
+            assert!(!row.contains("Esc"));
+            assert!(row.contains(lang.tr("F9: Ribbon", "F9: Лента")));
+            assert_eq!(row.contains("F3: Режим"), md);
+            assert_eq!(row.contains("F4: Рядом"), md);
+            assert_eq!(
+                hits.iter()
+                    .find(|(r, _)| r.contains((81, 23).into()))
+                    .unwrap()
+                    .1,
+                10
+            );
+        }
+    }
+}
