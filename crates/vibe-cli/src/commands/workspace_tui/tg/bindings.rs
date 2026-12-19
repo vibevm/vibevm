@@ -35,7 +35,10 @@ fn live_shortcut_dispatch_and_label() {
         .iter()
         .map(|cell| cell.symbol())
         .collect::<String>();
-    assert!(text.contains("F12") && !text.contains("/ Filter"), "{text}");
+    assert!(
+        text.contains("F12: Filter") && !text.contains("/: Filter"),
+        "{text}"
+    );
     let key = KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE);
     state.handle(key, UiLang::En);
     assert!(state.filter_active);
@@ -107,6 +110,7 @@ impl TgState {
                         "/" => "filter",
                         "Tab" => "pane",
                         "q" => "quit",
+                        "?" => "help",
                         _ => return None,
                     },
                 ));
@@ -120,6 +124,7 @@ impl TgState {
             KeyCode::Char(c) => c.to_string(),
             KeyCode::F(2) => "F2".into(),
             KeyCode::Enter => "Enter".into(),
+            KeyCode::Tab => "Tab".into(),
             _ => return Some(key),
         };
         if let Some((group, name)) = Self::action_for(self.context_group(), &token) {

@@ -1,4 +1,14 @@
 //! Pure Network screen rendering: all state is loaded or captured before drawing.
+#![deny(unsafe_code)]
+use crate::commands::tree::tui::theme::Tier;
+use ui::system::{
+    activity::paint_loading,
+    cursor::{CursorState, paint_row_bg},
+    empty::EmptyState,
+    panel::{Panel, PanelGroup},
+    screen_frame::{ScreenFrame, StatusKind, paint_context_bar},
+    wrap::display,
+};
 mod details;
 mod footer;
 #[cfg(test)]
@@ -17,12 +27,7 @@ use ratatui_core::{
     text::{Line, Span},
     widgets::Widget,
 };
-use ratatui_widgets::{
-    block::Block,
-    borders::BorderType,
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 
 #[cfg(test)]
 pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
@@ -44,37 +49,52 @@ pub(super) fn draw_with_hits(
     lang: UiLang,
     hits: &mut ui::hit_map::HitMap,
 ) {
-    Clear.render(area, buf);
-    buf.set_style(area, theme.panel());
-    let [body, footer_area] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
-    let [filter, body] = Layout::vertical([
-        Constraint::Length(u16::from(state.filter_active || !state.filter.is_empty())),
-        Constraint::Min(0),
-    ])
-    .areas(body);
-    if filter.height > 0 {
-        Paragraph::new(Line::styled(
-            format!(
-                " {} {}: {}  {}",
-                state.shortcut("filter", "/"),
-                lang.tr("Filter", "Фильтр"),
-                data::label(&state.filter),
-                lang.tr("Esc clear", "Esc очистить").replace(
-                    "Esc",
-                    &if state.filter_active {
-                        "Esc".to_owned()
-                    } else {
-                        state.shortcut("clear.filter", "Esc")
-                    }
-                )
-            ),
-            theme.key(),
-        ))
-        .render(filter, buf);
+    let area = area.intersection(buf.area);
+    for y in area.y..area.bottom() {
+        for x in area.x..area.right() {
+            buf[(x, y)].reset();
+            buf[(x, y)].set_style(theme.panel());
+        }
     }
+    let frame = ScreenFrame::plan(area);
+    let body = frame.body;
+    let footer_area = frame.hints;
+    let filter = if state.filter_active || !state.filter.is_empty() {
+        format!(
+            "{} {}: {}  {} {}",
+            state.shortcut("filter", "/"),
+            lang.tr("Filter", "Фильтр"),
+            data::label(&state.filter),
+            if state.filter_active {
+                "Esc".into()
+            } else {
+                state.shortcut("clear.filter", "Esc")
+            },
+            lang.tr("clear", "очистить")
+        )
+    } else {
+        String::new()
+    };
+    let error = state.error.then(|| {
+        (
+            lang.tr("Could not load local state", "Не удалось загрузить данные"),
+            StatusKind::Error,
+            "",
+        )
+    });
+    paint_context_bar(
+        frame.context,
+        lang.tr("Network", "Сеть"),
+        &filter,
+        error,
+        theme,
+        buf,
+    );
     let [tree, context] = if body.width >= 110 {
-        Layout::horizontal([Constraint::Percentage(54), Constraint::Percentage(46)]).areas(body)
+        {
+            let panes = PanelGroup::split_horizontal(body, &[(40, 54), (40, 46)], 1);
+            [panes[0], panes[1]]
+        }
     } else {
         Layout::vertical([
             Constraint::Length((body.height / 2).clamp(4, 10)),
@@ -83,21 +103,8 @@ pub(super) fn draw_with_hits(
         .areas(body)
     };
     draw_tree(state, tree, buf, theme, lang, hits);
-    if context.height >= 17
-        && !matches!(
-            state.selected_node(),
-            Some(NetworkNode::Provider(TransportKind::Torrent) | NetworkNode::TorrentItem(_))
-        )
-    {
-        let [daemon, detail] =
-            Layout::vertical([Constraint::Length(8), Constraint::Min(0)]).areas(context);
-        draw_daemon(state, daemon, buf, theme, lang, hits);
-        hits.push(detail, ui::hit_map::HitTarget::Pane(1));
-        details::draw(state, detail, buf, theme, lang);
-    } else {
-        hits.push(context, ui::hit_map::HitTarget::Pane(1));
-        details::draw(state, context, buf, theme, lang);
-    }
+    hits.push(context, ui::hit_map::HitTarget::Pane(1));
+    details::draw(state, context, buf, theme, lang);
     footer::draw_with_hits(state, footer_area, buf, theme, lang, hits);
 }
 
@@ -109,44 +116,49 @@ fn draw_tree(
     lang: UiLang,
     hits: &mut ui::hit_map::HitMap,
 ) {
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .style(theme.panel())
-        .title(format!(
-            " {}{} ",
-            if matches!(state.focus, NetworkFocus::Tree) {
-                "● "
-            } else {
-                ""
-            },
-            lang.tr("Routing & Transports", "Маршруты и транспорт")
-        ))
-        .border_style(if matches!(state.focus, NetworkFocus::Tree) {
-            theme.accent()
-        } else {
-            theme.border()
-        });
-    let inner = block.inner(area);
-    block.render(area, buf);
+    let focused = matches!(state.focus, NetworkFocus::Tree);
+    let inner = Panel::paint(
+        area,
+        lang.tr("Routing & Transports", "Маршруты и транспорт"),
+        focused,
+        theme,
+        buf,
+    );
     hits.push(area, ui::hit_map::HitTarget::Pane(0));
     let rows = state.rows();
-    let status_rows = u16::from(state.error || state.loading);
-    let body = Rect::new(
-        inner.x,
-        inner.y,
-        inner.width,
-        inner.height.saturating_sub(status_rows),
-    );
-    let cells = rows
-        .iter()
-        .map(|row| vec![Line::from(tree_row(state, row, inner.width, theme, lang))])
-        .collect();
-    let geometry = ui::DataTable::new(vec![ui::Column::new("", ui::Width::Fill(1))], cells)
-        .without_header()
-        .selected(state.selected)
-        .render(body, buf, theme);
-    for (rect, index) in geometry.rows {
-        hits.push(rect, ui::hit_map::HitTarget::Row { pane: 0, index });
+    let height = inner.height.saturating_sub(u16::from(state.loading));
+    if state.loading && inner.height > 0 {
+        paint_loading(
+            Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
+            lang.tr("Loading local metadata…", "Загрузка локальных данных…"),
+            theme,
+            buf,
+        );
+    }
+    let start = state
+        .selected
+        .saturating_add(1)
+        .saturating_sub(height as usize);
+    for (i, row) in rows.iter().skip(start).take(height as usize).enumerate() {
+        let index = start + i;
+        let full = Rect::new(inner.x, inner.y + i as u16, inner.width, 1);
+        let cursor = if index != state.selected {
+            CursorState::None
+        } else if focused {
+            CursorState::Active
+        } else {
+            CursorState::Inactive
+        };
+        let rect = paint_row_bg(full, cursor, theme, buf);
+        let mut line = Line::from(tree_row(state, row, rect.width, theme, lang));
+        chrome(&mut line, theme);
+        if index == state.selected {
+            for span in &mut line.spans {
+                span.style = Style::default();
+            }
+        }
+        line.render(rect, buf);
+        hits.push(full, ui::hit_map::HitTarget::Row { pane: 0, index });
         let fold_offset = match rows.get(index) {
             Some(NetworkNode::Provider(_)) => Some(0),
             Some(NetworkNode::TelegramAccount(_) | NetworkNode::TelegramUnbound) => Some(2),
@@ -159,128 +171,19 @@ fn draw_tree(
             );
         }
     }
-    if status_rows > 0 && inner.height > 0 {
-        Paragraph::new(Line::styled(
-            if state.error {
-                lang.tr("Could not load local state", "Не удалось загрузить данные")
-            } else {
-                lang.tr("Loading local metadata…", "Загрузка локальных данных…")
-            },
-            if state.error {
-                theme.warning()
-            } else {
-                theme.dim()
-            },
-        ))
-        .render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
-    }
 }
 
-fn draw_daemon(
-    state: &TgState,
-    area: Rect,
-    buf: &mut Buffer,
-    theme: &Theme,
-    lang: UiLang,
-    hits: &mut ui::hit_map::HitMap,
-) {
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .style(theme.panel())
-        .title(lang.tr(" Daemon & Cache ", " Служба и кэш "))
-        .border_style(theme.border());
-    let inner = block.inner(area);
-    block.render(area, buf);
-    hits.push(area, ui::hit_map::HitTarget::Pane(2));
-    let daemon = &state.snapshot.daemon;
-    if inner.height == 0 {
-        return;
-    }
-    ui::StatusPill::new(
-        if daemon.running {
-            lang.tr("Running", "Работает")
-        } else {
-            lang.tr("Stopped", "Остановлена")
-        },
-        if daemon.running {
-            ui::StatusState::Active
-        } else {
-            ui::StatusState::Inactive
-        },
-    )
-    .render(Rect::new(inner.x, inner.y, inner.width, 1), buf, theme);
-    let rows = vec![
-        vec![
-            Line::raw("PID"),
-            Line::raw(daemon.pid.map_or_else(|| "—".into(), |pid| pid.to_string())),
-        ],
-        vec![
-            Line::raw(lang.tr("Confirm mode", "Подтверждение")),
-            Line::styled(
-                details::confirm_mode(daemon.mode.as_deref()),
-                theme.accent(),
-            ),
-        ],
-        vec![
-            Line::raw(lang.tr("Cache", "Кэш")),
-            Line::styled(
-                ui::format_bytes(state.snapshot.cache_bytes, lang),
-                theme.success(),
-            ),
-        ],
-    ];
-    ui::DataTable::new(
-        vec![
-            ui::Column::new("", ui::Width::Fixed(15)),
-            ui::Column::new("", ui::Width::Fill(1)),
-        ],
-        rows,
-    )
-    .without_header()
-    .render(
-        Rect::new(
-            inner.x,
-            inner.y + 1,
-            inner.width,
-            inner.height.saturating_sub(2),
-        ),
-        buf,
-        theme,
-    );
-    if inner.height > 1
-        && matches!(
-            state.rows().get(state.selected),
-            Some(NetworkNode::Provider(TransportKind::Telegram))
-        )
-    {
-        let footer = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
-        let actions = [
-            ('D', lang.tr("Start", "Запуск")),
-            ('K', lang.tr("Stop", "Стоп")),
-            ('C', lang.tr("Clear", "Очистить")),
-        ];
-        let mut x = footer.x;
-        for (key, label) in actions {
-            let code = ratatui_crossterm::crossterm::event::KeyCode::Char(key);
-            let key = match key {
-                'D' => state.shortcut("start", "D"),
-                'K' => state.shortcut("stop", "K"),
-                _ => key.to_string(),
-            };
-            let line = Line::styled(format!("[{key}] {label}  "), theme.key());
-            let width =
-                (line.width().min(u16::MAX as usize) as u16).min(footer.right().saturating_sub(x));
-            if width == 0 {
-                break;
-            }
-            buf.set_line(x, footer.y, &line, width);
-            if let Some(event) = state.chip_key(code) {
-                hits.push(
-                    Rect::new(x, footer.y, width, 1),
-                    ui::hit_map::HitTarget::Key(event.code, event.modifiers),
-                );
-            }
-            x += width;
+fn chrome(line: &mut Line<'static>, theme: &Theme) {
+    if theme.tier() == Tier::T0 {
+        for span in &mut line.spans {
+            span.content = display(&span.content, Tier::T0)
+                .replace("○", "o")
+                .replace("★", "*")
+                .replace("⏸", "||")
+                .replace("├", "+")
+                .replace("█", "#")
+                .replace("░", "-")
+                .into();
         }
     }
 }
@@ -300,20 +203,8 @@ fn tree_row(
                 theme.title(),
             ));
             spans.push(Span::styled(
-                if state.snapshot.daemon.running {
-                    lang.tr("● Running", "● Работает")
-                } else {
-                    lang.tr("○ Stopped", "○ Остановлен")
-                },
-                if state.snapshot.daemon.running {
-                    theme.success()
-                } else {
-                    theme.dim()
-                },
-            ));
-            spans.push(Span::styled(
                 format!(" [{}]", state.snapshot.accounts.len()),
-                theme.accent(),
+                theme.ref_badge(),
             ));
         }
         NetworkNode::Provider(TransportKind::Torrent) => {
@@ -363,7 +254,7 @@ fn tree_row(
                 },
             ));
             if width >= 55 {
-                spans.push(chip(storage(&account.storage), theme.dim()));
+                spans.push(chip(storage(&account.storage, lang), theme.dim()));
                 spans.push(chip(
                     if account.write_pin_enabled {
                         "PIN"
@@ -424,7 +315,7 @@ fn tree_row(
                     theme.dim()
                 },
             ));
-            spans.push(chip(format_mode(&repo.mode), theme.accent()));
+            spans.push(chip(format_mode(&repo.mode, lang), theme.ref_badge()));
             spans.push(Span::raw(format!(" {}", data::label(&repo.name))));
             if width >= 55 {
                 spans.push(Span::styled(
@@ -453,19 +344,19 @@ fn fold(collapsed: bool) -> &'static str {
 fn chip(text: impl Into<String>, style: Style) -> Span<'static> {
     Span::styled(format!("[{}] ", text.into()), style)
 }
-fn storage(value: &str) -> &'static str {
+fn storage(value: &str, lang: UiLang) -> &'static str {
     match value {
-        "keyring" => "Keyring",
-        "file" => "File",
+        "keyring" => lang.tr("Keyring", "Хранилище ключей"),
+        "file" => lang.tr("File", "Файл"),
         _ => "—",
     }
 }
-fn format_mode(mode: &str) -> &'static str {
+fn format_mode(mode: &str, lang: UiLang) -> &'static str {
     match mode {
-        "raw" => "spot:raw",
-        "plain" => "spot:plain",
-        "encrypted" | "enc" => "spot:enc",
-        _ => "spot:—",
+        "raw" => lang.tr("spot:raw", "Режим Spot: исходный"),
+        "plain" => lang.tr("spot:plain", "Режим Spot: открытый"),
+        "encrypted" | "enc" => lang.tr("spot:enc", "Режим Spot: шифрование"),
+        _ => lang.tr("spot:—", "Режим Spot: неизвестен"),
     }
 }
 fn account_name(account: &data::Account, index: usize, lang: UiLang) -> String {

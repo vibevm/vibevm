@@ -1,37 +1,47 @@
+#![deny(unsafe_code)]
 use super::actions::PendingAction;
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, DangerModalState},
+        ui::{
+            DangerModalState,
+            hit_map::{HitMap, HitTarget},
+            system::{hint_bar::HintEntry, modal::*},
+        },
     },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect};
 
-pub(super) fn draw(
-    action: &PendingAction,
-    state: &DangerModalState,
-    area: Rect,
-    buf: &mut Buffer,
-    theme: &Theme,
-    lang: UiLang,
-) {
-    draw_impl(action, state, area, buf, theme, lang, None);
+use crate::commands::tree::tui::ui::DangerOutcome;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Bind each M1 button to the prompt that painted it, not to the current selection.
+pub(super) struct Prompt {
+    pub(super) keyboard: DangerModalState,
+    prompt: u64,
 }
-pub(super) fn draw_with_hits(
-    action: &PendingAction,
-    state: &DangerModalState,
-    area: Rect,
-    buf: &mut Buffer,
-    theme: &Theme,
-    lang: UiLang,
-    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
-) {
-    draw_impl(action, state, area, buf, theme, lang, Some(hits));
+impl Prompt {
+    pub(super) fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 63);
+        Self {
+            keyboard: DangerModalState::new(),
+            prompt: NEXT.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+    pub(super) fn mouse_action(&self, prompt: u64, approve: bool) -> DangerOutcome {
+        if self.prompt != prompt {
+            DangerOutcome::Pending
+        } else if approve {
+            DangerOutcome::Confirmed
+        } else {
+            DangerOutcome::Cancelled
+        }
+    }
 }
-fn draw_impl(
+pub(super) fn draw_impl(
     action: &PendingAction,
-    state: &DangerModalState,
+    state: &Prompt,
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
@@ -115,15 +125,76 @@ fn draw_impl(
         ),
         _ => return,
     };
-    let modal = DangerModal::new(
-        headline,
-        summary,
-        lang.tr("No is selected by default", "По умолчанию выбрано Нет"),
-        lang,
+    paint((headline, &summary), state, area, buf, theme, lang, hits);
+}
+pub(super) fn paint(
+    (headline, summary): (&str, &[String]),
+    state: &Prompt,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: Option<&mut HitMap>,
+) {
+    let mut blocks = vec![ModalBlock::Warning(
+        lang.tr("DANGER ZONE", "ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ"),
+    )];
+    blocks.extend(summary.iter().map(|line| ModalBlock::Paragraph(line)));
+    let cancel = lang.tr("Cancel", "Отмена");
+    let layout = Modal::paint(
+        area,
+        &ModalSpec {
+            kind: ModalKind::Danger,
+            title: headline,
+            blocks,
+            buttons: vec![
+                ModalButton {
+                    label: cancel,
+                    destructive: false,
+                    enabled: true,
+                },
+                ModalButton {
+                    label: headline,
+                    destructive: true,
+                    enabled: true,
+                },
+            ],
+            focused_button: usize::from(state.keyboard.confirmed_selected),
+            max_width: 90,
+            max_height: area.height,
+            hint_entries: vec![
+                HintEntry {
+                    key: "Esc",
+                    label: cancel,
+                    priority: 0,
+                    is_help: false,
+                },
+                HintEntry {
+                    key: "Enter",
+                    label: if state.keyboard.confirmed_selected {
+                        headline
+                    } else {
+                        cancel
+                    },
+                    priority: 1,
+                    is_help: false,
+                },
+            ],
+        },
+        theme,
+        buf,
     );
     if let Some(hits) = hits {
-        modal.render_with_hits(area, buf, theme, state, hits);
-    } else {
-        modal.render(area, buf, theme, state);
+        for (i, rect) in layout.buttons.into_iter().enumerate() {
+            if !rect.is_empty() {
+                hits.push(
+                    rect,
+                    HitTarget::Danger {
+                        prompt: state.prompt,
+                        approve: i == 1,
+                    },
+                );
+            }
+        }
     }
 }

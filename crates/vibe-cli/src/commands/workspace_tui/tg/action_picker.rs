@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 pub(super) struct Picker {
@@ -122,7 +123,7 @@ impl Picker {
                 )
             })
             .collect();
-        super::modals::draw_lines(title, &rows, self.selected, area, buf, theme, lang);
+        super::modals::draw_lines(false, title, &rows, self.selected, area, buf, theme, lang);
     }
 }
 pub(super) fn removal(kind: Kind, account: String, replacement: String) -> PendingAction {

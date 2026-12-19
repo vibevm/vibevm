@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Context-bound local mutations. Targets are pinned by hash before confirmation.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE");
 use super::{Outcome, Row, TgState, TransportKind, actions::PendingAction};
@@ -5,11 +6,19 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, DangerModalState, DangerOutcome, Window, hit_map::HitMap},
+        ui::{
+            DangerOutcome,
+            hit_map::HitMap,
+            system::{
+                form::FormField,
+                hint_bar::{HintBar, HintEntry},
+                modal::{Modal as Dialog, ModalBlock, ModalButton, ModalKind, ModalSpec},
+            },
+        },
     },
 };
 use anyhow::{Result, ensure};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use vibe_registry::spot::torrent::config::TorrentStore;
 
@@ -32,7 +41,7 @@ pub(super) enum Modal {
     },
     Remove {
         hash: String,
-        state: DangerModalState,
+        state: super::danger::Prompt,
     },
 }
 impl Modal {
@@ -74,15 +83,85 @@ impl Modal {
     ) {
         match self {
             Self::Closed => {}
-            Self::Remove { hash, state } => DangerModal::new(
-                lang.tr("Remove torrent", "Удалить торрент"),
-                vec![hash.clone(), lang.tr("Removes the catalog entry and local seed payload / .torrent files. Remote data is retained.", "Удалит запись каталога, локальные файлы раздачи и .torrent. Удалённые данные сохранятся.").into()],
-                lang.tr("No is selected by default", "По умолчанию выбрано Нет"), lang,
-            ).render_with_hits(area, buf, theme, state, hits),
+            Self::Remove { hash, state } => {
+                let impact = lang.tr(
+                    "Removes the catalog entry and local seed payload / .torrent files. Remote data is retained.",
+                    "Удалит запись каталога, локальные файлы раздачи и .torrent. Удалённые данные сохранятся.",
+                );
+                let title = lang.tr("Remove torrent", "Удалить торрент");
+                let summary = [hash.clone(), impact.into()];
+                super::danger::paint((title, &summary), state, area, buf, theme, lang, Some(hits));
+            }
             Self::Tracker { value, invalid } => {
-                let inner = Window::centered(area, buf, Line::styled(lang.tr(" Add tracker ", " Добавить трекер "), theme.title()), area.width.min(90), area.height.min(8), theme);
-                for (i, text) in [lang.tr("Tracker URL (http://, https://, udp://)", "URL трекера (http://, https://, udp://)").to_owned(), value.clone(), if *invalid { lang.tr("Invalid tracker URL", "Некорректный URL трекера") } else { lang.tr("Enter save · Esc cancel", "Enter сохранить · Esc отмена") }.into()].iter().enumerate().take(usize::from(inner.height)) {
-                    buf.set_stringn(inner.x, inner.y + i as u16, text, usize::from(inner.width), theme.text());
+                let enabled = crate::commands::torrent_output::validate_tracker(value).is_ok();
+                let submit = lang.tr("Add tracker", "Добавить трекер");
+                let cancel = lang.tr("Cancel", "Отмена");
+                let mut hints = vec![
+                    HintEntry {
+                        key: "Enter",
+                        label: submit,
+                        priority: 0,
+                        is_help: false,
+                    },
+                    HintEntry {
+                        key: "Esc",
+                        label: cancel,
+                        priority: 1,
+                        is_help: false,
+                    },
+                ];
+                HintBar::gate_submit(&mut hints, "Enter", enabled);
+                let layout = Dialog::paint(
+                    area,
+                    &ModalSpec {
+                        kind: ModalKind::Form,
+                        title: submit,
+                        blocks: vec![ModalBlock::Fields(vec![FormField {
+                            label: lang.tr("Tracker URL", "URL трекера"),
+                            value,
+                            placeholder: "https://",
+                            caption: Some(if *invalid {
+                                lang.tr("Invalid tracker URL", "Некорректный URL трекера")
+                            } else {
+                                "http://, https://, udp://"
+                            }),
+                            focused: true,
+                            enabled: true,
+                        }])],
+                        buttons: vec![
+                            ModalButton {
+                                label: cancel,
+                                destructive: false,
+                                enabled: true,
+                            },
+                            ModalButton {
+                                label: submit,
+                                destructive: false,
+                                enabled,
+                            },
+                        ],
+                        focused_button: 1,
+                        max_width: 90,
+                        max_height: area.height,
+                        hint_entries: hints,
+                    },
+                    theme,
+                    buf,
+                );
+                for (rect, key) in layout
+                    .buttons
+                    .into_iter()
+                    .zip([KeyCode::Esc, KeyCode::Enter])
+                {
+                    if !rect.is_empty() {
+                        hits.push(
+                            rect,
+                            crate::commands::tree::tui::ui::hit_map::HitTarget::Key(
+                                key,
+                                KeyModifiers::NONE,
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -91,7 +170,7 @@ impl Modal {
 
 pub(super) fn handle(state: &mut TgState, key: KeyEvent, _lang: UiLang) -> Option<Outcome> {
     if let Modal::Remove { state: danger, .. } = &mut state.torrent_modal {
-        let outcome = danger.handle_key(key);
+        let outcome = danger.keyboard.handle_key(key);
         return Some(
             state
                 .torrent_modal
@@ -179,7 +258,7 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, _lang: UiLang) -> Optio
                 _ => {
                     state.torrent_modal = Modal::Remove {
                         hash: entry.info_hash.clone(),
-                        state: DangerModalState::new(),
+                        state: super::danger::Prompt::new(),
                     };
                     return Some(Outcome::None);
                 }

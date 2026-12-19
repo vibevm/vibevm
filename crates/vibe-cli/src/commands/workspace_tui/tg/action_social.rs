@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::ui::SegmentedSwitch;
 use ratatui_crossterm::crossterm::event::KeyModifiers;
@@ -122,46 +123,60 @@ impl Social {
         } else {
             lang.tr("— Enter a public link", "— Введите публичную ссылку")
         };
-        let rows = vec![
-            String::new(),
-            format!(
-                "{}: {}",
-                lang.tr("Input (masked)", "Ввод (скрыт)"),
-                self.input.masked()
-            ),
-            status.into(),
-            format!(
-                "{}: {}",
-                lang.tr("Output", "Результат"),
-                self.output.as_deref().unwrap_or("")
-            ),
-            lang.tr(
-                "Private invites are not retained; Backspace resets",
-                "Закрытые приглашения не сохраняются; Backspace — сброс",
-            )
-            .into(),
-        ];
-        let inner = super::modals::draw_lines(
-            lang.tr("Social-link workshop", "Мастерская социальных ссылок"),
-            &rows,
-            1,
-            area,
-            buf,
-            theme,
-            lang,
-        );
-        let mut direction = SegmentedSwitch::new(vec![
+        use crate::commands::tree::tui::ui::system::{
+            form::FormField, hint_bar::HintEntry, modal::*,
+        };
+        let masked = self.input.masked();
+        let direction = if self.direction.active() == 0 {
             lang.tr("t.me → Social text", "t.me → Социальный текст")
-                .into(),
+        } else {
             lang.tr("Social text → t.me", "Социальный текст → t.me")
-                .into(),
-        ])
-        .focused(true);
-        direction.set_active(self.direction.active());
-        direction.render(
-            Rect::new(inner.x, inner.y, inner.width, inner.height.min(1)),
-            buf,
+        };
+        Modal::paint(
+            area,
+            &ModalSpec {
+                kind: ModalKind::Form,
+                title: lang.tr("Social-link workshop", "Мастерская социальных ссылок"),
+                blocks: vec![
+                    ModalBlock::Heading(direction),
+                    ModalBlock::Fields(vec![FormField {
+                        label: lang.tr("Input (masked)", "Ввод (скрыт)"),
+                        value: &masked,
+                        placeholder: "",
+                        caption: Some(status),
+                        focused: true,
+                        enabled: true,
+                    }]),
+                    ModalBlock::KeyValue(vec![(
+                        lang.tr("Output", "Результат"),
+                        self.output.as_deref().unwrap_or(""),
+                    )]),
+                    ModalBlock::Note(lang.tr(
+                        "Private invites are not retained; Backspace resets",
+                        "Закрытые приглашения не сохраняются; Backspace — сброс",
+                    )),
+                ],
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 90,
+                max_height: area.height,
+                hint_entries: vec![
+                    HintEntry {
+                        key: "Tab",
+                        label: lang.tr("Direction", "Направление"),
+                        priority: 0,
+                        is_help: false,
+                    },
+                    HintEntry {
+                        key: "Esc",
+                        label: lang.tr("Close", "Закрыть"),
+                        priority: 1,
+                        is_help: false,
+                    },
+                ],
+            },
             theme,
+            buf,
         );
     }
 }

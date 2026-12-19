@@ -1,10 +1,8 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root");
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{
-        theme::Theme,
-        ui::{DangerModalState, DangerOutcome},
-    },
+    tree::tui::{theme::Theme, ui::DangerOutcome},
 };
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
@@ -246,7 +244,7 @@ enum State {
     Form(Form),
     Picker(Picker),
     Social(social::Social),
-    Danger(PendingAction, DangerModalState),
+    Danger(PendingAction, super::danger::Prompt),
 }
 #[derive(Default)]
 pub struct Overlay {
@@ -297,7 +295,7 @@ impl Overlay {
             return self.open(kind, target);
         }
         if let State::Danger(_, state) = &mut self.state {
-            match state.handle_key(key) {
+            match state.keyboard.handle_key(key) {
                 DangerOutcome::Pending => return Reply::Handled,
                 DangerOutcome::Cancelled => {
                     self.state = State::Closed;
@@ -357,7 +355,7 @@ impl Overlay {
                 | PendingAction::Clear { .. }
                 | PendingAction::StopAll { .. }
         ) {
-            self.state = State::Danger(action, DangerModalState::new());
+            self.state = State::Danger(action, super::danger::Prompt::new());
             Reply::Handled
         } else {
             self.state = State::Closed;
@@ -434,22 +432,31 @@ impl Overlay {
         lang: UiLang,
         hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
     ) {
-        self.draw(area, buf, theme, lang);
-        if let State::Danger(action, state) = &self.state {
-            super::danger::draw_with_hits(action, state, area, buf, theme, lang, hits);
-        }
+        self.paint(area, buf, theme, lang, Some(hits));
     }
+    #[cfg(test)]
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        self.paint(area, buf, theme, lang, None);
+    }
+    fn paint(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
+    ) {
         match &self.state {
             State::Closed => {}
             State::Danger(action, state) => {
-                super::danger::draw(action, state, area, buf, theme, lang)
+                super::danger::draw_impl(action, state, area, buf, theme, lang, hits)
             }
-            State::Form(form) => form.draw(area, buf, theme, lang),
+            State::Form(form) => form.draw(area, buf, theme, lang, hits),
             State::Picker(picker) => picker.draw(area, buf, theme, lang),
             State::Social(social) => social.draw(area, buf, theme, lang),
             State::Menu(index, target) => {
                 modals::draw_lines(
+                    true,
                     lang.tr("Actions", "Действия"),
                     &kinds(target)
                         .iter()

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(
@@ -32,7 +33,9 @@ fn open_danger(overlay: &mut Overlay, kind: Kind, target: &Target) {
         overlay.handle(key(KeyCode::Down), target, UiLang::En);
         overlay.handle(key(KeyCode::Enter), target, UiLang::En);
     }
-    assert!(matches!(&overlay.state, State::Danger(_, state) if !state.confirmed_selected));
+    assert!(
+        matches!(&overlay.state, State::Danger(_, state) if !state.keyboard.confirmed_selected)
+    );
 }
 #[test]
 fn every_destructive_operation_requires_explicit_yes_in_both_languages() {
@@ -102,13 +105,13 @@ fn stop_all_guard_and_nondefault_removal_skip_picker() {
     ));
     overlay.handle(key(KeyCode::Char('X')), &target, UiLang::En);
     assert!(
-        matches!(&overlay.state, State::Danger(PendingAction::StopAll { .. }, state) if !state.confirmed_selected)
+        matches!(&overlay.state, State::Danger(PendingAction::StopAll { .. }, state) if !state.keyboard.confirmed_selected)
     );
     let mut target = target;
     target.is_default = false;
     overlay.open(Kind::Remove, &target);
     assert!(
-        matches!(&overlay.state, State::Danger(PendingAction::Remove { replacement, .. }, state) if replacement.is_empty() && !state.confirmed_selected)
+        matches!(&overlay.state, State::Danger(PendingAction::Remove { replacement, .. }, state) if replacement.is_empty() && !state.keyboard.confirmed_selected)
     );
 }
 #[test]

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! BitTorrent details consume only the already-loaded local snapshot.
 use super::super::torrent_data::text;
 use super::*;
@@ -5,7 +6,7 @@ use vibe_registry::spot::torrent::config::TorrentRole;
 
 pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
     let torrent = &state.snapshot.torrent;
-    let lines = if let Some(NetworkNode::TorrentItem(i)) = state.selected_node() {
+    let mut lines = if let Some(NetworkNode::TorrentItem(i)) = state.selected_node() {
         let Some(entry) = torrent.entries.get(i) else {
             return;
         };
@@ -22,11 +23,11 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
             )),
             Line::styled(
                 if entry.encrypted {
-                    "[Encrypted VBSP]"
+                    lang.tr("[Encrypted VBSP]", "[Шифрование VBSP]")
                 } else {
-                    "[Plain]"
+                    lang.tr("[Plain]", "[Без шифрования]")
                 },
-                theme.accent(),
+                theme.ref_badge(),
             ),
             Line::raw(match entry.role {
                 TorrentRole::Seed => lang.tr("Seed", "Раздача"),
@@ -132,6 +133,9 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         }
         lines
     };
+    for line in &mut lines {
+        chrome(line, theme);
+    }
     Paragraph::new(lines)
         .wrap(Wrap { trim: false })
         .render(area, buf);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Selection-specific details. A child selection never inherits provider actions.
 use super::super::health::HealthVerdict;
 use super::*;
@@ -20,17 +21,23 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         }
         None => lang.tr(" Details ", " Подробности "),
     };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .style(theme.panel())
-        .title(title)
-        .border_style(if matches!(state.focus, NetworkFocus::Details) {
-            theme.accent()
-        } else {
-            theme.border()
-        });
-    let inner = block.inner(area);
-    block.render(area, buf);
+    let inner = Panel::paint(
+        area,
+        title.trim(),
+        matches!(state.focus, NetworkFocus::Details),
+        theme,
+        buf,
+    );
+    if selected.is_none() {
+        EmptyState::paint(
+            inner,
+            lang.tr("No matching network nodes", "Нет подходящих узлов сети"),
+            None,
+            theme,
+            buf,
+        );
+        return;
+    }
     if matches!(
         selected,
         Some(NetworkNode::Provider(TransportKind::Telegram)) | None
@@ -95,6 +102,9 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
             lines.push(last);
         }
     }
+    for line in &mut lines {
+        chrome(line, theme);
+    }
     Paragraph::new(lines).render(inner, buf);
 }
 
@@ -122,13 +132,9 @@ fn provider(state: &TgState, theme: &Theme, lang: UiLang) -> Vec<Line<'static>> 
                 .active_sessions
                 .map_or_else(|| "—".into(), |n| n.to_string())
         )),
-        Line::from(vec![
-            Span::raw(format!("{}: ", lang.tr("Confirm mode", "Подтверждение"))),
-            chip(mode, theme.accent()),
-        ]),
         Line::raw(format!(
             "{}: {}",
-            lang.tr("Total cache", "Общий кеш"),
+            lang.tr("Total cache", "Общий кэш"),
             ui::format_bytes(state.snapshot.cache_bytes, lang)
         )),
         Line::raw(format!(
@@ -154,11 +160,15 @@ fn provider(state: &TgState, theme: &Theme, lang: UiLang) -> Vec<Line<'static>> 
         .count();
     lines.push(Line::styled(
         if total == 0 {
-            lang.tr("Write-PIN: no accounts", "Write-PIN: нет учётных записей")
-                .into()
+            lang.tr(
+                "Write-PIN: no accounts",
+                "Защита записи: нет учётных записей",
+            )
+            .into()
         } else {
             format!(
-                "Write-PIN: {protected}/{total} {}",
+                "{}: {protected}/{total} {}",
+                lang.tr("Write-PIN", "Защита записи (PIN)"),
                 lang.tr("accounts protected", "учётных записей защищено")
             )
         },
@@ -169,10 +179,7 @@ fn provider(state: &TgState, theme: &Theme, lang: UiLang) -> Vec<Line<'static>> 
         },
     ));
     let approval = if !daemon.running {
-        lang.tr(
-            "Approval channel: daemon stopped",
-            "Подтверждение: служба остановлена",
-        )
+        lang.tr("Approval channel: unavailable", "Подтверждение: недоступно")
     } else {
         match mode {
             "Deny-All" => lang.tr(
@@ -227,7 +234,7 @@ fn account(state: &TgState, index: usize, theme: &Theme, lang: UiLang) -> Vec<Li
                 } else {
                     lang.tr("Account", "Аккаунт")
                 },
-                theme.accent(),
+                theme.ref_badge(),
             ),
             chip(
                 if a.session_present {
@@ -245,7 +252,7 @@ fn account(state: &TgState, index: usize, theme: &Theme, lang: UiLang) -> Vec<Li
         Line::raw(format!(
             "{}: {} · {}",
             lang.tr("Storage", "Хранилище"),
-            storage(&a.storage),
+            storage(&a.storage, lang),
             if a.write_pin_enabled {
                 "PIN"
             } else {
@@ -255,7 +262,7 @@ fn account(state: &TgState, index: usize, theme: &Theme, lang: UiLang) -> Vec<Li
         Line::raw(format!(
             "Spot: {} · {}: {}",
             a.repos.len(),
-            lang.tr("Cache", "Кеш"),
+            lang.tr("Cache", "Кэш"),
             ui::format_bytes(a.cache_bytes, lang)
         )),
         Line::styled(
@@ -300,7 +307,7 @@ fn repository(
     vec![
         Line::styled(data::label(&repo.name), theme.title()),
         Line::from(vec![
-            chip(format_mode(&repo.mode), theme.accent()),
+            chip(format_mode(&repo.mode, lang), theme.ref_badge()),
             Span::styled(
                 if repo.enabled {
                     lang.tr("● Enabled", "● Включён")
@@ -358,7 +365,11 @@ fn activity(state: &TgState, account: Option<&str>, theme: &Theme, lang: UiLang)
                 .tr("Recent activity: —", "Последнее действие: —")
                 .into(),
         },
-        theme.dim(),
+        match state.recent_activity(account) {
+            Some(recent) if recent.succeeded => theme.status_ok(),
+            Some(_) => theme.status_danger(),
+            None => theme.dim(),
+        },
     )
 }
 
@@ -410,7 +421,7 @@ fn onboarding(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang
         ),
         Line::raw(lang.tr(
             "2. Daemon & Write-Gate protect writes",
-            "2. Служба и Write-Gate защищают запись",
+            "2. Служба запрашивает подтверждение записи",
         )),
         Line::raw(lang.tr(
             "3. Manage Spot repos in [4]",

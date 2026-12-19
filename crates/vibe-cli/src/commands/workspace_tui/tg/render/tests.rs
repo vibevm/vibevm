@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 fn populated() -> TgState {
@@ -51,7 +52,7 @@ fn responsive_snapshots_fill_every_cell_and_are_deterministic() {
         for lang in [UiLang::En, UiLang::Ru] {
             let (snapshot, buffer) = image(&state, width, height, lang);
             let expected = Theme::default().panel().bg.unwrap();
-            let selected = Theme::default().row_selection().bg.unwrap();
+            let selected = Theme::default().cursor_active().bg.unwrap();
             assert!(
                 buffer
                     .content
@@ -101,19 +102,19 @@ fn details_and_footer_follow_exact_cursor_node() {
         (
             NetworkNode::Provider(TransportKind::Telegram),
             "Daemon & Security",
-            "d default",
+            "d: default",
         ),
         (
             NetworkNode::TelegramAccount(0),
             "Account details",
-            "D/K daemon",
+            "D: start",
         ),
         (
             NetworkNode::SpotRepo(Some(0), 0),
             "Spot repository",
-            "x remove",
+            "x: remove",
         ),
-        (NetworkNode::TelegramUnbound, "Binding repair", "s share"),
+        (NetworkNode::TelegramUnbound, "Binding repair", "s: share"),
     ] {
         select(&mut state, node);
         let (text, _) = image(&state, 160, 40, UiLang::En);
@@ -270,7 +271,7 @@ fn tree_hits_follow_visible_rows_and_leave_details_out_of_the_tree() {
     );
     for (offset, index) in [(0, 0), (1, 1), (2, 2)] {
         assert_eq!(
-            hits.hit(6, 4 + offset),
+            hits.hit(10, ScreenFrame::plan(area).body.y + 1 + offset),
             Some(ui::hit_map::HitTarget::Row { pane: 0, index })
         );
     }
@@ -280,4 +281,41 @@ fn tree_hits_follow_visible_rows_and_leave_details_out_of_the_tree() {
     ));
     assert_eq!(buffer[(0, 0)].symbol(), " ");
     assert!(!state.loading);
+}
+
+#[test]
+fn mono_network_preserves_russian_and_reserves_help() {
+    use crate::commands::tree::tui::theme::PaletteName;
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0).with_unicode_frames(true);
+    let mut state = populated();
+    state.snapshot.accounts[0].repos[0].mode.clear();
+    for node in state.rows() {
+        select(&mut state, node);
+        for width in [64, 180] {
+            let area = Rect::new(0, 0, width, 24);
+            let mut buf = Buffer::empty(area);
+            draw(&state, area, &mut buf, &theme, UiLang::Ru);
+            let rows = buf
+                .content
+                .chunks(width as usize)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>();
+            let text = rows.join("\n");
+            assert!(
+                text.chars()
+                    .all(|c| c.is_ascii() || ('А'..='я').contains(&c) || matches!(c, 'ё' | 'Ё')),
+                "{text}"
+            );
+            assert!(text.contains("Маршруты и транспорт"));
+            assert!(
+                !text.contains("кеш") && !text.contains("Keyring") && !text.contains("Write-PIN")
+            );
+            assert!(
+                rows.last().unwrap().trim_end().ends_with("?: Справка"),
+                "{text}"
+            );
+            assert!(text.matches("C: ").count() <= 1 && text.matches("PID:").count() <= 1);
+            assert!(!text.contains("Tab ф"));
+        }
+    }
 }

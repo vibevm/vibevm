@@ -1,10 +1,14 @@
+#![deny(unsafe_code)]
 //! Transport tree, context hints and local filter projection. No transport calls.
 use super::{TgState, data};
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
+    tree::tui::{
+        theme::Theme,
+        ui::system::{hint_bar::HintEntry, modal::*},
+    },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TransportKind {
@@ -102,7 +106,7 @@ impl TgState {
     pub(super) fn context_help(&self, lang: UiLang) -> String {
         self.legend(self.context_text(lang))
     }
-    fn context_text(&self, lang: UiLang) -> &'static str {
+    pub(super) fn context_text(&self, lang: UiLang) -> &'static str {
         match self.selected_node() {
             Some(NetworkNode::Provider(TransportKind::Torrent)) => lang.tr(
                 "d DHT · u uTP · U UPnP · t add tracker · Space fold · R refresh",
@@ -111,8 +115,8 @@ impl TgState {
                 "p pause/resume · s share magnet · x remove · R refresh",
                 "p пауза/продолжить · s поделиться magnet · x удалить · R обновить"),
             Some(NetworkNode::Provider(TransportKind::Telegram)) | None => lang.tr(
-                "l login · S check all · D/K daemon · X stop all · m mode · P PIN · C cache · u social-link · a/F2 actions",
-                "l вход · S проверить все · D/K демон · X стоп все · m режим · P PIN · C кэш · u ссылка · a/F2 действия"),
+                "l login · S check all · D start · K stop · X stop all · P write PIN · u social-link · a/F2 actions",
+                "l вход · S проверить все · D запуск · K стоп · X стоп все · P PIN записи · u ссылка · a/F2 действия"),
             Some(NetworkNode::TelegramAccount(_)) => lang.tr(
                 "d default · s status · n rename · c create Spot · x remove · X revoke · Space fold · a/F2 actions",
                 "d основная · s статус · n имя · c создать Spot · x удалить · X отозвать · Пробел свернуть · a/F2 действия"),
@@ -127,7 +131,7 @@ impl TgState {
     pub(super) fn global_help(&self, lang: UiLang) -> String {
         self.legend(self.global_text(lang))
     }
-    fn global_text(&self, lang: UiLang) -> &'static str {
+    pub(super) fn global_text(&self, lang: UiLang) -> &'static str {
         if !self.telegram_selected() {
             return lang.tr(
                 "F1 Search · / Filter · ? Help · Tab focus · q Quit",
@@ -201,49 +205,40 @@ pub(super) fn draw_inline(
     lang: UiLang,
 ) {
     if state.help_open {
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(lang.tr(" Network Help ", " Справка: сеть "), theme.title()),
-            area.width.min(100),
-            area.height.min(10),
-            theme,
+        let context = state.context_help(lang);
+        let global = state.global_help(lang);
+        let nav = format!(
+            "{}/{} {} · {}/{} {}",
+            state.shortcut("up", "↑"),
+            state.shortcut("down", "↓"),
+            lang.tr("select", "выбор"),
+            state.shortcut("collapse", "←"),
+            state.shortcut("expand", "→"),
+            lang.tr("fold", "свернуть")
         );
-        for (i, text) in [
-            state.context_help(lang),
-            state.global_help(lang),
-            lang.tr(
-                "↑/↓ select · ←/→ fold · Esc close help",
-                "↑/↓ выбор · ←/→ свернуть · Esc закрыть справку",
-            )
-            .replace(
-                "↑/↓",
-                &format!(
-                    "{}/{}",
-                    state.shortcut("up", "↑"),
-                    state.shortcut("down", "↓")
-                ),
-            )
-            .replace(
-                "←/→",
-                &format!(
-                    "{}/{}",
-                    state.shortcut("collapse", "←"),
-                    state.shortcut("expand", "→")
-                ),
-            ),
-        ]
-        .iter()
-        .enumerate()
-        .take(usize::from(inner.height))
-        {
-            buf.set_stringn(
-                inner.x,
-                inner.y + i as u16,
-                text,
-                usize::from(inner.width),
-                theme.text(),
-            );
-        }
+        Modal::paint(
+            area,
+            &ModalSpec {
+                kind: ModalKind::Message,
+                title: lang.tr("Network Help", "Справка: сеть"),
+                blocks: vec![
+                    ModalBlock::Paragraph(&context),
+                    ModalBlock::Paragraph(&global),
+                    ModalBlock::Note(&nav),
+                ],
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 100,
+                max_height: area.height,
+                hint_entries: vec![HintEntry {
+                    key: "Esc",
+                    label: lang.tr("Close", "Закрыть"),
+                    priority: 0,
+                    is_help: false,
+                }],
+            },
+            theme,
+            buf,
+        );
     }
 }

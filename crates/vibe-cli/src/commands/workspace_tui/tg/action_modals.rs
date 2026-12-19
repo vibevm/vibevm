@@ -1,6 +1,15 @@
+#![deny(unsafe_code)]
 use super::*;
-use crate::commands::tree::tui::ui::{SegmentedSwitch, Window};
-use ratatui_core::text::Line;
+use crate::commands::tree::tui::ui::{
+    SegmentedSwitch,
+    hit_map::{HitMap, HitTarget},
+    system::{
+        form::FormField,
+        hint_bar::{HintBar, HintEntry},
+        modal::*,
+    },
+};
+
 use ratatui_crossterm::crossterm::event::KeyModifiers;
 
 pub(super) struct Form {
@@ -147,123 +156,215 @@ impl Form {
         }
         Reply::Handled
     }
-    pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        let mut lines = match self.kind {
-            Kind::Login => vec![
-                String::new(),
-                format!(
-                    "{}: {}",
-                    lang.tr("Alias (optional)", "Псевдоним (необязательно)"),
-                    super::super::data::label(&self.text)
-                ),
-                format!(
-                    "{}: {}",
-                    lang.tr("Storage", "Хранилище"),
-                    ["Auto", "Keyring", "File"][self.storage]
-                ),
-            ],
-            Kind::Start => vec![
-                String::new(),
-                [
-                    lang.tr(
-                        "Choose GUI or in-band terminal automatically",
-                        "Автоматический выбор GUI или терминала",
+    pub(super) fn draw(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: Option<&mut HitMap>,
+    ) {
+        let mut blocks = Vec::new();
+        let active = self.choice.active();
+        let alias = super::super::data::label(&self.text);
+        let current = self.current.masked();
+        let pin = self.pin.masked();
+        let confirm = self.confirm.masked();
+        let account = self.target.account.as_ref().is_some_and(|s| !s.is_empty());
+        let mut enabled = account;
+        let field = |label, value, index| FormField {
+            label,
+            value,
+            placeholder: "",
+            caption: None,
+            focused: self.focus == index,
+            enabled: true,
+        };
+        let submit = match self.kind {
+            Kind::Login => {
+                enabled = true;
+                blocks.push(ModalBlock::RadioRow {
+                    options: vec![
+                        ("QR", active == 0),
+                        (lang.tr("Phone", "Телефон"), active == 1),
+                    ],
+                    caption: None,
+                });
+                blocks.push(ModalBlock::Fields(vec![
+                    field(
+                        lang.tr("Alias (optional)", "Псевдоним (необязательно)"),
+                        &alias,
+                        1,
                     ),
-                    lang.tr(
-                        "Require desktop confirmation",
-                        "Подтверждать на рабочем столе",
+                    field(
+                        lang.tr("Storage", "Хранилище"),
+                        [
+                            lang.tr("Auto", "Авто"),
+                            lang.tr("Keyring", "Хранилище ключей"),
+                            lang.tr("File", "Файл"),
+                        ][self.storage],
+                        2,
                     ),
-                    lang.tr(
-                        "Require in-band terminal confirmation",
-                        "Подтверждать в терминале",
+                ]));
+                lang.tr("Log in to Telegram", "Войти в Telegram")
+            }
+            Kind::Start => {
+                enabled = true;
+                blocks.push(ModalBlock::RadioRow {
+                    options: vec![
+                        (lang.tr("Auto", "Авто"), active == 0),
+                        ("GUI", active == 1),
+                        ("TTY", active == 2),
+                        (lang.tr("Deny-All", "Запретить"), active == 3),
+                    ],
+                    caption: Some(
+                        [
+                            lang.tr(
+                                "Choose GUI or terminal automatically",
+                                "Автоматический выбор GUI или терминала",
+                            ),
+                            lang.tr(
+                                "Require desktop confirmation",
+                                "Подтверждать на рабочем столе",
+                            ),
+                            lang.tr("Require terminal confirmation", "Подтверждать в терминале"),
+                            lang.tr("Reject all writes", "Запретить любые записи"),
+                        ][active],
                     ),
-                    lang.tr("Reject all writes", "Запретить любые записи"),
-                ][self.choice.active()]
-                .into(),
-            ],
-            Kind::Stop => vec![String::new()],
+                });
+                lang.tr("Start daemon", "Запустить службу")
+            }
+            Kind::Stop => {
+                enabled = true;
+                blocks.push(ModalBlock::RadioRow {
+                    options: vec![
+                        (lang.tr("This daemon", "Эта служба"), active == 0),
+                        (lang.tr("All daemons", "Все службы"), active == 1),
+                    ],
+                    caption: None,
+                });
+                if active == 0 {
+                    lang.tr("Stop daemon", "Остановить службу")
+                } else {
+                    lang.tr("Review shutdown", "Проверить остановку")
+                }
+            }
             Kind::Pin => {
-                let mut lines = vec![
-                    String::new(),
-                    format!(
-                        "{}: {}",
-                        lang.tr(
-                            "Current PIN (blank if unset)",
-                            "Текущий PIN (пусто, если не задан)"
-                        ),
-                        self.current.masked()
+                blocks.push(ModalBlock::RadioRow {
+                    options: vec![
+                        (lang.tr("Set / rotate", "Задать / сменить"), active == 0),
+                        (lang.tr("Clear", "Удалить"), active == 1),
+                    ],
+                    caption: None,
+                });
+                let mut fields = vec![field(
+                    lang.tr(
+                        "Current PIN (blank if unset)",
+                        "Текущий PIN (пусто, если не задан)",
                     ),
-                ];
-                if self.choice.active() == 0 {
-                    lines.extend([
-                        format!("{}: {}", lang.tr("New PIN", "Новый PIN"), self.pin.masked()),
-                        format!(
-                            "{}: {}",
-                            lang.tr("Confirm PIN", "Повторите PIN"),
-                            self.confirm.masked()
-                        ),
+                    &current,
+                    1,
+                )];
+                if active == 0 {
+                    enabled &= !self.pin.0.is_empty() && self.pin == self.confirm;
+                    fields.extend([
+                        field(lang.tr("New PIN", "Новый PIN"), &pin, 2),
+                        field(lang.tr("Confirm PIN", "Повторите PIN"), &confirm, 3),
                     ]);
                 }
-                lines
+                blocks.push(ModalBlock::Fields(fields));
+                if active == 0 {
+                    lang.tr("Set PIN", "Задать PIN")
+                } else {
+                    lang.tr("Clear PIN", "Удалить PIN")
+                }
             }
-            Kind::Rename => vec![format!(
-                "{}: {}",
-                lang.tr("New alias", "Новый псевдоним"),
-                super::super::data::label(&self.text)
-            )],
-            _ => vec![lang.tr("Enter to continue", "Enter для продолжения").into()],
+            Kind::Rename => {
+                enabled &= !self.text.trim().is_empty();
+                blocks.push(ModalBlock::Fields(vec![field(
+                    lang.tr("New alias", "Новый псевдоним"),
+                    &alias,
+                    0,
+                )]));
+                lang.tr("Rename account", "Переименовать аккаунт")
+            }
+            _ => {
+                blocks.push(ModalBlock::Paragraph(self.kind.label(lang)));
+                self.kind.label(lang)
+            }
         };
         if self.error {
-            lines.push(
-                lang.tr(
-                    "PINs must match and be nonempty / selection required",
-                    "PIN должны совпадать и быть непустыми / требуется выбор",
-                )
-                .into(),
-            );
+            blocks.push(ModalBlock::Warning(lang.tr(
+                "Check required fields and PIN match",
+                "Проверьте поля и совпадение PIN",
+            )));
         }
-        let inner = draw_lines(
-            self.kind.label(lang),
-            &lines,
-            self.focus,
-            area,
-            buf,
-            theme,
-            lang,
-        );
+        let cancel = lang.tr("Cancel", "Отмена");
+        let mut hints = vec![hint("Enter", submit), hint("Esc", cancel)];
+        if matches!(self.kind, Kind::Login | Kind::Pin) {
+            hints.push(hint("Tab", lang.tr("Field", "Поле")));
+        }
         if matches!(
             self.kind,
-            Kind::Login | Kind::Start | Kind::Stop | Kind::Pin
+            Kind::Login | Kind::Pin | Kind::Start | Kind::Stop
         ) {
-            let options: Vec<String> = match self.kind {
-                Kind::Login => vec!["QR".into(), lang.tr("Phone", "Телефон").into()],
-                Kind::Start => vec![
-                    lang.tr("Auto", "Авто").into(),
-                    "GUI".into(),
-                    "TTY".into(),
-                    lang.tr("Deny-All", "Запретить").into(),
+            hints.push(hint("←/→", lang.tr("Choose", "Выбор")));
+        }
+        HintBar::gate_submit(&mut hints, "Enter", enabled);
+        let layout = Modal::paint(
+            area,
+            &ModalSpec {
+                kind: if matches!(self.kind, Kind::Status | Kind::Default) {
+                    ModalKind::Confirm
+                } else {
+                    ModalKind::Form
+                },
+                title: self.kind.label(lang),
+                blocks,
+                buttons: vec![
+                    ModalButton {
+                        label: cancel,
+                        destructive: false,
+                        enabled: true,
+                    },
+                    ModalButton {
+                        label: submit,
+                        destructive: false,
+                        enabled,
+                    },
                 ],
-                Kind::Stop => vec![
-                    lang.tr("This daemon", "Этот демон").into(),
-                    lang.tr("All daemons", "Все демоны").into(),
-                ],
-                _ => vec![
-                    lang.tr("Set / rotate", "Задать / сменить").into(),
-                    lang.tr("Clear", "Удалить").into(),
-                ],
-            };
-            let mut choice = SegmentedSwitch::new(options).focused(self.focus == 0);
-            choice.set_active(self.choice.active());
-            choice.render(
-                Rect::new(inner.x, inner.y, inner.width, inner.height.min(1)),
-                buf,
-                theme,
-            );
+                focused_button: 1,
+                max_width: 90,
+                max_height: area.height,
+                hint_entries: hints,
+            },
+            theme,
+            buf,
+        );
+        if let Some(hits) = hits {
+            for (rect, key) in layout
+                .buttons
+                .into_iter()
+                .zip([KeyCode::Esc, KeyCode::Enter])
+            {
+                if !rect.is_empty() {
+                    hits.push(rect, HitTarget::Key(key, KeyModifiers::NONE));
+                }
+            }
         }
     }
 }
-/// Scrolls long account lists so the selected radio remains visible at 80×24.
+fn hint<'a>(key: &'a str, label: &'a str) -> HintEntry<'a> {
+    HintEntry {
+        key,
+        label,
+        priority: 0,
+        is_help: false,
+    }
+}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_lines(
+    menu: bool,
     title: &str,
     lines: &[String],
     focus: usize,
@@ -271,41 +372,54 @@ pub(super) fn draw_lines(
     buf: &mut Buffer,
     theme: &Theme,
     lang: UiLang,
-) -> Rect {
-    let inner = Window::centered(
+) {
+    let block = if menu {
+        ModalBlock::MenuItems(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, label)| MenuItem {
+                    group: None,
+                    label,
+                    key: "",
+                    danger: false,
+                    active: i == focus,
+                })
+                .collect(),
+        )
+    } else {
+        ModalBlock::ListRows(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, label)| ListRow {
+                    label,
+                    active: i == focus,
+                })
+                .collect(),
+        )
+    };
+    Modal::paint(
         area,
-        buf,
-        Line::styled(format!(" {title} "), theme.title()),
-        area.width.min(90),
-        area.height.min((lines.len() as u16).saturating_add(5)),
-        theme,
-    );
-    let visible = inner.height.saturating_sub(1) as usize;
-    let offset = focus.saturating_add(1).saturating_sub(visible);
-    for (i, line) in lines.iter().enumerate().skip(offset).take(visible) {
-        buf.set_stringn(
-            inner.x,
-            inner.y + (i - offset) as u16,
-            format!("{} {line}", if i == focus { ">" } else { " " }),
-            inner.width as usize,
-            if i == focus {
-                theme.selection()
+        &ModalSpec {
+            kind: if menu {
+                ModalKind::Menu
             } else {
-                theme.text()
+                ModalKind::List
             },
-        );
-    }
-    if inner.height > 0 {
-        buf.set_stringn(
-            inner.x,
-            inner.y + inner.height - 1,
-            lang.tr(
-                "↑/↓ select · Enter submit · Esc cancel",
-                "↑/↓ выбор · Enter подтвердить · Esc отмена",
-            ),
-            inner.width as usize,
-            theme.text(),
-        );
-    }
-    inner
+            title,
+            blocks: vec![block],
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 90,
+            max_height: area.height,
+            hint_entries: vec![
+                hint("Enter", lang.tr("Select", "Выбрать")),
+                hint("Esc", lang.tr("Cancel", "Отмена")),
+                hint("↑/↓", lang.tr("Move", "Выбор")),
+            ],
+        },
+        theme,
+        buf,
+    );
 }
