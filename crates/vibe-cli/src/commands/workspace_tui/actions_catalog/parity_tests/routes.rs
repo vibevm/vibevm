@@ -228,11 +228,11 @@ down Down
 start Home
 left Left,h
 right Right,l
-next n
-prev p
+next n,]
+prev p,[
 switch s,Tab
-ours 1,a
-theirs 2,b
+ours 1,a,o
+theirs 2,b,t
 both 3
 auto A
 edit e

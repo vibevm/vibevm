@@ -147,8 +147,12 @@ impl ConflictResolverModal {
                     continue;
                 }
                 if pane == 1 && unresolved {
-                    let tag = lang.tr("base ", "база ");
-                    let width = slot.width.min(5);
+                    let tag = if numbers {
+                        lang.tr("base ", "база ")
+                    } else {
+                        lang.tr(" base ", " база ")
+                    };
+                    let width = slot.width.min(tag.chars().count() as u16);
                     Line::styled(tag, theme.diff_conflict_sign())
                         .render(Rect { width, ..slot }, painter.buf);
                     slot.x += width;

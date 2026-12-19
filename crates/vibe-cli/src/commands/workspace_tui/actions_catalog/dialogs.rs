@@ -121,11 +121,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "start", "Scroll to line start", "К началу строки", "Home", Safe;
         "left", "Left pane", "Левая панель", "Left,h", Safe;
         "right", "Right pane", "Правая панель", "Right,l", Safe;
-        "next", "Next conflict", "Следующий конфликт", "n", Safe;
-        "prev", "Previous conflict", "Предыдущий конфликт", "p", Safe;
+        "next", "Next conflict", "Следующий конфликт", "n,]", Safe;
+        "prev", "Previous conflict", "Предыдущий конфликт", "p,[", Safe;
         "switch", "Switch pane", "Сменить панель", "s,Tab", Safe;
-        "ours", "Accept ours", "Принять наши изменения", "1,a", Mutating;
-        "theirs", "Accept theirs", "Принять их изменения", "2,b", Mutating;
+        "ours", "Accept ours", "Принять наши изменения", "1,a,o", Mutating;
+        "theirs", "Accept theirs", "Принять их изменения", "2,b,t", Mutating;
         "both", "Accept both", "Принять оба варианта", "3", Mutating;
         "auto", "Resolve automatically", "Разрешить автоматически", "A", Mutating;
         "edit", "Edit result", "Изменить результат", "e", Safe;
