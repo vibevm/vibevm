@@ -99,3 +99,31 @@ fn no_raw_sheet_frame() {
         assert!(!scan(path, "fn draw() { draw_frame(); }").contains_key("RAW_SHEET_FRAME"));
     }
 }
+
+#[test]
+fn rejects_rogue_editor_chrome_and_preset_rendering() {
+    for body in [
+        "theme.ribbon_band();",
+        "theme.ribbon_body();",
+        "RibbonView::draw();",
+        "draw_status_bar();",
+        "ruler::paint();",
+        "draw_keybar();",
+        "use ui::ruler as r; r::paint();",
+        "use ui::draw_status_bar as draw; draw();",
+    ] {
+        let source = format!("fn draw(){{{body}}}");
+        assert!(
+            scan("src/commands/workspace_tui/rogue.rs", &source).contains_key("RAW_EDITOR_CHROME"),
+            "{body}"
+        );
+        assert!(scan(&format!("{}shell.rs", editor_chrome::OWNER), &source).is_empty());
+    }
+    assert!(
+        scan(
+            &format!("{}shell.rs", editor_chrome::OWNER),
+            "fn draw(){if preset==AppearancePreset::Word{}} "
+        )
+        .contains_key("PRESET_RENDER")
+    );
+}

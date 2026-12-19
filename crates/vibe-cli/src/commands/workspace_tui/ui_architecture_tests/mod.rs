@@ -14,6 +14,13 @@ mod editor_chrome;
 type Counts = BTreeMap<&'static str, usize>;
 
 fn owned(path: &str, rule: &str) -> bool {
+    if rule == "RAW_EDITOR_CHROME" {
+        return path.starts_with(editor_chrome::OWNER)
+            || path.starts_with("src/commands/tree/tui/theme/");
+    }
+    if rule == "PRESET_RENDER" {
+        return !path.starts_with(editor_chrome::OWNER);
+    }
     if rule == "RAW_SHEET_FRAME" {
         return !editor_chrome::sheet_renderer(path);
     }
@@ -183,6 +190,9 @@ impl Guard {
         let mut parts = full.rsplit("::");
         let leaf = parts.next().unwrap();
         let parent = parts.next().unwrap_or_default();
+        if editor_chrome::surface(parent, leaf) {
+            self.hit("RAW_EDITOR_CHROME");
+        }
         if matches!((parent, leaf), ("Block", "bordered") | (_, "draw_frame")) {
             self.hit("RAW_SHEET_FRAME");
         }
@@ -360,6 +370,12 @@ impl<'ast> Visit<'ast> for Guard {
     }
 
     fn visit_ident(&mut self, id: &syn::Ident) {
+        if editor_chrome::surface("", &id.to_string()) {
+            self.hit("RAW_EDITOR_CHROME");
+        }
+        if id == "preset" || id == "AppearancePreset" {
+            self.hit("PRESET_RENDER");
+        }
         if id == "preview_lines" {
             self.hit("RAW_DIFF");
         }
@@ -471,6 +487,13 @@ fn check_ui(path: &str, counts: &Counts) -> Result<(), String> {
 
 #[test]
 fn no_raw_ui() {
+    check_tree(false);
+}
+#[test]
+fn no_raw_editor_chrome() {
+    check_tree(true);
+}
+fn check_tree(chrome_only: bool) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let debt = root.join("src/commands/workspace_tui/ui_architecture_debt.toml");
     assert!(
@@ -509,7 +532,10 @@ fn no_raw_ui() {
         module_paths(&path, &file, &mut modules);
         observed.insert(path.clone(), scan_file(&path, &file));
     }
-    for (path, counts) in observed {
+    for (path, mut counts) in observed {
+        if chrome_only {
+            counts.retain(|rule, _| matches!(*rule, "RAW_EDITOR_CHROME" | "PRESET_RENDER"));
+        }
         if modules.get(&path) == Some(&true) {
             continue;
         }

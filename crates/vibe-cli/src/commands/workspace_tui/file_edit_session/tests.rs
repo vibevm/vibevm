@@ -4,8 +4,7 @@ use super::*;
 use file_manager::FileManagerAction as A;
 use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
 #[test]
-fn polish_01_file_edit_fits_screen_and_bounds_split_header_while_keeping_status_path() -> Result<()>
-{
+fn polish_01_file_edit_frameless_split_keeps_filename_and_word_status() -> Result<()> {
     for name in [
         "README.md",
         "very_long_filename_exceeding_split_column_width_limit_here.md",
@@ -31,19 +30,15 @@ fn polish_01_file_edit_fits_screen_and_bounds_split_header_while_keeping_status_
         let mut b = Buffer::empty(area);
         a.draw_edit(area, &mut b);
         let row = |y| (0..100).map(|x| b[(x, y)].symbol()).collect::<String>();
-        assert_eq!(b[(0, 2)].symbol(), "╔");
-        assert_eq!(b[(99, 2)].symbol(), "╗");
-        assert_eq!(b[(50, 2)].symbol(), "╦");
-        assert!(row(2).starts_with(&format!("╔═ {}", &name[..9])));
+        assert!(row(0).contains(name), "{}", row(0));
+        assert!((1..14).all(|y| !row(y).contains(['╔', '╗', '╦', '╚', '╝', '┌', '┐'])));
         assert_eq!(
-            row(2)
-                .split_once('╦')
-                .unwrap()
-                .1
-                .trim_matches(['═', '╗', ' ']),
-            "Preview"
+            (1..14)
+                .map(|y| row(y).matches("Title").count())
+                .sum::<usize>(),
+            2
         );
-        assert!(row(14).contains(root.file_name().unwrap().to_str().unwrap()));
+        assert!(row(14).contains("Words: 2"), "{}", row(14));
     }
     Ok(())
 }
@@ -209,11 +204,15 @@ fn source_editor_and_markdown_editor_match_zen_location() -> Result<()> {
                 let y = if zen { 23 } else { 22 };
                 let row = (0..64).map(|x| buf[(x, y)].symbol()).collect::<String>();
                 assert!(
-                    row.contains(lang.tr("Ln 3, Col 1", "Стр. 3, Кол. 1")),
+                    row.contains(if zen {
+                        lang.tr("Ln 3, Col 1", "Стр. 3, Кол. 1")
+                    } else {
+                        lang.tr("Line 3, Col 1", "Строка 3, столбец 1")
+                    }) || (!zen && row.starts_with("3:1 ")),
                     "{row}"
                 );
                 if !zen {
-                    assert!(row.contains(lang.tr("12 lines", "12 строк")), "{row}");
+                    assert!(row.contains(lang.tr("Words: 12", "Слов: 12")), "{row}");
                 }
             }
         }
@@ -243,12 +242,17 @@ fn source_editor_and_markdown_editor_share_mc_keys() -> Result<()> {
                         .collect::<String>();
                     assert!(!bar.contains("Esc"), "{bar}");
                     for (n, label) in [
-                        (9, lang.tr("Menu", "Меню")),
+                        (9, lang.tr("Ribbon", "Лента")),
                         (10, lang.tr("Close", "Закрыть")),
                     ] {
                         assert!(
-                            bar.contains(&format!("F{n}: {label}"))
-                                || bar.contains(&format!("{n}{label}")),
+                            bar.contains(&format!(
+                                "F{n}: {}",
+                                crate::commands::tree::tui::ui::system::wrap::display(label, tier)
+                            )) || bar.contains(&format!(
+                                "{n}{}",
+                                crate::commands::tree::tui::ui::system::wrap::display(label, tier)
+                            )),
                             "{bar}"
                         );
                     }

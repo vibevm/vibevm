@@ -18,3 +18,12 @@ pub(super) fn sheet_renderer(path: &str) -> bool {
 pub(super) fn corner(c: char) -> bool {
     matches!(c, '╔' | '╗' | '╚' | '╝' | '┌' | '┐' | '└' | '┘')
 }
+
+pub(super) const OWNER: &str = "src/commands/tree/tui/ui/editor_chrome/";
+pub(super) fn surface(parent: &str, leaf: &str) -> bool {
+    matches!(
+        leaf,
+        "ribbon_band" | "ribbon_body" | "RibbonView" | "draw_status_bar" | "draw_keybar"
+    ) || parent == "RibbonView"
+        || matches!((parent, leaf), ("ruler", "paint") | ("keybar", "draw_live"))
+}

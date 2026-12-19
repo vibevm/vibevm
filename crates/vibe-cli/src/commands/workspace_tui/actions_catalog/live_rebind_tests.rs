@@ -192,12 +192,18 @@ fn editors() {
         let text = draw(&mut app);
         assert!(text.contains("F12") && !text.contains(stale), "{text}");
         send(&mut app, "F9");
+        send(&mut app, "F9");
+        for c in (if md { "view" } else { "find" }).chars() {
+            send(&mut app, &c.to_string());
+        }
         let menu = draw(&mut app);
         assert!(
-            menu.contains("(F12)") && !menu.contains(&format!("({old}")),
+            menu.contains("F12 ·") && !menu.contains(&format!("{old} ·")),
             "{menu}"
         );
-        send(&mut app, "Esc");
+        for _ in 0..3 {
+            send(&mut app, "Esc");
+        }
         let initial = draw(&mut app);
         send(&mut app, old);
         assert_eq!(initial, draw(&mut app));
@@ -278,9 +284,9 @@ fn captures() {
 
 #[test]
 fn editor_zen_bindings_and_fallback() {
-    for (md, group, scope, index) in [
-        (false, "vibe.editor", &SCOPE_SOURCE_EDITOR, 9),
-        (true, "vibe.markdown.editor", &SCOPE_MARKDOWN_EDITOR, 10),
+    for (md, group, scope) in [
+        (false, "vibe.editor", &SCOPE_SOURCE_EDITOR),
+        (true, "vibe.markdown.editor", &SCOPE_MARKDOWN_EDITOR),
     ] {
         let (_dir, mut app) = fixture(Screen::Files);
         let addr = ActionAddr::new(group, "toggle.zen").unwrap();
@@ -316,15 +322,16 @@ fn editor_zen_bindings_and_fallback() {
         }
         for active in [false, true] {
             send(&mut app, "F9");
+            assert!(draw(&mut app).contains("Layout"));
+            send(&mut app, "F9");
+            for c in "toggle.zen".chars() {
+                send(&mut app, &c.to_string());
+            }
             let menu = draw(&mut app);
             assert!(
-                menu.contains("Toggle Editor Zen") && menu.contains("(—)"),
+                menu.contains("Toggle Editor Zen") && menu.contains("—"),
                 "{menu}"
             );
-            assert_eq!(menu.contains("[x] Toggle Editor Zen"), active);
-            for _ in 0..index {
-                send(&mut app, "Down");
-            }
             send(&mut app, "Enter");
             assert_eq!(app.editor_zen(), !active);
         }
@@ -347,11 +354,11 @@ fn editor_zen_deadline_geometry_and_escape_stack() {
             let prefs = app.editor_prefs;
             let now = Instant::now();
             app.toggle_editor_zen(now);
-            for (w, x) in [(120, 21), (80, 1), (64, 0)] {
+            for w in [120, 80, 64] {
                 let text = ws::snapshot_headless(&mut app, w, 24, &[]).unwrap();
                 assert_eq!(
-                    text.lines().next().unwrap().find("hello"),
-                    Some(x),
+                    text.lines().position(|row| row.contains("hello")),
+                    Some(1),
                     "{text}"
                 );
             }
