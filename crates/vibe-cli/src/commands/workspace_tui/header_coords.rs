@@ -36,7 +36,7 @@ impl HeaderCoords {
     pub(super) fn format_line(&self, ascii: bool, max_width: usize) -> String {
         let place = if self.place_label == self.branch || self.branch.is_empty() {
             self.place_label.clone()
-        } else if self.place_label.is_empty() {
+        } else if self.place_label.is_empty() || self.place_label == self.repo_name {
             self.branch.clone()
         } else {
             format!("{} : {}", self.place_label, self.branch)
@@ -58,6 +58,7 @@ impl HeaderCoords {
             out.push(ch);
             width += w;
         }
+        out.truncate(out.trim_end_matches([' ', ':', '▸', '>']).len());
         out
     }
 }

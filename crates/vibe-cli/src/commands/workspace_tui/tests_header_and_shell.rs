@@ -569,3 +569,21 @@ fn ascii_status_has_no_standalone_dot() {
         }
     }
 }
+
+#[test]
+fn header_coordinates_never_end_in_a_separator() {
+    let mut coords = header_coords::HeaderCoords {
+        repo_name: "workspace".into(),
+        place_label: "workspace".into(),
+        branch: "main".into(),
+        rel_path: "src".into(),
+    };
+    assert_eq!(coords.format_line(false, 60), " workspace ▸ main ▸ src");
+    coords.place_label = "checkout".into();
+    for ascii in [false, true] {
+        for width in 1..=60 {
+            let line = coords.format_line(ascii, width);
+            assert!(!line.ends_with([' ', ':', '▸', '>']), "{width}: {line:?}");
+        }
+    }
+}
