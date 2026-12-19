@@ -1,16 +1,17 @@
+#![deny(unsafe_code)]
 //! Share only explicitly public, validated sources; never retain raw configuration.
 use super::clipboard::{self, ClipboardMode};
+use super::contrib::widgets::*;
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{SectionHeader, Window},
+        ui::system::{modal::*, wrap::wrap_text},
     },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
 
 #[derive(Debug)]
 struct ShareRow {
@@ -197,10 +198,12 @@ impl ShareModal {
         }
         let do_copy = match key.code {
             KeyCode::Up | KeyCode::BackTab => {
+                self.scroll = 0;
                 self.selected = self.selected.saturating_sub(1);
                 false
             }
             KeyCode::Down | KeyCode::Tab => {
+                self.scroll = 0;
                 self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1));
                 false
             }
@@ -251,131 +254,117 @@ impl ShareModal {
         hits: &mut HitMap,
     ) {
         hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(lang.tr(" Share ", " Поделиться "), theme.title()),
-            area.width.min(92),
-            area.height.min(26),
-            theme,
-        );
-        hits.block(
-            Rect::new(
-                inner.x.saturating_sub(1),
-                inner.y.saturating_sub(1),
-                inner.width.saturating_add(2),
-                inner.height.saturating_add(2),
-            )
-            .intersection(area),
-        );
-        if inner.height < 3 || inner.width == 0 {
-            return;
-        }
-        SectionHeader::new(if self.torrent {
-            lang.tr("Torrent sharing", "Поделиться торрентом")
-        } else {
-            lang.tr("Safe shareable links", "Безопасные ссылки")
-        })
-        .render(Rect { height: 1, ..inner }, buf, theme);
-        let mut lines = Vec::new();
-        if self.private {
-            lines.push(Line::styled(
-                lang.tr(
-                    "Private / no verified public link",
-                    "Закрытый / нет проверенной публичной ссылки",
-                ),
-                theme.title(),
-            ));
-            lines.push(Line::raw(lang.tr(
-                "No invites displayed. [x] Export access file from repository actions.",
-                "Инвайты скрыты. [x] Экспорт файла доступа в действиях репозитория.",
-            )));
-        }
-        let mut copy_lines = Vec::new();
-        for (i, row) in self.rows.iter().enumerate() {
-            let label = match (self.torrent, row.slot) {
-                (true, 1) => lang.tr("Magnet URI", "Magnet-ссылка"),
-                (true, 2) => "InfoHash",
-                (_, 1) => lang.tr("Regular link", "Обычная ссылка"),
-                (_, 2) => lang.tr("Social-friendly link", "Социальная ссылка"),
-                _ => lang.tr("CLI command", "CLI-команда"),
-            };
-            let button = match self.clipboard {
-                ClipboardMode::Local => lang.tr("[Copy]", "[Копировать]"),
-                ClipboardMode::Osc52 => lang.tr("[Copy (OSC 52)]", "[Копировать (OSC 52)]"),
-                ClipboardMode::Unavailable => "",
-            };
-            copy_lines.push((lines.len(), row.slot));
-            lines.push(Line::styled(
-                format!(
-                    "{} [{}] {label} {button}",
-                    if self.selected == i { ">" } else { " " },
-                    row.slot
-                ),
-                if self.selected == i {
-                    theme.selection()
-                } else {
-                    theme.title()
-                },
-            ));
-            lines.push(Line::styled(row.value.clone(), theme.text()));
-            lines.push(Line::raw(""));
-        }
+        let enabled = self.clipboard != ClipboardMode::Unavailable && !self.rows.is_empty();
         let note = if self
             .copied
             .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2))
         {
             lang.tr("Copied!", "Скопировано!")
+        } else if self.rows.is_empty() {
+            lang.tr("No public link", "Нет публичной ссылки")
         } else {
             match self.clipboard {
-                ClipboardMode::Local => lang.tr(
-                    "↑/↓ select · Enter/c copy · Esc close",
-                    "↑/↓ выбор · Enter/c копировать · Esc закрыть",
+                ClipboardMode::Unavailable => lang.tr(
+                    "Clipboard unavailable - copy text manually",
+                    "Буфер обмена недоступен - скопируйте текст вручную",
                 ),
                 ClipboardMode::Osc52 => lang.tr(
-                    "Remote terminal · OSC 52 request (terminal may deny)",
-                    "Удалённый терминал · запрос OSC 52 (терминал может отклонить)",
+                    "OSC 52 request (terminal may deny)",
+                    "Запрос OSC 52 (терминал может отклонить)",
                 ),
-                ClipboardMode::Unavailable => lang.tr(
-                    "Clipboard unavailable — copy text manually",
-                    "Буфер обмена недоступен — скопируйте текст вручную",
-                ),
+                _ => "",
             }
         };
-        let body = Rect {
-            y: inner.y + 1,
-            height: inner.height - 2,
-            ..inner
+        let labels = self
+            .rows
+            .iter()
+            .map(|row| {
+                let label = match (self.torrent, row.slot) {
+                    (true, 1) => lang.tr("Magnet URI", "Magnet-ссылка"),
+                    (true, 2) => "InfoHash",
+                    (_, 1) => lang.tr("Regular link", "Обычная ссылка"),
+                    (_, 2) => lang.tr("Social-friendly link", "Социальная ссылка"),
+                    _ => lang.tr("CLI command", "CLI-команда"),
+                };
+                let button = match self.clipboard {
+                    ClipboardMode::Local => lang.tr("[Copy]", "[Копировать]"),
+                    ClipboardMode::Osc52 => lang.tr("[Copy (OSC 52)]", "[Копировать (OSC 52)]"),
+                    ClipboardMode::Unavailable => "",
+                };
+                format!("[{}] {label} {button}", row.slot)
+            })
+            .collect::<Vec<_>>();
+        let mut hint_entries = vec![
+            hint("Esc", lang.tr("Close", "Закрыть")),
+            hint("PgUp/PgDn", lang.tr("Scroll", "Прокрутка")),
+        ];
+        if enabled {
+            hint_entries.insert(0, hint("Enter/c", lang.tr("Copy", "Копировать")));
+            hint_entries.push(hint("↑/↓", lang.tr("Select", "Выбор")));
+        }
+        let mut blocks = vec![ModalBlock::Heading(if self.torrent {
+            lang.tr("Torrent sharing", "Поделиться торрентом")
+        } else {
+            lang.tr("Safe shareable links", "Безопасные ссылки")
+        })];
+        if !note.is_empty() {
+            blocks.push(ModalBlock::Note(note));
+        }
+        if self.private {
+            blocks.push(ModalBlock::Paragraph(lang.tr("Private / no verified public link. No invites displayed. [x] Export access file from repository actions.","Закрытый / нет проверенной публичной ссылки. Приглашения скрыты. [x] Экспорт файла доступа в действиях репозитория.")));
+        }
+        let mut spec = ModalSpec {
+            kind: ModalKind::List,
+            title: lang.tr("Share", "Поделиться"),
+            blocks,
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 92,
+            max_height: 26,
+            hint_entries,
         };
-        let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
-        let max_scroll = paragraph
-            .line_count(body.width)
-            .saturating_sub(usize::from(body.height))
-            .min(u16::MAX as usize) as u16;
-        let scroll = usize::from(self.scroll.min(max_scroll));
-        if self.clipboard != ClipboardMode::Unavailable {
-            for (line, slot) in copy_lines {
-                let offset = Paragraph::new(lines[..line].to_vec())
-                    .wrap(Wrap { trim: false })
-                    .line_count(body.width);
-                if offset >= scroll && offset - scroll < usize::from(body.height) {
+        // Measure the actual air budget before breaking long public values into selectable pages.
+        let prefix = spec.blocks.len();
+        for (row, label) in self.rows.iter().zip(&labels) {
+            spec.blocks.push(ModalBlock::Heading(label));
+            spec.blocks.push(ModalBlock::Paragraph(&row.value));
+        }
+        let width = usize::from(Modal::measure(area, &spec, theme).body.width);
+        if width == 0 {
+            return;
+        }
+        spec.blocks.truncate(prefix);
+        let mut lines = Vec::new();
+        let mut actions = Vec::new();
+        for (i, (row, label)) in self.rows.iter().zip(&labels).enumerate() {
+            actions.push((lines.len(), i));
+            lines.push(label.clone());
+            lines.extend(wrap_text(&row.value, width));
+        }
+        spec.blocks.push(ModalBlock::ListRows(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(index, label)| ListRow {
+                    label,
+                    active: self.scroll == 0
+                        && actions.get(self.selected).is_some_and(|a| a.0 == index),
+                })
+                .collect(),
+        ));
+        let layout = Modal::paint_scrolled(area, &spec, self.scroll.into(), theme, buf);
+        hits.block(layout.outer);
+        if enabled {
+            for (idx, rect) in layout.items {
+                if let Some(&(_, i)) = actions.iter().find(|a| a.0 == idx) {
+                    let slot = self.rows[i].slot;
                     hits.push(
-                        Rect::new(body.x, body.y + (offset - scroll) as u16, body.width, 1),
+                        rect,
                         HitTarget::Key(KeyCode::Char(char::from(b'0' + slot)), KeyModifiers::NONE),
                     );
                 }
             }
         }
-        paragraph
-            .scroll((self.scroll.min(max_scroll), 0))
-            .render(body, buf);
-        buf.set_stringn(
-            inner.x,
-            inner.y + inner.height - 1,
-            note,
-            usize::from(inner.width),
-            theme.text(),
-        );
     }
 }
 

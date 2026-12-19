@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
@@ -63,7 +64,9 @@ fn contrib_name_modal_shrinks_to_content_scrims_backdrop_and_uses_modal_surface(
         UiLang::En,
         &mut hits,
     );
-    assert!(area.positions().any(|p| buf[p].symbol() == "╔"));
+    // System dialogs enforce ASCII even with an explicit Unicode frame preference.
+    assert!(area.positions().all(|p| buf[p].symbol().is_ascii()));
+    assert!(area.positions().any(|p| buf[p].symbol() == "+"));
     assert_eq!(buf[(2, 2)].fg, Color::Rgb(210, 90, 60));
 
     let t0_ascii = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
@@ -79,4 +82,44 @@ fn contrib_name_modal_shrinks_to_content_scrims_backdrop_and_uses_modal_surface(
         &mut hits,
     );
     assert!(area.positions().any(|p| buf[p].symbol() == "="));
+}
+
+#[test]
+fn empty_name_does_not_offer_submit_but_cancel_is_clickable() {
+    let area = Rect::new(0, 0, 85, 22);
+    let mut hits = HitMap::default();
+    let mut buf = Buffer::empty(area);
+    let modal = Modal::Name {
+        rename: false,
+        value: String::new(),
+        focus: 1,
+    };
+    draw_with_hits(
+        &modal,
+        &ContribState::default(),
+        area,
+        &mut buf,
+        &Theme::new(PaletteName::MisanthropicDark, Tier::T0),
+        UiLang::Ru,
+        &mut hits,
+    );
+    let text = buf.content().iter().map(|c| c.symbol()).collect::<String>();
+    assert!(text.contains("Введите название"));
+    assert!(!text.contains("Enter:"));
+    assert!(area.positions().any(|p| matches!(
+        hits.hit(p.x, p.y),
+        Some(HitTarget::ContribModal {
+            focus: 2,
+            activate: true,
+            ..
+        })
+    )));
+    assert!(!area.positions().any(|p| matches!(
+        hits.hit(p.x, p.y),
+        Some(HitTarget::ContribModal {
+            focus: 1,
+            activate: true,
+            ..
+        })
+    )));
 }

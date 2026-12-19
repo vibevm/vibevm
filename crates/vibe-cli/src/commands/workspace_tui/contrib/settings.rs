@@ -1,10 +1,14 @@
+#![deny(unsafe_code)]
 //! Area and package publish preferences; callers own scope and persistence.
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
+    tree::tui::{
+        theme::Theme,
+        ui::system::{form::Form, modal::*},
+    },
     workspace_tui::tui_store::contrib::{PublishSettings, PublishTarget},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::path::PathBuf;
 
@@ -204,6 +208,11 @@ impl SettingsEditor {
     }
 
     fn validate(&self) -> Result<PublishSettings, String> {
+        let settings = self.valid_fields()?;
+        self.caption.validate(&self.base_dir)?;
+        Ok(settings)
+    }
+    fn valid_fields(&self) -> Result<PublishSettings, String> {
         if !self.target_value.trim().is_empty() {
             return Err("Add the typed target with Enter before saving".into());
         }
@@ -240,7 +249,12 @@ impl SettingsEditor {
                 "Unsafe target or file reference; URLs and credentials cannot be stored".into(),
             );
         }
-        self.caption.validate(&self.base_dir)?;
+        if self.caption.mode
+            == crate::commands::workspace_tui::tui_store::contrib::MessageMode::File
+            && self.caption.file.is_empty()
+        {
+            return Err("Choose a caption file or switch to text".into());
+        }
         Ok(settings)
     }
 
@@ -262,24 +276,7 @@ impl SettingsEditor {
     }
 
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::from(lang.tr("Publish settings", "Настройки публикации")),
-            area.width.saturating_sub(4).min(110),
-            area.height.saturating_sub(2).min(30),
-            theme,
-        );
-        if inner.is_empty() {
-            return;
-        }
-        let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
-        let preview_width = if inner.width >= 76 {
-            inner.width / 3
-        } else {
-            0
-        };
-        let form_width = inner.width.saturating_sub(preview_width);
+        use super::widgets::*;
         let targets = self
             .settings
             .targets
@@ -292,121 +289,186 @@ impl SettingsEditor {
             .get(self.suggestion)
             .map(target_label)
             .unwrap_or_else(|| lang.tr("None (offline)", "Нет (офлайн)").into());
-        let rows = vec![
-            format!(
-                "{}: {}",
-                lang.tr("Target type", "Тип цели"),
-                ["Spot", "Local path", "Configured Git"][self.target_kind]
-            ),
-            format!(
-                "{}: {}",
-                lang.tr("Alias / path", "Алиас / путь"),
-                self.target_value
-            ),
-            format!(
-                "{}: {}",
-                lang.tr(
-                    "Enter: Add · Delete: remove last",
-                    "Enter: добавить · Delete: удалить последнюю"
-                ),
-                targets
-            ),
-            format!(
-                "{}: {}",
-                lang.tr("Suggested · Enter: add", "Предложение · Enter: добавить"),
-                suggestion
-            ),
-            toggle(lang.tr("Replace", "Заменять"), self.settings.replace),
-            toggle(
-                lang.tr("Delete old", "Удалять старые"),
-                self.settings.delete_old,
-            ),
-            toggle("ZIP", self.settings.zip),
-            toggle(lang.tr("New META", "Новый META"), self.settings.new_meta),
-            format!(
-                "{}: {}",
-                lang.tr("Cover file", "Файл обложки"),
-                self.settings.image
-            ),
-            String::new(),
-            format!(
-                "{}: {}",
-                lang.tr("Min delay ms", "Мин. задержка мс"),
-                self.min_ms
-            ),
-            format!(
-                "{}: {}",
-                lang.tr("Max delay ms", "Макс. задержка мс"),
-                self.max_ms
-            ),
-            lang.tr(
-                "[ OK ] · Enter: save settings",
-                "[ OK ] · Enter: сохранить настройки",
-            )
-            .into(),
-            lang.tr(
-                "[ Cancel ] · Esc: cancel · Tab: next",
-                "[ Отмена ] · Esc: отмена · Tab: далее",
-            )
-            .into(),
-        ];
-        // Keep focused rows visible even in a short terminal. Caption occupies two rows.
-        let start = self
-            .focus
-            .saturating_sub(usize::from(inner.height.saturating_sub(4) / 2));
-        let mut y = inner.y;
-        for (index, row) in rows.iter().enumerate().skip(start) {
-            if y >= inner.bottom().saturating_sub(1) {
-                break;
-            }
-            let rect = Rect::new(
-                inner.x,
-                y,
-                form_width,
-                2.min(inner.bottom().saturating_sub(y)),
-            );
-            if index == 9 {
-                self.caption
-                    .draw(rect, buf, theme, lang, self.focus == index);
-                y = y.saturating_add(3);
+        let yes = |v| {
+            if v {
+                lang.tr("Yes", "Да")
             } else {
-                let clean: String = row.chars().filter(|c| !c.is_control()).collect();
-                buf.set_stringn(
-                    inner.x,
-                    y,
-                    clean,
-                    usize::from(form_width),
-                    if self.focus == index {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
-                );
-                y = y.saturating_add(2);
+                lang.tr("No", "Нет")
             }
+        };
+        let fields = [
+            (
+                lang.tr("Target type", "Тип цели"),
+                [
+                    "Spot",
+                    lang.tr("Local path", "Локальный путь"),
+                    lang.tr("Configured Git", "Настроенный Git"),
+                ][self.target_kind],
+            ),
+            (
+                lang.tr("Alias / path", "Алиас / путь"),
+                self.target_value.as_str(),
+            ),
+            (lang.tr("Targets", "Цели"), targets.as_str()),
+            (lang.tr("Suggestion", "Предложение"), suggestion.as_str()),
+            (lang.tr("Replace", "Заменять"), yes(self.settings.replace)),
+            (
+                lang.tr("Delete old", "Удалять старые"),
+                yes(self.settings.delete_old),
+            ),
+            ("ZIP", yes(self.settings.zip)),
+            (
+                lang.tr("New META", "Новый META"),
+                yes(self.settings.new_meta),
+            ),
+            (
+                lang.tr("Cover file", "Файл обложки"),
+                self.settings.image.as_str(),
+            ),
+            (
+                lang.tr("Description", "Описание"),
+                lang.tr("File / Text", "Файл / Текст"),
+            ),
+            ("", ""),
+            (
+                lang.tr("Min delay ms", "Мин. задержка мс"),
+                self.min_ms.as_str(),
+            ),
+            (
+                lang.tr("Max delay ms", "Макс. задержка мс"),
+                self.max_ms.as_str(),
+            ),
+        ];
+        let values = fields.map(|(_, v)| v.chars().filter(|c| !c.is_control()).collect::<String>());
+        let fields = fields
+            .iter()
+            .enumerate()
+            .map(|(i, (k, _))| field(k, &values[i], i == self.focus + usize::from(self.focus > 9)))
+            .collect::<Vec<_>>();
+        let mut blocks = vec![ModalBlock::Fields(fields.clone())];
+        if !self.settings.image.is_empty() && area.width >= 84 {
+            blocks.push(ModalBlock::Note(lang.tr("Cover preview: choose a local image file to display beside the publish settings.","Превью обложки: выберите локальный файл для просмотра рядом с настройками публикации.")));
         }
-        if preview_width > 0 {
+        let invalid = self.valid_fields().err();
+        if let Some(error) = self.error.as_ref().or(invalid.as_ref()) {
+            let ru = match error.as_str() {
+                "Add the typed target with Enter before saving" => {
+                    "Добавьте введённую цель перед сохранением"
+                }
+                "Choose at least one publish target" => "Укажите хотя бы одну цель публикации",
+                "At most 32 publish targets are supported" => "Разрешено не более 32 целей",
+                "Delete old requires Replace" => "Для удаления старых включите замену",
+                "Minimum delay must be an integer"
+                | "Maximum delay must be an integer"
+                | "Delay bounds must be ordered within 0..60000 ms" => {
+                    "Проверьте задержки: целые числа от 0 до 60000 мс, минимум не больше максимума"
+                }
+                "Git target must be a configured registry alias" => "Укажите настроенный алиас Git",
+                "Caption must be a UTF-8 file up to 64 KiB" => "Требуется файл UTF-8 до 64 КиБ",
+                v if v.contains("aption") => {
+                    "Выберите доступный файл подписи или переключитесь на текст"
+                }
+                _ => "Проверьте цель и путь: ссылки и учётные данные запрещены",
+            };
+            blocks.push(ModalBlock::Warning(if lang == UiLang::Ru {
+                ru
+            } else {
+                error
+            }));
+        }
+        let save = lang.tr("Save settings", "Сохранить настройки");
+        let cancel = lang.tr("Cancel", "Отмена");
+        let mut hint_entries = vec![hint("Tab", lang.tr("Next", "Далее")), hint("Esc", cancel)];
+        match self.focus {
+            2 | 3
+                if (self.focus == 2 && !self.target_value.trim().is_empty())
+                    || (self.focus == 3 && !self.suggestions.is_empty()) =>
+            {
+                hint_entries.insert(0, hint("Enter", lang.tr("Add target", "Добавить цель")));
+            }
+            9 => hint_entries.insert(0, hint("←/→", lang.tr("File/text", "Файл/текст"))),
+            12 if invalid.is_none() => hint_entries.insert(0, hint("Enter", save)),
+            _ => {}
+        }
+        if self.focus == 2 && !self.settings.targets.is_empty() {
+            hint_entries.push(hint("Delete", lang.tr("Remove last", "Убрать последнюю")));
+        }
+        let spec = ModalSpec {
+            kind: ModalKind::Form,
+            title: lang.tr("Publish settings", "Настройки публикации"),
+            blocks,
+            buttons: vec![
+                button(cancel),
+                ModalButton {
+                    enabled: invalid.is_none(),
+                    ..button(save)
+                },
+            ],
+            focused_button: match self.focus {
+                12 => 1,
+                13 => 0,
+                _ => usize::MAX,
+            },
+            max_width: 110,
+            max_height: 30,
+            hint_entries,
+        };
+        let layout = Modal::paint_scrolled(
+            area,
+            &spec,
+            if self.focus >= 12 { usize::MAX } else { 0 },
+            theme,
+            buf,
+        );
+        let body = layout.body;
+        let preview = if body.width >= 70 && !self.settings.image.is_empty() {
+            body.width / 3
+        } else {
+            0
+        };
+        let form = Rect {
+            width: body.width - preview,
+            height: body
+                .height
+                .min(fields.len().saturating_sub(layout.offset) as u16),
+            ..body
+        };
+        if !form.is_empty() {
+            for p in (Rect {
+                width: body.width,
+                ..form
+            })
+            .positions()
+            {
+                buf[p].set_symbol(" ");
+            }
+            Form::paint(form, &fields[layout.offset..], theme, buf);
             self.preview.draw(
-                Rect::new(
-                    inner.x + form_width,
-                    inner.y,
-                    preview_width,
-                    inner.height.saturating_sub(2),
-                ),
+                Rect {
+                    x: form.right(),
+                    width: preview,
+                    ..form
+                },
                 buf,
                 theme,
                 lang,
             );
         }
-        if let Some(error) = &self.error {
-            buf.set_stringn(
-                inner.x,
-                inner.bottom() - 1,
-                error,
-                usize::from(inner.width),
-                theme.dim(),
-            );
+        let caption = if layout.offset <= 9 && 9 - layout.offset < usize::from(form.height) {
+            let y = form.y + (9 - layout.offset) as u16;
+            Rect {
+                y,
+                height: 2.min(form.bottom() - y),
+                ..form
+            }
+        } else {
+            Rect::default()
+        };
+        for p in caption.positions() {
+            buf[p].set_symbol(" ");
         }
+        self.caption
+            .draw(caption, buf, theme, lang, self.focus == 9);
         self.caption.draw_editor(area, buf, theme, lang);
     }
 }
@@ -429,9 +491,6 @@ fn edit_text(value: &mut String, key: KeyEvent) {
     }
 }
 
-fn toggle(label: &str, value: bool) -> String {
-    format!("[{}] {label}", if value { "x" } else { " " })
-}
 fn target_label(target: &PublishTarget) -> String {
     match target {
         PublishTarget::Spot { alias } => format!("Spot:{alias}"),

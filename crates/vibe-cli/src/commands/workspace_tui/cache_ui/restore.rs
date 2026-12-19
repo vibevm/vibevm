@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Restore form: Enter never advances or submits an input field.
 use super::{CacheOutcome, CacheSnapshot};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent};
@@ -127,7 +128,7 @@ impl Wizard {
             _ => None,
         }
     }
-    fn request(&self, snapshot: &CacheSnapshot) -> Option<RestoreRequest> {
+    pub(super) fn request(&self, snapshot: &CacheSnapshot) -> Option<RestoreRequest> {
         let source = snapshot.repos.get(self.repo)?;
         let account = snapshot.accounts.get(self.account)?;
         let alias = self.alias.trim();

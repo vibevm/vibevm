@@ -43,6 +43,10 @@ impl DangerModalState {
         Self::default()
     }
 
+    pub(crate) fn prompt_id(&self) -> u64 {
+        self.id
+    }
+
     pub(crate) fn mouse_focus(&mut self, prompt: u64, approve: bool) -> bool {
         if self.id != prompt {
             return false;

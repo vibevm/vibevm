@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Offline cache snapshots load outside draw; mutations pass through the normal job runner.
 use super::{cache_ui::*, *};
 use crate::cli::{SpotCacheCommand, SpotPeerKindArg, SpotRestoreArgs, TgSpotSubcommand};
@@ -215,22 +216,24 @@ impl WorkspaceApp {
         if let Some(ui) = &self.cache.ui {
             ui.draw_with_hits(area, buf, &self.theme, self.lang, &mut self.mouse.hits);
         } else if self.cache.load.is_some() {
-            let inner = super::super::tree::tui::ui::Window::centered(
-                area,
-                buf,
-                self.lang.tr("Local cache", "Локальный кэш"),
-                54,
-                5,
-                &self.theme,
-            );
-            buf.set_stringn(
-                inner.x,
-                inner.y,
-                self.lang
-                    .tr("Reading cache…  Esc: back", "Чтение кэша…  Esc: назад"),
-                inner.width as usize,
-                self.theme.panel(),
-            );
+            use crate::commands::tree::tui::ui::system::modal::*;
+            self.mouse.hits.block(area);
+            let spec = ModalSpec {
+                kind: ModalKind::Message,
+                title: self.lang.tr("Local cache", "Локальный кэш"),
+                blocks: vec![ModalBlock::Paragraph(
+                    self.lang.tr("Reading cache…", "Чтение кэша…"),
+                )],
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 54,
+                max_height: 8,
+                hint_entries: vec![super::contrib::widgets::hint(
+                    "Esc",
+                    self.lang.tr("Back", "Назад"),
+                )],
+            };
+            Modal::paint(area, &spec, &self.theme, buf);
         }
     }
     pub(super) fn cache_event(&mut self, event: &Event) -> Option<Control<AppEvent>> {

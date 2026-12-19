@@ -1,9 +1,11 @@
+#![deny(unsafe_code)]
 //! Scrollable exact-plan review, defaulting to Cancel.
+use super::super::widgets::*;
 use super::DeployPlan;
+use crate::commands::tree::tui::ui::system::modal::*;
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
-use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
 
 pub(in crate::commands::workspace_tui) struct DeployConfirmation {
     plan: Option<DeployPlan>,
@@ -54,19 +56,13 @@ impl DeployConfirmation {
         let Some(plan) = &self.plan else {
             return;
         };
-        let mut lines = vec![
-            lang.tr(
-                "Confirm staged deployment",
-                "Подтвердите публикацию выбранных",
-            )
-            .to_owned(),
-            format!(
-                "{}: {} · META: {}",
-                lang.tr("Staged packages", "Выбранные пакеты"),
-                plan.package_count(),
-                plan.meta_updates()
-            ),
-        ];
+        let mut destructive = false;
+        let mut lines = vec![format!(
+            "{}: {} · META: {}",
+            lang.tr("Staged packages", "Выбранные пакеты"),
+            plan.package_count(),
+            plan.meta_updates()
+        )];
         for group in &plan.groups {
             lines.push(format!("→ {}", safe(&group.label)));
             if group.target.is_spot() {
@@ -85,10 +81,11 @@ impl DeployConfirmation {
             for package in &group.packages {
                 let mut options = Vec::new();
                 if package.settings.replace {
-                    options.push("replace");
+                    options.push(lang.tr("replace", "заменить"));
                 }
                 if package.settings.delete_old {
-                    options.push("delete-old");
+                    destructive = true;
+                    options.push(lang.tr("delete-old", "удалить старые"));
                 }
                 if package.settings.zip {
                     options.push("zip");
@@ -112,29 +109,38 @@ impl DeployConfirmation {
             )
             .into(),
         );
-        let height = area.height.saturating_sub(2);
-        let body = Rect::new(area.x, area.y, area.width, height);
-        Paragraph::new(lines.join("\n"))
-            .style(theme.panel())
-            .wrap(Wrap { trim: false })
-            .scroll((self.scroll, 0))
-            .render(body, buf);
-        if area.height > 0 {
-            let buttons = if self.deploy_selected {
-                lang.tr(
-                    "[ Deploy Now ]    Cancel   · ↑↓ scroll · Esc cancel",
-                    "[ Опубликовать ]    Отмена   · ↑↓ прокрутка · Esc отмена",
-                )
+        let review = lines.join("\n");
+        let cancel = lang.tr("Cancel", "Отмена");
+        let deploy = lang.tr("Deploy packages", "Опубликовать пакеты");
+        let spec = ModalSpec {
+            kind: if destructive {
+                ModalKind::Danger
             } else {
-                lang.tr(
-                    "  Deploy Now    [ Cancel ] · Tab select · Enter confirm",
-                    "  Опубликовать    [ Отмена ] · Tab выбор · Enter подтвердить",
-                )
-            };
-            Paragraph::new(buttons)
-                .style(theme.panel())
-                .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
-        }
+                ModalKind::Confirm
+            },
+            title: lang.tr(
+                "Confirm staged deployment",
+                "Подтвердите публикацию выбранных",
+            ),
+            blocks: vec![ModalBlock::Paragraph(&review)],
+            buttons: vec![
+                button(cancel),
+                ModalButton {
+                    destructive,
+                    ..button(deploy)
+                },
+            ],
+            focused_button: usize::from(self.deploy_selected),
+            max_width: 100,
+            max_height: area.height,
+            hint_entries: vec![
+                hint("Enter", if self.deploy_selected { deploy } else { cancel }),
+                hint("Tab", lang.tr("Switch", "Сменить")),
+                hint("↑/↓", lang.tr("Scroll", "Прокрутка")),
+                hint("Esc", cancel),
+            ],
+        };
+        Modal::paint_scrolled(area, &spec, self.scroll.into(), theme, buf);
     }
 }
 fn safe(value: &str) -> String {

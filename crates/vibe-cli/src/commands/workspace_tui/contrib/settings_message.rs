@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Caption drafts are session-only. File mode persists only an explicit source path.
 use std::{
     cell::{Cell, RefCell},
@@ -5,14 +6,16 @@ use std::{
     path::Path,
 };
 
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, MouseEvent};
 
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{EditorOutcome, MarkdownEditor, MarkdownEditorConfig, SegmentedSwitch, Window},
+        ui::{
+            EditorOutcome, MarkdownEditor, MarkdownEditorConfig, SegmentedSwitch, system::modal::*,
+        },
     },
     workspace_tui::tui_store::contrib::MessageMode,
 };
@@ -25,6 +28,7 @@ pub(super) struct Caption {
     discard: bool,
     discard_buttons: Cell<[Rect; 2]>,
     mouse_area: Cell<Rect>,
+    segments: Cell<[Rect; 2]>,
 }
 
 impl Caption {
@@ -37,6 +41,7 @@ impl Caption {
             discard: false,
             discard_buttons: Cell::new([Rect::default(); 2]),
             mouse_area: Cell::new(Rect::default()),
+            segments: Cell::new([Rect::default(); 2]),
         }
     }
 
@@ -46,6 +51,7 @@ impl Caption {
 
     pub fn handle(&mut self, key: KeyEvent, base: &Path, lang: UiLang) -> bool {
         if self.discard {
+            self.discard_buttons.set([Rect::default(); 2]);
             match key.code {
                 KeyCode::Char('d') => {
                     self.editor = None;
@@ -131,6 +137,7 @@ impl Caption {
 
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, focused: bool) {
         self.mouse_area.set(area);
+        self.segments.set([Rect::default(); 2]);
         let mut switch = SegmentedSwitch::new(vec![
             lang.tr("File", "Файл").into(),
             lang.tr("Text", "Текст").into(),
@@ -150,11 +157,15 @@ impl Caption {
             usize::from(area.width),
             theme.title(),
         );
-        switch.render(
+        let mut segments = [Rect::default(); 2];
+        for (i, rect) in switch.render_segments(
             Rect::new(area.x + offset, area.y, area.width - offset, 1),
             buf,
             theme,
-        );
+        ) {
+            segments[i] = rect;
+        }
+        self.segments.set(segments);
         let preview = Rect::new(
             area.x + area.width.min(2),
             area.y + 1,
@@ -167,11 +178,11 @@ impl Caption {
                 self.file.clone()
             } else {
                 format!(
-                    "{} · {}",
+                    "{} - {}",
                     self.inline.chars().count(),
                     lang.tr(
-                        "Enter: edit (session-only)",
-                        "Enter: редактор (только сеанс)"
+                        "Edit with Enter (session-only)",
+                        "Редактор по Enter (только сеанс)"
                     )
                 )
             };
@@ -194,18 +205,12 @@ impl Caption {
             }
             use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
             if event.kind == MouseEventKind::Down(MouseButton::Left) {
-                let lang = crate::commands::tg_i18n::current_lang();
-                let label = lang.tr("Description:", "Описание:");
-                let start = area.x + ratatui_core::text::Span::raw(label).width() as u16 + 1;
-                if event.row == area.y && event.column >= start {
-                    let file_end = start
-                        + ratatui_core::text::Span::raw(lang.tr("[File] ", "[Файл] ")).width()
-                            as u16;
-                    self.mode = if event.column < file_end {
-                        MessageMode::File
-                    } else {
-                        MessageMode::Text
-                    };
+                let [file, text] = self.segments.get();
+                let point = (event.column, event.row).into();
+                if file.contains(point) {
+                    self.mode = MessageMode::File;
+                } else if text.contains(point) {
+                    self.mode = MessageMode::Text;
                 }
             }
             return true;
@@ -214,7 +219,7 @@ impl Caption {
         if self.discard {
             use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
             if event.kind == MouseEventKind::Down(MouseButton::Left) {
-                let [discard, keep] = self.discard_buttons.get();
+                let [keep, discard] = self.discard_buttons.get();
                 let point = (event.column, event.row).into();
                 if discard.contains(point) {
                     self.editor = None;
@@ -247,52 +252,34 @@ impl Caption {
         if let Some(editor) = &self.editor {
             editor.borrow_mut().render(area, buf, theme);
             if self.discard {
-                let inner = Window::centered(
-                    area,
-                    buf,
-                    Line::from(lang.tr("Discard changes?", "Отменить изменения?")),
-                    60,
-                    5,
-                    theme,
-                );
+                use super::super::widgets::*;
+                let keep = lang.tr("Keep editing", "Продолжить");
+                let discard = lang.tr("Discard changes", "Отменить изменения");
+                let spec = ModalSpec {
+                    kind: ModalKind::Danger,
+                    title: lang.tr("Discard changes?", "Отменить изменения?"),
+                    blocks: vec![ModalBlock::Warning(lang.tr(
+                        "Unsaved text will be lost.",
+                        "Несохранённый текст будет потерян.",
+                    ))],
+                    buttons: vec![
+                        button(keep),
+                        ModalButton {
+                            destructive: true,
+                            ..button(discard)
+                        },
+                    ],
+                    focused_button: 0,
+                    max_width: 72,
+                    max_height: 12,
+                    hint_entries: vec![hint("Enter/Esc", keep), hint("d", discard)],
+                };
+                let layout = Modal::paint(area, &spec, theme, buf);
                 self.discard_buttons
-                    .set(draw_discard_buttons(inner, buf, theme, lang));
+                    .set([0, 1].map(|i| control(&layout, &spec, i, theme).unwrap_or_default()));
             }
+        } else {
+            self.discard_buttons.set([Rect::default(); 2]);
         }
     }
-}
-
-fn draw_discard_buttons(inner: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) -> [Rect; 2] {
-    let mut buttons = [Rect::default(); 2];
-    if inner.is_empty() {
-        return buttons;
-    }
-    let mut x = inner.x;
-    for (index, label) in [
-        lang.tr("[d] Discard", "[d] Отменить"),
-        lang.tr("[Enter/Esc] Keep editing", "[Enter/Esc] Продолжить"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let width = ratatui_core::text::Span::raw(label).width() as u16;
-        // Never register a clipped destructive control.
-        if width > inner.right().saturating_sub(x) {
-            break;
-        }
-        buttons[index] = Rect::new(x, inner.y, width, 1);
-        buf.set_stringn(
-            x,
-            inner.y,
-            label,
-            usize::from(width),
-            if index == 0 {
-                theme.danger()
-            } else {
-                theme.key()
-            },
-        );
-        x = x.saturating_add(width + 2);
-    }
-    buttons
 }

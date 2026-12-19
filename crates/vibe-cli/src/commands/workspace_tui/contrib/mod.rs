@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Local maintainer workbench. Rendering never writes preferences or scans disk.
 mod bindings;
 pub(super) mod deploy;
@@ -5,6 +6,7 @@ mod helpers;
 mod input;
 mod modals;
 mod mouse;
+pub(super) mod widgets;
 #[cfg(test)]
 use crate::commands::tree::tui::theme::Theme;
 #[cfg(test)]

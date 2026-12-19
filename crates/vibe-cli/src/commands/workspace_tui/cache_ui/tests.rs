@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -207,4 +208,40 @@ fn mouse_selection_and_modal_focus_cannot_submit_mutations() {
     assert_eq!(ui.wizard.as_ref().unwrap().focus, 9);
     assert!(!ui.mouse_select(11, 0));
     assert!(ui.wizard.is_some());
+}
+
+#[test]
+fn cache_t0_controls_bind_only_visible_actions_to_the_live_prompt() {
+    use crate::commands::tree::tui::{
+        theme::{PaletteName, Tier},
+        ui::hit_map::{HitMap, HitTarget},
+    };
+    let mut ui = CacheUi::new(snapshot());
+    let area = Rect::new(0, 0, 120, 28);
+    let mut buf = Buffer::empty(area);
+    let mut hits = HitMap::default();
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    ui.handle(key(KeyCode::Char(' ')));
+    ui.handle(key(KeyCode::Char('d')));
+    ui.draw_with_hits(area, &mut buf, &theme, UiLang::En, &mut hits);
+    let prompt = ui.review.as_ref().unwrap().danger.prompt_id();
+    assert!(buf.content().iter().all(|c| c.symbol().is_ascii()));
+    let [cancel, delete] = [false, true].map(|approve| {
+        area.positions()
+            .find(|p| hits.hit(p.x, p.y) == Some(HitTarget::Danger { prompt, approve }))
+            .unwrap()
+    });
+    assert!(cancel.x < delete.x);
+    assert_eq!(hits.hit(delete.x - 1, delete.y), Some(HitTarget::Block));
+    ui.handle(key(KeyCode::Esc));
+    ui.handle(key(KeyCode::Char('R')));
+    hits.clear();
+    ui.draw_with_hits(area, &mut buf, &theme, UiLang::Ru, &mut hits);
+    let text = buf.content().iter().map(|c| c.symbol()).collect::<String>();
+    assert!(text.contains("Есть пропуски"));
+    assert!(!text.contains("Enter:"));
+    assert!(
+        area.positions()
+            .all(|p| hits.hit(p.x, p.y) != Some(HitTarget::Row { pane: 16, index: 9 }))
+    );
 }

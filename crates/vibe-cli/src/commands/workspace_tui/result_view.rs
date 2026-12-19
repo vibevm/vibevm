@@ -1,10 +1,11 @@
+#![deny(unsafe_code)]
 //! Allowlisted, render-only task results. The shell owns execution and success toasts.
 mod projection;
 mod safety;
 #[cfg(test)]
 mod tests;
 
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use serde_json::Value;
 
@@ -12,13 +13,12 @@ use super::super::tg_i18n::UiLang;
 use super::super::tree::tui::{
     theme::Theme,
     ui::{
-        Badge, Column, DangerModal, DangerModalState, DangerOutcome, DataTable, SectionHeader,
-        StatusPill, StatusState, Width, Window,
+        DangerModalState, DangerOutcome, StatusState,
         hit_map::{HitMap, HitTarget},
-        inner_pad,
+        system::modal::*,
     },
 };
-
+use super::contrib::widgets::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ResultKind {
     InfoAndLink,
@@ -200,122 +200,95 @@ impl ResultView {
         if area.width < 8 || area.height < 6 {
             return;
         }
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(format!(" {} ", self.title), theme.title()),
-            area.width.min(96),
-            area.height.min(26),
-            theme,
-        );
-        // Window owns geometry; repaint only its border style for error results.
-        if self.failed {
-            for x in inner.x.saturating_sub(1)..=inner.right() {
-                for y in [inner.y.saturating_sub(1), inner.bottom()] {
-                    buf[(x, y)].set_style(theme.danger_border());
-                }
-            }
-            for y in inner.y..inner.bottom() {
-                for x in [inner.x.saturating_sub(1), inner.right()] {
-                    buf[(x, y)].set_style(theme.danger_border());
-                }
-            }
-        }
-        let content = inner_pad(inner);
-        if content.width == 0 || content.height < 3 {
-            return;
-        }
-        let row = |offset: u16| Rect::new(content.x, content.y + offset, content.width, 1);
-        SectionHeader::new(self.lang.tr("Result", "Результат")).render(row(0), buf, theme);
+        let lang = self.lang;
+        let mut blocks = vec![ModalBlock::Heading(lang.tr("Result", "Результат"))];
         if let Some(badge) = &self.badge {
-            Badge::accent(badge).render(row(1), buf, theme);
+            blocks.push(ModalBlock::Note(badge));
         }
         if let Some((label, state)) = &self.status {
-            StatusPill::new(label, *state).render(row(2), buf, theme);
+            blocks.push(
+                if matches!(state, StatusState::Danger | StatusState::Warning) {
+                    ModalBlock::Warning(label)
+                } else {
+                    ModalBlock::Heading(label)
+                },
+            );
         }
-        let columns = vec![
-            Column::new(
-                self.lang.tr("Field", "Поле"),
-                Width::Fixed((content.width / 3).min(24)),
-            ),
-            Column::new(self.lang.tr("Value", "Значение"), Width::Fill(1)),
-        ];
-        let rows = self
+        let labels = self
             .rows
             .iter()
-            .map(|(key, value)| {
-                vec![
-                    Line::styled(key.clone(), theme.dim()),
-                    Line::styled(
-                        value.clone(),
-                        if self.failed {
-                            theme.danger()
-                        } else {
-                            theme.text()
-                        },
-                    ),
-                ]
-            })
-            .collect();
-        let geometry = DataTable::new(columns, rows).offset(self.scroll).render(
-            Rect::new(
-                content.x,
-                content.y + 3,
-                content.width,
-                content.height.saturating_sub(4),
-            ),
-            buf,
-            theme,
-        );
-        hits.push(geometry.body, HitTarget::Pane(14));
-        for (rect, index) in geometry.rows {
+            .map(|(key, value)| format!("{key}  {value}"))
+            .collect::<Vec<_>>();
+        blocks.push(ModalBlock::ListRows(
+            labels
+                .iter()
+                .map(|label| ListRow {
+                    label,
+                    active: false,
+                })
+                .collect(),
+        ));
+        let mut hint_entries = vec![
+            hint("Enter/Esc", lang.tr("Close", "Закрыть")),
+            hint("↑/↓", lang.tr("Scroll", "Прокрутка")),
+        ];
+        if self.gc.is_some() {
+            hint_entries.insert(
+                0,
+                hint(
+                    "d",
+                    lang.tr("Delete previewed posts", "Удалить показанные посты"),
+                ),
+            );
+        }
+        let spec = ModalSpec {
+            kind: if self.failed {
+                ModalKind::Danger
+            } else {
+                ModalKind::Message
+            },
+            title: &self.title,
+            blocks,
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 96,
+            max_height: 26,
+            hint_entries,
+        };
+        let layout = Modal::paint_scrolled(area, &spec, self.scroll, theme, buf);
+        hits.push(layout.body, HitTarget::Pane(14));
+        for (index, rect) in layout.items {
             hits.push(rect, HitTarget::Row { pane: 14, index });
         }
-        let footer = if self.gc.is_some() {
-            self.lang.tr(
-                "[d] Delete previewed orphans  |  Esc Close  |  ↑↓ Scroll",
-                "[d] Удалить показанные посты  |  Esc Закрыть  |  ↑↓ Прокрутка",
-            )
-        } else {
-            self.lang.tr(
-                "Enter / Esc Close  |  ↑↓ Scroll",
-                "Enter / Esc Закрыть  |  ↑↓ Прокрутка",
-            )
-        };
-        buf.set_stringn(
-            content.x,
-            content.bottom() - 1,
-            footer,
-            usize::from(content.width),
-            theme.dim(),
-        );
         if let (Some(state), Some(gc)) = (&self.danger, &self.gc) {
-            let modal = DangerModal::new(
-                self.lang.tr(
-                    "Delete only the previewed posts?",
-                    "Удалить только показанные посты?",
-                ),
+            hits.block(area);
+            let repo = safety::safe_text(&gc.repo);
+            let count = gc.orphan_msg_ids.len().to_string();
+            let spec = danger(
+                lang,
+                state,
+                lang.tr("Delete posts", "Удалить посты"),
                 vec![
-                    safety::safe_text(&gc.repo),
-                    format!(
-                        "{}: {}",
-                        self.lang.tr("Posts", "Постов"),
-                        gc.orphan_msg_ids.len()
-                    ),
-                    self.lang
-                        .tr(
-                            "A changed plan must be previewed again.",
-                            "При изменении плана нужен новый предпросмотр.",
-                        )
-                        .into(),
+                    ModalBlock::Heading(lang.tr(
+                        "Delete only the previewed posts?",
+                        "Удалить только показанные посты?",
+                    )),
+                    ModalBlock::KeyValue(vec![
+                        (lang.tr("Repository", "Репозиторий"), &repo),
+                        (lang.tr("Posts", "Постов"), &count),
+                    ]),
+                    ModalBlock::Note(lang.tr(
+                        "A changed plan must be previewed again.",
+                        "При изменении плана нужен новый предпросмотр.",
+                    )),
+                    ModalBlock::Warning(lang.tr(
+                        "Remote deletion cannot be undone.",
+                        "Удаление в Telegram необратимо.",
+                    )),
                 ],
-                self.lang.tr(
-                    "Remote deletion cannot be undone.",
-                    "Удаление в Telegram необратимо.",
-                ),
-                self.lang,
             );
-            modal.render_with_hits(area, buf, theme, state, hits);
+            let layout = Modal::paint(area, &spec, theme, buf);
+            danger_hits(&layout, &spec, state, theme, hits);
         }
     }
 }

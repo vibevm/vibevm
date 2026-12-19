@@ -1,9 +1,14 @@
+#![deny(unsafe_code)]
 //! Live task and masked Write-Gate overlays; never render captured command output here.
-use super::task_runner::TaskRunner;
 use super::task_runner::progress::clean;
+use super::{contrib::widgets::*, task_runner::TaskRunner};
+use crate::commands::tree::tui::ui::system::form::FormField;
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
+    tree::tui::{
+        theme::Theme,
+        ui::system::{activity::BackgroundActivity, modal::*, screen_frame::StatusKind},
+    },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 
@@ -32,47 +37,6 @@ fn render_impl(
             return;
         }
         let danger = gate.summary.kind.destructive();
-        let title = if danger {
-            let warn = if theme.tier().uses_ascii_frames() {
-                "!"
-            } else {
-                "⚠"
-            };
-            format!(
-                " {warn} {}",
-                lang.tr(
-                    "DANGER ZONE · TELEGRAM WRITE-GATE ",
-                    "ОПАСНО · TELEGRAM WRITE-GATE ",
-                )
-            )
-        } else {
-            " 🛡 TELEGRAM WRITE-GATE ".into()
-        };
-        let width = area.width.min(84);
-        let height = area.height.min(16);
-        let inner = Window::centered_with(
-            area,
-            buf,
-            Line::styled(
-                title,
-                if danger {
-                    theme.danger_badge()
-                } else {
-                    theme.title()
-                },
-            ),
-            width,
-            height,
-            if danger {
-                theme.danger_border()
-            } else {
-                theme.border()
-            },
-            theme,
-        );
-        if inner.is_empty() {
-            return;
-        }
         // Never allow account ids or any untrusted metadata to bypass the common redactor.
         let mut summary = gate.summary.clone();
         summary.account_id = None;
@@ -86,122 +50,113 @@ fn render_impl(
             lang.tr("In-band TUI challenge", "Подтверждение внутри TUI")
                 .into(),
         );
+        let pin = gate.masked_pin();
+        let enabled = !gate.pin_required || !pin.is_empty();
+        let description = rows.join("\n");
+        let mut blocks = vec![ModalBlock::Paragraph(&description)];
         if gate.pin_required {
-            rows.push(
-                lang.tr(
-                    "🔒 Daemon-verified Write-PIN",
-                    "🔒 PIN записи проверяет демон",
-                )
-                .into(),
-            );
+            blocks.push(ModalBlock::Fields(vec![FormField {
+                placeholder: lang.tr("Required", "Обязателен"),
+                ..field("PIN", &pin, true)
+            }]));
         } else if runner.remote_ssh {
-            rows.push(
-                lang.tr(
-                    "SSH: configure a Write-PIN in [5] Network",
-                    "SSH: настройте PIN записи в [5] Сеть",
-                )
-                .into(),
-            );
+            blocks.push(ModalBlock::Note(lang.tr(
+                "SSH: configure a Write-PIN in [5] Network",
+                "SSH: настройте PIN записи в [5] Сеть",
+            )));
         }
-        if gate.pin_required {
-            rows.push(format!("PIN: {}", gate.masked_pin()));
+        let mut hint_entries = vec![
+            hint("Tab", lang.tr("Switch", "Сменить")),
+            hint("Esc", lang.tr("Deny", "Отказать")),
+        ];
+        if enabled {
+            hint_entries.insert(0, hint("Enter", lang.tr("Choose", "Выбрать")));
         }
-        let action_row = rows.len();
-        rows.push(if gate.approve {
-            lang.tr("  No     [Yes, approve]", "  Нет     [Да, разрешить]")
-                .into()
-        } else {
-            lang.tr("[No]      Yes, approve", "[Нет]      Да, разрешить")
-                .into()
-        });
-        rows.push(
-            lang.tr(
-                "Tab/←/→: select · Enter: submit · Esc: deny",
-                "Tab/←/→: выбор · Enter: подтвердить · Esc: отказ",
-            )
-            .into(),
-        );
-        let action_width = Line::raw(rows[action_row].as_str()).width() as u16;
-        let action_offset = inner.width.saturating_sub(action_width) / 2;
-        for (row, text) in rows.iter().take(inner.height as usize).enumerate() {
-            let offset = if row == action_row { action_offset } else { 0 };
-            buf.set_stringn(
-                inner.x + offset,
-                inner.y + row as u16,
-                text,
-                (inner.width - offset) as usize,
-                if row == 0 && summary.kind.destructive() {
-                    theme.danger()
-                } else {
-                    theme.text()
+        let spec = ModalSpec {
+            kind: if danger {
+                ModalKind::Danger
+            } else {
+                ModalKind::Confirm
+            },
+            title: lang.tr("Telegram write approval", "Разрешение записи в Telegram"),
+            blocks,
+            buttons: vec![
+                button(lang.tr("No", "Нет")),
+                ModalButton {
+                    label: lang.tr("Yes, approve", "Да, разрешить"),
+                    destructive: danger,
+                    enabled,
                 },
-            );
-        }
-        if let Some(hits) = hits
-            && action_row < usize::from(inner.height)
-        {
-            use crate::commands::tree::tui::ui::hit_map::HitTarget;
-            let text = &rows[action_row];
-            // Include the complete visible label only, never padding or a clipped action.
-            for (label, approve) in [
-                (lang.tr("No", "Нет"), false),
-                (lang.tr("Yes, approve", "Да, разрешить"), true),
-            ] {
-                if let Some(byte) = text.find(label) {
-                    let x = action_offset + Line::raw(&text[..byte]).width() as u16;
-                    let width = Line::raw(label).width() as u16;
-                    if x.saturating_add(width) <= inner.width {
-                        hits.push(
-                            Rect::new(inner.x + x, inner.y + action_row as u16, width, 1),
-                            HitTarget::WriteGate {
-                                prompt: gate.id,
-                                approve,
-                            },
-                        );
-                    }
+            ],
+            focused_button: usize::from(gate.approve),
+            max_width: 84,
+            max_height: 26,
+            hint_entries,
+        };
+        let layout = Modal::paint(area, &spec, theme, buf);
+        if let Some(hits) = hits {
+            for i in 0..2 {
+                if let Some(rect) = control(&layout, &spec, i, theme) {
+                    let width = Line::raw(spec.buttons[i].label).width() as u16;
+                    hits.push(
+                        Rect::new(rect.right() - 2 - width, rect.y, width, 1),
+                        crate::commands::tree::tui::ui::hit_map::HitTarget::WriteGate {
+                            prompt: gate.id,
+                            approve: i == 1,
+                        },
+                    );
                 }
             }
         }
         return;
     }
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Background task ", " Фоновая задача "),
-            theme.title(),
-        ),
-        area.width.min(76),
-        area.height.min(9),
-        theme,
-    );
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
     let frame = (runner.started.elapsed().as_millis() / 100 % 4) as usize;
     // ASCII is readable on every terminal tier, including T0.
     let spinner = ['|', '/', '-', '\\'][frame];
-    let title = &runner.title;
+    let title = clean(&runner.title);
     let mut rows = vec![format!("{spinner} {title}"), clean(&runner.progress.label)];
     if let Some((done, total)) = runner.progress.transfer {
         rows.push(transfer(done, total));
     }
     if let Some(seconds) = runner.progress.flood_seconds() {
         rows.push(format!(
-            "{} {seconds}s…",
+            "{} {seconds} {}…",
             lang.tr(
                 "Telegram rate limit: waiting",
                 "Ограничение Telegram: ожидание"
-            )
+            ),
+            lang.tr("s", "с")
         ));
     }
-    for (row, text) in rows.iter().take(inner.height as usize).enumerate() {
-        buf.set_stringn(
-            inner.x,
-            inner.y + row as u16,
-            text,
-            inner.width as usize,
-            theme.text(),
+    let progress = rows.join("\n");
+    let spec = ModalSpec {
+        kind: ModalKind::Message,
+        title: lang.tr("Background task", "Фоновая задача"),
+        blocks: vec![ModalBlock::Paragraph(&progress)],
+        buttons: vec![],
+        focused_button: 0,
+        max_width: 76,
+        max_height: 16,
+        hint_entries: vec![],
+    };
+    Modal::paint(area, &spec, theme, buf);
+    if !area.is_empty() {
+        BackgroundActivity {
+            verb: lang.tr("Running", "Выполняется"),
+            target: &title,
+            detail: &rows[1],
+            kind: StatusKind::Progress,
+        }
+        .paint(
+            Rect {
+                y: area.bottom() - 1,
+                height: 1,
+                ..area
+            },
+            "",
+            "",
+            theme,
+            buf,
         );
     }
 }

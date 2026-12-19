@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+use super::widgets::*;
 use super::{ContribState, PackageInfo, helpers};
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::workspace_tui::tui_store::contrib::EVERYTHING_AREA_ID;
@@ -5,12 +7,14 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, DangerModalState, DangerOutcome, SegmentedSwitch, Window},
+        ui::{
+            DangerModalState, DangerOutcome, SegmentedSwitch,
+            system::modal::{self, ListRow, ModalBlock::*, ModalButton, ModalKind, ModalSpec},
+        },
     },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui_widgets::paragraph::Paragraph;
 use std::collections::BTreeSet;
 
 #[derive(Clone)]
@@ -74,7 +78,7 @@ fn text_key(value: &mut String, key: KeyEvent) {
     }
 }
 impl ContribState {
-    pub(super) fn modal_key(&mut self, key: KeyEvent, _lang: UiLang) {
+    pub(super) fn modal_key(&mut self, key: KeyEvent, lang: UiLang) {
         let Some(mut modal) = self.modal.take() else {
             return;
         };
@@ -115,44 +119,46 @@ impl ContribState {
                 rename,
                 value,
                 focus,
-            } => match key.code {
-                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 3,
-                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 2) % 3,
-                KeyCode::Enter if *focus == 0 => *focus = 1,
-                KeyCode::Enter if *focus == 2 => close = true,
-                KeyCode::Enter if *focus == 1 => {
-                    let name = value.trim().to_owned();
-                    if !name.is_empty() {
-                        let accepted = if *rename {
-                            let previous = self.store.clone();
-                            if let Some(area) = self.store.areas.get_mut(self.area_selection) {
-                                area.name = name.clone();
+            } => {
+                match key.code {
+                    KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 3,
+                    KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 2) % 3,
+                    KeyCode::Enter if *focus == 0 => *focus = 1,
+                    KeyCode::Enter if *focus == 2 => close = true,
+                    KeyCode::Enter if *focus == 1 => {
+                        let name = value.trim().to_owned();
+                        if !name.is_empty() {
+                            let accepted = if *rename {
+                                let previous = self.store.clone();
+                                if let Some(area) = self.store.areas.get_mut(self.area_selection) {
+                                    area.name = name.clone();
+                                }
+                                self.store.sanitize();
+                                let accepted = self
+                                    .store
+                                    .areas
+                                    .get(self.area_selection)
+                                    .is_some_and(|a| a.name == name);
+                                if !accepted {
+                                    self.store = previous;
+                                }
+                                accepted
+                            } else {
+                                self.new_area(name)
+                            };
+                            if accepted {
+                                self.persist();
+                                close = true;
+                            } else {
+                                self.status =
+                                lang.tr("Use a short name with letters, spaces, dots or hyphens","Используйте короткое имя из букв, пробелов, точек или дефисов").into();
                             }
-                            self.store.sanitize();
-                            let accepted = self
-                                .store
-                                .areas
-                                .get(self.area_selection)
-                                .is_some_and(|a| a.name == name);
-                            if !accepted {
-                                self.store = previous;
-                            }
-                            accepted
-                        } else {
-                            self.new_area(name)
-                        };
-                        if accepted {
-                            self.persist();
-                            close = true;
-                        } else {
-                            self.status =
-                                "Use a short name with letters, spaces, dots or hyphens".into();
                         }
                     }
+                    _ if *focus == 0 => text_key(value, key),
+                    _ => {}
                 }
-                _ if *focus == 0 => text_key(value, key),
-                _ => {}
-            },
+            }
             Modal::Add {
                 switch,
                 value,
@@ -165,19 +171,17 @@ impl ContribState {
                 KeyCode::Enter if *focus == 2 => {
                     let result = helpers::pasted_path(value);
                     match result {
-                        Ok(path) if switch.active() == 0 => {
-                            match helpers::package_info(&path) {
-                                Ok(info) => {
-                                    if self.add_package(info) {
-                                        self.persist();
-                                        close = true;
-                                    } else {
-                                        self.status = "Package path rejected or managed package limit reached".into();
-                                    }
+                        Ok(path) if switch.active() == 0 => match helpers::package_info(&path) {
+                            Ok(info) => {
+                                if self.add_package(info) {
+                                    self.persist();
+                                    close = true;
+                                } else {
+                                    self.status = lang.tr("Package path rejected or managed package limit reached","Путь отклонён или достигнут лимит пакетов").into();
                                 }
-                                Err(error) => self.status = error,
                             }
-                        }
+                            Err(error) => self.status = localized_error(lang, error),
+                        },
                         Ok(path) => match helpers::scan(&path) {
                             Ok(result) => {
                                 self.add_draft = Some(Box::new(original));
@@ -190,9 +194,9 @@ impl ContribState {
                                 });
                                 return;
                             }
-                            Err(error) => self.status = error,
+                            Err(error) => self.status = localized_error(lang, error),
                         },
-                        Err(error) => self.status = error,
+                        Err(error) => self.status = localized_error(lang, error),
                     }
                 }
                 _ if *focus == 0 => {
@@ -220,14 +224,17 @@ impl ContribState {
                         checked.insert(*cursor);
                     }
                 }
-                KeyCode::Enter if *focus == 1 => {
+                KeyCode::Enter if *focus == 1 && !checked.is_empty() => {
                     let mut count = 0;
                     for (i, info) in packages.iter().enumerate() {
                         if checked.contains(&i) && self.add_package(info.clone()) {
                             count += 1;
                         }
                     }
-                    self.status = format!("Added {count} packages");
+                    self.status = format!(
+                        "{}: {count}",
+                        lang.tr("Packages added", "Добавлено пакетов")
+                    );
                     self.persist();
                     close = true;
                 }
@@ -255,7 +262,7 @@ impl ContribState {
                 }
                 KeyCode::Enter if *focus == 1 => {
                     self.member_draft = Some(Box::new(modal));
-                    self.modal = Some(Modal::add(_lang));
+                    self.modal = Some(Modal::add(lang));
                     return;
                 }
                 KeyCode::Enter if *focus == 2 => {
@@ -288,125 +295,121 @@ pub(super) fn draw_with_hits(
     hits: &mut HitMap,
 ) {
     hits.block(area);
-    if let Modal::Danger { package, id, state } = modal {
-        DangerModal::new(
-            lang.tr(
-                "Remove from contributor preferences?",
-                "Удалить из настроек контрибьютора?",
-            ),
-            vec![
-                helpers::safe(id),
-                lang.tr(
-                    "Files on disk are NEVER deleted.",
-                    "Файлы на диске НИКОГДА не удаляются.",
-                )
-                .into(),
+    let cancel = lang.tr("Cancel", "Отмена");
+    let mut hints = vec![hint("Tab", lang.tr("Next", "Далее")), hint("Esc", cancel)];
+    let mut blocks = Vec::new();
+    let mut labels = Vec::new();
+    let mut actions = Vec::new();
+    let mut enabled = true;
+    let mut list_cursor = None;
+    let value_text;
+    let (title, focus) = match modal {
+        Modal::Danger { package, id, state } => {
+            let id = helpers::safe(id);
+            let spec = danger(
+                lang,
+                state,
                 if *package {
-                    lang.tr(
-                        "Removes this package from all areas.",
-                        "Удаляет пакет из всех областей.",
-                    )
-                    .into()
+                    lang.tr("Remove package", "Убрать пакет")
                 } else {
-                    lang.tr(
-                        "Packages remain in Everything.",
-                        "Пакеты остаются в области Всё.",
-                    )
-                    .into()
+                    lang.tr("Remove area", "Удалить область")
                 },
-            ],
-            lang.tr(
-                "Only ~/.vibe/tui/contrib/ is changed",
-                "Изменяется только ~/.vibe/tui/contrib/",
-            ),
-            lang,
-        )
-        .render(area, buf, theme, state);
-        return;
-    }
-    let compact = |size: u16, cap: u16| size.min(cap).min(size.saturating_sub(2).max(1));
-    let (w, h) = match modal {
-        Modal::Name { .. } => (compact(area.width, 64), compact(area.height, 9)),
-        Modal::Add { .. } => (compact(area.width, 72), compact(area.height, 13)),
-        Modal::Scan { .. } | Modal::Members { .. } => (
-            area.width.saturating_mul(8) / 10,
-            area.height.saturating_mul(3) / 4,
-        ),
-        Modal::Danger { .. } => return,
-    };
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Contributor editor ", " Редактор контрибьютора "),
-            theme.title(),
-        ),
-        w,
-        h,
-        theme,
-    );
-    let button = |label: &str, active: bool| {
-        Line::styled(
-            format!("[ {label} ]"),
-            if active {
-                theme.selection()
+                vec![
+                    Heading(lang.tr(
+                        "Remove from contributor preferences?",
+                        "Удалить из настроек контрибьютора?",
+                    )),
+                    Paragraph(&id),
+                    Note(if *package {
+                        lang.tr(
+                            "Removes this package from all areas.",
+                            "Удаляет пакет из всех областей.",
+                        )
+                    } else {
+                        lang.tr(
+                            "Packages remain in Everything.",
+                            "Пакеты остаются в области Всё.",
+                        )
+                    }),
+                    Note(lang.tr(
+                        "Files on disk are NEVER deleted.",
+                        "Файлы на диске НИКОГДА не удаляются.",
+                    )),
+                ],
+            );
+            let layout = modal::Modal::paint(area, &spec, theme, buf);
+            for i in 0..2 {
+                if let Some(rect) = control(&layout, &spec, i, theme) {
+                    hits.push(
+                        rect,
+                        HitTarget::ContribModal {
+                            focus: i,
+                            index: usize::try_from(state.prompt_id()).ok(),
+                            activate: true,
+                        },
+                    );
+                }
+            }
+            return;
+        }
+        Modal::Name {
+            rename,
+            value,
+            focus,
+        } => {
+            value_text = helpers::safe(value);
+            enabled = !value.trim().is_empty();
+            blocks.push(Fields(vec![field(
+                lang.tr("Name", "Название"),
+                &value_text,
+                *focus == 0,
+            )]));
+            if !enabled {
+                blocks.push(Warning(lang.tr("Enter a name", "Введите название")));
+            }
+            let action = if *rename {
+                lang.tr("Rename area", "Переименовать область")
             } else {
-                theme.text()
-            },
-        )
-    };
-    let mut lines = Vec::new();
-    let mut targets: Vec<(usize, HitTarget)> = Vec::new();
-    let target = |focus, index, activate| HitTarget::ContribModal {
-        focus,
-        index,
-        activate,
-    };
-    match modal {
-        Modal::Name { value, focus, .. } => {
-            targets.extend([
-                (0, target(0, None, false)),
-                (1, target(1, None, true)),
-                (2, target(2, None, true)),
-            ]);
-            lines.push(Line::styled(
-                format!(
-                    "{} {}",
-                    if *focus == 0 { ">" } else { " " },
-                    helpers::safe(value)
-                ),
-                theme.text(),
-            ));
-            lines.push(button(lang.tr("OK", "ОК"), *focus == 1));
-            lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 2));
+                lang.tr("Create area", "Создать область")
+            };
+            actions.extend([(2, cancel), (1, action)]);
+            (action, *focus)
         }
         Modal::Add {
             switch,
             value,
             focus,
         } => {
-            targets.extend([
-                (1, target(1, None, false)),
-                (2, target(2, None, true)),
-                (3, target(3, None, true)),
-            ]);
-            let mut switch = switch.clone();
-            switch.set_focused(*focus == 0);
-            let switch_area = Rect::new(inner.x, inner.y, inner.width, inner.height.min(1));
-            for (index, rect) in switch.render_segments(switch_area, buf, theme) {
-                hits.push(rect, HitTarget::ContribSwitch(index));
+            value_text = helpers::safe(value);
+            enabled = !value.trim().is_empty();
+            blocks.push(Fields(vec![field(
+                lang.tr("Path", "Путь"),
+                &value_text,
+                *focus == 1,
+            )]));
+            blocks.push(ListRows(vec![
+                ListRow {
+                    label: lang.tr("Single directory", "Один каталог"),
+                    active: *focus == 0 && switch.active() == 0,
+                },
+                ListRow {
+                    label: lang.tr("Scan folder", "Сканировать папку"),
+                    active: *focus == 0 && switch.active() == 1,
+                },
+            ]));
+            if !enabled {
+                blocks.push(Warning(
+                    lang.tr("Enter a directory path", "Введите путь к каталогу"),
+                ));
             }
-            lines.push(Line::raw(""));
-            lines.push(Line::styled(
-                format!(
-                    "{} Path: {}",
-                    if *focus == 1 { ">" } else { " " },
-                    helpers::safe(value)
-                ),
-                theme.text(),
-            ));
-            lines.push(button(lang.tr("OK", "ОК"), *focus == 2));
-            lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 3));
+            let action = if switch.active() == 0 {
+                lang.tr("Add package", "Добавить пакет")
+            } else {
+                lang.tr("Scan folder", "Сканировать папку")
+            };
+            actions.extend([(3, cancel), (2, action)]);
+            hints.push(hint("←/→", lang.tr("Mode", "Режим")));
+            (action, *focus)
         }
         Modal::Scan {
             packages,
@@ -415,36 +418,29 @@ pub(super) fn draw_with_hits(
             focus,
             truncated,
         } => {
-            lines.push(Line::raw(if *truncated {
-                lang.tr(
-                    "Bounded scan limit reached; narrow the folder to find more.",
-                    "Достигнут предел сканирования; выберите папку точнее.",
-                )
-            } else {
-                lang.tr("Select discovered packages", "Выберите найденные пакеты")
-            }));
-            let height = usize::from(inner.height.saturating_sub(4));
-            let start = cursor.saturating_sub(height.saturating_sub(1));
-            for (i, p) in packages.iter().enumerate().skip(start).take(height) {
-                targets.push((lines.len(), target(0, Some(i), true)));
-                lines.push(Line::styled(
-                    format!(
-                        "[{}] {} {}",
-                        if checked.contains(&i) { "✓" } else { " " },
-                        helpers::safe(&p.coordinate),
-                        helpers::safe(&p.path.to_string_lossy())
-                    ),
-                    if *focus == 0 && *cursor == i {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
+            if *truncated {
+                blocks.push(Warning(lang.tr(
+                    "Scan limit reached; narrow the folder.",
+                    "Достигнут предел сканирования; уточните папку.",
+                )));
+            }
+            enabled = !checked.is_empty();
+            if !enabled {
+                blocks.push(Warning(
+                    lang.tr("Select at least one package", "Выберите хотя бы один пакет"),
                 ));
             }
-            targets.push((lines.len(), target(1, None, true)));
-            lines.push(button(lang.tr("OK", "ОК"), *focus == 1));
-            targets.push((lines.len(), target(2, None, true)));
-            lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 2));
+            labels.extend(packages.iter().enumerate().map(|(i, p)| {
+                format!(
+                    "[{}] {}  {}",
+                    if checked.contains(&i) { "✓" } else { " " },
+                    helpers::safe(&p.coordinate),
+                    helpers::safe(&p.path.to_string_lossy())
+                )
+            }));
+            list_cursor = Some(*cursor);
+            actions.extend([(2, cancel), (1, lang.tr("Add packages", "Добавить пакеты"))]);
+            (lang.tr("Discovered packages", "Найденные пакеты"), *focus)
         }
         Modal::Members {
             checked,
@@ -452,64 +448,122 @@ pub(super) fn draw_with_hits(
             focus,
             ..
         } => {
-            let height = usize::from(inner.height.saturating_sub(4));
-            let start = cursor.saturating_sub(height.saturating_sub(1));
-            for (i, p) in state
-                .store
-                .managed_packages
+            labels.extend(state.store.managed_packages.iter().map(|p| {
+                format!(
+                    "[{}] {}",
+                    if checked.contains(&p.id) { "✓" } else { " " },
+                    helpers::safe(state.coordinate(&p.id).unwrap_or(&p.path))
+                )
+            }));
+            if labels.is_empty() {
+                blocks.push(Note(lang.tr("No packages", "Нет пакетов")));
+            }
+            list_cursor = Some(*cursor);
+            actions.extend([
+                (3, cancel),
+                (1, lang.tr("Add path", "Добавить путь")),
+                (2, lang.tr("Save members", "Сохранить состав")),
+            ]);
+            (lang.tr("Area members", "Состав области"), *focus)
+        }
+    };
+    if let Some(cursor) = list_cursor {
+        blocks.push(ListRows(
+            labels
                 .iter()
                 .enumerate()
-                .skip(start)
-                .take(height)
-            {
-                targets.push((lines.len(), target(0, Some(i), true)));
-                lines.push(Line::styled(
-                    format!(
-                        "[{}] {}",
-                        if checked.contains(&p.id) { "✓" } else { " " },
-                        helpers::safe(state.coordinate(&p.id).unwrap_or(&p.path))
-                    ),
-                    if *focus == 0 && *cursor == i {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
-                ));
-            }
-            targets.push((lines.len(), target(1, None, true)));
-            lines.push(button(lang.tr("+ New path", "+ Новый путь"), *focus == 1));
-            targets.push((lines.len(), target(2, None, true)));
-            lines.push(button(lang.tr("OK", "ОК"), *focus == 2));
-            targets.push((lines.len(), target(3, None, true)));
-            lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 3));
-        }
-        Modal::Danger { .. } => {}
+                .map(|(i, label)| ListRow {
+                    label,
+                    active: focus == 0 && cursor == i,
+                })
+                .collect(),
+        ));
+        hints.push(hint("Space", lang.tr("Select", "Выбор")));
     }
-    for (row, target) in targets {
-        if row < usize::from(inner.height) {
+    let focused_button = actions
+        .iter()
+        .position(|a| a.0 == focus)
+        .unwrap_or(usize::MAX);
+    if enabled && focused_button < actions.len() {
+        hints.insert(0, hint("Enter", actions[focused_button].1));
+    }
+    let buttons = actions
+        .iter()
+        .enumerate()
+        .map(|(i, (_, label))| ModalButton {
+            enabled: enabled || i + 1 < actions.len(),
+            ..button(label)
+        })
+        .collect();
+    let spec = ModalSpec {
+        kind: if list_cursor.is_some() {
+            ModalKind::List
+        } else {
+            ModalKind::Form
+        },
+        title,
+        blocks,
+        buttons,
+        focused_button,
+        max_width: 96,
+        max_height: 26,
+        hint_entries: hints,
+    };
+    let layout = modal::Modal::paint(area, &spec, theme, buf);
+    if list_cursor.is_none() && layout.offset == 0 && !layout.body.is_empty() {
+        hits.push(
+            Rect {
+                height: 1,
+                ..layout.body
+            },
+            HitTarget::ContribModal {
+                focus: usize::from(matches!(modal, Modal::Add { .. })),
+                index: None,
+                activate: false,
+            },
+        );
+    }
+    for (i, (focus, _)) in actions.into_iter().enumerate() {
+        if let Some(rect) = control(&layout, &spec, i, theme) {
             hits.push(
-                Rect::new(
-                    inner.x,
-                    inner.y + row as u16,
-                    lines
-                        .get(row)
-                        .map_or(0, |line| line.width().min(usize::from(inner.width)) as u16),
-                    1,
-                ),
-                target,
+                rect,
+                HitTarget::ContribModal {
+                    focus,
+                    index: None,
+                    activate: true,
+                },
             );
         }
     }
-    let skip = usize::from(matches!(modal, Modal::Add { .. }));
-    Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()).render(
-        Rect::new(
-            inner.x,
-            inner.y.saturating_add(skip as u16),
-            inner.width,
-            inner.height.saturating_sub(skip as u16),
-        ),
-        buf,
-    );
+    for (index, rect) in layout.items {
+        hits.push(
+            rect,
+            if list_cursor.is_some() {
+                HitTarget::ContribModal {
+                    focus: 0,
+                    index: Some(index),
+                    activate: true,
+                }
+            } else {
+                HitTarget::ContribSwitch(index)
+            },
+        );
+    }
+}
+fn localized_error(lang: UiLang, error: String) -> String {
+    let ru = match error.as_str() {
+        "Directory does not exist" => "Каталог не существует",
+        "No vibe.toml in this directory" => "В каталоге нет vibe.toml",
+        "Invalid vibe.toml" => "Ошибочный vibe.toml",
+        "Cannot read vibe.toml" => "Не удалось прочитать vibe.toml",
+        "This is a project, not a publishable package" => "Это проект, а не пакет для публикации",
+        "Parent traversal is not supported" => "Переход к родительскому каталогу не поддерживается",
+        "Manifest must be a regular file under 1 MiB" => {
+            "Манифест должен быть обычным файлом до 1 МиБ"
+        }
+        _ => "Введите путь к локальному каталогу",
+    };
+    if lang == UiLang::Ru { ru.into() } else { error }
 }
 
 #[cfg(test)]

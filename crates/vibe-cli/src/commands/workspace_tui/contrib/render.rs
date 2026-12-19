@@ -1,14 +1,19 @@
+#![deny(unsafe_code)]
+use super::widgets::*;
 use super::{ContribState, Pane, helpers::safe, modals};
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
+use crate::commands::tree::tui::ui::system::{
+    empty::EmptyState, panel::Panel, table::*, wrap::display,
+};
 use crate::commands::workspace_tui::tui_store::contrib::EVERYTHING_AREA_ID;
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    text::{Line, Span},
+    text::Line,
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 
 #[cfg(test)]
 pub(super) fn draw(
@@ -38,16 +43,15 @@ pub(super) fn draw_with_hits(
     hits.push(left, HitTarget::Pane(0));
     hits.push(right, HitTarget::Pane(1));
     let mut row_targets = Vec::new();
-    let left_block = Block::bordered()
-        .style(theme.panel())
-        .title(lang.tr(" Areas ", " Области "))
-        .border_style(if state.pane == Pane::Areas {
-            theme.accent()
-        } else {
-            theme.border()
-        });
-    let inner = left_block.inner(left);
-    left_block.render(left, buf);
+    let mono = theme.tier().uses_ascii_frames();
+    let star = if mono { "*" } else { "★" };
+    let inner = Panel::paint(
+        left,
+        lang.tr("Areas", "Области"),
+        state.pane == Pane::Areas,
+        theme,
+        buf,
+    );
     let mut rows = Vec::new();
     let mut selected_row = 0;
     for index in state.visible_areas() {
@@ -75,7 +79,7 @@ pub(super) fn draw_with_hits(
                 "{} {} {}  {}/{}  {}",
                 if open { "▾" } else { "▸" },
                 if state.store.default_area_id == a.id {
-                    "★"
+                    star
                 } else {
                     " "
                 },
@@ -141,16 +145,33 @@ pub(super) fn draw_with_hits(
     let h = usize::from(inner.height);
     let start = selected_row.saturating_sub(h.saturating_sub(1));
     for (offset, (target, checkbox)) in row_targets.into_iter().skip(start).take(h).enumerate() {
-        hits.push(
-            Rect::new(inner.x, inner.y + offset as u16, inner.width, 1),
-            target,
+        let rect = Rect::new(inner.x, inner.y + offset as u16, inner.width, 1);
+        let row = table_row(
+            rect,
+            selected_row == start + offset,
+            state.pane == Pane::Areas,
+            theme,
+            buf,
         );
+        let value = rows[start + offset].to_string();
+        buf.set_stringn(
+            row.x,
+            row.y,
+            display(&value, theme.tier()),
+            row.width as usize,
+            if selected_row == start + offset {
+                Default::default()
+            } else {
+                rows[start + offset].style
+            },
+        );
+        hits.push(rect, target);
         if let Some(checkbox) = checkbox {
             hits.push(
                 Rect::new(
-                    inner.x.saturating_add(3),
+                    row.x.saturating_add(3),
                     inner.y + offset as u16,
-                    inner.width.saturating_sub(3).min(3),
+                    row.width.saturating_sub(3).min(3),
                     1,
                 ),
                 checkbox,
@@ -158,25 +179,32 @@ pub(super) fn draw_with_hits(
         }
         if let HitTarget::Row { pane, index } = target {
             hits.push(
-                Rect::new(inner.x, inner.y + offset as u16, inner.width.min(1), 1),
+                Rect {
+                    width: row.width.min(1),
+                    ..row
+                },
                 HitTarget::ToggleRow { pane, index },
             );
         }
     }
     let total = rows.len();
-    Paragraph::new(rows.into_iter().skip(start).take(h).collect::<Vec<_>>()).render(inner, buf);
+    if total == 0 {
+        EmptyState::paint(
+            inner,
+            lang.tr("No matching areas", "Нет подходящих областей"),
+            None,
+            theme,
+            buf,
+        );
+    }
     scrollbar(inner, total, start, buf, theme);
-
-    let block = Block::bordered()
-        .style(theme.panel())
-        .title(lang.tr(" Deploy Workbench ", " Публикация "))
-        .border_style(if state.pane == Pane::Packages {
-            theme.accent()
-        } else {
-            theme.border()
-        });
-    let inner = block.inner(right);
-    block.render(right, buf);
+    let inner = Panel::paint(
+        right,
+        lang.tr("Deploy Workbench", "Публикация"),
+        state.pane == Pane::Packages,
+        theme,
+        buf,
+    );
     let mut lines = Vec::new();
     let area_id = state.selected_area_id();
     let all = state
@@ -213,7 +241,7 @@ pub(super) fn draw_with_hits(
             "{} {}  {} {}/{}",
             name,
             if state.store.default_area_id == area_id {
-                "★"
+                star
             } else {
                 ""
             },
@@ -225,35 +253,65 @@ pub(super) fn draw_with_hits(
     ));
     lines.push(Line::styled(
         format!(
-            "[P] {} ({staged})",
+            "[{}] {} ({staged})",
+            state.shortcut("deploy", "P"),
             lang.tr("Deploy Staged", "Опубликовать выбранные")
         ),
-        theme.accent(),
+        theme.status_info(),
     ));
-    lines.push(Line::styled(
-        lang.tr(
-            "     Package                  Version    Target    Status",
-            "     Пакет                    Версия     Цель      Статус",
-        ),
-        theme.header(),
-    ));
-    if inner.height > 1 {
-        hits.push(
-            Rect::new(inner.x, inner.y + 1, inner.width, 1),
-            HitTarget::Key(
+    let deploy_width = lines[1].width().min(inner.width as usize) as u16;
+    Paragraph::new(lines).render(inner, buf);
+    let cols = [
+        column("check", "", 3, None),
+        column("name", lang.tr("Package", "Пакет"), 10, None),
+        column("version", lang.tr("Version", "Версия"), 8, Some(1)),
+        column("target", lang.tr("Target", "Цель"), 9, Some(0)),
+        column("status", lang.tr("Status", "Статус"), 9, Some(2)),
+    ];
+    let geom = TableGeometry::plan(inner.width.saturating_sub(u16::from(mono)), &cols);
+    if inner.height >= 3 {
+        let header = table_row(
+            Rect {
+                y: inner.y + 2,
+                height: 1,
+                ..inner
+            },
+            false,
+            false,
+            theme,
+            buf,
+        );
+        paint_table_header(header, &geom, &cols, theme, buf);
+    }
+    if inner.height > 1
+        && let Some(key) = state.keys.primary(
+            super::bindings::GROUP,
+            "deploy",
+            ratatui_crossterm::crossterm::event::KeyEvent::from(
                 ratatui_crossterm::crossterm::event::KeyCode::Char('P'),
-                ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
             ),
+        )
+    {
+        hits.push(
+            Rect::new(inner.x, inner.y + 1, deploy_width, 1),
+            HitTarget::Key(key.code, key.modifiers),
         );
     }
     let ids = state.visible_packages();
-    let h = usize::from(inner.height.saturating_sub(4));
+    let h = usize::from(inner.height.saturating_sub(3));
     let start = state.package_selection.saturating_sub(h.saturating_sub(1));
     for (pos, id) in ids.iter().enumerate().skip(start).take(h) {
         let y = inner
             .y
             .saturating_add(3)
             .saturating_add((pos - start) as u16);
+        let row = table_row(
+            Rect::new(inner.x, y, inner.width, 1),
+            pos == state.package_selection,
+            state.pane == Pane::Packages,
+            theme,
+            buf,
+        );
         if y < inner.bottom() {
             hits.push(
                 Rect::new(inner.x, y, inner.width, 1),
@@ -263,7 +321,10 @@ pub(super) fn draw_with_hits(
                 },
             );
             hits.push(
-                Rect::new(inner.x, y, inner.width.min(3), 1),
+                Rect {
+                    width: row.width.min(3),
+                    ..row
+                },
                 HitTarget::ToggleRow {
                     pane: 1,
                     index: pos,
@@ -289,52 +350,47 @@ pub(super) fn draw_with_hits(
                     .map(|d| d.settings.target_alias.as_str())
             })
             .unwrap_or("—");
-        let mut line = Line::styled(
-            format!(
-                "[{}] {:26} {:10} {:10} {}",
+        let marker = info
+            .and_then(|i| state.checkouts.marker(&i.path, theme))
+            .map(|s| s.content.into_owned())
+            .unwrap_or_default();
+        let label = format!("{marker}{}", safe(title));
+        paint_table_row(
+            row,
+            &geom,
+            &cols,
+            &[
                 if state.store.is_staged_in(area_id, id) {
-                    "✓"
+                    "[✓]"
                 } else {
-                    " "
+                    "[ ]"
                 },
-                safe(title),
-                safe(version),
-                safe(target),
+                &label,
+                &safe(version),
+                &safe(target),
                 if info.is_some() {
                     lang.tr("Ready", "Готов")
                 } else {
                     lang.tr("Missing / invalid", "Нет / неверный")
-                }
-            ),
-            if pos == state.package_selection && state.pane == Pane::Packages {
-                theme.row_selection()
-            } else {
-                theme.text()
-            },
+                },
+            ],
+            theme,
+            buf,
         );
-        if let Some(span) = info.and_then(|i| state.checkouts.marker(&i.path, theme)) {
-            // Preserve the first three cells: the mouse toggle hit is pinned to [x].
-            let body = line.spans[0].content.to_string();
-            if let Some((check, rest)) = body.split_once("] ") {
-                line.spans = vec![
-                    Span::raw(format!("{check}] ")),
-                    span,
-                    Span::raw(rest.to_owned()),
-                ];
-            }
-        }
-        lines.push(line);
     }
     if ids.is_empty() {
-        lines.push(Line::styled(
-            lang.tr(
-                "No packages. Press + to add a local package.",
-                "Нет пакетов. Нажмите + для добавления.",
-            ),
-            theme.dim(),
-        ));
+        EmptyState::paint(
+            Rect {
+                y: inner.y.saturating_add(3),
+                height: inner.height.saturating_sub(3),
+                ..inner
+            },
+            lang.tr("No packages", "Нет пакетов"),
+            Some(lang.tr("+: Add package", "+: Добавить пакет")),
+            theme,
+            buf,
+        );
     }
-    Paragraph::new(lines).render(inner, buf);
     scrollbar(
         Rect::new(
             inner.x,
@@ -347,8 +403,23 @@ pub(super) fn draw_with_hits(
         buf,
         theme,
     );
-    Paragraph::new(vec![Line::styled(format!("{} {}{}  {}", state.shortcut("filter","/"),safe(&state.filter), if state.searching { "▏" } else { "" }, safe(&state.status)), theme.dim()), Line::styled(state.legend(lang.tr("Tab panes · Space stage/fold · a/u all · P deploy · e settings · t tree · f files · w worktree", "Tab панели · Space выбор/свернуть · a/u все · P публикация · e настройки · t дерево · f файлы · w рабочее дерево")), theme.dim()), Line::styled(state.legend(lang.tr("+ add · n area · r rename · x area delete · X remove package · m members · d default · z accordion", "+ добавить · n область · r имя · x удалить область · X убрать пакет · m состав · d по умолчанию · z аккордеон")), theme.dim())]).render(footer, buf);
-    super::mouse::footer_hits(state, footer, buf, lang, hits);
+    let status = format!(
+        "{} {}{}  {}",
+        state.shortcut("filter", "/"),
+        safe(&state.filter),
+        if state.searching { "|" } else { "" },
+        safe(&state.status)
+    );
+    if !footer.is_empty() {
+        buf.set_stringn(
+            footer.x,
+            footer.y,
+            display(&status, theme.tier()),
+            footer.width as usize,
+            theme.context_muted(),
+        );
+    }
+    super::mouse::footer_hits(state, footer, buf, theme, lang, hits);
     if let Some(modal) = &state.modal {
         hits.block(area);
         modals::draw_with_hits(modal, state, area, buf, theme, lang, hits);
@@ -367,9 +438,17 @@ fn scrollbar(area: Rect, total: usize, start: usize, buf: &mut Buffer, theme: &T
             x,
             area.y + y as u16,
             if (top..top + thumb).contains(&y) {
-                "┃"
+                if theme.tier().uses_ascii_frames() {
+                    "#"
+                } else {
+                    "┃"
+                }
             } else {
-                "│"
+                if theme.tier().uses_ascii_frames() {
+                    "|"
+                } else {
+                    "│"
+                }
             },
             1,
             theme.dim(),

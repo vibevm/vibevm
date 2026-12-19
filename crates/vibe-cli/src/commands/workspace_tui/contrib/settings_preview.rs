@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Local cover decoding happens on workers; draw only consumes completed pixels.
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme, workspace_tui::image_view};
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -71,15 +72,18 @@ impl CoverPreview {
     }
 
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if area.is_empty() {
+            return;
+        }
         if let Some(image) = &self.image {
             image_view::draw(area, image, theme, buf);
-        } else if !area.is_empty() {
+        } else {
             let msg = if self.current.is_none() {
                 lang.tr("Cover preview", "Превью обложки")
             } else if self.complete {
                 lang.tr("Image unavailable", "Изображение недоступно")
             } else {
-                lang.tr("Loading cover…", "Загрузка обложки…")
+                lang.tr("Loading cover...", "Загрузка обложки...")
             };
             buf.set_stringn(area.x, area.y, msg, usize::from(area.width), theme.dim());
         }

@@ -1,54 +1,64 @@
+#![deny(unsafe_code)]
 use super::{ContribState, Pane};
 use crate::commands::tree::tui::ui::hit_map::HitTarget;
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{theme::Theme, ui::hit_map::HitMap},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub(super) fn footer_hits(
     state: &ContribState,
     area: Rect,
-    buf: &Buffer,
+    buf: &mut Buffer,
+    theme: &Theme,
     lang: UiLang,
     hits: &mut HitMap,
 ) {
-    for (dy, needle, code, name) in [
-        (1, lang.tr("P deploy", "P публикация"), 'P', "deploy"),
-        (1, lang.tr("e settings", "e настройки"), 'e', "edit"),
-        (2, lang.tr("+ add", "+ добавить"), '+', "add"),
-        (2, lang.tr("m members", "m состав"), 'm', "members"),
-    ] {
-        let needle = state.legend(needle);
-        let Some(key) = state.keys.primary(
+    if area.is_empty() {
+        return;
+    }
+    use crate::commands::tree::tui::ui::system::hint_bar::HintBar;
+    let labels = state.legend(lang.tr(
+        "P deploy · e settings · + add · m members · Space stage/fold · Tab panes · n area · r rename · t tree · f files · w worktree · a/u all/none · x delete area · X remove package · d default · z fold · ? Help",
+        "P публикация · e настройки · + добавить · m состав · Space выбор/свернуть · Tab панели · n область · r имя · t дерево · f файлы · w рабочее дерево · a/u всё/снять · x удалить область · X убрать пакет · d по умолчанию · z свернуть · ? Справка",
+    ));
+    let entries = labels
+        .split(" · ")
+        .filter_map(|s| s.split_once(' '))
+        .map(|(key, label)| super::widgets::hint(key, label))
+        .collect::<Vec<_>>();
+    let y = area.bottom() - 1;
+    for h in HintBar::paint(
+        Rect {
+            y,
+            height: 1,
+            ..area
+        },
+        &entries,
+        false,
+        theme,
+        buf,
+    ) {
+        let Some(&(name, code)) = [
+            ("deploy", 'P'),
+            ("edit", 'e'),
+            ("add", '+'),
+            ("members", 'm'),
+        ]
+        .get(h.original_index) else {
+            continue;
+        };
+        if let Some(key) = state.keys.primary(
             super::bindings::GROUP,
             name,
             KeyEvent::new(KeyCode::Char(code), KeyModifiers::NONE),
-        ) else {
-            continue;
-        };
-        let y = area.y.saturating_add(dy);
-        if y >= area.bottom() {
-            continue;
-        }
-        let mut line = String::new();
-        let mut starts = Vec::new();
-        for x in area.x..area.right() {
-            let symbol = buf[(x, y)].symbol();
-            starts.push((line.len(), x));
-            line.push_str(symbol);
-        }
-        if let Some(byte) = line.find(&needle)
-            && let Some((_, x)) = starts.iter().find(|(offset, _)| *offset == byte)
-        {
-            let width = Line::raw(needle).width() as u16;
-            if x.saturating_add(width) <= area.right() {
-                hits.push(
-                    Rect::new(*x, y, width, 1),
-                    HitTarget::Key(key.code, key.modifiers),
-                );
-            }
+        ) {
+            hits.push(
+                Rect::new(h.x, y, h.width, 1),
+                HitTarget::Key(key.code, key.modifiers),
+            );
         }
     }
 }
@@ -87,6 +97,11 @@ impl ContribState {
             return false;
         };
         match modal {
+            Modal::Danger { state, .. }
+                if focus_index < 2 && index.is_some_and(|id| id as u64 == state.prompt_id()) =>
+            {
+                state.confirmed_selected = focus_index == 1
+            }
             Modal::Name { focus, .. } if focus_index < 3 => *focus = focus_index,
             Modal::Add { focus, .. } if focus_index < 4 => *focus = focus_index,
             Modal::Scan {
