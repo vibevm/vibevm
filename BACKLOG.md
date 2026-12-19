@@ -3482,3 +3482,5 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 - **P3 · Standalone `vwt` picker diff preview (`crates/vibe-wt/src/picker/preview.rs`).** Keep the lightweight 24 KiB / 80-line plain excerpt in `vibe-wt` outside `#2 vwt-diff`. Revisit if the standalone picker needs full colored diff rendering.
 
 - P3 · Diff: optional soft-wrap toggle for long code lines in Unified and Side-by-Side views.
+
+- **P3 · Diff Wave 2 parallel test flakes (W2-VER-B/C).** `vibe-cli::bin/vibe::commands::workspace_tui::subtree_modal::tests_wiring::p5b2_worktrees_f5_copy_and_f6_move_zero_write_open_and_real_git_execution` and `vibe-cli::cli_secrets_interactive::secrets_keyring_menu_removal_context` failed under heavy parallel nextest load but passed in isolation (`--retries 0 -j 1`). Stabilize separately from `w1b_agent_lease`.

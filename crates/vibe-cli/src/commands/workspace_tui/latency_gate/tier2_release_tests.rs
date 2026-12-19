@@ -501,7 +501,7 @@ fn w1c_syntax_release_probe() {
 
 #[test]
 #[ignore = "release diff navigation latency and terminal traffic"]
-fn w2_diff_rust_t3_release_probe() {
+fn w2_diff_rust_sbs_budget_ruling_t3_and_t2() {
     use crate::commands::{
         tg_i18n::UiLang,
         tree::tui::{
@@ -511,51 +511,70 @@ fn w2_diff_rust_t3_release_probe() {
     };
     let source = include_str!("../commit/diff_actions.rs");
     let changed = source.replace("self.", "state.");
-    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
-    for view_mode in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
-        for page in [false, true] {
-            let mut bytes = vec![];
-            let mut times = vec![];
-            for _ in 0..30 {
-                let mut term = terminal();
-                let mut view = DiffViewState::new(
-                    DiffDocument::compare(source, &changed, WhitespaceMode::None, false),
-                    DiffPrefs {
-                        view_mode,
-                        context_lines: 50,
-                        ..Default::default()
-                    },
-                    Some(Path::new("diff_actions.rs")),
-                );
-                let mut draw = |v: &mut DiffViewState| {
-                    measure_draw(&mut term, |a, b| v.draw(a, true, UiLang::En, &theme, b))
-                };
-                draw(&mut view);
-                if page {
-                    for _ in 0..35 {
+    let mut t3_sbs_page = None;
+    for tier in [Tier::T3, Tier::T2] {
+        let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        for view_mode in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
+            for page in [false, true] {
+                let mut bytes = vec![];
+                let mut times = vec![];
+                for _ in 0..30 {
+                    let mut term = terminal();
+                    let mut view = DiffViewState::new(
+                        DiffDocument::compare(source, &changed, WhitespaceMode::None, false),
+                        DiffPrefs {
+                            view_mode,
+                            context_lines: 50,
+                            ..Default::default()
+                        },
+                        Some(Path::new("diff_actions.rs")),
+                    );
+                    let mut draw = |v: &mut DiffViewState| {
+                        measure_draw(&mut term, |a, b| v.draw(a, true, UiLang::En, &theme, b))
+                    };
+                    draw(&mut view);
+                    if page {
+                        for _ in 0..35 {
+                            view.down();
+                        }
+                        draw(&mut view);
+                    }
+                    let start = Instant::now();
+                    if page {
+                        view.page_down();
+                    } else {
                         view.down();
                     }
-                    draw(&mut view);
+                    let frame = draw(&mut view);
+                    times.push(start.elapsed());
+                    bytes.push(frame.ansi_bytes);
+                    assert!(frame.sync_balanced);
                 }
-                let start = Instant::now();
-                if page {
-                    view.page_down();
-                } else {
-                    view.down();
+                times.sort();
+                bytes.sort();
+                let ms = times[28].as_secs_f64() * 1000.;
+                let ansi = bytes[28];
+                let action = if page { "PageDown" } else { "cursor" };
+                eprintln!("Rust {tier:?} 120x36 {view_mode:?} {action}: p95 {ms:.3} ms / {ansi} B");
+                if !cfg!(debug_assertions) {
+                    // Only syntax-highlighted SBS PageDown gets the approved 12 KiB
+                    // exception. T2 must also stay within the measured T3 traffic.
+                    let limit = if !page {
+                        600
+                    } else if view_mode == DiffViewMode::Unified {
+                        8192
+                    } else if tier == Tier::T3 {
+                        t3_sbs_page = Some(ansi);
+                        12_288
+                    } else {
+                        t3_sbs_page.expect("measure T3 before T2")
+                    };
+                    assert!(ms <= if page { 16. } else { 8. });
+                    assert!(
+                        ansi <= limit,
+                        "{tier:?} {view_mode:?} {action}: {ansi} B exceeds {limit} B"
+                    );
                 }
-                let frame = draw(&mut view);
-                times.push(start.elapsed());
-                bytes.push(frame.ansi_bytes);
-                assert!(frame.sync_balanced);
-            }
-            times.sort();
-            bytes.sort();
-            let ms = times[28].as_secs_f64() * 1000.;
-            let ansi = bytes[28];
-            eprintln!("Rust T3 120x36 {view_mode:?} page={page}: p95 {ms:.3} ms / {ansi} B");
-            if !cfg!(debug_assertions) && (!page || view_mode == DiffViewMode::Unified) {
-                assert!(ms <= if page { 16. } else { 8. });
-                assert!(ansi <= if page { 8192 } else { 600 });
             }
         }
     }
