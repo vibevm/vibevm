@@ -242,8 +242,8 @@ try:
         if case=='create':
             if not opened and b'borrowed' in out and b'Select for agent' in out:
                 os.write(fd,b'\x0e'); opened=True; start=len(out)
-            # Cursor moves can replace spaces between words in differential frames.
-            if opened and not sent and b'New' in out[start:] and b'petname):' in out[start:]:
+            # Wait for both the empty branch field and the launch action after Ctrl+N.
+            if opened and not sent and b'Automatic name' in out[start:] and b'Create and launch' in out[start:]:
                 os.write(fd,b'ctrl-n-branch\r'); sent=True
         elif case!='primary' and not sent and b'and keep folder? [y/N]' in out:
             if case=='drift':
