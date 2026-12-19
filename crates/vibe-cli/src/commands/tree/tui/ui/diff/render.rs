@@ -53,9 +53,19 @@ impl DiffViewState {
             } else {
                 CursorState::Inactive
             };
-            let check = self
-                .checkbox(row)
-                .map_or(if self.overlay.is_some() { "    " } else { "" }, |v| v.0);
+            let check = self.checkbox(row).map_or(
+                if matches!(row, DiffRow::HunkHeader(_))
+                    || self
+                        .overlay
+                        .as_ref()
+                        .is_some_and(|o| o.hunks.values().any(|h| h.expanded))
+                {
+                    "    "
+                } else {
+                    ""
+                },
+                |v| v.0,
+            );
             let (label, style) = match row {
                 DiffRow::HunkHeader(h) => {
                     let c = &self.document().unwrap().changes[h];
@@ -177,7 +187,7 @@ impl LinePainter<'_> {
             }
             let word = words.peek().filter(|r| r.contains(&i));
             if word.is_some() {
-                ink = ink.patch(self.pal.word(old));
+                ink = ink.patch(self.pal.word(old, kind));
             }
             if ink != style && !run.is_empty() {
                 self.buf
