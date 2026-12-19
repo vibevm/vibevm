@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <revert title="5. Working tree recovery">
+    <p><DIFF-CAPTURE fact="true">Amendment 4b: allow u (hunk) and Shift+U (selected lines) without confirmation only for a writable working-tree right side after verified #1b Local History capture. Pass the real WtEnv, check the capture outcome and reject stale bytes. Retain the receipt for undo (Ctrl+Z). Git revisions are read-only.</DIFF-CAPTURE></p>
+    <p><DIFF-FAILURE fact="true">Only explicitly disabled history may offer a separate M1 ModalKind::Danger decision to proceed without undo. Explain how to enable history, require explicit consent and recheck the file and preferences. Exclusions, unexpected capture failures, permission errors or drift must abort with ModalKind::Message explaining what failed, why and how to recover. Leave the working tree untouched. F8 whole-file revert always requires ModalKind::Danger.</DIFF-FAILURE></p>
+  </revert>
+</spec>

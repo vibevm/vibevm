@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <loading title="4. Bounded work and lazy loading">
+    <p><DIFF-LIMITS fact="true">Apply one per-side soft limit to all six surfaces: exceeding 512 KiB or 10,000 lines yields M8 EmptyState with Enter: Show anyway up to a hard ceiling of 8 MiB. Never bypass the hard limit or treat binary data as text. Use bounded reads from vibe-wt::git_client::compare. Run linear-space Myers in the background with M11 activity. Restrict syntax and word work to visible lines. Perform no I/O in draw().</DIFF-LIMITS></p>
+    <p><DIFF-FILES fact="true">For Log load a manifest then bounded blobs lazily for the selected file (self.file on F3 or Enter), not eager patches for every path. Keep GitOutput separate from comparisons. Label Shelf and Stash with explicit before and after sides. Preserve file identity on navigation and prioritize the Changes filename in narrow M7 layouts.</DIFF-FILES></p>
+  </loading>
+</spec>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <compare title="6. Directory and revision comparison">
+    <p><DIFF-DIRECTORY fact="true">Use SCOPE_FILES_COMPARE (action://vibe.files.compare/*) and DirDiffModal for recursive quick, size or content comparisons. Filter all, left only, right only, different or equal entries. Open the nested PairViewer with Enter or F3 and restore filter and row on return. Copy in either direction or sync marked entries to the right. Never delete on a missing side, follow symlinks into a write or write to a Git revision. Preserve #1b undo for overwrites and distinguish newly created files.</DIFF-DIRECTORY></p>
+    <p><DIFF-REVISION fact="true">Offer RevPickerModal for branch or revision comparisons of files and directories from Files (Alt+B or Alt+R), Branches and Log (=). Identify the current branch and load only bounded content for the selected pair.</DIFF-REVISION></p>
+  </compare>
+</spec>

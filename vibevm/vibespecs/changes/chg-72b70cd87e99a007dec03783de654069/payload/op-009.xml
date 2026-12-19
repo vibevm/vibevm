@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <enforcement title="8. Ownership, budgets and boundaries">
+    <p><DIFF-GUARD fact="true">Require no_raw_diff_outside_component with zero allowlist entries and no exception mechanism. Reject independent diff painters and raw patch rendering outside the shared component. Keep no_raw_ui and PROP-104 hygiene in force. Under PROP-103 compare the same file across six surfaces at 120×36, 80×24 and 64×24 in English and Russian on T3, T1 and T0. Check B-316 before and after loading and demonstrate revert and recovery.</DIFF-GUARD></p>
+    <p><DIFF-BUDGET fact="true">Require cursor traffic &lt;= 600 B and Unified PageDown &lt;= 8,192 B. Only Side-by-Side T3 syntax PageDown may use the 12,288 B exception. Require T2 PageDown &lt;= T3 in each mode. Enforce with w2_diff_rust_sbs_budget_ruling_t3_and_t2 at 120×36 alongside the full release budgets.</DIFF-BUDGET></p>
+    <p><DIFF-BOUNDARY fact="true">Keep the BACKLOG.md deferrals: right-pane inline editing belongs to #5 vwt-git-in-editor. The standalone vwt picker preview and soft-wrap toggle remain P3. Neither permits a second workspace renderer.</DIFF-BOUNDARY></p>
+  </enforcement>
+</spec>

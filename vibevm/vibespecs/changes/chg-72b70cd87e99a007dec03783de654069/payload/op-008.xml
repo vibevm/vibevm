@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <external title="7. Explicit external comparison">
+    <p><DIFF-LAUNCH fact="true">Offer Alt+D (action://vibe.diff/external) in Commit, Files PairViewer and Log. Resolve vibe.diff.external-tool only from Scope::User, never project or environment overrides. Parse quoted arguments with editor_words, substitute {left} and {right} as literal arguments or append paths, and launch directly without a shell. Keep temporary revision files private (0600) in a session TempDir with RAII cleanup, clearing read-only attributes on Windows before removal.</DIFF-LAUNCH></p>
+    <p><DIFF-RETURN fact="true">Bracket working-tree edits with #1b history::editor and reload on return. Treat exit 0 or 1 as success. For missing configuration, non-TTY, launch errors or other exits use M1 ModalKind::Message with cause and remedy. Provide Settings navigation for missing configuration.</DIFF-RETURN></p>
+  </external>
+</spec>

@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-72b70cd87e99a007dec03783de654069"
+selected_node = "."
+slug = "workspace-tui-unified-diff"
+title = "PROP-105 — Workspace TUI Unified Diff"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

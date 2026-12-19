@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <layout title="3. Responsive comparison and merge">
+    <p><DIFF-WIDTH fact="true">Measure pane_inner_width after M2 layout. Allow Full Side-by-Side at &gt;= 116 with both line numbers and a one-cell divider. At 80..115 use Compact Side-by-Side without old numbers and equal code widths. Synchronize both axes. At 52..79 require Unified with both numbers; below 52 require Unified Compact with one number. Keep signs in every mode. On refusal report the 80-cell minimum and available width in M5 without losing wtN : branch. Offer f Zoom Diff in Commit and Shelf. Keep live localized shortcuts in M6.</DIFF-WIDTH></p>
+    <p><DIFF-MERGE fact="true">At &gt;= 120 columns show Ours, Result and Theirs; at 64..119 show Result plus a side switched by s; below 64 use one pane switched by Tab. Compare each side with its own chunk of the common merge base. Leave unchanged text uncolored, mark actual edits and reserve ! for unresolved Result. A applies non-conflicting chunks only. Preserve manual resolution and editing.</DIFF-MERGE></p>
+  </layout>
+</spec>

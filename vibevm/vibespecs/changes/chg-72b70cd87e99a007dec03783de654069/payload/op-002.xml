@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <component title="1. Shared document and interaction">
+    <p><DIFF-OWNER fact="true">Commit, Files F3, Changes, Commit Conflicts, Commit Shelf/Stash and Log must share tree/tui/ui/diff/. DiffDocument holds source coordinates and changes. DiffProjection aligns paired lines, inserts fillers and folds context. DiffViewState owns navigation and the viewport. LinePainter composes the diff background, editor syntax and word emphasis in that order. Keep protected content masked until explicitly revealed.</DIFF-OWNER></p>
+    <p><DIFF-SELECTION fact="true">B-316: only Commit may attach a SelectionOverlay for commit inclusion. Map raw_hunks to existing change coordinates, including multiple raw hunks under one context header. Reserve checkbox space before loading. Late replies may add boxes but must not replace the document, remove context, renumber lines, move the cursor or reset scroll. Keep hunk and line selection independent of display filters.</DIFF-SELECTION></p>
+    <p><DIFF-ACTIONS fact="true">Resolve rebindable action://vibe.diff/* in SCOPE_DIFF under PROP-102. Remember the preferred view (v), word emphasis (w), whitespace mode (Shift+W: exact, ignore trailing, ignore all whitespace or ignore blank lines) and context size (+/-). Preserve source bytes. Toggle a fold in place (z or Enter) or all folds (Shift+Z). Step changes (]/[), crossing file boundaries in multi-file views, or step files directly (Alt+Down/Up). Where editable, action://vibe.diff/edit (e) opens the editor at the source line and returns via return_stack. Keep inclusion commands in SCOPE_COMMIT_DIFF and resolver actions in SCOPE_COMMIT_RESOLVER.</DIFF-ACTIONS></p>
+  </component>
+</spec>

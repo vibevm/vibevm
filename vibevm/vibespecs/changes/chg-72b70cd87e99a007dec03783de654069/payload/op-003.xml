@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <color title="2. Semantic roles and non-color signals">
+    <p><DIFF-ROLES fact="true">Extend PROP-104 M4 with diff_added_bg, diff_removed_bg, diff_modified_bg, diff_word_added_bg, diff_word_removed_bg, diff_word_modified_bg, diff_conflict_bg and diff_hunk_header_bg. Use diff_added_fg, diff_removed_fg, diff_modified_fg and diff_conflict_fg for signs and diff_fold_fg for folds. Precompute diff_syntax_styles for 16 tokens in Theme::new_with_syntax using syntax_contrast::clamp. Apply M3 focus only to the gutter on code rows and across structural rows. Never use Accent for change data.</DIFF-ROLES></p>
+    <p><DIFF-CONTRAST fact="true">Amendment 4a: all_themes_diff_color_invariants must check all eight palettes at T3 and T2. Require ΔE00(diff_removed_fg, Danger) &gt;= 10.0 and separation from Accent of ΔE76 &gt;= 25 and ΔE00 &gt;= 15 for signs and colored backgrounds. Require WCAG CR &gt;= 4.5 for Text on every diff background and for each sign on Base and its own background. On all seven colored backgrounds require Vibrant syntax CR &gt;= 4.5 (comments &gt;= 3.6) and Calm &gt;= 3.0.</DIFF-CONTRAST></p>
+    <p><DIFF-SIGNS fact="true">Reserve the sign cell for space, + (added), - (removed), ~ (modified) or ! (conflict). Put hidden word changes at the clipped code edge: » right, « left, * at either edge on T0. On T0 keep the &gt; cursor in its own column, ordinary &lt; or &gt; clipping at the edge, a | divider and literal [-old-]{+new+} with intact delimiters. Never overload a column. Use reset colors without reversed word emphasis at T0. T1 keeps signs on reset backgrounds with bold and underline or strikeout for words.</DIFF-SIGNS></p>
+  </color>
+</spec>
