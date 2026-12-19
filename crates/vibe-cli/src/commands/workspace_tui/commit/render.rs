@@ -219,7 +219,9 @@ impl CommitScreenState {
                 )
             ),
         };
-        let hint = if self.focus == CommitFocus::Diff && self.preview.is_none() {
+        let hint = if self.preview_focused() {
+            self.preview_hint(lang, theme)
+        } else if self.focus == CommitFocus::Diff && self.preview.is_none() {
             self.diff_hint(lang)
         } else {
             self.live_hint(hint, category)

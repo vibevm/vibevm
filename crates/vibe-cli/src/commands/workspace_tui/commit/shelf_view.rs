@@ -4,14 +4,8 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::system::{
-    panel::Panel,
-    wrap::{display, truncate_tail},
-};
 use conflict_resolver::{ConflictResolverModal, ResolverAction};
-use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent};
-use ratatui_widgets::paragraph::Paragraph;
 use vibe_wt::git_client::ConflictResolution;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -24,10 +18,6 @@ pub(super) struct RequestedTarget {
     root: PathBuf,
     generation: u64,
     target: Target,
-}
-pub(super) struct Preview {
-    title: String,
-    files: Vec<vibe_wt::shelf::ShelfPreviewFile>,
 }
 impl Command {
     pub(super) fn is_mutation(&self) -> bool {
@@ -145,7 +135,6 @@ impl CommitScreenState {
             self.preview = None;
             self.diff = None;
             self.diff_path = None;
-            self.diff_scroll = 0;
             self.bind_target(target.clone());
             self.enqueue(match target {
                 Target::Shelf(shelf_id) => Command::LoadShelfPreview { shelf_id },
@@ -372,18 +361,22 @@ impl CommitScreenState {
             }
             Reply::ShelfPreview { shelf_id, files } => {
                 if self.target_matches(&Target::Shelf(shelf_id)) {
-                    self.preview = Some(Preview {
-                        title: self.rows()[self.cursor].label.clone(),
+                    self.preview = Some(Preview::new(
+                        self.rows()[self.cursor].label.clone(),
                         files,
-                    });
+                        false,
+                        self.diff_prefs,
+                    ));
                 }
             }
             Reply::StashPreview { index, diff } => {
                 if self.target_matches(&Target::Stash(index)) {
-                    self.preview = Some(Preview {
-                        title: format!("stash@{{{index}}}"),
-                        files: stash_files(&diff),
-                    });
+                    self.preview = Some(Preview::new(
+                        format!("stash@{{{index}}}"),
+                        stash_files(&diff),
+                        true,
+                        self.diff_prefs,
+                    ));
                 }
             }
             Reply::ConflictSaved(path) => {
@@ -428,170 +421,54 @@ impl CommitScreenState {
             self.activate(root);
         }
     }
-    pub(super) fn draw_preview_or_diff(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        theme: &Theme,
-        lang: UiLang,
-        narrow: bool,
-    ) {
-        let Some(preview) = &self.preview else {
-            self.draw_diff(area, buf, theme, lang, narrow);
-            return;
-        };
-        let inner = Panel::paint(
-            area,
-            &format!(
-                "{} · {}",
-                lang.tr("Diff", "Различия"),
-                clean_text(&preview.title)
-            ),
-            self.focus == CommitFocus::Diff && self.overlay.is_none(),
-            theme,
-            buf,
-        );
-        if preview.files.is_empty() {
-            crate::commands::tree::tui::ui::system::empty::EmptyState::paint(
-                inner,
-                lang.tr("Empty shelf", "Полка пуста"),
-                None,
-                theme,
-                buf,
-            );
-            return;
-        }
-        let mut lines = Vec::new();
-        for file in &preview.files {
-            let header = format_shelf_file_header(
-                &file.rel_path,
-                &file.layer,
-                file.hunk_summary.as_deref(),
-                lang,
-            );
-            lines.push(Line::styled(
-                truncate_tail(
-                    &display(&header, theme.tier()),
-                    inner.width as usize,
-                    theme.tier(),
-                ),
-                theme.text(),
-            ));
-            preview_lines(&mut lines, &file.diff_text, theme, lang);
-        }
-        Paragraph::new(lines)
-            .scroll((self.diff_scroll, 0))
-            .render(inner, buf);
-    }
 }
 
-fn format_shelf_file_header(
-    path: &str,
-    layer: &str,
-    hunk_summary: Option<&str>,
-    lang: UiLang,
-) -> String {
-    let label = if layer == "stash" {
-        "git stash"
-    } else {
-        lang.tr("shelved", "отложено")
-    };
-    let mut header = format!("{} · {label}", clean_text(path));
-    if let Some(summary) = hunk_summary {
-        header.push(' ');
-        header.push_str(&clean_text(summary));
-    }
-    header
-}
 fn stash_files(diff: &str) -> Vec<vibe_wt::shelf::ShelfPreviewFile> {
     let mut files: Vec<vibe_wt::shelf::ShelfPreviewFile> = Vec::new();
-    for line in diff.lines() {
-        let header = line.strip_prefix("diff --git ");
-        if header.is_some() || files.is_empty() {
-            let path = header
-                .and_then(|s| s.rsplit_once(" b/"))
-                .map_or("stash", |(_, p)| p);
+    // Read only command records with the installed diff grammar. Never build a
+    // syntax tree of the patch body before the shared size gate runs.
+    let mut parser = tree_sitter::Parser::new();
+    let grammar = parser
+        .set_language(&tree_sitter_diff::LANGUAGE.into())
+        .is_ok();
+    for line in diff.split_inclusive('\n') {
+        let command = grammar
+            && line.starts_with("diff ")
+            && parser.parse(line, None).is_some_and(|tree| {
+                tree.root_node()
+                    .named_child(0)
+                    .is_some_and(|block| block.kind() == "block")
+            });
+        if command || files.is_empty() {
+            let path = if command {
+                line.trim_end().rsplit_once(" b/").map(|(_, p)| p)
+            } else {
+                None
+            };
             files.push(vibe_wt::shelf::ShelfPreviewFile {
-                rel_path: path.into(),
+                rel_path: path.unwrap_or("stash").into(),
                 layer: "stash".into(),
                 diff_text: String::new(),
                 hunk_summary: None,
             });
         }
-        if header.is_none() {
-            if let Some(file) = files.last_mut() {
-                file.diff_text.push_str(line);
-                file.diff_text.push('\n');
-            }
+        if let Some(file) = files.last_mut() {
+            file.diff_text.push_str(line);
         }
     }
     files
 }
-// Legacy shelf previews are full replacements without @@ ranges.
-pub(super) fn preview_lines(out: &mut Vec<Line<'static>>, diff: &str, t: &Theme, l: UiLang) {
-    let (mut old, mut new) = (1usize, 1usize);
-    let mut started = false;
-    for line in diff.lines() {
-        if let Some(header) = line.strip_prefix("@@ -") {
-            let start = |s: &str| s.split(',').next()?.parse::<usize>().ok();
-            let mut fields = header.split_whitespace();
-            if let (Some(a), Some(b)) = (
-                fields.next().and_then(start),
-                fields.next().and_then(|s| start(s.strip_prefix('+')?)),
-            ) {
-                old = a;
-                new = b;
-            }
-            started = true;
-            out.push(Line::styled(clean_text(line), t.dim()));
-            continue;
-        }
-        if !started {
-            if line.starts_with("--- ")
-                || line.starts_with("index ")
-                || line.starts_with("diff --git ")
-            {
-                continue;
-            }
-            if line.starts_with("+++ ") {
-                started = true;
-                continue;
-            }
-        }
-        let (prefix, style) = match line {
-            "[protected]" => {
-                out.push(Line::styled(
-                    l.tr("Secret masked", "Секрет скрыт"),
-                    t.warning(),
-                ));
-                continue;
-            }
-            "[binary]" => {
-                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
-                continue;
-            }
-            _ if line.starts_with("Binary files ") => {
-                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
-                continue;
-            }
-            _ if line.starts_with('-') => (format!("{old:>4}     "), t.danger()),
-            _ if line.starts_with('+') => (format!("     {new:>4}"), t.success()),
-            _ if line.starts_with(' ') => (format!("{old:>4} {new:>4}"), t.text()),
-            _ => {
-                out.push(Line::styled(clean_text(line), t.dim()));
-                continue;
-            }
-        };
-        started = true;
-        if !line.starts_with('+') {
-            old = old.saturating_add(1);
-        }
-        if !line.starts_with('-') {
-            new = new.saturating_add(1);
-        }
-        out.push(Line::styled(
-            format!("{prefix} {}", clean_text(line)),
-            style,
-        ));
-    }
+
+#[test]
+fn stash_file_boundaries_keep_paths_and_binary_metadata() {
+    let files = stash_files(
+        "diff --git a/a file.rs b/a file.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/b b/b\nBinary files a/b and b/b differ\n",
+    );
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].rel_path, "a file.rs");
+    assert_eq!(files[1].rel_path, "b");
+    assert!(matches!(
+        dv::DiffDocument::from_patch(&files[1].diff_text, false),
+        dv::DiffLimitState::Binary
+    ));
 }

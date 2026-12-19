@@ -477,8 +477,10 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     for lang in [UiLang::En, UiLang::Ru] {
         let text = render(&s, lang, 160, 38, "Ctrl+S");
         assert!(
-            text.contains("+legacy")
-                && text.contains(lang.tr("Diff · stash@{0}", "Различия · stash@{0}"))
+            text.lines()
+                .any(|row| row.contains("~legacy") && row.contains("~base b"))
+                && text.contains(lang.tr("Stash · stash@{0}", "Стэш · stash@{0}")),
+            "{text}"
         );
     }
     assert_eq!(before, bytes(root));
@@ -487,9 +489,14 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     let before = bytes(root);
     deliver(&mut s, next(&rx)).unwrap();
     assert_eq!(s.shelf_preview_open(), Some("Partial auth"));
-    super::tests_w3a::check_unified_preview(&mut s);
+    super::shelf_diff::tests::check_unified_preview(&mut s);
     for lang in [UiLang::En, UiLang::Ru] {
-        assert!(render(&s, lang, 160, 38, "Ctrl+S").contains("+TWO"));
+        let text = render(&s, lang, 160, 38, "Ctrl+S");
+        assert!(
+            text.lines()
+                .any(|row| row.contains("TWO") && (row.contains('+') || row.contains('~'))),
+            "{text}"
+        );
     }
     assert_eq!(before, bytes(root));
     for index in [11, 12, 13] {
@@ -561,6 +568,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
         include_str!("modals.rs"),
         include_str!("conflict_resolver.rs"),
         include_str!("shelf_view.rs"),
+        include_str!("shelf_diff.rs"),
     ] {
         for forbidden in ["std::fs", "std::process", "RepoContext"] {
             assert!(!source.contains(forbidden));

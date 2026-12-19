@@ -9,8 +9,10 @@ mod conflict_whole;
 mod context;
 mod modals;
 mod remote_modal;
+mod shelf_diff;
 mod shelf_view;
-use shelf_view::{Preview, RequestedTarget};
+use shelf_diff::Preview;
+use shelf_view::RequestedTarget;
 #[cfg(test)]
 mod tests_w3a;
 #[cfg(test)]
@@ -122,7 +124,6 @@ pub(crate) struct CommitScreenState {
     diff: Option<LoadedDiff>,
     diff_path: Option<String>,
     reveal_secrets: bool,
-    diff_scroll: u16,
     pub(super) diff_prefs: dv::DiffPrefs,
     zoom: bool,
     narrow_notice: Option<String>,
@@ -338,7 +339,6 @@ impl CommitScreenState {
         }
         self.diff_path = path.clone();
         self.diff = None;
-        self.diff_scroll = 0;
         self.range_anchor = None;
         self.show_anyway = false;
         self.reveal_secrets = reveal;

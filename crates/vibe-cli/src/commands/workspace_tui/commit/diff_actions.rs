@@ -35,6 +35,19 @@ impl CommitScreenState {
                 self.zoom = false;
                 return done;
             }
+            (K::Down, M::ALT) | (K::Char('J'), M::SHIFT | M::NONE) if self.preview.is_some() => {
+                self.preview.as_mut()?.step(true);
+                return done;
+            }
+            (K::Up, M::ALT) | (K::Char('K'), M::SHIFT | M::NONE) if self.preview.is_some() => {
+                self.preview.as_mut()?.step(false);
+                return done;
+            }
+            (K::Char('u' | 'U') | K::F(8), _) | (K::Char('z'), M::CONTROL)
+                if self.preview.is_some() =>
+            {
+                return done;
+            }
             (K::Char('z'), M::CONTROL) if self.last_revert_receipt.is_some() => {
                 if !self.refuse_mutation(selector, lang) {
                     self.partial(
@@ -44,14 +57,20 @@ impl CommitScreenState {
                 }
                 return done;
             }
-            (K::Char('v'), M::NONE) if self.diff.is_none() && self.diff_width.get() == 0 => {
+            (K::Char('v'), M::NONE)
+                if self.preview.is_none() && self.diff.is_none() && self.diff_width.get() == 0 =>
+            {
                 self.diff_prefs.view_mode = DiffViewMode::SideBySide;
                 return done;
             }
             _ => {}
         }
-        let d = self.diff.as_mut()?;
-        let v = d.view.get_mut();
+        let readonly = self.preview.is_some();
+        let v = if let Some(p) = &mut self.preview {
+            p.view_mut()?
+        } else {
+            self.diff.as_mut()?.view.get_mut()
+        };
         let mut pref = None;
         let mut reload = false;
         match (key.code, key.modifiers) {
@@ -65,7 +84,7 @@ impl CommitScreenState {
                 v.toggle_word_diff();
                 pref = Some((DIFF_WORD_DIFF, v.prefs.word_diff.into()));
             }
-            (K::Char('W'), M::SHIFT | M::NONE) => {
+            (K::Char('W'), M::SHIFT | M::NONE) if !readonly => {
                 v.prefs.whitespace = v.next_whitespace();
                 pref = Some((DIFF_WHITESPACE, v.prefs.whitespace.label().into()));
                 reload = true;
@@ -83,6 +102,10 @@ impl CommitScreenState {
                     }
                 ) =>
             {
+                if readonly {
+                    self.preview.as_mut()?.show_anyway();
+                    return done;
+                }
                 self.show_anyway = true;
                 reload = true;
             }
@@ -102,14 +125,24 @@ impl CommitScreenState {
                 let next = key.code != K::Char('[') && key.modifiers == M::NONE;
                 let result = if next { v.next_hunk() } else { v.prev_hunk() };
                 if result != dv::HunkNavOutcome::Moved {
-                    self.jump_file(next);
+                    if let Some(p) = &mut self.preview {
+                        p.step(next);
+                    } else {
+                        self.jump_file(next);
+                    }
                     return done;
                 }
             }
-            (K::Char('e'), M::NONE) if !d.is_secret_masked => {
+            _ if readonly => return None,
+            (K::Char('e'), M::NONE) => {
+                let line = v.current_right_line();
+                let d = self.diff.as_ref()?;
+                if d.is_secret_masked {
+                    return None;
+                }
                 return Some(CommitAction::Edit(
                     self.root.as_ref()?.join(&d.rel_path),
-                    v.current_right_line(),
+                    line,
                 ));
             }
             (K::Char('V'), M::SHIFT | M::NONE) => {
@@ -135,6 +168,9 @@ impl CommitScreenState {
                 return done;
             }
             _ => return None,
+        }
+        if readonly {
+            return done;
         }
         self.diff_prefs = v.prefs;
         if let Some((key, value)) = pref {

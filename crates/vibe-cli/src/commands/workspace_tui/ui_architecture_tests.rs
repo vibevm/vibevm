@@ -13,8 +13,7 @@ type Counts = BTreeMap<&'static str, usize>;
 
 // Delete entries as their renderers migrate; remove the table in Wave 5.
 const RAW_DIFF_MIGRATION_PENDING: &[&str] = &[
-    "commit/shelf_view.rs", // Wave 3
-    "log/worker.rs",        // Wave 4
+    "log/worker.rs", // Wave 4
 ];
 fn owned(path: &str, rule: &str) -> bool {
     if rule == "RAW_DIFF" {

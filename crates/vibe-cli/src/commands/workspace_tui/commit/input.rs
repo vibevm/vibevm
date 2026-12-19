@@ -63,7 +63,9 @@ impl CommitScreenState {
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, lang: UiLang) -> CommitAction {
         use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
         if let Event::Mouse(mouse) = event {
-            if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            if self.preview_focused() && !self.remote_active && !self.inspecting_push {
+                self.preview.as_mut().unwrap().mouse(*mouse);
+            } else if mouse.kind == MouseEventKind::Down(MouseButton::Left)
                 && self.overlay.is_some()
                 && !self.remote_active
                 && !self.inspecting_push
@@ -104,7 +106,14 @@ impl CommitScreenState {
             self.overlay_key(*key, selector, lang);
             return CommitAction::Handled;
         }
-        let Some(ref key) = self.translate(*key) else {
+        let translated = if self.preview_focused() {
+            self.keys.event(*key, |a| {
+                matches!(a.group(), "vibe.diff" | "vibe.commit.diff" | "vibe.commit")
+            })
+        } else {
+            self.translate(*key)
+        };
+        let Some(ref key) = translated else {
             return CommitAction::Handled;
         };
         if key.code == K::Char('m') && key.modifiers == M::ALT {
@@ -114,7 +123,6 @@ impl CommitScreenState {
         self.narrow_notice = None;
         if self.overlay.is_none()
             && self.focus == CommitFocus::Diff
-            && self.preview.is_none()
             && let Some(action) = self.diff_key(*key, selector, lang)
         {
             return action;
@@ -122,21 +130,6 @@ impl CommitScreenState {
         if self.overlay.is_some() {
             self.overlay_key(*key, selector, lang);
             return CommitAction::Handled;
-        }
-        if self.focus == CommitFocus::Diff && self.preview.is_some() && key.modifiers == M::NONE {
-            match key.code {
-                K::Up | K::PageUp => {
-                    self.diff_scroll =
-                        self.diff_scroll
-                            .saturating_sub(if key.code == K::Up { 1 } else { 10 })
-                }
-                K::Down | K::PageDown => {
-                    self.diff_scroll =
-                        self.diff_scroll
-                            .saturating_add(if key.code == K::Down { 1 } else { 10 })
-                }
-                _ => {}
-            }
         }
         match (key.code, key.modifiers) {
             (K::Char('s'), M::ALT) if self.focus != CommitFocus::Message => {
