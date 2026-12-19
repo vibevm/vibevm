@@ -426,10 +426,7 @@ impl ConflictResolverModal {
         let path = clean_text(&self.rel_path);
         let remaining = self.unresolved_chunks();
         let status = if remaining == 0 {
-            label(lang.tr(
-                "all resolved · Ctrl+S: save",
-                "все решены · Ctrl+S: сохранить",
-            ))
+            lang.tr("all resolved", "все решены").to_owned()
         } else {
             let word = if self.unresolved_conflicts() == 0 {
                 lang.tr("pending", "ожидают")
@@ -457,13 +454,30 @@ impl ConflictResolverModal {
                 .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
         }
         let mut top = 1 + u16::from(one);
-        if self.editor.is_none()
-            && self
-                .chunks
-                .get(self.cursor)
-                .is_some_and(|c| !c.resolved && c.kind == ResolverChunkKind::Conflict)
-        {
-            top += super::conflict_whole::prompt(area, top, buf, theme, lang, &label);
+        if let Some(c) = self.chunks.get(self.cursor) {
+            let current = self.chunks[..=self.cursor]
+                .iter()
+                .filter(|c| c.kind != ResolverChunkKind::Common)
+                .count();
+            let total = self.total_changed_chunks();
+            let status = match self.states[self.cursor] {
+                Unresolved if c.kind == ResolverChunkKind::Conflict => {
+                    lang.tr("unresolved", "не решён")
+                }
+                state => resolver_status(state, c.kind, theme, lang).1,
+            };
+            let text = match lang {
+                UiLang::Ru => format!("Фрагмент {current} из {total}: {status}"),
+                UiLang::En => format!("Chunk {current} of {total}: {status}"),
+            };
+            Paragraph::new(text)
+                .style(if c.resolved {
+                    theme.text()
+                } else {
+                    theme.warning()
+                })
+                .render(Rect::new(area.x, area.y + top, area.width, 1), buf);
+            top += 1;
         }
         let body = Rect::new(area.x, area.y + top, area.width, area.height - top - 2);
         let panes = match layout {
@@ -493,7 +507,7 @@ impl ConflictResolverModal {
                 "Правка результата · Esc: готово · Enter: новая строка",
             )
         } else {
-            resolver_hint(layout, area.width, lang)
+            resolver_hint(layout, self.compare_theirs, lang)
         };
         super::conflict_whole::footer(area, buf, theme, lang, &label(hint));
     }

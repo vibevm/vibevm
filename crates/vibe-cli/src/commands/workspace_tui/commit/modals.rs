@@ -517,5 +517,5 @@ fn mono_frames_and_modal_hit_boxes() {
     resolver.draw(area, &mut buf, &theme, UiLang::En);
     let text: String = buf.content.iter().map(|c| c.symbol()).collect();
     assert!(text.is_ascii(), "{text}");
-    assert!(text.contains("Ctrl+S: save | e: edit | a: ours | b: theirs"));
+    assert!(text.contains("Ctrl+S: save | e: edit | s: show theirs | a: ours | b: theirs"));
 }

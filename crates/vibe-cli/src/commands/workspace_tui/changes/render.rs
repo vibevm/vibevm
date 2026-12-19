@@ -227,9 +227,13 @@ impl ChangesProviderState {
         let size_w = area.width.min(8);
         // The full-width view reserves room for the complete cache explanation.
         // With a diff, give filenames a larger share of the narrower tree pane.
-        let name_w = (area.width / if self.diff_preview.is_some() { 3 } else { 4 })
-            .clamp(16, 40)
-            .min(area.width.saturating_sub(size_w + 8));
+        let name_w = if self.diff_preview.is_some() {
+            (area.width / 3).clamp(19, 40).min(area.width - size_w)
+        } else {
+            (area.width / 4)
+                .clamp(16, 40)
+                .min(area.width.saturating_sub(size_w + 8))
+        };
         let status_w = area.width.saturating_sub(name_w + size_w);
         for (x, width, label) in [
             (

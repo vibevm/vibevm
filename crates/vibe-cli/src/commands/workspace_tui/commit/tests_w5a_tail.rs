@@ -50,7 +50,7 @@ fn prompts_and_short_window() {
     for kind in [OursOnly, TheirsOnly, BothSame] {
         let text = resolver_render(&resolver(vec![chunk(0, kind)]), UiLang::En, 120, 36);
         assert!(
-            text.contains("1 · can be merged automatically (A)")
+            text.contains("1 · can be merged automatically")
                 && !text.contains("! ")
                 && !text.contains("unresolved"),
             "{text}"
@@ -60,8 +60,7 @@ fn prompts_and_short_window() {
     for width in [120, 140] {
         let text = resolver_render(&r, UiLang::En, width, 36);
         assert!(
-            text.contains("! 1 · conflict")
-                && text.contains("unresolved — a: ours · b: theirs · 3: both"),
+            text.contains("! 1 · conflict") && text.contains("Chunk 1 of 1: unresolved"),
             "{text}"
         );
     }

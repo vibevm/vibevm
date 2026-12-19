@@ -7,32 +7,25 @@ use super::{
     Theme, UiLang, clean_text,
     conflict_resolver::{ConflictResolverModal, ResolverAction},
 };
-use crate::commands::tree::tui::ui::system::{
-    panel::Panel,
-    wrap::{display, wrap_text},
-};
+use crate::commands::tree::tui::ui::system::{panel::Panel, wrap::display};
 use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use vibe_wt::git_client::{ConflictFileKind as Kind, ConflictResolution::*, ConflictSide as Side};
 pub(super) fn resolver_hint(
     layout: super::conflict_resolver::ResolverLayout,
-    width: u16,
+    compare_theirs: bool,
     l: UiLang,
 ) -> &'static str {
     use super::conflict_resolver::ResolverLayout::*;
-    if layout == TwoColumn && width < 80 {
-        return l.tr(
-            "Ctrl+S: save · e: edit · s: side · n/p: jump · Esc: close",
-            "Ctrl+S: сохранить · e: правка · s: сторона · n/p: шаг · Esc: закрыть",
-        );
-    }
-    if layout == TwoColumn && width < 96 {
-        return l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · n/p: jump · Esc: close · s: side","Ctrl+S: сохранить · e: правка · a: наше · b: их · n/p: шаг · Esc: закрыть · s: сторона");
-    }
     match layout {
+        TwoColumn if compare_theirs => l.tr(
+            "Ctrl+S: save · e: edit · s: show ours · a: ours · b: theirs · n/p: jump · Esc: close · 3: both · A: auto",
+            "Ctrl+S: сохранить · e: правка · s: показать наше · a: наше · b: их · n/p: шаг · Esc: закрыть · 3: оба · A: авто"),
+        TwoColumn => l.tr(
+            "Ctrl+S: save · e: edit · s: show theirs · a: ours · b: theirs · n/p: jump · Esc: close · 3: both · A: auto",
+            "Ctrl+S: сохранить · e: правка · s: показать их · a: наше · b: их · n/p: шаг · Esc: закрыть · 3: оба · A: авто"),
  ThreeColumn=>l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · 3: both · A: auto · n/p: next/prev · ←/→: scroll · Esc: close","Ctrl+S: сохранить · e: правка · a: наше · b: их · 3: оба · A: авто · n/p: след/пред · ←/→: прокрутка · Esc: закрыть"),
- TwoColumn=>l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · s: side · 3: both · A: auto · n/p: next/prev · Esc: close","Ctrl+S: сохранить · e: правка · a: наше · b: их · s: сторона · 3: оба · A: авто · n/p: след/пред · Esc: закрыть"),
  OneColumn=>l.tr("Ctrl+S: save · Tab: pane · a: ours · b: theirs · e: edit · 3: both · Esc: close","Ctrl+S: сохранить · Tab: панель · a: наше · b: их · e: правка · 3: оба · Esc: закрыть"),
  }
 }
@@ -49,25 +42,6 @@ pub(super) fn footer(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, 
         theme,
         buf,
     );
-}
-pub(super) fn prompt(
-    area: Rect,
-    top: u16,
-    buf: &mut Buffer,
-    theme: &Theme,
-    l: UiLang,
-    label: &impl Fn(&str) -> String,
-) -> u16 {
-    let text = l.tr(
-        "unresolved — a: ours · b: theirs · 3: both",
-        "не решён — a: наше · b: их · 3: оба",
-    );
-    let lines = wrap_text(&display(&label(text), theme.tier()), area.width as usize);
-    let h = (lines.len() as u16).min(area.height - top - 5);
-    Paragraph::new(lines.join("\n"))
-        .style(theme.warning())
-        .render(Rect::new(area.x, area.y + top, area.width, h), buf);
-    h
 }
 fn size(n: u64) -> String {
     format!("{:.1} KB ({n} B)", n as f64 / 1024.)
@@ -232,7 +206,7 @@ impl ConflictResolverModal {
         let body = self.whole_text(l);
         let (description, actions) = body.split_once("\n\n").unwrap_or((&body, ""));
         let actions = label(actions);
-        Paragraph::new(display(&format!("{description}\n\n{actions}"), theme.tier()).into_owned())
+        Paragraph::new(display(description, theme.tier()).into_owned())
             .wrap(Wrap { trim: true })
             .render(inner, buf);
         footer(area, buf, theme, l, &actions);
@@ -252,5 +226,4 @@ pub(super) fn pane_tabs(pane: usize, lang: UiLang) -> String {
         .map(|(i, s)| format!("[{s}{}]", if pane == i { "*" } else { "" }))
         .collect::<Vec<_>>()
         .join(" ")
-        + lang.tr(" · Tab: pane", " · Tab: панель")
 }

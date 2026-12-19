@@ -170,10 +170,11 @@ impl CommitScreenState {
             return EmptyState::paint(inner, empty, None, theme, buf);
         };
         let label = match f.file.layer.as_str() {
-            "stash" => "git stash",
-            "working" => lang.tr("working", "рабочие файлы"),
-            "staged" => lang.tr("staged", "в индексе"),
-            "untracked" => lang.tr("untracked", "неотслеживаемые"),
+            "stash" => lang.tr("Stash base → stash", "База стэша → стэш"),
+            // Working entries are compared to the shelf base commit, not the index.
+            "working" => lang.tr("HEAD → shelf", "HEAD → полка"),
+            "staged" => lang.tr("HEAD → shelf (staged)", "HEAD → полка (индекс)"),
+            "untracked" => lang.tr("New file → shelf", "Новый файл → полка"),
             _ => lang.tr("shelved", "отложено"),
         };
         let mut header = clean_text(&f.file.rel_path);
@@ -265,7 +266,7 @@ pub(super) mod tests {
         view(s).prefs.view_mode = dv::DiffViewMode::Unified;
         let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
         assert!(
-            text.contains("src/token.rs · working 1 of 2 hunks"),
+            text.contains("src/token.rs · HEAD → shelf 1 of 2 hunks"),
             "{text}"
         );
         for (number, word) in [

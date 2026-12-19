@@ -574,12 +574,9 @@ pub(super) fn resolver_status(
         Unresolved if kind == ResolverChunkKind::Conflict => ("!", l.tr("conflict", "конфликт")),
         Unresolved => (
             "",
-            l.tr(
-                "can be merged automatically (A)",
-                "можно слить автоматически (A)",
-            ),
+            l.tr("can be merged automatically", "можно слить автоматически"),
         ),
-        AutoMerged => ("~", l.tr("merged automatically", "слито автоматически")),
+        AutoMerged => ("~", l.tr("merged automatically", "решено автоматически")),
         ResolvedOurs => (mark, l.tr("resolved: ours", "решено: наше")),
         ResolvedTheirs => (mark, l.tr("resolved: theirs", "решено: их")),
         ResolvedBoth => (mark, l.tr("resolved: both", "решено: оба")),
