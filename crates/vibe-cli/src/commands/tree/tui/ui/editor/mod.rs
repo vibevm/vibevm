@@ -52,6 +52,7 @@ pub(crate) mod wrap;
 pub(crate) mod render;
 #[allow(dead_code)]
 pub(crate) mod widget;
+mod widget_display;
 
 #[allow(unused_imports)]
 pub(crate) use self::{

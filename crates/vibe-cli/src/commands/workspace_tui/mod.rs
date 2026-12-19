@@ -70,6 +70,7 @@ use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::Event;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 mod dir_prober;
+mod editor_bridge;
 mod event_loop;
 #[cfg(test)]
 mod event_loop_tests;
@@ -78,6 +79,7 @@ mod file_edit_session;
 mod file_manager;
 mod files_bridge;
 mod foreground;
+use file_edit_session::SessionEditor::Source;
 use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
 mod screens;
@@ -164,9 +166,6 @@ pub(crate) struct WorkspaceApp {
     last_draw_skipped_background: bool,
     fatal: Option<anyhow::Error>,
 }
-#[cfg(test)]
-use super::tree::tui::ui::editor::MinimapStyle;
-use file_edit_session::SessionEditor::Source;
 fn markdown(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
@@ -212,45 +211,6 @@ impl WorkspaceApp {
         self.install_editor(origin, path, pos, md, true);
         Control::Changed
     }
-    pub(super) fn apply_editor_prefs(&mut self, prefs: EditorPrefs) {
-        self.editor_prefs = prefs;
-        if let Some(Source(e)) = self.file_edit.as_mut().map(|s| &mut s.editor) {
-            e.apply_prefs(prefs);
-        }
-    }
-    #[cfg(test)]
-    pub(super) fn active_editor_path(&self) -> Option<PathBuf> {
-        self.file_edit.as_ref().map(|s| s.path.clone())
-    }
-    #[cfg(test)]
-    pub(super) fn active_editor_minimap_style(&self) -> Option<MinimapStyle> {
-        match &self.file_edit.as_ref()?.editor {
-            Source(e) => Some(e.minimap_style()),
-            _ => None,
-        }
-    }
-    #[cfg(test)]
-    pub(super) fn active_editor_minimap_visible(&self) -> Option<bool> {
-        match &self.file_edit.as_ref()?.editor {
-            Source(e) => Some(e.minimap_visible()),
-            _ => None,
-        }
-    }
-
-    pub(super) fn set_history_sink(&mut self, sink: Arc<dyn HistorySink>) {
-        self.files.set_history_sink(sink.clone());
-        self.embedded_files.set_history_sink(sink.clone());
-        self.history_sink = sink;
-    }
-    #[cfg(test)]
-    pub(super) fn set_editor_prefs_for_test(&mut self, prefs: EditorPrefs) {
-        self.apply_editor_prefs(prefs);
-    }
-    #[cfg(test)]
-    pub(super) fn files_status_text(&self) -> &str {
-        &self.files.status
-    }
-
     pub(crate) fn commit_submit_key_label(&self) -> &'static str {
         if self.ctrl_enter_confirmed {
             "Ctrl+Enter"

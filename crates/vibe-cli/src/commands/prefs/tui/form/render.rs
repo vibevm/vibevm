@@ -14,6 +14,7 @@ use crate::commands::tree::tui::ui::TextField;
 
 use super::Form;
 use super::control::FieldControl;
+use super::labels::{layer_descriptor, message_key, option_label, short_label};
 use super::validation::DiagnosticLevel;
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 
@@ -197,29 +198,7 @@ fn render_body(
     let mut focus_end = 0;
 
     // Page description (dim, one row — wrapped/truncated to the pane width).
-    use super::super::settings::terminal_keys_description;
-    let description = if [UiLang::En, UiLang::Ru]
-        .map(terminal_keys_description)
-        .contains(&form.description.as_str())
-    {
-        terminal_keys_description(lang)
-    } else {
-        match form.fields.first().map(|f| f.key.as_str()) {
-            Some("vibe.tree.palette") => lang.tr(
-                "The colour palette (rose-pine, ...).",
-                "Цветовая палитра (rose-pine, ...).",
-            ),
-            Some("vibe.tree.syntax-theme") => lang.tr(
-                "Source editor syntax theme.",
-                "Тема подсветки исходного кода.",
-            ),
-            Some("vibe.tree.tier") => lang.tr(
-                "Colour depth: 0 mono to 3 Truecolor.",
-                "Цвет: от 0 (моно) до 3 (Truecolor).",
-            ),
-            _ => &form.description,
-        }
-    };
+    let description = super::labels::page_description(form, lang);
     if !description.is_empty() {
         for line in description.lines() {
             y = write_line(body, y, line, theme.dim(), buf);
@@ -431,20 +410,7 @@ fn render_control(
                 {
                     spans.extend(samples);
                 } else {
-                    let label = if field.key == "vibe.ui.default_mode" {
-                        super::appearance::startup(option, lang)
-                    } else if field.key == "vibe.tree.tier" {
-                        match option.as_str() {
-                            "auto" => lang.tr("auto (detect)", "auto (авто)"),
-                            "0" => lang.tr("0 · Mono", "0 · Монохром"),
-                            "1" => lang.tr("1 · ANSI 16", "1 · 16 цветов"),
-                            "2" => lang.tr("2 · 256-color", "2 · 256 цветов"),
-                            "3" => "3 · Truecolor",
-                            other => other,
-                        }
-                    } else {
-                        option
-                    };
+                    let label = option_label(&field.key, option, lang);
                     spans.push(Span::styled(label, style));
                 }
                 row = write_line_obj(area, row, Line::from(spans), buf);
@@ -496,59 +462,6 @@ fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, b
         };
         write_line(area, next, status, SystemStyle(theme).warning(), buf);
     }
-}
-
-/// The one-line descriptor for a layer (mirrors the role-marker wording, short).
-fn layer_descriptor(layer: vibe_settings::loader::Layer, lang: UiLang) -> &'static str {
-    match layer {
-        vibe_settings::loader::Layer::L1 => lang.tr("user-machine", "пользователь"),
-        vibe_settings::loader::Layer::L2 => lang.tr("repo-shared", "репозиторий"),
-        vibe_settings::loader::Layer::L3 => lang.tr("user-project", "пользователь проекта"),
-    }
-}
-
-/// The last segment of a dotted path (the field's short label).
-fn short_label(path: &str, lang: UiLang) -> &str {
-    use crate::commands::tree::tui::settings::ui_prefs::{
-        EDITOR_MINIMAP_STYLE, EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL,
-        KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
-    };
-    match path {
-        "vibe.tree.palette" => return lang.tr("palette", "палитра"),
-        KEYBOARD_LAYOUTS => return lang.tr("Keyboard layouts", "Раскладки клавиатуры"),
-        KEYBOARD_CUSTOM_SHIFT_DIGITS => {
-            return lang.tr("Custom Shift+digit symbols", "Свои символы Shift+цифр");
-        }
-        KEYBOARD_HINT_DISMISSED => {
-            return lang.tr("Hide layout hint", "Скрыть подсказку раскладки");
-        }
-        super::DIFF_EXTERNAL_TOOL => return lang.tr("External diff tool", "Программа сравнения"),
-        EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль минимапа"),
-        EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина минимапа"),
-        EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать минимап"),
-        EDITOR_PREFER_EXTERNAL => {
-            return lang.tr("Prefer external editor", "Внешний редактор по умолчанию");
-        }
-        "vibe.editor.width" => return lang.tr("Editor width mode", "Режим ширины редактора"),
-        "vibe.editor.zen-focus-dim" => {
-            return lang.tr(
-                "Dim outside current paragraph in Zen",
-                "Приглушать текст вне текущего абзаца в дзен-режиме",
-            );
-        }
-        "vibe.editor.column-width" => {
-            return lang.tr("Editor column width", "Ширина центральной колонки");
-        }
-        _ => {}
-    }
-    path.rsplit('.').next().unwrap_or(path)
-}
-
-/// The last segment of a dotted path for a diagnostic (mirrors `short_label` —
-/// the inline warning prefixes with the short key name so the user sees which
-/// field is in error at a glance).
-fn message_key(path: &str) -> &str {
-    path.rsplit('.').next().unwrap_or(path)
 }
 
 /// Write a `&str` line at `(x=area.x, y)`, truncated to the area width.

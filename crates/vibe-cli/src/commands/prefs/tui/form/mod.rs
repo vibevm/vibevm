@@ -26,6 +26,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#e
 pub(crate) mod appearance;
 pub mod apply_error;
 pub mod control;
+mod labels;
 pub mod lifecycle;
 pub mod provenance;
 pub mod provenance_edit;
