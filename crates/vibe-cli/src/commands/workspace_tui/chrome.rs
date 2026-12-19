@@ -282,6 +282,11 @@ impl WorkspaceApp {
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }
+            let badge = if theme.tier().uses_ascii_frames() {
+                badge.replace("⇧", "Shift+")
+            } else {
+                badge
+            };
             let text = format!("{} {}", badge, screen.label(l, false));
             let (end, _) = buf.set_stringn(
                 x,

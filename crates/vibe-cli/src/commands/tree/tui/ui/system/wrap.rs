@@ -11,7 +11,7 @@ pub(crate) fn display(text: &str, tier: Tier) -> Cow<'_, str> {
     let mut out = String::new();
     for c in text.chars() {
         out.push_str(match c {
-            '╭' | '╮' | '╰' | '╯' | '┌' | '┐' | '└' | '┘' => "+",
+            '╭' | '╮' | '╰' | '╯' | '├' | '┌' | '┐' | '└' | '┘' => "+",
             '│' => "|",
             '─' => "-",
             '▸' => ">",
