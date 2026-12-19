@@ -79,7 +79,24 @@ pub(super) fn draw_prompt(
         focused_button: selected,
         max_width: 80,
         max_height: area.height,
-        hint_entries: vec![],
+        hint_entries: [
+            (
+                lang.tr("Left/Right", "Влево/вправо"),
+                lang.tr("choose", "выбор"),
+            ),
+            ("Enter", lang.tr("confirm", "подтвердить")),
+            ("Esc", lang.tr("cancel", "отмена")),
+        ]
+        .into_iter()
+        .map(
+            |(key, label)| crate::commands::tree::tui::ui::system::hint_bar::HintEntry {
+                key,
+                label,
+                priority: 0,
+                is_help: false,
+            },
+        )
+        .collect(),
     };
     for (out, r) in buttons
         .iter_mut()
