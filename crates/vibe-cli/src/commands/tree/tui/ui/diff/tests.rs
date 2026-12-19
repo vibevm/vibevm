@@ -1,0 +1,207 @@
+#![deny(unsafe_code)]
+use super::super::super::theme::PaletteName;
+use super::*;
+fn view(a: &str, b: &str) -> DiffViewState {
+    DiffViewState::new(
+        DiffDocument::compare(a, b, WhitespaceMode::None, false),
+        DiffPrefs::default(),
+        Some(Path::new("test.rs")),
+    )
+}
+fn paint(v: &mut DiffViewState, w: u16, h: u16, t: Tier) -> Buffer {
+    let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+    v.draw(
+        b.area,
+        true,
+        UiLang::En,
+        &Theme::new(PaletteName::MisanthropicDark, t),
+        &mut b,
+    );
+    b
+}
+fn line(b: &Buffer, y: u16) -> String {
+    (0..b.area.width).map(|x| b[(x, y)].symbol()).collect()
+}
+#[test]
+fn exhaustive_shortest_edits() {
+    let seq = |i: usize| format!("{i:b}").as_bytes()[1..].to_vec();
+    for i in 1..128 {
+        for j in 1..128 {
+            let (a, b) = (seq(i), seq(j));
+            let m = myers::matches(&a, &b);
+            let mut lens = vec![0; b.len() + 1];
+            for c in &a {
+                let mut prev = 0;
+                for (k, d) in b.iter().enumerate() {
+                    let next = lens[k + 1];
+                    lens[k + 1] = if c == d { prev + 1 } else { lens[k].max(next) };
+                    prev = next;
+                }
+            }
+            assert_eq!(m.len(), lens[b.len()], "{a:?} {b:?}");
+            assert!(m.iter().all(|&(x, y)| a[x] == b[y]));
+            assert!(m.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 < p[1].1));
+        }
+    }
+}
+#[test]
+fn layout_boundaries_and_notice() {
+    use DiffLayout::*;
+    for (w, l, n) in [
+        (116, SideBySideFull, 51),
+        (115, SideBySideCompact, 53),
+        (80, SideBySideCompact, 36),
+        (79, Unified, 68),
+        (52, Unified, 41),
+        (51, UnifiedCompact, 45),
+    ] {
+        assert_eq!(DiffLayout::for_width(w, DiffViewMode::Auto), l);
+        assert_eq!(l.code_each(w), n);
+    }
+    let mut v = view("a", "b");
+    v.set_viewport(Rect::new(2, 2, 71, 7));
+    assert_eq!(
+        v.toggle_mode(75, false, UiLang::En).as_deref(),
+        Some("Side-by-side needs >= 84 cols (pane has 75)")
+    );
+    assert!(v.toggle_mode(75, true, UiLang::Ru).unwrap().contains("f:"));
+    v.set_viewport(Rect::new(0, 0, 80, 7));
+    assert!(v.toggle_mode(84, false, UiLang::En).is_none());
+    assert_eq!(v.layout, Unified);
+}
+#[test]
+fn late_selection_preserves_context_and_viewport() {
+    let mut v = view("a\nb\nc\nd\ne\n", "a\nb\nC\nd\ne\n");
+    v.set_viewport(Rect::new(0, 0, 60, 2));
+    v.next_hunk();
+    v.down();
+    let before = (
+        v.document().unwrap().clone(),
+        v.projection.rows.clone(),
+        v.cursor,
+        v.scroll,
+    );
+    let mut overlay = SelectionOverlay::default();
+    overlay.hunks.insert(
+        0,
+        HunkCheckbox {
+            state: CheckState::Partial,
+            expanded: true,
+            hunk_indices: vec![0],
+        },
+    );
+    overlay.lines.insert((Some(3), None), LineCheckbox(true));
+    v.attach_selection_overlay(overlay);
+    assert_eq!(
+        before,
+        (
+            v.document().unwrap().clone(),
+            v.projection.rows.clone(),
+            v.cursor,
+            v.scroll
+        )
+    );
+    assert_eq!(v.click(0, 1), Some(DiffHit::Line((Some(3), None))));
+    assert_eq!(v.click(0, 0), Some(DiffHit::Hunk(0)));
+}
+#[test]
+fn monochrome_words_and_cursor() {
+    let mut v = view("let old = 1;", "let new = 1;");
+    v.down();
+    let b = paint(&mut v, 80, 3, Tier::T0);
+    let s = line(&b, 1);
+    assert!(s.contains("[-old-]") && s.contains("{+new+}"), "{s}");
+    assert!(s.starts_with('>'));
+    assert_eq!(b[(37, 1)].symbol(), "|");
+    for (needle, modifier) in [("old", Modifier::UNDERLINED), ("new", Modifier::BOLD)] {
+        let c = &b[(s.find(needle).unwrap() as u16, 1)];
+        assert!(c.modifier.contains(modifier));
+        assert!(!c.modifier.contains(Modifier::REVERSED));
+    }
+    v.toggle_word_diff();
+    assert!(!line(&paint(&mut v, 80, 3, Tier::T0), 1).contains("[-"));
+}
+#[test]
+fn folded_navigation() {
+    let s = "x\n".repeat(10);
+    let mut v = view(&format!("{s}old\n{s}end"), &format!("{s}new\n{s}done"));
+    v.set_viewport(Rect::new(0, 0, 60, 4));
+    assert_eq!(v.prev_hunk(), HunkNavOutcome::BoundaryPrevFile);
+    assert_eq!(v.click(2, 3), Some(DiffHit::Fold(3)));
+    assert!(v.toggle_fold());
+    let n = v.projection.rows.len();
+    v.toggle_all_folds();
+    assert_eq!(v.projection.rows.len(), n + 8);
+    v.toggle_all_folds();
+    assert_eq!(v.next_hunk(), HunkNavOutcome::Moved);
+    assert_eq!(v.current_right_line(), Some(11));
+    v.next_hunk();
+    assert_eq!(v.next_hunk(), HunkNavOutcome::BoundaryNextFile);
+    v.adjust_context(100);
+    assert_eq!(v.prefs.context_lines, 50);
+    v.adjust_context(-100);
+    assert_eq!(v.prefs.context_lines, 0);
+    v.home();
+    v.wheel(4);
+    assert_eq!(v.scroll, 4);
+}
+#[test]
+fn whitespace_preserves_source() {
+    for (a, b, mode) in [
+        ("line  ", "line", WhitespaceMode::Trailing),
+        ("a b", "ab", WhitespaceMode::All),
+        ("\nx", "x", WhitespaceMode::BlankLines),
+    ] {
+        let DiffLimitState::Ready(d) = DiffDocument::compare(a, b, mode, false) else {
+            panic!()
+        };
+        assert!(d.changes.is_empty());
+        assert_eq!(d.old[0].text, a.lines().next().unwrap());
+    }
+    assert_eq!(view("a\n", "a").document().unwrap().changes.len(), 1);
+}
+#[test]
+fn patch_coordinates() {
+    let DiffLimitState::Ready(d) = DiffDocument::from_patch(
+        "diff --git a/x b/x\n@@ -13,3 +14,3 @@ name\n a\n-b\n+c\n d\n@@ -88,0 +90 @@\n+more",
+        false,
+    ) else {
+        panic!()
+    };
+    assert_eq!(d.changes.len(), 2);
+    assert_eq!(d.coordinates(d.pairs[1]), (Some(14), Some(15)));
+    assert_eq!(d.coordinates(d.pairs[3]), (None, Some(90)));
+    assert_eq!(d.changes[1].start_old, 88);
+}
+#[test]
+fn limits_and_show_anyway() {
+    let compare = |s: &str, show| DiffDocument::compare(s, "", WhitespaceMode::None, show);
+    assert!(matches!(compare("\0", false), DiffLimitState::Binary));
+    let soft = "a\n".repeat(DEFAULT_DIFF_MAX_LINES + 1);
+    let mut v = DiffViewState::new(compare(&soft, false), Default::default(), None);
+    assert!(line(&paint(&mut v, 80, 4, Tier::T3), 2).contains("Enter: Show anyway"));
+    assert!(matches!(compare(&soft, true), DiffLimitState::Ready(_)));
+    assert!(matches!(
+        compare(&"x".repeat(HARD_DIFF_MAX_BYTES + 1), true),
+        DiffLimitState::TooLarge {
+            hard_capped: true,
+            ..
+        }
+    ));
+}
+#[test]
+fn only_visible_lines_are_cached() {
+    let mut v = view(&"let old = 1;\n".repeat(40), &"let new = 1;\n".repeat(40));
+    let b = paint(&mut v, 116, 3, Tier::T3);
+    assert_eq!(v.words.entries.len(), 2);
+    assert_eq!(v.syntax.lines.len(), 4);
+    assert!(
+        v.syntax.lines[&(true, 0)]
+            .iter()
+            .any(|r| r.1 == SyntaxToken::Keyword)
+    );
+    assert_eq!(b[(57, 1)].symbol(), "│");
+    for w in 0..120 {
+        paint(&mut v, w, 3, Tier::T0);
+    }
+}

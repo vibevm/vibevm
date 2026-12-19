@@ -196,8 +196,92 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
     )
 }
 
+pub const DIFF_VIEW_MODE: &str = "vibe.diff.view-mode";
+pub const DIFF_WORD_DIFF: &str = "vibe.diff.word-diff";
+pub const DIFF_WHITESPACE: &str = "vibe.diff.whitespace";
+pub const DIFF_CONTEXT_LINES: &str = "vibe.diff.context-lines";
+wire_enum!(DiffViewMode { Auto => "auto", Unified => "unified", SideBySide => "side-by-side" });
+wire_enum!(WhitespaceMode { None => "none", Trailing => "trailing", All => "all", BlankLines => "blank-lines" });
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiffPrefs {
+    pub view_mode: DiffViewMode,
+    pub word_diff: bool,
+    pub whitespace: WhitespaceMode,
+    pub context_lines: usize,
+}
+impl Default for DiffPrefs {
+    fn default() -> Self {
+        Self {
+            view_mode: DiffViewMode::Auto,
+            word_diff: true,
+            whitespace: WhitespaceMode::None,
+            context_lines: 3,
+        }
+    }
+}
+pub fn read_diff_prefs(prefs: &ResolvedPrefs) -> DiffPrefs {
+    let string = |key| prefs.get(key).and_then(toml::Value::as_str);
+    DiffPrefs {
+        view_mode: string(DIFF_VIEW_MODE)
+            .and_then(DiffViewMode::parse)
+            .unwrap_or_default(),
+        word_diff: prefs
+            .get(DIFF_WORD_DIFF)
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true),
+        whitespace: string(DIFF_WHITESPACE)
+            .and_then(WhitespaceMode::parse)
+            .unwrap_or_default(),
+        context_lines: prefs
+            .get(DIFF_CONTEXT_LINES)
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(3)
+            .clamp(0, 50) as usize,
+    }
+}
+pub(in crate::commands) fn set_diff_pref_key(
+    paths: &LayerPaths,
+    key: &str,
+    value: toml::Value,
+) -> Result<ModeWriteOutcome> {
+    anyhow::ensure!(
+        match key {
+            DIFF_VIEW_MODE => value.as_str().and_then(DiffViewMode::parse).is_some(),
+            DIFF_WORD_DIFF => value.is_bool(),
+            DIFF_WHITESPACE => value.as_str().and_then(WhitespaceMode::parse).is_some(),
+            DIFF_CONTEXT_LINES => value.as_integer().is_some_and(|v| (0..=50).contains(&v)),
+            _ => false,
+        },
+        "invalid diff preference: {key}"
+    );
+    write_pref_l1(paths, key, value)
+}
 pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (key, ty, default, description) in [
+        (
+            DIFF_VIEW_MODE,
+            KeyType::String,
+            DiffViewMode::default().label().into(),
+            "Diff view / Вид сравнения",
+        ),
+        (
+            DIFF_WORD_DIFF,
+            KeyType::Bool,
+            true.into(),
+            "Highlight changed words / Подсветка изменённых слов",
+        ),
+        (
+            DIFF_WHITESPACE,
+            KeyType::String,
+            WhitespaceMode::default().label().into(),
+            "Ignore whitespace / Игнорировать пробелы",
+        ),
+        (
+            DIFF_CONTEXT_LINES,
+            KeyType::Int,
+            3.into(),
+            "Diff context lines / Строки контекста",
+        ),
         (
             ZEN_FOCUS_DIM,
             KeyType::Bool,

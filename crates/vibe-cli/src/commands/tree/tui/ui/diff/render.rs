@@ -1,0 +1,235 @@
+#![deny(unsafe_code)]
+use super::*;
+use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+impl DiffViewState {
+    pub fn draw(
+        &mut self,
+        inner: Rect,
+        focused: bool,
+        lang: UiLang,
+        theme: &Theme,
+        buf: &mut Buffer,
+    ) {
+        let area = inner.intersection(buf.area);
+        self.set_viewport(area);
+        if area.is_empty() {
+            return;
+        }
+        let pal = DiffPalette(theme);
+        let mut hint = None;
+        let message = match &self.source {
+            DiffLimitState::Ready(doc) if !doc.pairs.is_empty() => None,
+            DiffLimitState::Ready(_) => Some(lang.tr("No differences", "Нет различий").to_owned()),
+            DiffLimitState::TooLarge {
+                bytes,
+                lines,
+                hard_capped,
+            } => {
+                if !hard_capped {
+                    hint = Some(lang.tr("Enter: Show anyway", "Enter: Показать всё равно"));
+                }
+                Some(format!(
+                    "{} ({bytes} B, {lines} {})",
+                    lang.tr("Diff too large", "Слишком большой файл"),
+                    lang.tr("lines", "строк")
+                ))
+            }
+            DiffLimitState::Binary => Some(lang.tr("Binary file", "Двоичный файл").into()),
+            DiffLimitState::Loading(s) | DiffLimitState::Empty(s) => Some(s.clone()),
+        };
+        if let Some(msg) = message {
+            return EmptyState::paint(area, &msg, hint, theme, buf);
+        }
+        for (y, i) in (area.y..area.bottom()).zip(self.scroll..self.projection.rows.len()) {
+            let row = self.projection.rows[i];
+            let rect = Rect::new(area.x, y, area.width, 1);
+            let cursor = if self.cursor != i {
+                CursorState::None
+            } else if focused {
+                CursorState::Active
+            } else {
+                CursorState::Inactive
+            };
+            let check = self
+                .checkbox(row)
+                .map_or(if self.overlay.is_some() { "    " } else { "" }, |v| v.0);
+            let (label, style) = match row {
+                DiffRow::HunkHeader(h) => {
+                    let c = &self.document().unwrap().changes[h];
+                    (
+                        format!(
+                            "{check}@@ -{},{} +{},{} @@",
+                            c.start_old, c.old_count, c.start_new, c.new_count
+                        ),
+                        pal.header(),
+                    )
+                }
+                DiffRow::Fold { block, .. } => {
+                    let n = block.line_count;
+                    let text = lang.tr("unchanged lines", "строк без изменений");
+                    let label = if pal.mono() {
+                        format!(
+                            "--- [{} {n} {text}] ---",
+                            if block.expanded { "-" } else { "+" }
+                        )
+                    } else {
+                        format!(
+                            "─── [{}{n} {text}] ───",
+                            if block.expanded { "▾ −" } else { "▸ +" }
+                        )
+                    };
+                    (label, pal.fold())
+                }
+                DiffRow::CodePair {
+                    row_id,
+                    old_idx,
+                    new_idx,
+                    kind,
+                } => {
+                    let painter = LinePainter {
+                        pal: &pal,
+                        cursor,
+                        buf,
+                        pan: self.pan,
+                    };
+                    self.paint_pair(
+                        painter,
+                        rect,
+                        check,
+                        row_id,
+                        Pair {
+                            old_idx,
+                            new_idx,
+                            kind,
+                        },
+                    );
+                    continue;
+                }
+            };
+            let content = paint_row_bg(rect, cursor, theme, buf);
+            let ink = if cursor == CursorState::None {
+                buf.set_style(rect, style);
+                style
+            } else {
+                Style::new()
+            };
+            buf.set_stringn(content.x, y, label, content.width as usize, ink);
+        }
+    }
+}
+
+pub(super) struct LinePainter<'a> {
+    pub pal: &'a DiffPalette<'a>,
+    pub cursor: CursorState,
+    pub buf: &'a mut Buffer,
+    pub pan: usize,
+}
+impl LinePainter<'_> {
+    pub fn gutter(&mut self, area: Rect, text: &str, kind: DiffKind) {
+        let slot = paint_row_bg(area, self.cursor, self.pal.0, self.buf);
+        let style = if self.cursor == CursorState::None {
+            self.pal.sign(kind)
+        } else {
+            Style::new()
+        };
+        let skip = text.len().saturating_sub(slot.width as usize);
+        if !slot.is_empty() {
+            self.buf
+                .set_stringn(slot.x, slot.y, &text[skip..], slot.width as usize, style);
+        }
+    }
+    pub fn body(
+        &mut self,
+        area: Rect,
+        kind: DiffKind,
+        old: bool,
+        text: &str,
+        syntax: &[(Range<usize>, SyntaxToken)],
+        words: &[Range<usize>],
+    ) {
+        if area.is_empty() {
+            return;
+        }
+        let base = self.pal.line(kind);
+        if kind != DiffKind::Context {
+            self.buf.set_style(area, base);
+        }
+        let mut run = String::new();
+        let mut style = base;
+        let mut x = area.x;
+        let mut skip = self.pan;
+        let mut syntax = syntax.iter().peekable();
+        let mut words = words.iter().peekable();
+        let mut width = 0;
+        'body: for (i, g) in text.grapheme_indices(true) {
+            while syntax.peek().is_some_and(|s| s.0.end <= i) {
+                syntax.next();
+            }
+            while words.peek().is_some_and(|r| r.end <= i) {
+                words.next();
+            }
+            let mut ink = base;
+            if let Some((_, tok)) = syntax.peek().filter(|s| s.0.contains(&i)) {
+                ink = ink.patch(self.pal.syntax_style(*tok));
+            }
+            let word = words.peek().filter(|r| r.contains(&i));
+            if word.is_some() {
+                ink = ink.patch(self.pal.word(old));
+            }
+            if ink != style && !run.is_empty() {
+                self.buf
+                    .set_stringn(x, area.y, &run, (area.right() - x) as usize, style);
+                x += width;
+                run.clear();
+                width = 0;
+            }
+            style = ink;
+            let start = self.pal.mono() && word.is_some_and(|r| r.start == i);
+            let end = self.pal.mono() && word.is_some_and(|r| r.end == i + g.len());
+            let safe = if g == "\t" {
+                "    "
+            } else if g.chars().any(char::is_control) {
+                " "
+            } else {
+                g
+            };
+            for piece in [
+                if start {
+                    if old { "[-" } else { "{+" }
+                } else {
+                    ""
+                },
+                safe,
+                if end {
+                    if old { "-]" } else { "+}" }
+                } else {
+                    ""
+                },
+            ] {
+                if piece.is_empty() {
+                    continue;
+                }
+                let size = piece.width();
+                if skip > 0 {
+                    skip = skip.saturating_sub(size);
+                    continue;
+                }
+                if size > usize::from(area.right() - x - width) {
+                    break 'body;
+                }
+                run.push_str(piece);
+                width += size as u16;
+            }
+            if width == area.right() - x {
+                break;
+            }
+        }
+        if !run.is_empty() {
+            self.buf
+                .set_stringn(x, area.y, run, (area.right() - x) as usize, style);
+        }
+    }
+}

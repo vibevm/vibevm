@@ -94,6 +94,7 @@ pub(crate) use self::{
 #[allow(dead_code)]
 pub mod data_table;
 #[allow(dead_code)]
+pub(crate) mod diff;
 pub(crate) mod editor;
 pub(crate) mod hit_map;
 #[allow(dead_code)]
