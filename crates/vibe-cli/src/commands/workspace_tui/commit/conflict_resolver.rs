@@ -3,7 +3,10 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod highlights;
 mod pane;
+#[cfg(test)]
+mod tests;
 use super::{CommitMessageBuf, Theme, UiLang, clean_text};
 use crate::commands::tree::tui::ui::system::{
     panel::Panel,
@@ -65,12 +68,10 @@ pub(super) enum ChunkResolutionState {
     ResolvedBoth,
     ResolvedEdited,
 }
-use super::{
-    conflict_whole::resolver_hint,
-    render::{ellipsis, resolver_status},
-};
+use super::{conflict_whole::resolver_hint, render::resolver_status};
 use ChunkResolutionState::*;
 pub struct ConflictResolverModal {
+    highlights: highlights::Cache,
     states: Vec<ChunkResolutionState>,
     horiz_scroll: usize,
     pub(super) rel_path: String,
@@ -97,6 +98,7 @@ impl ConflictResolverModal {
         chunks: Vec<ResolverChunk>,
     ) -> Self {
         Self {
+            highlights: highlights::Cache::new(&rel_path, &chunks),
             ours_size: None,
             theirs_size: None,
             kind: ConflictFileKind::BothModified,
@@ -184,11 +186,12 @@ impl ConflictResolverModal {
     }
     pub fn apply_non_conflicting(&mut self) -> usize {
         let mut count = 0;
-        for (c, state) in self
+        for (i, (c, state)) in self
             .chunks
             .iter_mut()
             .zip(&mut self.states)
-            .filter(|(c, _)| !c.resolved)
+            .enumerate()
+            .filter(|(_, (c, _))| !c.resolved)
         {
             c.result = match c.kind {
                 ResolverChunkKind::OursOnly | ResolverChunkKind::BothSame => c.ours.clone(),
@@ -199,6 +202,7 @@ impl ConflictResolverModal {
             if c.resolved {
                 *state = AutoMerged;
             }
+            self.highlights.refresh(i, c);
             count += usize::from(c.resolved);
         }
         count
@@ -227,6 +231,7 @@ impl ConflictResolverModal {
                 _ => c.ours.iter().chain(&c.theirs).cloned().collect(),
             };
             c.resolved = !has_markers(&c.result);
+            self.highlights.refresh(self.cursor, c);
             self.states[self.cursor] = if !c.resolved {
                 Unresolved
             } else {
@@ -264,6 +269,7 @@ impl ConflictResolverModal {
                 let c = &mut self.chunks[self.cursor];
                 c.result = editor.lines_vec();
                 c.resolved = !has_markers(&c.result);
+                self.highlights.refresh(self.cursor, c);
                 self.states[self.cursor] = if c.resolved {
                     ResolvedEdited
                 } else {
@@ -318,16 +324,16 @@ impl ConflictResolverModal {
             K::Left | K::Char('h') => self.horiz_scroll = self.horiz_scroll.saturating_sub(4),
             K::Right | K::Char('l') => self.horiz_scroll = self.horiz_scroll.saturating_add(4),
             K::Home => self.horiz_scroll = 0,
-            K::Char('n') => self.jump(true),
-            K::Char('p') => self.jump(false),
+            K::Char('n' | ']') => self.jump(true),
+            K::Char('p' | '[') => self.jump(false),
             K::Char('s') if self.last_layout.get() == ResolverLayout::TwoColumn => {
                 self.compare_theirs = !self.compare_theirs
             }
             K::Tab | K::Char('s') if self.last_layout.get() == ResolverLayout::OneColumn => {
                 self.pane = (self.pane + 1) % 3
             }
-            K::Char('1' | 'a') => self.choose(0),
-            K::Char('2' | 'b') => self.choose(1),
+            K::Char('1' | 'a' | 'o') => self.choose(0),
+            K::Char('2' | 'b' | 't') => self.choose(1),
             K::Char('3') => self.choose(2),
             K::Char('A') => {
                 self.apply_non_conflicting();
@@ -454,7 +460,7 @@ impl ConflictResolverModal {
         } else {
             resolver_hint(layout, area.width, lang)
         };
-        super::conflict_whole::footer(area, buf, theme, &label(hint));
+        super::conflict_whole::footer(area, buf, theme, lang, &label(hint));
     }
 }
 fn has_markers(lines: &[String]) -> bool {

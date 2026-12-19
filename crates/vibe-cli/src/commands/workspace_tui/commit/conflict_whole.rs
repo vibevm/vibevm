@@ -21,6 +21,12 @@ pub(super) fn resolver_hint(
     l: UiLang,
 ) -> &'static str {
     use super::conflict_resolver::ResolverLayout::*;
+    if layout == TwoColumn && width < 80 {
+        return l.tr(
+            "Ctrl+S: save · e: edit · s: side · n/p: jump · Esc: close",
+            "Ctrl+S: сохранить · e: правка · s: сторона · n/p: шаг · Esc: закрыть",
+        );
+    }
     if layout == TwoColumn && width < 96 {
         return l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · n/p: jump · Esc: close · s: side","Ctrl+S: сохранить · e: правка · a: наше · b: их · n/p: шаг · Esc: закрыть · s: сторона");
     }
@@ -30,11 +36,15 @@ pub(super) fn resolver_hint(
  OneColumn=>l.tr("Ctrl+S: save · Tab: pane · a: ours · b: theirs · e: edit · 3: both · Esc: close","Ctrl+S: сохранить · Tab: панель · a: наше · b: их · e: правка · 3: оба · Esc: закрыть"),
  }
 }
-pub(super) fn footer(area: Rect, buf: &mut Buffer, theme: &Theme, text: &str) {
+pub(super) fn footer(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, text: &str) {
     use crate::commands::tree::tui::ui::system::hint_bar::HintBar;
+    let mut hints = super::render::hint_entries(text);
+    hints.extend(super::render::hint_entries(
+        lang.tr("?: Help", "?: Справка"),
+    ));
     HintBar::paint(
         Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1),
-        &super::render::hint_entries(text),
+        &hints,
         true,
         theme,
         buf,
@@ -225,7 +235,7 @@ impl ConflictResolverModal {
         Paragraph::new(display(&format!("{description}\n\n{actions}"), theme.tier()).into_owned())
             .wrap(Wrap { trim: true })
             .render(inner, buf);
-        footer(area, buf, theme, &actions);
+        footer(area, buf, theme, l, &actions);
         true
     }
 }

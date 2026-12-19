@@ -35,122 +35,134 @@ impl ConflictResolverModal {
             buf,
         )
         .inner;
-        let mut selected_header = None;
-        let mut lines = vec![];
+        use crate::commands::tree::tui::ui::{
+            diff::{DiffKind, LinePainter},
+            system::{
+                cursor::{CursorState, paint_row_bg},
+                style::SystemStyle,
+            },
+        };
+        use ResolverChunkKind::*;
+        let edited = self.editor.as_ref().map(CommitMessageBuf::lines_vec);
+        let cursor = self.editor.as_ref().map(CommitMessageBuf::cursor_row_col);
+        let height =
+            |c: &ResolverChunk, len: usize| c.ours.len().max(c.theirs.len()).max(len).max(1);
+        let selected = self
+            .chunks
+            .iter()
+            .take(self.cursor)
+            .map(|c| height(c, c.result.len()) + usize::from(c.kind != Common))
+            .sum::<usize>()
+            + cursor.map_or(0, |(row, _)| row + 1);
+        let mut skip = selected.saturating_sub(usize::from(inner.height / 2));
+        let mut y = inner.y;
         let mut number = 0;
-        let mut selected_row = 0;
         let mut changed = 0;
         for (i, c) in self.chunks.iter().enumerate() {
-            let selected = i == self.cursor;
-            let editor = self.editor.as_ref().filter(|_| selected);
-            let edited = editor.map(CommitMessageBuf::lines_vec);
-            let result = edited.as_ref().unwrap_or(&c.result);
-            let cursor = editor.map(CommitMessageBuf::cursor_row_col);
-            let text = match pane {
+            if y >= inner.bottom() {
+                break;
+            }
+            let active = i == self.cursor;
+            let edit = edited.as_ref().filter(|_| active);
+            let result = edit.unwrap_or(&c.result);
+            let lines: &[String] = match pane {
+                0 if c.kind == TheirsOnly => &[],
+                2 if c.kind == OursOnly => &[],
                 0 => &c.ours,
                 2 => &c.theirs,
                 _ => result,
             };
             let state = self.states[i];
-            let common = c.kind == ResolverChunkKind::Common;
-            let base = !common && state == Unresolved && editor.is_none();
-            let style = match (common, pane, state) {
-                (true, _, _) => theme.text(),
-                (_, 0, _) => theme.text(),
-                (_, 2, _) => theme.warning(),
-                (_, _, Unresolved) => theme.danger(),
-                (_, _, AutoMerged) => theme.text(),
-                _ => theme.success(),
-            };
-            if !common {
+            if c.kind != Common {
                 changed += 1;
-                if selected {
-                    selected_row = lines.len();
-                }
-                let pointer = " ";
-                if selected {
-                    selected_header = Some(lines.len());
-                }
-                let label = if pane == 1
-                    || (self.last_layout.get() == ResolverLayout::OneColumn && state == Unresolved)
-                {
-                    let status = resolver_status(state, c.kind, theme, lang);
-                    format!("{pointer}{} {changed} · {}", status.0, status.1)
+                if skip > 0 {
+                    skip -= 1;
                 } else {
-                    format!("{pointer} {changed}")
-                };
-                lines.push(Line::styled(
-                    display(&label, theme.tier()).into_owned(),
-                    style,
-                ));
+                    let label = if pane == 1
+                        || (self.last_layout.get() == ResolverLayout::OneColumn
+                            && state == Unresolved)
+                    {
+                        let (mark, status) = resolver_status(state, c.kind, theme, lang);
+                        format!(" {mark} {changed} · {status}")
+                    } else {
+                        format!("  {changed}")
+                    };
+                    let style = SystemStyle(theme);
+                    let (focus, ink) = if !active {
+                        (CursorState::None, theme.diff_hunk_header())
+                    } else if pane == 1 || self.last_layout.get() == ResolverLayout::OneColumn {
+                        (CursorState::Active, style.active())
+                    } else {
+                        (CursorState::Inactive, style.inactive())
+                    };
+                    let slot =
+                        paint_row_bg(Rect::new(inner.x, y, inner.width, 1), focus, theme, buf);
+                    Line::styled(display(&label, theme.tier()).into_owned(), ink).render(slot, buf);
+                    y += 1;
+                }
             }
-            if let Some((row, _)) = cursor {
-                selected_row = lines.len() + row;
-            }
-            let height = c.ours.len().max(c.theirs.len()).max(result.len());
-            for row in 0..height {
-                let Some(s) = text.get(row) else {
-                    lines.push(Line::default());
+            let rows = height(c, result.len());
+            let start = skip.min(rows);
+            skip -= start;
+            let first = number;
+            number += lines.len();
+            let unresolved = c.kind == Conflict && state == Unresolved;
+            let (kind, sign) = match (c.kind, pane) {
+                (Common, _) => (DiffKind::Context, " "),
+                (Conflict, 0) => (DiffKind::Removed, "-"),
+                (OursOnly, 0) => (DiffKind::Modified, "~"),
+                (_, 1) if unresolved => (DiffKind::Conflict, "!"),
+                _ => (DiffKind::Added, "+"),
+            };
+            for row in start..rows {
+                if y >= inner.bottom() {
+                    break;
+                }
+                let mut slot = Rect::new(inner.x, y, inner.width, 1);
+                y += 1;
+                let line = lines.get(row);
+                if line.is_none() && !(pane == 1 && unresolved && row == 0) {
+                    continue;
+                }
+                let mut prefix = sign.to_owned();
+                if numbers && line.is_some() {
+                    prefix.push_str(&format!("{:>4} ", first + row + 1));
+                }
+                let mut painter =
+                    LinePainter::new(theme, CursorState::None, buf, self.horiz_scroll());
+                let width = slot.width.min(prefix.len() as u16);
+                painter.gutter(Rect { width, ..slot }, &prefix[..usize::from(width)], kind);
+                slot.x += width;
+                slot.width -= width;
+                let Some(text) = line else {
                     continue;
                 };
-                number += 1;
-                let mut s = clean_text(s);
-                if pane == 1 {
+                if pane == 1 && edit.is_some() {
+                    let mut code = clean_text(text);
                     if let Some((_, col)) = cursor.filter(|&(r, _)| r == row) {
-                        let at = s.char_indices().nth(col).map_or(s.len(), |(b, _)| b);
-                        s.insert(at, '|');
+                        let at = code.char_indices().nth(col).map_or(code.len(), |(b, _)| b);
+                        code.insert(at, '|');
                     }
+                    painter.body(slot, kind, false, &code, &[], &[]);
+                    continue;
                 }
-                let code: String = s.chars().skip(self.horiz_scroll()).collect();
-                let prefix = if numbers {
-                    format!("{number:>4} ")
-                } else {
-                    String::new()
-                };
-                let tag = if pane == 1 && base {
-                    lang.tr("base ", "база ")
-                } else {
-                    ""
-                };
-                lines.push(Line::styled(
-                    ellipsis(&format!("{prefix}{tag}{code}"), inner.width, theme),
-                    style,
-                ));
-            }
-        }
-        let scroll = selected_row.saturating_sub((inner.height / 2) as usize);
-        use crate::commands::tree::tui::ui::system::{
-            cursor::{CursorState, paint_row_bg},
-            style::SystemStyle,
-        };
-        for (y, (i, line)) in lines
-            .into_iter()
-            .enumerate()
-            .skip(scroll)
-            .take(inner.height as usize)
-            .enumerate()
-        {
-            let r = Rect::new(inner.x, inner.y + y as u16, inner.width, 1);
-            if Some(i) == selected_header {
-                let active = pane == 1 || self.last_layout.get() == ResolverLayout::OneColumn;
-                let r = paint_row_bg(
-                    r,
-                    if active {
-                        CursorState::Active
-                    } else {
-                        CursorState::Inactive
-                    },
-                    theme,
-                    buf,
+                if pane == 1 && unresolved {
+                    let tag = lang.tr("base ", "база ");
+                    let width = slot.width.min(5);
+                    Line::styled(tag, theme.diff_conflict_sign())
+                        .render(Rect { width, ..slot }, painter.buf);
+                    slot.x += width;
+                    slot.width -= width;
+                }
+                let highlights = &self.highlights.chunks[i][pane][row];
+                painter.body(
+                    slot,
+                    kind,
+                    pane == 0,
+                    text,
+                    &highlights.syntax,
+                    &highlights.words,
                 );
-                line.style(if active {
-                    SystemStyle(theme).active()
-                } else {
-                    SystemStyle(theme).inactive()
-                })
-                .render(r, buf);
-            } else {
-                line.render(r, buf);
             }
         }
     }

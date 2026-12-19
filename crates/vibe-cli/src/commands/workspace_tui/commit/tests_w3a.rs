@@ -221,9 +221,9 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
     press(&mut r, K::Char('s'), M::NONE);
     let text = resolver_render(&r, UiLang::En, 90, 28);
     assert!(text.contains("Theirs · topic") && !text.contains("Ours · main"));
-    assert!(text.contains("   1 theirs0"));
+    assert!(text.contains("   1 theirs1"));
     let text = resolver_render(&r, UiLang::En, 72, 24);
-    assert!(text.contains("theirs0") && !text.contains("   1 theirs0"));
+    assert!(text.contains("theirs1") && !text.contains("   1 theirs1"));
     let text = resolver_render(&r, UiLang::En, 58, 24);
     assert!(text.contains("[Ours] [Result*] [Theirs] · Tab: pane"));
     assert!(text.contains("Tab: pane · a: ours · b: theirs"));
@@ -397,7 +397,7 @@ fn g4a_resolution_words_alignment_and_scrolling() {
     assert!(text.lines().any(|l| l.contains("abcd")
         && l.contains("base original")
         && l.contains("theirs0")
-        && l.chars().nth(58) == Some('…')));
+        && l.chars().nth(58) == Some('»')));
     press(&mut r, K::Right, M::NONE);
     assert!(!resolver_render(&r, UiLang::En, 180, 30).contains("abcd"));
     press(&mut r, K::Left, M::NONE);
@@ -419,10 +419,13 @@ fn g4a_resolution_words_alignment_and_scrolling() {
         let text = resolver_render(&r, UiLang::En, width, 30);
         assert!(
             text.contains("n/p: jump")
-                && text.contains("Ctrl+S: save · e: edit · a: ours · b: theirs")
+                && text.contains("Ctrl+S: save · e: edit")
+                && text.contains("?: Help")
         );
         if width >= 80 {
-            assert!(text.contains("Esc: close"));
+            assert!(text.contains("a: ours · b: theirs") && text.contains("Esc: close"));
+        } else {
+            assert!(text.contains("s: side"));
         }
     }
 }
