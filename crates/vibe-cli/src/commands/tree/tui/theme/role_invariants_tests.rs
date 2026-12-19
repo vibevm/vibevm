@@ -243,3 +243,174 @@ fn print_all_themes_color_metrics_table() {
         );
     }
 }
+
+fn diff_backgrounds(t: &Theme) -> [Color; 7] {
+    [
+        t.diff_added_bg(),
+        t.diff_removed_bg(),
+        t.diff_modified_bg(),
+        t.diff_conflict_bg(),
+        t.diff_word_added_bg(),
+        t.diff_word_removed_bg(),
+        t.diff_word_modified_bg(),
+    ]
+}
+
+fn diff_signs(t: &Theme) -> [Style; 4] {
+    [
+        t.diff_added_sign(),
+        t.diff_removed_sign(),
+        t.diff_modified_sign(),
+        t.diff_conflict_sign(),
+    ]
+}
+
+fn diff_words(t: &Theme) -> [Style; 3] {
+    [
+        t.diff_word_added(),
+        t.diff_word_removed(),
+        t.diff_word_modified(),
+    ]
+}
+
+#[test]
+fn all_themes_diff_color_invariants() {
+    let mut minima = [[21_f64; 3]; 2];
+    for t in themes() {
+        let id = format!("{:?} {:?}", t.name, t.tier);
+        let accent = lab(rgb(t.accent().fg));
+        let separate = |color| {
+            let x = lab(color);
+            assert!(
+                de76(x, accent) >= 25. && de00(x, accent) >= 15.,
+                "{id} {color:?} vs Accent: {} / {}",
+                de76(x, accent),
+                de00(x, accent)
+            );
+        };
+        let backgrounds = diff_backgrounds(&t).map(|c| rgb(Some(c)));
+        for bg in backgrounds {
+            separate(bg);
+            assert!(
+                wcag_contrast(rgb(t.text().fg), bg) >= 4.5,
+                "{id} text on {bg:?}"
+            );
+        }
+        assert_eq!(t.diff_hunk_header().bg, Some(t.diff_hunk_header_bg()));
+        assert!(
+            wcag_contrast(rgb(t.text().fg), rgb(t.diff_hunk_header().bg)) >= 4.5,
+            "{id} header"
+        );
+        for (sign, bg) in diff_signs(&t).into_iter().zip(backgrounds) {
+            let fg = rgb(sign.fg);
+            separate(fg);
+            for surface in [rgb(t.panel().bg), bg] {
+                assert!(
+                    wcag_contrast(fg, surface) >= 4.5,
+                    "{id} {fg:?} on {surface:?}"
+                );
+            }
+        }
+        let distance = de00(lab(rgb(t.diff_removed_sign().fg)), lab(rgb(t.danger().fg)));
+        assert!(distance >= 10., "{id} deletion vs Danger: {distance}");
+        for (word, bg) in diff_words(&t).into_iter().zip(&backgrounds[4..]) {
+            assert_eq!(rgb(word.bg), *bg);
+            assert_eq!(word.fg, None);
+        }
+        let tier_min = &mut minima[usize::from(t.tier == Tier::T2)];
+        for syntax in [
+            SyntaxTheme::FlatVibrant,
+            SyntaxTheme::SuperVibrant,
+            SyntaxTheme::Calm(t.name),
+        ] {
+            let theme = Theme::new_with_syntax(t.name, syntax, t.tier);
+            for &token in SyntaxToken::ALL {
+                let (group, floor) = match syntax {
+                    SyntaxTheme::Calm(_) => (2, 3.),
+                    _ if token == SyntaxToken::Comment => (1, 3.6),
+                    _ => (0, 4.5),
+                };
+                let fg = rgb(theme.diff_syntax_style(token).fg);
+                for bg in backgrounds {
+                    let cr = wcag_contrast(fg, bg);
+                    tier_min[group] = tier_min[group].min(cr);
+                    assert!(
+                        cr >= floor,
+                        "{id} {syntax:?} {token:?} {fg:?} on {bg:?}: {cr}"
+                    );
+                }
+            }
+        }
+    }
+    println!("Minimum contrast T3/T2 (vibrant, comment, calm): {minima:?}");
+    for name in PaletteName::ALL {
+        for tier in [Tier::T1, Tier::T0] {
+            let t = Theme::new(name, tier);
+            assert_eq!(diff_backgrounds(&t), [Color::Reset; 7]);
+            assert_eq!(t.diff_hunk_header_bg(), Color::Reset);
+            let signs = diff_signs(&t);
+            let words = diff_words(&t);
+            for style in signs
+                .into_iter()
+                .chain(words)
+                .chain([t.diff_hunk_header(), t.diff_fold()])
+            {
+                assert!(matches!(style.bg, None | Some(Color::Reset)));
+                if tier == Tier::T0 {
+                    assert!(matches!(style.fg, None | Some(Color::Reset)));
+                }
+            }
+            for (i, word) in words.into_iter().enumerate() {
+                assert!(!word.add_modifier.contains(Modifier::REVERSED));
+                if tier == Tier::T1 {
+                    let blue = if t.is_light() {
+                        Color::Blue
+                    } else {
+                        Color::LightBlue
+                    };
+                    assert_eq!(word.fg, Some([Color::Green, Color::Red, blue][i]));
+                    assert_eq!(word.fg, signs[i].fg);
+                    assert!(word.add_modifier.contains(
+                        Modifier::BOLD
+                            | if i == 1 {
+                                Modifier::CROSSED_OUT
+                            } else {
+                                Modifier::UNDERLINED
+                            }
+                    ));
+                } else {
+                    assert_eq!(
+                        word.add_modifier,
+                        if i == 1 {
+                            Modifier::UNDERLINED
+                        } else {
+                            Modifier::BOLD
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn print_diff_removed_metrics() {
+    for t in themes() {
+        let a = lab(rgb(t.accent().fg));
+        let d = lab(rgb(t.danger().fg));
+        let m = rgb(t.diff_removed_sign().fg);
+        let l = lab(m);
+        let Rgb(r, g, b) = m;
+        println!(
+            "METRIC {:?} {:?} #{r:02x}{g:02x}{b:02x} {:?} {:.3} {:.3} {:.3} {:.3} {:.3}",
+            t.name,
+            t.tier,
+            t.diff_removed_sign().fg,
+            de00(l, d),
+            de76(l, a),
+            de00(l, a),
+            wcag_contrast(m, rgb(t.panel().bg)),
+            wcag_contrast(m, rgb(Some(t.diff_removed_bg())))
+        );
+    }
+}

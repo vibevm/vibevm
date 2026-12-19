@@ -4,7 +4,7 @@
 use super::{Color, Modifier, PaletteName, Rgb, Role, Style, Theme, Tier};
 
 #[derive(Clone, Copy)]
-struct Ink(u32, u8);
+pub(super) struct Ink(pub(super) u32, pub(super) u8);
 
 struct Inks {
     danger: Ink,
@@ -33,7 +33,7 @@ impl PaletteName {
 }
 
 impl Theme {
-    fn ink(&self, Ink(hex, index): Ink, ansi: Color) -> Color {
+    pub(super) fn ink(&self, Ink(hex, index): Ink, ansi: Color) -> Color {
         match self.tier {
             Tier::T3 => {
                 let Rgb(r, g, b) = Rgb::hex(hex);

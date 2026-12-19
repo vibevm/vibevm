@@ -46,6 +46,7 @@ pub use tier::{Tier, detect_tier, project_color};
 
 // The submodules are public so the palette, glyph, and tier vocabulary remains
 // available under `theme::*` as well as through the curated re-exports above.
+mod diff_roles;
 mod family_palettes;
 pub(crate) mod focus;
 pub mod glyphs;
@@ -77,6 +78,7 @@ pub struct Theme {
     palette: Box<dyn Palette>,
     syntax_theme: SyntaxTheme,
     syntax_styles: [Style; 16],
+    diff_syntax_styles: [Style; 16],
     glyphs: Glyphs,
     tier: Tier,
 }
@@ -99,14 +101,17 @@ impl Theme {
         } else {
             Glyphs::ascii()
         };
-        Self {
+        let mut theme = Self {
             name,
             palette,
             syntax_theme,
             syntax_styles,
+            diff_syntax_styles: syntax_styles,
             glyphs,
             tier,
-        }
+        };
+        theme.prepare_diff_syntax();
+        theme
     }
 
     /// Resolve a [`Role`] to its projected [`Color`] for this theme's tier
