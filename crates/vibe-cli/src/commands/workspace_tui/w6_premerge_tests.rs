@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Screen, UiLang, WorkspaceApp, help_modal::Help, shell, source_editor::SourceEditor};
 use crate::commands::tree::tui::settings::ui_prefs::EditorPrefs;
 use crate::commands::tree::tui::{
@@ -125,10 +126,8 @@ fn help_modal_covers_unified_editor_keys_and_has_no_unnumbered_screen_dump() {
     let mut hits = HitMap::default();
     help.draw(area, &mut buf_en, &t3, UiLang::En, Screen::Files, &mut hits);
     let en = buf_rows(&buf_en, area).join("\n");
-    for needle in [
-        "Editor", "F2", "F9", "Ctrl+F", "Ctrl+R", "Ctrl+G", "Ctrl+D", "Alt+Left", "Alt+E", "Alt+V",
-        "Markdown",
-    ] {
+    assert!(!en.contains("Editor: F2"));
+    for needle in ["Previous file", "Up/k", "Swap panes", "Ctrl+U"] {
         assert!(en.contains(needle), "Help (EN) missing {needle:?}:\n{en}");
     }
     let box_lines: Vec<String> = buf_rows(&buf_en, area)
@@ -157,8 +156,15 @@ fn help_modal_covers_unified_editor_keys_and_has_no_unnumbered_screen_dump() {
         &mut hits_ru,
     );
     let ru = buf_rows(&buf_ru, area).join("\n");
-    assert!(ru.contains("Редактор"), "Help (RU) missing Редактор:\n{ru}");
-    assert!(ru.contains("Alt+E"), "Help (RU) missing Alt+E:\n{ru}");
+    assert!(!ru.contains("Редактор: F2"));
+    for needle in [
+        "Предыдущий файл",
+        "Up/k",
+        "Поменять панели местами",
+        "Ctrl+U",
+    ] {
+        assert!(ru.contains(needle), "Help (RU) missing {needle:?}:\n{ru}");
+    }
 }
 
 #[test]

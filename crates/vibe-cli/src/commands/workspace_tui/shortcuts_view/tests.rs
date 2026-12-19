@@ -424,3 +424,20 @@ fn parent_directory_full_chords_are_visible() {
         assert!(text.contains("Backspace/Ctrl+PageUp"), "{text}");
     }
 }
+
+#[test]
+fn files_help_has_no_static_editor_legend() {
+    let (_root, mut app) = fixture(Screen::Files);
+    send(&mut app, key(K::Char('?')));
+    assert!(app.help.open);
+    let text = snapshot_headless(&mut app, 120, 36, &[]).unwrap();
+    for literal in [
+        "Editor: F2",
+        "Редактор: F2",
+        "Ctrl+F Ctrl+R",
+        "Alt+Left Alt+E",
+    ] {
+        assert!(!include_str!("render.rs").contains(literal));
+        assert!(!text.contains(literal));
+    }
+}

@@ -200,13 +200,6 @@ impl ShortcutsView {
             y += 1;
         }
         let mut bottom = overlay.bottom() - 1;
-        let footer = |text: &'static str| {
-            if ascii {
-                std::borrow::Cow::Borrowed(text)
-            } else {
-                std::borrow::Cow::Owned(text.replace(" | ", " · "))
-            }
-        };
         if !modal {
             put(
                 buf,
@@ -220,10 +213,6 @@ impl ShortcutsView {
             bottom -= self.toolbar(Rect::new(x, bottom - 1, w, 2), buf, t, l);
         }
         if modal && f.height >= 24 && self.query.is_empty() {
-            if self.screen == Some(Screen::Files) {
-                put(buf,line(bottom),&footer(l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown")),ink.muted());
-                bottom -= 1;
-            }
             if self.screen == Some(Screen::Branches) && !ascii {
                 put(
                     buf,
