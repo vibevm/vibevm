@@ -553,3 +553,23 @@ fn p2b4_combined_shell_f4_f9_shift_menu_and_live_relabel_header_coords() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn ascii_status_has_no_standalone_dot() {
+    let mut a = app(Screen::Log);
+    a.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    for lang in [UiLang::En, UiLang::Ru] {
+        a.lang = lang;
+        for offline in [true, false] {
+            a.offline = offline;
+            let text = row(&header(&mut a, 120), 0);
+            assert!(!text.contains(" . "), "{text}");
+            assert!(text.contains(lang.tr("F1 Search", "F1 Поиск")));
+            assert_eq!(
+                text.contains(lang.tr("OFFLINE | F1", "АВТОНОМНО | F1")),
+                offline,
+                "{text}"
+            );
+        }
+    }
+}

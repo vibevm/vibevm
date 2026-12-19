@@ -63,11 +63,13 @@ impl WorkspaceApp {
             }
             pills.push((text, hit, action));
         }
-        pills.push(if running {
-            (theme.glyphs().flag_on.to_string(), None, theme.success())
-        } else {
-            (theme.glyphs().flag_off.to_string(), None, theme.dim())
-        });
+        if !ascii {
+            pills.push(if running {
+                (theme.glyphs().flag_on.to_string(), None, theme.success())
+            } else {
+                (theme.glyphs().flag_off.to_string(), None, theme.dim())
+            });
+        }
         if self.offline {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
