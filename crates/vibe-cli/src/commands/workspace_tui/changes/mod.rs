@@ -6,6 +6,7 @@ specmark::scope!(
 mod diff_job;
 mod input;
 mod render;
+pub(super) use render::size as display_size;
 #[cfg(test)]
 mod tests;
 

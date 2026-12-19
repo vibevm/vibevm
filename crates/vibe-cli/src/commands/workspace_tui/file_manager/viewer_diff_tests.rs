@@ -48,8 +48,11 @@ fn t0_summary_is_ascii() {
     d.draw(a, &mut b, &t, &mut HitMap::default(), UiLang::En);
     let row = |y| (0..a.width).map(|x| b[(x, y)].symbol()).collect::<String>();
     let summary = row(1);
-    assert!(summary.is_ascii() && summary.contains(" | +/- "));
-    assert!(row(a.height - 1).contains("! Revert file"));
+    assert!(
+        summary.is_ascii()
+            && summary.contains(" | words: highlighted | whitespace: exact | context: 3 lines")
+    );
+    assert!(row(a.height - 1).contains("! revert file"));
 }
 #[test]
 fn async_limits() {

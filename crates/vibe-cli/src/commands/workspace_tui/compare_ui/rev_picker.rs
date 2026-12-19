@@ -13,6 +13,7 @@ pub enum RevPickerAction {
     Cancelled,
 }
 struct Choice {
+    current: bool,
     label: String,
     target: String,
 }
@@ -41,6 +42,8 @@ impl RevPickerModal {
                     continue;
                 }
                 choices.push(Choice {
+                    current: r.kind == LogRefKind::LocalBranch
+                        && refs.head_branch.as_ref() == Some(&r.short_name),
                     label: if r.kind == LogRefKind::Tag {
                         format!("tags/{}", r.short_name)
                     } else {
@@ -55,6 +58,7 @@ impl RevPickerModal {
                     choices.insert(
                         0,
                         Choice {
+                            current: false,
                             label: label.into(),
                             target: label.into(),
                         },
@@ -184,6 +188,7 @@ impl RevPickerModal {
             },
             self.query
         );
+        let current_label;
         let mut blocks = vec![ModalBlock::Heading(&prompt)];
         let error;
         if let Some(e) = &self.error {
@@ -206,15 +211,23 @@ impl RevPickerModal {
         } else {
             let height = usize::from(area.height.saturating_sub(10).clamp(1, 12));
             let offset = (self.cursor + 1).saturating_sub(height);
+            let visible = &self.visible[offset..self.visible.len().min(offset + height)];
+            current_label = visible
+                .iter()
+                .map(|&i| &self.refs[i])
+                .find(|r| r.current)
+                .map(|r| format!("{} ({})", r.label, l.tr("current", "текущая")));
             blocks.push(ModalBlock::ListRows(
-                self.visible
+                visible
                     .iter()
                     .enumerate()
-                    .skip(offset)
-                    .take(height)
                     .map(|(i, &index)| ListRow {
-                        label: &self.refs[index].label,
-                        active: i == self.cursor
+                        label: if self.refs[index].current {
+                            current_label.as_deref().unwrap_or(&self.refs[index].label)
+                        } else {
+                            &self.refs[index].label
+                        },
+                        active: i + offset == self.cursor
                             && (branch || self.navigated || self.query.is_empty()),
                     })
                     .collect(),
@@ -231,9 +244,17 @@ impl RevPickerModal {
                 max_width: 76,
                 max_height: 24,
                 hint_entries: vec![
-                    hint("Enter", l.tr("Compare", "Сравнить"), 0),
-                    hint("Esc", l.tr("Cancel", "Отмена"), 1),
-                    hint("Up/Down", l.tr("Choose", "Выбор"), 2),
+                    hint(
+                        if t.tier() == Tier::T0 {
+                            "Up/Down"
+                        } else {
+                            "↑/↓"
+                        },
+                        l.tr("select", "выбор"),
+                        0,
+                    ),
+                    hint("Enter", l.tr("compare", "сравнить"), 1),
+                    hint("Esc", l.tr("cancel", "отмена"), 2),
                 ],
             },
             t,

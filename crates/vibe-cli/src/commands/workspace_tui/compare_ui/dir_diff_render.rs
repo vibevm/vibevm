@@ -28,18 +28,20 @@ impl DirDiffModal {
                 left_label.as_str(),
                 right_label.as_str(),
                 match method {
-                    DirCompareMethod::Quick => l.tr("Quick", "Быстро"),
-                    DirCompareMethod::SizeOnly => l.tr("Size", "Размер"),
-                    DirCompareMethod::ThoroughSha256 => "SHA256",
+                    DirCompareMethod::Quick => {
+                        l.tr("quick (size and date)", "быстро (размер и дата)")
+                    }
+                    DirCompareMethod::SizeOnly => l.tr("by size", "по размеру"),
+                    DirCompareMethod::ThoroughSha256 => l.tr("by content", "по содержимому"),
                 },
             ),
             DirDiffSource::RevisionVsWorktree { rev_label, .. } => (
                 rev_label.as_str(),
                 l.tr("Worktree", "Рабочее дерево"),
-                l.tr("Revision", "Ревизия"),
+                l.tr("revision", "ревизия"),
             ),
         };
-        let a = Panel::paint(area, &format!("{title} [{method}]"), true, t, b);
+        let a = Panel::paint(area, &format!("{title}: {method}"), true, t, b);
         let side = usize::from(a.width.saturating_sub(4) / 2);
         text(
             line(a, 0),
@@ -56,15 +58,27 @@ impl DirDiffModal {
         let mut bar = line(a, 1);
         for (i, name) in [
             l.tr("All", "Все"),
-            l.tr("Left", "Слева"),
-            l.tr("Right", "Справа"),
-            l.tr("Changed", "Изм."),
-            l.tr("Equal", "Равны"),
+            l.tr("Left only", "Только слева"),
+            l.tr("Right only", "Только справа"),
+            l.tr("Different", "Разные"),
+            l.tr("Equal", "Равные"),
         ]
         .into_iter()
         .enumerate()
         {
-            let value = format!(" {name}:{} ", self.counts[i]);
+            if i != 0 {
+                text(
+                    bar,
+                    if t.tier() == Tier::T0 { " | " } else { " · " },
+                    s.text(),
+                    t,
+                    b,
+                );
+                let gap = bar.width.min(3);
+                bar.x += gap;
+                bar.width -= gap;
+            }
+            let value = format!("{name}: {}", self.counts[i]);
             let active = self.filter as usize == i;
             text(
                 bar,
@@ -114,7 +128,7 @@ impl DirDiffModal {
             EmptyState::paint(
                 viewport,
                 l.tr("No matching files", "Нет подходящих файлов"),
-                Some(l.tr("a: All  /: Filter", "a: Все  /: Фильтр")),
+                Some(l.tr("a: all  /: filter", "a: все  /: фильтр")),
                 t,
                 b,
             );
@@ -123,7 +137,7 @@ impl DirDiffModal {
                 line(a, 3),
                 [
                     "",
-                    "",
+                    l.tr("Status", "Статус"),
                     l.tr("Relative path", "Путь"),
                     l.tr("Left", "Слева"),
                     l.tr("Right", "Справа"),
@@ -162,7 +176,12 @@ impl DirDiffModal {
                     }
                     DirEntryStatus::Equal => ("=", t.dim()),
                 };
-                let size = |n: Option<u64>| n.map_or_else(|| "-".into(), |n| n.to_string());
+                let size = |n: Option<u64>| {
+                    n.map_or_else(
+                        || if ascii { "-" } else { "—" }.into(),
+                        |n| super::super::changes::display_size(n, l),
+                    )
+                };
                 let mark = if self.marks.contains(&i) {
                     "[x]"
                 } else {
@@ -205,16 +224,16 @@ impl DirDiffModal {
             b,
         );
         let mut shortcuts = vec![
-            ("open.diff", l.tr("Diff", "Сравнить")),
-            ("copy.right", l.tr("Copy >", "Копия >")),
-            ("filter.text", l.tr("Filter", "Фильтр")),
-            ("close", l.tr("Close", "Закрыть")),
-            ("mark", l.tr("Mark", "Метка")),
-            ("sync", l.tr("Sync >", "Синхр. >")),
+            ("open.diff", l.tr("compare", "сравнить")),
+            ("filter.text", l.tr("filter", "фильтр")),
+            ("close", l.tr("close", "закрыть")),
+            ("sync", l.tr("sync right", "синхронизировать вправо")),
+            ("copy.right", l.tr("copy right", "копировать вправо")),
+            ("mark", l.tr("mark", "метка")),
         ];
         if matches!(self.source, DirDiffSource::Dirs { .. }) {
-            shortcuts.push(("copy.left", l.tr("Copy <", "Копия <")));
-            shortcuts.push(("method.cycle", l.tr("Method", "Метод")));
+            shortcuts.push(("copy.left", l.tr("copy left", "копировать влево")));
+            shortcuts.push(("method.cycle", l.tr("method", "метод")));
         }
         let keys: Vec<_> = shortcuts
             .iter()
@@ -228,8 +247,8 @@ impl DirDiffModal {
             .collect();
         let mut hints = if self.editing {
             vec![
-                hint("Enter", l.tr("Keep", "Принять"), 0),
-                hint("Esc", l.tr("Clear", "Очистить"), 1),
+                hint("Enter", l.tr("keep", "принять"), 0),
+                hint("Esc", l.tr("clear", "очистить"), 1),
             ]
         } else {
             shortcuts
@@ -287,7 +306,7 @@ impl DirDiffModal {
                     focused_button: 0,
                     max_width: 72,
                     max_height: 18,
-                    hint_entries: vec![hint("Esc", l.tr("Dismiss", "Закрыть"), 0)],
+                    hint_entries: vec![hint("Esc", l.tr("dismiss", "закрыть"), 0)],
                 },
                 t,
                 b,
@@ -306,11 +325,11 @@ fn columns(a: Rect, values: [&str; 5], style: Style, ink: Style, t: &Theme, b: &
     } else {
         0
     };
-    let path = a.width - 8 - number * 2;
+    let path = a.width - 12 - number * 2;
     let mut x = a.x + 1;
     for (i, (value, width)) in values
         .into_iter()
-        .zip([4, 3, path, number, number])
+        .zip([4, 7, path, number, number])
         .enumerate()
     {
         let shift = if i >= 3 {

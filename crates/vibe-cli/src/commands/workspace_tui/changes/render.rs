@@ -435,7 +435,7 @@ fn right_aligned(value: &str, width: u16) -> String {
 fn text(area: Rect, buf: &mut Buffer, value: &str, style: Style) {
     Paragraph::new(value).style(style).render(area, buf);
 }
-fn size(bytes: u64, lang: UiLang) -> String {
+pub(in crate::commands::workspace_tui) fn size(bytes: u64, lang: UiLang) -> String {
     if bytes >= 1024 * 1024 * 1024 {
         format!(
             "{:.1} {}",

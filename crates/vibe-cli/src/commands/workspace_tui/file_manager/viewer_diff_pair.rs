@@ -335,25 +335,27 @@ impl PairViewer {
                 l.tr("Unified", "Единый")
             };
             let words = if v.prefs.word_diff {
-                l.tr("on", "вкл")
+                l.tr("highlighted", "подсвечены")
             } else {
-                l.tr("off", "выкл")
+                l.tr("off", "скрыты")
             };
             let spaces = match v.prefs.whitespace {
-                WhitespaceMode::None => l.tr("exact", "точно"),
-                WhitespaceMode::Trailing => l.tr("trailing", "концевые"),
-                WhitespaceMode::All => l.tr("all", "все"),
-                WhitespaceMode::BlankLines => l.tr("blank lines", "пустые строки"),
+                WhitespaceMode::None => l.tr("exact", "учитываются"),
+                WhitespaceMode::Trailing => l.tr("ignore trailing", "без хвостовых"),
+                WhitespaceMode::All => l.tr("ignore all", "игнорируются"),
+                WhitespaceMode::BlankLines => l.tr("ignore blank", "без пустых"),
             };
-            let actions = if self.writable {
-                l.tr("e: edit · u/U: revert", "e: правка · u/U: откат")
-            } else {
-                l.tr("Read only", "Только чтение")
+            let n = v.prefs.context_lines;
+            let unit = match l {
+                UiLang::Ru => crate::commands::tg_i18n::ru_plural(n, "строка", "строки", "строк"),
+                UiLang::En if n == 1 => "line",
+                UiLang::En => "lines",
             };
-            let context = if t.tier() == Tier::T0 { "+/-" } else { "±" };
             let status = format!(
-                "v: {mode} · w: {words} · W: {spaces} · {context} {} · {actions}",
-                v.prefs.context_lines
+                "{mode} · {}: {words} · {}: {spaces} · {}: {n} {unit}",
+                l.tr("words", "слова"),
+                l.tr("whitespace", "пробелы"),
+                l.tr("context", "контекст")
             );
             b.set_stringn(
                 inner.x,
@@ -373,18 +375,18 @@ impl PairViewer {
             h,
             l,
             [
-                ("2", l.tr("Folds", "Складки")),
-                ("6", l.tr("Prev", "Назад")),
-                ("7", l.tr("Next", "Далее")),
+                ("2", l.tr("folds", "складки")),
+                ("6", l.tr("prev", "назад")),
+                ("7", l.tr("next", "далее")),
                 (
                     "8",
                     if t.tier() == Tier::T0 {
-                        l.tr("! Revert file", "! Откат файла")
+                        l.tr("! revert file", "! откатить файл")
                     } else {
-                        l.tr("⚠ Revert file", "⚠ Откат файла")
+                        l.tr("⚠ revert file", "⚠ откатить файл")
                     },
                 ),
-                ("10", l.tr("Close", "Закрыть")),
+                ("10", l.tr("close", "закрыть")),
             ],
         );
         if let Some(p) = &self.prompt {

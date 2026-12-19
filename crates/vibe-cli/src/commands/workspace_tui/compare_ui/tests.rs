@@ -75,7 +75,15 @@ fn navigation_methods_filters_and_sizes() {
         for w in [120, 84, 80, 64] {
             for tier in [Tier::T3, Tier::T1, Tier::T0] {
                 let screen = render(w, tier, |a, t, b| d.draw(a, t, l, b));
-                assert!(screen.contains("sub/new") && screen.contains(l.tr("Changed:1", "Изм.:1")));
+                assert!(
+                    screen.contains("sub/new")
+                        && screen.contains(l.tr("Different: 1", "Разные: 1"))
+                );
+                assert!(
+                    screen.contains(l.tr("Status", "Статус"))
+                        && screen.contains(l.tr("3 B", "3 Б")),
+                    "{screen}"
+                );
                 assert!(screen.contains(if tier == Tier::T0 { "!=" } else { "≠" }));
             }
         }
@@ -272,6 +280,7 @@ fn ref_picker_filters_resolves_and_recovers() {
     let tmp = repo();
     let root = tmp.path();
     for (mode, query, label, rev) in [
+        (RevPickerMode::Branch, "main", "main", "HEAD"),
         (RevPickerMode::Branch, "feat", "feature", "HEAD"),
         (RevPickerMode::Revision, "HEAD~1", "HEAD~1", "HEAD~1"),
         (RevPickerMode::Revision, "v1", "v1", "HEAD~1"),
@@ -285,6 +294,20 @@ fn ref_picker_filters_resolves_and_recovers() {
             for tier in [Tier::T0, Tier::T3] {
                 let screen = render(64, tier, |a, t, b| p.draw(a, t, l, b));
                 assert!(screen.contains(label), "{screen}");
+                if label == "main" {
+                    assert!(
+                        screen.contains(l.tr("main (current)", "main (текущая)")),
+                        "{screen}"
+                    );
+                    assert!(
+                        screen.contains(if tier == Tier::T0 {
+                            "Up/Down:"
+                        } else {
+                            "↑/↓:"
+                        }),
+                        "{screen}"
+                    );
+                }
             }
         }
         p.handle_key(key(Enter));
