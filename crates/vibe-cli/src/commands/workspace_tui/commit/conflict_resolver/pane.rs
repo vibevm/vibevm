@@ -45,13 +45,20 @@ impl ConflictResolverModal {
         use ResolverChunkKind::*;
         let edited = self.editor.as_ref().map(CommitMessageBuf::lines_vec);
         let cursor = self.editor.as_ref().map(CommitMessageBuf::cursor_row_col);
-        let height =
-            |c: &ResolverChunk, len: usize| c.ours.len().max(c.theirs.len()).max(len).max(1);
+        let height = |i: usize, c: &ResolverChunk, len: usize| {
+            self.chunk_bases[i]
+                .len()
+                .max(c.ours.len())
+                .max(c.theirs.len())
+                .max(len)
+                .max(1)
+        };
         let selected = self
             .chunks
             .iter()
             .take(self.cursor)
-            .map(|c| height(c, c.result.len()) + usize::from(c.kind != Common))
+            .enumerate()
+            .map(|(i, c)| height(i, c, c.result.len()) + usize::from(c.kind != Common))
             .sum::<usize>()
             + cursor.map_or(0, |(row, _)| row + 1);
         let mut skip = selected.saturating_sub(usize::from(inner.height / 2));
@@ -66,8 +73,6 @@ impl ConflictResolverModal {
             let edit = edited.as_ref().filter(|_| active);
             let result = edit.unwrap_or(&c.result);
             let lines: &[String] = match pane {
-                0 if c.kind == TheirsOnly => &[],
-                2 if c.kind == OursOnly => &[],
                 0 => &c.ours,
                 2 => &c.theirs,
                 _ => result,
@@ -101,19 +106,12 @@ impl ConflictResolverModal {
                     y += 1;
                 }
             }
-            let rows = height(c, result.len());
+            let rows = height(i, c, result.len());
             let start = skip.min(rows);
             skip -= start;
             let first = number;
             number += lines.len();
             let unresolved = c.kind == Conflict && state == Unresolved;
-            let (kind, sign) = match (c.kind, pane) {
-                (Common, _) => (DiffKind::Context, " "),
-                (Conflict, 0) => (DiffKind::Removed, "-"),
-                (OursOnly, 0) => (DiffKind::Modified, "~"),
-                (_, 1) if unresolved => (DiffKind::Conflict, "!"),
-                _ => (DiffKind::Added, "+"),
-            };
             for row in start..rows {
                 if y >= inner.bottom() {
                     break;
@@ -121,9 +119,15 @@ impl ConflictResolverModal {
                 let mut slot = Rect::new(inner.x, y, inner.width, 1);
                 y += 1;
                 let line = lines.get(row);
-                if line.is_none() && !(pane == 1 && unresolved && row == 0) {
-                    continue;
-                }
+                let base = self.chunk_bases[i].get(row);
+                let (kind, sign) = match (line, base) {
+                    (None, None) if !(pane == 1 && unresolved && row == 0) => continue,
+                    _ if pane == 1 && unresolved => (DiffKind::Conflict, "!"),
+                    (None, _) => (DiffKind::Removed, "-"),
+                    (Some(_), None) => (DiffKind::Added, "+"),
+                    (Some(a), Some(b)) if a != b => (DiffKind::Modified, "~"),
+                    _ => (DiffKind::Context, " "),
+                };
                 let mut prefix = sign.to_owned();
                 if numbers && line.is_some() {
                     prefix.push_str(&format!("{:>4} ", first + row + 1));
@@ -135,6 +139,9 @@ impl ConflictResolverModal {
                 slot.x += width;
                 slot.width -= width;
                 let Some(text) = line else {
+                    if let Some(old) = base {
+                        painter.body(slot, kind, true, old, &[], &[]);
+                    }
                     continue;
                 };
                 if pane == 1 && edit.is_some() {
@@ -162,7 +169,7 @@ impl ConflictResolverModal {
                 painter.body(
                     slot,
                     kind,
-                    pane == 0,
+                    false,
                     text,
                     &highlights.syntax,
                     &highlights.words,

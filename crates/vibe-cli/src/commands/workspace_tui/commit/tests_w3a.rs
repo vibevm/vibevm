@@ -221,9 +221,9 @@ fn g3a_conflict_resolver_three_two_one_column_layouts_nonconflicting_and_manual_
     press(&mut r, K::Char('s'), M::NONE);
     let text = resolver_render(&r, UiLang::En, 90, 28);
     assert!(text.contains("Theirs · topic") && !text.contains("Ours · main"));
-    assert!(text.contains("   1 theirs1"));
+    assert!(text.contains("   2 theirs1"));
     let text = resolver_render(&r, UiLang::En, 72, 24);
-    assert!(text.contains("theirs1") && !text.contains("   1 theirs1"));
+    assert!(text.contains("theirs1") && !text.contains("   2 theirs1"));
     let text = resolver_render(&r, UiLang::En, 58, 24);
     assert!(text.contains("[Ours] [Result*] [Theirs] · Tab: pane"));
     assert!(text.contains("Tab: pane · a: ours · b: theirs"));

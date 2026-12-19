@@ -72,6 +72,7 @@ use super::{conflict_whole::resolver_hint, render::resolver_status};
 use ChunkResolutionState::*;
 pub struct ConflictResolverModal {
     highlights: highlights::Cache,
+    chunk_bases: Vec<Vec<String>>,
     states: Vec<ChunkResolutionState>,
     horiz_scroll: usize,
     pub(super) rel_path: String,
@@ -97,8 +98,34 @@ impl ConflictResolverModal {
         theirs_label: String,
         chunks: Vec<ResolverChunk>,
     ) -> Self {
+        use ResolverChunkKind::*;
+        let bases = chunks
+            .iter()
+            .map(|c| match c.kind {
+                Common | TheirsOnly => c.ours.clone(),
+                OursOnly => c.theirs.clone(),
+                BothSame => vec![],
+                Conflict => c.result.clone(),
+            })
+            .collect();
+        Self::from_parts(rel_path, ours_label, theirs_label, chunks, bases)
+    }
+    pub fn with_bases(mut self, bases: Vec<Vec<String>>) -> Self {
+        assert_eq!(bases.len(), self.chunks.len());
+        self.highlights = highlights::Cache::new(&self.rel_path, &self.chunks, &bases);
+        self.chunk_bases = bases;
+        self
+    }
+    fn from_parts(
+        rel_path: String,
+        ours_label: String,
+        theirs_label: String,
+        chunks: Vec<ResolverChunk>,
+        chunk_bases: Vec<Vec<String>>,
+    ) -> Self {
         Self {
-            highlights: highlights::Cache::new(&rel_path, &chunks),
+            highlights: highlights::Cache::new(&rel_path, &chunks, &chunk_bases),
+            chunk_bases,
             ours_size: None,
             theirs_size: None,
             kind: ConflictFileKind::BothModified,
@@ -148,7 +175,13 @@ impl ConflictResolverModal {
                 resolved: c.resolved,
             })
             .collect();
-        let mut modal = Self::new(file.rel_path.clone(), ours_label, theirs_label, chunks);
+        let mut modal = Self::from_parts(
+            file.rel_path.clone(),
+            ours_label,
+            theirs_label,
+            chunks,
+            file.chunks.iter().map(|c| c.base.clone()).collect(),
+        );
         modal.kind = file.kind;
         modal.eol = file.eol.clone();
         modal.has_trailing_eol = file.has_trailing_eol;
@@ -202,7 +235,7 @@ impl ConflictResolverModal {
             if c.resolved {
                 *state = AutoMerged;
             }
-            self.highlights.refresh(i, c);
+            self.highlights.refresh(i, c, &self.chunk_bases[i]);
             count += usize::from(c.resolved);
         }
         count
@@ -231,7 +264,8 @@ impl ConflictResolverModal {
                 _ => c.ours.iter().chain(&c.theirs).cloned().collect(),
             };
             c.resolved = !has_markers(&c.result);
-            self.highlights.refresh(self.cursor, c);
+            self.highlights
+                .refresh(self.cursor, c, &self.chunk_bases[self.cursor]);
             self.states[self.cursor] = if !c.resolved {
                 Unresolved
             } else {
@@ -269,7 +303,8 @@ impl ConflictResolverModal {
                 let c = &mut self.chunks[self.cursor];
                 c.result = editor.lines_vec();
                 c.resolved = !has_markers(&c.result);
-                self.highlights.refresh(self.cursor, c);
+                self.highlights
+                    .refresh(self.cursor, c, &self.chunk_bases[self.cursor]);
                 self.states[self.cursor] = if c.resolved {
                     ResolvedEdited
                 } else {

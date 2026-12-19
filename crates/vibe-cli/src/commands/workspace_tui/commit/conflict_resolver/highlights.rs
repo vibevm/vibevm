@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::{ResolverChunk, ResolverChunkKind};
+use super::ResolverChunk;
 use crate::commands::tree::tui::{
     theme::SyntaxToken,
     ui::diff::{DiffDocument, SourceLine, WhitespaceMode, intraline, syntax::SyntaxCache},
@@ -18,7 +18,7 @@ pub(super) struct Cache {
 }
 
 impl Cache {
-    pub fn new(path: &str, chunks: &[ResolverChunk]) -> Self {
+    pub fn new(path: &str, chunks: &[ResolverChunk], bases: &[Vec<String>]) -> Self {
         // SyntaxCache detects the language from the path and first source line only.
         let first = chunks
             .iter()
@@ -40,56 +40,36 @@ impl Cache {
         let mut parser = SyntaxCache::new(Path::new(path), &seed);
         let chunks = chunks
             .iter()
-            .map(|c| {
-                let mut ours = tokenize(&mut parser, &c.ours);
-                let mut theirs = tokenize(&mut parser, &c.theirs);
-                if c.kind == ResolverChunkKind::Conflict {
-                    for (i, (a, b)) in c.ours.iter().zip(&c.theirs).enumerate() {
-                        if a != b {
-                            [ours[i].words, theirs[i].words] =
-                                intraline::changed(a, b, WhitespaceMode::None);
-                        }
-                    }
-                }
-                [ours, result(&mut parser, c), theirs]
+            .zip(bases)
+            .map(|(c, base)| {
+                [&c.ours, &c.result, &c.theirs].map(|lines| tokenize(&mut parser, lines, base))
             })
             .collect();
         Self { parser, chunks }
     }
 
-    pub fn refresh(&mut self, index: usize, chunk: &ResolverChunk) {
-        self.chunks[index][1] = result(&mut self.parser, chunk);
+    pub fn refresh(&mut self, index: usize, chunk: &ResolverChunk, base: &[String]) {
+        self.chunks[index][1] = tokenize(&mut self.parser, &chunk.result, base);
     }
 }
 
-fn tokenize(parser: &mut SyntaxCache, lines: &[String]) -> Vec<Highlights> {
+fn tokenize(parser: &mut SyntaxCache, lines: &[String], base: &[String]) -> Vec<Highlights> {
     lines
         .iter()
-        .map(|text| {
+        .enumerate()
+        .map(|(i, text)| {
             // Move each run list into modal storage before reusing the scratch key.
             parser.runs(false, 0, text);
             Highlights {
                 syntax: parser.lines.remove(&(false, 0)).unwrap_or_default(),
-                words: vec![],
+                words: match base.get(i) {
+                    Some(old) if old != text => {
+                        let [_, words] = intraline::changed(old, text, WhitespaceMode::None);
+                        words
+                    }
+                    _ => vec![],
+                },
             }
         })
         .collect()
-}
-
-fn result(parser: &mut SyntaxCache, c: &ResolverChunk) -> Vec<Highlights> {
-    let mut rows = tokenize(parser, &c.result);
-    if c.kind == ResolverChunkKind::Conflict {
-        for (i, text) in c.result.iter().enumerate() {
-            // Compare an accepted side with its counterpart, not with itself.
-            if let Some(other) = [c.ours.get(i), c.theirs.get(i)]
-                .into_iter()
-                .flatten()
-                .find(|line| *line != text)
-            {
-                let [_, words] = intraline::changed(other, text, WhitespaceMode::None);
-                rows[i].words = words;
-            }
-        }
-    }
-    rows
 }
