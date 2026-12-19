@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <data title="4. Data, text and activity">
+    <p><UI-TABLE fact="true">M7 DataTable must measure in terminal cells. Use one column plan for headers and rows with minima, weights, alignment, truncation and drop rank. Leave two spaces between columns and drop ranked optional columns before shrinking essential data. M8 EmptyState must center a muted explanation in the available area with at most one next action.</UI-TABLE></p>
+    <p><UI-TEXT fact="true">M9 must wrap at word boundaries with consistent continuation indentation. Split overlong indivisible prose only at safe character boundaries. Truncate the tail of ordinary text or the head of paths to retain meaningful suffixes; budget for the tier-specific omission marker. Use the same display width for paint and hits.</UI-TEXT></p>
+    <p><UI-ACTIVITY fact="true">M11 Activity must center Foreground loading on first load. Background work must preserve the last snapshot and report verb, target, progress or outcome in the status slot. Update on events only, without animation ticks or forced redraws.</UI-ACTIVITY></p>
+  </data>
+</spec>

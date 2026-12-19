@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <frame title="3. Screen and shortcuts">
+    <p><UI-FRAME fact="true">M5 ScreenFrame must coordinate the four-block header, tabs, context, optional air row, body and final hint row. Omit the air row at heights of 24 or less. Keep background status in a bounded context slot without shifting data. TabStrip must keep the active tab visible in a contiguous window of complete labels, indicate overflow and preserve original click indices.</UI-FRAME></p>
+    <p><UI-HINTS fact="true">M6 HintBar must resolve live bindings and localized labels under PROP-102, order primary actions before ascending function keys and reserve trailing help where available. Drop whole items, never partial chords. Share one row and one hit plan across embedded panels; the top modal owns hints. Restrict McKeyBar to MC parity in file_manager, worktrees, source_editor and markdown_editor. Keep F1 through F10 ordered with distinct compact labels and separated clickable cells.</UI-HINTS></p>
+  </frame>
+</spec>

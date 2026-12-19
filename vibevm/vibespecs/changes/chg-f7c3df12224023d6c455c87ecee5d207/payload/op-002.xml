@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <interaction title="1. Dialogs, panels and focus">
+    <p><UI-MODAL fact="true">M1 Modal must use one of Confirm, Danger, Form, List, Menu or Message. Size the shared window to content within the viewport, apply a scrim and ModalSurface, separate blocks with space, center button groups and scroll overflowing content. Reserve Danger for destructive decisions; present an operation failure as Message with a marked error and recovery advice. Bind hits only to visible controls of the current prompt_id and reject stale activation.</UI-MODAL></p>
+    <p><UI-PANELS fact="true">M2 Panel must provide a consistent border, title and inner padding where minimum content fits. PanelGroup must split available cells by minima and weights with a gap. M3 Cursor has Active, Remembered and None states. Fill the active row across the inner width; keep remembered selection quiet and the unselected row neutral. Only one control in the focus group may own Accent; a modal suspends underlying focus.</UI-PANELS></p>
+    <p><UI-FORM fact="true">M10 Form must label each FormField and show an empty input with a muted example. Focus one field or button, never both. Keep enabled unfocused actions legible. Disable invalid submission, show the reason and omit the submit hint until valid.</UI-FORM></p>
+  </interaction>
+</spec>

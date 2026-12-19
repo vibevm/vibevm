@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <enforcement title="7. Enforcement and budgets">
+    <p><UI-GUARD fact="true">Require a fail-closed syn scan in ui_architecture_tests::no_raw_ui. Reject raw UI outside its owning primitives and McKeyBar outside parity screens. Allow zero debt entries and no allowlist mechanism. Require zero I/O in draw(), zero UI Modifier::DIM, &lt; 600 lines per touched .rs file and #![deny(unsafe_code)].</UI-GUARD></p>
+    <p><UI-GATES fact="true">Pass all --release latency and byte rows together. Branches → Files must emit &lt;= 10,240 B with no 20 KiB exception. Verify visuals under PROP-103 with automated checks and direct before/after inspection, including narrow windows, both languages, low tiers and all modal kinds.</UI-GATES></p>
+  </enforcement>
+</spec>

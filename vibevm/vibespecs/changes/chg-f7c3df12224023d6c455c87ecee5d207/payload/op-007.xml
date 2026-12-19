@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <printer title="6. Human terminal output">
+    <p><UI-PRINTER fact="true">Use HumanPrinter only when both output streams are terminals and human formatting is enabled. C1 must wrap paragraphs with hanging indents and preserve copyable commands intact. C2 must apply semantic color only in Rich TTY and keep Ascii free of color and Unicode. C3 must present errors in three lines: what happened, why, how to fix it. C4 must align headings and table cells by display width excluding escapes. C5 must separate blocks, explain empty results and finish successful operations with finish(summary, undo) where undo is available.</UI-PRINTER></p>
+    <p><UI-BYTES fact="true">Plain, NO_COLOR, Quiet, Json (--json) and any invocation where stdout OR stderr is not a TTY must preserve both streams byte for byte and the exit status exactly. Keep the existing --json parse error (findings-cli.md 1.12) unchanged. Compare raw golden bytes under fixed inputs without trimming, parsing or reserialization; test each mixed TTY direction.</UI-BYTES></p>
+  </printer>
+</spec>

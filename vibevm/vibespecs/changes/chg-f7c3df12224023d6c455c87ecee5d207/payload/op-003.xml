@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <color title="2. Semantic theme">
+    <p><UI-SIGNALS fact="true">M4 Theme and SystemStyle must expose semantic roles. Use Accent only for current location or focus, never for decoration, data labels or destructive meaning. Preserve Danger #f0607a in MisanthropicDark. Keep Calm syntax independent of UI Accent. On T0–T3 pair color with a second signifier: mark danger with a warning sign, ! or destructive wording and distinguish focus by shape, fill or a marker. Use the &gt; cursor marker only at T0 and ASCII chrome there; preserve localized content.</UI-SIGNALS></p>
+    <p><UI-CONTRAST fact="true">Test all eight palettes at T3 and after T2 projection. Require ΔE76 &gt;= 25 and ΔE00 &gt;= 15 between Accent and Danger and between each Family[8] or Lane[0..6] color and each of those signals. Require WCAG CR &gt;= 4.5 for Danger on both Base and ModalSurface, for family, lane, Block3Tab and SettingsTab ink on Base and for selected text on its selection background. Do not rely on hue alone at T1 or T0.</UI-CONTRAST></p>
+  </color>
+</spec>

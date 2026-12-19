@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <zen title="5. Editor Zen and workspace full screen">
+    <p><UI-FULL-SCREEN fact="true">F11 controls workspace Full screen (ShellMode::FullScreen). Preserve the wire values vibe.ui.default_mode = "zen", +zen, --default-mode zen and action://core/zen. Reserve the visible name Zen for editor presentation.</UI-FULL-SCREEN></p>
+    <p><UI-ZEN fact="true">M12 Editor Zen must expose action://vibe.editor/toggle.zen and action://vibe.markdown.editor/toggle.zen as Rebindable editor actions defaulting to F12, outside PROBE_CHORDS. Offer F9 → Actions → Toggle Editor Zen with current state and binding even when the terminal intercepts F12. Center the text within the viewport using vibe.editor.column-width (40..=160, default 78). With vibe.editor.zen-focus-dim enabled (default false), blend nonfocused text 35% toward Base without Modifier::DIM.</UI-ZEN></p>
+    <p><UI-RESTORE fact="true">Keep one muted status line with file, dirty state and position (Ln N, Col M / Стр. N, Кол. M). Show a right-aligned exit hint for two seconds using a one-shot deadline. Esc must unwind inner UI, then leave Zen, then follow normal file close handling. Restore prior F11 state, minimap and Markdown presentation including Split exactly. Never persist these temporary overrides.</UI-RESTORE></p>
+  </zen>
+</spec>
