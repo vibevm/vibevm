@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -21,7 +22,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, DangerModalState, DangerOutcome},
+        ui::{DangerModalState, DangerOutcome},
     },
 };
 
@@ -43,6 +44,7 @@ pub(super) struct Form {
     pub(super) error: Option<String>,
     pub(super) text_edit: Option<TextEdit>,
     danger: Option<DangerModalState>,
+    prompt: u64,
     pub(super) message: MessageSource,
     root: PathBuf,
     selected: Option<PackageRow>,
@@ -52,6 +54,8 @@ pub(super) struct Form {
 
 impl Form {
     pub(super) fn new(kind: ActionKind, target: ActionTarget, lang: UiLang) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
         let fields = form_fields::fields(kind, &target, lang);
         Self {
             kind,
@@ -65,6 +69,7 @@ impl Form {
             selected: None,
             rows: Vec::new(),
             defaults: None,
+            prompt: NEXT_PROMPT.fetch_add(1, Ordering::Relaxed),
             danger: matches!(
                 kind,
                 ActionKind::Forget
@@ -356,44 +361,13 @@ impl Form {
         }
     }
 
-    fn submit(&mut self, lang: UiLang) -> FormEvent {
-        if let Some(i)=self.fields.iter().position(|f|matches!(&f.kind,FieldKind::Text{value,required:true,..} if value.trim().is_empty())) {
-            self.focus=i;self.error=Some(lang.tr("Required field","Обязательное поле").into());return FormEvent::Keep;
-        }
-        let mut values: BTreeMap<String, String> = self
-            .fields
-            .iter()
-            .filter(|f| self.field_visible(f) && !matches!(f.kind, FieldKind::Message))
-            .map(|f| (f.id.to_owned(), f.value()))
-            .collect();
-        let export_file = self.kind == ActionKind::Export
-            && values.get("destination").is_some_and(|v| v == "file");
-        if self.kind == ActionKind::Export {
-            values.remove(if export_file { "post" } else { "path" });
-        }
-        if !export_file && let Err(error) = self.message.append_values(&mut values) {
-            self.error = Some(error);
-            return FormEvent::Keep;
-        }
-        if matches!(
-            self.kind,
-            ActionKind::Forget
-                | ActionKind::DeleteRemote
-                | ActionKind::RemoveVersion
-                | ActionKind::DeleteMessages
-        ) {
-            values.insert("confirm".into(), "true".into());
-        }
-        if self.kind == ActionKind::DeleteRemote
-            && let Some(peer) = &self.target.peer_id
-        {
-            values.insert("confirm_peer".into(), peer.clone());
-        }
-        if self.kind == ActionKind::Gc {
-            values.insert("dry_run".into(), "true".into());
-        }
+    pub(super) fn validation_error(
+        &self,
+        values: &BTreeMap<String, String>,
+        lang: UiLang,
+    ) -> Option<&'static str> {
         let filled = |k: &str| values.get(k).is_some_and(|s| !s.trim().is_empty());
-        let error = match self.kind {
+        match self.kind {
             ActionKind::CreateSpot
                 if filled("tracker") && !super::transport::valid_tracker(&values["tracker"]) =>
             {
@@ -437,7 +411,45 @@ impl Form {
                 ))
             }
             _ => None,
-        };
+        }
+    }
+    fn submit(&mut self, lang: UiLang) -> FormEvent {
+        if let Some(i)=self.fields.iter().position(|f|matches!(&f.kind,FieldKind::Text{value,required:true,..} if value.trim().is_empty())) {
+            self.focus=i;self.error=Some(lang.tr("Required field","Обязательное поле").into());return FormEvent::Keep;
+        }
+        let mut values: BTreeMap<String, String> = self
+            .fields
+            .iter()
+            .filter(|f| self.field_visible(f) && !matches!(f.kind, FieldKind::Message))
+            .map(|f| (f.id.to_owned(), f.value()))
+            .collect();
+        let export_file = self.kind == ActionKind::Export
+            && values.get("destination").is_some_and(|v| v == "file");
+        if self.kind == ActionKind::Export {
+            values.remove(if export_file { "post" } else { "path" });
+        }
+        if !export_file && let Err(error) = self.message.append_values(&mut values) {
+            self.error = Some(error);
+            return FormEvent::Keep;
+        }
+        if matches!(
+            self.kind,
+            ActionKind::Forget
+                | ActionKind::DeleteRemote
+                | ActionKind::RemoveVersion
+                | ActionKind::DeleteMessages
+        ) {
+            values.insert("confirm".into(), "true".into());
+        }
+        if self.kind == ActionKind::DeleteRemote
+            && let Some(peer) = &self.target.peer_id
+        {
+            values.insert("confirm_peer".into(), peer.clone());
+        }
+        if self.kind == ActionKind::Gc {
+            values.insert("dry_run".into(), "true".into());
+        }
+        let error = self.validation_error(&values, lang);
         if let Some(msg) = error {
             self.error = Some(msg.into());
             return FormEvent::Keep;
@@ -490,24 +502,53 @@ impl Form {
                     "Удалит сообщения этого пакета в Telegram",
                 ),
             };
-            let modal = DangerModal::new(
-                self.kind.label(lang),
-                vec![
-                    format!("{}: {}", lang.tr("Target", "Цель"), self.target_label()),
-                    format!(
-                        "{}: {}",
-                        lang.tr("Channel", "Канал"),
-                        super::safe(&self.target.channel)
-                    ),
-                    format!("{} · {}", scope, super::safe(&self.target.scope)),
-                ],
-                lang.tr("No is selected by default", "По умолчанию выбрано Нет"),
-                lang,
+            use super::surface::*;
+            let label = self.kind.label(lang);
+            let title = format!(
+                "{}: {label}",
+                lang.tr("DANGER ZONE", "ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ")
             );
+            let mut modal = spec(ModalKind::Danger, &title, 88);
+            let target = self.target_label();
+            let channel = super::safe(&self.target.channel);
+            let origin = super::surface::scope(&self.target.scope, lang);
+            modal.blocks = vec![
+                ModalBlock::KeyValue(vec![
+                    (lang.tr("Target", "Цель"), &target),
+                    (lang.tr("Channel", "Канал"), &channel),
+                    (lang.tr("Scope", "Область"), &origin),
+                ]),
+                ModalBlock::Warning(scope),
+            ];
+            modal.buttons = vec![
+                button(lang.tr("Cancel", "Отмена")),
+                ModalButton {
+                    destructive: true,
+                    ..button(label)
+                },
+            ];
+            modal.focused_button = usize::from(state.confirmed_selected);
+            modal.hint_entries = vec![
+                hint("Tab", lang.tr("Select", "Выбрать")),
+                hint("Enter", lang.tr("Activate", "Нажать")),
+                hint("Esc", lang.tr("Cancel", "Отмена")),
+            ];
+            let layout = Modal::paint(area, &modal, theme, buf);
             if let Some(hits) = hits {
-                modal.render_with_hits(area, buf, theme, state, hits);
-            } else {
-                modal.render(area, buf, theme, state);
+                hits.block(area);
+                for (i, r) in layout.buttons.iter().enumerate() {
+                    if usize::from(r.width)
+                        >= ratatui_core::text::Line::raw(modal.buttons[i].label).width() + 4
+                    {
+                        hits.push(
+                            *r,
+                            crate::commands::tree::tui::ui::hit_map::HitTarget::Danger {
+                                prompt: self.prompt,
+                                approve: i == 1,
+                            },
+                        );
+                    }
+                }
             }
             return;
         }

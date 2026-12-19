@@ -1,13 +1,11 @@
+#![deny(unsafe_code)]
 use super::{
     ReposState,
     actions::{ActionKind, ActionTarget},
     forms::Form,
 };
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
-};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 type Prepared = anyhow::Result<ActionTarget>;
@@ -58,37 +56,32 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
     let Some(preparation) = &state.preparation else {
         return;
     };
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Resolve deletion target ", " Проверка цели удаления "),
-            theme.title(),
-        ),
-        area.width.min(76),
-        area.height.min(7),
-        theme,
-    );
+    use super::surface::*;
     let message = if preparation.failed {
         lang.tr(
-            "Could not verify target; nothing was deleted. Esc: close",
-            "Не удалось проверить цель; ничего не удалено. Esc: закрыть",
+            "Could not verify target; nothing was deleted.",
+            "Не удалось проверить цель; ничего не удалено.",
         )
     } else {
         lang.tr(
-            "Resolving Telegram channel (read-only)… Esc: cancel",
-            "Проверяем канал Telegram (только чтение)… Esc: отмена",
+            "Resolving Telegram channel (read-only)…",
+            "Проверяем канал Telegram (только чтение)…",
         )
     };
-    if inner.height > 0 {
-        buf.set_stringn(
-            inner.x,
-            inner.y,
-            message,
-            inner.width as usize,
-            theme.text(),
-        );
-    }
+    let mut modal = spec(
+        ModalKind::Message,
+        lang.tr("Resolve deletion target", "Проверка цели удаления"),
+        76,
+    );
+    modal.blocks.push(if preparation.failed {
+        ModalBlock::Warning(message)
+    } else {
+        ModalBlock::Paragraph(message)
+    });
+    modal
+        .hint_entries
+        .push(hint("Esc", lang.tr("Close", "Закрыть")));
+    Modal::paint(area, &modal, theme, buf);
 }
 
 #[cfg(test)]

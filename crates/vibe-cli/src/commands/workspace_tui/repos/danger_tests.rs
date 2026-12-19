@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -114,5 +115,58 @@ fn danger_summary_is_localized_and_redacts_unsafe_channel() {
         assert!(text.contains(scope));
         assert!(text.contains("catalog"));
         assert!(!text.contains("PRIVATE_SENTINEL"));
+    }
+}
+
+#[test]
+fn stale_danger_click_cannot_approve_another_prompt() {
+    use crate::commands::tree::tui::{
+        theme::{PaletteName, Tier},
+        ui::hit_map::{HitMap, HitTarget},
+    };
+    let area = Rect::new(0, 0, 64, 18);
+    for tier in [Tier::T0, Tier::T3] {
+        let lang = UiLang::Ru;
+        let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        let mut f = Form::new(ActionKind::DeleteRemote, target(), lang);
+        let mut buf = Buffer::empty(area);
+        let mut hits = HitMap::default();
+        f.draw_with_hits(
+            area,
+            &mut buf,
+            &theme,
+            lang,
+            &super::super::preview::View::Empty,
+            false,
+            &mut hits,
+        );
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(
+            text.contains(if tier == Tier::T0 {
+                "! ЗОНА"
+            } else {
+                "⚠ ЗОНА"
+            }),
+            "{text}"
+        );
+        let mut next = Form::new(ActionKind::DeleteRemote, target(), lang);
+        let buttons: Vec<_> = area
+            .positions()
+            .filter_map(|p| match hits.hit(p.x, p.y) {
+                Some(HitTarget::Danger { prompt, approve }) => Some((prompt, approve)),
+                _ => None,
+            })
+            .collect();
+        assert!(!buttons.first().unwrap().1);
+        let (prompt, approve) = *buttons.last().unwrap();
+        assert!(approve);
+        assert!(matches!(
+            next.mouse_danger(prompt, true, lang),
+            FormEvent::Keep
+        ));
+        assert!(matches!(
+            f.mouse_danger(prompt, true, lang),
+            FormEvent::Submit(_)
+        ));
     }
 }

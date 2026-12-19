@@ -1,10 +1,9 @@
+#![deny(unsafe_code)]
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 
+use super::surface::*;
 use super::{form_fields::FieldKind, forms::Form};
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
-};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 
 pub(super) fn draw(
     form: &Form,
@@ -72,24 +71,126 @@ fn draw_impl(
     } else {
         format!(" {} · {} ", form.kind.label(lang), target)
     };
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(title, theme.title()),
-        area.width.min(
-            if area.width >= 76 && form.fields.iter().any(|f| f.id == "image") {
-                110
+    let image = form.fields.iter().any(|f| f.id == "image");
+    let mut modal = spec(ModalKind::Form, title.trim(), if image { 110 } else { 76 });
+    let required = visible.iter().find_map(|(_, f)| {
+        if let FieldKind::Text {
+            required: true,
+            value,
+            ..
+        } = &f.kind
+            && value.trim().is_empty()
+        {
+            Some(format!(
+                "{}: {}",
+                f.label,
+                lang.tr("Required field", "Обязательное поле")
+            ))
+        } else {
+            None
+        }
+    });
+    // Only consult the cached file result here. Submission revalidates the file.
+    let mut values: std::collections::BTreeMap<_, _> = visible
+        .iter()
+        .filter(|(_, f)| !matches!(f.kind, FieldKind::Message))
+        .map(|(_, f)| (f.id.to_owned(), f.value()))
+        .collect();
+    let message_error = if visible
+        .iter()
+        .any(|(_, f)| matches!(f.kind, FieldKind::Message))
+    {
+        match form.message.mode {
+            super::message_source::MessageMode::Text => {
+                values.insert("message".into(), form.message.text_buffer.clone())
+            }
+            super::message_source::MessageMode::File => {
+                values.insert("message_file".into(), form.message.file_path.clone())
+            }
+        };
+        form.message.cached_error()
+    } else {
+        None
+    };
+    let invalid = required
+        .as_deref()
+        .or(message_error)
+        .or_else(|| form.validation_error(&values, lang));
+    let reason = form.error.as_deref().or(invalid);
+    let enabled = invalid.is_none();
+    let width = visible
+        .iter()
+        .map(|(_, f)| Line::raw(&f.label).width() + Line::raw(f.value()).width().max(28) + 8)
+        .max()
+        .unwrap_or(36)
+        .max(if image { 100 } else { 48 })
+        .min(104);
+    let sample = " ".repeat(width);
+    modal
+        .blocks
+        .push(canvas(&sample, usize::from(desired.saturating_sub(6))));
+    modal.buttons = vec![
+        ModalButton {
+            enabled,
+            ..button(lang.tr("OK", "ОК"))
+        },
+        button(lang.tr("Cancel", "Отмена")),
+    ];
+    modal.focused_button = form
+        .focus
+        .checked_sub(form.fields.len())
+        .unwrap_or(usize::MAX);
+    modal.hint_entries = vec![
+        hint("Tab", lang.tr("Next", "Далее")),
+        hint(
+            "Enter",
+            if form.text_edit.is_some() {
+                lang.tr("Finish edit", "Закончить")
             } else {
-                76
+                lang.tr("Edit / activate", "Изменить / выбрать")
             },
         ),
-        area.height.min(desired.saturating_add(2)),
-        theme,
-    );
-    if inner.width == 0 || inner.height == 0 {
+        hint(
+            "Esc",
+            if form.text_edit.is_some() {
+                lang.tr("Undo edit", "Отменить правку")
+            } else {
+                lang.tr("Cancel", "Отмена")
+            },
+        ),
+    ];
+    HintBar::gate_submit(&mut modal.hint_entries, "Enter", enabled);
+    let layout = Modal::paint(area, &modal, theme, buf);
+    if let Some(hits) = hits.as_deref_mut() {
+        for (i, rect) in layout.buttons.iter().enumerate() {
+            if usize::from(rect.width) >= Line::raw(modal.buttons[i].label).width() + 4 {
+                hits.push(
+                    *rect,
+                    HitTarget::RepoForm {
+                        index: form.fields.len() + i,
+                        option: None,
+                    },
+                );
+            }
+        }
+    }
+    let mut inner = layout.body;
+    if inner.is_empty() {
         return;
     }
-    let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
+    if let Some(reason) = reason {
+        inner.height -= 1;
+        buf.set_string(
+            inner.x,
+            inner.bottom(),
+            crate::commands::tree::tui::ui::system::wrap::truncate_tail(
+                reason,
+                inner.width.into(),
+                theme.tier(),
+            ),
+            theme.status_warn(),
+        );
+    }
     let (body, panel) = if form.fields.iter().any(|f| f.id == "image") {
         super::preview::split(inner)
     } else {
@@ -129,7 +230,7 @@ fn draw_impl(
         body.y += body.height.min(1);
         body.height = body.height.saturating_sub(1);
     }
-    let rows = usize::from(body.height.saturating_sub(2));
+    let rows = usize::from(body.height);
     let focused = visible
         .iter()
         .position(|(i, _)| *i == form.focus)
@@ -151,12 +252,6 @@ fn draw_impl(
     {
         start += 1;
     }
-    let label_width = visible
-        .iter()
-        .map(|(_, f)| ratatui_core::text::Span::raw(&f.label).width())
-        .max()
-        .unwrap_or(0)
-        .min(usize::from(body.width / 2));
     let mut row = 0usize;
     for (index, field) in visible.iter().skip(start) {
         if row >= rows {
@@ -261,96 +356,20 @@ fn draw_impl(
                 .unwrap_or_default(),
             FieldKind::Message => String::new(),
         };
-        let marker = if selected { "▸" } else { " " };
-        let label = Line::from(vec![
-            ratatui_core::text::Span::styled(format!("{marker} "), theme.accent()),
-            ratatui_core::text::Span::styled(
-                format!(
-                    "{}{}: ",
-                    field.label,
-                    " ".repeat(
-                        label_width
-                            .saturating_sub(ratatui_core::text::Span::raw(&field.label).width())
-                    )
-                ),
-                theme.dim(),
-            ),
-            ratatui_core::text::Span::styled(
-                value,
-                if selected {
-                    theme.selection()
-                } else {
-                    theme.text()
-                },
-            ),
-        ]);
-        buf.set_line(body.x, body.y + row as u16, &label, body.width);
-        row += height(field);
-    }
-    if inner.height >= 2 {
-        let y = inner.y + inner.height - 2;
-        let ok = lang.tr("[ OK ]", "[ ОК ]");
-        let cancel = lang.tr("[ Cancel ]", "[ Отмена ]");
-        buf.set_stringn(
-            inner.x,
-            y,
-            ok,
-            usize::from(inner.width),
-            if form.focus == form.fields.len() {
-                theme.selection()
-            } else {
-                theme.text()
-            },
+        let field = FormField {
+            label: &field.label,
+            value: &value,
+            placeholder: "",
+            caption: None,
+            focused: selected,
+            enabled: true,
+        };
+        FieldGroup::paint(
+            Rect::new(body.x, body.y + row as u16, body.width, 1),
+            &[field],
+            theme,
+            buf,
         );
-        let x = inner.x.saturating_add(ok.chars().count() as u16 + 2);
-        if let Some(hits) = hits {
-            for (x, label, index) in [
-                (inner.x, ok, form.fields.len()),
-                (x, cancel, form.fields.len() + 1),
-            ] {
-                let width = Line::raw(label).width() as u16;
-                if x.saturating_add(width) <= inner.right() {
-                    hits.push(
-                        Rect::new(x, y, width, 1),
-                        HitTarget::RepoForm {
-                            index,
-                            option: None,
-                        },
-                    );
-                }
-            }
-        }
-        buf.set_stringn(
-            x,
-            y,
-            cancel,
-            usize::from(inner.right().saturating_sub(x)),
-            if form.focus == form.fields.len() + 1 {
-                theme.selection()
-            } else {
-                theme.text()
-            },
-        );
-        let msg = form
-            .error
-            .as_deref()
-            .unwrap_or(if form.text_edit.is_some() {
-                lang.tr(
-                    "Enter: finish edit · Esc: undo edit · Tab: next",
-                    "Enter: закончить · Esc: отменить правку · Tab: далее",
-                )
-            } else {
-                lang.tr(
-                    "Tab/↑/↓: focus · Enter: edit / activate · Esc: cancel",
-                    "Tab/↑/↓: выбор · Enter: изменить / выбрать · Esc: отмена",
-                )
-            });
-        buf.set_stringn(
-            inner.x,
-            inner.y + inner.height - 1,
-            msg,
-            inner.width as usize,
-            theme.text(),
-        );
+        row += 2;
     }
 }

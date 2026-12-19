@@ -1,17 +1,19 @@
+#![deny(unsafe_code)]
 //! Render-only package profile and batch confirmations.
+use super::super::surface::*;
 use super::{Dialog, PackageCard};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{Badge, Card, SectionHeader, StatusPill, StatusState, Window, render_markdown},
+        ui::{Badge, Card, SectionHeader, StatusPill, StatusState, render_markdown},
     },
     workspace_tui::repos::preview,
 };
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    text::{Line, Span},
+    text::Line,
     widgets::Widget,
 };
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
@@ -55,18 +57,23 @@ fn draw_impl(
             hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
         }
     }
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Package profile ", " Профиль пакета "),
-            theme.title(),
-        ),
-        area.width.min(112),
-        area.height.saturating_sub(2).min(36),
-        theme,
+    let mut modal = spec(
+        if card.editing {
+            ModalKind::Form
+        } else {
+            ModalKind::Message
+        },
+        lang.tr("Package profile", "Профиль пакета"),
+        112,
     );
-    let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
+    modal.max_height = 36;
+    let sample = " ".repeat(106);
+    modal.blocks.push(canvas(
+        &sample,
+        usize::from(area.height.min(38).saturating_sub(6)),
+    ));
+    let layout = Modal::paint(area, &modal, theme, buf);
+    let inner = layout.body;
     let [header, status, body, error, footer] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(2),
@@ -76,7 +83,7 @@ fn draw_impl(
     ])
     .areas(inner);
     if let Some(hits) = hits.as_deref_mut() {
-        hits.block(inner);
+        hits.block(layout.outer);
     }
     heading(card, header, buf, theme, lang);
     let changes = card.changes(lang);
@@ -137,70 +144,95 @@ fn draw_impl(
             .wrap(Wrap { trim: true })
             .render(error, buf);
     }
-    let help = if card.editing {
-        lang.tr(
-            "↑/↓/Tab Fields · Enter Edit / OK / Cancel · Esc Back",
-            "↑/↓/Tab Поля · Enter Изменить / ОК / Отмена · Esc Назад",
-        )
-    } else if card.writable() {
-        lang.tr("[e] Edit Profile  [I] Install  [s] Share  [v] Cover  [V] Zoom  [d] Remove  [Esc] Close", "[e] Редактировать  [I] Установить  [s] Поделиться  [v] Обложка  [V] Увеличить  [d] Удалить  [Esc] Закрыть")
-    } else {
-        lang.tr("Read only · [I] Install  [s] Share  [v] Cover  [V] Zoom  [Esc] Close", "Только чтение · [I] Установить  [s] Поделиться  [v] Обложка  [V] Увеличить  [Esc] Закрыть")
-    };
-    let tree_label = format!(
-        "[{}] ↩ {}",
-        card.tree_key.0,
-        lang.tr("Open in Project Tree", "Открыть в дереве проекта")
-    );
-    let help = if card.tree_link && !card.editing {
-        format!("{tree_label} · {help}")
-    } else {
-        help.to_owned()
-    };
-    let mut help_line = vec![];
-    if card.in_view()
-        && let Some(hint) = &card.local_hint
-    {
-        help_line.push(hint.clone());
-    }
-    help_line.push(Span::raw(help));
-    Paragraph::new(Line::from(help_line))
-        .style(theme.key())
-        .wrap(Wrap { trim: true })
-        .render(footer, buf);
-    if let Some(hits) = hits.as_deref_mut()
-        && !card.editing
-    {
-        if card.tree_link
-            && let Some(key) = card.tree_key.1
-        {
-            super::mouse::label_hits(
-                footer,
-                buf,
-                &tree_label,
-                HitTarget::Key(key.code, key.modifiers),
-                hits,
-            );
+    if card.editing {
+        let mut hints = vec![
+            hint("Tab", lang.tr("Fields", "Поля")),
+            hint("Enter", lang.tr("Edit / activate", "Изменить / выбрать")),
+            hint("Esc", lang.tr("Back", "Назад")),
+        ];
+        if !card.dirty() {
+            HintBar::gate_submit(&mut hints, "Enter", false);
+            if card.error.is_none() {
+                EmptyState::paint(
+                    error,
+                    lang.tr("No changes to apply", "Нет изменений для сохранения"),
+                    None,
+                    theme,
+                    buf,
+                );
+            }
         }
-        for (label, code) in [
-            (
-                lang.tr("[e] Edit Profile", "[e] Редактировать"),
-                KeyCode::Char('e'),
-            ),
-            (lang.tr("[I] Install", "[I] Установить"), KeyCode::Char('I')),
-            (lang.tr("[s] Share", "[s] Поделиться"), KeyCode::Char('s')),
-            (lang.tr("[v] Cover", "[v] Обложка"), KeyCode::Char('v')),
-            (lang.tr("[V] Zoom", "[V] Увеличить"), KeyCode::Char('V')),
-            (lang.tr("[d] Remove", "[d] Удалить"), KeyCode::Char('d')),
-            (lang.tr("[Esc] Close", "[Esc] Закрыть"), KeyCode::Esc),
+        HintBar::paint(footer, &hints, true, theme, buf);
+    } else {
+        let mut entries = vec![];
+        if card.tree_link {
+            entries.push((
+                hint(
+                    &card.tree_key.0,
+                    lang.tr("Open in Project Tree", "Открыть в дереве проекта"),
+                ),
+                card.tree_key.1,
+            ));
+        }
+        let key = |code| {
+            Some(ratatui_crossterm::crossterm::event::KeyEvent::new(
+                code,
+                KeyModifiers::NONE,
+            ))
+        };
+        if card.writable() {
+            entries.push((
+                hint("e", lang.tr("Edit Profile", "Редактировать")),
+                key(KeyCode::Char('e')),
+            ));
+        }
+        for (k, label, c) in [
+            ("I", lang.tr("Install", "Установить"), 'I'),
+            ("s", lang.tr("Share", "Поделиться"), 's'),
+            ("v", lang.tr("Cover", "Обложка"), 'v'),
+            ("V", lang.tr("Zoom", "Увеличить"), 'V'),
         ] {
-            super::mouse::label_hits(
-                footer,
+            entries.push((hint(k, label), key(KeyCode::Char(c))));
+        }
+        if card.writable() {
+            entries.push((
+                hint("d", lang.tr("Remove", "Удалить")),
+                key(KeyCode::Char('d')),
+            ));
+        }
+        entries.push((hint("Esc", lang.tr("Close", "Закрыть")), key(KeyCode::Esc)));
+        let mut start = 0;
+        for y in footer.y..footer.bottom() {
+            let hints: Vec<_> = entries[start..].iter().map(|(h, _)| *h).collect();
+            let plan = HintBar::paint(
+                Rect {
+                    y,
+                    height: 1,
+                    ..footer
+                },
+                &hints,
+                true,
+                theme,
                 buf,
-                label,
-                HitTarget::Key(code, KeyModifiers::NONE),
-                hits,
             );
+            for h in &plan {
+                if let Some(hits) = hits.as_deref_mut()
+                    && let Some(k) = entries[start + h.original_index].1
+                {
+                    hits.push(
+                        Rect::new(h.x, y, h.width, 1),
+                        HitTarget::Key(k.code, k.modifiers),
+                    );
+                }
+            }
+            if let Some(last) = plan.last() {
+                start += last.original_index + 1;
+            }
+        }
+        if let Some(local) = &card.local_hint
+            && card.error.is_none()
+        {
+            buf.set_line(error.x, error.y, &Line::from(local.clone()), error.width);
         }
     }
     if let Some(dialog) = card.dialog {
@@ -256,7 +288,7 @@ fn hero_panel(
     );
     details.push(
         lang.tr("Scope", "Область"),
-        super::super::safe(&card.repo.source_scope),
+        scope(&card.repo.source_scope, lang),
     );
     let hash: String = card
         .package
@@ -305,65 +337,76 @@ fn edit(
             .draw_focused(caption, buf, theme, lang, card.focus == 0);
         y = y.saturating_add(caption.height + 1);
     }
-    let on = |value| if value { "[✓]" } else { "[ ]" };
+    let on = |v| {
+        if v {
+            lang.tr("Yes", "Да").to_owned()
+        } else {
+            lang.tr("No", "Нет").to_owned()
+        }
+    };
     let mut fields = vec![
-        format!(
-            "{}: {}",
+        (
             lang.tr("META description", "Описание META"),
-            super::super::safe(&card.description)
+            super::super::safe(&card.description),
         ),
-        format!(
-            "{}: {}",
+        (
             lang.tr("Cover image", "Обложка"),
-            super::super::safe(&card.image)
+            super::super::safe(&card.image),
         ),
-        format!(
-            "{} {}",
+        (
+            lang.tr("Replace package files", "Заменить файлы пакета"),
             on(card.replace),
-            lang.tr("Replace package files", "Заменить файлы пакета")
         ),
     ];
     if card.replace {
-        fields.push(format!(
-            "{}: {}",
-            lang.tr("Package directory", "Каталог пакета"),
-            super::super::safe(&card.package_dir)
-        ));
-        fields.push(format!("{} ZIP", on(card.zip)));
-        fields.push(format!(
-            "{} {}",
-            on(card.delete_old),
-            lang.tr("Delete old archive posts", "Удалить старые посты архива")
-        ));
+        fields.extend([
+            (
+                lang.tr("Package directory", "Каталог пакета"),
+                super::super::safe(&card.package_dir),
+            ),
+            ("ZIP", on(card.zip)),
+            (
+                lang.tr("Delete old archive posts", "Удалить старые посты архива"),
+                on(card.delete_old),
+            ),
+        ]);
     }
-    fields.push(format!(
-        "{} {}",
+    fields.push((
+        lang.tr("Publish new META post", "Опубликовать новый пост META"),
         on(card.new_meta),
-        lang.tr("Publish new META post", "Опубликовать новый пост META")
     ));
-    for (index, text) in fields.into_iter().enumerate().skip(start.saturating_sub(1)) {
+    for (index, (label, value)) in fields.iter().enumerate().skip(start.saturating_sub(1)) {
         if y >= body.bottom() {
             break;
         }
+        let row = Rect::new(body.x, y, body.width, 1);
         if let Some(hits) = hits.as_deref_mut() {
             hits.push(
-                Rect::new(body.x, y, body.width, 1),
+                row,
                 crate::commands::tree::tui::ui::hit_map::HitTarget::PackageField(index + 1),
             );
         }
-        Paragraph::new(text)
-            .style(if card.focus == index + 1 {
-                theme.selection()
-            } else {
-                theme.text()
-            })
-            .render(Rect::new(body.x, y, body.width, 1), buf);
+        FieldGroup::paint(
+            row,
+            &[FormField {
+                label,
+                value,
+                placeholder: "",
+                focused: card.focus == index + 1,
+                enabled: true,
+                caption: None,
+            }],
+            theme,
+            buf,
+        );
         y += 2;
     }
     let [ok, cancel] =
         Layout::horizontal([Constraint::Percentage(65), Constraint::Percentage(35)]).areas(actions);
     Paragraph::new(lang.tr("[ OK · Review changes ]", "[ ОК · Проверить изменения ]"))
-        .style(if card.focus == card.save_focus() {
+        .style(if !card.dirty() {
+            theme.button_disabled()
+        } else if card.focus == card.save_focus() {
             theme.selection()
         } else {
             theme.text()
@@ -378,13 +421,15 @@ fn edit(
         .render(cancel, buf);
     if let Some(hits) = hits {
         use crate::commands::tree::tui::ui::hit_map::HitTarget;
-        super::mouse::label_hits(
-            ok,
-            buf,
-            lang.tr("[ OK · Review changes ]", "[ ОК · Проверить изменения ]"),
-            HitTarget::PackageField(card.save_focus()),
-            hits,
-        );
+        if card.dirty() {
+            super::mouse::label_hits(
+                ok,
+                buf,
+                lang.tr("[ OK · Review changes ]", "[ ОК · Проверить изменения ]"),
+                HitTarget::PackageField(card.save_focus()),
+                hits,
+            );
+        }
         super::mouse::label_hits(
             cancel,
             buf,
@@ -412,30 +457,11 @@ fn confirmation(
         ),
     };
     let changes = card.changes(lang);
-    let height = (changes.len() as u16)
-        .saturating_add(9)
-        .min(area.height.saturating_sub(2));
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(title, theme.title()),
-        area.width.min(88),
-        height,
-        theme,
-    );
-    let [target, summary, actions] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Min(0),
-        Constraint::Length(2),
-    ])
-    .areas(inner);
-    Paragraph::new(format!(
+    let target = format!(
         "{} · {}",
         super::super::safe(&card.repo.name),
         super::super::safe(card.target.coordinate.as_deref().unwrap_or(""))
-    ))
-    .style(theme.title())
-    .render(target, buf);
+    );
     let mut lines: Vec<Line<'static>> = changes
         .into_iter()
         .map(|change| Line::raw(format!("• {change}")))
@@ -476,30 +502,52 @@ fn confirmation(
         }
         lines.push(Line::styled(lang.tr("Applied in order; an error stops the batch. Already applied changes cannot be rolled back.", "Применяется по порядку; ошибка остановит пакет. Уже применённое нельзя отменить."), theme.warning()));
     }
-    Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .render(summary, buf);
+    let summary = lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let danger = dialog == Dialog::Discard || card.replace;
+    let mut modal = spec(
+        if danger {
+            ModalKind::Danger
+        } else {
+            ModalKind::Confirm
+        },
+        title.trim(),
+        88,
+    );
+    modal.blocks = vec![
+        ModalBlock::Heading(&target),
+        ModalBlock::Paragraph(&summary),
+    ];
     let accept = if dialog == Dialog::Save {
-        lang.tr("OK · Save & Apply", "ОК · Сохранить и применить")
+        lang.tr("Apply changes", "Применить изменения")
     } else {
-        lang.tr("Discard", "Сбросить")
+        lang.tr("Discard changes", "Сбросить изменения")
     };
-    let cancel = if dialog == Dialog::Save {
-        lang.tr("Cancel", "Отмена")
-    } else {
-        lang.tr("Keep editing", "Продолжить редактирование")
-    };
-    let buttons = if card.confirm {
-        format!("[{accept}]    {cancel}    ←/→ · Enter")
-    } else {
-        format!(" {accept}    [{cancel}]    ←/→ · Enter")
-    };
-    Paragraph::new(buttons)
-        .style(theme.key())
-        .render(actions, buf);
+    modal.buttons = vec![
+        button(lang.tr("Cancel", "Отмена")),
+        ModalButton {
+            destructive: danger,
+            ..button(accept)
+        },
+    ];
+    modal.focused_button = usize::from(card.confirm);
+    modal.hint_entries = vec![
+        hint("Tab", lang.tr("Select", "Выбрать")),
+        hint("Enter", lang.tr("Activate", "Нажать")),
+        hint("Esc", lang.tr("Cancel", "Отмена")),
+    ];
+    let layout = Modal::paint(area, &modal, theme, buf);
     if let Some(hits) = hits {
-        use crate::commands::tree::tui::ui::hit_map::HitTarget;
-        super::mouse::label_hits(actions, buf, accept, HitTarget::PackageDialog(true), hits);
-        super::mouse::label_hits(actions, buf, cancel, HitTarget::PackageDialog(false), hits);
+        for (i, rect) in layout.buttons.into_iter().enumerate() {
+            if rect.width as usize >= Line::raw(modal.buttons[i].label).width() + 4 {
+                hits.push(
+                    rect,
+                    crate::commands::tree::tui::ui::hit_map::HitTarget::PackageDialog(i == 1),
+                );
+            }
+        }
     }
 }

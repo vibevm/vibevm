@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -254,4 +255,29 @@ fn generic_form_renders_explicit_buttons_in_both_languages() {
         assert!(text.contains(lang.tr("[ OK ]", "[ ОК ]")));
         assert!(text.contains(lang.tr("[ Cancel ]", "[ Отмена ]")));
     }
+}
+
+#[test]
+fn invalid_submit_has_a_reason_but_no_enter_or_mouse_action() {
+    use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
+    let form = Form::new(ActionKind::UpdateMeta, ActionTarget::default(), UiLang::En);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut hits = HitMap::default();
+    form.draw_with_hits(
+        area,
+        &mut buf,
+        &Theme::default(),
+        UiLang::En,
+        &super::super::preview::View::Empty,
+        false,
+        &mut hits,
+    );
+    let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+    assert!(
+        text.contains("Supply a description or cover image"),
+        "{text}"
+    );
+    assert!(!text.contains("Enter:"));
+    assert!(!area.positions().any(|p|matches!(hits.hit(p.x,p.y),Some(HitTarget::RepoForm{index,..}) if index==form.fields.len())));
 }

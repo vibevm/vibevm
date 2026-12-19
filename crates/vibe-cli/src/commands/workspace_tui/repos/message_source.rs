@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Shared non-destructive caption source for forms and package profiles.
 use std::{
     cell::{Cell, RefCell},
@@ -5,7 +6,7 @@ use std::{
     path::PathBuf,
 };
 
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent,
 };
@@ -14,7 +15,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{EditorOutcome, MarkdownEditor, MarkdownEditorConfig, SegmentedSwitch, Window},
+        ui::{EditorOutcome, MarkdownEditor, MarkdownEditorConfig, SegmentedSwitch},
     },
 };
 
@@ -121,6 +122,15 @@ impl MessageSource {
         Ok(())
     }
 
+    pub(super) fn cached_error(&self) -> Option<&str> {
+        if self.mode == MessageMode::File
+            && let Some(Err(message)) = &self.validation
+        {
+            Some(message)
+        } else {
+            None
+        }
+    }
     pub(super) fn editor_active(&self) -> bool {
         self.editor.is_some()
     }
@@ -368,16 +378,8 @@ impl MessageSource {
         };
         editor.borrow_mut().render(area, buf, theme);
         if self.discard {
-            let inner = Window::centered(
-                area,
-                buf,
-                Line::from(lang.tr("Discard editor changes?", "Отменить изменения редактора?")),
-                62,
-                5,
-                theme,
-            );
             self.discard_buttons
-                .set(draw_discard_buttons(inner, buf, theme, lang));
+                .set(draw_discard_buttons(area, buf, theme, lang));
         }
         true
     }
@@ -388,36 +390,31 @@ impl MessageSource {
 mod tests;
 
 fn draw_discard_buttons(inner: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) -> [Rect; 2] {
-    let mut buttons = [Rect::default(); 2];
-    if inner.is_empty() {
-        return buttons;
-    }
-    let mut x = inner.x;
-    for (index, label) in [
-        lang.tr("[d] Discard", "[d] Отменить"),
-        lang.tr("[Enter/Esc] Keep editing", "[Enter/Esc] Продолжить"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let width = ratatui_core::text::Span::raw(label).width() as u16;
-        // Never register a clipped destructive control.
-        if width > inner.right().saturating_sub(x) {
-            break;
-        }
-        buttons[index] = Rect::new(x, inner.y, width, 1);
-        buf.set_stringn(
-            x,
-            inner.y,
-            label,
-            usize::from(width),
-            if index == 0 {
-                theme.danger()
-            } else {
-                theme.key()
-            },
-        );
-        x = x.saturating_add(width + 2);
-    }
-    buttons
+    use super::surface::*;
+    let mut modal = spec(
+        ModalKind::Danger,
+        lang.tr("Discard editor changes?", "Отменить изменения редактора?"),
+        72,
+    );
+    let keep = lang.tr("Keep editing", "Продолжить");
+    let discard = lang.tr("Discard changes", "Отменить изменения");
+    modal.buttons = vec![
+        button(keep),
+        ModalButton {
+            destructive: true,
+            ..button(discard)
+        },
+    ];
+    modal.focused_button = 0;
+    modal.hint_entries = vec![hint("Enter/Esc", keep), hint("d", discard)];
+    let layout = Modal::paint(inner, &modal, theme, buf);
+    let complete = |i: usize, label: &str| {
+        layout
+            .buttons
+            .get(i)
+            .copied()
+            .filter(|r| usize::from(r.width) >= label.chars().count() + 4)
+            .unwrap_or_default()
+    };
+    [complete(1, discard), complete(0, keep)]
 }

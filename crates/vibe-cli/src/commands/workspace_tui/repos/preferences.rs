@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Repository UI preferences and pure, deterministic package ordering.
 use super::{ReposState, data::PackageRow};
 use crate::commands::workspace_tui::tui_store::{
@@ -91,15 +92,15 @@ impl ReposState {
         self.restore_package_key(selected);
     }
 
-    pub(super) fn sort_label(&self) -> String {
+    pub(super) fn sort_label(&self, lang: crate::commands::tg_i18n::UiLang, mono: bool) -> String {
         let column = match self.ui_preferences.sort_column {
-            SortColumn::Name => "name",
-            SortColumn::Version => "version",
-            SortColumn::Kind => "kind",
+            SortColumn::Name => lang.tr("name", "имя"),
+            SortColumn::Version => lang.tr("version", "версия"),
+            SortColumn::Kind => lang.tr("kind", "тип"),
         };
         let direction = match self.ui_preferences.sort_direction {
-            SortDirection::Asc => "asc",
-            SortDirection::Desc => "desc",
+            SortDirection::Asc => lang.tr("asc", if mono { "^" } else { "↑" }),
+            SortDirection::Desc => lang.tr("desc", if mono { "v" } else { "↓" }),
         };
         let keys = [
             self.shortcut("name", "Alt+n"),
@@ -111,7 +112,7 @@ impl ReposState {
         } else {
             keys.join("/")
         };
-        format!("{label} sort: {column} {direction}")
+        format!("{label} {}: {column} {direction}", lang.tr("sort", "сорт."))
     }
 }
 

@@ -35,7 +35,10 @@ fn live_shortcut_dispatch_and_label() {
         .iter()
         .map(|cell| cell.symbol())
         .collect::<String>();
-    assert!(text.contains("F12") && !text.contains("/ Filter"), "{text}");
+    assert!(
+        text.contains("F12") && !text.contains("/: Filter") && text.contains("F12: Filter"),
+        "{text}"
+    );
     let key = KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE);
     state.handle(key, UiLang::En);
     assert!(state.searching);
@@ -86,33 +89,6 @@ impl ReposState {
             MENU
         };
         self.keys.label(group, &kind.action_name(), &fallback)
-    }
-    pub(super) fn legend(&self, text: &str) -> String {
-        text.split(" · ")
-            .map(|part| {
-                let Some((key, desc)) = part.split_once(' ') else {
-                    return part.to_owned();
-                };
-                let label = match key {
-                    "Enter" => self.shortcut("open", key),
-                    "s" => self.shortcut("share", key),
-                    "a/F2" => self.shortcut("menu", key),
-                    "p" => self.menu_label(ActionKind::Publish),
-                    "I" => self.menu_label(ActionKind::Install),
-                    "/" => self.shortcut("filter", key),
-                    _ => return part.to_owned(),
-                };
-                format!("{label} {desc}")
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
-    pub(super) fn copy_label(&self, lang: UiLang) -> String {
-        format!(
-            "{:>5}  {}",
-            self.shortcut("copy", "F5"),
-            lang.tr("Dual-pane copy / Cherry-pick", "Две панели / Копирование")
-        )
     }
 }
 

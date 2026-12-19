@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Preview loading is debounced, bounded and never performed by rendering.
 use super::{
     data::{PackageRow, RepoEntry},
@@ -9,7 +10,7 @@ use ratatui_core::{
     layout::{Constraint, Layout, Rect},
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -223,11 +224,7 @@ pub(super) fn panel(
     theme: &Theme,
     lang: UiLang,
 ) {
-    let block = Block::bordered()
-        .title(lang.tr(" Preview ", " Превью "))
-        .border_style(theme.border());
-    let inner = block.inner(area);
-    block.render(area, buf);
+    let inner = super::surface::Panel::paint(area, lang.tr("Preview", "Превью"), false, theme, buf);
     let (body, note) = if thumbnail && inner.height > 1 {
         let [a, b] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(inner);
         (a, Some(b))
@@ -256,17 +253,24 @@ pub(super) fn panel(
                 ),
                 View::Image(_) => "",
             };
-            Paragraph::new(msg)
-                .style(theme.dim())
-                .wrap(ratatui_widgets::paragraph::Wrap { trim: true })
-                .render(body, buf);
+            Paragraph::new(
+                crate::commands::tree::tui::ui::system::wrap::display(msg, theme.tier())
+                    .into_owned(),
+            )
+            .style(theme.dim())
+            .wrap(ratatui_widgets::paragraph::Wrap { trim: true })
+            .render(body, buf);
         }
     }
     if let Some(note) = note {
         buf.set_stringn(
             note.x,
             note.y,
-            lang.tr("→ JPEG thumbnail ≤320×320", "→ миниатюра JPEG ≤320×320"),
+            if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                lang.tr("-> JPEG thumbnail <=320x320", "-> миниатюра JPEG <=320x320")
+            } else {
+                lang.tr("→ JPEG thumbnail ≤320×320", "→ миниатюра JPEG ≤320×320")
+            },
             note.width as usize,
             theme.dim(),
         );

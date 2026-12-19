@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Pane, ReposState};
 use crate::commands::{
     tg_i18n::UiLang,
@@ -20,6 +21,7 @@ impl ReposState {
         }
         super::render::draw_with_hits(self, area, buf, theme, lang, hits);
         super::preparation::draw(self, area, buf, theme, lang);
+        super::surface::plain(area, buf, theme);
         if self.preparation.is_some() {
             hits.block(area);
         }

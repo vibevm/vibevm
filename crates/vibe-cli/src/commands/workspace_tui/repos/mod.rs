@@ -1,6 +1,8 @@
+#![deny(unsafe_code)]
 //! Repository browser state. Disk and network work is kept off the render path.
 mod bindings;
 mod mouse;
+mod surface;
 #[cfg(test)]
 use crate::commands::tree::tui::theme::Theme;
 #[cfg(test)]
@@ -493,12 +495,7 @@ impl ReposState {
     }
     #[cfg(test)]
     pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        if let Some(mode) = &self.cherry_pick {
-            cherry_pick_render::draw(mode, area, buf, theme, lang);
-            return;
-        }
-        render::draw(self, area, buf, theme, lang);
-        preparation::draw(self, area, buf, theme, lang);
+        self.draw_with_hits(area, buf, theme, lang, &mut Default::default());
     }
 }
 

@@ -1,9 +1,7 @@
+#![deny(unsafe_code)]
 use super::ReposState;
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
-};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 pub(super) fn draw(
     state: &mut ReposState,
     area: Rect,
@@ -17,17 +15,20 @@ pub(super) fn draw(
         return;
     }
     if state.preview.full {
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(
-                lang.tr(" Full preview · Esc ", " Полное превью · Esc "),
-                theme.title(),
-            ),
-            area.width.saturating_sub(2),
-            area.height.saturating_sub(2),
-            theme,
+        use super::surface::*;
+        let mut modal = spec(
+            ModalKind::Message,
+            lang.tr("Full preview", "Полное превью"),
+            area.width,
         );
+        let width = " ".repeat(area.width.into());
+        modal
+            .blocks
+            .push(canvas(&width, area.height.saturating_sub(4).into()));
+        modal
+            .hint_entries
+            .push(hint("Esc", lang.tr("Close", "Закрыть")));
+        let inner = Modal::paint(area, &modal, theme, buf).body;
         super::preview::panel(inner, &state.preview.view, true, false, buf, theme, lang);
         return;
     }
@@ -37,5 +38,6 @@ pub(super) fn draw(
     }
     if let Some(card) = &state.profile.repo_card {
         super::repo_card_render::draw(card, area, buf, theme, lang);
+        super::repo_card_render::confirmation(card, area, buf, theme, lang, hits);
     }
 }

@@ -1,33 +1,26 @@
+#![deny(unsafe_code)]
+use super::surface::*;
 use super::{
     data::{RepoKind, safe_text},
     repo_card::{Mode, RepoCard},
 };
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
-};
-use ratatui_core::{
-    buffer::Buffer,
-    layout::{Constraint, Flex, Layout, Rect},
-    text::Line,
-    widgets::Widget,
-};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui_widgets::paragraph::Paragraph;
 
-fn inner(area: Rect) -> Rect {
-    let [mid] = Layout::vertical([Constraint::Length(area.height.min(24))])
-        .flex(Flex::Center)
-        .areas(area);
-    let [popup] = Layout::horizontal([Constraint::Length(area.width.min(86))])
-        .flex(Flex::Center)
-        .areas(mid);
-    Rect::new(
-        popup.x.saturating_add(1),
-        popup.y.saturating_add(1),
-        popup.width.saturating_sub(2),
-        popup.height.saturating_sub(2),
-    )
+fn profile(area: Rect, lang: UiLang) -> ModalSpec<'static> {
+    let mut modal = spec(
+        ModalKind::Form,
+        lang.tr("Repository profile", "Профиль репозитория"),
+        86,
+    );
+    modal.max_height = 24;
+    modal.blocks.push(canvas(
+        "                                                                                ",
+        usize::from(area.height.min(22).saturating_sub(4)),
+    ));
+    modal
 }
 /// Render and mouse routing consume the same button rectangles.
 pub(super) fn buttons(
@@ -35,23 +28,12 @@ pub(super) fn buttons(
     area: Rect,
     lang: UiLang,
 ) -> Vec<(Rect, &'static str, KeyEvent)> {
-    let inner = inner(area);
+    let inner = Modal::measure(area, &profile(area, lang), &Theme::default()).body;
     if inner.height < 2 {
         return Vec::new();
     }
     let labels: Vec<(&str, KeyCode, KeyModifiers)> = match card.mode {
-        Mode::Confirm | Mode::Discard => vec![
-            (
-                lang.tr("[n] Cancel", "[n] Отмена"),
-                KeyCode::Char('n'),
-                KeyModifiers::NONE,
-            ),
-            (
-                lang.tr("[y] Confirm", "[y] Подтвердить"),
-                KeyCode::Char('y'),
-                KeyModifiers::NONE,
-            ),
-        ],
+        Mode::Confirm | Mode::Discard => return Vec::new(),
         Mode::Edit => vec![
             (
                 lang.tr("[Ctrl+S] Save", "[Ctrl+S] Сохранить"),
@@ -137,17 +119,23 @@ pub(super) fn buttons(
     out
 }
 pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Repository profile ", " Профиль репозитория "),
-            theme.title(),
-        ),
-        area.width.min(86),
-        area.height.min(24),
-        theme,
-    );
+    let mut modal = profile(area, lang);
+    modal.kind = if card.mode == Mode::View {
+        ModalKind::Message
+    } else {
+        ModalKind::Form
+    };
+    modal.hint_entries = match card.mode {
+        Mode::View => vec![hint("Esc", lang.tr("Close", "Закрыть"))],
+        Mode::Edit => vec![
+            hint("Tab", lang.tr("Field", "Поле")),
+            hint("←/→", lang.tr("Account / enabled", "Аккаунт / включён")),
+            hint("Ctrl+S", lang.tr("Review batch", "Проверить изменения")),
+        ],
+        _ => vec![],
+    };
+    let inner = Modal::paint(area, &modal, theme, buf).body;
+
     let status = if card.fields.enabled {
         lang.tr("● Enabled", "● Включён")
     } else {
@@ -157,7 +145,7 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
         format!(
             "{}  {}  {status}",
             safe_text(&card.repo.name),
-            card.repo.badges()
+            scope(&card.repo.badges(), lang)
         ),
         theme.title(),
     )];
@@ -173,7 +161,7 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
     } else {
         safe_text(&card.fields.about)
     };
-    for (i, label, value, changed) in [
+    let fields = [
         (
             0,
             lang.tr("Channel title", "Название канала"),
@@ -204,21 +192,31 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
             status.into(),
             card.fields.enabled != card.original.enabled,
         ),
-    ] {
-        let focus = editing && card.focus == i;
-        lines.push(Line::styled(
-            format!(
-                "{} {label}: {value}{}",
-                if focus { "▸" } else { " " },
-                if changed { " *" } else { "" }
-            ),
-            if focus {
-                theme.row_selection()
-            } else {
-                theme.text()
-            },
-        ));
-    }
+    ]
+    .map(|(i, label, value, changed)| {
+        (i, label, if changed { format!("{value} *") } else { value })
+    });
+    let mut field_area = inner;
+    field_area.y += field_area.height.min(1);
+    field_area.height = field_area.height.saturating_sub(3);
+    let start = if editing {
+        (card.focus + 1).saturating_sub(field_area.height.into())
+    } else {
+        0
+    };
+    let controls: Vec<_> = fields
+        .iter()
+        .skip(start)
+        .map(|(i, label, value)| FormField {
+            label,
+            value,
+            placeholder: "",
+            caption: None,
+            focused: editing && card.focus == *i,
+            enabled: editing,
+        })
+        .collect();
+    lines.extend((0..controls.len()).map(|_| Line::default()));
     let unknown = lang.tr("Unknown", "Неизвестно");
     for (label, value) in [
         (
@@ -227,7 +225,7 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
         ),
         (
             lang.tr("Scope", "Область"),
-            safe_text(&card.repo.source_scope),
+            scope(&card.repo.source_scope, lang),
         ),
         (
             lang.tr("Repository ID", "ID репозитория"),
@@ -267,41 +265,14 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
             theme.dim(),
         ));
     }
-    let hint = match card.mode {
-        Mode::Confirm => lang.tr(
-            "Apply changed fields? Remote changes require Write-Gate approval.",
-            "Применить изменения? Удалённая запись требует Write-Gate.",
-        ),
-        Mode::Discard => lang.tr(
-            "Discard unsaved changes?",
-            "Отбросить несохранённые изменения?",
-        ),
-        Mode::Saving => lang.tr("Applying batch…", "Применение изменений…"),
-        Mode::Edit => lang.tr(
-            "Tab/↑↓ Field · ←→ Account/Enabled · Ctrl+S Review batch",
-            "Tab/↑↓ Поле · ←→ Аккаунт/Включён · Ctrl+S Проверить",
-        ),
-        Mode::View => lang.tr("Ctrl+W / Esc Close", "Ctrl+W / Esc Закрыть"),
-    };
-    lines.push(Line::styled(hint, theme.accent()));
-    if card.mode == Mode::Confirm
-        && let Some(batch) = card.batch()
-    {
-        let fields: Vec<_> = batch
-            .iter()
-            .flat_map(|a| {
-                let (kind, values) = a.parts();
-                if kind == super::actions::ActionKind::Toggle {
-                    vec!["enabled".to_owned()]
-                } else {
-                    values.values.keys().cloned().collect()
-                }
-            })
-            .collect();
-        lines.push(Line::styled(fields.join(" · "), theme.accent()));
+    if card.mode == Mode::Saving {
+        lines.push(Line::styled(
+            lang.tr("Applying batch…", "Применение изменений…"),
+            theme.context_primary(),
+        ));
     }
     if card.error {
-        lines.push(Line::styled(lang.tr("Invalid fields or batch failed; partial writes may exist. Close and reopen before retry.", "Ошибка полей или пакета; часть записей могла пройти. Откройте карточку заново."), theme.accent()));
+        lines.push(Line::styled(lang.tr("Invalid fields or batch failed; partial writes may exist. Close and reopen before retry.", "Ошибка полей или пакета; часть записей могла пройти. Откройте карточку заново."), theme.context_primary()));
     }
     Paragraph::new(lines).render(
         Rect::new(
@@ -312,7 +283,88 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
         ),
         buf,
     );
+    FieldGroup::paint(field_area, &controls, theme, buf);
     for (rect, label, _) in buttons(card, area, lang) {
-        Paragraph::new(Line::styled(label, theme.accent())).render(rect, buf);
+        Paragraph::new(Line::styled(label, theme.context_primary())).render(rect, buf);
+    }
+}
+
+pub(super) fn confirmation(
+    card: &RepoCard,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+) {
+    use crate::commands::tree::tui::ui::hit_map::HitTarget;
+    if !matches!(card.mode, Mode::Confirm | Mode::Discard) {
+        return;
+    }
+    hits.block(area);
+    let discard = card.mode == Mode::Discard;
+    let label = if discard {
+        lang.tr("Discard changes", "Отбросить изменения")
+    } else {
+        lang.tr("Apply changes", "Применить изменения")
+    };
+    let mut modal = spec(
+        if discard {
+            ModalKind::Danger
+        } else {
+            ModalKind::Confirm
+        },
+        label,
+        86,
+    );
+    let name = safe_text(&card.repo.name);
+    modal.blocks.push(ModalBlock::Heading(&name));
+    let fields = card
+        .batch()
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|a| {
+            let (kind, values) = a.parts();
+            if kind == super::actions::ActionKind::Toggle {
+                vec!["enabled".to_owned()]
+            } else {
+                values.values.keys().cloned().collect()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if discard {
+        modal.blocks.push(ModalBlock::Warning(lang.tr(
+            "Discard unsaved changes?",
+            "Отбросить несохранённые изменения?",
+        )));
+    } else {
+        modal.blocks.push(ModalBlock::Paragraph(&fields));
+        modal.blocks.push(ModalBlock::Note(lang.tr(
+            "Remote changes require Write-Gate approval.",
+            "Удалённая запись требует Write-Gate.",
+        )));
+    }
+    let cancel = lang.tr("Cancel", "Отмена");
+    modal.buttons = vec![
+        button(cancel),
+        ModalButton {
+            destructive: discard,
+            ..button(label)
+        },
+    ];
+    modal.focused_button = 0;
+    modal.hint_entries = vec![hint("n/Esc", cancel), hint("y", label)];
+    let layout = Modal::paint(area, &modal, theme, buf);
+    for (i, rect) in layout.buttons.into_iter().enumerate() {
+        if rect.width as usize >= Line::raw(modal.buttons[i].label).width() + 4 {
+            hits.push(
+                rect,
+                HitTarget::Key(
+                    KeyCode::Char(if i == 0 { 'n' } else { 'y' }),
+                    KeyModifiers::NONE,
+                ),
+            );
+        }
     }
 }

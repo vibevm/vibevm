@@ -1,14 +1,12 @@
+#![deny(unsafe_code)]
 use std::collections::BTreeMap;
 
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use super::surface::*;
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent};
-use ratatui_widgets::paragraph::Paragraph;
 
 use super::{ReposState, actions::ActionKind};
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
-};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 
 pub(super) fn start(state: &mut ReposState, kind: ActionKind, lang: UiLang) {
     let target = state.action_target();
@@ -67,52 +65,6 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) {
     }
 }
 
-pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-    let Some(selection) = state.menu_selection else {
-        return;
-    };
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(lang.tr(" Actions ", " Действия "), theme.title()),
-        area.width.min(72),
-        area.height.min(24),
-        theme,
-    );
-    let target = state.action_target();
-    let height = usize::from(inner.height);
-    let start = selection.saturating_sub(height.saturating_sub(1));
-    let mut lines: Vec<_> = ActionKind::ALL
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(height)
-        .map(|(i, kind)| {
-            let shortcut = state.menu_label(*kind);
-            let style = if !kind.available(&target) {
-                theme.dim()
-            } else if i == selection {
-                theme.row_selection()
-            } else {
-                theme.text()
-            };
-            Line::styled(format!("{shortcut:>5}  {}", kind.label(lang)), style)
-        })
-        .collect();
-    if ActionKind::ALL.len() >= start && lines.len() < height {
-        lines.push(Line::styled(
-            state.copy_label(lang),
-            if selection == ActionKind::ALL.len() {
-                theme.row_selection()
-            } else {
-                theme.text()
-            },
-        ));
-    }
-    Paragraph::new(lines).render(inner, buf);
-}
-
-/// Record only visible, complete labels; disabled actions never become targets.
 pub(super) fn draw_with_hits(
     state: &ReposState,
     area: Rect,
@@ -123,47 +75,77 @@ pub(super) fn draw_with_hits(
 ) {
     use crate::commands::tree::tui::ui::hit_map::HitTarget;
     use ratatui_crossterm::crossterm::event::KeyModifiers;
-    draw(state, area, buf, theme, lang);
     let Some(selection) = state.menu_selection else {
         return;
     };
-    hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
-    let width = area.width.min(72);
-    let height = area.height.min(24);
-    let popup = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    hits.block(popup);
-    let inner = Rect::new(
-        popup.x.saturating_add(1),
-        popup.y.saturating_add(1),
-        width.saturating_sub(2),
-        height.saturating_sub(2),
-    );
     let target = state.action_target();
-    let start = selection.saturating_sub(usize::from(inner.height).saturating_sub(1));
-    for (row, index) in (start..=ActionKind::ALL.len())
-        .take(usize::from(inner.height))
+    let keys = ActionKind::ALL.map(|kind| state.menu_label(kind));
+    let copy = state.shortcut("copy", "F5");
+    let mut items: Vec<_> = ActionKind::ALL
+        .iter()
         .enumerate()
+        .map(|(i, k)| MenuItem {
+            label: k.label(lang),
+            key: &keys[i],
+            active: i == selection,
+            group: None,
+            danger: matches!(
+                k,
+                ActionKind::Forget
+                    | ActionKind::DeleteRemote
+                    | ActionKind::RemoveVersion
+                    | ActionKind::DeleteMessages
+            ),
+        })
+        .collect();
+    items.push(MenuItem {
+        label: lang.tr("Dual-pane copy / Cherry-pick", "Две панели / Копирование"),
+        key: &copy,
+        active: selection == items.len(),
+        group: None,
+        danger: false,
+    });
+    let mut modal = spec(ModalKind::Menu, lang.tr("Actions", "Действия"), 72);
+    let lengths: Vec<_> = items
+        .iter()
+        .map(|item| {
+            ratatui_core::text::Line::raw(item.label).width()
+                + usize::from(item.danger) * 2
+                + ratatui_core::text::Line::raw(item.key).width()
+                + 2
+                + usize::from(
+                    item.active && theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
+                )
+        })
+        .collect();
+    modal.blocks.push(ModalBlock::MenuItems(items));
+    modal.hint_entries = vec![
+        hint("Enter", lang.tr("Select", "Выбрать")),
+        hint("Esc", lang.tr("Close", "Закрыть")),
+    ];
+    if ActionKind::ALL
+        .get(selection)
+        .is_some_and(|k| !k.available(&target))
     {
-        let label = if let Some(kind) = ActionKind::ALL.get(index) {
-            if !kind.available(&target) {
-                continue;
-            }
-            let shortcut = state.menu_label(*kind);
-            format!("{shortcut:>5}  {}", kind.label(lang))
-        } else {
-            state.copy_label(lang)
-        };
-        let len = Line::raw(label).width() as u16;
-        if len <= inner.width {
-            hits.push(
-                Rect::new(inner.x, inner.y + row as u16, len, 1),
-                HitTarget::RepoMenu(index),
-            );
+        modal.hint_entries.remove(0);
+        modal.blocks.insert(
+            0,
+            ModalBlock::Note(lang.tr("Unavailable for this target", "Недоступно для этой цели")),
+        );
+    }
+    let layout = Modal::paint(area, &modal, theme, buf);
+    hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
+    hits.block(layout.outer);
+    for (i, rect) in layout.items {
+        if ActionKind::ALL
+            .get(i)
+            .is_some_and(|k| !k.available(&target))
+        {
+            buf.set_style(rect, theme.context_muted());
+            continue;
+        }
+        if lengths[i] <= rect.width.into() {
+            hits.push(rect, HitTarget::RepoMenu(i));
         }
     }
 }

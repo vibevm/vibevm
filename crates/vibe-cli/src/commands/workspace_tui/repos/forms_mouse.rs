@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Direct destructive actions never inject keys into the next input surface.
 use super::*;
 
@@ -25,12 +26,14 @@ impl Form {
         approve: bool,
         lang: UiLang,
     ) -> FormEvent {
-        let outcome = self
-            .danger
-            .as_ref()
-            .map_or(DangerOutcome::Pending, |state| {
-                state.mouse_action(prompt, approve)
-            });
+        if self.danger.is_none() || self.prompt != prompt {
+            return FormEvent::Keep;
+        }
+        let outcome = if approve {
+            DangerOutcome::Confirmed
+        } else {
+            DangerOutcome::Cancelled
+        };
         self.danger_outcome(outcome, lang)
     }
 
