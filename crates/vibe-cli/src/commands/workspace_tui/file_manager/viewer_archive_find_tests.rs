@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{viewer_archive::*, viewer_find::*, *};
 use std::io::Write;
 fn key(code: K) -> KeyEvent {
@@ -90,14 +91,15 @@ fn polish_01_find_skips_dot_git_and_archive_draws_closed_mc_frame() -> Result<()
     assert!(!paths.contains(&root.join(".git/HEAD")));
     let archive = ArchiveBrowser::open(&zip)?;
     let a = Rect::new(0, 0, 80, 10);
-    for (tier, corners) in [(Tier::T3, ["╔", "╗", "╚", "╝"]), (Tier::T0, ["+"; 4])] {
+    for (tier, corners) in [(Tier::T3, ["╭", "╮", "╰", "╯"]), (Tier::T0, ["+"; 4])] {
         let t = Theme::new(PaletteName::MisanthropicDark, tier);
         let mut b = Buffer::empty(a);
-        archive.draw(a, &mut b, &t, &mut HitMap::default());
+        archive.draw(a, &mut b, &t, &mut HitMap::default(), UiLang::En);
         let actual = [(0, 0), (79, 0), (0, 8), (79, 8)].map(|pos| b[pos].symbol());
         assert_eq!(actual, corners);
         let row: String = (0..80).map(|x| b[(x, 1)].symbol()).collect();
-        assert!(row.contains("> /.."));
+        assert!(row.contains("/.."));
+        assert_eq!(row.contains(">"), tier == Tier::T0);
     }
     Ok(())
 }

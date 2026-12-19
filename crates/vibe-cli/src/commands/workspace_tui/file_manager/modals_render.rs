@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use FileManagerAction as A;
@@ -6,7 +7,10 @@ use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers a
 
 use crate::commands::tree::tui::{
     theme::Theme,
-    ui::{Window, hit_map::HitTarget},
+    ui::system::{
+        modal::{Modal as Frame, ModalBlock, ModalKind},
+        wrap,
+    },
 };
 use ops::{
     TransferKind,
@@ -144,6 +148,9 @@ impl FileManagerWidget {
             return (key == K::Enter && !cmd.trim().is_empty())
                 .then(|| A::RequestShellCmd(self.active_root().into(), cmd));
         }
+        if key == K::Enter && self.invalid_input().is_some() {
+            return None;
+        }
         let modal = std::mem::replace(&mut self.modal, Modal::None);
         if key == K::Esc {
             return None;
@@ -180,109 +187,161 @@ impl FileManagerWidget {
             _ => return None,
         }))
     }
-    pub(super) fn draw_dialog(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let choices = [
-            "[Overwrite]",
-            "[Skip]",
-            "[Overwrite all]",
-            "[Skip all]",
-            "[Abort]",
-        ];
-        let mut labels: &[&str] = &[];
-        let mut focus = 0;
-        let (title, text) = match &self.modal {
-            Modal::Conflict { path, selected, .. } => {
-                labels = &choices;
-                focus = *selected;
-                ("Destination exists", path.display().to_string())
-            }
-            Modal::None if self.transfer.is_some() => {
-                let Some(Transfer { state: s, .. }) = &self.transfer else {
-                    return;
-                };
-                labels = &["[Cancel (Esc)]"];
-                (
-                    "Transfer",
-                    format!(
-                        "Transferring ({} / {})",
-                        s.0.load(Relaxed),
-                        s.1.load(Relaxed)
+    fn invalid_input(&self) -> Option<&'static str> {
+        let l = self.lang;
+        let v = match &self.modal {
+            Modal::Rename(_, v)
+            | Modal::NewFile(v)
+            | Modal::Mkdir(v)
+            | Modal::CopyMove(_, CopyMoveDialog(_, v))
+            | Modal::Link(_, LinkModal(v, _)) => v,
+            Modal::Chmod(_, ChmodModal(v)) => {
+                return (!u32::from_str_radix(&v.value(), 8).is_ok_and(|n| n <= 0o7777)).then_some(
+                    l.tr(
+                        "Enter octal permissions (0000-7777)",
+                        "Укажите права от 0000 до 7777",
                     ),
-                )
-            }
-            Modal::CopyMove(_, CopyMoveDialog(TransferKind::Copy, v)) => ("Copy to:", v.display()),
-            Modal::CopyMove(_, CopyMoveDialog(_, v)) => ("Move to:", v.display()),
-            Modal::Rename(_, v) => ("Rename to:", v.display()),
-            Modal::NewFile(v) => ("New file:", v.display()),
-            Modal::Mkdir(v) => ("Directory name:", v.display()),
-            Modal::Chmod(_, ChmodModal(v)) => ("Chmod:", v.display()),
-            Modal::Link(_, LinkModal(v, hard)) => {
-                (if *hard { "Hardlink:" } else { "Symlink:" }, v.display())
-            }
-            _ => return,
-        };
-        self.hits.clear();
-        let r = Window::centered(
-            area,
-            buf,
-            title,
-            72.min(area.width),
-            5.min(area.height),
-            theme,
-        );
-        if r.is_empty() {
-            return;
-        }
-        let text = render::safe(&text);
-        let width = r.width as usize;
-        let mut start = 0;
-        if labels.is_empty() {
-            if let Some(cursor) = text.rfind('|') {
-                let mut cells = 1;
-                for (i, c) in text[..cursor].char_indices().rev() {
-                    cells += ratatui_core::text::Span::raw(&text[i..i + c.len_utf8()]).width();
-                    if cells > width {
-                        start = i + c.len_utf8();
-                        break;
-                    }
-                }
-            }
-            if r.height >= 3 {
-                buf.set_stringn(
-                    r.x,
-                    r.bottom() - 1,
-                    "[ Enter: OK ]   [ Esc: Cancel ]",
-                    width,
-                    theme.dim(),
                 );
             }
-        }
-        buf.set_stringn(r.x, r.y, &text[start..], width, theme.text());
-        if r.height < 2 {
-            return;
-        }
-        let mut x = r.x;
-        for (i, label) in labels.iter().enumerate() {
-            if x >= r.right() {
-                break;
+            _ => return None,
+        };
+        v.value()
+            .trim()
+            .is_empty()
+            .then_some(l.tr("Enter a path", "Укажите путь"))
+    }
+    pub(super) fn draw_dialog(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        use dialog::*;
+        use unicode_width::UnicodeWidthStr;
+        let l = self.lang;
+        let cancel = l.tr("Cancel", "Отмена");
+        let esc = (K::Esc, "Esc", cancel);
+        let (title, action, v) = match &self.modal {
+            Modal::Conflict { path, selected, .. } => {
+                let mut m = spec(
+                    ModalKind::Confirm,
+                    l.tr("Destination exists", "Файл уже существует"),
+                );
+                let text = render::safe(&path.display().to_string());
+                m.blocks.push(ModalBlock::Paragraph(&text));
+                m.buttons = [
+                    l.tr("Overwrite", "Заменить"),
+                    l.tr("Skip", "Пропустить"),
+                    l.tr("Overwrite all", "Заменить все"),
+                    l.tr("Skip all", "Пропустить все"),
+                    l.tr("Abort", "Прервать"),
+                ]
+                .map(button)
+                .into();
+                m.focused_button = *selected;
+                paint(
+                    area,
+                    buf,
+                    theme,
+                    &mut self.hits,
+                    m,
+                    &KEYS,
+                    &[(K::Enter, "Enter", l.tr("Choose", "Выбрать")), esc],
+                );
+                return;
             }
-            let width = (label.len() as u16).min(r.right() - x);
-            let style = if i == focus {
-                theme.selection()
-            } else {
-                theme.text()
-            };
-            buf.set_stringn(x, r.bottom() - 1, label, width as usize, style);
-            let key = if labels.len() == 1 { K::Esc } else { KEYS[i] };
-            self.hits.push(
-                Rect::new(x, r.bottom() - 1, width, 1),
-                HitTarget::Key(key, M::NONE),
-            );
-            x = x.saturating_add(width + 1);
+            Modal::None if self.transfer.is_some() => {
+                let s = &self.transfer.as_ref().unwrap().state;
+                let text = format!(
+                    "{} ({} / {})",
+                    l.tr("Transferring", "Передача файлов"),
+                    s.0.load(Relaxed),
+                    s.1.load(Relaxed)
+                );
+                let mut m = spec(ModalKind::Message, l.tr("Transfer", "Передача"));
+                m.blocks.push(ModalBlock::Paragraph(&text));
+                m.buttons.push(button(cancel));
+                m.focused_button = 0;
+                paint(area, buf, theme, &mut self.hits, m, &[K::Esc], &[esc]);
+                return;
+            }
+            Modal::CopyMove(_, CopyMoveDialog(TransferKind::Copy, v)) => (
+                l.tr("Copy to:", "Копировать в:"),
+                l.tr("Copy", "Копировать"),
+                v,
+            ),
+            Modal::CopyMove(_, CopyMoveDialog(_, v)) => (
+                l.tr("Move to:", "Переместить в:"),
+                l.tr("Move", "Переместить"),
+                v,
+            ),
+            Modal::Rename(_, v) => (
+                l.tr("Rename to:", "Новое имя:"),
+                l.tr("Rename", "Переименовать"),
+                v,
+            ),
+            Modal::NewFile(v) => (
+                l.tr("New file:", "Новый файл:"),
+                l.tr("Create file", "Создать файл"),
+                v,
+            ),
+            Modal::Mkdir(v) => (
+                l.tr("Directory name:", "Имя папки:"),
+                l.tr("Create folder", "Создать папку"),
+                v,
+            ),
+            Modal::Chmod(_, ChmodModal(v)) => (
+                l.tr("Chmod:", "Права:"),
+                l.tr("Apply permissions", "Изменить права"),
+                v,
+            ),
+            Modal::Link(_, LinkModal(v, hard)) => (
+                if *hard {
+                    l.tr("Hardlink:", "Жёсткая ссылка:")
+                } else {
+                    l.tr("Symlink:", "Символическая ссылка:")
+                },
+                l.tr("Create link", "Создать ссылку"),
+                v,
+            ),
+            _ => return,
+        };
+        let mut m = spec(ModalKind::Form, title);
+        m.max_width = 72;
+        let reason = self.invalid_input();
+        let mut submit = button(action);
+        submit.enabled = reason.is_none();
+        m.buttons = vec![submit, button(cancel)];
+        let label = if matches!(self.modal, Modal::Chmod(..)) {
+            l.tr("Mode", "Права")
+        } else {
+            l.tr("Path", "Путь")
+        };
+        let text = render::safe(&v.display());
+        let mut hints = vec![esc];
+        if reason.is_none() {
+            hints.insert(0, (K::Enter, "Enter", action));
         }
+        m.blocks
+            .push(ModalBlock::Fields(vec![field(label, &text, true)]));
+        if let Some(reason) = reason {
+            m.blocks.push(ModalBlock::Warning(reason));
+        }
+        let width =
+            (Frame::measure(area, &m, theme).body.width as usize).saturating_sub(label.width() + 6);
+        let cursor = render::safe(&v.0).len() + 1;
+        let shown = if text[..cursor].width() >= width {
+            wrap::truncate_head(&text[..cursor], width, theme.tier())
+        } else {
+            wrap::truncate_tail(&text, width, theme.tier())
+        };
+        m.blocks[0] = ModalBlock::Fields(vec![field(label, &shown, true)]);
+        paint(
+            area,
+            buf,
+            theme,
+            &mut self.hits,
+            m,
+            &[K::Enter, K::Esc],
+            &hints,
+        );
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,9 +381,8 @@ mod tests {
             &mut DirMetaCache::default(),
         );
         let dialog = screen(&mut w, Rect::new(0, 0, 80, 12));
-        let row = |y: usize| dialog.chars().skip(80 * y).take(80).collect::<String>();
-        assert!(row(5).contains("deep_tail_dir|"), "{dialog}");
-        assert!(row(7).contains("[ Enter: OK ]"));
+        assert!(dialog.contains("deep_tail_dir|"), "{dialog}");
+        assert!(dialog.contains("Enter: Copy"));
         Ok(())
     }
     fn screen(w: &mut FileManagerWidget, area: Rect) -> String {
@@ -422,7 +480,7 @@ mod tests {
             w.execute_transfer(plan, root.clone());
             assert!(w.captures() && draw(&mut w).contains("Transferring"));
             wait(&mut w, |w| matches!(w.modal, Modal::Conflict { .. }));
-            assert!(draw(&mut w).contains("[Overwrite]"));
+            assert!(draw(&mut w).contains("[ Overwrite ]"));
             assert!(matches!(
                 key(&mut w, K::F(1)),
                 Some(A::OpenSearchEverywhere)
@@ -442,9 +500,7 @@ mod tests {
         assert!(plan.0 == TransferKind::Move);
         w.execute_transfer(plan, root.clone());
         let frame = draw(&mut w);
-        let offset = frame[..frame.find("[Cancel (Esc)]").unwrap()]
-            .chars()
-            .count() as u16;
+        let offset = frame[..frame.find("[ Cancel ]").unwrap()].chars().count() as u16;
         let click = Event::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: offset % 90,

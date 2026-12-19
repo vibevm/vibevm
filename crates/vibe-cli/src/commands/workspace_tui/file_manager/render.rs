@@ -5,7 +5,10 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::{Role, Theme, worktree_color::WorktreeColorPolicy},
-        ui::{DangerModal, active_selection, hit_map::HitTarget},
+        ui::{
+            hit_map::HitTarget,
+            system::{cursor::*, hint_bar::*, wrap},
+        },
     },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -52,74 +55,6 @@ fn perms(mode: u32) -> String {
     }
     text
 }
-fn keybar_slots(lang: UiLang, keys: &[String; 10], width: u16) -> [(&'static str, u16); 10] {
-    use ratatui_core::text::Span;
-    let (primary, short) = match lang {
-        UiLang::En => (
-            [
-                "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn",
-                "Quit",
-            ],
-            [
-                "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Bar", "Quit",
-            ],
-        ),
-        UiLang::Ru => (
-            [
-                "Поиск",
-                "Меню",
-                "Просм",
-                "Правка",
-                "Копия",
-                "Перен",
-                "Папка",
-                "Удал",
-                "Верх",
-                "Выход",
-            ],
-            [
-                "Иск", "Меню", "Вид", "Прав", "Коп", "Пер", "Кат", "Уд", "Верх", "Вых",
-            ],
-        ),
-    };
-    let key_widths = keys.each_ref().map(|key| Span::raw(key.as_str()).width());
-    let available = usize::from(width).saturating_sub(key_widths.iter().sum());
-    let labels = [primary, short]
-        .into_iter()
-        .find(|labels| labels.iter().map(|&s| Span::raw(s).width()).sum::<usize>() <= available)
-        .unwrap_or([""; 10]);
-    // If even keys alone overflow, omit whole slots rather than split a key.
-    let mut remaining = usize::from(width);
-    let mut slots: [(_, u16); 10] = std::array::from_fn(|i| {
-        let needed = key_widths[i] + Span::raw(labels[i]).width();
-        if needed > remaining {
-            return ("", 0);
-        }
-        remaining -= needed;
-        (labels[i], needed as u16)
-    });
-    if remaining >= 9 {
-        for (_, width) in &mut slots[..9] {
-            if *width > 0 {
-                *width += 1;
-            }
-        }
-    }
-    // Reserve oversized cells first, sharing the rest evenly among shorter ones.
-    let mut order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-    order.sort_by_key(|&i| std::cmp::Reverse(slots[i].1));
-    let mut space = width;
-    let mut count = slots.iter().filter(|slot| slot.1 > 0).count() as u16;
-    for i in order {
-        if slots[i].1 == 0 {
-            break;
-        }
-        slots[i].1 = slots[i].1.max(space / count);
-        space -= slots[i].1;
-        count -= 1;
-    }
-    slots
-}
 impl FileManagerWidget {
     pub fn draw(
         &mut self,
@@ -136,33 +71,37 @@ impl FileManagerWidget {
             return;
         }
         if let Modal::Viewer(v) = &self.modal {
-            v.draw(area, buf, theme, &mut self.hits);
+            v.draw(area, buf, theme, &mut self.hits, lang);
             return;
         }
         if let Modal::Archive(browser) = &self.modal {
-            browser.draw(area, buf, theme, &mut self.hits);
+            browser.draw(area, buf, theme, &mut self.hits, lang);
             return;
         }
         if let Modal::Diff(d) = &self.modal {
-            d.draw(area, buf, theme, &mut self.hits);
+            d.draw(area, buf, theme, &mut self.hits, lang);
             return;
         }
         let g = theme.glyphs();
         let mut footer = match &self.modal {
             _ if self.cmdline_active => format!("$ {}", self.cmdline.display()),
             Modal::Chord => {
-                "q QuickView  i Info  d/z/D Compare  c Chmod  s Symlink  l Hardlink".into()
+                lang.tr("q QuickView  i Info  d/z/D Compare  c Chmod  s Symlink  l Hardlink","q Просмотр  i Сведения  d/z/D Сравнить  c Права  s Симв. ссылка  l Жёсткая ссылка").into()
             }
-            Modal::Filter => format!("Filter: {}", self.panes[self.focus].filter),
+            Modal::Filter => format!(
+                "{}: {}",
+                lang.tr("Filter", "Фильтр"),
+                self.panes[self.focus].filter
+            ),
             Modal::Name { kind, text } => format!(
                 "{}: {text}",
                 match *kind {
-                    b's' => "Quick Search",
-                    b'+' => "Select",
-                    _ => "Unselect",
+                    b's' => lang.tr("Quick Search", "Быстрый поиск"),
+                    b'+' => lang.tr("Select", "Выбрать"),
+                    _ => lang.tr("Unselect", "Снять выбор"),
                 }
             ),
-            Modal::Loading(_) => "Reading preview…".into(),
+            Modal::Loading(_) => lang.tr("Reading preview…", "Чтение файла…").into(),
             _ if self.op.is_some() => lang.tr("Working…", "Выполнение…").into(),
             _ if !self.status.is_empty() => {
                 if g.wt_stripe.is_ascii() {
@@ -171,7 +110,7 @@ impl FileManagerWidget {
                     self.status.clone()
                 }
             }
-            _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
+            _ if self.panes[self.focus].truncated => lang.tr("Listing limited to 4096 entries","Показаны только первые 4096 записей").into(),
             _ => String::new(),
         };
         let hint = self.slot_hint(area);
@@ -197,7 +136,6 @@ impl FileManagerWidget {
         let content = Rect::new(area.x, area.y, area.width, area.height - 1 - reserve);
         self.draw_ancestors(content, buf, theme);
         for (i, r) in self.slot_rects(content) {
-            let w = r.width;
             let Some(panel_view::Columns(cols, height)) = self.frame(i as usize, r, buf, theme)
             else {
                 continue;
@@ -217,7 +155,11 @@ impl FileManagerWidget {
                 let rect = Rect::new(
                     left,
                     area.y + 2 + (y % height) as u16,
-                    if brief { len } else { w - 2 },
+                    if brief {
+                        len
+                    } else {
+                        r.right() - left - (left - r.x)
+                    },
                     1,
                 );
                 self.hits.push(
@@ -233,8 +175,7 @@ impl FileManagerWidget {
                     Some(m) if m.is_symlink => theme.warning(),
                     Some(m) if m.executable && !dir => theme.success(),
                     Some(m) if m.readonly => theme.dim(),
-                    _ if *dir => theme.accent(),
-                    _ => theme.text(),
+                    _ => theme.panel_body(focused),
                 };
                 let mut prefix = String::new();
                 let mut branch = String::new();
@@ -258,18 +199,24 @@ impl FileManagerWidget {
                     }
                 }
                 let mark = if pane.marks.contains(path) { '*' } else { ' ' };
-                if pane.cursor == idx && self.focus == i as usize {
-                    style = if focused {
-                        active_selection(theme)
+                let selected = pane.cursor == idx;
+                if selected {
+                    let state = if focused {
+                        CursorState::Active
                     } else {
-                        theme.row_selection()
+                        CursorState::Inactive
                     };
-                    buf.set_style(rect, style);
+                    paint_row_bg(rect, state, theme, buf);
+                    style = if focused {
+                        theme.cursor_active()
+                    } else {
+                        theme.cursor_inactive()
+                    };
                 }
-                let cursor = if pane.cursor == idx && focused {
-                    '>'
+                let cursor = if selected && focused && theme.tier().uses_ascii_frames() {
+                    ">"
                 } else {
-                    ' '
+                    " "
                 };
                 let parent = idx == 0
                     && pane.filter.is_empty()
@@ -286,7 +233,7 @@ impl FileManagerWidget {
                     safe(&path.file_name().unwrap_or_default().to_string_lossy())
                 };
                 let label = if parent {
-                    "/..".into()
+                    format!("{cursor}/..")
                 } else {
                     format!(
                         "{cursor}{mark}{prefix}{name}{}{branch}",
@@ -304,129 +251,175 @@ impl FileManagerWidget {
                     }
                     let value = match (col, meta) {
                         ("Name", _) => label.clone(),
-                        ("Size", _) if parent => "UP-DIR".into(),
+                        ("Size", _) if parent => lang.tr("UP-DIR", "НАВЕРХ").into(),
                         ("Size", _) if *dir => self
                             .dir_sizes
                             .get(path)
-                            .map_or_else(|| "<DIR>".into(), |&n| size(n)),
+                            .map_or_else(|| lang.tr("<DIR>", "<ПАПКА>").into(), |&n| size(n)),
                         ("Size", Some(m)) => size(m.size),
                         ("MTime", Some(m)) => mtime(m.mtime_secs),
                         ("Perms", Some(m)) => perms(m.unix_mode),
                         ("Lnk", Some(m)) => m.nlink.to_string(),
                         _ => String::new(),
                     };
-                    buf.set_stringn(cx, rect.y, value, cw as usize, style);
+                    let offset = if matches!(col, "Size" | "MTime") {
+                        cw.saturating_sub(ratatui_core::text::Span::raw(&value).width() as u16)
+                    } else {
+                        0
+                    };
+                    buf.set_stringn(cx + offset, rect.y, value, cw as usize, style);
                 }
             }
         }
-        use crate::commands::tree::tui::ui::{KeyBar, KeyCap, Window};
+
         use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
         let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
         let shortcuts = [
             "search", "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
         ]
         .map(|id| self.shortcut(id));
-        let mut x = bar.x;
-        for (i, (label, width)) in keybar_slots(lang, &shortcuts, bar.width)
-            .into_iter()
+        let labels = match lang {
+            UiLang::En => [
+                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands",
+                "Quit",
+            ],
+            UiLang::Ru => [
+                "Поиск",
+                "Меню",
+                "Просмотр",
+                "Правка",
+                "Копировать",
+                "Перенести",
+                "Папка",
+                "Удалить",
+                "Команды",
+                "Выход",
+            ],
+        };
+        let mut hints: Vec<_> = shortcuts
+            .iter()
             .enumerate()
-        {
-            if width == 0 {
-                continue;
-            }
-            let items = [KeyCap {
-                num: &shortcuts[i],
-                label,
-                target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
-                enabled: true,
-            }];
-            let slot = Rect::new(x, bar.y, width, 1);
-            KeyBar { items: &items }.render(slot, buf, theme, Some(&mut self.hits));
-            x += width;
+            .map(|(i, key)| HintEntry {
+                key: if key == "—" { "" } else { key },
+                label: labels[i],
+                priority: [0, 7, 1, 2, 3, 5, 4, 6, 8, 9][i],
+                is_help: false,
+            })
+            .collect();
+        hints.push(HintEntry {
+            key: "?",
+            label: lang.tr("Help", "Справка"),
+            priority: 0,
+            is_help: true,
+        });
+        for item in HintBar::paint(bar, &hints, false, theme, buf) {
+            let key = if item.original_index == 10 {
+                KeyCode::Char('?')
+            } else {
+                KeyCode::F(item.original_index as u8 + 1)
+            };
+            self.hits.push(
+                Rect::new(item.x, bar.y, item.width, 1),
+                HitTarget::Key(key, KeyModifiers::NONE),
+            );
         }
         if !footer.is_empty() && area.height >= 2 {
             buf.set_stringn(
                 area.x,
                 bar.y - 1,
-                safe(&footer),
+                wrap::display(&safe(&footer), theme.tier()),
                 area.width as usize,
                 theme.status_bar(),
             );
         }
         self.draw_dialog(area, buf, theme);
         if let Modal::Panelize(panelize) = &self.modal {
-            panelize.draw(area, buf, theme);
+            panelize.draw(area, buf, theme, &mut self.hits, lang);
         }
         if let Modal::Find(find) = &self.modal {
             self.hits.clear();
-            find.draw(area, buf, theme, &mut self.hits);
+            find.draw(area, buf, theme, &mut self.hits, lang);
         }
-        if let Modal::Menu(tab, row, paths) = &self.modal {
-            if *tab == 8 {
-                super::super::slot_engine::actions::draw_action_menu(
-                    area,
-                    buf,
-                    theme,
-                    lang,
-                    lang.tr("Actions · Files", "Действия · Файлы"),
-                    Default::default(),
-                    *row,
-                );
-                return;
-            }
-            let mut labels = menu::labels_for_lang(*tab, paths, lang);
-            if *tab < 6 {
-                for label in &mut labels {
-                    let id = match label.as_str() {
-                        "RenMov" => "move",
-                        "Hardlink" => "link",
-                        "QuickView" => "preview",
-                        "Compare" => "quick.compare",
-                        "DiffPair" => "diff",
-                        "View" | "Edit" | "Copy" | "Mkdir" | "Delete" | "Chmod" | "Symlink"
-                        | "History" | "Hotlist" | "Refresh" | "Info" | "Find" | "Panelize"
-                        | "Hidden" | "Agent" => &label.to_ascii_lowercase(),
-                        _ => continue,
-                    };
-                    *label = format!("{label}  {}", self.shortcut(id));
-                }
-            }
-            let title = if *tab < 5 {
-                format!("Left File Command Options Right | {}", menu::TITLES[*tab])
-            } else {
-                menu::TITLES[*tab].into()
-            };
-            let inner = Window::centered(
-                area,
-                buf,
-                title,
-                50.min(area.width),
-                (labels.len() + 2).min(area.height as usize) as u16,
-                theme,
-            );
-            let start = (row + 1).saturating_sub(inner.height as usize);
-            for (y, label) in labels
-                .iter()
-                .skip(start)
-                .take(inner.height as usize)
-                .enumerate()
+        self.draw_overlay(area, buf, theme);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::tree::tui::{
+        settings::{TreeSettings, ui_prefs::read_ui_prefs},
+        theme::{PaletteName, Tier},
+    };
+    fn draw(w: &mut FileManagerWidget, t: &Theme) -> Buffer {
+        let area = Rect::new(0, 0, 120, 24);
+        let mut b = Buffer::empty(area);
+        let prefs = TreeSettings::new().load();
+        w.draw(
+            area,
+            &mut b,
+            t,
+            &read_ui_prefs(&prefs).1.into(),
+            &DirMetaCache::default(),
+            UiLang::Ru,
+        );
+        b
+    }
+    fn text(b: &Buffer) -> String {
+        b.content.iter().map(|c| c.symbol()).collect()
+    }
+    #[test]
+    fn remembered_cursor_is_calm_and_only_mono_has_pointer() {
+        let mut w = FileManagerWidget::new(
+            FileManagerMode::DualPane,
+            "/left".into(),
+            Some("/right".into()),
+        );
+        for p in &mut w.panes {
+            p.update(vec![(p.root.join("a"), false)], false);
+            p.view = pane::PaneViewMode::Long;
+        }
+        for tier in [Tier::T0, Tier::T3] {
+            let t = Theme::new(PaletteName::MisanthropicDark, tier);
+            let b = draw(&mut w, &t);
+            let frame = text(&b);
+            for header in ["Имя", "Размер", "Изменён", "Права", "Ссылки", "НАВЕРХ"]
             {
-                buf.set_stringn(
-                    inner.x,
-                    inner.y + y as u16,
-                    safe(label),
-                    inner.width as usize,
-                    if y + start == *row {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
-                );
+                assert!(frame.contains(header), "{header}");
+            }
+            assert_eq!(b[(2, 3)].symbol() == ">", tier == Tier::T0);
+            assert_ne!(b[(62, 3)].symbol(), ">");
+            for x in 2..58 {
+                assert_eq!(Some(b[(x, 3)].bg), t.cursor_active().bg);
+                assert_eq!(Some(b[(x + 60, 3)].bg), t.cursor_inactive().bg);
             }
         }
-        if let Modal::Danger(paths, flight, state) = &self.modal {
-            let (title, items, summary) = history_ux::dialog(paths, flight, lang);
-            DangerModal::new(title, items, summary, lang).render(area, buf, theme, state)
+    }
+    #[test]
+    fn russian_mono_chrome_and_empty_prompt() {
+        let mut w = FileManagerWidget::new(FileManagerMode::SinglePane, "/files".into(), None);
+        let t = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+        w.menu(5);
+        let frame = text(&draw(&mut w, &t));
+        for s in [
+            "Меню пользователя",
+            "Просмотр",
+            "Правка",
+            "Агент",
+            "Обновить",
+            "Слот",
+        ] {
+            assert!(frame.contains(s), "{s}");
         }
+        w.modal = Modal::Mkdir(Prompt::new(String::new()));
+        let frame = text(&draw(&mut w, &t));
+        assert!(frame.contains("Укажите путь") && !frame.contains("Enter:"));
+        w.modal = Modal::Viewer(viewer::Viewer::from_bytes("a".into(), b"abc".to_vec()));
+        let frame = text(&draw(&mut w, &t));
+        for s in ["Стр.", "[ТЕКСТ]", "Перенос", "Поиск", "Закрыть", " | "]
+        {
+            assert!(frame.contains(s), "{s}");
+        }
+        assert!(!frame.contains("·"));
     }
 }

@@ -105,7 +105,7 @@ impl FileManagerWidget {
 }
 
 #[cfg(test)]
-fn check_bar(lang: UiLang, width: u16, rebound: bool, labels: [&str; 10]) {
+fn check_bar(lang: UiLang, width: u16, rebound: bool) {
     use crate::commands::tree::tui::{
         settings::{TreeSettings, ui_prefs::read_ui_prefs},
         ui::hit_map::HitTarget,
@@ -140,83 +140,55 @@ fn check_bar(lang: UiLang, width: u16, rebound: bool, labels: [&str; 10]) {
         lang,
     );
     let y = area.bottom() - 1;
-    let mut x = area.x;
-    for (i, key) in keys.iter().enumerate() {
-        let text = format!("{key}{}", labels[i]);
-        for ch in text.chars() {
-            assert!(x < area.right());
-            assert_eq!(buf[(x, y)].symbol(), ch.to_string(), "{text} at {x}");
-            assert!(
-                matches!(w.hits.hit(x,y), Some(HitTarget::Key(K::F(n), _)) if n.to_owned() == i as u8 + 1)
-            );
-            x += 1;
-        }
-        while x < area.right() && buf[(x, y)].symbol() == " " {
-            assert!(
-                matches!(w.hits.hit(x,y), Some(HitTarget::Key(K::F(n), _)) if n.to_owned() == i as u8 + 1)
-            );
-            x += 1;
-        }
-    }
-    assert_eq!(x, area.right());
-    assert!(w.hits.hit(x, y).is_none());
-}
-
-#[cfg(test)]
-#[test]
-fn english_keybar_keeps_rebound_keys_and_words_whole() {
-    for width in [80, 120] {
-        check_bar(
-            UiLang::En,
-            width,
-            true,
-            [
-                "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn",
-                "Quit",
-            ],
-        );
-    }
-    check_bar(
-        UiLang::En,
-        62,
-        true,
-        [
-            "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Bar", "Quit",
+    let labels = match lang {
+        UiLang::En => [
+            "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands", "Quit",
         ],
+        UiLang::Ru => [
+            "Поиск",
+            "Меню",
+            "Просмотр",
+            "Правка",
+            "Копировать",
+            "Перенести",
+            "Папка",
+            "Удалить",
+            "Команды",
+            "Выход",
+        ],
+    };
+    let line: String = (area.x..area.right())
+        .map(|x| buf[(x, y)].symbol())
+        .collect();
+    assert!(
+        line.starts_with(&format!("{}: {}", keys[0], labels[0])) && line.contains("?: "),
+        "{line}"
     );
-}
-
-#[cfg(test)]
-#[test]
-fn russian_keybar_uses_whole_labels_with_default_and_rebound_keys() {
-    for rebound in [false, true] {
-        for width in [80, 120] {
-            check_bar(
-                UiLang::Ru,
-                width,
-                rebound,
-                [
-                    "Поиск",
-                    "Меню",
-                    "Просм",
-                    "Правка",
-                    "Копия",
-                    "Перен",
-                    "Папка",
-                    "Удал",
-                    "Верх",
-                    "Выход",
-                ],
+    for (i, key) in keys.iter().enumerate() {
+        let Some(start) = line.find(&format!("{key}: ")) else {
+            assert!(i != 6 || width < 120);
+            continue;
+        };
+        let expected = format!("{key}: {}", labels[i]);
+        assert!(line[start..].starts_with(&expected), "{line}");
+        let x = area.x + line[..start].chars().count() as u16;
+        for col in x..x + expected.chars().count() as u16 {
+            assert!(
+                matches!(w.hits.hit(col,y),Some(HitTarget::Key(K::F(n),_)) if n.to_owned()==i as u8+1)
             );
         }
-        check_bar(
-            UiLang::Ru,
-            60,
-            rebound,
-            [
-                "Иск", "Меню", "Вид", "Прав", "Коп", "Пер", "Кат", "Уд", "Верх", "Вых",
-            ],
-        );
+    }
+    assert!(w.hits.hit(area.right(), y).is_none());
+}
+#[cfg(test)]
+#[test]
+fn live_hints_are_whole_and_clickable() {
+    for lang in [UiLang::Ru, UiLang::En] {
+        for width in [64, 80, 120, 160] {
+            for rebound in [true, false] {
+                check_bar(lang, width, rebound);
+            }
+        }
     }
 }
 
@@ -260,7 +232,7 @@ fn mkdir_rebind_updates_bar_menu_and_input_without_remapping_menu_commands() {
         );
     };
     let bar = draw(&mut w);
-    assert!(bar.contains("Alt+MMkdir") && !bar.contains("F7"));
+    assert!(bar.contains("Alt+M: Mkdir") && !bar.contains("F7"));
     press(&mut w, K::F(7), M::NONE);
     assert!(!w.captures());
     press(&mut w, K::Char('m'), M::ALT);

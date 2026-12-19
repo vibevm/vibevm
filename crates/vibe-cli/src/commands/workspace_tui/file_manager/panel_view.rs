@@ -18,29 +18,23 @@ impl FileManagerWidget {
         }
         let focused = self.host_focused && self.focus == i;
         let ascii = t.tier().uses_ascii_frames();
-        let [tl, tr, bl, br, h, v, join, bottom, line] = if ascii {
-            ["+", "+", "+", "+", "-", "|", "+", "+", "|"]
-        } else if focused {
-            ["╔", "╗", "╚", "╝", "═", "║", "┴", "╧", "│"]
-        } else {
-            ["┌", "┐", "└", "┘", "─", "│", "┴", "┴", "│"]
-        };
-        let (x, y, w, end) = (r.x + 1, r.y, r.width - 2, r.bottom() - 1);
-        let style = if focused { t.accent() } else { t.border() };
-        let rule = h.repeat(w as usize);
-        b.set_string(r.x, y, format!("{tl}{rule}{tr}"), style);
-        b.set_string(r.x, end, format!("{bl}{rule}{br}"), style);
-        for row in y + 1..end {
-            b.set_string(r.x, row, v, style);
-            b.set_string(x + w, row, v, style);
-        }
+        use crate::commands::tree::tui::ui::system::{panel::Panel, table::*};
+        let inner = Panel::paint(r, "", focused, t, b);
+        let (x, y, w, end) = (
+            inner.x.max(r.x + 1),
+            r.y,
+            inner.width.min(r.width - 2),
+            r.bottom() - 1,
+        );
+        let style = t.panel_title(focused);
+        let lang = self.lang;
         if i != self.focus
             && let Some(kind) = self.preview
         {
             let p = &self.panes[self.focus];
             let (title, text) = if kind == 'q' {
                 (
-                    "Quick View",
+                    lang.tr("Quick View", "Быстрый просмотр"),
                     self.quick
                         .as_ref()
                         .filter(|v| p.selected().is_some_and(|r| r.0 == v.0))
@@ -49,7 +43,7 @@ impl FileManagerWidget {
                 )
             } else {
                 (
-                    "Info",
+                    lang.tr("Info", "Сведения"),
                     p.selected()
                         .map(|(path, _)| {
                             format!(
@@ -61,75 +55,62 @@ impl FileManagerWidget {
                         .unwrap_or_default(),
                 )
             };
-            b.set_stringn(x, y, title, w as usize, t.title());
+            b.set_stringn(x, y, title, w as usize, style);
             Paragraph::new(text).render(Rect::new(x, y + 1, w, r.height - 2), b);
             return None;
         }
         let p = &mut self.panes[i];
-        let columns = match p.view {
-            Long if w >= 46 => vec![
-                ("Perms", 10),
-                ("Lnk", 3),
-                ("Size", 7),
-                ("MTime", 16),
-                ("Name", w - 40),
-            ],
-            Brief if w >= 12 => vec![("Name", w / 2), ("Name", w - w / 2 - 1)],
-            _ if w >= 38 => vec![("Name", w - 26), ("Size", 8), ("MTime", 16)],
-            _ if w >= 17 => vec![("Name", w - 9), ("Size", 8)],
-            _ => vec![("Name", w)],
-        };
-        let has_mini = r.height >= 10;
-        let height = (r.height - 3 - 2 * u16::from(has_mini)) as usize;
-        let divider = end - 2 * u16::from(has_mini);
-        if has_mini {
-            let (l, dash, r) = if ascii {
-                ("+", "-", "+")
-            } else if focused {
-                ("╟", "─", "╢")
-            } else {
-                ("├", "─", "┤")
-            };
-            b.set_string(
-                x - 1,
-                divider,
-                format!("{l}{}{r}", dash.repeat(w as usize)),
-                style,
-            );
-        }
-        p.page = height * if p.view == Brief && w >= 12 { 2 } else { 1 };
-        let mut cols = Vec::new();
-        let mut left = x;
-        let hit = |index| HitTarget::ToggleRow {
-            pane: i as u8,
-            index,
-        };
-        for (name, width) in columns {
-            if left > x {
-                b.set_string(
-                    left - 1,
-                    divider,
-                    if has_mini { join } else { bottom },
-                    style,
-                );
-                for row in y + 1..divider {
-                    b.set_string(left - 1, row, line, style);
-                }
-            }
-            let arrow = match (format!("{:?}", p.sort) == name, ascii, p.sort_rev) {
+        let col = |id: &'static str, ru: &'static str, min, drop_rank| {
+            let arrow = match (format!("{:?}", p.sort) == id, ascii, p.sort_rev) {
                 (false, _, _) => "",
                 (_, true, true) => "v",
                 (_, true, false) => "^",
                 (_, _, true) => "▼",
                 _ => "▲",
             };
-            b.set_stringn(
-                left,
-                y + 1,
-                format!("{name}{arrow}"),
-                width as usize,
-                t.header(),
-            );
+            TableCol {
+                id,
+                title: format!("{}{arrow}", lang.tr(id, ru)),
+                min,
+                weight: u16::from(id == "Name"),
+                align: if matches!(id, "Size" | "MTime") {
+                    TableAlign::Right
+                } else {
+                    TableAlign::Left
+                },
+                truncate: TruncateMode::Tail,
+                drop_rank,
+            }
+        };
+        let mut columns = vec![col("Name", "Имя", 7, None)];
+        let brief = p.view == Brief && w >= 12;
+        if brief {
+            columns.push(col("Name", "Имя", 7, None));
+        } else {
+            columns.extend([
+                col("Size", "Размер", 8, Some(3)),
+                col("MTime", "Изменён", 16, Some(2)),
+            ]);
+            if p.view == Long {
+                columns.extend([
+                    col("Perms", "Права", 10, Some(1)),
+                    col("Lnk", "Ссылки", 6, Some(0)),
+                ]);
+            }
+        }
+        let has_mini = r.height >= 10;
+        let height = (r.height - 3 - u16::from(has_mini)) as usize;
+        p.page = height * if brief { 2 } else { 1 };
+        let geom = TableGeometry::plan(w, &columns);
+        paint_table_header(Rect::new(x, y + 1, w, 1), &geom, &columns, t, b);
+        let mut cols = Vec::new();
+        let hit = |index| HitTarget::ToggleRow {
+            pane: i as u8,
+            index,
+        };
+        for span in geom.columns {
+            let name = columns[span.index].id;
+            let (left, width) = (x + span.x, span.width);
             let index = match name {
                 "Size" => 3,
                 "MTime" => 4,
@@ -137,15 +118,18 @@ impl FileManagerWidget {
             };
             self.hits.push(Rect::new(left, y + 1, width, 1), hit(index));
             cols.push((left, width, name));
-            left += width + 1;
         }
-        let badge = if focused { t.selection() } else { t.dim() };
+        let badge = style;
         let mut label = safe(&p.root.display().to_string());
         if !p.filter.is_empty() {
             label = format!("[{}] {label}", safe(&p.filter));
         }
         if p.panelized {
-            label = format!("[Panelized: {}] {label}", p.rows.len());
+            label = format!(
+                "[{}: {}] {label}",
+                lang.tr("Panelized", "Выборка"),
+                p.rows.len()
+            );
         }
         if w >= 6 {
             for (n, (start, key)) in [(x, "[^]"), (x + w - 3, "[v]")].into_iter().enumerate() {
@@ -158,7 +142,7 @@ impl FileManagerWidget {
         }
         if has_mini {
             let status = if p.up() {
-                self.lang.tr("UP-DIR", "Вверх").into()
+                self.lang.tr("UP-DIR", "НАВЕРХ").into()
             } else if !p.marks.is_empty() {
                 match self.lang {
                     UiLang::Ru => format!("Отмечено: {}", p.marks.len()),
@@ -176,7 +160,7 @@ impl FileManagerWidget {
                     })
                     .unwrap_or_default()
             };
-            b.set_stringn(x, end - 1, status, w as usize, t.dim());
+            b.set_stringn(x, end - 1, status, w as usize, t.context_muted());
         }
         Some(Columns(cols, height))
     }

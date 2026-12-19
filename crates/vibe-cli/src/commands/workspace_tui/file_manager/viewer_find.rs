@@ -1,7 +1,8 @@
+#![deny(unsafe_code)]
 //! A fresh receiver per search keeps stale matches out of a restarted modal.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::ui::system::modal::ListRow;
 use std::{
     path::PathBuf,
     sync::{
@@ -162,25 +163,70 @@ impl FindFileModal {
         }
         FindOutcome::Stay
     }
-    #[rustfmt::skip]
-    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, h: &mut HitMap) {
-        let state = if self.running() { "searching..." } else { "Tab: field  Enter: search/chdir" };
-        let title = format!(" Find File ({}) {state} ", self.results.len());
-        let a = Window::centered(area,b,title,area.width.min(92),area.height.min(26),t);
-        if a.height < 3 || a.width == 0 { return; }
-        for (i,label) in ["Name", "Content"].iter().enumerate() {
-            let style = if i==self.focus { t.selection() } else { t.surface() };
-            let value = sanitize(&self.fields[i]);
-            b.set_stringn(a.x,a.y+i as u16,format!("{label}: {value}"),a.width as usize,style);
+    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, h: &mut HitMap, l: UiLang) {
+        let title = format!(
+            "{} ({}) {}",
+            l.tr("Find File", "Найти файл"),
+            self.results.len(),
+            if self.running() {
+                l.tr("searching...", "поиск...")
+            } else {
+                ""
+            }
+        );
+        let mut m = dialog::spec(ModalKind::Form, &title);
+        let labels = [l.tr("Name", "Имя"), l.tr("Content", "Содержимое")];
+        m.blocks.push(ModalBlock::Fields(
+            self.fields
+                .iter()
+                .enumerate()
+                .map(|(i, v)| dialog::field(labels[i], v, self.focus == i))
+                .collect(),
+        ));
+        let count = usize::from(area.height.min(26).saturating_sub(9)).max(1);
+        let start = (self.cursor + 1).saturating_sub(count);
+        let lines: Vec<_> = self
+            .results
+            .iter()
+            .skip(start)
+            .take(count)
+            .map(|(p, n)| {
+                let name = p.strip_prefix(&self.root).unwrap_or(p).display();
+                sanitize(&n.map_or_else(|| name.to_string(), |n| format!("{name}:{n}")))
+            })
+            .collect();
+        m.blocks.push(ModalBlock::ListRows(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, label)| ListRow {
+                    label,
+                    active: i + start == self.cursor,
+                })
+                .collect(),
+        ));
+        let find = l.tr("Find", "Найти");
+        let mut hints = vec![
+            (
+                K::Enter,
+                "Enter",
+                if self.results.is_empty() {
+                    find
+                } else {
+                    l.tr("Open folder", "Открыть папку")
+                },
+            ),
+            (K::Esc, "Esc", l.tr("Cancel", "Отмена")),
+            (K::Tab, "Tab", l.tr("Field", "Поле")),
+            (K::F(7), "F7", find),
+        ];
+        if !self.results.is_empty() {
+            hints.extend([
+                (K::F(3), "F3", l.tr("View", "Просмотр")),
+                (K::F(4), "F4", l.tr("Edit", "Правка")),
+                (K::F(5), "F5", l.tr("Panelize", "Выборка")),
+            ]);
         }
-        let height = a.height as usize-3;
-        let offset = (self.cursor+1).saturating_sub(height);
-        for (i,(p,n)) in self.results.iter().enumerate().skip(offset).take(height) {
-            let name = p.strip_prefix(&self.root).unwrap_or(p).display();
-            let text = n.map_or_else(|| name.to_string(), |n| format!("{name}:{n}"));
-            let style = if i==self.cursor { t.selection() } else { t.surface() };
-            b.set_stringn(a.x,a.y+2+(i-offset) as u16,sanitize(&text),a.width as usize,style);
-        }
-        bar(a,b,t,h,[("3","View"),("4","Edit"),("5","Panelize"),("7","Find"),("10","Cancel")]);
+        dialog::paint(area, b, t, h, m, &[], &hints);
     }
 }

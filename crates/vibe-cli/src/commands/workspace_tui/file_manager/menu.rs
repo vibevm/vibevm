@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{
     super::tui_store::TuiStoreLayout,
@@ -74,6 +75,9 @@ impl FileManagerWidget {
             return None;
         };
         let items = labels(*tab, paths);
+        if items.is_empty() && key != K::Esc {
+            return None;
+        }
         match key {
             K::Left | K::Right if *tab < 5 => {
                 *tab = (*tab + if key == K::Left { 4 } else { 1 }) % 5;

@@ -1,19 +1,13 @@
 #![deny(unsafe_code)]
 use super::{Buffer, Event, Rect, Theme, UiLang};
-use crate::commands::tree::tui::{
-    theme::Tier,
-    ui::{
-        active_selection,
-        editor::{EncodeError, EncodingInfo, Eol, OpenClass, encoding},
-        modal_frame::{MODAL_BUTTON_GAP, ModalAir, popup_size},
-        window::Window,
-    },
+use crate::commands::tree::tui::ui::{
+    editor::{EncodeError, EncodingInfo, Eol, OpenClass, encoding},
+    system::modal::*,
 };
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEventKind, MouseButton, MouseEventKind,
 };
 use std::{io::Read, path::Path};
-use unicode_width::UnicodeWidthStr;
 
 pub(super) fn handle_prompt(
     prompt: &mut Option<usize>,
@@ -66,61 +60,32 @@ pub(super) fn draw_prompt(
         "{} {name}?",
         lang.tr("Save changes to", "Сохранить изменения в")
     );
-    let mut labels = [
-        lang.tr("[ Save ]", "[ Сохранить ]"),
-        lang.tr("[ Discard ]", "[ Не сохранять ]"),
-        lang.tr("[ Cancel ]", "[ Отмена ]"),
-    ]
-    .map(str::to_owned);
-    let ascii = theme.tier() == Tier::T0;
-    if ascii {
-        labels[selected].insert_str(0, "> ");
-    }
-    let total = labels.iter().map(|s| s.width() as u16).sum::<u16>();
-    let cols = (total + 2 * MODAL_BUTTON_GAP).max(body.width().min(u16::MAX as usize) as u16);
-    let (w, h) = popup_size(
-        area,
-        cols,
-        2,
-        1,
-        36.min(area.width),
-        area.width,
-        4.min(area.height),
-        area.height,
-    );
-    let inner = Window::centered(area, buf, title, w, h, theme);
-    let air = ModalAir::for_inner(inner, 2, 1, cols);
-    let content = air.content_rect(inner);
-    if content.is_empty() {
-        return;
-    }
-    if content.height > 1 {
-        buf.set_stringn(
-            content.x,
-            content.y,
-            body,
-            content.width.into(),
-            theme.modal_surface(),
-        );
-    }
-    let gap = if total + 2 * MODAL_BUTTON_GAP <= content.width {
-        MODAL_BUTTON_GAP
-    } else {
-        2
+    let spec = ModalSpec {
+        kind: ModalKind::Confirm,
+        title: title.trim(),
+        blocks: vec![ModalBlock::Paragraph(&body)],
+        buttons: [
+            lang.tr("Save", "Сохранить"),
+            lang.tr("Discard", "Не сохранять"),
+            lang.tr("Cancel", "Отмена"),
+        ]
+        .into_iter()
+        .map(|label| ModalButton {
+            label,
+            enabled: true,
+            destructive: false,
+        })
+        .collect(),
+        focused_button: selected,
+        max_width: 80,
+        max_height: area.height,
+        hint_entries: vec![],
     };
-    let mut x = content.x + content.width.saturating_sub(total + 2 * gap) / 2;
-    let y = content.bottom() - 1;
-    for (i, label) in labels.iter().enumerate() {
-        if x >= content.right() {
-            break;
-        }
-        let mut style = theme.modal_surface();
-        if i == selected && !ascii {
-            style = style.patch(active_selection(theme));
-        }
-        let (end, _) = buf.set_stringn(x, y, label, (content.right() - x).into(), style);
-        buttons[i] = Rect::new(x, y, end - x, 1);
-        x = end.saturating_add(gap);
+    for (out, r) in buttons
+        .iter_mut()
+        .zip(Modal::paint(area, &spec, theme, buf).buttons)
+    {
+        *out = r;
     }
 }
 

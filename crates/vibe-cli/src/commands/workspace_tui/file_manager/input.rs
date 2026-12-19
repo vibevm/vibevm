@@ -142,6 +142,14 @@ impl FileManagerWidget {
         if k.kind != KeyEventKind::Press {
             return None;
         }
+        if k.code == K::Char('?')
+            && k.modifiers.is_empty()
+            && (!self.captures()
+                || matches!(self.modal, Modal::Diff(_) | Modal::Archive(_))
+                || matches!(&self.modal,Modal::Viewer(v) if !v.prompting()))
+        {
+            return Some(A::DispatchShellKey(k.code, M::NONE));
+        }
         if k.code == K::F(1) {
             return Some(A::OpenSearchEverywhere);
         }

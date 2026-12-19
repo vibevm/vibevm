@@ -64,10 +64,25 @@ pub(super) fn dialog(
         }
     } else {
         let n = flight.total_files;
-        if ru {
-            format!("Перед удалением сохраним в локальную историю: {n}")
+        if n == 0 {
+            lang.tr(
+                "Nothing will be saved to Local History",
+                "В локальную историю ничего не будет сохранено",
+            )
+            .into()
+        } else if ru {
+            let noun = match (n % 100, n % 10) {
+                (11..=14, _) => "файлов",
+                (_, 1) => "файл",
+                (_, 2..=4) => "файла",
+                _ => "файлов",
+            };
+            format!("Перед удалением сохраним в локальную историю: {n} {noun}")
         } else {
-            format!("Saved to Local History before deletion: {n}")
+            format!(
+                "Saved to Local History before deletion: {n} {}",
+                if n == 1 { "file" } else { "files" }
+            )
         }
     };
     (title, items, summary)

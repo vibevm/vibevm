@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Read-only bounded panelize presets and guarded saved filters.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -269,63 +270,83 @@ impl PanelizeModal {
         area: ratatui_core::layout::Rect,
         buf: &mut ratatui_core::buffer::Buffer,
         theme: &crate::commands::tree::tui::theme::Theme,
+        h: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+        l: UiLang,
     ) {
-        let inner = crate::commands::tree::tui::ui::Window::centered(
-            area,
-            buf,
-            "Panelize — Enter: apply  s: save  Del: delete  Esc: close",
-            area.width.min(90),
-            area.height.min(20),
-            theme,
+        use crate::commands::tree::tui::ui::system::modal::{ListRow, ModalBlock, ModalKind};
+        let mut m = dialog::spec(
+            if self.fields.is_some() {
+                ModalKind::Form
+            } else {
+                ModalKind::List
+            },
+            l.tr("Panelize", "Выборка"),
         );
-        let labels: Vec<String> = if let Some(fields) = &self.fields {
-            ["Name", "Glob (* and ?)", "Minimum bytes (optional)"]
-                .iter()
-                .zip(fields)
-                .map(|(n, v)| format!("{n}: {v}"))
-                .collect()
+        let mut hints = vec![(K::Esc, "Esc", l.tr("Cancel", "Отмена"))];
+        let labels;
+        if let Some(fields) = &self.fields {
+            let names = [
+                l.tr("Name", "Имя"),
+                l.tr("Glob (* and ?)", "Маска (* и ?)"),
+                l.tr("Minimum bytes (optional)", "Минимум байт (необязательно)"),
+            ];
+            m.blocks.push(ModalBlock::Fields(
+                fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| dialog::field(names[i], v, self.field == i))
+                    .collect(),
+            ));
+            let reason = if fields[0].trim().is_empty() || fields[1].is_empty() {
+                Some(l.tr("Name and glob are required", "Укажите имя и маску"))
+            } else if !fields[2].is_empty() && fields[2].parse::<u64>().is_err() {
+                Some(l.tr("Invalid size", "Неверный размер"))
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                m.blocks.push(ModalBlock::Warning(reason));
+            } else {
+                hints.insert(0, (K::Enter, "Enter", l.tr("Save", "Сохранить")));
+            }
+            hints.push((K::Tab, "Tab", l.tr("Field", "Поле")));
         } else {
-            PRESETS
-                .iter()
-                .map(|s| s.to_string())
-                .chain(self.saved.iter().map(|f| f.name.clone()))
-                .collect()
-        };
-        let selected = if self.fields.is_some() {
-            self.field
-        } else {
-            self.cursor
-        };
-        let height = inner.height.saturating_sub(1) as usize;
-        let offset = (selected + 1).saturating_sub(height);
-        for (row, (i, text)) in labels
-            .iter()
-            .enumerate()
-            .skip(offset)
-            .take(height)
-            .enumerate()
-        {
-            buf.set_stringn(
-                inner.x,
-                inner.y + row as u16,
-                render::safe(text),
-                inner.width as usize,
-                if i == selected {
-                    theme.selection()
-                } else {
-                    theme.surface()
-                },
-            );
+            let presets = match l {
+                UiLang::En => PRESETS,
+                UiLang::Ru => [
+                    "Изменённые в Git",
+                    "Неотслеживаемые в Git",
+                    "Большие файлы (>1 МиБ)",
+                    "Исходники Rust (*.rs)",
+                ],
+            };
+            labels = presets
+                .into_iter()
+                .map(String::from)
+                .chain(self.saved.iter().map(|f| render::safe(&f.name)))
+                .collect::<Vec<_>>();
+            m.blocks.push(ModalBlock::ListRows(
+                labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| ListRow {
+                        label,
+                        active: i == self.cursor,
+                    })
+                    .collect(),
+            ));
+            hints.extend([
+                (K::Enter, "Enter", l.tr("Apply", "Применить")),
+                (K::Char('s'), "s", l.tr("Save", "Сохранить")),
+            ]);
+            if self.cursor >= 4 {
+                hints.push((K::Delete, "Del", l.tr("Delete", "Удалить")));
+            }
         }
-        if inner.height > 0 {
-            buf.set_stringn(
-                inner.x,
-                inner.bottom() - 1,
-                render::safe(&self.error),
-                inner.width as usize,
-                theme.danger(),
-            );
+        if !self.error.is_empty() {
+            m.blocks.push(ModalBlock::Warning(&self.error));
         }
+        dialog::paint(area, buf, theme, h, m, &[], &hints);
     }
 }
 impl FileManagerWidget {

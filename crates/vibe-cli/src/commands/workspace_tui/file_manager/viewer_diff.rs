@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use sha2::{Digest, Sha256};
@@ -118,7 +119,7 @@ impl DiffViewer {
         }
         false
     }
-    pub fn draw(&self,a:Rect,b:&mut Buffer,t:&Theme,h:&mut HitMap){
+    pub fn draw(&self,a:Rect,b:&mut Buffer,t:&Theme,h:&mut HitMap,l:UiLang){
         self.last_height.set(a.height.saturating_sub(1).max(1) as usize);
         if a.is_empty(){return;}
         let visible=self.rows.iter().enumerate().skip(self.top).filter(|(i,_)| self.visible(*i));
@@ -126,7 +127,7 @@ impl DiffViewer {
             let style=match s.as_bytes()[0] {b'+'=>t.success(),b'-'=>t.danger(),_=>t.text()};
             b.set_stringn(a.x,y,s,a.width as usize,style);
         }
-        bar(a,b,t,h,[("2","Full"),("6","Prev"),("7","Next"),("10","Quit")]);
+        bar(a,b,t,h,l,[("2",l.tr("Full","Полностью")),("6",l.tr("Prev","Назад")),("7",l.tr("Next","Далее")),("10",l.tr("Close","Закрыть"))]);
     }
 }
 

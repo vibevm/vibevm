@@ -79,9 +79,6 @@ fn point(
             (spec.max_p95_ms, spec.max_nav_bytes)
         }
         Page => (16., 8192),
-        // Designer follow-up: dual-pane Files repaints 20,069 B at baseline.
-        // Restore 10 KiB when vwt-ui-system unifies Files FlexTable/PanelFrame.
-        Tab(Screen::Branches, Screen::Files) => (16., 20480),
         Modal | Tab(_, _) => (16., 10240),
         Message => (8., 450),
         Ghost => (1., 0),

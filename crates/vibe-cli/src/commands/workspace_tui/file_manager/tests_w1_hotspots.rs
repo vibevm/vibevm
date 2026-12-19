@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::theme::Theme;
 use crate::commands::workspace_tui::{commit::CommitScreenState, log::LogScreenState};
@@ -64,7 +65,7 @@ fn w1_viewer_uses_precomputed_line_starts_and_diff_viewer_supports_paging() {
     let area = Rect::new(0, 0, 80, 20);
     let mut buf = Buffer::empty(area);
     let mut hits = HitMap::default();
-    viewer.draw(area, &mut buf, &Theme::default(), &mut hits);
+    viewer.draw(area, &mut buf, &Theme::default(), &mut hits, UiLang::En);
     let rendered: String = (0..20)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
         .map(|(x, y)| buf[(x, y)].symbol())
@@ -82,7 +83,7 @@ fn w1_viewer_uses_precomputed_line_starts_and_diff_viewer_supports_paging() {
     std::fs::write(&left, a).unwrap();
     std::fs::write(&right, b).unwrap();
     let mut diff = viewer::viewer_diff::DiffViewer::open(&left, &right).unwrap();
-    diff.draw(area, &mut buf, &Theme::default(), &mut hits);
+    diff.draw(area, &mut buf, &Theme::default(), &mut hits, UiLang::En);
     assert_eq!(diff.top_for_test(), 0);
     let _ = diff.handle_key(KeyEvent::new(K::PageDown, M::NONE));
     assert!(

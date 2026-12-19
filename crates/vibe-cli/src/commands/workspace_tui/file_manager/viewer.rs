@@ -1,4 +1,6 @@
-//! A preview owns only its bounded text and scroll offset, never the pane cursor.
+#![deny(unsafe_code)]
+use super::{UiLang, dialog};
+// A preview owns only its bounded text and scroll offset, never the pane cursor.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use anyhow::{Result, ensure};
 use std::{fs, io::Read, path::Path, sync::mpsc};
@@ -21,8 +23,12 @@ mod viewer_tests;
 use crate::commands::tree::tui::{
     theme::Theme,
     ui::{
-        KeyBar, KeyCap,
         hit_map::{HitMap, HitTarget},
+        system::{
+            hint_bar::*,
+            modal::{ModalBlock, ModalKind},
+            wrap,
+        },
     },
 };
 use ratatui_core::{
@@ -361,47 +367,15 @@ impl Viewer {
         false
     }
     #[rustfmt::skip]
+    pub(super) fn prompting(&self)->bool{self.prompt.is_some()}
+    #[rustfmt::skip]
     pub fn wheel(&mut self,k:MouseEventKind){
         match k { MouseEventKind::ScrollUp=>self.scroll_by(-3), MouseEventKind::ScrollDown=>self.scroll_by(3), _=>{} }
     }
-    #[rustfmt::skip]
-    pub fn draw(&self,a:Rect,b:&mut Buffer,t:&Theme,h:&mut HitMap){
-        if a.height<2 || a.width==0 {return;}
-        let (p,n)=(self.pos(),self.first+self.scroll as u64);
-        let status=match &self.prompt {
-            Some((goto,s))=>format!("{}: {}",if *goto {"Goto line/0x"}else{"Search"},sanitize(s)),
-            None=>format!("{} · {p}/{} B · Ln {n} · {}% · [{}{}{}]",self.title,self.total,
-                p.saturating_mul(100)/self.total.max(1),if self.hex_mode{"HEX"}else{"TEXT"},
-                if self.wrap{" WRAP"}else{""},if self.lines{" LN"}else{""})
-        };
-        b.set_stringn(a.x,a.y,status,a.width as usize,t.status_bar());
-        let text=self.line_starts.get(self.scroll as usize).map_or("",|&start| &self.text[start..]);
-        let rows=text.lines().take(a.height as usize).enumerate().map(|(i,s)|{
-            let mut spans=Vec::new();
-            if self.lines { spans.push(Span::styled(format!("{:6} ",n+i as u64),t.editor_gutter())); }
-            let mut start=0;
-            if !self.query.is_empty(){
-                for (j,m) in s.match_indices(&self.query){
-                    spans.push(Span::raw(&s[start..j]));
-                    spans.push(Span::styled(m,t.selection()));
-                    start=j+m.len();
-                }
-            }
-            spans.push(Span::raw(&s[start..]));
-            Line::from(spans)
-        }).collect::<Vec<_>>();
-        let mut body=Paragraph::new(rows).style(t.panel());
-        if self.wrap {body=body.wrap(Wrap{trim:false});}
-        body.render(Rect::new(a.x,a.y+1,a.width,a.height-2),b);
-        bar(a,b,t,h,[("2","Wrap"),("4","Hex"),("5","Goto"),("7","Search"),("8","Lines"),("10","Quit")]);
-    }
 }
-#[rustfmt::skip]
-fn bar<const N:usize>(a:Rect,b:&mut Buffer,t:&Theme,h:&mut HitMap,keys:[(&str,&str);N]){
-    let items=keys.map(|(num,label)|KeyCap{num,label,enabled:true,target:Some(HitTarget::Pane(num.parse().unwrap_or(0)))});
-    KeyBar{items:&items}.render(Rect::new(a.x,a.bottom()-1,a.width,1),b,t,Some(h));
-}
-
+#[path = "viewer_render.rs"]
+mod viewer_render;
+use viewer_render::bar;
 fn sanitize(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text.chars();

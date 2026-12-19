@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod compare_nodes;
+mod dialog;
 mod history_ux;
 mod hotlist;
 mod input;

@@ -104,9 +104,18 @@ impl FileManagerWidget {
         }
         let plan = slot_engine::columns::plan_columns(area, self.tree_columns, self.focus);
         if !plan.dual_pane {
-            format!("{}: switch slot", self.shortcut("pane"))
+            format!(
+                "{}: {}",
+                self.shortcut("pane"),
+                self.lang.tr("switch slot", "сменить слот")
+            )
         } else if self.columns_mode && plan.clamped {
-            format!("Cols {}→{}", plan.requested_columns, plan.effective_columns)
+            format!(
+                "{} {}→{}",
+                self.lang.tr("Cols", "Столбцы"),
+                plan.requested_columns,
+                plan.effective_columns
+            )
         } else {
             String::new()
         }

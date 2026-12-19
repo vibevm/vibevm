@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use anyhow::Result;
@@ -338,10 +339,17 @@ fn vfs4_single_pane_mouse_targets_and_literal_filter() {
     } else {
         "│"
     };
-    for (name, x) in [("Name", 33), ("Name", 30), ("Perms", 11)] {
-        assert_eq!(buf[(1, 1)].symbol(), &name[..1]);
+    for columns in [
+        ["Name", "Size", "MTime"],
+        ["Name", "Name", "Name"],
+        ["Name", "Perms", "MTime"],
+    ] {
+        let header: String = (2..58).map(|x| buf[(x, 1)].symbol()).collect();
+        for name in columns {
+            assert!(header.contains(name), "{header}");
+        }
         for y in 1..6 {
-            assert_eq!(buf[(x, y)].symbol(), rule);
+            assert!((1..59).all(|x| buf[(x, y)].symbol() != rule));
         }
         press(&mut w, K::Char('t'), M::ALT);
         buf.reset();
@@ -503,7 +511,7 @@ fn mc_b1_archive_guarded_extract_find_panelize_options_md_and_mc_frame() -> Resu
     let prefs = settings.load();
     let theme = settings.theme(&prefs);
     let draw = |w: &mut FileManagerWidget| {
-        let area = Rect::new(0, 0, 100, 14);
+        let area = Rect::new(0, 0, 120, 14);
         let mut buf = Buffer::empty(area);
         w.draw(
             area,
@@ -514,20 +522,21 @@ fn mc_b1_archive_guarded_extract_find_panelize_options_md_and_mc_frame() -> Resu
             UiLang::En,
         );
         (0..14)
-            .map(|y| (0..50).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .map(|y| (0..60).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
     };
     w.status.clear();
     let rows = draw(&mut w);
     assert!(rows[0].contains("[Panelized: 1]"));
     assert!(rows[2].contains("/.."));
-    let (l, j, r, v) = if theme.tier().uses_ascii_frames() {
-        ("+", "+", "+", "|")
+    let side = if theme.tier().uses_ascii_frames() {
+        '|'
     } else {
-        ("╟", "┴", "╢", "│")
+        '│'
     };
-    assert!(rows[10].starts_with(l) && rows[10].ends_with(r) && rows[10].contains(j));
-    assert!(!rows[11].chars().skip(1).take(48).any(|c| v.starts_with(c)));
+    for row in &rows[1..12] {
+        assert_eq!(row.matches(side).count(), 2, "{row}");
+    }
     key(&mut w, K::Backspace);
     assert!(!w.panes[0].panelized);
     assert_eq!(w.active_root(), left.path());
