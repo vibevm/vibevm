@@ -104,14 +104,11 @@ impl SourceEditor {
             let eol = doc.eol().label();
             let sep = if theme.tier() == Tier::T0 { "|" } else { "·" };
             let status = format!(
-                "{language} {sep} {} {sep} {eol} {sep} {} {} {sep} {} {}, {} {}",
+                "{language} {sep} {} {sep} {eol} {sep} {} {} {sep} {}",
                 doc.encoding().encoding.name(),
                 doc.len_lines(),
-                line_unit(self.lang, doc.len_lines()),
-                self.lang.tr("Ln", "Стр."),
-                pos.line + 1,
-                self.lang.tr("Col", "Кол."),
-                pos.col + 1
+                self.lang.line_unit(doc.len_lines()),
+                self.lang.editor_location(pos.line + 1, pos.col + 1)
             );
             let status = truncate_left(&status, area.width.into(), theme.tier());
             row(buf, area, body.bottom(), &status, theme.panel());

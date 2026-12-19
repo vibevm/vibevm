@@ -15,6 +15,27 @@ use ratatui_core::{
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
 use vibe_registry::spot::markdown::TelegramIssueKind;
 
+impl UiLang {
+    pub(crate) fn editor_location(self, line: usize, col: usize) -> String {
+        format!(
+            "{} {line}, {} {col}",
+            self.tr("Ln", "Стр."),
+            self.tr("Col", "Кол.")
+        )
+    }
+    pub(crate) fn line_unit(self, n: usize) -> &'static str {
+        if matches!(self, UiLang::En) {
+            return if n == 1 { "line" } else { "lines" };
+        }
+        match (n % 100, n % 10) {
+            (11..=14, _) => "строк",
+            (_, 1) => "строка",
+            (_, 2..=4) => "строки",
+            _ => "строк",
+        }
+    }
+}
+
 fn column(area: Rect, mode: EditorWidthMode, column_width: u16) -> Rect {
     // Leave margins when possible, never sacrifice the last 56 usable columns.
     let width = match mode {
@@ -279,7 +300,7 @@ impl MarkdownEditor {
                 format!(
                     "{} {} {sep} {} {} {sep} {} {}",
                     self.line_count(),
-                    l.tr("lines", "стр."),
+                    l.line_unit(self.line_count()),
                     self.metrics.word_count(),
                     l.tr("words", "слов"),
                     self.metrics.char_count(&self.doc),
@@ -291,17 +312,20 @@ impl MarkdownEditor {
                 spans.push(Span::styled(format!(" / {limit}"), theme.dim()));
             }
         }
-        spans.push(Span::styled(format!(" {sep} {}", self.title), theme.dim()));
-        spans.push(Span::styled(
+        let position = Span::styled(
             format!(
-                "   {} {}, {} {}",
-                l.tr("Ln", "Стр."),
-                self.cursor_row + 1,
-                l.tr("Col", "Стлб."),
-                self.cursor_col + 1
+                "   {}",
+                l.editor_location(self.cursor_row + 1, self.cursor_col + 1)
             ),
             theme.status_value(),
-        ));
+        );
+        let used = spans.iter().map(Span::width).sum::<usize>() + position.width() + 3;
+        let room = usize::from(area.width).saturating_sub(used);
+        if room > 0 {
+            let title = super::super::system::wrap::truncate_tail(&self.title, room, theme.tier());
+            spans.push(Span::styled(format!(" {sep} {title}"), theme.dim()));
+        }
+        spans.push(position);
         if let Some(text) = hint
             && area.height > 2
         {

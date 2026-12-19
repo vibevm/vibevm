@@ -547,22 +547,10 @@ mod source_editor_polish_tests;
 #[cfg(test)]
 #[path = "w2_editor_fixes_tests.rs"]
 mod w2_editor_fixes_tests;
-fn line_unit(lang: UiLang, n: usize) -> &'static str {
-    if matches!(lang, UiLang::En) {
-        return if n == 1 { "line" } else { "lines" };
-    }
-    match (n % 100, n % 10) {
-        (11..=14, _) => "строк",
-        (_, 1) => "строка",
-        (_, 2..=4) => "строки",
-        _ => "строк",
-    }
-}
-
 #[test]
 fn russian_line_units() {
     assert_eq!(
-        [1, 2, 5, 11, 21].map(|n| line_unit(UiLang::Ru, n)),
+        [1, 2, 5, 11, 21].map(|n| UiLang::Ru.line_unit(n)),
         ["строка", "строки", "строк", "строк", "строка"]
     );
 }

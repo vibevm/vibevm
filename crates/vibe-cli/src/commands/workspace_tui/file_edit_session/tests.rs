@@ -182,3 +182,41 @@ fn f4_on_markdown_opens_builtin_editor_saves_atomically_and_guards_dirty_close()
     }
     Ok(())
 }
+
+#[test]
+fn source_editor_and_markdown_editor_match_zen_location() -> Result<()> {
+    for lang in [UiLang::Ru, UiLang::En] {
+        for md in [false, true] {
+            let tmp = tempfile::tempdir()?;
+            let path = tmp.path().join(if md { "README.md" } else { "route.rs" });
+            fs::write(&path, ["text"; 12].join("\n"))?;
+            let mut app = WorkspaceApp::new(Screen::Files, None, tmp.path().into(), None, true);
+            app.lang = lang;
+            let pos = EditorPosition {
+                line: 2,
+                col: 0,
+                scroll_top: 0,
+                view_mode: 0,
+            };
+            assert!(app.install_editor(Origin::Files, path, Some(pos), md, false));
+            for zen in [false, true] {
+                if zen {
+                    app.toggle_editor_zen(std::time::Instant::now());
+                }
+                let area = Rect::new(0, 0, 64, 24);
+                let mut buf = Buffer::empty(area);
+                app.draw_edit(area, &mut buf);
+                let y = if zen { 23 } else { 22 };
+                let row = (0..64).map(|x| buf[(x, y)].symbol()).collect::<String>();
+                assert!(
+                    row.contains(lang.tr("Ln 3, Col 1", "Стр. 3, Кол. 1")),
+                    "{row}"
+                );
+                if !zen {
+                    assert!(row.contains(lang.tr("12 lines", "12 строк")), "{row}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
