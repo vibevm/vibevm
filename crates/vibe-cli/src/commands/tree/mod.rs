@@ -140,7 +140,7 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
                     tree,
                     offline,
                     if simple {
-                        super::workspace_tui::ShellMode::Zen
+                        super::workspace_tui::ShellMode::FullScreen
                     } else {
                         super::files::shell_mode(ui_mode)
                     },
@@ -166,7 +166,7 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
                     tree,
                     offline,
                     if simple {
-                        super::workspace_tui::ShellMode::Zen
+                        super::workspace_tui::ShellMode::FullScreen
                     } else {
                         super::files::shell_mode(ui_mode)
                     },

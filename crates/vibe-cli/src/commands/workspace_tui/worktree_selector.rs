@@ -233,7 +233,7 @@ mod tests {
         app.worktrees.wtw5_seed_family(root)?;
         app.worktree_prefs.family_mode = true;
         app.worktree_prefs.default_view = WorktreeViewMode::Treemap;
-        for mode in [ShellMode::Full, ShellMode::Zen] {
+        for mode in [ShellMode::Full, ShellMode::FullScreen] {
             app.mode = mode;
             let snap = snapshot_headless(&mut app, 120, 30, &[])?;
             assert!(snap.matches("Select for agent").count() == 2);

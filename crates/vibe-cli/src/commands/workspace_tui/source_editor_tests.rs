@@ -49,6 +49,8 @@ fn f4_opens_source_editor_persists_minimap_toggle_nav_stack_and_history_sink() {
         minimap_width: MinimapWidthPref::Normal,
         minimap_visible: true,
         prefer_external: false,
+        column_width: 78,
+        zen_focus_dim: false,
     });
 
     // Binary file is refused by built-in source editor with clear notice.
@@ -125,6 +127,8 @@ fn source_editor_f9_menu_find_goto_and_render_t3_t0() {
             minimap_width: MinimapWidthPref::Normal,
             minimap_visible: true,
             prefer_external: false,
+            column_width: 78,
+            zen_focus_dim: false,
         },
         false,
     );
@@ -182,6 +186,8 @@ impl Default for EditorPrefs {
             minimap_width: MinimapWidthPref::Normal,
             minimap_visible: true,
             prefer_external: false,
+            column_width: 78,
+            zen_focus_dim: false,
         }
     }
 }

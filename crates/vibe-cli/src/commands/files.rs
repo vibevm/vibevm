@@ -79,7 +79,7 @@ pub(super) fn worktrees(path: &Path, mode: UiLaunchMode, offline: bool) -> Resul
 }
 pub(super) fn shell_mode(mode: UiLaunchMode) -> ShellMode {
     if mode == UiLaunchMode::Zen {
-        ShellMode::Zen
+        ShellMode::FullScreen
     } else {
         ShellMode::Full
     }

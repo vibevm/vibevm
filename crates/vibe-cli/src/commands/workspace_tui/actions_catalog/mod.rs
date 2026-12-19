@@ -116,7 +116,8 @@ impl WorkspaceActionBundle {
         let synonyms = match (group, id) {
             ("core", "search") => "palette палитра поиск",
             ("core", "shortcuts") => "help hotkeys справка сочетания",
-            ("core", "zen") => "fullscreen полноэкранный",
+            ("core", "zen") => "workspace fullscreen полный экран полноэкранный",
+            (_, "toggle.zen") => "editor zen дзен редактора",
             ("vibe.prefs", "keyboard.probe") => "diagnostics диагностика",
             ("vibe.prefs", "keyboard.assistant") => "layout раскладка",
             _ => "",

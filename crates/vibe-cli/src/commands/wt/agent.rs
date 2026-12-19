@@ -58,7 +58,7 @@ fn selector_backend(explicit: Option<UiLaunchMode>, resolved: UiLaunchMode) -> O
     match explicit.unwrap_or(resolved) {
         UiLaunchMode::Simple => None,
         UiLaunchMode::Full if explicit.is_some() => Some(ShellMode::Full),
-        _ => Some(ShellMode::Zen),
+        _ => Some(ShellMode::FullScreen),
     }
 }
 
@@ -68,10 +68,13 @@ fn wtw5_backend_precedence() {
     for default in [Simple, Full, Zen] {
         assert_eq!(selector_backend(Some(Simple), default), None);
         assert_eq!(selector_backend(Some(Full), default), Some(ShellMode::Full));
-        assert_eq!(selector_backend(Some(Zen), default), Some(ShellMode::Zen));
+        assert_eq!(
+            selector_backend(Some(Zen), default),
+            Some(ShellMode::FullScreen)
+        );
         assert_eq!(
             selector_backend(None, default),
-            (default != Simple).then_some(ShellMode::Zen)
+            (default != Simple).then_some(ShellMode::FullScreen)
         );
     }
 }

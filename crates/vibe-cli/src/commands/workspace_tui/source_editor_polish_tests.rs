@@ -91,6 +91,8 @@ fn source_editor_unified_keys_surface_fill_chrome_and_f9_menu_scrim() {
             minimap_width: MinimapWidthPref::Normal,
             minimap_visible: true,
             prefer_external: false,
+            column_width: 78,
+            zen_focus_dim: false,
         },
         false,
     );

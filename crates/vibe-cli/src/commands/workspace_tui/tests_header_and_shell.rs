@@ -98,7 +98,7 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
     for width in [0, 1, 9, 40, 63, 80, 100, 120] {
         let _ = header(&mut a, width);
     }
-    a.mode = ShellMode::Zen;
+    a.mode = ShellMode::FullScreen;
     assert_eq!(a.chrome_height(), 0);
 }
 #[test]

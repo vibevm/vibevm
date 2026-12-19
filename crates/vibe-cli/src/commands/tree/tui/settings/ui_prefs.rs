@@ -13,6 +13,7 @@ use vibe_settings::{
     schema::{KeyMeta, KeyType, Schema, SchemaError, Scope},
 };
 
+pub const ZEN_FOCUS_DIM: &str = "vibe.editor.zen-focus-dim";
 pub const EDITOR_MINIMAP_STYLE: &str = "vibe.editor.minimap-style";
 pub const EDITOR_MINIMAP_WIDTH: &str = "vibe.editor.minimap-width";
 pub const EDITOR_MINIMAP_VISIBLE: &str = "vibe.editor.minimap-visible";
@@ -101,6 +102,8 @@ pub struct EditorPrefs {
     pub minimap_width: MinimapWidthPref,
     pub minimap_visible: bool,
     pub prefer_external: bool,
+    pub column_width: u16,
+    pub zen_focus_dim: bool,
 }
 
 #[cfg_attr(not(test), allow(dead_code, reason = "Editor integration point"))]
@@ -115,6 +118,12 @@ pub fn read_editor_prefs(prefs: &ResolvedPrefs) -> EditorPrefs {
             .and_then(MinimapWidthPref::parse)
             .unwrap_or_default(),
         minimap_visible: flag(EDITOR_MINIMAP_VISIBLE).unwrap_or(true),
+        column_width: prefs
+            .get("vibe.editor.column-width")
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(78)
+            .clamp(40, 160) as u16,
+        zen_focus_dim: flag(ZEN_FOCUS_DIM).unwrap_or(false),
         prefer_external: flag(EDITOR_PREFER_EXTERNAL).unwrap_or(false),
     }
 }
@@ -189,6 +198,12 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
 
 pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (key, ty, default, description) in [
+        (
+            ZEN_FOCUS_DIM,
+            KeyType::Bool,
+            false.into(),
+            "Dim outside current paragraph in Zen / Приглушать текст вне текущего абзаца в дзен-режиме",
+        ),
         (
             EDITOR_MINIMAP_STYLE,
             KeyType::String,
@@ -338,6 +353,7 @@ pub(in crate::commands) fn set_editor_pref_key(
             key,
             EDITOR_MINIMAP_STYLE
                 | EDITOR_MINIMAP_WIDTH
+                | ZEN_FOCUS_DIM
                 | EDITOR_MINIMAP_VISIBLE
                 | EDITOR_PREFER_EXTERNAL
         ),

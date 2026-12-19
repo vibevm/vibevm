@@ -44,7 +44,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                     .map(|t| t.tree.project.self_coord.as_str()),
             );
         }
-        let content = if app.mode == super::ShellMode::Zen {
+        let content = if app.mode == super::ShellMode::FullScreen {
             area
         } else {
             let r = Layout::default()

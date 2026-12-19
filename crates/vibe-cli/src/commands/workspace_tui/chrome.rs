@@ -7,7 +7,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers as M};
 use screens::ScreenBlock;
 impl WorkspaceApp {
     pub(super) fn chrome_height(&self) -> u16 {
-        if self.mode == ShellMode::Zen {
+        if self.mode == ShellMode::FullScreen {
             0
         } else if self.active.block() == ScreenBlock::Projects {
             3

@@ -143,6 +143,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_keys(&[
             "vibe.editor.width",
             "vibe.editor.column-width",
+            "vibe.editor.zen-focus-dim",
             EDITOR_MINIMAP_STYLE,
             EDITOR_MINIMAP_WIDTH,
             EDITOR_MINIMAP_VISIBLE,
@@ -153,8 +154,8 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             "vibe.prefs.appearance.startup-mode",
             "Startup mode",
             l.tr(
-                "Choose full, zen or simple at startup.",
-                "Выбор режима full, zen или simple при запуске.",
+                "Choose how the workspace opens.",
+                "Выберите вид рабочей области при запуске.",
             ),
         )
         .with_weight(50)

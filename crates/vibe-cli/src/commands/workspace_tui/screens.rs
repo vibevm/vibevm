@@ -163,7 +163,7 @@ impl Screen {
 pub(crate) enum ShellMode {
     #[default]
     Full,
-    Zen,
+    FullScreen,
 }
 #[derive(Debug, Default)]
 pub(crate) enum NavIntent {

@@ -22,7 +22,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "search","Search Everywhere","Поиск везде","F1,Ctrl+P,Ctrl+Shift+P,DoubleShift",Safe;
     "shortcuts","Keyboard Shortcuts","Сочетания клавиш","?",Safe;
     "settings","Open Settings","Открыть настройки","F9",Safe;
-    "zen","Toggle Zen or Full mode","Переключить режим дзен или полный","F11,Ctrl+Shift+Z,Alt+Z,Alt+Shift+Z",Safe;
+    "zen","Toggle workspace full screen","Переключить полноэкранный режим рабочей области","F11,Ctrl+Shift+Z,Alt+Z,Alt+Shift+Z",Safe;
     "commit","Open Commit or focus message","Открыть коммит или перейти к сообщению","Ctrl+K",Safe;
     "subshell","Launch subshell","Открыть командную оболочку","Ctrl+O",Safe;
     }

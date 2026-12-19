@@ -7,11 +7,6 @@
 //! error renders an inline warning line under its control (§6); the focused
 //! field renders its provenance block under the control when the view is open
 //! (§5). The form owns the write layer and dirty status; the parent owns shortcuts.
-//!
-//! Every colour + glyph comes from [`Theme`] — no hardcoded literal, so a
-//! restyle touches only the theme. The text-field cursor is composed by building
-//! a fresh [`TextField`] with the focus flag set when the field is focused
-//! (render is pure — no mutation of the form's state).
 
 #![deny(unsafe_code)]
 
@@ -440,7 +435,9 @@ fn render_control(
                 {
                     spans.extend(samples);
                 } else {
-                    let label = if field.key == "vibe.tree.tier" {
+                    let label = if field.key == "vibe.ui.default_mode" {
+                        super::appearance::startup(option, lang)
+                    } else if field.key == "vibe.tree.tier" {
                         match option.as_str() {
                             "auto" => lang.tr("auto (detect)", "auto (авто)"),
                             "0" => lang.tr("0 · Mono", "0 · Монохром"),
@@ -536,6 +533,12 @@ fn short_label(path: &str, lang: UiLang) -> &str {
             return lang.tr("Prefer external editor", "Внешний редактор по умолчанию");
         }
         "vibe.editor.width" => return lang.tr("Editor width mode", "Режим ширины редактора"),
+        "vibe.editor.zen-focus-dim" => {
+            return lang.tr(
+                "Dim outside current paragraph in Zen",
+                "Приглушать текст вне текущего абзаца в дзен-режиме",
+            );
+        }
         "vibe.editor.column-width" => {
             return lang.tr("Editor column width", "Ширина центральной колонки");
         }

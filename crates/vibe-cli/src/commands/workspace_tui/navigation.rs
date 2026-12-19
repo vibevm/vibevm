@@ -163,8 +163,8 @@ impl WorkspaceApp {
     }
     pub(super) fn toggle_mode(&mut self) {
         self.mode = match self.mode {
-            ShellMode::Full => ShellMode::Zen,
-            ShellMode::Zen => ShellMode::Full,
+            ShellMode::Full => ShellMode::FullScreen,
+            ShellMode::FullScreen => ShellMode::Full,
         };
         self.mouse.invalidate()
     }
@@ -291,7 +291,7 @@ impl WorkspaceApp {
         self.active = target;
         if cross {
             self.mouse.invalidate();
-            if self.mode == ShellMode::Zen {
+            if self.mode == ShellMode::FullScreen {
                 self.mode = ShellMode::Full;
                 self.flash = Some(Toast::new(
                     self.lang

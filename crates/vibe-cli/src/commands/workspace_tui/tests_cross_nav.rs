@@ -54,7 +54,7 @@ fn wtw4_palette_resolves_checkouts_and_directories_without_losing_refused_querie
         path: dir.clone(),
         ..Default::default()
     });
-    app.mode = ShellMode::Zen;
+    app.mode = ShellMode::FullScreen;
     select(&mut app, &wt)?;
     let item = app.omni.search.selected_item().unwrap();
     assert!(item.title.contains('界'));
@@ -92,7 +92,7 @@ fn wtw4_palette_failed_project_and_unsupported_alternate_leave_context_intact() 
     let absent = root.join("absent");
     let mut app = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
     app.open_project_in_tree(&root)?;
-    app.mode = ShellMode::Zen;
+    app.mode = ShellMode::FullScreen;
     checkout(&mut app, &absent);
     let target = Target::Worktree {
         common_dir: absent.join(".git"),
@@ -102,7 +102,10 @@ fn wtw4_palette_failed_project_and_unsupported_alternate_leave_context_intact() 
     key(&mut app, KeyCode::Enter, M::ALT)?;
     assert_eq!(app.root, root);
     assert!(app.tree.is_some());
-    assert_eq!((app.active, app.mode), (Screen::Tree, ShellMode::Zen));
+    assert_eq!(
+        (app.active, app.mode),
+        (Screen::Tree, ShellMode::FullScreen)
+    );
     assert!(app.omni.search.is_open() && app.flash.is_some());
     let state = &mut app.omni.search;
     state.selected = state
@@ -112,7 +115,7 @@ fn wtw4_palette_failed_project_and_unsupported_alternate_leave_context_intact() 
         .unwrap();
     key(&mut app, KeyCode::Enter, M::ALT)?;
     assert!(app.omni.search.is_open());
-    assert_eq!(app.mode, ShellMode::Zen);
+    assert_eq!(app.mode, ShellMode::FullScreen);
     Ok(())
 }
 
@@ -201,7 +204,7 @@ fn wtw4_chrome_badge_breadcrumb_hits_and_bilingual_zen_shortcut() -> Result<()> 
     }
     key(&mut app, KeyCode::Char('5'), M::ALT)?;
     assert_eq!(app.worktrees.pending_focus(), Some(&focus));
-    for mode in [ShellMode::Full, ShellMode::Zen] {
+    for mode in [ShellMode::Full, ShellMode::FullScreen] {
         for letter in ['w', 'ц'] {
             app.active = Screen::Tree;
             app.mode = mode;

@@ -14,7 +14,7 @@ fn vfs3_twelve_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path
         )
     }
     let _ = shell::handle(&key(KeyCode::F(11)), &mut a)?;
-    assert_eq!(a.mode, ShellMode::Zen);
+    assert_eq!(a.mode, ShellMode::FullScreen);
     assert!(a.mouse.hits.hit(0, 0).is_none());
     assert!(
         !snapshot_headless(&mut a, 170, 25, &[])?
@@ -24,12 +24,12 @@ fn vfs3_twelve_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path
             .contains("5 Worktrees")
     );
     assert!(a.navigate(Screen::Repos, NavIntent::Plain));
-    assert_eq!(a.mode, ShellMode::Zen);
+    assert_eq!(a.mode, ShellMode::FullScreen);
     let root = a.root.clone();
     assert!(!a.navigate(Screen::Tree, NavIntent::OpenProject(root.join("missing"))));
     assert_eq!(
         (&a.root, a.active, a.mode),
-        (&root, Screen::Repos, ShellMode::Zen)
+        (&root, Screen::Repos, ShellMode::FullScreen)
     );
     assert!(a.navigate(
         Screen::Files,
@@ -58,7 +58,7 @@ fn vfs3_twelve_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path
     ));
     assert_eq!(
         (&a.root, a.active, a.mode),
-        (&root, Screen::Settings, ShellMode::Zen)
+        (&root, Screen::Settings, ShellMode::FullScreen)
     );
     assert_eq!(a.files.root(0), PathBuf::from("/left"));
     Ok(())
