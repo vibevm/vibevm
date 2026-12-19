@@ -496,3 +496,65 @@ fn w1c_syntax_release_probe() {
     let failures = super::syntax_rows::run_tier2_report();
     assert!(failures.is_empty(), "syntax violations: {failures:?}");
 }
+
+#[test]
+#[ignore = "release diff navigation latency and terminal traffic"]
+fn w2_diff_rust_t3_release_probe() {
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::{
+            theme::{PaletteName, Theme, Tier},
+            ui::diff::*,
+        },
+    };
+    let source = include_str!("../commit/diff_actions.rs");
+    let changed = source.replace("self.", "state.");
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    for view_mode in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
+        for page in [false, true] {
+            let mut bytes = vec![];
+            let mut times = vec![];
+            for _ in 0..30 {
+                let mut term = terminal();
+                let mut view = DiffViewState::new(
+                    DiffDocument::compare(source, &changed, WhitespaceMode::None, false),
+                    DiffPrefs {
+                        view_mode,
+                        context_lines: 50,
+                        ..Default::default()
+                    },
+                    Some(Path::new("diff_actions.rs")),
+                );
+                let mut draw = |v: &mut DiffViewState| {
+                    measure_draw(&mut term, |a, b| v.draw(a, true, UiLang::En, &theme, b))
+                };
+                draw(&mut view);
+                if page {
+                    for _ in 0..35 {
+                        view.down();
+                    }
+                    draw(&mut view);
+                }
+                let start = Instant::now();
+                if page {
+                    view.page_down();
+                } else {
+                    view.down();
+                }
+                let frame = draw(&mut view);
+                times.push(start.elapsed());
+                bytes.push(frame.ansi_bytes);
+                assert!(frame.sync_balanced);
+            }
+            times.sort();
+            bytes.sort();
+            let ms = times[28].as_secs_f64() * 1000.;
+            let ansi = bytes[28];
+            eprintln!("Rust T3 120x36 {view_mode:?} page={page}: p95 {ms:.3} ms / {ansi} B");
+            if !cfg!(debug_assertions) && (!page || view_mode == DiffViewMode::Unified) {
+                assert!(ms <= if page { 16. } else { 8. });
+                assert!(ansi <= if page { 8192 } else { 600 });
+            }
+        }
+    }
+}

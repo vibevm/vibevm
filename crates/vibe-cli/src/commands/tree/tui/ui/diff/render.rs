@@ -164,9 +164,8 @@ impl LinePainter<'_> {
             return;
         }
         let base = self.pal.line(kind);
-        if kind != DiffKind::Context {
-            self.buf.set_style(area, base);
-        }
+        // Style emitted code runs only. Tinting unused cells out to the viewport
+        // edge dirties large blank rectangles on every page transition.
         let mut run = String::new();
         let mut style = base;
         let mut x = area.x;
