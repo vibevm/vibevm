@@ -219,7 +219,11 @@ impl CommitScreenState {
                 )
             ),
         };
-        let hint = self.live_hint(hint, category);
+        let hint = if self.focus == CommitFocus::Diff && self.preview.is_none() {
+            self.diff_hint(lang)
+        } else {
+            self.live_hint(hint, category)
+        };
         let mut entries = hint_entries(&hint);
         let a = areas[3];
         entries.push(HintEntry {

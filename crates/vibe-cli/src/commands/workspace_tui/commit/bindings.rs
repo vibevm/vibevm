@@ -84,6 +84,37 @@ impl CommitScreenState {
         };
         format!("{label}  {key}")
     }
+    pub(super) fn diff_hint(&self, l: UiLang) -> String {
+        let zoom = if self.zoom {
+            l.tr("restore", "свернуть")
+        } else {
+            l.tr("zoom", "развернуть")
+        };
+        [
+            (
+                "vibe.commit.diff",
+                "stage.toggle",
+                "Space",
+                l.tr("select", "выбор"),
+            ),
+            ("vibe.diff", "mode.toggle", "v", l.tr("view", "вид")),
+            ("vibe.commit.diff", "zoom", "f", zoom),
+            ("vibe.diff", "revert.hunk", "u", l.tr("revert", "откат")),
+            (
+                "vibe.diff",
+                "revert.file",
+                "F8",
+                l.tr("⚠ Rollback", "⚠ Откат"),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(group, id, key, label)| {
+            let key = self.keys.label(group, id, key);
+            (key != "—").then(|| format!("{key}: {label}"))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
     pub(super) fn live_hint(&self, hint: String, category: Option<u8>) -> String {
         if self.overlay.is_some() {
             return hint;

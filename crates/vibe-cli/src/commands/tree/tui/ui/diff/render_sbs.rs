@@ -3,7 +3,8 @@ use super::{render::LinePainter, *};
 fn number(n: Option<usize>) -> String {
     match n {
         Some(n) if n > 99999 => "#####".into(),
-        Some(n) => format!("{n:>5}"),
+        Some(n) if n >= 10000 => n.to_string(),
+        Some(n) => format!("{n:>4} "),
         None => "     ".into(),
     }
 }

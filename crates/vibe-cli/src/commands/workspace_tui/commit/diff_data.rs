@@ -161,7 +161,7 @@ impl CommitScreenState {
                 self.overlay = Some(Overlay::RevertError(format!(
                     "{}: {}",
                     lang.tr("Why", "Причина"),
-                    clean_text(&e)
+                    revert_reason(&e, lang)
                 )))
             }
             Ok(receipt) => {
@@ -251,4 +251,61 @@ impl CommitScreenState {
         }
         view.attach_selection_overlay(overlay);
     }
+}
+
+// The domain error can contain nested diagnostic wrappers and spec references.
+// Keep those out of the interactive recovery dialog.
+fn revert_reason(error: &str, l: UiLang) -> String {
+    let cause = error
+        .split("; supply a valid value")
+        .next()
+        .unwrap_or_default()
+        .split("spec://")
+        .next()
+        .unwrap_or_default()
+        .rsplit("`: ")
+        .next()
+        .unwrap_or_default()
+        .trim_matches([' ', '(']);
+    let lower = cause.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    if has(&["disabled"]) {
+        l.tr(
+            "Local History is disabled in settings.",
+            "Локальная история отключена в настройках.",
+        )
+    } else if has(&["excluded", "too large", "ineligible"]) {
+        l.tr(
+            "This file is excluded from Local History.",
+            "Файл исключён из локальной истории.",
+        )
+    } else if has(&["file changed since diff"]) {
+        l.tr(
+            "The file changed after the diff was loaded.",
+            "Файл изменился после загрузки сравнения.",
+        )
+    } else if has(&[
+        "permission denied",
+        "read-only",
+        "write",
+        "i/o",
+        "no space",
+        "os error",
+    ]) {
+        l.tr(
+            "Cannot write to Local History storage.",
+            "Не удалось записать данные в хранилище локальной истории.",
+        )
+    } else if cause.is_empty()
+        || cause.contains("invalid `")
+        || cause.contains("supply a valid value")
+    {
+        l.tr(
+            "Could not verify the saved revision.",
+            "Не удалось проверить сохранённую версию.",
+        )
+    } else {
+        return clean_text(cause).chars().take(140).collect();
+    }
+    .into()
 }

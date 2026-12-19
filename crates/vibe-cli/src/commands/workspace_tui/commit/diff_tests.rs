@@ -89,6 +89,7 @@ fn zoom_and_refusal_use_inner_width() {
     assert!(s.notice.as_deref().unwrap().contains("f:"));
     key(&mut s, K::Char('f'), M::NONE);
     let _ = render(&s, UiLang::En, 120, 36, "Ctrl+S");
+    assert!(render(&s, UiLang::Ru, 120, 36, "Ctrl+S").contains("f: свернуть"));
     assert_eq!(s.diff_width.get(), 120);
     assert_eq!(
         s.diff.as_ref().unwrap().view.borrow().layout,
@@ -109,7 +110,13 @@ fn disabled_history_refuses_unconfirmed_revert() {
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(matches!(s.overlay, Some(Overlay::RevertError(_))));
     let text = render(&s, UiLang::En, 120, 36, "Ctrl+S");
-    for label in ["What:", "Why:", "Fix:", "disabled"] {
+    assert!(!text.contains("spec://") && !text.contains("supply a valid value"));
+    for label in [
+        "What:",
+        "Why:",
+        "Fix:",
+        "Local History is disabled in settings.",
+    ] {
         assert!(text.contains(label), "{text}");
     }
 }

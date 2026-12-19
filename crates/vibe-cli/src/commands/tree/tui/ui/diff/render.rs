@@ -4,6 +4,18 @@ use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+fn fold_label(lang: UiLang, n: usize) -> &'static str {
+    match lang {
+        UiLang::En if n == 1 => "unchanged line",
+        UiLang::En => "unchanged lines",
+        UiLang::Ru => crate::commands::tg_i18n::ru_plural(
+            n,
+            "строка без изменений",
+            "строки без изменений",
+            "строк без изменений",
+        ),
+    }
+}
 impl DiffViewState {
     pub fn draw(
         &mut self,
@@ -79,7 +91,7 @@ impl DiffViewState {
                 }
                 DiffRow::Fold { block, .. } => {
                     let n = block.line_count;
-                    let text = lang.tr("unchanged lines", "строк без изменений");
+                    let text = fold_label(lang, n);
                     let label = if pal.mono() {
                         format!(
                             "--- [{} {n} {text}] ---",
@@ -240,5 +252,29 @@ impl LinePainter<'_> {
             self.buf
                 .set_stringn(x, area.y, run, (area.right() - x) as usize, style);
         }
+    }
+}
+
+#[test]
+fn fold_labels_follow_count() {
+    for (n, noun) in [
+        (1, "строка"),
+        (2, "строки"),
+        (4, "строки"),
+        (5, "строк"),
+        (11, "строк"),
+        (14, "строк"),
+        (20, "строк"),
+        (21, "строка"),
+    ] {
+        assert_eq!(fold_label(UiLang::Ru, n), format!("{noun} без изменений"));
+        assert_eq!(
+            fold_label(UiLang::En, n),
+            if n == 1 {
+                "unchanged line"
+            } else {
+                "unchanged lines"
+            }
+        );
     }
 }

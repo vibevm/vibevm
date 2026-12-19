@@ -87,7 +87,11 @@ impl CommitScreenState {
             }
             Overlay::RevertError(reason) => {
                 spec.title = l.tr("Revert cancelled", "Откат отменён");
-                spec.blocks=vec![BlockContent::Paragraph(l.tr("What: File unchanged.","Что: файл не изменён.")), BlockContent::Warning(reason),BlockContent::Paragraph(l.tr("Fix: Enable Local History, check exclusions and permissions, then refresh (Ctrl+R).","Решение: включите локальную историю, проверьте исключения и права, затем обновите (Ctrl+R)."))];
+                spec.blocks = vec![
+ BlockContent::Paragraph(l.tr("What: File unchanged.","Что: файл не изменён.")),
+ BlockContent::Warning(reason),
+ BlockContent::Paragraph(l.tr("Fix: Check Local History settings and write access, then refresh (Ctrl+R).","Решение: проверьте настройки истории и права записи, затем обновите сравнение (Ctrl+R).")),
+ ];
             }
             Overlay::HookOutput {
                 title: name,

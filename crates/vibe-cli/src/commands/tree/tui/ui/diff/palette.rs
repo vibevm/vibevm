@@ -8,13 +8,16 @@ impl DiffPalette<'_> {
         self.0.tier() == Tier::T0
     }
     pub fn sign(&self, kind: DiffKind) -> Style {
-        match kind {
+        let mut sign = match kind {
             DiffKind::Removed => self.0.diff_removed_sign(),
             DiffKind::Added => self.0.diff_added_sign(),
-            DiffKind::Context => self.0.surface_muted(),
+            DiffKind::Context => self.0.dim(),
             DiffKind::Modified => self.0.diff_modified_sign(),
             DiffKind::Conflict => self.0.diff_conflict_sign(),
-        }
+        };
+        // Inherit Base from the host panel, including unstyled terminal surfaces.
+        sign.bg = None;
+        sign
     }
     pub fn line(&self, kind: DiffKind) -> Style {
         self.0.text().bg(match kind {
