@@ -118,8 +118,8 @@ impl ResultView {
         self.rows = vec![(
             self.lang.tr("Error", "Ошибка").into(),
             self.lang.tr(
-                "The operation failed or returned an unsupported result. Details hidden for safety.",
-                "Операция не выполнена или формат ответа неизвестен. Подробности скрыты для безопасности.",
+                "The operation failed or returned an unsupported result. Details hidden for safety. Check for changes before retrying.",
+                "Операция не выполнена или формат ответа неизвестен. Подробности скрыты для безопасности. Перед повтором проверьте, что изменилось.",
             ).into(),
         )];
     }
@@ -201,7 +201,15 @@ impl ResultView {
             return;
         }
         let lang = self.lang;
-        let mut blocks = vec![ModalBlock::Heading(lang.tr("Result", "Результат"))];
+        let result = lang.tr("Result", "Результат");
+        let error_heading;
+        let heading = if self.failed {
+            error_heading = format!("! {}", self.title);
+            &error_heading
+        } else {
+            result
+        };
+        let mut blocks = vec![ModalBlock::Heading(heading)];
         if let Some(badge) = &self.badge {
             blocks.push(ModalBlock::Note(badge));
         }
@@ -249,12 +257,8 @@ impl ResultView {
             );
         }
         let spec = ModalSpec {
-            kind: if self.failed {
-                ModalKind::Danger
-            } else {
-                ModalKind::Message
-            },
-            title: &self.title,
+            kind: ModalKind::Message,
+            title: if self.failed { result } else { &self.title },
             blocks,
             buttons: vec![button(lang.tr("Close", "Закрыть"))],
             focused_button: 0,
@@ -263,6 +267,15 @@ impl ResultView {
             hint_entries,
         };
         let layout = Modal::paint_scrolled(area, &spec, self.scroll, theme, buf);
+        if self.failed && layout.offset == 0 && !layout.body.is_empty() {
+            buf.set_style(
+                Rect {
+                    height: 1,
+                    ..layout.body
+                },
+                theme.danger(),
+            );
+        }
         hits.push(layout.body, HitTarget::Pane(14));
         for rect in layout.buttons {
             hits.push(rect, HitTarget::Key(KeyCode::Enter, KeyModifiers::NONE));
@@ -299,6 +312,33 @@ impl ResultView {
             );
             let layout = Modal::paint(area, &spec, theme, buf);
             danger_hits(&layout, &spec, state, theme, hits);
+        }
+    }
+}
+
+#[test]
+fn result_error_is_an_actionable_message_not_a_destructive_prompt() {
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 80, 24);
+    for lang in [UiLang::En, UiLang::Ru] {
+        let mut buf = Buffer::empty(area);
+        ResultView::error("private", lang).render(area, &mut buf, &theme);
+        let mut text = String::new();
+        for cell in buf.content() {
+            text.push_str(cell.symbol());
+            match cell.symbol() {
+                "╭" | "╮" | "╯" | "╰" => assert_eq!(Some(cell.fg), theme.border().fg),
+                "!" => assert_eq!(Some(cell.fg), theme.danger().fg),
+                _ => {}
+            }
+        }
+        assert!(text.contains("╭") && !text.contains("⚠") && !text.contains("private"));
+        for part in [
+            lang.tr("! Operation failed", "! Ошибка операции"),
+            lang.tr("unsupported result", "формат ответа неизвестен"),
+            lang.tr("Check for changes", "проверьте, что изменилось"),
+        ] {
+            assert!(text.contains(part), "{text}");
         }
     }
 }
