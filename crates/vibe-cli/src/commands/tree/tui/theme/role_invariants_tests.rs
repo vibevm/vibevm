@@ -132,6 +132,11 @@ fn all_themes_color_role_invariants() {
             readable(rgb(t.muted_text().fg), bg);
         }
         readable(rgb(t.block3_tab().fg), base);
+        let badge = rgb(t.ref_badge().fg);
+        readable(badge, base);
+        assert_ne!(badge, accent, "{id}");
+        assert_ne!(badge, danger, "{id}");
+        assert_ne!(badge, rgb(t.warning().fg), "{id}");
         readable(rgb(t.settings_tab().fg), base);
         assert_eq!(t.settings_tab().fg, t.cursor_inactive().fg);
         assert_eq!(t.cursor_active().bg, t.accent().fg);

@@ -157,6 +157,14 @@ impl Theme {
             },
         ))
     }
+    /// Git references convey location, not warning or action status.
+    pub(crate) fn ref_badge(&self) -> Style {
+        if self.tier == Tier::T0 {
+            Style::new()
+        } else {
+            self.block3_tab()
+        }
+    }
     pub(crate) fn settings_tab(&self) -> Style {
         self.context_primary()
     }

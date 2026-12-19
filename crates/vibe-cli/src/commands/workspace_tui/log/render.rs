@@ -457,7 +457,7 @@ impl LogScreenState {
                     };
                     b.set_style(Rect::new(row.x + span.x, y, span.width, 1), ink);
                 }
-                if focused && !prefix.is_empty() {
+                if !prefix.is_empty() {
                     b.set_style(
                         Rect::new(
                             row.x + subject.x,
@@ -465,7 +465,7 @@ impl LogScreenState {
                             subject.width.min(Line::raw(&prefix).width() as u16),
                             1,
                         ),
-                        t.status_warn(),
+                        t.ref_badge(),
                     );
                 }
             }
