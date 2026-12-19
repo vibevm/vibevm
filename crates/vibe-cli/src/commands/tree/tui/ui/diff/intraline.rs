@@ -55,7 +55,7 @@ fn tokens(text: &str, mode: WhitespaceMode) -> Vec<(usize, &str)> {
     }
     out
 }
-pub(super) fn changed(old: &str, new: &str, mode: WhitespaceMode) -> [Spans; 2] {
+pub(crate) fn changed(old: &str, new: &str, mode: WhitespaceMode) -> [Spans; 2] {
     // Bound worst-case work on pathological single-line inputs.
     if old.len().max(new.len()) > 16384 {
         return [vec![0..old.len()], vec![0..new.len()]];

@@ -111,7 +111,8 @@ fn monochrome_words_and_cursor() {
     let b = paint(&mut v, 80, 3, Tier::T0);
     let s = line(&b, 1);
     assert!(s.contains("[-old-]") && s.contains("{+new+}"), "{s}");
-    assert!(s.starts_with('>'));
+    assert!(s.starts_with('~'));
+    assert_eq!(b[(38, 1)].symbol(), ">");
     assert_eq!(b[(37, 1)].symbol(), "|");
     for (needle, modifier) in [("old", Modifier::UNDERLINED), ("new", Modifier::BOLD)] {
         let c = &b[(s.find(needle).unwrap() as u16, 1)];
@@ -226,17 +227,15 @@ fn route_clips_and_pans_in_lockstep() {
             },
             Some(Path::new("route.rs")),
         );
-        for (tier, edge, sign) in [(Tier::T3, "…", "»"), (Tier::T0, ">", ">")] {
+        for (tier, edge) in [(Tier::T3, "»"), (Tier::T0, "*")] {
             let b = paint(&mut v, width, height, tier);
             let text = line(&b, 1) + &line(&b, 2);
-            assert_eq!(
-                text.matches(sign).count(),
-                if tier == Tier::T0 { 4 } else { 2 }
-            );
-            assert_eq!(
-                text.matches(edge).count(),
-                if tier == Tier::T0 { 4 } else { 2 }
-            );
+            assert_eq!(text.matches(edge).count(), 2);
+            if mode == DiffViewMode::SideBySide {
+                assert_eq!(text.matches('~').count(), 2);
+            } else {
+                assert!(text.contains('-') && text.contains('+'));
+            }
         }
         for _ in 0..8 {
             v.pan_right();
@@ -260,6 +259,39 @@ fn route_clips_and_pans_in_lockstep() {
 fn clipped_mono_words_keep_openers() {
     let mut v = view("let x = legacy_policy;", "let x = strict_policy;");
     let b = paint(&mut v, 22, 4, Tier::T0);
-    assert!(line(&b, 1).ends_with("[-legac>"));
-    assert!(line(&b, 2).ends_with("{+stric>"));
+    assert!(line(&b, 1).ends_with("[-legac*"));
+    assert!(line(&b, 2).ends_with("{+stric*"));
+}
+
+#[test]
+fn mono_cursor_sign_and_clip_have_distinct_columns() {
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    for (kind, sign) in [
+        (DiffKind::Removed, "-"),
+        (DiffKind::Added, "+"),
+        (DiffKind::Modified, "~"),
+        (DiffKind::Conflict, "!"),
+        (DiffKind::Context, " "),
+    ] {
+        for (pan, words, edges) in [
+            (0, vec![], ("a", ">")),
+            (0, vec![8..9], ("a", "*")),
+            (6, vec![0..1, 12..13], ("*", "*")),
+            (6, vec![], ("g", ">")),
+        ] {
+            let mut b = Buffer::empty(Rect::new(0, 0, 9, 1));
+            let mut painter = LinePainter::new(&theme, CursorState::Active, &mut b, pan);
+            painter.gutter(Rect::new(0, 0, 4, 1), &format!(" 4 {sign}"), kind);
+            painter.body(
+                Rect::new(4, 0, 5, 1),
+                kind,
+                false,
+                "abcdefghijklmno",
+                &[],
+                &words,
+            );
+            assert_eq!((b[(0, 0)].symbol(), b[(3, 0)].symbol()), (">", sign));
+            assert_eq!((b[(4, 0)].symbol(), b[(8, 0)].symbol()), edges);
+        }
+    }
 }

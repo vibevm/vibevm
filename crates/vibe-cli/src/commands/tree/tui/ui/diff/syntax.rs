@@ -8,7 +8,7 @@ use tree_sitter::Parser;
 
 pub(super) type Runs = Vec<(Range<usize>, SyntaxToken)>;
 #[derive(Default)]
-pub(super) struct SyntaxCache {
+pub(crate) struct SyntaxCache {
     parser: Option<Parser>,
     pub lines: HashMap<(bool, usize), Runs>,
 }

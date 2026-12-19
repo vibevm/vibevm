@@ -111,12 +111,7 @@ impl DiffViewState {
                     new_idx,
                     kind,
                 } => {
-                    let painter = LinePainter {
-                        pal: &pal,
-                        cursor,
-                        buf,
-                        pan: self.pan,
-                    };
+                    let painter = LinePainter::new(theme, cursor, buf, self.pan);
                     self.paint_pair(
                         painter,
                         rect,
@@ -143,15 +138,35 @@ impl DiffViewState {
     }
 }
 
-pub(super) struct LinePainter<'a> {
-    pub pal: &'a DiffPalette<'a>,
-    pub cursor: CursorState,
+pub(crate) struct LinePainter<'a> {
+    pub(super) pal: DiffPalette<'a>,
+    cursor: CursorState,
     pub buf: &'a mut Buffer,
-    pub pan: usize,
+    pan: usize,
 }
-impl LinePainter<'_> {
+impl<'a> LinePainter<'a> {
+    /// Paint one pane with the same gutter, syntax and byte spans as the diff viewer.
+    pub(crate) fn new(
+        theme: &'a Theme,
+        cursor: CursorState,
+        buf: &'a mut Buffer,
+        pan: usize,
+    ) -> Self {
+        Self {
+            pal: DiffPalette(theme),
+            cursor,
+            buf,
+            pan,
+        }
+    }
+
     pub fn gutter(&mut self, area: Rect, text: &str, kind: DiffKind) {
-        let slot = paint_row_bg(area, self.cursor, self.pal.0, self.buf);
+        // A compact SBS gutter may have room for the sign alone.
+        let slot = if area.width == 1 {
+            area
+        } else {
+            paint_row_bg(area, self.cursor, self.pal.0, self.buf)
+        };
         let style = if self.cursor == CursorState::None {
             self.pal.sign(kind)
         } else {
@@ -184,6 +199,10 @@ impl LinePainter<'_> {
             text.trim_end_matches(' ')
         };
         let mut clipped = false;
+        let mut hidden_left = false;
+        let mut hidden_right = false;
+        let last_change = words.last().map(|r| r.end);
+
         let mut run = String::new();
         let mut style = base;
         let mut x = area.x;
@@ -248,13 +267,17 @@ impl LinePainter<'_> {
                 }
                 let size = piece.width();
                 if skip > 0 {
+                    hidden_left |= word.is_some();
                     skip = skip.saturating_sub(size);
                     continue;
                 }
                 if size > usize::from(area.right() - x - width) {
                     clipped = true;
+                    hidden_right |= last_change.is_some_and(|end| end > i);
                     break 'body;
                 }
+                // The clip glyph itself can displace the final changed cell.
+                hidden_right |= word.is_some() && size == usize::from(area.right() - x - width);
                 run.push_str(piece);
                 width += size as u16;
             }
@@ -263,13 +286,26 @@ impl LinePainter<'_> {
             self.buf
                 .set_stringn(x, area.y, run, (area.right() - x) as usize, style);
         }
-        if clipped {
+        let marker_style = base.patch(self.pal.sign(kind)).add_modifier(Modifier::BOLD);
+        if hidden_left {
+            self.buf[(area.x, area.y)]
+                .set_symbol(if self.pal.mono() { "*" } else { "«" })
+                .set_style(marker_style);
+        }
+        if clipped && !(area.width == 1 && hidden_left) {
             let last = area.right() - 1;
-            let marker = if self.pal.mono() { ">" } else { "…" };
+            let marker = match (self.pal.mono(), hidden_right) {
+                (true, true) => "*",
+                (true, false) => ">",
+                (false, true) => "»",
+                (false, false) => "…",
+            };
             if last > area.x && self.buf[(last - 1, area.y)].symbol().width() > 1 {
                 self.buf[(last - 1, area.y)].set_symbol(" ");
             }
-            self.buf[(last, area.y)].set_symbol(marker).set_style(base);
+            self.buf[(last, area.y)]
+                .set_symbol(marker)
+                .set_style(if hidden_right { marker_style } else { base });
         }
     }
 }

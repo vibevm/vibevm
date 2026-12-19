@@ -4,14 +4,14 @@
     dead_code,
     reason = "Shared API consumed incrementally by the migrating diff surfaces"
 )]
-mod intraline;
+pub(crate) mod intraline;
 mod layout;
 mod model;
 mod myers;
 mod palette;
 mod render;
 mod render_sbs;
-mod syntax;
+pub(crate) mod syntax;
 #[cfg(test)]
 mod tests;
 
@@ -30,6 +30,7 @@ use ratatui_core::{
     layout::Rect,
     style::{Modifier, Style},
 };
+pub(crate) use render::LinePainter;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
