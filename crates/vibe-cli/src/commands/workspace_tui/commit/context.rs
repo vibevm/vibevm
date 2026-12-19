@@ -19,16 +19,22 @@ impl CommitScreenState {
                 clean_text(s.context_place_label()),
                 clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
             );
-            let left = (width as usize).saturating_sub(Line::raw(&status).width());
-            let label = if Line::raw(&base).width() < left {
-                base.as_str()
+            let room = (width as usize).saturating_sub(Line::raw(&base).width() + 2);
+            let status = if Line::raw(&status).width() > room {
+                status
+                    .replace("Вид «рядом» не помещается:", "Рядом:")
+                    .replace("Вид \"рядом\" не помещается:", "Рядом:")
+                    .replace("Side-by-side does not fit:", "Side-by-side:")
             } else {
-                ""
+                status
             };
-            return format!(
-                "{label}{}{status}",
-                " ".repeat(left - Line::raw(label).width())
+            let status = crate::commands::tree::tui::ui::system::wrap::truncate_tail(
+                &status,
+                room,
+                theme.tier(),
             );
+            let gap = 2 + room.saturating_sub(Line::raw(&status).width());
+            return format!("{base}{}{status}", " ".repeat(gap));
         }
         if let Some(rebase) = self.interactive() {
             let place = if s.place_id.is_empty() {

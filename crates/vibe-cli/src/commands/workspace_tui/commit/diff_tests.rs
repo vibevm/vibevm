@@ -181,6 +181,23 @@ fn narrow_status_keeps_hints() {
         "{text}"
     );
     assert!(text.lines().last().unwrap().contains("f: full screen"));
+    s.narrow_notice = None;
+    s.handle(
+        &ratatui_crossterm::crossterm::event::Event::Key(
+            ratatui_crossterm::crossterm::event::KeyEvent::new(K::Char('v'), M::NONE),
+        ),
+        false,
+        UiLang::Ru,
+    );
+    let ru = render(&s, UiLang::Ru, 80, 24, "Ctrl+S");
+    assert!(
+        ru.lines()
+            .next()
+            .unwrap()
+            .ends_with("здесь 44. f — во весь экран"),
+        "{ru}"
+    );
+    assert!(ru.lines().next().unwrap().contains("wt0 : main  "), "{ru}");
 }
 
 #[test]
