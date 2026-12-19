@@ -1,5 +1,5 @@
-//! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
 #![deny(unsafe_code)]
+//! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
 use super::editor::{EditorPosition, TextDocument};
 use fence_index::FenceStateIndex;
 use search::metrics::DocumentMetrics;
@@ -9,47 +9,35 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyMo
 use std::path::PathBuf;
 use vibe_registry::spot::markdown::TelegramReport;
 
-#[path = "markdown_editor/body.rs"]
 mod body;
-#[path = "markdown_editor/config.rs"]
+mod body_page;
 mod config;
-#[path = "markdown_editor/decorations.rs"]
 mod decorations;
-#[path = "markdown_editor/fence_index.rs"]
 mod fence_index;
 mod fence_syntax;
-#[path = "markdown_editor/images.rs"]
 mod images;
+mod page;
+mod page_lines;
+#[cfg(test)]
+mod page_tests;
 pub use config::MarkdownEditorConfig;
 
-#[path = "markdown_editor/editing.rs"]
 mod editing;
-#[path = "markdown_editor/menu.rs"]
 mod menu;
-#[path = "markdown_editor/search.rs"]
 mod search;
-#[path = "markdown_editor/selection.rs"]
 mod selection;
 type Pos = (usize, usize);
-#[path = "markdown_editor/history.rs"]
 mod history;
-#[path = "markdown_editor/limit.rs"]
 mod limit;
-#[path = "markdown_editor/mouse.rs"]
 mod mouse;
 #[cfg(test)]
-#[path = "markdown_editor/polish_tests.rs"]
 mod polish_tests;
 #[cfg(test)]
-#[path = "markdown_editor/tests.rs"]
 mod tests;
-#[path = "markdown_editor/view.rs"]
 mod view;
 mod visual_layout;
 #[cfg(test)]
-#[path = "markdown_editor/w2_md_caveats_b_tests.rs"]
 mod w2_md_caveats_b_tests;
-#[path = "markdown_editor/width.rs"]
 mod width;
 pub use width::EditorWidthMode;
 
@@ -127,6 +115,7 @@ pub struct MarkdownEditor {
     mouse_cells: Vec<(ratatui_core::layout::Rect, usize, usize)>,
     mouse_keys: Vec<(ratatui_core::layout::Rect, KeyEvent)>,
     mouse_scrolled: bool,
+    page: page::Page,
     desired_visual_x: Option<usize>,
     selection_anchor: Option<Pos>,
     clipboard: String,
@@ -184,6 +173,7 @@ impl MarkdownEditor {
             mouse_cells: Vec::new(),
             mouse_keys: Vec::new(),
             mouse_scrolled: false,
+            page: Default::default(),
             desired_visual_x: None,
             selection_anchor: None,
             clipboard: String::new(),
@@ -291,6 +281,7 @@ impl MarkdownEditor {
         self.begin_move(false);
         self.mouse_cells.clear();
         self.mouse_scrolled = false;
+        self.page.resume();
         self.cursor_row = pos.line;
         self.cursor_col = pos.col;
         self.clamp_cursor();
@@ -317,6 +308,7 @@ impl MarkdownEditor {
         self.cursor_row = one_based_line.clamp(1, self.line_count()) - 1;
         self.cursor_col = 0;
         self.mouse_scrolled = false;
+        self.page.resume();
         self.mouse_cells.clear();
         self.scroll_row = self.cursor_row;
         self.preview_scroll = self.cursor_row;
@@ -354,6 +346,7 @@ impl MarkdownEditor {
             return EditorOutcome::Keep;
         }
         self.mouse_scrolled = false;
+        self.page.resume();
         self.mouse_cells.clear();
         self.mouse_keys.clear();
         self.clamp_cursor();
@@ -370,7 +363,7 @@ impl MarkdownEditor {
         if let Some(outcome) = self.overlay_key(key) {
             return outcome;
         }
-        if self.search_key(key) || self.width_key(key) {
+        if self.search_key(key) || self.page_key(key) || self.width_key(key) {
             return EditorOutcome::Keep;
         }
         if matches!(key.code, KeyCode::Esc | KeyCode::F(10))
@@ -539,21 +532,16 @@ impl MarkdownEditor {
 }
 
 #[cfg(test)]
-#[path = "markdown_editor/overhaul_visual_tests.rs"]
 mod overhaul_visual_tests;
 
 #[cfg(test)]
-#[path = "markdown_editor/overhaul_editing_tests.rs"]
 mod overhaul_editing_tests;
 
 #[cfg(test)]
-#[path = "markdown_editor/w5_md_scaling_tests.rs"]
 mod w5_md_scaling_tests;
 
 #[cfg(test)]
-#[path = "markdown_editor/w5_md_keys_tests.rs"]
 mod w5_md_keys_tests;
 
 #[cfg(test)]
-#[path = "markdown_editor/w6_md_polish_tests.rs"]
 mod w6_md_polish_tests;

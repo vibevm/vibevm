@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tg_i18n::UiLang;
 
@@ -27,7 +28,7 @@ fn only_the_touched_token_expands_on_focused_line() {
     let byte = source.find("жирный").unwrap();
     let expanded = text(tokens::project(source, Some(byte), false, &theme));
     assert!(expanded.contains("**жирный**"));
-    assert!(expanded.contains("ссылка ↗"));
+    assert!(expanded.contains("ссылка"));
     assert!(!expanded.contains("https://"));
     assert!(!expanded.contains('`'));
     let byte = source.find("https://").unwrap();
@@ -115,7 +116,7 @@ fn emoji_graphemes_map_to_the_same_visual_cell() {
 fn prefix_tasks_quotes_rules_and_fences_are_recognized() {
     let theme = Theme::default();
     for (source, expected) in [
-        ("- [x] да", "☑ да"),
+        ("- [x] да", "✓ да"),
         ("- [ ] нет", "☐ нет"),
         ("- пункт", "• пункт"),
         ("> цитата", "▎ цитата"),
@@ -169,7 +170,7 @@ fn source_numbers_and_live_link_projection_render_headlessly() {
     let area = Rect::new(0, 0, 60, 6);
     let mut buf = Buffer::empty(area);
     draw(&mut editor, area, &mut buf, &theme);
-    assert!(screen(&buf).contains("Клик ↗ текст"));
+    assert!(screen(&buf).contains("Клик текст"));
     assert!(!screen(&buf).contains("https://"));
     editor.cursor_row = 0;
     editor.cursor_col = 2;

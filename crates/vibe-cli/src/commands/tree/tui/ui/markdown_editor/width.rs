@@ -31,28 +31,36 @@ pub(super) fn saved_defaults() -> (EditorWidthMode, u16) {
 
 impl MarkdownEditor {
     pub(super) fn width_key(&mut self, key: KeyEvent) -> bool {
-        if self.zen {
+        if self.zen && !self.is_page_mode() {
             return false;
         }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('z') if alt => {
+            KeyCode::Char('u') if alt => {
                 self.width_mode = match self.width_mode {
                     EditorWidthMode::CenteredColumn => EditorWidthMode::FitToScreen,
                     EditorWidthMode::FitToScreen => EditorWidthMode::CenteredColumn,
                 };
             }
-            KeyCode::Char('[') if alt => self.adjust_width(-4),
-            KeyCode::Char(']') if alt => self.adjust_width(4),
+            KeyCode::Char('[' | ',') if alt => self.adjust_width(-4),
+            KeyCode::Char(']' | '.') if alt => self.adjust_width(4),
             KeyCode::Char('-') if ctrl => self.adjust_width(-4),
             KeyCode::Char('=' | '+') if ctrl => self.adjust_width(4),
             _ => return false,
         }
+        self.save_width();
         true
     }
 
     fn adjust_width(&mut self, delta: i32) {
+        if self.is_page_mode() && self.page.prefs.size_lock {
+            self.page.message = Some(
+                self.lang
+                    .tr("Page size locked", "Размер страницы закреплён"),
+            );
+            return;
+        }
         self.column_width = (i32::from(self.column_width) + delta).clamp(40, 160) as u16;
         self.width_mode = EditorWidthMode::CenteredColumn;
     }

@@ -1,5 +1,5 @@
-//! Pure document layout: every scroll offset and cursor coordinate counts visual rows/cells.
 #![deny(unsafe_code)]
+//! Pure document layout: every scroll offset and cursor coordinate counts visual rows/cells.
 use super::{MarkdownEditor, PreviewMode, images};
 use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use crate::commands::tree::tui::ui::system::style::SystemStyle;
@@ -17,7 +17,7 @@ mod frames;
 #[path = "body_tests.rs"]
 mod tests;
 #[path = "body_tokens.rs"]
-mod tokens;
+pub(super) mod tokens;
 
 pub(super) struct Row {
     pub(super) line: Line<'static>,

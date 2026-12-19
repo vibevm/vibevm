@@ -1,5 +1,5 @@
-//! Shared projected cell boundaries for painting and vertical motion.
 #![deny(unsafe_code)]
+//! Shared projected cell boundaries for painting and vertical motion.
 use super::{
     MarkdownEditor,
     body::{self, Row},
@@ -12,6 +12,13 @@ use ratatui_core::{
 
 // Keep offsets in the original projection. A soft break only changes the
 // start of a row, never the styles or source coordinates of the moved word.
+/// Break the undecorated text; a painted space or soft hyphen must not change its break class.
+pub(super) fn page_break(text: &str, width: usize, continuation: bool) -> (usize, bool) {
+    use super::super::editor_chrome::{contribution::WrapPolicy, wrap_rules};
+    let next = wrap_rules::next_row(text, width, WrapPolicy::Prose, continuation);
+    (next.end, next.hyphen)
+}
+
 fn starts(spans: &[Span<'_>], width: usize, word_wrap: bool, caret_at_end: bool) -> Vec<usize> {
     let mut rows = vec![0];
     let (mut start, mut total, mut space) = (0, 0, 0);
@@ -136,6 +143,10 @@ impl Layout {
 impl MarkdownEditor {
     pub(super) fn vertical(&mut self, down: bool, mut steps: usize) {
         // Only tier affects the widths of projected Markdown symbols.
+        if self.is_page_mode() {
+            self.page_vertical(down, steps);
+            return;
+        }
         let theme = Theme::new(
             PaletteName::MisanthropicDark,
             self.viewport_width.tier.unwrap_or(Tier::T3),

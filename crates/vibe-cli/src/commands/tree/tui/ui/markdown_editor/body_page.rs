@@ -1,0 +1,367 @@
+#![deny(unsafe_code)]
+use super::super::editor_chrome::{glyphs::ChromeGlyphs, marks::Mark, scroll, sheet::SheetPlan};
+use super::{MarkdownEditor, PreviewMode, page_lines::Logical, visual_layout};
+use crate::commands::tree::tui::theme::{PaletteName, Theme, Tier};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
+use unicode_width::UnicodeWidthStr;
+
+struct Ink {
+    x: usize,
+    text: String,
+    style: Style,
+}
+#[derive(Default)]
+struct Row {
+    source: usize,
+    last: usize,
+    first: bool,
+    virtual_gap: bool,
+    code: bool,
+    ink: Vec<Ink>,
+    cols: Vec<usize>,
+    end: usize,
+}
+impl Row {
+    fn add(&mut self, text: &str, style: Style, col: usize, size: usize) {
+        let x = self.cols.len();
+        self.cols.extend(std::iter::repeat_n(col, size));
+        if !text.is_empty() && text != "\t" {
+            self.ink.push(Ink {
+                x,
+                text: text.to_owned(),
+                style,
+            });
+        }
+    }
+    fn column(&self, x: usize) -> usize {
+        self.cols.get(x).copied().unwrap_or(self.end)
+    }
+}
+fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Theme) {
+    let (mut offset, mut i) = (0, 0);
+    loop {
+        let mut row = Row {
+            source: line.source,
+            last: line.last,
+            first: i == 0,
+            virtual_gap: line.virtual_gap,
+            code: line.code,
+            end: line.end,
+            ..Default::default()
+        };
+        if i > 0 {
+            row.add(
+                &line.prefix,
+                t.chrome_subtext_on(t.page()),
+                line.units[i].col,
+                line.prefix.width(),
+            );
+        }
+        let available = width.saturating_sub(row.cols.len()).max(1);
+        let rest = &line.breaks[offset..];
+        let (bytes, hyphen) = if wrap {
+            visual_layout::page_break(rest, available, i > 0)
+        } else {
+            (rest.len(), false)
+        };
+        let stop = offset + bytes;
+        let start = i;
+        while let Some(u) = line.units.get(i) {
+            if i > start && u.end > stop {
+                break;
+            }
+            let raw = &line.breaks[offset..u.end];
+            let text = if hyphen && u.end == stop {
+                "-"
+            } else {
+                &u.text
+            };
+            let size = if raw == "\t" {
+                4 - row.cols.len() % 4
+            } else {
+                text.width()
+            };
+            if wrap && row.cols.len() + size > width && i > start && raw != " " {
+                break;
+            }
+            row.add(text, u.style, u.col, size);
+            offset = u.end;
+            i += 1;
+        }
+        if let Some(next) = line.units.get(i) {
+            row.end = next.col;
+        }
+        rows.push(row);
+        if i == line.units.len() {
+            break;
+        }
+    }
+}
+fn caret(rows: &[Row], source: usize, col: usize) -> Option<(usize, usize)> {
+    let y = rows
+        .iter()
+        .rposition(|r| {
+            !r.virtual_gap && r.source == source && r.cols.first().is_none_or(|&first| first <= col)
+        })
+        .or_else(|| {
+            rows.iter()
+                .position(|r| !r.virtual_gap && r.source == source)
+        })?;
+    let row = &rows[y];
+    Some((row.cols.partition_point(|&c| c < col), y))
+}
+impl MarkdownEditor {
+    fn page_rows(
+        &self,
+        mode: PreviewMode,
+        width: usize,
+        t: &Theme,
+        range: std::ops::Range<usize>,
+    ) -> Vec<Row> {
+        let mut rows = Vec::new();
+        for line in self.page_lines(mode, width, t, range) {
+            let wrap = self.page.prefs.soft_wrap || (mode == PreviewMode::Reading && !line.code);
+            append(&mut rows, line, width, wrap, t);
+        }
+        rows
+    }
+    pub(super) fn page_vertical(&mut self, down: bool, steps: usize) {
+        let t = Theme::new(
+            PaletteName::MisanthropicDark,
+            self.viewport_width.tier.unwrap_or(Tier::T3),
+        );
+        let mode = if self.mode == PreviewMode::Split {
+            PreviewMode::Source
+        } else {
+            self.mode
+        };
+        let width = usize::from(self.viewport_width.cells.max(1));
+        let mut radius = steps + 3;
+        loop {
+            let start = self.cursor_row.saturating_sub(radius);
+            let end = (self.cursor_row + radius + 1).min(self.line_count());
+            let rows = self.page_rows(mode, width, &t, start..end);
+            let Some((x, y)) = caret(&rows, self.cursor_row, self.cursor_col) else {
+                return;
+            };
+            let goal = *self.desired_visual_x.get_or_insert(x);
+            let mut dest = if down {
+                (y + steps).min(rows.len() - 1)
+            } else {
+                y.saturating_sub(steps)
+            };
+            while rows[dest].virtual_gap
+                && (if down {
+                    dest + 1 < rows.len()
+                } else {
+                    dest > 0
+                })
+            {
+                if down {
+                    dest += 1;
+                } else {
+                    dest -= 1;
+                }
+            }
+            if (down && dest + 1 == rows.len() && end < self.line_count())
+                || (!down && dest == 0 && start > 0)
+            {
+                radius *= 2;
+                continue;
+            }
+            if dest != y && !rows[dest].virtual_gap {
+                let row = &rows[dest];
+                self.cursor_row = row.source;
+                self.cursor_col = row.column(goal);
+                self.clamp_cursor();
+            }
+            return;
+        }
+    }
+    pub(super) fn page_pane(
+        &mut self,
+        plan: SheetPlan,
+        mode: PreviewMode,
+        buf: &mut Buffer,
+        t: &Theme,
+    ) {
+        let area = plan.text;
+        buf.set_style(plan.page, t.page());
+        if area.is_empty() {
+            return;
+        }
+        let source = mode == PreviewMode::Source;
+        let reading = mode == PreviewMode::Reading;
+        let w = usize::from(area.width);
+        let h = usize::from(area.height);
+        if !reading || self.mode != PreviewMode::Split {
+            self.set_viewport(area.width, area.height);
+            self.viewport_width.tier = Some(t.tier());
+            self.viewport_width.split_source = self.mode == PreviewMode::Split;
+        }
+        let follow = reading && (self.mode == PreviewMode::Split || self.search.open);
+        let scroll = if reading {
+            self.preview_scroll
+        } else {
+            self.scroll_row
+        };
+        let total = self.line_count();
+        let bounded = total > h * 4 + 128;
+        let anchor = if follow || !reading && !self.mouse_scrolled {
+            self.cursor_row
+        } else {
+            scroll.min(total - 1)
+        };
+        let range = if bounded {
+            anchor.saturating_sub(h)..(anchor + h + 8).min(total)
+        } else {
+            0..total
+        };
+        self.last_layout_lines += range.len();
+        let rows = self.page_rows(mode, w, t, range);
+        if rows.is_empty() {
+            return;
+        }
+        let cursor = if reading {
+            None
+        } else {
+            caret(&rows, self.cursor_row, self.cursor_col)
+        };
+        let p = self.page.prefs;
+        let off = usize::from(p.scroll_off);
+        let band = scroll::band(off, h);
+        let pane = usize::from(reading);
+        let mut start = if bounded {
+            let base = rows.partition_point(|r| r.last < scroll);
+            let sub = self.page.anchors[pane]
+                .filter(|(line, _)| *line == scroll)
+                .map_or(0, |(_, n)| n);
+            base.saturating_add(sub)
+        } else {
+            scroll
+        };
+        start = start.min(rows.len().saturating_sub(h - band));
+        if follow {
+            start = rows
+                .partition_point(|r| r.last < self.cursor_row)
+                .saturating_sub(h / 2)
+                .min(rows.len().saturating_sub(h));
+        }
+        if let Some((x, y)) = cursor {
+            start = self.page.scroll.follow(start, y, h, rows.len(), off);
+            if !self.page.scroll.suppress_scroll_until_key {
+                self.page.left = if p.soft_wrap {
+                    0
+                } else {
+                    scroll::follow_x(self.page.left, x, w, usize::from(p.scroll_off_h))
+                };
+            }
+        }
+        let saved = if bounded { rows[start].source } else { start };
+        if !follow {
+            self.page.anchors[pane] = bounded.then(|| {
+                (
+                    saved,
+                    start.saturating_sub(rows.partition_point(|r| r.last < saved)),
+                )
+            });
+        }
+        if !reading {
+            self.scroll_row = saved;
+        } else if !follow {
+            self.preview_scroll = saved;
+        }
+        let g = ChromeGlyphs::for_config(t.tier(), p.shell.icons, false);
+        let selection = self.selection();
+        for (dy, r) in rows.iter().skip(start).take(h).enumerate() {
+            let y = area.y + dy as u16;
+            let left = if reading && (!r.code || self.mode == PreviewMode::Split) {
+                0
+            } else {
+                self.page.left
+            };
+            if r.code && matches!(t.tier(), Tier::T2 | Tier::T3) {
+                buf.set_style(Rect::new(area.x, y, area.width, 1), t.code());
+            } else if r.code && !source && area.x > plan.page.x && area.right() < plan.page.right()
+            {
+                let top = dy + start == 0 || !rows[dy + start - 1].code;
+                let bottom = rows.get(dy + start + 1).is_none_or(|next| !next.code);
+                let (l, r) = match (g.mono, top, bottom) {
+                    (true, true, _) | (true, _, true) => ("+", "+"),
+                    (true, _, _) => ("|", "|"),
+                    (_, true, _) => ("╭", "╮"),
+                    (_, _, true) => ("╰", "╯"),
+                    _ => ("▏", "▕"),
+                };
+                buf.set_stringn(area.x - 1, y, l, 1, t.dim());
+                buf.set_stringn(area.right(), y, r, 1, t.dim());
+            }
+            if source && r.first && plan.gutter.width >= 3 {
+                let digits = usize::from(plan.gutter.width) - 2;
+                buf.set_stringn(
+                    plan.gutter.x + 1,
+                    y,
+                    format!("{:>digits$}", r.source + 1),
+                    digits,
+                    t.chrome_subtext_on(t.page()),
+                );
+            }
+            if !r.first && Mark::Continuation.visible(p.special, source) && area.x > plan.page.x {
+                let glyph = if g.mono { g.continuation } else { "↪" };
+                buf.set_stringn(area.x - 1, y, glyph, 1, t.page_mark());
+            }
+            for run in &r.ink {
+                if run.x >= left && run.x + run.text.width() <= left + w {
+                    buf.set_stringn(
+                        area.x + (run.x - left) as u16,
+                        y,
+                        &run.text,
+                        w - (run.x - left),
+                        run.style,
+                    );
+                }
+            }
+            if !reading {
+                for dx in 0..w {
+                    let col = r.column(dx + left);
+                    let x = area.x + dx as u16;
+                    self.mouse_cells
+                        .push((Rect::new(x, y, 1, 1), r.source, col));
+                    if !r.virtual_gap
+                        && dx + left < r.cols.len()
+                        && selection
+                            .as_ref()
+                            .is_some_and(|s| s.contains(&(r.source, col)))
+                    {
+                        buf[(x, y)].set_style(if matches!(t.tier(), Tier::T0 | Tier::T1) {
+                            Style::new().add_modifier(Modifier::REVERSED)
+                        } else {
+                            t.cursor_active()
+                        });
+                    }
+                }
+            }
+            if !p.soft_wrap && (!reading || r.code) {
+                if left > 0 && area.x > plan.page.x {
+                    buf.set_stringn(area.x - 1, y, g.overflow_left, 1, t.page_mark());
+                }
+                if r.cols.len() > left + w && area.right() < plan.page.right() {
+                    buf.set_stringn(area.right(), y, g.overflow_right, 1, t.page_mark());
+                }
+            }
+        }
+        if let Some((x, y)) = cursor
+            && y >= start
+            && y < start + h
+            && x >= self.page.left
+        {
+            let x = (x - self.page.left).min(w - 1);
+            buf[(area.x + x as u16, area.y + (y - start) as u16)]
+                .set_style(Style::new().add_modifier(Modifier::REVERSED | Modifier::UNDERLINED));
+        }
+    }
+}

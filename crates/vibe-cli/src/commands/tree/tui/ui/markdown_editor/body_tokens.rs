@@ -7,10 +7,11 @@ use ratatui_core::{
     text::Span,
 };
 
-pub(super) struct Projection {
+pub(in super::super) struct Projection {
     pub spans: Vec<Span<'static>>,
     pub map: Vec<usize>,
     cells: usize,
+    pub origins: Vec<(usize, bool)>,
 }
 
 impl Projection {
@@ -19,6 +20,7 @@ impl Projection {
             spans: Vec::new(),
             map: vec![0; source.chars().count() + 1],
             cells: 0,
+            origins: Vec::new(),
         }
     }
 
@@ -34,6 +36,7 @@ impl Projection {
             self.cells += Span::raw(g.symbol).width();
         }
         self.map[index] = self.cells;
+        self.origins.push((base, true));
         self.spans.push(Span::styled(text.to_owned(), style));
     }
 
@@ -43,6 +46,7 @@ impl Projection {
         self.map[first..last].fill(self.cells);
         self.cells += Span::raw(text).width();
         self.map[last] = self.cells;
+        self.origins.push((first, false));
         self.spans.push(Span::styled(text.to_owned(), style));
     }
 }
@@ -52,7 +56,12 @@ fn touched(cursor: Option<usize>, start: usize, end: usize, len: usize) -> bool 
 }
 
 /// `cursor` is a UTF-8 byte boundary, never a screen-cell or character offset.
-pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Theme) -> Projection {
+pub(in super::super) fn project(
+    source: &str,
+    cursor: Option<usize>,
+    raw: bool,
+    theme: &Theme,
+) -> Projection {
     let mut out = Projection::new(source);
     let trimmed = source.trim_start_matches(' ');
     let indent = source.len() - trimmed.len();
@@ -70,7 +79,7 @@ pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Th
         };
         Some((hashes + 1, ""))
     } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
-        Some((6, if ascii { "[x] " } else { "☑ " }))
+        Some((6, if ascii { "[x] " } else { "✓ " }))
     } else if trimmed.starts_with("- [ ] ") {
         Some((6, if ascii { "[ ] " } else { "☐ " }))
     } else if trimmed.starts_with(">! ") {
@@ -180,7 +189,7 @@ fn inline(
                     if theme.tier().uses_ascii_frames() {
                         " ->"
                     } else {
-                        " ↗"
+                        ""
                     },
                     link_style,
                 );
@@ -258,7 +267,7 @@ fn inline(
     }
 }
 
-pub(super) fn link_ends(text: &str) -> Option<(usize, usize)> {
+pub(in super::super) fn link_ends(text: &str) -> Option<(usize, usize)> {
     let label = text.find("](")?;
     let mut depth = 1usize;
     for (offset, ch) in text[label + 2..].char_indices() {
@@ -276,7 +285,7 @@ pub(super) fn link_ends(text: &str) -> Option<(usize, usize)> {
     None
 }
 
-pub(super) fn byte_at(text: &str, character: usize) -> usize {
+pub(in super::super) fn byte_at(text: &str, character: usize) -> usize {
     text.char_indices()
         .nth(character)
         .map_or(text.len(), |(byte, _)| byte)

@@ -31,7 +31,8 @@ impl MarkdownEditor {
                     self.begin_move(drag || event.modifiers.contains(KeyModifiers::SHIFT));
                     (self.cursor_row, self.cursor_col) = hit;
                     self.clamp_cursor();
-                    self.mouse_scrolled = false;
+                    self.mouse_scrolled = self.is_page_mode();
+                    self.page.scroll.mouse_click();
                 }
             }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
@@ -46,6 +47,7 @@ impl MarkdownEditor {
                     offset.saturating_sub(3)
                 };
                 self.mouse_scrolled = true;
+                self.page.scroll.mouse_click();
                 self.mouse_cells.clear();
             }
             _ => {}

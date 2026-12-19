@@ -1,5 +1,5 @@
-//! Composer chrome: keep the writing measure independent of the embedding screen.
 #![deny(unsafe_code)]
+//! Composer chrome: keep the writing measure independent of the embedding screen.
 use super::super::editor::{SearchBarView, render_search_bar};
 use super::{EditorWidthMode, MarkdownEditor, PreviewMode, body};
 #[path = "split.rs"]
@@ -72,6 +72,10 @@ impl MarkdownEditor {
         }
         self.mouse_cells.clear();
         self.mouse_keys.clear();
+        if self.is_page_mode() {
+            self.render_page(area, buf, theme, map);
+            return;
+        }
         let measure = column(area, self.width_mode, self.column_width);
         let header_rows = if self.zen {
             0
@@ -158,10 +162,10 @@ impl MarkdownEditor {
         self.draw_overlay(area, buf, theme, map);
     }
 
-    fn toolbar(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    pub(super) fn toolbar(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         let l = self.lang;
         let mode = match self.mode {
-            PreviewMode::Split => l.tr("Mode", "Вид"),
+            PreviewMode::Split => l.tr("Mode", "Режим"),
             PreviewMode::Live => l.tr("Live", "Живой"),
             PreviewMode::Source => l.tr("Source", "Исходник"),
             PreviewMode::Reading => l.tr("Read", "Чтение"),
@@ -181,7 +185,7 @@ impl MarkdownEditor {
         let chips = [
             (format!("[{mode}]"), KeyCode::F(3), KeyModifiers::NONE),
             (
-                l.tr("[Split]", "[Раздельный]").into(),
+                l.tr("[Split]", "[Рядом]").into(),
                 KeyCode::F(4),
                 KeyModifiers::NONE,
             ),
@@ -199,7 +203,7 @@ impl MarkdownEditor {
                 KeyCode::Char('t'),
                 KeyModifiers::ALT,
             ),
-            (width, KeyCode::Char('z'), KeyModifiers::ALT),
+            (width, KeyCode::Char('u'), KeyModifiers::ALT),
             ("-".into(), KeyCode::Char('['), KeyModifiers::ALT),
             ("+".into(), KeyCode::Char(']'), KeyModifiers::ALT),
         ];
@@ -217,7 +221,7 @@ impl MarkdownEditor {
                 ("H3", '3', KeyModifiers::ALT),
                 (l.tr("Quote", "Цитата"), 'q', KeyModifiers::ALT),
                 (l.tr("Link", "Ссылка"), 'k', KeyModifiers::CONTROL),
-                (l.tr("Image", "Фото"), 'g', KeyModifiers::ALT),
+                (l.tr("Image", "Изображение"), 'g', KeyModifiers::ALT),
             ]
             .into_iter()
             .map(|(label, c, m)| (label.into(), KeyCode::Char(c), m))
@@ -254,7 +258,7 @@ impl MarkdownEditor {
         }
     }
 
-    fn status(
+    pub(super) fn status(
         &mut self,
         area: Rect,
         buf: &mut Buffer,
@@ -270,6 +274,9 @@ impl MarkdownEditor {
         };
         let mut spans = Vec::new();
         let mut hint = None;
+        if let Some(message) = self.page.message {
+            spans.push(Span::styled(format!("{message}  "), theme.dim()));
+        }
         if let Some(report) = self.diagnostics.as_ref().filter(|_| self.telegram_mode()) {
             spans.push(Span::styled(
                 format!("UTF-16: {} / {}", report.rendered_utf16, report.limit_utf16),
@@ -342,13 +349,8 @@ impl MarkdownEditor {
             let y = area.bottom() - 1;
             let actions = [
                 ("save", 2, l.tr("Save", "Сохранить"), l.tr("Save", "Сохр.")),
-                ("view", 3, l.tr("Mode", "Вид"), l.tr("Mode", "Вид")),
-                (
-                    "split",
-                    4,
-                    l.tr("Split", "Раздельный"),
-                    l.tr("Split", "Разд."),
-                ),
+                ("view", 3, l.tr("Mode", "Режим"), l.tr("Mode", "Режим")),
+                ("split", 4, l.tr("Split", "Рядом"), l.tr("Split", "Рядом")),
                 ("find", 7, l.tr("Find", "Поиск"), l.tr("Find", "Поиск")),
                 ("menu", 9, l.tr("Menu", "Меню"), l.tr("Menu", "Меню")),
                 (

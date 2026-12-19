@@ -1,0 +1,370 @@
+#![deny(unsafe_code)]
+use super::super::{
+    editor::{SearchBarView, render_search_bar},
+    editor_chrome::{
+        contribution::*,
+        doc_store::{DocOverrides, DocStore},
+        height_plan,
+        scroll::{self, ScrollState},
+        sheet::{self, SheetSpec},
+    },
+};
+use super::{EditorWidthMode, KeyCode, KeyEvent, KeyModifiers, MarkdownEditor, PreviewMode};
+use crate::commands::{
+    tree::tui::{
+        settings::page_prefs::{PagePrefs, SpecialChars},
+        theme::{Theme, Tier},
+    },
+    workspace_tui::tui_store::TuiStoreLayout,
+};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
+use std::path::{Path, PathBuf};
+
+#[derive(Default)]
+pub(super) struct Page {
+    enabled: bool,
+    pub prefs: PagePrefs,
+    configured: SpecialChars,
+    doc: DocOverrides,
+    path: Option<PathBuf>,
+    layout: Option<TuiStoreLayout>,
+    pub scroll: ScrollState,
+    pub left: usize,
+    // Source anchor and visual sub-row for each bounded pane.
+    pub anchors: [Option<(usize, usize)>; 2],
+    pub message: Option<&'static str>,
+}
+impl Clone for Page {
+    fn clone(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            prefs: self.prefs,
+            configured: self.configured,
+            doc: self.doc.clone(),
+            path: self.path.clone(),
+            layout: self.layout.clone(),
+            scroll: ScrollState {
+                suppress_scroll_until_key: self.scroll.suppress_scroll_until_key,
+            },
+            left: self.left,
+            anchors: self.anchors,
+            message: self.message,
+        }
+    }
+}
+impl Page {
+    pub fn resume(&mut self) {
+        self.scroll.key();
+        self.message = None;
+    }
+    fn persist(&mut self) {
+        if let (Some(layout), Some(path)) = (&self.layout, &self.path) {
+            let mut store = DocStore::load(layout);
+            if store
+                .set(path, self.doc.clone())
+                .and_then(|_| store.save(layout))
+                .is_err()
+            {
+                self.message = Some("Could not save page settings");
+            }
+        }
+    }
+}
+impl MarkdownEditor {
+    pub(crate) fn is_page_mode(&self) -> bool {
+        self.page.enabled
+    }
+    pub(crate) fn page_contribution(&self) -> impl EditorShellContribution + '_ {
+        self
+    }
+    /// A borrowed store is a snapshot. Its owner calls flush_page before saving.
+    pub(crate) fn set_page(
+        &mut self,
+        prefs: &PagePrefs,
+        doc_path: Option<&Path>,
+        store: Option<&DocStore>,
+    ) {
+        // DocStore::get updates LRU state, so read a private snapshot, not the caller's store.
+        let snapshot = store
+            .and_then(|s| toml::Value::try_from(s).ok())
+            .and_then(|v| v.try_into::<DocStore>().ok());
+        self.bind_page(prefs, doc_path, snapshot, None);
+    }
+    pub(crate) fn set_page_with_layout(
+        &mut self,
+        prefs: &PagePrefs,
+        path: Option<&Path>,
+        layout: &TuiStoreLayout,
+    ) {
+        self.bind_page(
+            prefs,
+            path,
+            Some(DocStore::load(layout)),
+            Some(layout.clone()),
+        );
+    }
+    fn bind_page(
+        &mut self,
+        prefs: &PagePrefs,
+        path: Option<&Path>,
+        mut store: Option<DocStore>,
+        layout: Option<TuiStoreLayout>,
+    ) {
+        let doc = path
+            .and_then(|p| store.as_mut()?.get(p).ok()?.cloned())
+            .unwrap_or_default();
+        if let Some(width) = doc.column_width {
+            self.column_width = width.clamp(40, 160);
+        }
+        match doc.width_mode.as_deref() {
+            Some("fit-to-screen") => self.width_mode = EditorWidthMode::FitToScreen,
+            Some("centered-column") => self.width_mode = EditorWidthMode::CenteredColumn,
+            _ => {}
+        }
+        self.page = Page {
+            enabled: true,
+            doc,
+            path: path.map(Path::to_owned),
+            layout,
+            ..Default::default()
+        };
+        self.update_page_prefs(prefs);
+    }
+    pub(crate) fn flush_page(&self, store: &mut DocStore) -> std::io::Result<()> {
+        if let Some(path) = &self.page.path {
+            store.set(path, self.page.doc.clone())?;
+        }
+        Ok(())
+    }
+    pub(crate) fn update_page_prefs(&mut self, prefs: &PagePrefs) {
+        let mut p = *prefs;
+        let d = &self.page.doc;
+        self.page.configured = p.special;
+        p.special = d
+            .special_chars
+            .as_deref()
+            .and_then(SpecialChars::parse)
+            .unwrap_or(p.special);
+        p.soft_wrap = d.soft_wrap.unwrap_or(p.soft_wrap);
+        if let Some([l, r, t, b]) = d.margins {
+            p.padding_left = l;
+            p.padding_right = r;
+            p.padding_top = t;
+            p.padding_bottom = b;
+        }
+        p.sheet_left_offset = d.sheet_left_offset.unwrap_or(p.sheet_left_offset);
+        p.sheet_right_offset = d.sheet_right_offset.unwrap_or(p.sheet_right_offset);
+        if p.soft_wrap {
+            self.page.left = 0;
+        }
+        self.page.prefs = p;
+    }
+    pub(super) fn save_width(&mut self) {
+        if !self.is_page_mode() || self.page.message.is_some() {
+            return;
+        }
+        self.page.doc.column_width = Some(self.column_width);
+        self.page.doc.width_mode = Some(
+            match self.width_mode {
+                EditorWidthMode::CenteredColumn => "centered-column",
+                EditorWidthMode::FitToScreen => "fit-to-screen",
+            }
+            .into(),
+        );
+        self.page.persist();
+    }
+    pub(super) fn page_step(&self) -> usize {
+        let h = usize::from(self.viewport_height.max(1));
+        if self.is_page_mode() {
+            scroll::page_step(h)
+        } else {
+            h
+        }
+    }
+    pub(super) fn page_key(&mut self, key: KeyEvent) -> bool {
+        if !self.is_page_mode() {
+            return false;
+        }
+        let p = &mut self.page;
+        match (key.code, key.modifiers) {
+            (KeyCode::Char('z' | 'Z'), KeyModifiers::ALT)
+            | (KeyCode::F(5), KeyModifiers::SHIFT) => {
+                p.prefs.soft_wrap = !p.prefs.soft_wrap;
+                p.doc.soft_wrap = Some(p.prefs.soft_wrap);
+                p.left = 0;
+            }
+            (KeyCode::Char('8'), KeyModifiers::ALT) | (KeyCode::F(8), KeyModifiers::SHIFT) => {
+                use SpecialChars::*;
+                p.prefs.special = match p.prefs.special {
+                    Off if p.configured == All => All,
+                    Off => Important,
+                    Important => All,
+                    All => Off,
+                };
+                p.doc.special_chars = Some(p.prefs.special.label().into());
+            }
+            (KeyCode::F(12), KeyModifiers::NONE) => {
+                self.zen_requested = true;
+                return true;
+            }
+            _ => return false,
+        }
+        p.persist();
+        true
+    }
+    pub(super) fn render_page(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        t: &Theme,
+        map: Option<&vibe_actions::Keymap>,
+    ) {
+        let p = self.page.prefs;
+        let [l, r, top, bottom] = p.padding();
+        let plan = height_plan::plan(
+            area.height,
+            p.shell.ribbon,
+            p.shell.ruler,
+            top,
+            bottom,
+            self.search.open,
+            !self.zen
+                && self.telegram_mode()
+                && self
+                    .metrics
+                    .issue_index_on_line(self.cursor_row + 1)
+                    .is_some(),
+        );
+        let header = if self.zen {
+            0
+        } else {
+            (u16::from(plan.tabs) + plan.commands).min(2)
+        };
+        let footer = if self.zen {
+            0
+        } else {
+            u16::from(plan.keybar) + u16::from(plan.status) + u16::from(plan.telegram)
+        };
+        let search = u16::from(plan.search);
+        for pos in area.positions() {
+            buf[pos].reset();
+            buf[pos].set_style(t.canvas());
+        }
+        if header > 0 {
+            self.toolbar(Rect::new(area.x, area.y, area.width, header), buf, t);
+        }
+        let body = Rect::new(
+            area.x,
+            area.y + header,
+            area.width,
+            area.height - header - footer - search,
+        );
+        let prose = SheetSpec {
+            text_width: self.column_width,
+            pad_left: l,
+            pad_right: r,
+            pad_top: plan.top,
+            pad_bottom: plan.bottom,
+            fit_to_window: self.width_mode == EditorWidthMode::FitToScreen,
+            sheet_left_offset: p.sheet_left_offset,
+            sheet_right_offset: p.sheet_right_offset,
+            ..Default::default()
+        };
+        let gutter = (self.line_count().to_string().len() as u16 + 2).max(4);
+        let source = SheetSpec {
+            code: true,
+            gutter,
+            ..prose
+        };
+        if self.mode == PreviewMode::Split {
+            let [a, b] = sheet::split(body, area.width >= 120, source, prose);
+            self.page_pane(a, PreviewMode::Source, buf, t);
+            self.page_pane(b, PreviewMode::Reading, buf, t);
+        } else {
+            let mut s = sheet::plan(body, prose);
+            if self.mode == PreviewMode::Source {
+                if s.text.x.saturating_sub(body.x) >= gutter {
+                    s.gutter = Rect::new(s.text.x - gutter, s.text.y, gutter, s.text.height);
+                    s.page = Rect::new(
+                        s.gutter.x,
+                        s.page.y,
+                        s.page.right() - s.gutter.x,
+                        s.page.height,
+                    );
+                } else {
+                    s = sheet::plan(body, source);
+                }
+            }
+            self.page_pane(s, self.mode, buf, t);
+        }
+        if search > 0 {
+            let editable = self.mode != PreviewMode::Reading;
+            render_search_bar(
+                Rect::new(area.x, body.bottom(), area.width, 1),
+                buf,
+                t,
+                self.lang,
+                SearchBarView {
+                    query: &self.search.query,
+                    replace: editable
+                        .then_some(self.search.replacement.as_deref())
+                        .flatten(),
+                    focus_replace: editable && self.search.editing,
+                    current: (self.search.total > 0).then_some(self.search.index),
+                    total: self.search.total,
+                },
+            );
+        }
+        if footer > 0 {
+            self.status(
+                Rect::new(area.x, area.bottom() - footer, area.width, footer),
+                buf,
+                t,
+                map,
+            );
+        }
+        if matches!(t.tier(), Tier::T0 | Tier::T1) {
+            for pos in area.positions() {
+                buf[pos].bg = Color::Reset;
+            }
+        }
+        self.draw_overlay(area, buf, t, map);
+    }
+}
+impl EditorShellContribution for &MarkdownEditor {
+    fn wrap_policy(&self) -> WrapPolicy {
+        WrapPolicy::Prose
+    }
+    fn markup_visibility(&self) -> Option<MarkupVisibility> {
+        Some(match self.mode {
+            PreviewMode::Live => MarkupVisibility::AtCaret,
+            PreviewMode::Reading => MarkupVisibility::Hidden,
+            _ => MarkupVisibility::All,
+        })
+    }
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        vec![StatusSegment {
+            label: self
+                .lang
+                .editor_location(self.cursor_row + 1, self.cursor_col + 1),
+            compact: None,
+            order: StatusDropOrder::Position,
+            action: Some("goto"),
+        }]
+    }
+    fn keybar_slots(&self) -> Vec<KeybarSlot> {
+        let l = self.lang;
+        [
+            (3, "view", l.tr("Mode", "Режим")),
+            (4, "split", l.tr("Split", "Рядом")),
+            (7, "find", l.tr("Find", "Поиск")),
+        ]
+        .into_iter()
+        .map(|(number, action, label)| KeybarSlot {
+            number,
+            action,
+            label: label.into(),
+        })
+        .collect()
+    }
+}

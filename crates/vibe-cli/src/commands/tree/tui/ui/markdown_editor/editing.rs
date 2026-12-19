@@ -115,10 +115,9 @@ impl MarkdownEditor {
                 self.cursor_col = 0;
             }
             KeyCode::Up | KeyCode::Down => self.vertical(code == KeyCode::Down, 1),
-            KeyCode::PageUp | KeyCode::PageDown => self.vertical(
-                code == KeyCode::PageDown,
-                usize::from(self.viewport_height.max(1)),
-            ),
+            KeyCode::PageUp | KeyCode::PageDown => {
+                self.vertical(code == KeyCode::PageDown, self.page_step())
+            }
             KeyCode::Home => self.cursor_col = 0,
             KeyCode::End => self.cursor_col = len,
             _ => {}

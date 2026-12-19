@@ -43,14 +43,9 @@ const ACTIONS: &[(&str, &str, &str, K, M)] = &[
         K::Char('e'),
         M::ALT,
     ),
-    ("view", "Next mode", "Следующий режим", K::F(3), M::NONE),
-    (
-        "split",
-        "Toggle Split",
-        "Раздельный режим",
-        K::F(4),
-        M::NONE,
-    ),
+    ("view", "Next mode", "Режим", K::F(3), M::NONE),
+    ("image", "Image", "Изображение", K::Char('g'), M::ALT),
+    ("split", "Toggle Split", "Рядом", K::F(4), M::NONE),
     (
         "toggle.zen",
         "Toggle Editor Zen",
@@ -62,7 +57,7 @@ const ACTIONS: &[(&str, &str, &str, K, M)] = &[
         "width",
         "Toggle width",
         "Ширина колонки",
-        K::Char('z'),
+        K::Char('u'),
         M::ALT,
     ),
     (
@@ -259,7 +254,7 @@ mod tests {
 
 impl MarkdownEditor {
     pub(super) fn navigate_preview(&mut self, code: KeyCode) {
-        let page = usize::from(self.viewport_height);
+        let page = self.page_step();
         self.preview_scroll = match code {
             KeyCode::Up => self.preview_scroll.saturating_sub(1),
             KeyCode::Down => self.preview_scroll.saturating_add(1),
@@ -273,7 +268,7 @@ impl MarkdownEditor {
     }
 
     pub(super) fn ensure_visible(&mut self) {
-        if self.mode != PreviewMode::Source {
+        if self.is_page_mode() || self.mode != PreviewMode::Source {
             return;
         }
         let height = usize::from(self.viewport_height);

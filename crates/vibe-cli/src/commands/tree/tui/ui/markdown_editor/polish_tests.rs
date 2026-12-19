@@ -25,7 +25,7 @@ fn mouse(kind: MouseEventKind, x: u16, y: u16) -> MouseEvent {
 #[test]
 fn width_shortcuts_are_local_clamped_and_do_not_dirty_document() {
     let mut editor = editor("unchanged");
-    press(&mut editor, 'z', KeyModifiers::ALT);
+    press(&mut editor, 'u', KeyModifiers::ALT);
     assert_eq!(editor.width_mode, EditorWidthMode::FitToScreen);
     for _ in 0..50 {
         press(&mut editor, ']', KeyModifiers::ALT);

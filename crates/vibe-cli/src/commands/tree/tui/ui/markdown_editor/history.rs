@@ -211,6 +211,7 @@ impl Clone for MarkdownEditor {
             mouse_cells: self.mouse_cells.clone(),
             mouse_keys: self.mouse_keys.clone(),
             mouse_scrolled: self.mouse_scrolled,
+            page: self.page.clone(),
             desired_visual_x: self.desired_visual_x,
             selection_anchor: self.selection_anchor,
             clipboard: self.clipboard.clone(),
