@@ -11,14 +11,9 @@ use syn::{
 
 type Counts = BTreeMap<&'static str, usize>;
 
-// Delete entries as their renderers migrate; remove the table in Wave 5.
-const RAW_DIFF_MIGRATION_PENDING: &[&str] = &[];
 fn owned(path: &str, rule: &str) -> bool {
     if rule == "RAW_DIFF" {
-        return path.starts_with("src/commands/tree/tui/ui/diff/")
-            || path
-                .strip_prefix("src/commands/workspace_tui/")
-                .is_some_and(|p| RAW_DIFF_MIGRATION_PENDING.contains(&p));
+        return path.starts_with("src/commands/tree/tui/ui/diff/");
     }
     if rule == "MC_KEYBAR" {
         return path == "src/commands/tree/tui/ui/system/hint_bar.rs"
@@ -92,14 +87,8 @@ fn skip(item: &Item) -> bool {
         Impl,
         Macro,
         Mod,
-        Static,
-        Struct,
-        Trait,
-        TraitAlias,
-        Type,
-        Union,
-        Use
-    )
+        Static
+    ) || attrs!(Struct, Trait, TraitAlias, Type, Union, Use)
 }
 
 type Imports = BTreeMap<String, String>;
@@ -134,9 +123,19 @@ fn collect(tree: &UseTree, prefix: &str, imports: &mut Imports) {
 struct Guard {
     imports: Imports,
     hits: Counts,
+    signs: [bool; 2],
+    styles: [bool; 2],
 }
 
 impl Guard {
+    fn method(&mut self, id: &syn::Ident) {
+        if id == "accent" {
+            self.hit("RAW_ACCENT");
+        }
+        self.styles[0] |= id == "success";
+        self.styles[1] |= id == "danger";
+    }
+
     fn hit(&mut self, rule: &'static str) {
         *self.hits.entry(rule).or_default() += 1;
     }
@@ -177,8 +176,7 @@ impl Guard {
         let parent = parts.next().unwrap_or_default();
         let rule = match (parent, leaf) {
             ("DiffLineKind", _) | (_, "DiffLineKind" | "preview_lines") => "RAW_DIFF",
-            // Legacy callers may open an existing viewer, never implement another.
-            ("DiffViewer", method) if method != "open" => "RAW_DIFF",
+            ("DiffViewer", _) => "RAW_DIFF",
             (_, "DiffViewer") if constructor => "RAW_DIFF",
             _ if matches!(
                 full.as_str(),
@@ -209,6 +207,8 @@ impl Guard {
     // syn leaves macro arguments opaque. Follow nested token groups, treating
     // literal tokens (including strings containing Rust snippets) as atomic.
     fn diff_literal(&mut self, text: &str) {
+        self.signs[0] |= text == "+" || text.starts_with("+ ");
+        self.signs[1] |= text == "-" || text.starts_with("- ");
         if ["@@ -", "diff --git ", "--unified="]
             .iter()
             .any(|prefix| text.starts_with(prefix))
@@ -223,8 +223,10 @@ impl Guard {
                 self.tokens(inner);
                 cursor = rest;
             } else if let Some((lit, rest)) = cursor.literal() {
-                if let Ok(s) = syn::parse_str::<syn::LitStr>(&lit.to_string()) {
-                    self.diff_literal(&s.value());
+                match syn::parse_str::<syn::Lit>(&lit.to_string()) {
+                    Ok(syn::Lit::Str(s)) => self.visit_lit_str(&s),
+                    Ok(syn::Lit::Char(c)) => self.visit_lit_char(&c),
+                    _ => {}
                 }
                 cursor = rest;
             } else if let Some((id, rest)) = cursor.ident() {
@@ -245,10 +247,9 @@ impl Guard {
                 if let Some((p, next)) = cursor.punct()
                     && p.as_char() == '.'
                     && let Some((id, next)) = next.ident()
-                    && id == "accent"
                     && next.any_group().is_some()
                 {
-                    self.hit("RAW_ACCENT");
+                    self.method(&id);
                 }
                 cursor = cursor.token_tree().unwrap().1;
             }
@@ -267,8 +268,6 @@ impl<'ast> Visit<'ast> for Guard {
         if skip(item) {
             return;
         }
-        // Imports and consumers of the legacy viewer (including latency labels)
-        // are not themselves raw renderer definitions.
         match item {
             Item::Struct(t) if t.ident == "DiffViewer" || t.ident == "DiffLineKind" => {
                 self.hit("RAW_DIFF")
@@ -309,6 +308,41 @@ impl<'ast> Visit<'ast> for Guard {
         self.scope(items, |s| visit::visit_block(s, block));
     }
 
+    // Pair signs and styles within a statement, not across unrelated UI rows.
+    fn visit_stmt(&mut self, stmt: &'ast syn::Stmt) {
+        let saved = (self.signs, self.styles);
+        self.styles = [false; 2];
+        visit::visit_stmt(self, stmt);
+        if (self.signs[0] && self.styles[0]) || (self.signs[1] && self.styles[1]) {
+            self.hit("RAW_DIFF");
+        }
+        (self.signs, self.styles) = saved;
+    }
+
+    // A single icon/style tuple can be a status badge. Paired +/- tuples
+    // in the same match are a diff palette; sign patterns still count directly.
+    fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
+        self.visit_expr(&expr.expr);
+        let saved = (self.signs, self.styles);
+        let mut palette = [false; 2];
+        for arm in &expr.arms {
+            (self.signs, self.styles) = saved;
+            self.visit_arm(arm);
+            for (i, paired) in palette.iter_mut().enumerate() {
+                if self.signs[i] && self.styles[i] {
+                    *paired = true;
+                    if !matches!(*arm.body, syn::Expr::Tuple(_)) {
+                        self.hit("RAW_DIFF");
+                    }
+                }
+            }
+        }
+        if palette == [true; 2] {
+            self.hit("RAW_DIFF");
+        }
+        (self.signs, self.styles) = saved;
+    }
+
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         self.tokens(TokenBuffer::new2(mac.tokens.clone()).begin());
     }
@@ -318,13 +352,15 @@ impl<'ast> Visit<'ast> for Guard {
             self.hit("RAW_DIFF");
         }
     }
+    fn visit_lit_char(&mut self, c: &syn::LitChar) {
+        self.signs[0] |= c.value() == '+';
+        self.signs[1] |= c.value() == '-';
+    }
     fn visit_lit_str(&mut self, s: &syn::LitStr) {
         self.diff_literal(&s.value());
     }
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        if call.method == "accent" {
-            self.hit("RAW_ACCENT");
-        }
+        self.method(&call.method);
         visit::visit_expr_method_call(self, call);
     }
 
@@ -516,10 +552,35 @@ fn rejects_mc_bar_outside_parity_screens() {
 }
 
 #[test]
+fn raw_diff_has_only_one_owner() {
+    assert!(owned("src/commands/tree/tui/ui/diff/render.rs", "RAW_DIFF"));
+    for path in [
+        "src/commands/workspace_tui/log/worker.rs",
+        "src/commands/workspace_tui/commit/shelf_view.rs",
+        "src/commands/workspace_tui/file_manager/viewer_diff.rs",
+        "src/commands/workspace_tui/changes/render.rs",
+    ] {
+        assert!(!owned(path, "RAW_DIFF"), "{path}");
+    }
+    let badge =
+        r#"fn draw(){ match k { Ok => ("+",theme.success()), Err => ("!",theme.danger()) } }"#;
+    assert!(scan("screen.rs", badge).is_empty());
+    let unrelated = r#"fn sign(){text("+");} fn status(){theme.success();}"#;
+    assert!(scan("screen.rs", unrelated).is_empty());
+}
+
+#[test]
 fn no_raw_diff_outside_component() {
     for code in [
         "struct DiffViewer;",
         "fn draw(){ DiffViewer::new(); }",
+        "fn draw(){ DiffViewer::open(); }",
+        "use ui::DiffViewer as V; fn draw(){ V::open(); }",
+        r#"fn draw(){ Span::styled("+", theme.success()); }"#,
+        "fn draw(){ if s.starts_with('-') { theme.danger(); } }",
+        "fn draw(){ match s { '-' => theme.danger(), _ => normal }  }",
+        r#"fn draw(){ vec![Span::styled("-", theme.danger())]; }"#,
+        r#"fn draw(){ match k { Add => ("+",theme.success()), Del => ("-",theme.danger()) } }"#,
         "fn draw(){ DiffLineKind::Added; }",
         "enum DiffLineKind { Add }",
         "fn preview_lines(){}",
