@@ -278,13 +278,13 @@ impl Modal {
             .map(|(i, (b, label))| modal_frame::ModalButton {
                 label,
                 style: if !b.enabled {
-                    s.muted()
+                    theme.button_disabled()
                 } else if spec.focused_button == i {
                     s.button_focused()
                 } else if b.destructive {
-                    s.danger()
+                    theme.button_danger(false)
                 } else {
-                    s.text()
+                    theme.button_default()
                 },
                 hit: Some(HitTarget::Block),
             })

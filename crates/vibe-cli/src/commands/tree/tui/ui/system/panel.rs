@@ -72,11 +72,7 @@ impl Panel {
             let title = wrap::truncate_tail(spec.title, usize::from(outer.width - 4), s.tier());
             block = block.title(Line::styled(format!(" {title} "), s.panel_title(focused)));
         }
-        fill(
-            outer,
-            s.base().patch(if focused { s.text() } else { s.subtle() }),
-            buf,
-        );
+        fill(outer, s.base().patch(theme.panel_body(focused)), buf);
         block.render(outer, buf);
         Self::layout(outer, spec.min_content_width)
     }

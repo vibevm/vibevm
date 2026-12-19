@@ -1,7 +1,8 @@
+#![deny(unsafe_code)]
 //! Workspace navigation catalogue. Text input never passes through the command matcher.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{PathBuf, UiLang};
-use crate::commands::tree::tui::{settings::keyboard_layout::EffectiveLayoutMap, theme::Role};
+use crate::commands::tree::tui::settings::keyboard_layout::EffectiveLayoutMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Screen {
@@ -27,12 +28,12 @@ pub(crate) enum ScreenBlock {
     Settings,
 }
 impl ScreenBlock {
-    pub(crate) fn role(self) -> Role {
+    pub(crate) fn tab_number(self) -> u8 {
         match self {
-            Self::Projects => Role::Gold,
-            Self::Worktrees => Role::Foam,
-            Self::Packages => Role::Accent,
-            Self::Settings => Role::Rose,
+            Self::Projects => 1,
+            Self::Worktrees => 2,
+            Self::Packages => 3,
+            Self::Settings => 4,
         }
     }
 }

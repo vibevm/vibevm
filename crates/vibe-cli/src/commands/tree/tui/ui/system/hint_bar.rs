@@ -64,7 +64,7 @@ impl HintBar {
         }
         a.height = 1;
         let s = SystemStyle(theme);
-        let ink = s.base().patch(if modal { s.subtle() } else { s.muted() });
+        let ink = s.base().patch(theme.hint_bar(modal));
         fill(a, ink, buf);
         let mut hints = Self::plan(a.width, entries, s.tier());
         let mut run = String::new();

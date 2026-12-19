@@ -164,7 +164,14 @@ impl ModalBlock<'_> {
                     let line = Line::from(vec![
                         Span::styled(label, ink),
                         Span::raw(gap),
-                        Span::styled(key, if i.active { s.active() } else { s.muted() }),
+                        Span::styled(
+                            key,
+                            if i.active {
+                                s.active()
+                            } else {
+                                s.0.key_label()
+                            },
+                        ),
                     ]);
                     rows.push(Row {
                         line,

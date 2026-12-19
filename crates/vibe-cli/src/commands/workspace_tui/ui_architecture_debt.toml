@@ -2,8 +2,6 @@
 debt = [
     { path = "src/commands/tree/tui/snapshot.rs", rule = "RAW_DIM", count = 1, target_wave = 1 },
     { path = "src/commands/tree/tui/ui/scrim.rs", rule = "RAW_DIM", count = 4, target_wave = 1 },
-    { path = "src/commands/workspace_tui/chrome.rs", rule = "RAW_ACCENT", count = 1, target_wave = 1 },
-    { path = "src/commands/workspace_tui/chrome.rs", rule = "RAW_DIM", count = 2, target_wave = 1 },
     { path = "src/commands/workspace_tui/log/details_render.rs", rule = "RAW_ACCENT", count = 1, target_wave = 1 },
     { path = "src/commands/workspace_tui/log/modals.rs", rule = "RAW_CLEAR", count = 2, target_wave = 1 },
     { path = "src/commands/workspace_tui/log/modals.rs", rule = "RAW_WINDOW", count = 1, target_wave = 1 },
@@ -133,7 +131,6 @@ debt = [
     { path = "src/commands/workspace_tui/keyboard_modal.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
     { path = "src/commands/workspace_tui/omni.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
     { path = "src/commands/workspace_tui/project_picker.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
-    { path = "src/commands/workspace_tui/screens.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },
     { path = "src/commands/workspace_tui/search_render.rs", rule = "RAW_ACCENT", count = 8, target_wave = 4 },
     { path = "src/commands/workspace_tui/search_render.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
     { path = "src/commands/workspace_tui/search_worktrees.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },

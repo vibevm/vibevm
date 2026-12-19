@@ -31,7 +31,11 @@ fn line(b: &Buffer, y: u16) -> String {
 }
 fn ascii(b: &Buffer, s: &SystemStyle<'_>) {
     if s.mono() {
-        assert!(b.area.positions().all(|p| b[p].symbol().is_ascii()));
+        assert!(
+            b.area
+                .positions()
+                .all(|p| !b[p].symbol().contains(|c| "╭╮╰╯│─·…⚠✓✕→▸●◇▾".contains(c)))
+        );
     }
 }
 fn hints(label: &str) -> Vec<HintEntry<'_>> {
@@ -364,4 +368,14 @@ fn modal_kinds_title_hits_scroll_and_footer() {
             ascii(&b, &s);
         }
     });
+}
+
+#[test]
+fn mono_preserves_localized_text() {
+    let text = "Коммиты Ветки Детали Отмена Сбросить ветку";
+    assert_eq!(display(text, Tier::T0), text);
+    assert_eq!(
+        display("╭─╮│╰─╯…·⚠✓✕→▸●◇▾", Tier::T0),
+        "+-+|+-+...|!+x->>*ov"
+    );
 }

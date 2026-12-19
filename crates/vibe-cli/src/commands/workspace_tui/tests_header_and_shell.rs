@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -53,14 +54,6 @@ fn row(buf: &Buffer, y: u16) -> String {
 #[test]
 fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
     use screens::ScreenBlock::*;
-    for (block, role) in [
-        (Projects, Role::Gold),
-        (Worktrees, Role::Foam),
-        (Packages, Role::Accent),
-        (Settings, Role::Rose),
-    ] {
-        assert_eq!(block.role(), role);
-    }
     let mut a = app(Screen::Files);
     for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
         a.theme = Theme::new(PaletteName::RosePine, tier);
@@ -76,7 +69,15 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
             ("0 Settings", Screen::Settings),
         ] {
             let x = text.find(label).map(|n| text[..n].chars().count()).unwrap() as u16;
-            assert_eq!(b[(x, 1)].fg, a.theme.color(screen.block().role()));
+            assert_eq!(
+                b[(x, 1)].fg,
+                match screen.block() {
+                    Projects => a.theme.color(Role::Gold),
+                    Worktrees => a.theme.color(Role::Foam),
+                    Packages => a.theme.block3_tab().fg.unwrap(),
+                    Settings => a.theme.settings_tab().fg.unwrap(),
+                }
+            );
             if matches!(screen, Screen::Log | Screen::Commit) {
                 assert!(!b[(x, 1)].modifier.contains(Modifier::DIM));
             }

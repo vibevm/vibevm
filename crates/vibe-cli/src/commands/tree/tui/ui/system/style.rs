@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::super::Role;
+
 use super::{Modifier, Style, Theme, Tier};
 
 pub(crate) struct SystemStyle<'a>(pub &'a Theme);
@@ -17,27 +17,19 @@ impl SystemStyle<'_> {
         self.0.text()
     }
     pub fn muted(&self) -> Style {
-        self.0.dim()
+        self.0.context_muted()
     }
     pub fn subtle(&self) -> Style {
-        Style::new().fg(self.0.color(Role::Subtext))
+        self.0.context_primary()
     }
     pub fn heading(&self) -> Style {
         self.text().add_modifier(Modifier::BOLD)
     }
     pub fn panel_title(&self, focused: bool) -> Style {
-        if focused {
-            self.heading()
-        } else {
-            self.muted()
-        }
+        self.0.panel_title(focused)
     }
     pub fn panel_border(&self, focused: bool) -> Style {
-        if focused {
-            self.0.accent()
-        } else {
-            self.0.border()
-        }
+        self.0.panel_border(focused)
     }
     pub fn modal_border(&self, danger: bool) -> Style {
         if danger {
@@ -59,24 +51,24 @@ impl SystemStyle<'_> {
         }
     }
     pub fn active(&self) -> Style {
-        super::super::active_selection(self.0).add_modifier(Modifier::BOLD)
+        self.0.cursor_active()
     }
     pub fn inactive(&self) -> Style {
-        self.subtle().bg(self.0.color(Role::Surface1))
+        self.0.cursor_inactive()
     }
     pub fn column_header(&self) -> Style {
-        self.muted()
+        self.0.column_header()
     }
     pub fn button_focused(&self) -> Style {
-        self.active()
+        self.0.button_focused()
     }
     pub fn warning(&self) -> Style {
-        self.0.warning()
+        self.0.status_warn()
     }
     pub fn danger(&self) -> Style {
-        self.0.danger()
+        self.0.status_danger()
     }
     pub fn success(&self) -> Style {
-        self.0.success()
+        self.0.status_ok()
     }
 }

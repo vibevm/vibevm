@@ -1,9 +1,7 @@
+#![deny(unsafe_code)]
 //! Responsive header, drawing cached coordinates without path lookups.
 use super::*;
-use crate::commands::tree::tui::{
-    theme::Tier,
-    ui::{action_pill, active_selection, hit_map::HitTarget},
-};
+use crate::commands::tree::tui::{theme::Tier, ui::hit_map::HitTarget};
 use ratatui_core::{style::Modifier, text::Span};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers as M};
 use screens::ScreenBlock;
@@ -26,7 +24,7 @@ impl WorkspaceApp {
         let base = theme.status_bar();
         buf.set_style(bar, base);
         let l = self.lang;
-        let action = action_pill(theme);
+        let action = theme.key_label();
         let running = self.tg.daemon_running();
         let user = &self.user_keymap;
         let defaults = &self.actions.keymap;
@@ -74,11 +72,18 @@ impl WorkspaceApp {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
         let mut right = bar.right();
+        let mut previous_hint = false;
         for (label, hit, mut style) in pills {
             let w = Span::raw(&label).width() as u16;
-            if right.saturating_sub(bar.x) < w + 2 {
+            let sep = previous_hint && action == style;
+            if right.saturating_sub(bar.x) < w + 2 + if sep { 2 } else { 0 } {
                 break;
             }
+            if sep {
+                right -= 2;
+                buf.set_string(right, bar.y, if ascii { " | " } else { " · " }, action);
+            }
+            previous_hint = style == action;
             right -= w;
             if let Some(hit) = hit {
                 if self.mouse.hovered == Some(hit) {
@@ -138,7 +143,7 @@ impl WorkspaceApp {
                         bar.y,
                         label,
                         free as usize,
-                        self.checkouts.accent(row, theme),
+                        theme.worktree_accent(row.slot.unwrap_or_default(), 0, &self.color_policy),
                     );
                     self.mouse.hits.push(
                         Rect::new(x, bar.y, end - x, 1),
@@ -201,7 +206,7 @@ impl WorkspaceApp {
                         (false, false) => " │ ",
                     },
                     bar.right().saturating_sub(x) as usize,
-                    base,
+                    theme.panel_border(false),
                 );
                 x = end;
                 block = screen.block();
@@ -229,16 +234,12 @@ impl WorkspaceApp {
             } else {
                 format!("{} {}", digit, label(screen, compact))
             };
-            let mut style = if active {
-                active_selection(theme).add_modifier(Modifier::BOLD)
+            let text = if active && ascii {
+                format!("[{text}]")
             } else {
-                base.fg(theme.color(block.role()))
+                text
             };
-            if screen.is_stub() && screen != Screen::Projects
-                || screen == Screen::Tree && self.tree.is_none()
-            {
-                style = style.add_modifier(Modifier::DIM);
-            }
+            let mut style = theme.tab_block(block.tab_number(), active);
             let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
@@ -274,14 +275,8 @@ impl WorkspaceApp {
                 &screen.key_badge(&self.layout_map),
             );
             let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
-            let mut style = if self.active == screen {
-                active_selection(theme)
-            } else {
-                base.fg(theme.color(ScreenBlock::Projects.role()))
-            };
-            if screen.is_stub() {
-                style = style.add_modifier(Modifier::DIM);
-            }
+            let mut style =
+                theme.tab_block(ScreenBlock::Projects.tab_number(), self.active == screen);
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }

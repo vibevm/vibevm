@@ -76,7 +76,7 @@ pub(crate) fn paint_context_bar(
         StatusKind::Success => (if s.mono() { "+" } else { "✓" }, s.success()),
         StatusKind::Warning => ("!", s.warning()),
         StatusKind::Error => (if s.mono() { "x" } else { "✕" }, s.danger()),
-        StatusKind::Progress => (if s.mono() { "*" } else { "…" }, s.subtle()),
+        StatusKind::Progress => (if s.mono() { "*" } else { "…" }, theme.status_info()),
     };
     let mut status = mark.to_owned();
     if room >= 2 && !msg.is_empty() {

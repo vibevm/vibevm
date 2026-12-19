@@ -4,23 +4,21 @@ use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Convert before measuring, never after hit boxes have been computed.
-pub(super) fn display(text: &str, tier: Tier) -> Cow<'_, str> {
+pub(crate) fn display(text: &str, tier: Tier) -> Cow<'_, str> {
     if tier != Tier::T0 || text.is_ascii() {
         return Cow::Borrowed(text);
     }
-    const RU: [&str; 32] = [
-        "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s",
-        "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "\"", "y", "'", "e", "yu", "ya",
-    ];
     let mut out = String::new();
     for c in text.chars() {
-        if c.is_ascii() {
-            out.push(c);
-            continue;
-        }
-        let s = match c.to_lowercase().next().unwrap_or(c) {
-            'ё' => "yo",
-            ch @ 'а'..='я' => RU[ch as usize - 'а' as usize],
+        out.push_str(match c {
+            '╭' | '╮' | '╰' | '╯' | '┌' | '┐' | '└' | '┘' => "+",
+            '│' => "|",
+            '─' => "-",
+            '▸' => ">",
+            '▾' => "v",
+            '◇' => "o",
+            '●' | '•' => "*",
+            '×' => "x",
             '…' => "...",
             '←' => "<-",
             '→' => "->",
@@ -31,13 +29,11 @@ pub(super) fn display(text: &str, tier: Tier) -> Cow<'_, str> {
             '✓' => "+",
             '⚠' => "!",
             '✕' => "x",
-            _ => "?",
-        };
-        let start = out.len();
-        out.push_str(s);
-        if c.is_uppercase() {
-            out[start..start + 1].make_ascii_uppercase();
-        }
+            _ => {
+                out.push(c);
+                continue;
+            }
+        });
     }
     Cow::Owned(out)
 }
