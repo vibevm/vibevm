@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::super::{Theme, UiLang, branch_tree::*, branches::BranchesState};
 use super::graph::*;
 use crate::commands::tree::tui::theme::{PaletteName, Tier};
@@ -214,8 +215,20 @@ fn real_tags_are_peeled_navigable_and_cleared() {
         state.draw(area, &mut buf, &Theme::default(), lang);
         view(&buf)
     };
-    assert!(render(&state, UiLang::En).contains("Tags (2)"));
-    assert!(render(&state, UiLang::Ru).contains("Теги (2)"));
+    // Group counts are right-aligned in the name column.
+    for (lang, label) in [(UiLang::En, "Tags"), (UiLang::Ru, "Теги")] {
+        let frame = render(&state, lang);
+        assert!(
+            frame.chars().collect::<Vec<_>>().chunks(160).any(|line| {
+                let row = line.iter().collect::<String>();
+                row.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .windows(2)
+                    .any(|pair| pair == [label, "(2)"])
+            }),
+            "{frame}"
+        );
+    }
     let press = |s: &mut BranchesState, code| {
         s.handle_key(KeyEvent::new(code, KeyModifiers::NONE), false);
     };

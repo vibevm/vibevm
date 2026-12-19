@@ -97,7 +97,7 @@ fn check(screen: Screen, addr: &str, old: &str, stale: &str) {
 }
 macro_rules! screen_tests{($($test:ident,$screen:ident,$addr:literal,$key:literal,$text:literal;)*)=>{$(#[test] fn $test(){check(Screen::$screen,$addr,$key,$text);})*}}
 screen_tests! {
- files,Files,"vibe.files/mkdir","F7","F7Mkdir";
+ files,Files,"vibe.files/mkdir","F7","F7: Mkdir";
  commit,Commit,"vibe.commit/message","Ctrl+K","Ctrl+K: message";
  log,Log,"vibe.log/filter","/","/: filter";
  branches,Branches,"vibe.branches/menu","F2","F2: actions";
@@ -129,12 +129,12 @@ fn worktrees() {
 #[test]
 fn header() {
     let (_dir, mut app) = fixture(Screen::Files);
-    assert!(draw(&mut app).contains("F10Quit"));
+    assert!(draw(&mut app).contains("F10: Quit"));
     load(&mut app, &[("core/search", "F12"), ("core/quit", "Alt+Q")]);
     let text = draw(&mut app);
     assert!(text.contains("F12 Search") && !text.contains("F1 Search"));
-    assert!(text.contains("F12Search") && !text.contains("F1Search"));
-    assert!(text.contains("Alt+QQuit") && !text.contains("F10Quit"));
+    assert!(text.contains("F12: Search") && !text.contains("F1: Search"));
+    assert!(text.contains("Alt+Q: Quit") && !text.contains("F10: Quit"));
     send(&mut app, "F1");
     assert!(!app.omni.search.is_open());
     send(&mut app, "F12");
