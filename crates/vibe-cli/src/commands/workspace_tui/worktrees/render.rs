@@ -449,12 +449,21 @@ impl WorkspaceApp {
                             .unwrap_or(path.as_os_str())
                             .to_string_lossy();
                         let primary = if node.primary {
-                            lang.tr(" [primary]", " [основное]")
+                            if Line::raw(name.as_ref()).width()
+                                + 1
+                                + Line::raw(lang.tr(" [primary]", " [основное]")).width()
+                                > usize::from(width)
+                            {
+                                lang.tr(" [pri]", " [осн.]")
+                            } else {
+                                lang.tr(" [primary]", " [основное]")
+                            }
                         } else {
                             ""
                         };
                         format!(" {}{primary}", repos::safe_text(&name))
                     };
+                    let detail = wrap::truncate_tail(&detail, width.into(), tier);
                     buf.set_stringn(x, y + 2, detail, width.into(), body);
                 }
                 continue;
