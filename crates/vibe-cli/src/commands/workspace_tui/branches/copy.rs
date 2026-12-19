@@ -2,9 +2,12 @@
 use super::*;
 
 pub(super) fn localized_place(text: &str, l: UiLang) -> String {
+    if let Some(place) = text.strip_prefix("open in ") {
+        let id = place.split_once(" (").map_or(place, |(id, _)| id);
+        return format!("{} {id}", l.tr("open in", "открыта в"));
+    }
     if matches!(l, UiLang::Ru) {
         for (en, ru) in [
-            ("open in ", "открыть в "),
             ("remote (", "на сервере ("),
             ("shelved", "отложена"),
             ("deferred", "отложена"),
@@ -60,4 +63,15 @@ pub(super) fn delete_summary(n: &vibe_wt::BranchTreeNode, l: UiLang) -> Vec<Stri
             .into()
     };
     vec![localized_place(&n.where_label, l), commits, shelf]
+}
+
+#[test]
+fn place_is_state_without_duplicate_branch() {
+    for (lang, open, shelf) in [
+        (UiLang::En, "open in wt1", "shelved"),
+        (UiLang::Ru, "открыта в wt1", "отложена"),
+    ] {
+        assert_eq!(localized_place("open in wt1 (feature/maps)", lang), open);
+        assert_eq!(localized_place("shelved", lang), shelf);
+    }
 }

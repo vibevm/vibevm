@@ -77,6 +77,16 @@ impl BranchesState {
             },
             self.dual.focus,
         );
+        if !self.columns_mode && content.width >= 100 && plan.dual_pane {
+            let width = (u32::from(content.width) * 65 / 100) as u16;
+            plan.left_columns[0].width = width;
+            plan.right_rect = Some(Rect::new(
+                content.x + width,
+                content.y,
+                content.width - width,
+                content.height,
+            ));
+        }
         // Geometry follows physical slots; the provider identity follows swaps.
         if self.dual.left.kind != SlotKind::Branches
             && self.dual.right.kind == SlotKind::Branches

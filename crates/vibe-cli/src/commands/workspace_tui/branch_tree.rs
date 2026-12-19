@@ -412,18 +412,14 @@ fn rows_with_options(
                 (false, true) => "▸",
                 (false, false) => "▾",
             };
-            let count = format!("({})", row.count);
-            let room = usize::from(cell.width).saturating_sub(count.len() + 2);
+            let title = format!("{prefix}{marker} {name} ({})", row.count);
             line(
                 cell,
                 0,
                 buf,
                 style,
-                &wrap::truncate_tail(&format!("{prefix}{marker} {name}"), room, theme.tier()),
+                &wrap::truncate_tail(&title, cell.width.into(), theme.tier()),
             );
-            if room > 0 {
-                buf.set_string(cell.right() - count.len() as u16, cell.y, count, style);
-            }
         }
     }
 }
