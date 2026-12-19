@@ -51,7 +51,17 @@ fn every_editor_default_resolves_to_its_command() {
     for (stroke, cmd) in Keymap::default_editor().bindings() {
         let (addr, resolved) = editor_action(KeyEvent::new(stroke.code, stroke.modifiers)).unwrap();
         assert_eq!(resolved, Some(cmd));
-        assert_eq!(addr.group(), "vibe.editor");
+        assert_eq!(
+            addr.group(),
+            if matches!(
+                cmd,
+                crate::commands::tree::tui::ui::editor::command::EditorCommand::ToggleWrap
+            ) {
+                "vibe.editor.shell"
+            } else {
+                "vibe.editor"
+            }
+        );
         assert_eq!(addr.name(), source::command(cmd).unwrap().0);
         assert!(
             b.keymap

@@ -67,6 +67,7 @@ impl ShortcutsView {
             let a = bundle.registry.get(addr).expect("registered action");
             let scope_id = a.scope().id;
             let current = scope_id == active
+                || (editor.is_some() && scope_id == SCOPE_EDITOR_SHELL.id)
                 || (editor.is_none() && screen_for_scope(scope_id) == Some(screen));
             let group = if current {
                 0

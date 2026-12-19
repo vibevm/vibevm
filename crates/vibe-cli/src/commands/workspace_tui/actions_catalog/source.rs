@@ -52,7 +52,7 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
             "Toggle word wrap",
             "Переключить перенос строк",
         ),
-        ToggleMinimap => ("toggle.minimap", "Toggle minimap", "Переключить миникарту"),
+        ToggleMinimap => ("toggle.minimap", "Toggle minimap", "Мини-карта"),
         MoveLeft => ("move.left", "Move left", "Влево"),
         MoveRight => ("move.right", "Move right", "Вправо"),
         MoveUp => ("move.up", "Move up", "Вверх"),
@@ -98,6 +98,9 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     let start = b.order.len();
     for (stroke, cmd) in EditorMap::default_editor().bindings() {
+        if matches!(cmd, EditorCommand::ToggleWrap) {
+            continue;
+        }
         let (id, en, ru) = command(cmd).expect("named editor command");
         let addr = ActionAddr::new("vibe.editor", id).unwrap();
         if !b.registry.check_ref(&addr) {
@@ -127,7 +130,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     }
     rows! {b,SCOPE_SOURCE_EDITOR,"vibe.editor";
         "toggle.zen","Toggle Editor Zen","Переключить дзен-режим редактора","F12",Safe;
-    "menu","Actions menu","Меню действий","F9",Safe;
+        "tab.code", "Code tab", "Вкладка «Код»", "Alt+K", Safe;
+        "toggle.line.numbers", "Line numbers", "Номера строк", "", Safe;
+        "syntax.language", "Syntax language", "Язык подсветки синтаксиса", "", Safe;
     "back","Navigate back","Назад","Alt+Left",Safe;
     "forward","Navigate forward","Вперёд","Alt+Right",Safe;
     }

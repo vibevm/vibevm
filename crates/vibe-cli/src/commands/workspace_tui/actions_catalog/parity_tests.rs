@@ -80,7 +80,7 @@ fn every_default_has_metadata_and_round_trips() {
             | "repos.menu" | "repos.packages" | "contributions" | "network" | "network.account"
             | "network.spot" | "network.torrent" | "network.item" | "editor.markdown"
             | "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
-            | "editor.source" => BindingPolicy::Rebindable,
+            | "editor.shell" | "editor.source" => BindingPolicy::Rebindable,
             _ => BindingPolicy::ReadOnly,
         };
         assert_eq!(a.policy(), policy, "{addr}");
@@ -241,7 +241,7 @@ fn editors_route_commands_and_open_menu() {
         SourceEditor::from_text("abc", "test.txt", UiLang::En, Default::default(), true);
     let _ = source.handle_key(keys(&b, "vibe.editor", "duplicate.line")[0]);
     assert!(source.is_dirty());
-    let _ = source.handle_key(keys(&b, "vibe.editor", "menu")[0]);
+    let _ = source.handle_key(keys(&b, "vibe.editor.shell", "ribbon.menu")[0]);
     assert!(matches!(
         source.overlay,
         Some(SourceOverlay::Menu { selected: 0 })
@@ -319,6 +319,16 @@ fn intentional_shadows_distinguish_scope_conflicts_from_focus_guards() {
         ("vibe.repos.packages", "import", "i", &[][..]),
         ("vibe.repos.menu", "share", "s", &[]),
         ("core", "search", "F1", &[]),
+        ("core", "containing", "Alt+W", &["editor.shell"]),
+        ("core", "screen.log", "Alt+4", &["editor.markdown"]),
+        (
+            "core",
+            "screen.worktrees",
+            "Alt+5",
+            &["editor.markdown", "tree"],
+        ),
+        ("core", "screen.branches", "Alt+6", &["editor.markdown"]),
+        ("core", "screen.repos", "Alt+8", &["editor.shell"]),
         (
             "core",
             "next",
@@ -400,6 +410,36 @@ fn shared_diff_defaults_have_no_scope_conflicts() {
                 .keymap
                 .conflicts_for(&b.registry, scope, &binding.chord, Some(addr));
             assert!(conflicts.is_empty(), "{addr}: {conflicts:?}");
+        }
+    }
+}
+
+#[test]
+fn comma_key_is_not_an_alternative_separator() {
+    for list in ["Alt+,", "Alt+,,Alt+["] {
+        let mut keys = alternatives(list);
+        assert_eq!(
+            parse_chord(keys.next().unwrap()).unwrap(),
+            [Key::char(',').with_mods(Mods::ALT)]
+        );
+        assert_eq!(keys.next(), list.ends_with('[').then_some("Alt+["));
+    }
+}
+
+#[test]
+fn no_default_editor_shell_cross_scope_conflicts() {
+    let b = WorkspaceActionBundle::build();
+    for addr in b.order.iter().filter(|a| a.group() == "vibe.editor.shell") {
+        for binding in b.keymap.bindings_for(addr) {
+            for scope in [SCOPE_MARKDOWN_EDITOR.id, SCOPE_SOURCE_EDITOR.id] {
+                assert_eq!(
+                    b.keymap
+                        .resolve(&binding.chord, |a| b.registry.get(a).unwrap().scope().id
+                            == scope),
+                    vibe_actions::Match::NoMatch,
+                    "{addr} in {scope}"
+                );
+            }
         }
     }
 }

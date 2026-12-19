@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The crossterm → `vibe_actions::Key` bridge (PROP-037 §13.3 `#as-keymap`).
 //!
 //! The keymap resolver in `vibe_actions::keymap` is pure and terminal-agnostic
@@ -54,8 +55,8 @@ fn key_event_to_key(k: &KeyEvent) -> Option<Key> {
 
 // Only translate command keys; editors receive the original event.
 fn command_char(ch: char) -> char {
-    const RU: &str = "йцукенгшщзфывапролдячсмить";
-    const EN: &[u8] = b"qwertyuiopasdfghjklzxcvbnm";
+    const RU: &str = "йцукенгшщзфывапролдячсмитьхъжэбю";
+    const EN: &[u8] = b"qwertyuiopasdfghjklzxcvbnm[];',.";
     if ch.is_ascii() {
         return ch;
     }
@@ -100,6 +101,21 @@ fn map_code(code: CtKeyCode) -> Option<KeyCode> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    #[test]
+    fn russian_alt_punctuation_uses_physical_keys() {
+        for (ru, en) in "бюхъжэ".chars().zip(",.[];'".chars()) {
+            for ch in [ru, ru.to_uppercase().next().unwrap()] {
+                let event = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
+                    CtKeyCode::Char(ch),
+                    CtKeyModifiers::ALT,
+                ));
+                assert_eq!(
+                    event_to_key(&event),
+                    Some(Key::char(en).with_mods(KeyModifiers::ALT))
+                );
+            }
+        }
+    }
 
     use super::*;
 

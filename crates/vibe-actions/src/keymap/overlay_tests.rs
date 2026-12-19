@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     Action, ActionScope, BUILTIN_DEFAULT_WEIGHT, BindingPolicy, BindingPolicy::*, InvokeOutcome,
@@ -348,4 +349,40 @@ fn raw_entries_fail_atomically_with_original_lines() {
     assert!(overlay.to_raw_bindings()[&off.to_string()].is_empty());
     overlay.prune_defaults(&defaults);
     assert!(overlay.is_empty());
+}
+
+#[test]
+fn migrated_wrap_override_replaces_defaults_and_yields_to_canonical_entry() {
+    let mut reg = Registry::new();
+    let old = ActionAddr::new("vibe.editor", "toggle.wrap").unwrap();
+    let live = ActionAddr::new("vibe.editor.shell", "toggle.wrap").unwrap();
+    reg.register(
+        Action::builder(live.clone(), "Wrap", "Toggle wrap")
+            .scope(text())
+            .policy(Rebindable)
+            .build(|_, _| Box::pin(async { Ok(InvokeOutcome::Done) }))
+            .unwrap(),
+    )
+    .unwrap();
+    reg.alias(old.clone(), live.clone()).unwrap();
+    let mut defaults = Keymap::new();
+    for name in ["Alt+Z", "Shift+F5"] {
+        defaults.bind(
+            [key(name)],
+            live.clone(),
+            Default::default(),
+            BUILTIN_DEFAULT_WEIGHT,
+        );
+    }
+    let mut raw = BTreeMap::from([(old.to_string(), entry(1, &["F3"]))]);
+    for expected in ["F3", "F4"] {
+        let (overlay, issues) = KeymapOverlay::from_raw_bindings(&raw, &reg);
+        assert!(issues.is_empty());
+        assert_eq!(overlay.len(), 1);
+        let map = overlay.apply(&defaults, &reg);
+        assert!(map.bindings_for(&old).is_empty());
+        assert_eq!(map.bindings_for(&live).len(), 1);
+        assert_eq!(map.bindings_for(&live)[0].chord, [key(expected)]);
+        raw.insert(live.to_string(), entry(2, &["F4"]));
+    }
 }

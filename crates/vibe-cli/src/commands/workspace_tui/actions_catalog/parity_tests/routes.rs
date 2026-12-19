@@ -529,6 +529,10 @@ fn exact_routes_in_both_directions() {
     }
     let mut editor = BTreeMap::new();
     for (stroke, cmd) in tree::ui::editor::keymap::Keymap::default_editor().bindings() {
+        // The entire shared wrap binding list is checked in supplemental.
+        if matches!(cmd, tree::ui::editor::command::EditorCommand::ToggleWrap) {
+            continue;
+        }
         let addr = ActionAddr::new("vibe.editor", source::command(cmd).unwrap().0).unwrap();
         editor
             .entry(addr.to_string())
@@ -564,7 +568,7 @@ fn exact_routes_in_both_directions() {
             .unwrap_or_else(|| panic!("missing {addr}"));
         assert_eq!(got, scope, "{addr}");
         if aliases != "unbound" {
-            for alias in aliases.split(',') {
+            for alias in alternatives(aliases) {
                 let expected = parse_chord(alias).unwrap();
                 let i = chords
                     .iter()

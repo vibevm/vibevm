@@ -125,9 +125,20 @@ pub(in crate::commands::workspace_tui) fn editor_action_for(
     });
     event.kind = KeyEventKind::Press;
     let key = command_key(event)?;
-    let Match::Found(addr, _) = map.resolve(&[key], |a| a.group() == "vibe.editor") else {
+    let local = map.resolve(&[key], |a| a.group() == "vibe.editor");
+    let resolved = if local == Match::NoMatch {
+        map.resolve(&[key], |a| a.group() == "vibe.editor.shell")
+    } else {
+        local
+    };
+    let Match::Found(addr, _) = resolved else {
         return None;
     };
+    // The source overlay still consumes the legacy menu identifier. Keep
+    // this translation at its boundary, never in the effective keymap.
+    if addr.group() == "vibe.editor.shell" && addr.name() == "ribbon.menu" {
+        return Some((ActionAddr::new("vibe.editor", "menu").unwrap(), None));
+    }
     let cmd = COMMANDS
         .iter()
         .copied()
@@ -168,14 +179,26 @@ impl WorkspaceApp {
         let Some(key) = command_key(*k) else {
             return Some(event.clone());
         };
-        let enabled = |a: &ActionAddr| {
-            self.actions
-                .registry
-                .get(a)
-                .is_some_and(|a| a.scope().id == scope)
+        let resolve = |map: &Keymap| {
+            let in_scope = |id: &str| {
+                map.resolve(&[key], |a| {
+                    self.actions
+                        .registry
+                        .get(a)
+                        .is_some_and(|a| a.scope().id == id)
+                })
+            };
+            let local = in_scope(scope);
+            if local == Match::NoMatch
+                && [SCOPE_SOURCE_EDITOR.id, SCOPE_MARKDOWN_EDITOR.id].contains(&scope)
+            {
+                in_scope(SCOPE_EDITOR_SHELL.id)
+            } else {
+                local
+            }
         };
-        let old = self.actions.keymap.resolve(&[key], enabled);
-        let new = self.user_keymap.effective_keymap().resolve(&[key], enabled);
+        let old = resolve(&self.actions.keymap);
+        let new = resolve(self.user_keymap.effective_keymap());
         if old == new {
             return Some(event.clone());
         }

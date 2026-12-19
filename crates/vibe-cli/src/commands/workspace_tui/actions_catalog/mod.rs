@@ -38,7 +38,25 @@ macro_rules! rows {
 }
 mod dialogs;
 mod diff;
+mod editor_shell;
 mod files;
+
+// A comma immediately following a modifier separator is the key itself.
+fn alternatives(mut keys: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if keys.is_empty() {
+            return None;
+        }
+        let end = keys
+            .match_indices(',')
+            .find(|(i, _)| !keys[..*i].ends_with('+') || keys[..*i].ends_with("++") || *i == 1)
+            .map_or(keys.len(), |(i, _)| i);
+        let (key, rest) = keys.split_at(end);
+        keys = rest.strip_prefix(',').unwrap_or(rest);
+        Some(key)
+    })
+}
+
 mod git;
 mod global;
 mod packages;
@@ -55,6 +73,7 @@ impl WorkspaceActionBundle {
         global::register(&mut b);
         source::register(&mut b);
         files::register(&mut b);
+        editor_shell::register(&mut b);
         git::register(&mut b);
         diff::register(&mut b);
         packages::register(&mut b);
@@ -105,6 +124,7 @@ impl WorkspaceActionBundle {
                     | "network.torrent"
                     | "network.item"
                     | "editor.markdown"
+                    | "editor.shell"
                     | "everywhere"
                     | "everywhere.project"
                     | "tree"
@@ -147,7 +167,7 @@ impl WorkspaceActionBundle {
             .register(action)
             .expect("unique built-in address");
         self.order.push(addr.clone());
-        for key in keys.split(',').filter(|k| !k.is_empty()) {
+        for key in alternatives(keys) {
             let chord =
                 parse_chord(key).unwrap_or_else(|_| panic!("invalid shortcut {key} for {addr}"));
             self.keymap.bind(
@@ -198,6 +218,18 @@ impl WorkspaceActionBundle {
             ("core", "search") | ("vibe.prefs", "search") => (
                 "F1 replaces local Tree and Settings search",
                 "F1 заменяет поиск дерева и настроек",
+            ),
+            ("core", "containing") => (
+                "In editors Alt+W opens View",
+                "В редакторах Alt+W открывает вкладку «Вид»",
+            ),
+            ("core", "screen.log" | "screen.worktrees" | "screen.branches") => (
+                "In Markdown Alt+4–6 apply heading levels",
+                "В Markdown Alt+4–6 задают уровни заголовков",
+            ),
+            ("core", "screen.repos") => (
+                "In editors Alt+8 toggles formatting marks",
+                "В редакторах Alt+8 переключает знаки форматирования",
             ),
             ("core", "next") => (
                 "F4 switches screens instead of opening Tree settings",

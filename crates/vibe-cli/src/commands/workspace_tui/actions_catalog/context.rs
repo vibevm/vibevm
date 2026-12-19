@@ -124,7 +124,8 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
         };
     }
     if scope.starts_with("editor.") {
-        return if (scope == SCOPE_SOURCE_EDITOR.id && c.in_source_editor)
+        return if (scope == SCOPE_EDITOR_SHELL.id && editor)
+            || (scope == SCOPE_SOURCE_EDITOR.id && c.in_source_editor)
             || (scope == SCOPE_MARKDOWN_EDITOR.id && c.in_markdown_editor)
         {
             Enablement::enabled()

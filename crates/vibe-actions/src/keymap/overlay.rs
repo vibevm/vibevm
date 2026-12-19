@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! User bindings replace an action's whole chord list. Absence inherits defaults;
 //! an empty list deliberately removes them. No file or surface state lives here.
 use super::{
@@ -172,7 +173,7 @@ fn parse_entry(
             chords.push(vec![key]);
         }
     }
-    Ok((addr, chords))
+    Ok((action.addr().clone(), chords))
 }
 
 fn matches_defaults(chords: &[Vec<Key>], defaults: &Keymap, addr: &ActionAddr) -> bool {
@@ -215,7 +216,12 @@ impl KeymapOverlay {
         for (address, entry) in raw {
             match parse_entry(address, entry, registry) {
                 Ok((addr, chords)) => {
-                    overlay.0.insert(addr, chords);
+                    // An explicit canonical entry wins regardless of address sort order.
+                    if address == &addr.to_string() {
+                        overlay.0.insert(addr, chords);
+                    } else {
+                        overlay.0.entry(addr).or_insert(chords);
+                    }
                 }
                 Err(kind) => issues.push(OverlayIssue {
                     line: entry.line,

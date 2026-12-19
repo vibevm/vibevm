@@ -22,6 +22,7 @@ scopes! {
     SCOPE_NETWORK, screen, "network", "Network", "Сеть";
     SCOPE_CONTRIB, screen, "contributions", "Contributions", "Публикации";
     SCOPE_SETTINGS, screen, "settings", "Settings", "Настройки";
+    SCOPE_EDITOR_SHELL, text_input, "editor.shell", "Editor Shell", "Оболочка редактора";
     SCOPE_SOURCE_EDITOR, text_input, "editor.source", "Source Editor", "Редактор кода";
     SCOPE_MARKDOWN_EDITOR, text_input, "editor.markdown", "Markdown Editor", "Редактор Markdown";
     SCOPE_MODALS, screen, "modals", "Dialogs & Modals", "Окна и диалоги";
