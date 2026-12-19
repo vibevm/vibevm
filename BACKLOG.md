@@ -3475,3 +3475,8 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 ## 2026-12-19 · Workspace CLI JSON error format
 
 - **P3 · `vwt --json` argument parse errors embed human `Usage:` text (`crates/vibe-cli/src/main.rs`, `crates/vibe-wt/src/main.rs`, `findings-cli.md` 1.12).** Kept untouched during `vwt-ui-system-2026-12` to preserve strict byte-for-byte `--json` compatibility; revisit only under an explicit CLI JSON protocol revision. Size S.
+
+## 2026-12-19 · Workspace TUI diff
+
+- **P2 · `#5 vwt-git-in-editor` input: direct inline editing in the right pane of unified diff.** Owner and designer deferred this from `#2 vwt-diff` (+2 waves, 1,400–2,000 LOC). Extract `EditableFileBuffer` from `FileEditSession`, make `FillerMapProjection` mutable, tint backgrounds through EOL, run two `SyntaxEngine` instances, debounce live re-diff and disambiguate Commit `raw_hunks` and `Ctrl+S`. `#2` provides `DiffProjection` and style-priority seams, `e` to open the editor at the same line, and reversible hunk/line revert.
+- **P3 · Standalone `vwt` picker diff preview (`crates/vibe-wt/src/picker/preview.rs`).** Keep the lightweight 24 KiB / 80-line plain excerpt in `vibe-wt` outside `#2 vwt-diff`. Revisit if the standalone picker needs full colored diff rendering.
