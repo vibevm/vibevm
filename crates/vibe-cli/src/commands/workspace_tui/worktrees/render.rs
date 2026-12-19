@@ -57,14 +57,13 @@ fn coordinate(node: &inventory::Node) -> String {
     }
     repos::safe_text(&coord)
 }
-// Palette slots repeat. Keep the inventory ordinal when clipping, so even
-// two paths with the same final component remain distinguishable.
-fn tile_label(id: usize, name: &str, width: u16, tier: Tier) -> String {
+// Keep the same slot number on framed and compact tiles, even when clipped.
+fn tile_label(id: u64, name: &str, width: u16, tier: Tier) -> String {
     let width = usize::from(width);
     if Line::raw(name).width() <= width {
         return name.to_owned();
     }
-    let ordinal = (id + 1).to_string();
+    let ordinal = format!("#{id}");
     let room = width.saturating_sub(ordinal.len() + 1);
     if room <= if tier == Tier::T0 { 3 } else { 1 } {
         return ordinal;
@@ -112,7 +111,10 @@ impl WorkspaceApp {
             priority: 0,
             is_help: true,
         });
-        HintBar::paint(frame.hints, &entries, false, &self.theme, buf);
+        if !w.is_files_focused() || w.dual.quick_preview || !self.worktree_prefs.right_pane_visible
+        {
+            HintBar::paint(frame.hints, &entries, false, &self.theme, buf);
+        }
         let bar = frame.context;
         if bar.is_empty() {
             self.worktrees.layout = Layout::default();
@@ -120,7 +122,7 @@ impl WorkspaceApp {
         }
         a = frame.body;
         if self.worktrees.columns_mode {
-            self.draw_worktree_columns(bar, a, buf);
+            self.draw_worktree_columns(bar, a, frame.hints, buf);
             return;
         }
         let p = self.worktree_prefs;
@@ -406,7 +408,7 @@ impl WorkspaceApp {
                 } = inner;
                 let header = paint_row_bg(Rect::new(x, y, width, 1), state, &self.theme, buf);
                 let title = format!("#{} {title_name}", node.slot);
-                let title = tile_label(tile.id, &title, header.width, tier);
+                let title = tile_label(node.slot, &title, header.width, tier);
                 buf.set_stringn(
                     header.x,
                     y,
@@ -469,12 +471,18 @@ impl WorkspaceApp {
                 continue;
             }
             let a = paint_row_bg(Rect { height: 1, ..r }, state, &self.theme, buf);
-            let text = tile_label(tile.id, &title_name, a.width, tier);
+            let width = a.width.saturating_sub(1);
+            let text = tile_label(
+                node.slot,
+                &format!("#{} {title_name}", node.slot),
+                width,
+                tier,
+            );
             buf.set_stringn(
                 a.x,
                 a.y,
                 text,
-                a.width.into(),
+                width.into(),
                 if current {
                     Style::new()
                 } else {
@@ -499,13 +507,14 @@ impl WorkspaceApp {
         } else if self.embedded_visible() {
             self.embedded_files
                 .set_host_focused(self.worktrees.files_focus);
-            self.embedded_files.draw(
+            self.embedded_files.draw_with_owner(
                 right,
                 buf,
                 &self.theme,
                 &self.color_policy,
                 &self.dir_cache,
                 self.lang,
+                Some(frame.hints),
             );
         }
     }

@@ -13,7 +13,9 @@ impl WorkspaceApp {
         }
         let point = (m.column, m.row).into();
         let captured = self.embedded_focused() && self.embedded_files.captures();
-        let over_files = self.embedded_visible() && self.worktrees.layout.right.contains(point);
+        let over_files = self.embedded_visible()
+            && (self.worktrees.layout.right.contains(point)
+                || (self.embedded_focused() && self.embedded_files.mouse_hit(event)));
         if m.kind == M::Moved {
             return (captured || over_files).then_some(Control::Continue);
         }

@@ -56,6 +56,58 @@ fn perms(mode: u32) -> String {
     text
 }
 impl FileManagerWidget {
+    fn draw_hints(&mut self, bar: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+        let shortcuts = [
+            "search", "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
+        ]
+        .map(|id| self.shortcut(id));
+        let labels = match lang {
+            UiLang::En => [
+                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands",
+                "Quit",
+            ],
+            UiLang::Ru => [
+                "Поиск",
+                "Меню",
+                "Просмотр",
+                "Правка",
+                "Копировать",
+                "Перенести",
+                "Папка",
+                "Удалить",
+                "Команды",
+                "Выход",
+            ],
+        };
+        let mut hints: Vec<_> = shortcuts
+            .iter()
+            .enumerate()
+            .map(|(i, key)| HintEntry {
+                key: if key == "—" { "" } else { key },
+                label: labels[i],
+                priority: [0, 7, 1, 2, 3, 5, 4, 6, 8, 9][i],
+                is_help: false,
+            })
+            .collect();
+        hints.push(HintEntry {
+            key: "?",
+            label: lang.tr("Help", "Справка"),
+            priority: 0,
+            is_help: true,
+        });
+        for item in HintBar::paint(bar, &hints, false, theme, buf) {
+            let key = if item.original_index == 10 {
+                KeyCode::Char('?')
+            } else {
+                KeyCode::F(item.original_index as u8 + 1)
+            };
+            self.hits.push(
+                Rect::new(item.x, bar.y, item.width, 1),
+                HitTarget::Key(key, KeyModifiers::NONE),
+            );
+        }
+    }
     pub fn draw(
         &mut self,
         area: Rect,
@@ -64,6 +116,18 @@ impl FileManagerWidget {
         policy: &WorktreeColorPolicy,
         cache: &DirMetaCache,
         lang: UiLang,
+    ) {
+        self.draw_with_owner(area, buf, theme, policy, cache, lang, None);
+    }
+    pub(in crate::commands::workspace_tui) fn draw_with_owner(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        policy: &WorktreeColorPolicy,
+        cache: &DirMetaCache,
+        lang: UiLang,
+        owner_hints: Option<Rect>,
     ) {
         self.lang = lang;
         self.hits.clear();
@@ -133,7 +197,12 @@ impl FileManagerWidget {
             };
         }
         let reserve = u16::from(!footer.is_empty() && area.height >= 2);
-        let content = Rect::new(area.x, area.y, area.width, area.height - 1 - reserve);
+        let content = Rect::new(
+            area.x,
+            area.y,
+            area.width,
+            area.height - u16::from(owner_hints.is_none()) - reserve,
+        );
         self.draw_ancestors(content, buf, theme);
         for (i, r) in self.slot_rects(content) {
             let Some(panel_view::Columns(cols, height)) = self.frame(i as usize, r, buf, theme)
@@ -272,61 +341,15 @@ impl FileManagerWidget {
             }
         }
 
-        use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
-        let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
-        let shortcuts = [
-            "search", "user", "view", "edit", "copy", "move", "mkdir", "delete", "menu", "quit",
-        ]
-        .map(|id| self.shortcut(id));
-        let labels = match lang {
-            UiLang::En => [
-                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands",
-                "Quit",
-            ],
-            UiLang::Ru => [
-                "Поиск",
-                "Меню",
-                "Просмотр",
-                "Правка",
-                "Копировать",
-                "Перенести",
-                "Папка",
-                "Удалить",
-                "Команды",
-                "Выход",
-            ],
-        };
-        let mut hints: Vec<_> = shortcuts
-            .iter()
-            .enumerate()
-            .map(|(i, key)| HintEntry {
-                key: if key == "—" { "" } else { key },
-                label: labels[i],
-                priority: [0, 7, 1, 2, 3, 5, 4, 6, 8, 9][i],
-                is_help: false,
-            })
-            .collect();
-        hints.push(HintEntry {
-            key: "?",
-            label: lang.tr("Help", "Справка"),
-            priority: 0,
-            is_help: true,
-        });
-        for item in HintBar::paint(bar, &hints, false, theme, buf) {
-            let key = if item.original_index == 10 {
-                KeyCode::Char('?')
-            } else {
-                KeyCode::F(item.original_index as u8 + 1)
-            };
-            self.hits.push(
-                Rect::new(item.x, bar.y, item.width, 1),
-                HitTarget::Key(key, KeyModifiers::NONE),
-            );
+        let bar_y = area.bottom() - u16::from(owner_hints.is_none());
+        if owner_hints.is_none() || self.host_focused {
+            let bar = owner_hints.unwrap_or(Rect::new(area.x, bar_y, area.width, 1));
+            self.draw_hints(bar, buf, theme, lang);
         }
-        if !footer.is_empty() && area.height >= 2 {
+        if reserve > 0 {
             buf.set_stringn(
                 area.x,
-                bar.y - 1,
+                bar_y - 1,
                 wrap::truncate_head(
                     &wrap::display(&safe(footer.trim_end()), theme.tier()),
                     area.width.into(),

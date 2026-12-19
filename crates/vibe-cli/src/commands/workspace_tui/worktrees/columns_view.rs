@@ -7,7 +7,13 @@ specmark::scope!(
 use super::*;
 use slot_engine::columns::{build_sliding_chain, plan_columns};
 impl WorkspaceApp {
-    pub(super) fn draw_worktree_columns(&mut self, area: Rect, content: Rect, buf: &mut Buffer) {
+    pub(super) fn draw_worktree_columns(
+        &mut self,
+        area: Rect,
+        content: Rect,
+        hints: Rect,
+        buf: &mut Buffer,
+    ) {
         if area.is_empty() {
             return;
         }
@@ -207,13 +213,14 @@ impl WorkspaceApp {
                 }
             } else {
                 self.embedded_files.set_host_focused(w.is_files_focused());
-                self.embedded_files.draw(
+                self.embedded_files.draw_with_owner(
                     right,
                     buf,
                     &self.theme,
                     &self.color_policy,
                     &self.dir_cache,
                     self.lang,
+                    Some(hints),
                 );
             }
         }

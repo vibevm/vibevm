@@ -124,3 +124,29 @@ fn equal_tails_keep_distinct_tile_identifiers() {
     assert_ne!(titles[0], titles[1]);
     assert!(titles.iter().all(|t| t.contains("shared")));
 }
+
+#[test]
+fn embedded_files_share_the_owner_hint_row() {
+    for columns in [false, true] {
+        let mut a = app(3, true);
+        a.lang = UiLang::Ru;
+        a.worktree_prefs.right_pane_visible = true;
+        a.worktree_prefs.default_view = View::List;
+        a.worktrees.columns_mode = columns;
+        for focused in [false, true] {
+            a.set_embedded_focus(focused);
+            let b = draw(&mut a, 120, 36);
+            let frame: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert_eq!(frame.matches("?: Справка").count(), 1, "{frame}");
+            let last: String = (0..120).map(|x| b[(x, 35)].symbol()).collect();
+            assert!(
+                last.contains(if focused {
+                    "F3: Просмотр"
+                } else {
+                    "F2: Меню"
+                }),
+                "{last}"
+            );
+        }
+    }
+}
