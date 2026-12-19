@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::{Coverage, LocksPreviewSummary, model::Row};
 use crate::display::safe_text;
@@ -10,24 +12,38 @@ use std::{
 };
 
 pub(super) fn overview(r: &Row) -> String {
-    format!(
-        "Branch: {}\nPath: {}\nSlot: {}   Port offset: {}\nConfigured link mode: {}\nStatus: {}\nIntegration: {}\nHook: {}\nCI: {}\nCached disk: {}",
-        safe_text(&r.branch),
-        safe_text(&r.path.to_string_lossy()),
-        r.slot,
-        r.port,
-        r.link,
-        safe_text(&r.dirty),
-        safe_text(&r.integration),
-        safe_text(&r.hook),
-        safe_text(&r.ci),
-        safe_text(&r.disk)
-    )
+    let path = r.path.to_string_lossy();
+    [
+        ("Branch:", r.branch.as_str()),
+        ("Path:", path.as_ref()),
+        ("Slot:", &r.slot),
+        ("Port offset:", &r.port),
+        ("Link mode:", &r.link),
+        ("Status:", &r.dirty),
+        ("Integration:", &r.integration),
+        ("Hook:", &r.hook),
+        ("CI:", &r.ci),
+        ("Cached disk:", &r.disk),
+    ]
+    .into_iter()
+    .filter(|(label, value)| {
+        !value.is_empty() && (*value != "unknown" || matches!(*label, "Branch:" | "Path:"))
+    })
+    .map(|(label, value)| format!("{label:<13}{}", safe_text(value)))
+    .collect::<Vec<_>>()
+    .join("\n")
 }
 pub(super) fn lock_text(s: LocksPreviewSummary) -> String {
-    let mut lines = vec![format!("Coverage: {:?}", s.coverage)];
-    if s.coverage != Coverage::Complete {
-        lines.push("Unknown coverage is not clearance.".into());
+    let mut lines = Vec::new();
+    match s.coverage {
+        Coverage::Complete if s.blockers.is_empty() && s.weak_markers.is_empty() => {
+            lines.push("No active locks.".into())
+        }
+        Coverage::Complete => (),
+        Coverage::Partial => lines.push("Partial lock check is not clearance.".into()),
+        Coverage::Unavailable => {
+            lines.push("Lock check unavailable; this is not clearance.".into())
+        }
     }
     for (label, list) in [
         ("Blocker", s.blockers),
@@ -35,10 +51,10 @@ pub(super) fn lock_text(s: LocksPreviewSummary) -> String {
         ("Remediation", s.remediation),
     ] {
         lines.extend(list.iter().take(32).map(|v| {
-            format!(
-                "{label}: {}",
-                safe_text(&v.chars().take(512).collect::<String>())
-            )
+            let mut chars = v.chars();
+            let value = safe_text(&chars.by_ref().take(512).collect::<String>());
+            let mark = if chars.next().is_some() { "..." } else { "" };
+            format!("{label}: {value}{mark}")
         }));
     }
     lines.join("\n")
@@ -110,7 +126,7 @@ fn excerpt(path: &Path, args: &[&str], cancel: &AtomicBool, lines: usize) -> Str
     let text = String::from_utf8_lossy(&bytes);
     let mut out: Vec<_> = text.lines().take(lines).map(safe_text).collect();
     if truncated || text.lines().count() > lines {
-        out.push("… (truncated)".into());
+        out.push("... (truncated)".into());
     }
     if out.is_empty() {
         return "(no changes)".into();
@@ -135,7 +151,11 @@ pub(super) fn selected(r: &Row, tab: usize, cancel: &AtomicBool) -> String {
                 ],
                 cancel,
                 14
-            ),
+            )
+            .lines()
+            .map(|line| line.strip_prefix(' ').unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n"),
             excerpt(
                 &r.path,
                 &[

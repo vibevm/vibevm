@@ -1,7 +1,11 @@
+#![deny(unsafe_code)]
+
 //! Select a worktree without mutating it. Dispatch the returned intent only after terminal teardown.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 #[cfg(feature = "tui")]
 mod collector;
+#[cfg(feature = "tui")]
+mod fit;
 #[cfg(feature = "tui")]
 mod fuzzy;
 #[cfg(feature = "tui")]
@@ -165,6 +169,12 @@ pub fn run_picker_with_capabilities(
                 reason: format!("requires a terminal without --plain or --json; {HINT}"),
             });
         }
-        render::run(cwd, env, capabilities, locks)
+        render::run(
+            cwd,
+            env,
+            capabilities,
+            locks,
+            display == DisplayPolicy::Rich && !env.no_color,
+        )
     }
 }

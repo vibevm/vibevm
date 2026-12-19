@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::{
     model::{Model, Row},
@@ -139,14 +141,17 @@ fn enrich(mut r: Row, stop: &AtomicBool) -> Row {
         )
         && let Ok(n) = String::from_utf8_lossy(&v).trim().parse::<usize>()
     {
-        r.integration = if n == 0 {
-            "ancestor of base".into()
-        } else {
-            format!("{n} commits outside base")
-        };
+        r.integration = integration(n);
     }
     r.index();
     r
+}
+pub(super) fn integration(n: usize) -> String {
+    match n {
+        0 => "ancestor of base".into(),
+        1 => "1 commit outside base".into(),
+        _ => format!("{n} commits outside base"),
+    }
 }
 enum Job {
     Row(usize, Row),
