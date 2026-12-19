@@ -51,7 +51,7 @@ pub(super) fn draw_with_hits(
     let outer = Window::popup_rect(
         area,
         area.width.saturating_sub(4).min(108),
-        area.height.saturating_sub(2).min(26),
+        area.height.saturating_sub(2).min(22),
     );
     let inner = Window::paint_popup(
         area,
@@ -357,7 +357,8 @@ fn draw_hit(
         area.width.saturating_sub(inset + 1),
         1,
     );
-    let badge_style = if selected { base } else { ink.subtle() };
+    // Keep the badge and title in one ink run; a per-cell reset is costly on open.
+    let title_style = base.add_modifier(Modifier::BOLD);
     const BADGE_WIDTH: usize = Category::Contrib.badge().len();
     let badge = format!(" {:<BADGE_WIDTH$} ", hit.item.category.badge());
     let [badge_area, title_area] = Layout::horizontal([
@@ -365,7 +366,7 @@ fn draw_hit(
         Constraint::Min(0),
     ])
     .areas(area);
-    Widget::render(Line::styled(badge, badge_style), badge_area, buf);
+    Widget::render(Line::styled(badge, title_style), badge_area, buf);
     let secondary = if hit.recent {
         format!("{} · {}", lang.tr("recent", "недавно"), hit.item.subtitle)
     } else {
@@ -384,7 +385,6 @@ fn draw_hit(
         Constraint::Length(secondary_width),
     ])
     .areas(title_area);
-    let title_style = base.add_modifier(Modifier::BOLD);
     let highlight = title_style.add_modifier(Modifier::UNDERLINED);
     let line = if hit.highlights.is_empty() {
         Line::styled(hit.item.title.as_str(), title_style)
