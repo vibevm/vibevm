@@ -170,6 +170,16 @@ An **id**, the **`spec://…#ANCHOR`** it came from where one exists, a one-line
 
 ## P2 — the next wave drains from here {#p2}
 
+### B-316 — #2 vwt-diff: keep Commit diff context when hunk selection loads {#b-316}
+
+| | |
+|---|---|
+| @fact:B316-ANCHOR **anchor** | `commit/diff_render.rs` and `commit/cache.rs` |
+| @fact:B316-LOCATOR **locator** | Open a changed file in Commit. The numbered contextual diff (`@@ -4,13 +4,13 @@`) jumps to zero-context `[ ] ▸` hunks when `raw_hunks` arrives. |
+| @fact:B316-SEVERITY **severity** | P2 — the reader loses surrounding lines and position. |
+| @fact:B316-DISPOSITION **disposition** | `open` — in #2 vwt-diff, put the checkbox on the existing hunk header. Preserve normal context, line numbers and scroll position; never rebuild the view on `raw_hunks` completion. |
+| @fact:B316-FILED **filed by** | vwt-ui-system-2026-12, 2026-12-19 |
+
 ### B-314 — Read files in parallel during pre-delete Local History capture {#b-314}
 
 | | |
