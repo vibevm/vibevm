@@ -1,3 +1,7 @@
+#![deny(unsafe_code)]
+pub use crate::local_history::hooks::{
+    RevertReceipt, revert_hunk_or_lines_reversible, undo_reversible_revert,
+};
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );

@@ -1,9 +1,10 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::{HunkSelection, git, relative, safe_path};
 use crate::{RepoContext, WtError, WtResult};
-use std::{fs, path::Path};
+use std::{fs, io::Read, path::Path};
 
 /// A byte-preserving diff line role.
 /// ```
@@ -76,6 +77,30 @@ pub fn inspect_raw_hunks(
     old_path: Option<&str>,
     rel_path: &str,
 ) -> WtResult<(Vec<u8>, Vec<u8>, Vec<RawHunk>)> {
+    inspect_raw_hunks_bounded(
+        repo,
+        worktree_root,
+        base_rev,
+        old_path,
+        rel_path,
+        RAW_HUNK_HARD_BYTES,
+    )
+}
+/// Initial preview budget per side. Explicit expansion still obeys the hard cap.
+pub const RAW_HUNK_SOFT_BYTES: usize = 512 * 1024;
+pub const RAW_HUNK_HARD_BYTES: usize = 8 * 1024 * 1024;
+
+/// Bound both sides before reading, even if a ref moves or the file grows.
+pub fn inspect_raw_hunks_bounded(
+    repo: &RepoContext,
+    worktree_root: &Path,
+    base_rev: Option<&str>,
+    old_path: Option<&str>,
+    rel_path: &str,
+    max_bytes: usize,
+) -> WtResult<(Vec<u8>, Vec<u8>, Vec<RawHunk>)> {
+    let limit = max_bytes.min(RAW_HUNK_HARD_BYTES);
+    let oversized = || bad(format!("raw diff exceeds {limit} byte limit"));
     crate::git::audit::without_preview_writes(|| {
         let old_path = relative(old_path.unwrap_or(rel_path))?;
         let base = if let Some(rev) = base_rev {
@@ -83,11 +108,26 @@ pub fn inspect_raw_hunks(
             if listing.is_empty() {
                 vec![]
             } else {
-                git(
-                    repo,
-                    worktree_root,
-                    &["cat-file", "blob", &format!("{rev}:{old_path}")],
-                )?
+                let row = listing
+                    .split(|b| *b == 9)
+                    .next()
+                    .ok_or_else(|| bad("missing tree entry"))?;
+                let mut fields = std::str::from_utf8(row).map_err(bad)?.split_whitespace();
+                if fields.nth(1) != Some("blob") {
+                    return Err(bad("expected a blob"));
+                }
+                let oid = fields.next().ok_or_else(|| bad("missing blob id"))?;
+                let size = git(repo, worktree_root, &["cat-file", "-s", oid])?;
+                if std::str::from_utf8(&size)
+                    .map_err(bad)?
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(bad)?
+                    > limit as u64
+                {
+                    return Err(oversized());
+                }
+                git(repo, worktree_root, &["cat-file", "blob", oid])?
             }
         } else {
             vec![]
@@ -97,7 +137,20 @@ pub fn inspect_raw_hunks(
             Ok(m) if !m.is_file() || m.is_symlink() => {
                 return Err(bad("raw hunks require a regular file"));
             }
-            Ok(_) => fs::read(&path).map_err(|e| WtError::io(&path, e))?,
+            Ok(m) => {
+                if m.len() > limit as u64 {
+                    return Err(oversized());
+                }
+                let mut bytes = Vec::new();
+                crate::ops_trash::open_regular_nofollow(&path, false, None)?
+                    .take(limit as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| WtError::io(&path, e))?;
+                if bytes.len() > limit {
+                    return Err(oversized());
+                }
+                bytes
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
             Err(e) => return Err(WtError::io(&path, e)),
         };
@@ -188,6 +241,15 @@ pub fn synthesize_reverted_bytes(
     selections: &[HunkSelection],
 ) -> WtResult<Vec<u8>> {
     synthesize(base_bytes, worktree_bytes, hunks, selections, true)
+}
+/// Revert one hunk or its selected inclusive line ranges.
+pub fn synthesize_partial_revert_bytes(
+    old_bytes: &[u8],
+    new_bytes: &[u8],
+    hunks: &[RawHunk],
+    selection: &HunkSelection,
+) -> WtResult<Vec<u8>> {
+    synthesize_reverted_bytes(old_bytes, new_bytes, hunks, std::slice::from_ref(selection))
 }
 fn synthesize(
     base: &[u8],

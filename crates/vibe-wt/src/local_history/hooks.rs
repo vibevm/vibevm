@@ -1,4 +1,5 @@
-//! Best-effort snapshots at mutation boundaries. Never interpret a failed status as clean.
+#![deny(unsafe_code)]
+//! Mutation snapshots. Partial reverts require a verified revision.
 use super::*;
 use crate::git::{INHERITED_GIT_PATH_VARS, canonicalize_with_parents};
 use std::{collections::BTreeSet, process::Command};
@@ -56,6 +57,209 @@ impl Directory {
         }
         Some(dir)
     }
+}
+
+/// Verified Local History revision; `revision_id` is an explicit `id:N` selector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedRevert {
+    pub revision_id: String,
+    pub rel_path: String,
+    pub worktree_key: String,
+    pub store_is_git: bool,
+}
+
+/// Stable selector for undo, independent of subsequent timeline positions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevertReceipt {
+    pub revision_id: String,
+    pub rel_path: String,
+    pub worktree_key: String,
+}
+
+fn revert_store(root: &Path, env: &WtEnv) -> WtResult<(LocalHistoryStore, bool)> {
+    let prefs = crate::config::load_user_prefs(env)?.history;
+    if !prefs.enabled {
+        return Err(invalid(
+            "Local History disabled; set enabled = true under [history]",
+        ));
+    }
+    match crate::git::audit::without_preview_writes(|| crate::RepoContext::discover(root)) {
+        Ok(repo) => Ok((
+            LocalHistoryStore::open_git(&repo.git_common_dir, prefs)?,
+            true,
+        )),
+        Err(WtError::NotAGitRepo { .. })
+            if !root
+                .join(".git")
+                .try_exists()
+                .map_err(|e| WtError::io(root, e))? =>
+        {
+            Ok((LocalHistoryStore::open_nogit(env, prefs)?, false))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn revert_path(rel: &str) -> WtResult<&Path> {
+    let path = Path::new(rel);
+    if store::path_text(path)? != rel || rel.contains(':') || !eligible(path) {
+        return Err(invalid(
+            "unsafe or excluded secret path; choose a non-secret regular file",
+        ));
+    }
+    Ok(path)
+}
+
+/// Require an independently readable snapshot, never a marker or best-effort save.
+pub fn capture_before_reversible_revert(
+    worktree_root: &Path,
+    env: &WtEnv,
+    rel_path: &str,
+    before_bytes: &[u8],
+    label: &str,
+    op_id: &str,
+) -> WtResult<CapturedRevert> {
+    let capture = || {
+        let rel = revert_path(rel_path)?;
+        let (store, store_is_git) = revert_store(worktree_root, env)?;
+        let worktree_key = key(worktree_root);
+        let outcome = store.record_bytes(RecordRequest {
+            worktree_key: &worktree_key,
+            rel_path: rel,
+            bytes: before_bytes,
+            reason: HistoryReason::BeforeRollback,
+            label: Some(label),
+            op_id: Some(op_id),
+            is_delete: false,
+        })?;
+        let id = match outcome {
+            CaptureOutcome::Saved(id) => id,
+            CaptureOutcome::ExcludedBinary => {
+                return Err(invalid("binary file excluded; select a text file"));
+            }
+            CaptureOutcome::ExcludedTooLarge => {
+                return Err(invalid("file too large; increase history.max_save_bytes"));
+            }
+            other => return Err(invalid(format!("no new revision: {other:?}"))),
+        };
+        let revision_id = format!("id:{id}");
+        let (_, saved) = store.show_revision(&worktree_key, rel, &revision_id)?;
+        if saved != before_bytes {
+            return Err(invalid("revision verification failed"));
+        }
+        Ok(CapturedRevert {
+            revision_id,
+            rel_path: rel_path.into(),
+            worktree_key,
+            store_is_git,
+        })
+    };
+    capture().map_err(|e| invalid(format!("Revert cancelled: Local History snapshot failed for {rel_path}: {e}. Check history settings, disk space and write permissions, then retry.")))
+}
+
+fn check_current(path: &Path, expected: &[u8]) -> WtResult<fs::Permissions> {
+    let file = schema::regular(path, OpenOptions::new().read(true))?;
+    let permissions = file
+        .metadata()
+        .map_err(|e| WtError::io(path, e))?
+        .permissions();
+    let mut bytes = Vec::new();
+    file.take(expected.len() as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| WtError::io(path, e))?;
+    if bytes != expected {
+        return Err(invalid(
+            "Revert cancelled: file changed since diff; refresh the diff and retry",
+        ));
+    }
+    Ok(permissions)
+}
+
+/// Replace only the inspected version, after a durable Local History capture.
+pub fn revert_hunk_or_lines_reversible(
+    worktree_root: &Path,
+    env: &WtEnv,
+    rel_path: &str,
+    expected_before_bytes: &[u8],
+    after_bytes: &[u8],
+    label: &str,
+) -> WtResult<RevertReceipt> {
+    let rel = revert_path(rel_path)?;
+    let parent = Directory::parent(worktree_root, rel).ok_or_else(|| {
+        invalid("Revert cancelled: missing or symlinked directory; refresh the diff")
+    })?;
+    let path = parent
+        .path
+        .join(rel.file_name().ok_or_else(|| invalid("missing filename"))?);
+    let permissions = check_current(&path, expected_before_bytes)?;
+    if after_bytes.len() as u64
+        > crate::config::load_user_prefs(env).map_err(|e| invalid(format!("Revert cancelled: cannot load Local History settings: {e}; check the user configuration")))?
+            .history
+            .max_delete_binary_bytes
+    {
+        return Err(invalid(
+            "Revert cancelled: undo would exceed Local History limits; increase history.max_delete_binary_bytes",
+        ));
+    }
+    let saved = capture_before_reversible_revert(
+        worktree_root,
+        env,
+        rel_path,
+        expected_before_bytes,
+        label,
+        &crate::ops_journal::next_op_id(),
+    )?;
+    let io = |e| WtError::io(&path, e);
+    let mut tmp = tempfile::NamedTempFile::new_in(&parent.path).map_err(io)?;
+    tmp.write_all(after_bytes).map_err(io)?;
+    tmp.as_file()
+        .set_permissions(permissions.clone())
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(io)?;
+    if check_current(&path, expected_before_bytes)? != permissions {
+        return Err(invalid(
+            "Revert cancelled: file permissions changed; refresh the diff",
+        ));
+    }
+    tmp.persist(&path).map_err(|e| io(e.error))?;
+    Ok(RevertReceipt {
+        revision_id: saved.revision_id,
+        rel_path: saved.rel_path,
+        worktree_key: saved.worktree_key,
+    })
+}
+
+/// Restore the exact captured revision in its original worktree.
+pub fn undo_reversible_revert(
+    worktree_root: &Path,
+    env: &WtEnv,
+    receipt: &RevertReceipt,
+) -> WtResult<()> {
+    let rel = revert_path(&receipt.rel_path)?;
+    if key(worktree_root) != receipt.worktree_key || !receipt.revision_id.starts_with("id:") {
+        return Err(invalid("invalid revision or wrong worktree for undo"));
+    }
+    let (store, _) = revert_store(worktree_root, env)?;
+    // restore_revision publishes a private temporary file. Retain the current mode.
+    let parent = Directory::parent(worktree_root, rel)
+        .ok_or_else(|| invalid("missing or symlinked undo directory"))?;
+    let path = parent
+        .path
+        .join(rel.file_name().ok_or_else(|| invalid("missing filename"))?);
+    let permissions = schema::regular(&path, OpenOptions::new().read(true))?
+        .metadata()
+        .map_err(|e| WtError::io(&path, e))?
+        .permissions();
+    store.restore_revision(
+        worktree_root,
+        &receipt.worktree_key,
+        rel,
+        &receipt.revision_id,
+        &crate::ops_journal::next_op_id(),
+    )?;
+    schema::regular(&path, OpenOptions::new().read(true))?
+        .set_permissions(permissions)
+        .map_err(|e| WtError::io(&path, e))
 }
 
 fn eligible(rel: &Path) -> bool {
@@ -222,14 +426,16 @@ pub(crate) fn before_paths_mutation(
     label: Option<&str>,
 ) {
     if let Some(store) = open_repo_store(git_common_dir, env) {
-        let _ = Snapshot {
+        let snapshot = Snapshot {
             store: &store,
             root: worktree_root,
             op_id,
             reason,
             label,
+        };
+        if let Err(error) = snapshot.capture(rel_paths, None) {
+            eprintln!("Local History backup failed: {error}");
         }
-        .capture(rel_paths, None);
     }
 }
 

@@ -6,7 +6,8 @@ specmark::scope!(
 mod blobs;
 mod diff;
 mod gc;
-pub(crate) mod hooks;
+pub mod hooks;
+pub use hooks::{CapturedRevert, capture_before_reversible_revert};
 #[cfg(test)]
 mod hooks_tests;
 mod schema;

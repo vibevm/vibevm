@@ -5,7 +5,8 @@ specmark::scope!(
 );
 use super::{ChangeKind, ChangeTree, SelectionSet, patch_synth, root};
 use crate::{
-    RepoContext, WtError, WtResult, git::audit::without_preview_writes, ops_journal::*, ops_trash,
+    RepoContext, WtEnv, WtError, WtResult, git::audit::without_preview_writes, ops_journal::*,
+    ops_trash,
 };
 use serde::Serialize;
 #[cfg(unix)]
@@ -93,12 +94,14 @@ enum State {
 }
 struct Target {
     state: State,
+    before: Option<Vec<u8>>,
     index: Option<(String, String)>,
 }
-fn head(p: &Path, rel: &str) -> WtResult<Target> {
+fn head(p: &Path, rel: &str, index_only: bool) -> WtResult<Target> {
     let raw = command(p, None, &["ls-tree", "-z", "HEAD", "--", rel])?;
     if raw.is_empty() {
         return Ok(Target {
+            before: None,
             state: State::Absent,
             index: None,
         });
@@ -112,7 +115,11 @@ fn head(p: &Path, rel: &str) -> WtResult<Target> {
     if name != rel || fields.len() != 3 || fields[1] != "blob" {
         return Err(bad("rollback requires a blob leaf"));
     }
-    let bytes = command(p, None, &["cat-file", "blob", fields[2]])?;
+    let bytes = if index_only {
+        Vec::new()
+    } else {
+        command(p, None, &["cat-file", "blob", fields[2]])?
+    };
     let state = match fields[0] {
         "100644" => State::File(bytes, false),
         "100755" => State::File(bytes, true),
@@ -120,6 +127,7 @@ fn head(p: &Path, rel: &str) -> WtResult<Target> {
         _ => return Err(bad("unsupported tree mode")),
     };
     Ok(Target {
+        before: None,
         state,
         index: Some((fields[0].into(), fields[2].into())),
     })
@@ -144,12 +152,12 @@ fn prepare(
         if e.is_submodule {
             return Err(bad("submodule rollback is unsupported"));
         }
-        let mut target = head(p, path)?;
-        if let Some(hs) = selection
+        let selected = selection
             .hunk_selections()
             .get(path)
-            .filter(|hs| !hs.is_empty())
-        {
+            .filter(|hs| !hs.is_empty());
+        let mut target = head(p, path, selected.is_some())?;
+        if let Some(hs) = selected {
             if e.is_symlink
                 || matches!(e.kind, ChangeKind::Untracked | ChangeKind::Deleted)
                 || [e.old_mode, e.new_mode]
@@ -175,12 +183,13 @@ fn prepare(
                 patch_synth::synthesize_reverted_bytes(&a, &b, &hunks, hs)?,
                 executable,
             );
+            target.before = Some(b);
             partial.push(path.clone());
         }
         targets.insert(path.clone(), target);
         if let Some(old) = &e.old_path {
             leaf(p, old)?;
-            targets.insert(old.clone(), head(p, old)?);
+            targets.insert(old.clone(), head(p, old, false)?);
         }
     }
     Ok((targets, partial))
@@ -257,11 +266,28 @@ pub fn rollback_selected_changes(
     known_paths: &[String],
     opts: &SelectiveRollbackOptions,
 ) -> WtResult<SelectiveRollbackReport> {
-    rollback_selected_changes_with_failpoint(
+    rollback_selected_changes_with_env(
         worktree_root,
         selection,
         known_paths,
         opts,
+        &WtEnv::from_process(),
+    )
+}
+/// Use the caller’s trusted history settings for partial and whole rollback.
+pub fn rollback_selected_changes_with_env(
+    worktree_root: &Path,
+    selection: &SelectionSet,
+    known_paths: &[String],
+    opts: &SelectiveRollbackOptions,
+    env: &WtEnv,
+) -> WtResult<SelectiveRollbackReport> {
+    rollback(
+        worktree_root,
+        selection,
+        known_paths,
+        opts,
+        env,
         RollbackFailpoint::None,
     )
 }
@@ -275,6 +301,23 @@ pub fn rollback_selected_changes_with_failpoint(
     selection: &SelectionSet,
     known_paths: &[String],
     opts: &SelectiveRollbackOptions,
+    fp: RollbackFailpoint,
+) -> WtResult<SelectiveRollbackReport> {
+    rollback(
+        worktree_root,
+        selection,
+        known_paths,
+        opts,
+        &WtEnv::from_process(),
+        fp,
+    )
+}
+fn rollback(
+    worktree_root: &Path,
+    selection: &SelectionSet,
+    known_paths: &[String],
+    opts: &SelectiveRollbackOptions,
+    env: &WtEnv,
     fp: RollbackFailpoint,
 ) -> WtResult<SelectiveRollbackReport> {
     let paths = selection
@@ -319,6 +362,26 @@ pub fn rollback_selected_changes_with_failpoint(
     unmerged(&p)?;
     let branch = super::optional_git(&repo, &p, &["symbolic-ref", "-q", "HEAD"])?;
     let snapshot_paths = targets.keys().cloned().collect::<Vec<_>>();
+    // No compensation (and therefore no rewrite) on a failed partial capture.
+    let mut whole = Vec::new();
+    for (rel, target) in &targets {
+        if let Some(before) = &target.before {
+            let path = leaf(&p, rel)?;
+            let mut current = Vec::new();
+            ops_trash::open_regular_nofollow(&path, false, None)?
+                .take(before.len() as u64 + 1)
+                .read_to_end(&mut current)
+                .map_err(|e| WtError::io(&path, e))?;
+            if current != *before {
+                return Err(bad("File changed; refresh the diff and retry"));
+            }
+            crate::local_history::capture_before_reversible_revert(
+                &p, env, rel, before, "rollback", &op_id,
+            )?;
+        } else {
+            whole.push(PathBuf::from(rel));
+        }
+    }
     let snapshot =
         ops_trash::stage_rollback_snapshot(c, &p, branch.as_deref(), &snapshot_paths, 0)?;
     let id = &snapshot.rollback_id;
@@ -363,15 +426,17 @@ pub fn rollback_selected_changes_with_failpoint(
             .write_all(&fs::read(&next).map_err(|e| WtError::io(&next, e))?)
             .and_then(|_| locked.sync_all())
             .map_err(|e| WtError::io(&lock_path, e))?;
-        crate::local_history::hooks::before_paths_mutation(
-            c,
-            &p,
-            &crate::WtEnv::empty(),
-            &snapshot_paths.iter().map(PathBuf::from).collect::<Vec<_>>(),
-            Some(&op_id),
-            crate::local_history::HistoryReason::BeforeRollback,
-            Some("rollback"),
-        );
+        if !whole.is_empty() {
+            crate::local_history::hooks::before_paths_mutation(
+                c,
+                &p,
+                env,
+                &whole,
+                Some(&op_id),
+                crate::local_history::HistoryReason::BeforeRollback,
+                Some("rollback"),
+            );
+        }
         for (rel, target) in &targets {
             apply(&p, rel, &target.state)?;
             if fp == RollbackFailpoint::AfterWorktreeBeforeJournal {
