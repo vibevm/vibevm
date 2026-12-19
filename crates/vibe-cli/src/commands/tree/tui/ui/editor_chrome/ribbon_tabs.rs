@@ -98,7 +98,7 @@ pub(crate) fn markdown_ribbon_tabs(lang: UiLang, telegram: bool, can_indent: boo
                 ),
                 group(
                     t("Editing", "Правка"),
-                    commands!("markdown.editor";'F':"find",'G':"goto",'R':"replace"),
+                    commands!("markdown.editor";'F':"find",'R':"replace",'G':"goto"),
                 ),
             ],
         ),
