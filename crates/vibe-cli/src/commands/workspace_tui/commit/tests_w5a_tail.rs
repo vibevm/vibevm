@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::conflict_resolver::ConflictResolverModal;
 
 #[test]
@@ -72,7 +73,7 @@ fn prompts_and_short_window() {
 fn whole(mut r: ConflictResolverModal, a: ConflictResolution, b: ConflictResolution) -> String {
     let text = resolver_render(&r, UiLang::En, 120, 30);
     assert!(
-        text.starts_with(['+', '┌'])
+        text.starts_with(['+', '╭'])
             && text.contains("logo.bin · ")
             && !text.contains("d: Delete file"),
         "{text}"
@@ -253,7 +254,7 @@ fn shelf_and_stash_context_actions() {
     assert!(!text.contains("Apply stash") && !text.contains("New changelist"));
     key(&mut s, K::Esc, M::NONE);
     menu(&mut s, 17);
-    assert!(screen(&s).contains("TLS patch|"));
+    assert!(screen(&s).contains("[ TLS patch ]"));
     key(&mut s, K::Esc, M::NONE);
     menu(&mut s, 13);
     let text = screen(&s);

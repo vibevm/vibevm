@@ -1,14 +1,14 @@
+#![deny(unsafe_code)]
 //! In-memory modal presentation and event dispatch.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::quick_actions::undo_hint;
 use super::*;
-use crate::commands::tree::tui::theme::Tier;
-use crate::commands::tree::tui::ui::{Window, active_selection};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Span, widgets::Widget};
+mod view;
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
+pub(super) use view::button;
 fn short_ref(s: &str) -> String {
     clean_text(
         s.strip_prefix("refs/heads/")
@@ -39,10 +39,10 @@ fn menu_labels(l: UiLang) -> [&'static str; 22] {
         l.tr("Pop stash", "Извлечь stash"),
         l.tr("Drop stash", "Удалить stash"),
         l.tr("Rename", "Переименовать"),
-        "Fetch",
-        "Pull (merge)",
-        "Pull (rebase)",
-        "Push...",
+        l.tr("Fetch", "Получить"),
+        l.tr("Pull (merge)", "Забрать (слияние)"),
+        l.tr("Pull (rebase)", "Забрать (перебазирование)"),
+        l.tr("Push...", "Отправить…"),
     ]
 }
 pub(super) fn hook_name(error: &str) -> &str {
@@ -80,22 +80,6 @@ pub(super) fn hook_failure_status(name: &str, lang: UiLang) -> String {
         "Коммит не создан: не прошёл хук @. Выбор и сообщение сохранены.",
     )
     .replace('@', name)
-}
-pub(super) fn modal_rect(area: Rect, text: &str) -> Rect {
-    let width = (area.width.saturating_mul(78) / 100)
-        .max(area.width.min(44))
-        .min(88);
-    let columns = width.saturating_sub(2).max(1) as usize;
-    let lines: usize = text
-        .lines()
-        .map(|s| Line::raw(s).width().max(1).div_ceil(columns))
-        .sum();
-    let height = (lines.saturating_add(4).min(u16::MAX as usize) as u16)
-        .min(area.height.saturating_sub(2).max(5))
-        .min(area.height);
-    let x = area.x + (area.width - width) / 2;
-    let y = area.y + (area.height - height) / 2;
-    Rect::new(x, y, width, height)
 }
 pub(super) struct Confirmation {
     pub root: PathBuf,
@@ -135,9 +119,19 @@ impl CommitScreenState {
             && fallback.contains("Nothing was pushed.")
             && Line::raw(&full).width() > usize::from(width)
         {
+            if width < 36 {
+                return lang
+                    .tr("No commit or push: @", "Нет коммита и отправки")
+                    .replace('@', hook_name(fallback));
+            }
+            if width < 45 {
+                return lang
+                    .tr("No commit or push: @", "Нет коммита и отправки: @")
+                    .replace('@', hook_name(fallback));
+            }
             lang.tr(
-                "Nothing was pushed. @ hook failed.",
-                "Отправка не выполнялась. Хук @ не прошёл.",
+                "No commit. Nothing was pushed. @ failed.",
+                "Коммит не создан. Отправка не выполнялась. Ошибка хука @.",
             )
             .replace("@", hook_name(fallback))
         } else {
@@ -151,6 +145,8 @@ impl CommitScreenState {
             } else {
                 hook_failure_status(hook_name(fallback), lang)
             }
+        } else if lang == UiLang::Ru {
+            remote_modal::localized_notice(fallback)
         } else {
             fallback.into()
         }
@@ -263,134 +259,11 @@ impl CommitScreenState {
         };
         (action, button, text.join("\n"))
     }
-    #[rustfmt::skip] // Keep bilingual presentation expressions together.
-    pub(super) fn draw_overlay(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
-        let Some(overlay) = &self.overlay else {
-            return;
-        };
-        let mut focus = None;
-        let (title, text) = match overlay {
-            Overlay::PushPreview(modal) => return modal.draw(area, buf, theme),
-            Overlay::ConflictResolver(modal) => { modal.draw_mapped(area, buf, theme, l, |h|self.resolver_hint(h)); return; }
-            Overlay::RenameShelf { input, .. } => (
-                l.tr("Rename shelf", "Переименовать полку").into(),
-                format!("{}|\n[ {} ]", clean_text(input), l.tr("Rename", "Переименовать")),
-            ),
-            Overlay::ShelveTitle(text) => (
-                l.tr("Shelf title (optional)", "Название полки (необязательно)").into(),
-                format!("{}|\n[ {} ]", clean_text(text), l.tr("Shelve", "Отложить")),
-            ),
-            Overlay::HookOutput { title, output, .. } => (
-                if matches!(l, UiLang::Ru) {
-                    format!("Хук {title} не пройден")
-                } else {
-                    format!("{title} hook failed")
-                },
-                {
-                    let prefix = if self.notice.as_deref() == Some(&commit_hook_no_push_status(title, UiLang::En)) {
-                        l.tr("Nothing was pushed.\n", "Отправка не выполнялась.\n")
-                    } else { "" };
-                    format!("{prefix}{}\n\n{}", hook_output(output), l.tr("[ Close ]", "[ Закрыть ]"))
-                },
-            ),
-            Overlay::DangerConfirm(c) => {
-                let (action, _, text) = self.danger_text(c, l);
-                let warn = if theme.tier().uses_ascii_frames() { "!" } else { "⚠" };
-                (format!("{warn} {} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА")), text)
-            }
-            Overlay::History(index) => (
-                l.tr("Message History", "История сообщений").into(),
-                numbered(theme, &mut focus,
-                    self.history().into_iter().enumerate(),
-                    *index,
-                    index.saturating_sub(area.height.saturating_sub(3) as usize),
-                ),
-            ),
-            Overlay::Filter => (
-                l.tr("Filter", "Фильтр").into(),
-                format!("{}|\nEsc: {}", self.filter, l.tr("Clear", "Очистить")),
-            ),
-            Overlay::New(text) => (
-                l.tr("New changelist", "Новый список изменений").into(),
-                format!("{text}|\n[ {} ]", l.tr("Create", "Создать")),
-            ),
-            Overlay::Rename(_, text) => (
-                l.tr("Rename changelist", "Переименовать список").into(),
-                format!("{text}|\n[ {} ]", l.tr("Rename", "Переименовать")),
-            ),
-            Overlay::Properties(text) => (l.tr("Properties", "Свойства").into(), clean_text(text)),
-            Overlay::Move(index, _) => {
-                let lists = self
-                    .snapshot
-                    .as_ref()
-                    .map(|s| {
-                        s.lists
-                            .lists
-                            .iter()
-                            .map(|c| {
-                                if c.id == DEFAULT_CHANGELIST_ID {
-                                    l.tr("Changes", "Изменения").into()
-                                } else {
-                                    c.name.clone()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                (
-                    l.tr("Move to changelist", "Перенести в список").into(),
-                    numbered(theme, &mut focus, lists.into_iter().enumerate(), *index, 0) + &format!("\n[ {} ]", l.tr("Move", "Перенести")),
-                )
-            }
-            Overlay::Menu(index) => (
-                l.tr("Context actions", "Действия").into(),
-                numbered(theme, &mut focus,
-                    self.menu_indices().into_iter().map(|i| (i,self.menu_label(i,match i {5 if self.interactive().is_some()=>self.progress_label(l),6=>self.abort_label(l),_=>menu_labels(l)[i]}))),
-                    *index,
-                    0,
-                ),
-            ),
-        };
-        let modal = modal_rect(area, &text);
-        let danger = matches!(overlay, Overlay::DangerConfirm(_));
-        let inner = Window::centered_with(
-            area, buf,
-            Line::styled(format!(" {title} "), if danger { theme.danger_badge() } else { theme.title() }),
-            modal.width, modal.height,
-            if danger { theme.danger_border() } else { theme.border() }, theme,
-        );
-        let scroll = if let Overlay::HookOutput { scroll, .. } = overlay {
-            *scroll
-        } else {
-            0
-        };
-        let mut body = inner;
-        if danger {
-            body.height = inner.height.saturating_sub(if inner.height >= 4 { 2 } else { 1 });
-        }
-        let mut text = ratatui_core::text::Text::from(text);
-        if let Some(row) = focus.and_then(|i| text.lines.get_mut(i)) {
-            row.style = active_selection(theme);
-        }
-        Paragraph::new(text)
-            .style(theme.modal_surface())
-            .scroll((scroll, 0))
-            .wrap(Wrap { trim: false })
-            .render(body, buf);
-        if let Overlay::DangerConfirm(c) = overlay {
-            let (_, action, _) = self.danger_text(c, l);
-            let focused = theme.row_selection();
-            let cancel = if c.confirm_focused { theme.text() } else { focused };
-            let accept = if c.confirm_focused { focused } else { theme.danger() };
-            let cancel = Span::styled(format!("[ {} ]", l.tr("Cancel", "Отмена")), cancel);
-            let accept = Span::styled(format!("[ {action} ]"), accept);
-            let buttons = Line::from(vec![cancel, Span::raw("  "), accept]).centered();
-            if inner.height > 0 {
-                Paragraph::new(buttons).style(theme.modal_surface()).render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
-            }
-        }
-    }
     pub(super) fn overlay_key(&mut self, key: KeyEvent, selector: bool, lang: UiLang) {
+        self.modal_layout.get_mut().take();
+        if key.code == K::Enter && self.overlay.as_ref().is_some_and(Overlay::missing_name) {
+            return;
+        }
         if self.conflict_resolver_open() {
             self.resolver_key(key, selector, lang);
             return;
@@ -562,28 +435,6 @@ impl CommitScreenState {
     }
 }
 
-fn numbered<T: AsRef<str>>(
-    theme: &Theme,
-    focus: &mut Option<usize>,
-    items: impl Iterator<Item = (usize, T)>,
-    selected: usize,
-    skip: usize,
-) -> String {
-    let mut lines = vec![];
-    for (i, s) in items.skip(skip) {
-        if i == selected {
-            *focus = Some(lines.len());
-        }
-        let mark = if i == selected && theme.tier() == Tier::T0 {
-            ">"
-        } else {
-            " "
-        };
-        lines.push(format!("{mark} {}", clean_text(s.as_ref())));
-    }
-    lines.join("\n")
-}
-
 #[test]
 fn clean_commit_labels() {
     for l in [UiLang::En, UiLang::Ru] {
@@ -591,4 +442,75 @@ fn clean_commit_labels() {
             super::super::quick_actions::assert_clean_label(text);
         }
     }
+}
+
+#[test]
+fn compact_hook_refusal_reports_both_outcomes() {
+    let state = CommitScreenState::default();
+    let notice = commit_hook_no_push_status("pre-commit", UiLang::En);
+    for (l, outcome) in [
+        (UiLang::En, "No commit or push"),
+        (UiLang::Ru, "Нет коммита и отправки"),
+    ] {
+        let text = state.fitted_notice(&notice, l, 32);
+        assert!(text.contains(outcome));
+        assert!(Line::raw(text).width() <= 32);
+    }
+}
+#[test]
+fn form_hints_replace_commit_actions_and_gate_submit() {
+    let mut state = CommitScreenState::default();
+    state.overlay = Some(Overlay::ShelveTitle(String::new()));
+    let frame = super::tests::render(&state, UiLang::Ru, 80, 24, "Ctrl+S");
+    assert!(frame.contains("[ Введите название ]"), "{frame}");
+    assert!(
+        frame
+            .lines()
+            .last()
+            .unwrap()
+            .contains("Enter: подтвердить · Esc: отмена")
+    );
+    assert!(!frame.contains("F8:"));
+    state.overlay = Some(Overlay::New(String::new()));
+    let frame = super::tests::render(&state, UiLang::En, 80, 24, "Ctrl+S");
+    assert!(
+        frame.contains("Name is required") && !frame.lines().last().unwrap().contains("Enter:")
+    );
+    let buttons = state
+        .modal_layout
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .buttons
+        .clone();
+    assert!(buttons[1].is_empty());
+    state.overlay_key(KeyEvent::new(K::Enter, M::NONE), false, UiLang::En);
+    assert!(matches!(state.overlay, Some(Overlay::New(_))));
+}
+
+#[test]
+fn mono_frames_and_modal_hit_boxes() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let theme = Theme::new(PaletteName::RosePine, Tier::T0);
+    let mut state = CommitScreenState::default();
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    state.overlay = Some(Overlay::New("Demo".into()));
+    state.draw(area, &mut buf, &theme, UiLang::En, "Ctrl+S");
+    let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.is_ascii(), "{text}");
+    let cancel = state.modal_layout.borrow().as_ref().unwrap().buttons[0];
+    state.modal_click((cancel.right(), cancel.y).into(), false, UiLang::En);
+    assert!(state.overlay.is_some());
+    state.draw(area, &mut buf, &theme, UiLang::En, "Ctrl+S");
+    state.modal_click((cancel.x, cancel.y).into(), false, UiLang::En);
+    assert!(state.overlay.is_none());
+    let resolver = super::tests_w3a::resolver(vec![super::tests_w3a::chunk(
+        0,
+        conflict_resolver::ResolverChunkKind::Conflict,
+    )]);
+    resolver.draw(area, &mut buf, &theme, UiLang::En);
+    let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.is_ascii(), "{text}");
+    assert!(text.contains("Ctrl+S: save | e: edit | a: ours | b: theirs"));
 }

@@ -1,8 +1,13 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
 use super::{ChangesMode, ChangesProviderState, descendant, plural_files_for};
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, truncate_tail},
+};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme, workspace_tui::repos::safe_text};
 use ratatui_core::{
     buffer::Buffer,
@@ -11,7 +16,7 @@ use ratatui_core::{
     text::Line,
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use vibe_wt::git_client::{CheckState, DiffLineKind, RevisionSource};
 
 impl ChangesProviderState {
@@ -42,12 +47,18 @@ impl ChangesProviderState {
                 },
             ),
         };
-        let frame = Block::bordered()
-            .title(title)
-            .style(theme.panel())
-            .border_style(theme.border());
-        let inner = frame.inner(area);
-        frame.render(area, buf);
+        use crate::commands::tree::tui::ui::system::panel::PanelSpec;
+        let inner = Panel::paint_spec(
+            area,
+            PanelSpec {
+                title: &title,
+                focused: true,
+                min_content_width: area.width.saturating_sub(2),
+            },
+            theme,
+            buf,
+        )
+        .inner;
         let areas = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -69,15 +80,17 @@ impl ChangesProviderState {
             .split(areas[0]);
         self.draw_tree(panes[0], buf, theme, lang);
         if let Some(diff) = &self.diff_preview {
-            let block = Block::bordered()
-                .title(format!(
+            let content = Panel::paint(
+                panes[1],
+                &format!(
                     "{} · {}",
                     lang.tr("Diff", "Различия"),
                     safe_text(&diff.rel_path)
-                ))
-                .border_style(theme.border());
-            let content = block.inner(panes[1]);
-            block.render(panes[1], buf);
+                ),
+                false,
+                theme,
+                buf,
+            );
             let mut lines = Vec::new();
             if diff.is_secret_masked {
                 lines.push(Line::styled(
@@ -119,7 +132,10 @@ impl ChangesProviderState {
                 } else {
                     safe_text(&hunk.header)
                 };
-                lines.push(Line::styled(header, theme.dim()));
+                lines.push(Line::styled(
+                    truncate_tail(&header, content.width as usize, theme.tier()),
+                    theme.dim(),
+                ));
                 for line in &hunk.lines {
                     let style = match line.kind {
                         DiffLineKind::Added => theme.success(),
@@ -148,7 +164,7 @@ impl ChangesProviderState {
         text(
             areas[1],
             buf,
-            &"─".repeat(usize::from(inner.width)),
+            &display("─", theme.tier()).repeat(usize::from(inner.width)),
             theme.border(),
         );
         let (selected, bytes, left, left_bytes) = self.selected_summary();
@@ -180,7 +196,12 @@ impl ChangesProviderState {
                 ),
             }
         };
-        text(areas[2], buf, &summary, theme.text());
+        text(
+            areas[2],
+            buf,
+            &display(&summary, theme.tier()),
+            theme.text(),
+        );
         let notice = self
             .error
             .as_deref()
@@ -221,8 +242,27 @@ impl ChangesProviderState {
                 )
                 .into(),
         };
-        text(areas[4], buf, &buttons, theme.accent());
-        text(areas[5], buf, self.hint(lang), theme.dim());
+        text(areas[4], buf, &buttons, theme.text());
+        use crate::commands::tree::tui::ui::system::hint_bar::{HintBar, HintEntry};
+        let mut entries: Vec<_> = self
+            .hint(lang)
+            .split(" · ")
+            .filter_map(|s| s.split_once(": "))
+            .enumerate()
+            .map(|(i, (key, label))| HintEntry {
+                key,
+                label,
+                priority: i as u8,
+                is_help: false,
+            })
+            .collect();
+        entries.push(HintEntry {
+            key: "?",
+            label: lang.tr("Help", "Справка"),
+            priority: 255,
+            is_help: true,
+        });
+        HintBar::paint(areas[5], &entries, true, theme, buf);
     }
 
     fn draw_tree(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
@@ -270,6 +310,16 @@ impl ChangesProviderState {
             area.height.saturating_sub(1),
         );
         let visible = self.visible_rows();
+        if visible.is_empty() {
+            crate::commands::tree::tui::ui::system::empty::EmptyState::paint(
+                area,
+                lang.tr("No files", "Нет файлов"),
+                None,
+                theme,
+                buf,
+            );
+            return;
+        }
         let cursor = self.cursor.min(visible.len().saturating_sub(1));
         let offset = cursor.saturating_sub(usize::from(area.height).saturating_sub(1));
         for (screen_y, (position, &index)) in visible
@@ -352,18 +402,38 @@ impl ChangesProviderState {
                 safe_text(&row.name),
                 if row.is_dir { "/" } else { "" }
             );
-            let style = if row.is_cache {
-                theme.dim()
-            } else if position == cursor {
-                theme.row_selection()
-            } else {
-                theme.text()
+            use crate::commands::tree::tui::ui::system::{
+                cursor::{CursorState, paint_row_bg},
+                style::SystemStyle,
             };
-            let label = truncate_cells(&label, usize::from(name_w.saturating_sub(1)));
-            let detail = truncate_cells(&detail, usize::from(status_w.saturating_sub(1)));
-            let bytes = right_aligned(&size(row.size_bytes, lang), size_w);
             let y = area.y + screen_y as u16;
-            text(Rect::new(area.x, y, name_w, 1), buf, &label, style);
+            let state = if position != cursor {
+                CursorState::None
+            } else if self.commit_message.is_some() || self.filter_active {
+                CursorState::Inactive
+            } else {
+                CursorState::Active
+            };
+            let r = paint_row_bg(Rect::new(area.x, y, area.width, 1), state, theme, buf);
+            let style = match state {
+                CursorState::Active => SystemStyle(theme).active(),
+                CursorState::Inactive => SystemStyle(theme).inactive(),
+                _ if row.is_cache => theme.dim(),
+                _ => theme.text(),
+            };
+            let nw = name_w.saturating_sub(r.x - area.x);
+            let label = truncate_tail(
+                &display(&label, theme.tier()),
+                nw.saturating_sub(1) as usize,
+                theme.tier(),
+            );
+            let detail = truncate_tail(
+                &display(&detail, theme.tier()),
+                status_w.saturating_sub(1) as usize,
+                theme.tier(),
+            );
+            let bytes = right_aligned(&size(row.size_bytes, lang), size_w);
+            text(Rect::new(r.x, y, nw, 1), buf, &label, style);
             text(
                 Rect::new(area.x + name_w, y, status_w, 1),
                 buf,

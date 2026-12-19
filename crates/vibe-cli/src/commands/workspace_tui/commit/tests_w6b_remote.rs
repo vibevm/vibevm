@@ -135,7 +135,7 @@ fn message_deletes_line_before_escape_then_commit_and_push() {
     idle(&mut s);
     assert_ne!(head(local.path()), initial);
     assert_eq!(head(bare.path()), initial);
-    assert_focus(&s, "[ Push ]");
+    assert_focus(&s, "[ Cancel ]");
 }
 
 #[test]
@@ -160,16 +160,18 @@ fn commit_and_push_button_flow_opens_preview_and_pushes() {
     let commit = head(root);
     assert_ne!(commit, head(bare.path()));
     let screen = view(&s);
-    assert_focus(&s, "[ Push ]");
+    assert_focus(&s, "[ Cancel ]");
     for label in [
         "Push · origin/main",
         "button flow",
-        "[ Cancel ]  [ Push ]",
+        "[ Cancel ]    [ Push ]",
         &commit[..7],
     ] {
         assert!(screen.contains(label), "{screen}");
     }
     assert!(!s.push_after_commit);
+    press(&mut s, K::Right);
+    assert_focus(&s, "[ Push ]");
     press(&mut s, K::Enter);
     idle(&mut s);
     assert_eq!(head(bare.path()), commit, "{:?}", s.notice);
@@ -236,14 +238,14 @@ fn commit_and_push_hook_failure_explicitly_states_nothing_was_pushed() {
 }
 
 #[test]
-fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
+fn normal_push_defaults_to_cancel_and_force_push_lists_lost_commits() {
     let (local, bare, mut s) = setup();
     let root = local.path();
     let original = head(root);
     git(root, &["commit", "-am", "normal"]);
     menu(&mut s, 21);
     idle(&mut s);
-    assert_focus(&s, "[ Push ]");
+    assert_focus(&s, "[ Cancel ]");
     assert!(view(&s).contains("[ Push ]"));
     press(&mut s, K::Esc);
     git(root, &["reset", "--soft", &original]);
@@ -280,7 +282,7 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
         ),
         "https://example.org/path",
         "[ ] I understand this rewrites remote history",
-        "[ Cancel ]  [ Force push ]",
+        "[ Cancel ]    [ Force push ]",
         "[ Cancel ]",
     ] {
         assert!(text.contains(label), "{text}");
@@ -295,10 +297,10 @@ fn normal_push_defaults_to_push_button_and_force_push_lists_lost_commits() {
         assert!(!text.contains(secret));
     }
     press(&mut s, K::Right);
-    press(&mut s, K::Enter);
-    assert!(matches!(s.overlay, Some(Overlay::PushPreview(_))));
+    assert_focus(&s, "[ Cancel ]");
     let advanced = advance(bare.path());
     press(&mut s, K::Char(' '));
+    press(&mut s, K::Right);
     press(&mut s, K::Enter);
     assert!(s.remote_active);
     idle(&mut s);

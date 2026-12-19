@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::conflict_resolver::{
     ConflictResolverModal, ResolverChunk, ResolverChunkKind, ResolverLayout,
 };
@@ -74,7 +75,7 @@ fn g3a_danger_confirm_defaults_to_cancel_plain_amend_copy_and_no_cryptic_summary
         "force push",
         "will need alignment",
         "A backup ref is kept",
-        "[ Cancel ]  [ Amend commit ]",
+        "[ Cancel ]    [ Amend commit ]",
     ] {
         assert!(modal.contains(text), "missing {text}: {modal}");
     }
@@ -414,9 +415,15 @@ fn g4a_resolution_words_alignment_and_scrolling() {
     assert!(text.contains("1 · resolved: ours") && text.contains("2 · resolved: theirs"));
     assert!(text.contains("Chunks: 2 · all resolved · Ctrl+S: save"));
     assert!(resolver_render(&r, UiLang::Ru, 180, 30).contains("1 · решено: наше"));
-    for width in [64, 90] {
+    for width in [64, 80, 90] {
         let text = resolver_render(&r, UiLang::En, width, 30);
-        assert!(text.contains("n/p") && text.contains("Esc: close"));
+        assert!(
+            text.contains("n/p: jump")
+                && text.contains("Ctrl+S: save · e: edit · a: ours · b: theirs")
+        );
+        if width >= 80 {
+            assert!(text.contains("Esc: close"));
+        }
     }
 }
 
@@ -443,7 +450,7 @@ pub(super) fn check_rollback(s: &mut CommitScreenState) {
         "Roll back 1 file?",
         "a.txt (1 of 2 hunks)",
         "Ctrl+Z · Undo last worktree operation",
-        "[ Cancel ]  [ Roll back ]",
+        "[ Cancel ]    [ Roll back ]",
     ] {
         assert!(text.contains(label), "{text}");
     }
@@ -472,7 +479,7 @@ pub(super) fn check_saved_rows(s: &mut CommitScreenState) {
         assert!(text.contains(hint), "{text}");
         assert!(
             text.lines()
-                .any(|l| l.contains("stash@{0}") && l.chars().nth(48) == Some('…')),
+                .any(|l| l.contains("stash@{0}") && l.chars().nth(47) == Some('…')),
             "{text}"
         );
         key(s, K::Delete, M::NONE);

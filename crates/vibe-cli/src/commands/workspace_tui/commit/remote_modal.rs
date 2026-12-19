@@ -4,10 +4,14 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::Window;
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Span, widgets::Widget};
+use crate::commands::tree::tui::ui::system::{
+    hint_bar::HintBar,
+    modal::{Modal, ModalBlock, ModalKind, ModalLayout, ModalSpec},
+    wrap::display,
+};
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Span};
 use ratatui_crossterm::crossterm::event::KeyCode as K;
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
+
 use vibe_wt::git_client::{
     FetchOptions, PullOptions, PushPreview, PushRemoteOptions, fetch_remote, preview_push,
     pull_remote, push_remote,
@@ -84,6 +88,68 @@ pub(super) fn remote_reason(error: &str) -> &'static str {
         "Check the remote and local state. Fetch before retrying."
     }
 }
+pub(super) fn localized_notice(text: &str) -> String {
+    if text == "Cancelling remote operation…" {
+        return "Отмена сетевой операции…".into();
+    }
+    if text == "Worker disconnected" {
+        return "Связь с обработчиком прервана".into();
+    }
+    if let Some(n) = text
+        .strip_prefix("Pull stopped: ")
+        .and_then(|s| s.strip_suffix(" conflicts"))
+    {
+        return format!("Получение остановлено, конфликтов: {n}");
+    }
+    for (prefix, ru) in [
+        ("Pushed ", "Отправлено: "),
+        ("Fetched ", "Получено: "),
+        ("Pulled ", "Обновлено: "),
+    ] {
+        if let Some(dest) = text.strip_prefix(prefix) {
+            return format!("{ru}{dest}");
+        }
+    }
+    let Some((op, rest)) = text.split_once(" (") else {
+        return text.into();
+    };
+    let op = match op {
+        "Push preview" => "Просмотр отправки",
+        "Push" => "Отправка",
+        "Pull" => "Обновление",
+        "Fetch" => "Получение",
+        _ => return text.into(),
+    };
+    let Some((server, reason)) = rest.rsplit_once("): ") else {
+        return text.into();
+    };
+    let reason = match reason {
+        "Offline. Connect and try again." => "Нет сети. Подключитесь и повторите попытку.",
+        "Operation cancelled." => "Операция отменена.",
+        "Stale lease. Fetch and review the remote changes." => {
+            "Сервер изменился. Получите и проверьте изменения."
+        }
+        "Push rejected. Pull first, then push." => "Отправка отклонена. Сначала обновите ветку.",
+        "Non-interactive authentication failed. Configure ssh-agent or a credential helper." => {
+            "Ошибка авторизации. Настройте ssh-agent или помощник для учётных данных."
+        }
+        "Repository not found. Check the URL and access." => {
+            "Репозиторий не найден. Проверьте адрес и доступ."
+        }
+        "Server unreachable or timed out. Check your connection." => {
+            "Сервер недоступен. Проверьте подключение."
+        }
+        "Commit or stash tracked changes first." => {
+            "Сначала сохраните изменения в коммите или в stash."
+        }
+        "Remote not configured." => "Удалённый репозиторий не настроен.",
+        "Check the remote and local state. Fetch before retrying." => {
+            "Проверьте состояние репозитория и получите изменения перед повтором."
+        }
+        _ => reason,
+    };
+    format!("{op} ({server}): {reason}")
+}
 fn execute_remote(root: &Path, command: Command) -> vibe_wt::WtResult<Reply> {
     match command {
         Command::InspectPush => vibe_wt::git::audit::without_preview_writes(|| {
@@ -150,15 +216,13 @@ pub(super) struct CommitPushModal {
 }
 impl CommitPushModal {
     pub(super) fn new(preview: PushPreview) -> Self {
-        let mut modal = Self {
+        Self {
             preview,
             remote_ahead: Vec::new(),
             confirm: false,
             allow_force: false,
             scroll: 0,
-        };
-        modal.confirm = !modal.preview.needs_force_with_lease && modal.disabled().is_none();
-        modal
+        }
     }
     pub(super) fn with_remote_ahead(
         preview: PushPreview,
@@ -193,121 +257,127 @@ impl CommitPushModal {
             ..Default::default()
         })
     }
-    pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    pub(super) fn draw(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        l: UiLang,
+    ) -> ModalLayout {
         let p = &self.preview;
         let force = p.needs_force_with_lease;
         let dest = clean_text(&format!("{}/{}", p.remote, p.branch));
         let title = if force {
-            let warn = if theme.tier().uses_ascii_frames() {
-                "!"
-            } else {
-                "⚠"
-            };
-            format!("{warn} DANGER ZONE · Force push with lease")
+            l.tr(
+                "DANGER ZONE · Force push with lease",
+                "ОПАСНАЯ ЗОНА · Принудительная отправка",
+            )
+            .into()
         } else {
-            format!("Push · {dest}")
+            format!("{} · {dest}", l.tr("Push", "Отправка"))
         };
-        let mut text = format!(
-            "Destination: {dest}\n{}\n",
+        let to = format!(
+            "{}: {dest}\n{}",
+            l.tr("Destination", "Куда"),
             redact_remote_url(&p.remote_url)
         );
+        let mut blocks = vec![ModalBlock::Paragraph(&to)];
+        let mut lost;
+        let check;
         if force {
-            let noun = if p.behind == 1 { "commit" } else { "commits" };
-            text.push_str(&format!(
-                "{} {noun} on {} will be lost:",
-                p.behind,
-                clean_text(&p.remote)
-            ));
-            let sep = if p.behind == 1 { " " } else { "\n  " };
+            let n = p.behind;
+            let remote = clean_text(&p.remote);
+            lost = match l {
+                UiLang::En => format!(
+                    "{n} {} on {remote} will be lost:",
+                    if n == 1 { "commit" } else { "commits" }
+                ),
+                UiLang::Ru => format!("Будет потеряно коммитов на {remote}: {n}"),
+            };
             for (id, subject) in &self.remote_ahead {
-                text.push_str(&format!("{sep}{id} {subject}"));
+                lost.push_str(&format!(
+                    "{}{id} {}",
+                    if n == 1 { " " } else { "\n  " },
+                    clean_text(subject)
+                ));
             }
-            text.push_str("\nOutgoing commits:\n");
+            blocks.push(ModalBlock::Warning(&lost));
+            check = format!(
+                "[{}] {}",
+                if self.allow_force { "x" } else { " " },
+                l.tr(
+                    "I understand this rewrites remote history",
+                    "Я понимаю, что удалённая история будет переписана"
+                )
+            );
+            blocks.push(ModalBlock::Paragraph(&check));
         }
-        for c in &p.outgoing_commits {
-            text.push_str(&format!("{} {}\n", c.short_oid, clean_text(&c.subject)));
-        }
-        let mut modal = modal_rect(area, &text);
-        if force {
-            modal.height = (modal.height + 2).min(area.height);
-        }
-        let mut body = Window::centered_with(
-            area,
-            buf,
-            Line::styled(
-                format!(" {title} "),
-                if force {
-                    theme.danger_badge()
-                } else {
-                    theme.title()
+        if let Some(reason) = self.disabled() {
+            blocks.push(ModalBlock::Note(l.tr(
+                reason,
+                match reason {
+                    "Missing expected remote OID" => "Неизвестен ожидаемый коммит сервера",
+                    "Nothing to push" => "Нет изменений для отправки",
+                    _ => "Для отправки установите флажок",
                 },
-            ),
-            modal.width,
-            modal.height,
-            if force {
-                theme.danger_border()
-            } else {
-                theme.border()
-            },
-            theme,
-        );
-        let mut footer = body;
-        footer.height = body.height.min(if force { 3 } else { 2 });
-        body.height -= footer.height;
-        footer.y += body.height;
-        Paragraph::new(text)
-            .style(theme.modal_surface())
-            .wrap(Wrap { trim: false })
-            .scroll((self.scroll, 0))
-            .render(body, buf);
-        let mut lines = vec![];
-        if force {
-            let mark = if self.allow_force { "x" } else { " " };
-            lines.push(Line::raw(format!(
-                "[{mark}] I understand this rewrites remote history"
             )));
         }
-        lines.push(Line::styled(
-            self.disabled().unwrap_or_default(),
-            theme.dim(),
-        ));
-        let caret = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
-        let (cancel, label) = if self.confirm {
-            (theme.text(), "[ Cancel ]")
-        } else {
-            (
-                theme.row_selection(),
-                if caret { "> [ Cancel ]" } else { "[ Cancel ]" },
+        if p.needs_upstream {
+            blocks.push(ModalBlock::Note(
+                l.tr("Will set upstream", "Будет настроено отслеживание ветки"),
+            ));
+        }
+        let outgoing = p
+            .outgoing_commits
+            .iter()
+            .map(|c| format!("{} {}", c.short_oid, clean_text(&c.subject)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !outgoing.is_empty() {
+            blocks.push(ModalBlock::Heading(
+                l.tr("Outgoing commits:", "Коммиты для отправки:"),
+            ));
+            blocks.push(ModalBlock::Paragraph(&outgoing));
+        }
+        let enabled = self.disabled().is_none();
+        let mut hint_entries = render::hint_entries(if force {
+            l.tr(
+                "Space: acknowledge · Left/Right: choose · Enter: confirm · Esc: cancel",
+                "Пробел: флажок · ←/→: выбор · Enter: подтвердить · Esc: отмена",
             )
-        };
-        let push = if self.disabled().is_some() {
-            theme.dim()
-        } else if self.confirm {
-            theme.row_selection()
-        } else if force {
-            theme.danger()
         } else {
-            theme.text()
-        };
-        lines.push(
-            Line::from(vec![
-                Span::styled(label, cancel),
-                Span::raw("  "),
-                Span::styled(
-                    match (force, self.confirm && caret) {
-                        (true, true) => "> [ Force push ]",
-                        (true, false) => "[ Force push ]",
-                        (false, true) => "> [ Push ]",
-                        (false, false) => "[ Push ]",
+            l.tr(
+                "Left/Right: choose · Enter: confirm · Esc: cancel",
+                "←/→: выбор · Enter: подтвердить · Esc: отмена",
+            )
+        });
+        HintBar::gate_submit(&mut hint_entries, "Enter", enabled);
+        let spec = ModalSpec {
+            kind: if force {
+                ModalKind::Danger
+            } else {
+                ModalKind::Confirm
+            },
+            title: &title,
+            blocks,
+            buttons: vec![
+                button(l.tr("Cancel", "Отмена"), false, true),
+                button(
+                    if force {
+                        l.tr("Force push", "Отправить принудительно")
+                    } else {
+                        l.tr("Push", "Отправить")
                     },
-                    push,
+                    force,
+                    enabled,
                 ),
-            ])
-            .centered(),
-        );
-        Paragraph::new(lines)
-            .style(theme.modal_surface())
-            .render(footer, buf);
+            ],
+            focused_button: self.confirm as usize,
+            max_width: 88,
+            max_height: u16::MAX,
+            hint_entries,
+        };
+        Modal::paint_scrolled(area, &spec, self.scroll as usize, theme, buf)
     }
 }
 impl CommitScreenState {
@@ -347,7 +417,7 @@ impl CommitScreenState {
         match code {
             K::Esc => return self.refresh_remote(),
             K::Enter if !modal.confirm => return self.refresh_remote(),
-            K::Right | K::Tab => modal.confirm = true,
+            K::Right | K::Tab => modal.confirm = modal.disabled().is_none(),
             K::Left | K::BackTab => modal.confirm = false,
             K::Up => modal.scroll = modal.scroll.saturating_sub(1),
             K::Down
@@ -356,7 +426,10 @@ impl CommitScreenState {
             {
                 modal.scroll += 1
             }
-            K::Char(' ') if modal.preview.needs_force_with_lease => modal.allow_force ^= true,
+            K::Char(' ') if modal.preview.needs_force_with_lease => {
+                modal.allow_force ^= true;
+                modal.confirm = false;
+            }
             K::Enter if !self.refuse_mutation(selector, lang) => {
                 if let Some(opts) = modal.build_push_options() {
                     return self.start_remote(|c| Command::RunPush(opts, c));
@@ -394,7 +467,7 @@ pub(super) fn button_lines(
         } else if s.focus == CommitFocus::Buttons && s.commit_button == i {
             theme.row_selection()
         } else {
-            theme.accent()
+            theme.text()
         }
     };
     let first = Span::styled(format!("[ {action} ({key}) ]"), style(0));
@@ -427,7 +500,13 @@ pub(super) fn button_lines(
         lines.push(Line::from(vec![pad(second_w), second]));
     }
     let reason = s.notice.as_deref().or(disabled).unwrap_or_default();
-    lines.push(Line::raw(clean_text(&s.fitted_notice(reason, l, width))));
+    lines.push(Line::raw(
+        display(
+            &clean_text(&s.fitted_notice(reason, l, width)),
+            theme.tier(),
+        )
+        .into_owned(),
+    ));
     lines
 }
 

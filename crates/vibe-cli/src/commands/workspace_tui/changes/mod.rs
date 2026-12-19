@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -75,8 +76,8 @@ impl ChangesProviderState {
                 lang.tr("Space: check · d: diff · a: all · n: none · Enter: next · Esc: cancel",
                     "Пробел: выбрать · d: различия · a: всё · n: ничего · Enter: далее · Esc: отмена")
             }
-            ChangesMode::CommitSelected => lang.tr("Type message · Enter: commit · Esc: back",
-                "Введите сообщение · Enter: коммит · Esc: назад"),
+            ChangesMode::CommitSelected => lang.tr("Text: Type message · Enter: commit · Esc: back",
+                "Текст: Введите сообщение · Enter: коммит · Esc: назад"),
         }
     }
 

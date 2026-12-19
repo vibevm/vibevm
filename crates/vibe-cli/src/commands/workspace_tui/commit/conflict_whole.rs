@@ -1,17 +1,19 @@
+#![deny(unsafe_code)]
 //! Whole-file choices share one stage-presence decision for labels and keys.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::{
-    Theme, Tier, UiLang, clean_text,
+    Theme, UiLang, clean_text,
     conflict_resolver::{ConflictResolverModal, ResolverAction},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
-use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
-use ratatui_widgets::{
-    block::Block,
-    paragraph::{Paragraph, Wrap},
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, wrap_text},
 };
+use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use vibe_wt::git_client::{ConflictFileKind as Kind, ConflictResolution::*, ConflictSide as Side};
 pub(super) fn resolver_hint(
     layout: super::conflict_resolver::ResolverLayout,
@@ -19,43 +21,38 @@ pub(super) fn resolver_hint(
     l: UiLang,
 ) -> &'static str {
     use super::conflict_resolver::ResolverLayout::*;
-    let full = match layout {
-        ThreeColumn => l.tr("n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · ←/→: scroll · Ctrl+S: save · Esc: close", "n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · ←/→: прокрутка · Ctrl+S: сохранить · Esc: закрыть"),
-        TwoColumn => l.tr("s: side · n/p: next/prev · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S: save · Esc: close", "s: сторона · n/p: след/пред · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S: сохранить · Esc: закрыть"),
-        OneColumn => return l.tr("Tab: pane · a: ours · b: theirs · 3: both · Ctrl+S · Esc", "Tab: панель · a: наше · b: их · 3: оба · Ctrl+S · Esc"),
-    };
-    let medium = l.tr(
-        "s: side · n/p · a: ours · b: theirs · 3: both · A: auto · e: edit · Ctrl+S · Esc: close",
-        "s: сторона · n/p · a: наше · b: их · 3: оба · A: авто · e: правка · Ctrl+S · Esc: закрыть",
-    );
-    let compact = l.tr(
-        "s: side · n/p · a: ours · b: theirs · 3: both · Esc: close",
-        "s: сторона · n/p · a: наше · b: их · 3: оба · Esc: закрыть",
-    );
-    [full, medium, compact]
-        .into_iter()
-        .find(|s| Line::raw(*s).width() <= width as usize)
-        .unwrap_or(l.tr("Esc: close", "Esc: закрыть"))
+    if layout == TwoColumn && width < 96 {
+        return l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · n/p: jump · Esc: close · s: side","Ctrl+S: сохранить · e: правка · a: наше · b: их · n/p: шаг · Esc: закрыть · s: сторона");
+    }
+    match layout {
+ ThreeColumn=>l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · 3: both · A: auto · n/p: next/prev · ←/→: scroll · Esc: close","Ctrl+S: сохранить · e: правка · a: наше · b: их · 3: оба · A: авто · n/p: след/пред · ←/→: прокрутка · Esc: закрыть"),
+ TwoColumn=>l.tr("Ctrl+S: save · e: edit · a: ours · b: theirs · s: side · 3: both · A: auto · n/p: next/prev · Esc: close","Ctrl+S: сохранить · e: правка · a: наше · b: их · s: сторона · 3: оба · A: авто · n/p: след/пред · Esc: закрыть"),
+ OneColumn=>l.tr("Ctrl+S: save · Tab: pane · a: ours · b: theirs · e: edit · 3: both · Esc: close","Ctrl+S: сохранить · Tab: панель · a: наше · b: их · e: правка · 3: оба · Esc: закрыть"),
+ }
 }
-
-pub(super) fn prompt(area: Rect, top: u16, buf: &mut Buffer, theme: &Theme, l: UiLang) -> u16 {
+pub(super) fn footer(area: Rect, buf: &mut Buffer, theme: &Theme, text: &str) {
+    use crate::commands::tree::tui::ui::system::hint_bar::HintBar;
+    HintBar::paint(
+        Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1),
+        &super::render::hint_entries(text),
+        true,
+        theme,
+        buf,
+    );
+}
+pub(super) fn prompt(
+    area: Rect,
+    top: u16,
+    buf: &mut Buffer,
+    theme: &Theme,
+    l: UiLang,
+    label: &impl Fn(&str) -> String,
+) -> u16 {
     let text = l.tr(
         "unresolved — a: ours · b: theirs · 3: both",
         "не решён — a: наше · b: их · 3: оба",
     );
-    let mut lines = vec![String::new()];
-    for word in text.split_whitespace() {
-        let Some(line) = lines.last_mut() else { break };
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > area.width as usize
-        {
-            lines.push(word.into());
-        } else {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-    }
+    let lines = wrap_text(&display(&label(text), theme.tier()), area.width as usize);
     let h = (lines.len() as u16).min(area.height - top - 5);
     Paragraph::new(lines.join("\n"))
         .style(theme.warning())
@@ -204,6 +201,7 @@ impl ConflictResolverModal {
         buf: &mut Buffer,
         theme: &Theme,
         l: UiLang,
+        label: &impl Fn(&str) -> String,
     ) -> bool {
         let kind = match self.kind {
             Kind::ModifyDelete { .. } => l.tr("Modify/Delete", "Изменение/удаление"),
@@ -211,25 +209,23 @@ impl ConflictResolverModal {
             Kind::Special => l.tr("Special conflict", "Особый конфликт"),
             _ => return false,
         };
-        let mut block = Block::bordered()
-            .title(format!("{} · {kind}", clean_text(&self.rel_path)))
-            .border_style(theme.accent());
-        if theme.tier() == Tier::T0 {
-            block = block.border_set(ratatui_core::symbols::border::Set {
-                top_left: "+",
-                top_right: "+",
-                bottom_left: "+",
-                bottom_right: "+",
-                vertical_left: "|",
-                vertical_right: "|",
-                horizontal_top: "-",
-                horizontal_bottom: "-",
-            });
-        }
-        Paragraph::new(self.whole_text(l))
-            .block(block)
+        let inner = Panel::paint(
+            Rect {
+                height: area.height - 1,
+                ..area
+            },
+            &format!("{} · {kind}", clean_text(&self.rel_path)),
+            true,
+            theme,
+            buf,
+        );
+        let body = self.whole_text(l);
+        let (description, actions) = body.split_once("\n\n").unwrap_or((&body, ""));
+        let actions = label(actions);
+        Paragraph::new(display(&format!("{description}\n\n{actions}"), theme.tier()).into_owned())
             .wrap(Wrap { trim: true })
-            .render(area, buf);
+            .render(inner, buf);
+        footer(area, buf, theme, &actions);
         true
     }
 }

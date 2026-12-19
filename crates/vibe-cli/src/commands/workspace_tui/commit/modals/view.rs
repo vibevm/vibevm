@@ -1,0 +1,316 @@
+#![deny(unsafe_code)]
+use super::super::render::hint_entries;
+use super::*;
+use crate::commands::tree::tui::ui::system::{
+    form::FormField,
+    hint_bar::HintBar,
+    modal::{
+        ListRow, MenuItem, Modal, ModalBlock as BlockContent, ModalButton, ModalKind, ModalSpec,
+    },
+};
+use ratatui_core::layout::Position;
+
+pub(in crate::commands::workspace_tui::commit) fn button(
+    label: &str,
+    destructive: bool,
+    enabled: bool,
+) -> ModalButton<'_> {
+    ModalButton {
+        label,
+        destructive,
+        enabled,
+    }
+}
+
+impl Overlay {
+    pub(super) fn missing_name(&self) -> bool {
+        matches!(self, Self::New(s)|Self::Rename(_,s)|Self::RenameShelf{input:s,..} if s.trim().is_empty())
+    }
+}
+impl CommitScreenState {
+    pub(in crate::commands::workspace_tui::commit) fn draw_overlay(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        l: UiLang,
+    ) {
+        let Some(overlay) = &self.overlay else { return };
+        let mut hits = self.modal_layout.borrow_mut();
+        *hits = None;
+        match overlay {
+            Overlay::PushPreview(m) => {
+                *hits = Some(m.draw(area, buf, theme, l));
+                return;
+            }
+            Overlay::ConflictResolver(m) => {
+                return m.draw_mapped(area, buf, theme, l, |h| self.resolver_hint(h));
+            }
+            _ => {}
+        }
+        let title;
+        let body;
+        let labels: Vec<String>;
+        let mut spec = ModalSpec {
+            kind: ModalKind::Message,
+            title: "",
+            blocks: vec![],
+            buttons: vec![button(l.tr("Close", "Закрыть"), false, true)],
+            focused_button: 0,
+            max_width: 104,
+            max_height: u16::MAX,
+            hint_entries: hint_entries(
+                l.tr("Enter: close · Esc: close", "Enter: закрыть · Esc: закрыть"),
+            ),
+        };
+        let cancel = button(l.tr("Cancel", "Отмена"), false, true);
+        let mut scroll = 0;
+        match overlay {
+            Overlay::ConflictResolver(_) | Overlay::PushPreview(_) => unreachable!(),
+            Overlay::DangerConfirm(c) => {
+                let (action, verb, text) = self.danger_text(c, l);
+                title = format!("{} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"));
+                body = if theme.tier().uses_ascii_frames() {
+                    text.replace(['“', '”'], "\"")
+                } else {
+                    text
+                };
+                spec.kind = ModalKind::Danger;
+                spec.title = &title;
+                spec.blocks = vec![BlockContent::Paragraph(&body)];
+                spec.buttons = vec![cancel, button(verb, true, true)];
+                spec.focused_button = c.confirm_focused as usize;
+                spec.hint_entries = hint_entries(l.tr(
+                    "Left/Right: choose · Enter: confirm · Esc: cancel",
+                    "←/→: выбор · Enter: подтвердить · Esc: отмена",
+                ));
+            }
+            Overlay::HookOutput {
+                title: name,
+                output,
+                scroll: offset,
+            } => {
+                title = match l {
+                    UiLang::En => format!("{name} hook failed"),
+                    UiLang::Ru => format!("Хук {name} не пройден"),
+                };
+                spec.title = &title;
+                if self.notice.as_deref() == Some(&commit_hook_no_push_status(name, UiLang::En)) {
+                    spec.blocks.push(BlockContent::Warning(l.tr(
+                        "No commit was created. Nothing was pushed.",
+                        "Коммит не создан. Отправка не выполнялась.",
+                    )));
+                }
+                body = hook_output(output);
+                spec.blocks.push(BlockContent::Paragraph(&body));
+                scroll = *offset as usize;
+                spec.hint_entries = hint_entries(l.tr(
+                    "Up/Down: scroll · Esc: close",
+                    "↑/↓: прокрутка · Esc: закрыть",
+                ));
+            }
+            Overlay::Properties(text) => {
+                body = clean_text(text);
+                spec.title = l.tr("Properties", "Свойства");
+                spec.blocks.push(BlockContent::Paragraph(&body));
+            }
+            Overlay::Menu(index) => {
+                spec.title = l.tr("Context actions", "Действия");
+                spec.kind = ModalKind::Menu;
+                spec.buttons.clear();
+                let indices = self.menu_indices();
+                labels = indices
+                    .iter()
+                    .map(|&i| {
+                        self.menu_label(
+                            i,
+                            match i {
+                                5 if self.interactive().is_some() => self.progress_label(l),
+                                6 => self.abort_label(l),
+                                _ => menu_labels(l)[i],
+                            },
+                        )
+                    })
+                    .collect();
+                spec.blocks.push(BlockContent::MenuItems(
+                    indices
+                        .iter()
+                        .zip(&labels)
+                        .map(|(&i, text)| {
+                            let (label, key) = text.split_once("  ").unwrap_or((text, ""));
+                            MenuItem {
+                                label,
+                                key,
+                                group: None,
+                                danger: matches!(i, 2 | 6 | 13 | 16),
+                                active: i == *index,
+                            }
+                        })
+                        .collect(),
+                ));
+                spec.hint_entries = hint_entries(l.tr(
+                    "Up/Down: select · Enter: run · Esc: close",
+                    "↑/↓: выбор · Enter: выполнить · Esc: закрыть",
+                ));
+            }
+            Overlay::Move(index, _) | Overlay::History(index) => {
+                let history = matches!(overlay, Overlay::History(_));
+                spec.kind = ModalKind::List;
+                if history {
+                    spec.title = l.tr("Message History", "История сообщений");
+                    labels = self.history().iter().map(|s| clean_text(s)).collect();
+                } else {
+                    spec.title = l.tr("Move to changelist", "Перенести в список");
+                    labels = self
+                        .snapshot
+                        .iter()
+                        .flat_map(|s| &s.lists.lists)
+                        .map(|c| {
+                            if c.id == DEFAULT_CHANGELIST_ID {
+                                l.tr("Changes", "Изменения").into()
+                            } else {
+                                clean_text(&c.name)
+                            }
+                        })
+                        .collect();
+                }
+                spec.blocks.push(BlockContent::ListRows(
+                    labels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, label)| ListRow {
+                            label,
+                            active: i == *index,
+                        })
+                        .collect(),
+                ));
+                spec.buttons = vec![
+                    cancel,
+                    button(
+                        if history {
+                            l.tr("Insert", "Вставить")
+                        } else {
+                            l.tr("Move", "Перенести")
+                        },
+                        false,
+                        !labels.is_empty(),
+                    ),
+                ];
+                spec.hint_entries = hint_entries(if history {
+                    l.tr(
+                        "Up/Down: select · Enter: insert · Esc: close",
+                        "↑/↓: выбрать · Enter: вставить · Esc: закрыть",
+                    )
+                } else {
+                    l.tr(
+                        "Up/Down: select · Enter: move · Esc: cancel",
+                        "↑/↓: выбор · Enter: перенести · Esc: отмена",
+                    )
+                });
+                HintBar::gate_submit(&mut spec.hint_entries, "Enter", !labels.is_empty());
+            }
+            form => {
+                let (heading, value, verb) = match form {
+                    Overlay::New(s) => (
+                        l.tr("New changelist", "Новый список изменений"),
+                        s,
+                        l.tr("Create list", "Создать список"),
+                    ),
+                    Overlay::Rename(_, s) => (
+                        l.tr("Rename changelist", "Переименовать список"),
+                        s,
+                        l.tr("Rename list", "Переименовать список"),
+                    ),
+                    Overlay::RenameShelf { input, .. } => (
+                        l.tr("Rename shelf", "Переименовать полку"),
+                        input,
+                        l.tr("Rename shelf", "Переименовать полку"),
+                    ),
+                    Overlay::ShelveTitle(s) => (
+                        l.tr("Shelf title (optional)", "Название полки (необязательно)"),
+                        s,
+                        l.tr("Shelve changes", "Отложить изменения"),
+                    ),
+                    Overlay::Filter => (
+                        l.tr("Filter", "Фильтр"),
+                        &self.filter,
+                        l.tr("Apply filter", "Применить фильтр"),
+                    ),
+                    _ => unreachable!(),
+                };
+                spec.kind = ModalKind::Form;
+                spec.title = heading;
+                let enabled = !form.missing_name();
+                let filter = matches!(form, Overlay::Filter);
+                body = clean_text(value);
+                spec.blocks.push(BlockContent::Fields(vec![FormField {
+                    label: if filter {
+                        l.tr("Path", "Путь")
+                    } else {
+                        l.tr("Name", "Название")
+                    },
+                    value: &body,
+                    placeholder: if filter {
+                        l.tr("Part of a path", "Часть пути")
+                    } else {
+                        l.tr("Enter a name", "Введите название")
+                    },
+                    caption: (!enabled).then_some(l.tr("Name is required", "Укажите название")),
+                    focused: true,
+                    enabled: true,
+                }]));
+                spec.buttons = vec![cancel, button(verb, false, enabled)];
+                spec.hint_entries = hint_entries(if filter {
+                    l.tr(
+                        "Enter: apply · Esc: clear",
+                        "Enter: применить · Esc: очистить",
+                    )
+                } else {
+                    l.tr(
+                        "Enter: confirm · Esc: cancel",
+                        "Enter: подтвердить · Esc: отмена",
+                    )
+                });
+                HintBar::gate_submit(&mut spec.hint_entries, "Enter", enabled);
+            }
+        }
+        *hits = Some(Modal::paint_scrolled(area, &spec, scroll, theme, buf));
+    }
+    pub(in crate::commands::workspace_tui::commit) fn modal_click(
+        &mut self,
+        pos: Position,
+        selector: bool,
+        l: UiLang,
+    ) {
+        let Some(layout) = self.modal_layout.get_mut().take() else {
+            return;
+        };
+        let key = if let Some(i) = layout.buttons.iter().position(|r| r.contains(pos)) {
+            if i == 0 {
+                K::Esc
+            } else {
+                if matches!(
+                    self.overlay,
+                    Some(Overlay::DangerConfirm(_) | Overlay::PushPreview(_))
+                ) {
+                    self.overlay_key(KeyEvent::new(K::Right, M::NONE), selector, l);
+                }
+                K::Enter
+            }
+        } else if let Some(&(i, _)) = layout.items.iter().find(|(_, r)| r.contains(pos)) {
+            let indices = self.menu_indices();
+            match &mut self.overlay {
+                Some(Overlay::Menu(index)) => {
+                    let Some(id) = indices.get(i) else { return };
+                    *index = *id;
+                }
+                Some(Overlay::History(index) | Overlay::Move(index, _)) => *index = i,
+                _ => return,
+            }
+            K::Enter
+        } else {
+            return;
+        };
+        self.overlay_key(KeyEvent::new(key, M::NONE), selector, l);
+    }
+}

@@ -1,12 +1,17 @@
+#![deny(unsafe_code)]
 //! Cached shelf presentation and request-bound conflict/shelf interactions.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, truncate_tail},
+};
 use conflict_resolver::{ConflictResolverModal, ResolverAction};
 use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent};
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use vibe_wt::git_client::ConflictResolution;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -497,15 +502,27 @@ impl CommitScreenState {
             self.draw_diff(area, buf, theme, lang, narrow);
             return;
         };
-        let block = Block::bordered()
-            .title(format!(
+        let inner = Panel::paint(
+            area,
+            &format!(
                 "{} · {}",
                 lang.tr("Diff", "Различия"),
                 clean_text(&preview.title)
-            ))
-            .border_style(theme.accent());
-        let inner = block.inner(area);
-        block.render(area, buf);
+            ),
+            self.focus == CommitFocus::Diff && self.overlay.is_none(),
+            theme,
+            buf,
+        );
+        if preview.files.is_empty() {
+            crate::commands::tree::tui::ui::system::empty::EmptyState::paint(
+                inner,
+                lang.tr("Empty shelf", "Полка пуста"),
+                None,
+                theme,
+                buf,
+            );
+            return;
+        }
         let mut lines = Vec::new();
         for file in &preview.files {
             let header = format_shelf_file_header(
@@ -514,7 +531,14 @@ impl CommitScreenState {
                 file.hunk_summary.as_deref(),
                 lang,
             );
-            lines.push(Line::styled(header, theme.title()));
+            lines.push(Line::styled(
+                truncate_tail(
+                    &display(&header, theme.tier()),
+                    inner.width as usize,
+                    theme.tier(),
+                ),
+                theme.text(),
+            ));
             diff_render::preview_lines(&mut lines, &file.diff_text, theme, lang);
         }
         Paragraph::new(lines)

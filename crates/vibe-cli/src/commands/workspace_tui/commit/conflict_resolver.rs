@@ -1,13 +1,19 @@
+#![deny(unsafe_code)]
 //! Pure in-memory three-way resolution; persistence belongs to the caller.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod pane;
 use super::{CommitMessageBuf, Theme, UiLang, clean_text};
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, truncate_tail},
+};
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use std::cell::Cell;
 use vibe_wt::git_client::{ChunkKind, ConflictFileKind, ConflictResolution, ThreeWayFile};
 
@@ -340,7 +346,6 @@ impl ConflictResolverModal {
         ResolverAction::Handled
     }
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        ratatui_widgets::clear::Clear.render(area, buf);
         self.draw_mapped(area, buf, theme, lang, str::to_owned);
     }
     pub(super) fn draw_mapped(
@@ -351,19 +356,30 @@ impl ConflictResolverModal {
         lang: UiLang,
         label: impl Fn(&str) -> String,
     ) {
+        use crate::commands::tree::tui::ui::system::style::SystemStyle;
+        for pos in area.intersection(buf.area).positions() {
+            buf[pos].reset();
+            buf[pos].set_style(SystemStyle(theme).base());
+        }
         let layout = ResolverLayout::for_width(area.width);
         self.last_layout.set(layout);
         if area.height < 14 {
-            Paragraph::new(lang.tr(
-                "Window is too small: make it at least 14 rows high · Esc: close",
-                "Окно слишком маленькое: нужно не меньше 14 строк · Esc: закрыть",
-            ))
+            Paragraph::new(
+                display(
+                    &label(lang.tr(
+                        "Window is too small: make it at least 14 rows high · Esc: close",
+                        "Окно слишком маленькое: нужно не меньше 14 строк · Esc: закрыть",
+                    )),
+                    theme.tier(),
+                )
+                .into_owned(),
+            )
             .wrap(ratatui_widgets::paragraph::Wrap { trim: true })
             .style(theme.warning())
             .render(area, buf);
             return;
         }
-        if self.draw_whole(area, buf, theme, lang) {
+        if self.draw_whole(area, buf, theme, lang, &label) {
             return;
         }
         let path = clean_text(&self.rel_path);
@@ -386,13 +402,18 @@ impl ConflictResolverModal {
             lang.tr("Chunks", "Фрагментов"),
             self.total_changed_chunks()
         );
-        Paragraph::new(header)
-            .style(theme.title())
-            .render(Rect::new(area.x, area.y, area.width, 1), buf);
+        Paragraph::new(truncate_tail(
+            &display(&header, theme.tier()),
+            area.width as usize,
+            theme.tier(),
+        ))
+        .style(SystemStyle(theme).heading())
+        .render(Rect::new(area.x, area.y, area.width, 1), buf);
         let one = layout == ResolverLayout::OneColumn;
         if one {
             let tabs = super::conflict_whole::pane_tabs(self.pane, lang);
-            Paragraph::new(tabs).render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
+            Paragraph::new(display(&label(&tabs), theme.tier()).into_owned())
+                .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
         }
         let mut top = 1 + u16::from(one);
         if self.editor.is_none()
@@ -401,7 +422,7 @@ impl ConflictResolverModal {
                 .get(self.cursor)
                 .is_some_and(|c| !c.resolved && c.kind == ResolverChunkKind::Conflict)
         {
-            top += super::conflict_whole::prompt(area, top, buf, theme, lang);
+            top += super::conflict_whole::prompt(area, top, buf, theme, lang, &label);
         }
         let body = Rect::new(area.x, area.y + top, area.width, area.height - top - 2);
         let panes = match layout {
@@ -422,7 +443,7 @@ impl ConflictResolverModal {
                 area.width >= 76,
             );
         }
-        Paragraph::new(self.notice.as_deref().unwrap_or(""))
+        Paragraph::new(display(self.notice.as_deref().unwrap_or(""), theme.tier()))
             .style(theme.warning())
             .render(Rect::new(area.x, area.bottom() - 2, area.width, 1), buf);
         let hint = if self.editor.is_some() {
@@ -433,120 +454,7 @@ impl ConflictResolverModal {
         } else {
             resolver_hint(layout, area.width, lang)
         };
-        Paragraph::new(label(hint))
-            .style(theme.dim())
-            .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
-    }
-    fn draw_pane(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        theme: &Theme,
-        lang: UiLang,
-        pane: usize,
-        numbers: bool,
-    ) {
-        let title = match pane {
-            0 => format!(
-                "{} · {}",
-                lang.tr("Ours", "Наше"),
-                clean_text(&self.ours_label)
-            ),
-            2 => format!(
-                "{} · {}",
-                lang.tr("Theirs", "Их"),
-                clean_text(&self.theirs_label)
-            ),
-            _ => lang.tr("Result", "Результат").into(),
-        };
-        let block = Block::bordered().title(title).border_style(if pane == 1 {
-            theme.accent()
-        } else {
-            theme.border()
-        });
-        let inner = block.inner(area);
-        block.render(area, buf);
-        let mut lines = vec![];
-        let mut number = 0;
-        let mut selected_row = 0;
-        let mut changed = 0;
-        for (i, c) in self.chunks.iter().enumerate() {
-            let selected = i == self.cursor;
-            let editor = self.editor.as_ref().filter(|_| selected);
-            let edited = editor.map(CommitMessageBuf::lines_vec);
-            let result = edited.as_ref().unwrap_or(&c.result);
-            let cursor = editor.map(CommitMessageBuf::cursor_row_col);
-            let text = match pane {
-                0 => &c.ours,
-                2 => &c.theirs,
-                _ => result,
-            };
-            let state = self.states[i];
-            let common = c.kind == ResolverChunkKind::Common;
-            let base = !common && state == Unresolved && editor.is_none();
-            let style = match (common, pane, state) {
-                (true, _, _) => theme.text(),
-                (_, 0, _) => theme.accent(),
-                (_, 2, _) => theme.warning(),
-                (_, _, Unresolved) => theme.danger(),
-                (_, _, AutoMerged) => theme.accent(),
-                _ => theme.success(),
-            };
-            if !common {
-                changed += 1;
-                if selected {
-                    selected_row = lines.len();
-                }
-                let pointer = if selected { ">" } else { " " };
-                let label = if pane == 1
-                    || (self.last_layout.get() == ResolverLayout::OneColumn && state == Unresolved)
-                {
-                    let status = resolver_status(state, c.kind, theme, lang);
-                    format!("{pointer}{} {changed} · {}", status.0, status.1)
-                } else {
-                    format!("{pointer} {changed}")
-                };
-                lines.push(Line::styled(
-                    label,
-                    if selected {
-                        theme.row_selection()
-                    } else {
-                        style
-                    },
-                ));
-            }
-            if let Some((row, _)) = cursor {
-                selected_row = lines.len() + row;
-            }
-            let height = c.ours.len().max(c.theirs.len()).max(result.len());
-            for row in 0..height {
-                let Some(s) = text.get(row) else {
-                    lines.push(Line::default());
-                    continue;
-                };
-                number += 1;
-                let mut s = clean_text(s);
-                if pane == 1 {
-                    if let Some((_, col)) = cursor.filter(|&(r, _)| r == row) {
-                        let at = s.char_indices().nth(col).map_or(s.len(), |(b, _)| b);
-                        s.insert(at, '|');
-                    }
-                }
-                let code: String = s.chars().skip(self.horiz_scroll()).collect();
-                let prefix = if numbers {
-                    format!("{number:>4} ")
-                } else {
-                    String::new()
-                };
-                let tag = if pane == 1 && base { "base " } else { "" };
-                lines.push(Line::styled(
-                    ellipsis(&format!("{prefix}{tag}{code}"), inner.width, theme),
-                    style,
-                ));
-            }
-        }
-        let scroll = selected_row.saturating_sub((inner.height / 2) as usize);
-        Paragraph::new(lines.into_iter().skip(scroll).collect::<Vec<_>>()).render(inner, buf);
+        super::conflict_whole::footer(area, buf, theme, &label(hint));
     }
 }
 fn has_markers(lines: &[String]) -> bool {

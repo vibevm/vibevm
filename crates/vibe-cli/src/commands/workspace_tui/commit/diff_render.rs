@@ -1,9 +1,14 @@
+#![deny(unsafe_code)]
 //! Diff projection and rendering use accepted in-memory data.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::render::{cells, clean_text};
 use super::{CommitDiffMode, CommitFocus, CommitScreenState, DiffItem, RawLineKind};
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, truncate_tail},
+};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
@@ -14,10 +19,7 @@ use ratatui_core::{
     text::{Line, Span},
     widgets::Widget,
 };
-use ratatui_widgets::{
-    block::Block,
-    paragraph::{Paragraph, Wrap},
-};
+use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use vibe_wt::git_client::{DiffLine, DiffLineKind};
 impl CommitScreenState {
     pub(super) fn draw_diff(
@@ -44,15 +46,13 @@ impl CommitScreenState {
                 lang.tr(" · Tab: switch slot", " · Tab: сменить слот"),
             ));
         }
-        let block = Block::bordered().title(Line::from(title)).border_style(
-            if self.focus == CommitFocus::Diff {
-                theme.accent()
-            } else {
-                theme.border()
-            },
+        let inner = Panel::paint(
+            area,
+            &Line::from(title).to_string(),
+            self.focus == CommitFocus::Diff && self.overlay.is_none(),
+            theme,
+            buf,
         );
-        let inner = block.inner(area);
-        block.render(area, buf);
         let mm = self.snapshot.as_ref().is_some_and(|s| {
             s.repo
                 .changes
@@ -77,9 +77,54 @@ impl CommitScreenState {
                 .render(areas[0], buf);
         }
         let (lines, _) = self.diff_rows(area.width, theme, lang);
-        Paragraph::new(lines)
-            .scroll((self.diff_scroll, 0))
-            .render(areas[1], buf);
+        use crate::commands::tree::tui::ui::system::{
+            cursor::{CursorState, paint_row_bg},
+            style::SystemStyle,
+        };
+        let cursor = self
+            .selectable_hunks()
+            .map(|_| self.raw_cursor_row(area.width));
+        let content = areas[1];
+        for (y, (i, line)) in lines
+            .into_iter()
+            .enumerate()
+            .skip(self.diff_scroll as usize)
+            .take(content.height as usize)
+            .enumerate()
+        {
+            let mut r = Rect::new(content.x, content.y + y as u16, content.width, 1);
+            let mut style = line.style;
+            if cursor == Some(i) {
+                let active = self.focus == CommitFocus::Diff && self.overlay.is_none();
+                r = paint_row_bg(
+                    r,
+                    if active {
+                        CursorState::Active
+                    } else {
+                        CursorState::Inactive
+                    },
+                    theme,
+                    buf,
+                );
+                style = if active {
+                    SystemStyle(theme).active()
+                } else {
+                    SystemStyle(theme).inactive()
+                };
+            }
+            let text = line.to_string();
+            if i == 0 || text.contains("@@") || cursor == Some(i) || text.contains(" · r:") {
+                Paragraph::new(truncate_tail(
+                    &display(&text, theme.tier()),
+                    r.width as usize,
+                    theme.tier(),
+                ))
+                .style(style)
+                .render(r, buf);
+            } else {
+                line.render(r, buf);
+            }
+        }
     }
     pub(super) fn diff_rows(
         &self,
@@ -377,9 +422,11 @@ mod polish_tests {
                 cell.set_symbol("Z");
             }
             state.draw(area, &mut buf, &Theme::default(), lang, "Ctrl+S");
-            for x in 37..123 {
-                assert_eq!(buf[(x, 20)].symbol(), " ");
+            let layout = state.modal_layout.borrow();
+            for pos in layout.as_ref().unwrap().body.positions() {
+                assert_ne!(buf[pos].symbol(), "Z");
             }
+            drop(layout);
             let text = render(&state, lang, 160, 36, "Ctrl+S");
             assert!(text.contains(title) && text.contains(close), "{text}");
             assert!(!text.contains("invalid `commit`") && !text.contains("documented contract"));

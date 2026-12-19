@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::CommitScreenState;
 
 #[test]
@@ -216,7 +217,7 @@ fn check_danger(s: &CommitScreenState, title: &str, action: &str) {
     let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
     assert!(text.contains(&format!("DANGER ZONE · {title}")), "{text}");
     assert!(
-        text.contains(&format!("[ Cancel ]  [ {action} ]")),
+        text.contains(&format!("[ Cancel ]    [ {action} ]")),
         "{text}"
     );
     assert!(render(s, UiLang::Ru, 160, 38, "Ctrl+S").contains("ОПАСНАЯ ЗОНА"));

@@ -6,6 +6,16 @@ specmark::scope!(
 use super::super::changes::plural_files_for;
 use super::AmendPreview;
 use super::{CheckState, CommitFocus, CommitScreenState, Overlay};
+use crate::commands::tree::tui::ui::system::{
+    cursor::{CursorState, paint_row_bg},
+    empty::EmptyState,
+    hint_bar::{HintBar, HintEntry},
+    style::SystemStyle,
+};
+use crate::commands::tree::tui::ui::system::{
+    panel::Panel,
+    wrap::{display, truncate_tail},
+};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Theme, Tier},
@@ -16,7 +26,7 @@ use ratatui_core::{
     text::Line,
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 use vibe_wt::git_client::ChangeKind;
 /// Shared immutable tree projection; draw resolves selection and status separately.
 pub(super) struct Row {
@@ -108,27 +118,32 @@ impl CommitScreenState {
                 C::Length(1),
                 C::Length(u16::from(conflict.is_some())),
                 C::Min(0),
-                C::Length(if self.focus == CommitFocus::Message && area.width < 75 {
+                C::Length(if self.focus == CommitFocus::Message && area.width < 105 {
                     2
                 } else {
                     1
                 }),
             ])
             .split(area);
-        Paragraph::new(cells(
-            &self.context_line(area.width, theme, lang),
-            areas[0].width,
+        Paragraph::new(truncate_tail(
+            &display(&self.context_line(area.width, theme, lang), theme.tier()),
+            areas[0].width as usize,
+            theme.tier(),
         ))
-        .style(theme.title())
+        .style(SystemStyle(theme).heading())
         .render(areas[0], buf);
         if let Some(banner) = conflict {
-            Paragraph::new(banner)
-                .style(if interactive.is_some() {
-                    theme.danger()
-                } else {
-                    theme.warning()
-                })
-                .render(areas[1], buf);
+            Paragraph::new(truncate_tail(
+                &banner,
+                areas[1].width as usize,
+                theme.tier(),
+            ))
+            .style(if interactive.is_some() {
+                theme.danger()
+            } else {
+                theme.warning()
+            })
+            .render(areas[1], buf);
         }
         if self.conflict_resolver_open() {
             self.draw_overlay(areas[2].union(areas[3]), buf, theme, lang);
@@ -160,107 +175,84 @@ impl CommitScreenState {
         } else {
             None
         };
-        let hint = if matches!(self.overlay, Some(Overlay::PushPreview(_))) {
-            let hint = "Left/Right: choose · Space: acknowledge · Enter: confirm · Esc: cancel";
-            if ascii {
-                hint.replace("·", "|")
-            } else {
-                hint.into()
-            }
-        } else if matches!(self.overlay, Some(Overlay::Menu(_))) {
-            lang.tr(
-                "Up/Down: select · Enter: run · Esc: close",
-                "↑/↓: выбор · Enter: выполнить · Esc: закрыть",
-            )
-            .into()
-        } else if category == Some(8) {
-            lang.tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
-                .into()
-        } else if self.overlay.is_none()
-            && self.focus != CommitFocus::Message
-            && interactive.is_some_and(super::super::log::rebase_modal::halted)
-        {
-            let sep = if ascii { " | " } else { " · " };
-            let mut hint = lang
-                .tr("F2: continue / abort", "F2: продолжить / прервать")
-                .to_owned();
-            for part in [
-                lang.tr("Tab: next pane", "Tab: следующая панель"),
-                lang.tr("Esc: back", "Esc: назад"),
-            ] {
-                let next = format!("{hint}{sep}{part}");
-                if Line::raw(&next).width() > area.width as usize {
-                    break;
-                }
-                hint = next;
-            }
-            hint
-        } else if category == Some(6) {
-            lang.tr(
-                "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
-                "Enter: вернуть · Del: удалить · F2: меню · Tab: diff · Esc: назад",
-            )
-            .into()
-        } else if category == Some(10) {
-            lang.tr(
-                "Enter: apply · Del: drop · F2: menu · Tab: diff · Esc: back",
-                "Enter: применить · Del: удалить · F2: меню · Tab: diff · Esc: назад",
-            )
-            .into()
-        } else if matches!(self.overlay, Some(Overlay::HookOutput { .. })) {
-            lang.tr(
-                "Up/Down: scroll · Esc: close",
-                "↑/↓: прокрутка · Esc: закрыть",
-            )
-            .into()
-        } else if matches!(self.overlay, Some(Overlay::DangerConfirm(_))) {
-            lang.tr(
-                "Left/Right: choose · Enter: confirm · Esc: cancel",
-                "←/→: выбор · Enter: подтвердить · Esc: отмена",
-            )
-            .into()
-        } else if matches!(self.overlay, Some(Overlay::History(_))) {
-            lang.tr(
-                "Up/Down: select · Enter: insert · Esc: close",
-                "↑/↓: выбрать · Enter: вставить · Esc: закрыть",
-            )
-            .into()
-        } else if self.focus == CommitFocus::Message {
-            let actions = lang.tr(
-                "Ctrl+S/Ctrl+Enter: Commit · Esc, then Ctrl+Shift+K: Commit and Push",
-                "Ctrl+S/Ctrl+Enter: Коммит · Esc, затем Ctrl+Shift+K: Коммит и отправка",
-            );
-            if area.width < 75 {
-                format!(
-                    "Ctrl+S/Ctrl+Enter: {} · {}\n{}",
-                    lang.tr("Commit", "Коммит"),
-                    self.ctrl_z_hint(lang),
-                    lang.tr(
-                        "Esc, then Ctrl+Shift+K: Commit and Push",
-                        "Esc, затем Ctrl+Shift+K: Коммит и отправка"
-                    )
+        if self.overlay.is_some() {
+            self.draw_overlay(areas[2].union(areas[3]), buf, theme, lang);
+            return;
+        }
+        let hint = match category {
+            Some(8) => lang
+                .tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
+                .into(),
+            _ if self.focus != CommitFocus::Message
+                && interactive.is_some_and(super::super::log::rebase_modal::halted) =>
+            {
+                lang.tr(
+                    "F2: continue / abort · Tab: next pane · Esc: back",
+                    "F2: продолжить / прервать · Tab: следующая панель · Esc: назад",
                 )
-            } else if area.width < 105 {
-                actions.into()
-            } else {
-                format!("{actions} · {}", self.ctrl_z_hint(lang))
+                .into()
             }
-        } else {
-            format!(
-                "{} · {}",
+            Some(6) => lang
+                .tr(
+                    "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
+                    "Enter: вернуть · Del: удалить · F2: меню · Tab: различия · Esc: назад",
+                )
+                .into(),
+            Some(10) => lang
+                .tr(
+                    "Enter: apply · Del: drop · F2: menu · Tab: diff · Esc: back",
+                    "Enter: применить · Del: удалить · F2: меню · Tab: различия · Esc: назад",
+                )
+                .into(),
+            _ if self.focus == CommitFocus::Message => format!(
+                "{} · {}{}",
+                lang.tr("Ctrl+S/Ctrl+Enter: Commit", "Ctrl+S/Ctrl+Enter: Коммит"),
                 self.ctrl_z_hint(lang),
                 lang.tr(
-                    "F8: Rollback · Space: check · Ctrl+K: message · g: group · F2: menu · F4: files",
-                    "F8: Откат · Пробел: отметить · Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы"
+                    " · Esc, then Ctrl+Shift+K: Commit and Push",
+                    " · Esc, затем Ctrl+Shift+K: Коммит и отправка"
                 )
-            )
+            ),
+            _ if self.focus == CommitFocus::Diff => lang
+                .tr(
+                    "Tab: next pane · F2: menu · F8: ⚠ Rollback · Esc: back",
+                    "Tab: следующая панель · F2: меню · F8: ⚠ Откат · Esc: назад",
+                )
+                .into(),
+            _ => format!(
+                "{} · {} · {}",
+                lang.tr("Space: check", "Пробел: отметить"),
+                self.ctrl_z_hint(lang),
+                lang.tr(
+                    "Ctrl+K: message · g: group · F2: menu · F4: files · F8: ⚠ Rollback",
+                    "Ctrl+K: сообщение · g: группы · F2: меню · F4: файлы · F8: ⚠ Откат"
+                )
+            ),
         };
-        Paragraph::new(self.live_hint(hint, category))
-            .style(theme.dim())
-            .render(areas[3], buf);
-        if self.overlay.is_some() {
-            self.draw_overlay(areas[2], buf, theme, lang);
+        let hint = self.live_hint(hint, category);
+        let mut entries = hint_entries(&hint);
+        let a = areas[3];
+        entries.push(HintEntry {
+            key: "?",
+            label: lang.tr("Help", "Справка"),
+            priority: 255,
+            is_help: true,
+        });
+        if a.height == 2 && entries.len() > 3 {
+            let last = entries.split_off(2);
+            HintBar::paint(
+                Rect {
+                    y: a.y + 1,
+                    height: 1,
+                    ..a
+                },
+                &last,
+                false,
+                theme,
+                buf,
+            );
         }
+        HintBar::paint(a, &entries, false, theme, buf);
     }
     fn draw_left(
         &self,
@@ -296,23 +288,25 @@ impl CommitScreenState {
         } else {
             lang.tr("Changes", "Изменения")
         };
-        let block =
-            Block::bordered()
-                .title(title)
-                .border_style(if self.focus == CommitFocus::Tree {
-                    theme.accent()
-                } else {
-                    theme.border()
-                });
-        let inner = block.inner(areas[0]);
-        block.render(areas[0], buf);
+        use crate::commands::tree::tui::ui::system::panel::PanelSpec;
+        let inner = Panel::paint_spec(
+            areas[0],
+            PanelSpec {
+                title: title,
+                focused: self.focus == CommitFocus::Tree && self.overlay.is_none(),
+                min_content_width: 30.min(areas[0].width.saturating_sub(2)),
+            },
+            theme,
+            buf,
+        )
+        .inner;
         if self.snapshot.is_some() && rows.is_empty() {
             let empty = if self.filter.is_empty() {
                 lang.tr("No local changes", "Нет локальных изменений")
             } else {
                 lang.tr("No files match the filter", "Нет файлов по фильтру")
             };
-            Paragraph::new(empty).style(theme.dim()).render(inner, buf);
+            EmptyState::paint(inner, empty, None, theme, buf);
         }
         let mut legend = false;
         let start = self
@@ -396,10 +390,10 @@ impl CommitScreenState {
                     .find(|e| row.path.as_ref() == Some(&e.rel_path))
             });
             let (mut kind, mut color) = entry.map_or(("", theme.text()), |e| match e.kind {
-                _ if e.old_path.is_some() => ("R ", theme.accent()),
+                _ if e.old_path.is_some() => ("R ", theme.text()),
                 ChangeKind::Added => ("A ", theme.success()),
                 ChangeKind::Deleted => ("D ", theme.danger()),
-                ChangeKind::Renamed => ("R ", theme.accent()),
+                ChangeKind::Renamed => ("R ", theme.text()),
                 ChangeKind::Untracked => ("? ", theme.dim()),
                 _ => ("M ", theme.warning()),
             });
@@ -447,30 +441,45 @@ impl CommitScreenState {
                     legend = true;
                 }
             }
-            let label = if entry.is_some_and(|e| e.staged_outside_vwt) && row.category != 8 {
-                let available = inner
-                    .width
-                    .saturating_sub(Line::raw(&suffix).width() as u16);
+            let state = if i != self.cursor {
+                CursorState::None
+            } else if self.focus == CommitFocus::Tree && self.overlay.is_none() {
+                CursorState::Active
+            } else {
+                CursorState::Inactive
+            };
+            let row_area = paint_row_bg(
+                Rect::new(inner.x, inner.y + y as u16, inner.width, 1),
+                state,
+                theme,
+                buf,
+            );
+            let width = row_area.width as usize;
+            let base = format!("{prefix}{name}");
+            if !count.is_empty() && Line::raw(format!("{base}{suffix}")).width() > width {
+                suffix = count;
+            }
+            let suffix = display(&suffix, theme.tier());
+            let label = if Line::raw(suffix.as_ref()).width() + Line::raw(&prefix).width() < width {
                 format!(
                     "{}{suffix}",
-                    ellipsis(&format!("{prefix}{name}"), available, theme)
+                    truncate_tail(
+                        &base,
+                        width - Line::raw(suffix.as_ref()).width(),
+                        theme.tier()
+                    )
                 )
             } else {
-                ellipsis(&format!("{prefix}{name}{suffix}"), inner.width, theme)
+                truncate_tail(&base, width, theme.tier())
             };
-            buf.set_stringn(
-                inner.x,
-                inner.y + y as u16,
-                cells(&label, inner.width),
-                inner.width as usize,
-                if i == self.cursor {
-                    theme.row_selection()
-                } else {
-                    theme.text()
-                },
-            );
-            if !kind.is_empty() {
-                let x = inner.x + Line::raw(&prefix).width() as u16 - 2;
+            let style = match state {
+                CursorState::Active => SystemStyle(theme).active(),
+                CursorState::Inactive => SystemStyle(theme).inactive(),
+                _ => theme.text(),
+            };
+            buf.set_stringn(row_area.x, row_area.y, label, width, style);
+            if !kind.is_empty() && state == CursorState::None {
+                let x = row_area.x + Line::raw(&prefix).width() as u16 - 2;
                 if x < inner.right() {
                     buf.set_stringn(x, inner.y + y as u16, kind, 1, color);
                 }
@@ -485,35 +494,46 @@ impl CommitScreenState {
             .render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
         }
         let count = self.message.subject_len();
-        let block = Block::bordered()
-            .title(format!(
-                "{} {count}/72{}",
-                lang.tr("Commit message", "Сообщение коммита"),
-                if count > 72 {
-                    " !"
-                } else if count > 50 {
-                    " ~"
-                } else {
-                    ""
-                }
-            ))
-            .border_style(if self.focus == CommitFocus::Message {
-                theme.accent()
+        let title = format!(
+            "{} {count}/72{}",
+            lang.tr("Commit message", "Сообщение коммита"),
+            if count > 72 {
+                " !"
+            } else if count > 50 {
+                " ~"
             } else {
-                theme.border()
-            });
-        let inner = block.inner(areas[1]);
-        block.render(areas[1], buf);
+                ""
+            }
+        );
+        let inner = Panel::paint(
+            areas[1],
+            &title,
+            self.focus == CommitFocus::Message && self.overlay.is_none(),
+            theme,
+            buf,
+        );
         self.message
             .draw(inner, buf, theme, self.focus == CommitFocus::Message);
         Paragraph::new(btn_lines)
             .style(if disabled.is_some() {
                 theme.dim()
             } else {
-                theme.accent()
+                theme.text()
             })
             .render(areas[2], buf);
     }
+}
+pub(super) fn hint_entries(text: &str) -> Vec<HintEntry<'_>> {
+    text.split(" · ")
+        .filter_map(|s| s.split_once(": "))
+        .enumerate()
+        .map(|(i, (key, label))| HintEntry {
+            key,
+            label,
+            priority: i as u8,
+            is_help: false,
+        })
+        .collect()
 }
 pub(super) fn cells(text: &str, width: u16) -> String {
     let mut out = String::new();
@@ -543,18 +563,7 @@ pub(super) fn status(kind: ChangeKind, l: UiLang) -> &'static str {
 }
 
 pub(super) fn ellipsis(text: &str, width: u16, theme: &Theme) -> String {
-    if Line::raw(text).width() <= width as usize {
-        return text.into();
-    }
-    let dots = if theme.tier() == Tier::T0 {
-        "..."
-    } else {
-        "…"
-    };
-    let limit = width.saturating_sub(Line::raw(dots).width() as u16);
-    let mut prefix = cells(text, limit);
-    prefix.push_str(&" ".repeat(limit as usize - Line::raw(&prefix).width()));
-    prefix + dots
+    truncate_tail(text, width as usize, theme.tier())
 }
 
 pub(super) fn resolver_status(

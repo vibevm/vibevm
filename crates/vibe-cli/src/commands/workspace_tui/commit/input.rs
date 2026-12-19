@@ -60,6 +60,18 @@ impl CommitScreenState {
         self.focus == CommitFocus::Message || self.overlay.is_some()
     }
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, lang: UiLang) -> CommitAction {
+        use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
+        if let Event::Mouse(mouse) = event {
+            if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                && self.overlay.is_some()
+                && !self.remote_active
+                && !self.inspecting_push
+            {
+                self.modal_click((mouse.column, mouse.row).into(), selector, lang);
+            }
+            return CommitAction::Handled;
+        }
+        self.modal_layout.get_mut().take();
         if let Event::Paste(text) = event {
             match &mut self.overlay {
                 Some(Overlay::New(s) | Overlay::Rename(_, s) | Overlay::ShelveTitle(s)) => {
