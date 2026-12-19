@@ -1,0 +1,426 @@
+#![deny(unsafe_code)]
+use super::{
+    all_commands::{FileMenuModal, MenuView},
+    contribution::{RibbonCommandSpec, RibbonItemKind},
+    glyphs::ChromeGlyphs,
+    height_plan::HeightPlan,
+    ribbon::{COLLAPSE, RibbonFocus::*, RibbonHit as Hit, RibbonState},
+    ribbon_tabs::tr,
+};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::{
+        settings::page_prefs::KeyTipsMode,
+        theme::{SyntaxToken, Theme},
+        ui::system::wrap::truncate_tail,
+    },
+};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
+use unicode_width::UnicodeWidthStr;
+
+pub(crate) struct RibbonView<'a> {
+    pub area: Rect,
+    pub plan: &'a HeightPlan,
+    pub theme: &'a Theme,
+    pub glyphs: &'a ChromeGlyphs,
+    pub lang: UiLang,
+    pub filename: &'a str,
+    pub tips: KeyTipsMode,
+    pub macos_option_no: bool,
+}
+struct Paint<'a, 'b> {
+    view: &'a RibbonView<'b>,
+    buf: &'a mut Buffer,
+    hits: Vec<(Rect, Hit)>,
+}
+impl RibbonView<'_> {
+    /// Paint after the document. An overlay borrows cells, never rows from the planner.
+    pub fn draw(&self, state: &mut RibbonState, buf: &mut Buffer) {
+        state.hits.clear();
+        if self.area.is_empty() || (!self.plan.tabs && !state.focused()) {
+            return;
+        }
+        let mut paint = Paint {
+            view: self,
+            buf,
+            hits: vec![],
+        };
+        paint.strip(state);
+        let rows = if self.plan.commands == 0 && state.focused() {
+            2
+        } else {
+            self.plan.commands
+        };
+        state.rows = usize::from(rows.max(1));
+        let labels = self.plan.labels || (rows == 2 && self.plan.commands == 0);
+        if rows > 0 {
+            paint.body(state, rows, labels)
+        }
+        match state.focus {
+            AllCommands | FileMenu { .. } => {
+                let view = MenuView {
+                    area: self.area,
+                    theme: self.theme,
+                    lang: self.lang,
+                    mac: self.macos_option_no,
+                    tabs: &state.tabs,
+                    catalog: &state.catalog,
+                };
+                let items = if let FileMenu { idx } = state.focus {
+                    FileMenuModal::draw(&view, idx, paint.buf)
+                } else {
+                    state.all.draw(&view, paint.buf)
+                };
+                paint.hits = items.into_iter().map(|(i, r)| (r, Hit::Sub(i))).collect();
+            }
+            StyleGallery { idx } | Dropdown { sub_idx: idx, .. } => {
+                paint.popup(state, idx, rows + 1 + u16::from(labels))
+            }
+            _ => {}
+        }
+        state.hits = paint.hits;
+    }
+}
+impl Paint<'_, '_> {
+    fn put(&mut self, x: u16, y: u16, text: &str, width: u16, style: Style, hit: Option<Hit>) {
+        let area = self.view.area;
+        let w = width.min(area.right().saturating_sub(x));
+        if w == 0 || y >= area.bottom() {
+            return;
+        }
+        for col in x..x + w {
+            self.buf[(col, y)].reset();
+        }
+        self.buf
+            .set_stringn(x, y, " ".repeat(w.into()), w.into(), style);
+        self.buf.set_stringn(x, y, text, w.into(), style);
+        if let Some(h) = hit {
+            self.hits.push((Rect::new(x, y, w, 1), h))
+        }
+    }
+    fn strip(&mut self, s: &RibbonState) {
+        let v = self.view;
+        let a = v.area;
+        let t = v.theme;
+        let g = v.glyphs;
+        let band = t.editor_text_on(t.ribbon_band());
+        let y = a.y;
+        self.put(a.x, y, "", a.width, band, None);
+        self.put(
+            a.x,
+            y,
+            if s.focused() { "Esc" } else { "F9" },
+            3,
+            t.key_label_style(),
+            Some(Hit::Entry),
+        );
+        let mut right = a.right();
+        for (text, hit) in [(g.list, Hit::Collapse), (g.all_commands, Hit::All)] {
+            let w = text.width() as u16 + 1;
+            right = right.saturating_sub(w).max(a.x);
+            self.put(right, y, text, w, band, Some(hit));
+        }
+        let mut x = a.x + 4;
+        let room = right.saturating_sub(x) as usize;
+        let mut widths = s
+            .tabs
+            .iter()
+            .map(|tab| 4 + tab.label.width())
+            .collect::<Vec<_>>();
+        let mut total = widths.iter().sum::<usize>();
+        for w in widths.iter_mut().rev() {
+            if total + v.filename.width() + 1 <= room {
+                break;
+            }
+            total -= *w - 3;
+            *w = 3;
+        }
+        let name_w = room.saturating_sub(total + 1);
+        let name = if v.filename.width() > name_w {
+            v.filename.rsplit(['/', '\\']).next().unwrap_or_default()
+        } else {
+            v.filename
+        };
+        let name = truncate_tail(name, name_w, t.tier());
+        self.put(
+            right.saturating_sub(name.width() as u16).max(a.x),
+            y,
+            &name,
+            name.width() as u16,
+            band,
+            None,
+        );
+        for (i, (tab, w)) in s.tabs.iter().zip(widths).enumerate() {
+            if x + w as u16 > right {
+                break;
+            }
+            let active = i == s.active_tab;
+            let style = if active && s.focus == TabStrip {
+                t.ribbon_active_tab_style().patch(t.ribbon_focused_style())
+            } else if active {
+                t.ribbon_active_tab_style()
+            } else {
+                band
+            };
+            let bracket = active && g.mono;
+            let label = if w == 3 {
+                String::new()
+            } else {
+                format!(" {}", tab.label)
+            };
+            let text = if bracket {
+                format!("[ {label}]")
+            } else {
+                format!("  {label} ")
+            };
+            self.put(x, y, &text, w as u16, style, Some(Hit::Tab(i)));
+            if let Some(key) = tab.keytip
+                && (s.focused() || v.tips != KeyTipsMode::OnEntry || w == 3 || g.mono)
+            {
+                self.put(
+                    x + 1,
+                    y,
+                    &key.letter(v.lang).to_string(),
+                    1,
+                    t.key_label_style(),
+                    None,
+                )
+            }
+            x += w as u16;
+        }
+    }
+    fn body(&mut self, s: &RibbonState, rows: u16, labels: bool) {
+        let v = self.view;
+        let a = v.area;
+        let t = v.theme;
+        let g = v.glyphs;
+        let body = t.editor_text_on(t.ribbon_body());
+        let y = a.y + 1;
+        for row in 0..rows + u16::from(labels) {
+            self.put(a.x, y + row, "", a.width, body, None)
+        }
+        let tab = s.tab();
+        let columns = tab
+            .groups
+            .iter()
+            .map(|group| group.commands.len().div_ceil(s.rows))
+            .sum::<usize>()
+            .max(1);
+        let gallery = tab
+            .items()
+            .enumerate()
+            .find(|(_, c)| c.kind == RibbonItemKind::Gallery);
+        let gallery_width = if gallery.is_some() { 9 } else { 0 };
+        let available = (a.width as usize).saturating_sub(tab.groups.len() + gallery_width);
+        let ordinary = columns
+            .saturating_sub(usize::from(gallery.is_some()))
+            .max(1);
+        let cell = (available / ordinary).clamp(4, 18) as u16;
+        let mut x = a.x;
+        let mut start = 0;
+        for group in &tab.groups {
+            let cell = if gallery.is_some_and(|(idx, _)| idx == start) {
+                9
+            } else {
+                cell
+            };
+            let width = cell * group.commands.len().div_ceil(s.rows) as u16;
+            let reserve = if gallery.is_some_and(|(idx, _)| idx > start) {
+                10
+            } else {
+                0
+            };
+            if x + width + reserve > a.right() {
+                if let Some((idx, c)) = gallery.filter(|(idx, _)| *idx >= start) {
+                    let text = format!(" {} {}", tr(v.lang, "Styles", "Стили"), g.list);
+                    self.put(x, y, &text, 9, body, Some(Hit::Item(idx)));
+                    if s.focused() || v.tips == KeyTipsMode::Always {
+                        self.put(
+                            x,
+                            y,
+                            &c.keytip.letter(v.lang).to_string(),
+                            1,
+                            t.key_label_style(),
+                            None,
+                        )
+                    }
+                    x += 9;
+                }
+                let w = g.overflow.width() as u16;
+                self.put(
+                    x.min(a.right().saturating_sub(w)).max(a.x),
+                    y,
+                    g.overflow,
+                    w,
+                    body,
+                    Some(Hit::All),
+                );
+                break;
+            }
+            for (j, c) in group.commands.iter().enumerate() {
+                let idx = start + j;
+                let col = x + cell * (j / s.rows) as u16;
+                let row = y + (j % s.rows) as u16;
+                let style = if s.focus == (TabBody { item_idx: idx }) {
+                    t.ribbon_focused_style()
+                } else if c.disabled_reason.is_some() {
+                    t.chrome_muted_on(body)
+                } else if c.pressed {
+                    t.ribbon_toggled_style()
+                } else {
+                    body
+                };
+                let text = self.caption(s, c, cell - 1);
+                self.put(col, row, "", cell, style, Some(Hit::Item(idx)));
+                self.put(col + 1, row, &text, cell - 1, style, None);
+                if s.focused() || v.tips == KeyTipsMode::Always {
+                    self.put(
+                        col,
+                        row,
+                        &c.keytip.letter(v.lang).to_string(),
+                        1,
+                        t.key_label_style(),
+                        None,
+                    )
+                }
+            }
+            if labels {
+                self.put(
+                    x,
+                    y + rows,
+                    &group.label,
+                    width,
+                    t.ribbon_group_label_style(),
+                    None,
+                )
+            }
+            start += group.commands.len();
+            x += width;
+            for row in 0..rows + u16::from(labels) {
+                self.put(x, y + row, g.divider, 1, t.ribbon_group_label_style(), None)
+            }
+            x += 1;
+        }
+    }
+    fn caption(&self, s: &RibbonState, c: &RibbonCommandSpec, width: u16) -> String {
+        let v = self.view;
+        let g = v.glyphs;
+        let Some(entry) = s.catalog.get(c.action) else {
+            return String::new();
+        };
+        let icon = match entry.addr.name() {
+            "bold" => tr(v.lang, "B", "Ж"),
+            "italic" => tr(v.lang, "I", "К"),
+            "strike" => tr(v.lang, "S", "З"),
+            "underline" => tr(v.lang, "U", "Ч"),
+            "spoiler" => "‖",
+            "code" => "<>",
+            "outdent" => g.outdent,
+            "indent" => g.indent,
+            "undo" => g.undo,
+            "redo" => g.redo,
+            "toggle.marks" => "¶",
+            "find" => g.find,
+            "goto" if c.keytip.physical == 'G' && entry.addr.group() == "vibe.markdown.editor" => {
+                g.list
+            }
+            "toggle.lock" => {
+                if c.pressed {
+                    g.locked
+                } else {
+                    g.unlocked
+                }
+            }
+            "width.focus" => "−/+",
+            _ => "",
+        };
+        let label = if icon.is_empty() {
+            entry.label(v.lang)
+        } else {
+            icon
+        };
+        let menu = matches!(c.kind, RibbonItemKind::Gallery | RibbonItemKind::Menu);
+        let bracket = g.mono && c.pressed && entry.addr.name() != "toggle.lock";
+        let w = width.saturating_sub(if bracket { 2 } else { u16::from(menu) });
+        let text = truncate_tail(label, w.into(), v.theme.tier());
+        if bracket {
+            format!("[{text}]")
+        } else if menu {
+            format!("{text}{}", g.list)
+        } else {
+            text
+        }
+    }
+    fn popup(&mut self, s: &RibbonState, idx: usize, offset: u16) {
+        let v = self.view;
+        let a = v.area;
+        let t = v.theme;
+        let mode = matches!(
+            s.focus,
+            Dropdown {
+                item_idx: COLLAPSE,
+                ..
+            }
+        );
+        let gallery = matches!(s.focus, StyleGallery { .. });
+        let children = s.children();
+        let count = if mode { 4 } else { children.len() };
+        let width = 28.min(a.width);
+        let x = if mode { a.right() - width } else { a.x };
+        let y = a.y + offset.min(a.height.saturating_sub(count as u16));
+        let tokens = [
+            SyntaxToken::Heading,
+            SyntaxToken::Keyword,
+            SyntaxToken::Type,
+            SyntaxToken::Function,
+            SyntaxToken::Constant,
+            SyntaxToken::String,
+        ];
+        for i in 0..count {
+            let (key, label) = if mode {
+                let (en, ru) = [
+                    ("Full", "Полная"),
+                    ("Compact", "Компактная"),
+                    ("Tabs", "Вкладки"),
+                    ("Hidden", "Скрытая"),
+                ][i];
+                ((i + 1).to_string(), tr(v.lang, en, ru).to_owned())
+            } else {
+                let c = &children[i];
+                let label = if gallery && i > 0 {
+                    format!("{} {i}", tr(v.lang, "Heading", "Заголовок"))
+                } else if gallery {
+                    tr(v.lang, "Normal", "Обычный").into()
+                } else {
+                    s.catalog
+                        .get(c.action)
+                        .map(|e| e.label(v.lang).into())
+                        .unwrap_or_default()
+                };
+                (c.keytip.letter(v.lang).to_string(), label)
+            };
+            let mut style = t.editor_text_on(t.ribbon_body());
+            if gallery && i > 0 {
+                style = style
+                    .patch(t.syntax_style(tokens[i - 1]))
+                    .add_modifier(Modifier::BOLD)
+            }
+            if idx == i {
+                style = style.patch(t.ribbon_focused_style())
+            }
+            self.put(
+                x,
+                y + i as u16,
+                &format!("  {label}"),
+                width,
+                style,
+                Some(Hit::Sub(i)),
+            );
+            self.put(x, y + i as u16, &key, 1, t.key_label_style(), None);
+        }
+    }
+}
