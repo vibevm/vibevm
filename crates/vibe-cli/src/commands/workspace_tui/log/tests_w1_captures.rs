@@ -363,3 +363,27 @@ fn undo_commit_names_the_action_and_distinct_alternative() {
         assert!(!view.contains(lang.tr("[ Cancel ]", "[ Отмена ]")));
     }
 }
+
+#[test]
+fn atlas_columns_keep_whole_authors_or_yield_to_subject() {
+    let mut s = atlas();
+    s.branches_open = Some(false);
+    let view = tests_screen::snapshot(&s, 120, 34, UiLang::En, Tier::T3);
+    let panels = view.lines().find(|line| line.contains("Details")).unwrap();
+    assert_eq!(panels.split_once("Details").unwrap().0.chars().count(), 80);
+    let row = view.lines().find(|line| line.contains("0a8c383")).unwrap();
+    assert!(
+        row.contains("Alex Rivera") && row.contains("Keep invalid stops"),
+        "{row}"
+    );
+    assert!(!view.contains("Alex Riv…"));
+    for w in [80, 64] {
+        let view = tests_screen::snapshot(&s, w, 22, UiLang::En, Tier::T3);
+        let header = view.lines().find(|line| line.contains("Subject")).unwrap();
+        assert!(
+            !header.contains("Author") && header.contains("Date") && header.contains("Hash"),
+            "{header}"
+        );
+        assert!(view.contains("f670947"));
+    }
+}

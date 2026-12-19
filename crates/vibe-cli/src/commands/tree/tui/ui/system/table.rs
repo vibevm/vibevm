@@ -13,6 +13,8 @@ pub(crate) struct TableCol {
     pub weight: u16,
     pub align: TableAlign,
     pub truncate: TruncateMode,
+    /// Drop lower ranks first; `None` stays. For all-or-nothing columns
+    /// set `min` to the desired display width and `weight` to zero.
     pub drop_rank: Option<u8>,
 }
 #[derive(Debug)]

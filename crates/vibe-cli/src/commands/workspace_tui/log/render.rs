@@ -64,14 +64,13 @@ fn panes(r: Rect, g: Geometry, open: bool, focus: Pane) -> [Rect; 3] {
     let w = r.width;
     let branch_width = (w.saturating_mul(22) / 100).clamp(24, 34);
     match LogLayoutMode::for_size(w, g.height, open) {
+        ThreePane | TwoPane if !open && w >= 100 => {
+            let v = PanelGroup::split_horizontal(r, &[(0, 65), (0, 35)], 1);
+            [empty, v[0], v[1]]
+        }
         ThreePane => {
             let v = PanelGroup::split_horizontal(r, &[(22, 0), (30, 1), (35, 0)], 1);
-            if open {
-                [v[0], v[1], v[2]]
-            } else {
-                let v = PanelGroup::split_horizontal(r, &[(30, 1), (35, 0)], 1);
-                [empty, v[0], v[1]]
-            }
+            [v[0], v[1], v[2]]
         }
         TwoPane => {
             let v = PanelGroup::split_horizontal(r, &[(30, 2), (27, 1)], 1);
@@ -391,22 +390,24 @@ impl LogScreenState {
         } else {
             10
         };
+        // A fixed minimum and zero weight keep visible authors whole or drop
+        // the column first. Only names beyond the 14-cell cap can truncate.
+        let author_width = if author {
+            self.commits
+                .iter()
+                .skip(start)
+                .take(height)
+                .map(|c| Line::raw(&c.author_name).width())
+                .max()
+                .unwrap_or_default()
+                .clamp(6, 14) as u16
+        } else {
+            inner.width
+        };
         let cols = [
             col("graph", "", graph_width + marks, 0, None),
-            col("subject", l.tr("Subject", "Тема"), 18, 1, None),
-            col(
-                "author",
-                l.tr("Author", "Автор"),
-                if !author {
-                    inner.width
-                } else if inner.width >= 74 {
-                    14
-                } else {
-                    9
-                },
-                0,
-                Some(0),
-            ),
+            col("subject", l.tr("Subject", "Тема"), 28, 1, None),
+            col("author", l.tr("Author", "Автор"), author_width, 0, Some(0)),
             col("date", l.tr("Date", "Дата"), dw, 0, Some(1)),
             col("hash", l.tr("Hash", "Хеш"), 7, 0, Some(2)),
         ];
