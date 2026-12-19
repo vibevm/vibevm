@@ -44,6 +44,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "file.next", "Next changed file", "Следующий изменённый файл", "Alt+Down,Shift+J", Safe;
         "file.prev", "Previous changed file", "Предыдущий изменённый файл", "Alt+Up,Shift+K", Safe;
         "edit", "Edit at current line", "Открыть на текущей строке", "e", Safe;
+        "external", "Open in external diff tool", "Открыть во внешнем сравнении", "Alt+D", Safe;
         "revert.hunk", "Revert hunk", "Откатить фрагмент", "u", Mutating;
         "revert.lines", "Revert selected lines", "Откатить выбранные строки", "Shift+U", Mutating;
         "revert.file", "Revert whole file", "Откатить весь файл", "F8", Mutating;

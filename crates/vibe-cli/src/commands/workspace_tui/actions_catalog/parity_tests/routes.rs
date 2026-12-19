@@ -214,6 +214,7 @@ hunk.prev [,Shift+F7
 file.next Alt+Down,Shift+J
 file.prev Alt+Up,Shift+K
 edit e
+external Alt+D
 revert.hunk u
 revert.lines Shift+U
 revert.file F8

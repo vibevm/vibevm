@@ -1,6 +1,5 @@
-//! Shared launch and worktree preferences for the shell, picker and Files.
-
 #![deny(unsafe_code)]
+//! Shared launch and worktree preferences for the shell, picker and Files.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 
@@ -196,6 +195,44 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
     )
 }
 
+pub const DIFF_EXTERNAL_TOOL: &str = "vibe.diff.external-tool";
+
+/// Commands are not display preferences: never execute a merged override.
+pub fn read_external_diff_tool(prefs: &ResolvedPrefs) -> Option<String> {
+    let user = prefs.inspect(DIFF_EXTERNAL_TOOL)?.l1?;
+    let command = user.as_str()?.trim();
+    (!command.is_empty()).then(|| command.to_owned())
+}
+
+#[test]
+fn external_diff_tool_uses_only_user_layer() {
+    use vibe_settings::loader::LayeredRaw;
+    let mut schema = Schema::new();
+    register(&mut schema).unwrap();
+    let layer = |cmd: &str| {
+        format!("vibe.diff.external-tool = {cmd:?}")
+            .parse::<toml::Table>()
+            .unwrap()
+    };
+    for (user, expected) in [
+        ("", None),
+        ("  ", None),
+        ("  trusted --wait  ", Some("trusted --wait")),
+    ] {
+        let raw = LayeredRaw {
+            l1: if user.is_empty() {
+                Default::default()
+            } else {
+                layer(user)
+            },
+            l2: layer("repo"),
+            l3: layer("local"),
+        };
+        let prefs = resolver::resolve(raw, &schema, layer("cli"), layer("env"));
+        assert_eq!(read_external_diff_tool(&prefs).as_deref(), expected);
+    }
+}
+
 pub const DIFF_VIEW_MODE: &str = "vibe.diff.view-mode";
 pub const DIFF_WORD_DIFF: &str = "vibe.diff.word-diff";
 pub const DIFF_WHITESPACE: &str = "vibe.diff.whitespace";
@@ -246,6 +283,7 @@ pub(in crate::commands) fn set_diff_pref_key(
 ) -> Result<ModeWriteOutcome> {
     anyhow::ensure!(
         match key {
+            DIFF_EXTERNAL_TOOL => value.is_str(),
             DIFF_VIEW_MODE => value.as_str().and_then(DiffViewMode::parse).is_some(),
             DIFF_WORD_DIFF => value.is_bool(),
             DIFF_WHITESPACE => value.as_str().and_then(WhitespaceMode::parse).is_some(),
@@ -258,6 +296,12 @@ pub(in crate::commands) fn set_diff_pref_key(
 }
 pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (key, ty, default, description) in [
+        (
+            DIFF_EXTERNAL_TOOL,
+            KeyType::String,
+            "".into(),
+            "External diff tool / Внешняя программа сравнения",
+        ),
         (
             DIFF_VIEW_MODE,
             KeyType::String,

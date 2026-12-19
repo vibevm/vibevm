@@ -1,10 +1,15 @@
-//! Foreground commands run only after rat-salsa has restored the terminal.
 #![deny(unsafe_code)]
+//! Foreground commands run only after rat-salsa has restored the terminal.
 use super::file_edit_session::history;
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use std::process::Command;
+#[path = "external_diff.rs"]
+pub(super) mod external_diff;
+
 pub(super) enum ForegroundRequest {
+    #[allow(dead_code, reason = "Constructed by diff viewer routes")]
+    ExternalDiff(external_diff::ExternalDiffRequest),
     Login(tg::actions::PendingAction),
     #[allow(
         dead_code,
@@ -24,6 +29,7 @@ impl ForegroundRequest {
         };
         let sink = app.history_sink.as_ref();
         match self {
+            Self::ExternalDiff(request) => request.run(sink).map(|_| ()).map_err(Into::into),
             Self::Login(action) => {
                 tg::executor::execute(&action, &app.root, app.offline).map(|_| ())
             }
@@ -106,7 +112,7 @@ fn program_setting(names: &[&str], default: &str) -> std::ffi::OsString {
         .unwrap_or_else(|| default.into())
 }
 
-fn editor_words(s: &str) -> Result<Vec<String>> {
+pub(super) fn editor_words(s: &str) -> Result<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;
