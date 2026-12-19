@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Shared Markdown presentation and lossless editor syntax highlighting.
 //!
 //! This deliberately supports the composer's Markdown subset, not HTML or a
@@ -102,15 +103,19 @@ fn block<'a>(line: &'a str, source: bool, theme: &Theme) -> (Vec<Span<'static>>,
     if (1..=6).contains(&hashes) && (body.len() == hashes || body[hashes..].starts_with(' ')) {
         let end = hashes + usize::from(body[hashes..].starts_with(' '));
         if source {
-            spans.push(Span::styled(body[..end].to_owned(), theme.accent()));
+            spans.push(Span::styled(body[..end].to_owned(), theme.ref_badge()));
         }
-        return (spans, &body[end..], theme.title());
+        return (
+            spans,
+            &body[end..],
+            super::system::style::SystemStyle(theme).heading(),
+        );
     }
     if body == ">" || body.starts_with("> ") {
         let end = if body == ">" { 1 } else { 2 };
         spans.push(Span::styled(
             if source { &body[..end] } else { "▎ " }.to_owned(),
-            theme.accent(),
+            theme.ref_badge(),
         ));
         return (spans, &body[end..], theme.dim());
     }
@@ -127,7 +132,7 @@ fn block<'a>(line: &'a str, source: bool, theme: &Theme) -> (Vec<Span<'static>>,
         } else {
             "• "
         };
-        spans.push(Span::styled(marker.to_owned(), theme.accent()));
+        spans.push(Span::styled(marker.to_owned(), theme.ref_badge()));
         return (spans, &body[end..], theme.text());
     }
     (spans, body, theme.text())

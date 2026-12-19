@@ -4,8 +4,8 @@ use super::super::editor::{SearchBarView, render_search_bar};
 use super::{EditorWidthMode, MarkdownEditor, PreviewMode, body};
 #[path = "split.rs"]
 mod split;
+use super::super::system::{hint_bar::McKeyBar, style::SystemStyle};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
-use ratatui_core::widgets::Widget;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
@@ -13,7 +13,6 @@ use ratatui_core::{
     text::{Line, Span},
 };
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
-use ratatui_widgets::clear::Clear;
 use vibe_registry::spot::markdown::TelegramIssueKind;
 
 fn column(area: Rect, mode: EditorWidthMode, column_width: u16) -> Rect {
@@ -50,7 +49,6 @@ impl MarkdownEditor {
         if area.is_empty() {
             return;
         }
-        Clear.render(area, buf);
         self.mouse_cells.clear();
         self.mouse_keys.clear();
         let measure = column(area, self.width_mode, self.column_width);
@@ -73,7 +71,11 @@ impl MarkdownEditor {
         let body_height = area.height.saturating_sub(header_rows + footer_rows);
 
         let search_rows = u16::from(self.search.open && body_height > 1);
-        buf.set_style(area, theme.panel());
+        let base = SystemStyle(theme).base();
+        for p in area.positions() {
+            buf[p].reset();
+            buf[p].set_style(base);
+        }
         let header = Rect::new(measure.x, area.y, measure.width, header_rows);
         self.toolbar(header, buf, theme);
         let sheet = column(
@@ -130,7 +132,6 @@ impl MarkdownEditor {
             PreviewMode::Source => l.tr("Source", "Исходник"),
             PreviewMode::Reading => l.tr("Read", "Чтение"),
         };
-        Clear.render(area, buf);
         buf.set_style(area, theme.surface());
         let arrow = if theme.tier().uses_ascii_frames() {
             "="
@@ -146,7 +147,7 @@ impl MarkdownEditor {
         let chips = [
             (format!("[{mode}]"), KeyCode::F(3), KeyModifiers::NONE),
             (
-                l.tr("[Split]", "[Сплит]").into(),
+                l.tr("[Split]", "[Раздельный]").into(),
                 KeyCode::F(4),
                 KeyModifiers::NONE,
             ),
@@ -167,32 +168,22 @@ impl MarkdownEditor {
             (width, KeyCode::Char('z'), KeyModifiers::ALT),
             ("-".into(), KeyCode::Char('['), KeyModifiers::ALT),
             ("+".into(), KeyCode::Char(']'), KeyModifiers::ALT),
-            (
-                l.tr("[Save]", "[Принять]").into(),
-                KeyCode::Char('s'),
-                KeyModifiers::CONTROL,
-            ),
-            (
-                l.tr("[Close]", "[Закрыть]").into(),
-                KeyCode::Esc,
-                KeyModifiers::NONE,
-            ),
         ];
         self.chip_row(area, &chips, buf, theme);
         if area.height > 1 {
             let tools: Vec<_> = [
-                ("B", 'b', KeyModifiers::CONTROL),
-                ("I", 'i', KeyModifiers::CONTROL),
-                ("U", 'u', KeyModifiers::CONTROL),
-                ("S", 's', KeyModifiers::ALT),
+                (l.tr("B", "Ж"), 'b', KeyModifiers::CONTROL),
+                (l.tr("I", "К"), 'i', KeyModifiers::CONTROL),
+                (l.tr("U", "Ч"), 'u', KeyModifiers::CONTROL),
+                (l.tr("S", "З"), 's', KeyModifiers::ALT),
                 ("||", 'o', KeyModifiers::ALT),
-                ("Code", 'c', KeyModifiers::ALT),
+                (l.tr("Code", "Код"), 'c', KeyModifiers::ALT),
                 ("H1", '1', KeyModifiers::ALT),
                 ("H2", '2', KeyModifiers::ALT),
                 ("H3", '3', KeyModifiers::ALT),
-                ("Quote", 'q', KeyModifiers::ALT),
-                ("Link", 'k', KeyModifiers::CONTROL),
-                ("Image", 'g', KeyModifiers::ALT),
+                (l.tr("Quote", "Цитата"), 'q', KeyModifiers::ALT),
+                (l.tr("Link", "Ссылка"), 'k', KeyModifiers::CONTROL),
+                (l.tr("Image", "Фото"), 'g', KeyModifiers::ALT),
             ]
             .into_iter()
             .map(|(label, c, m)| (label.into(), KeyCode::Char(c), m))
@@ -215,7 +206,7 @@ impl MarkdownEditor {
     ) {
         let mut x = area.x;
         for (label, code, modifiers) in chips {
-            if x >= area.right() {
+            if Span::raw(label).width() > usize::from(area.right().saturating_sub(x)) {
                 break;
             }
             x += self.chip(
@@ -236,7 +227,6 @@ impl MarkdownEditor {
         theme: &Theme,
         map: Option<&vibe_actions::Keymap>,
     ) {
-        Clear.render(area, buf);
         buf.set_style(area, theme.status_bar());
         let l = self.lang;
         let sep = if theme.tier().uses_ascii_frames() {
@@ -313,33 +303,55 @@ impl MarkdownEditor {
         buf.set_line(area.x, area.y, &Line::from(spans), area.width);
         if area.height > 1 {
             let y = area.bottom() - 1;
-            let mut x = area.x;
-            for (id, n, label) in [
-                ("save", 2, l.tr("[Save]", "[Принять]")),
-                ("view", 3, l.tr("[Mode]", "[Вид]")),
-                ("split", 4, l.tr("[Split]", "[Сплит]")),
-                ("find", 7, l.tr("[Find]", "[Найти]")),
-                ("menu", 9, l.tr("[Actions]", "[Действия]")),
-                ("close", 10, l.tr("[Close]", "[Закрыть]")),
-            ] {
-                let digits =
-                    map.map_or_else(|| n.to_string(), |map| super::menu::shortcut(map, id));
-                let key_width = Span::raw(&digits).width();
-                let size = key_width + Span::raw(label).width();
-                if size > usize::from(area.right() - x) {
-                    break;
-                }
-                buf.set_string(x, y, &digits, theme.key_desc());
-                buf.set_string(x + key_width as u16, y, label, theme.selection());
+            let actions = [
+                ("save", 2, l.tr("Save", "Сохранить"), l.tr("Save", "Сохр.")),
+                ("view", 3, l.tr("Mode", "Вид"), l.tr("Mode", "Вид")),
+                (
+                    "split",
+                    4,
+                    l.tr("Split", "Раздельный"),
+                    l.tr("Split", "Разд."),
+                ),
+                ("find", 7, l.tr("Find", "Поиск"), l.tr("Find", "Поиск")),
+                ("menu", 9, l.tr("Actions", "Действия"), l.tr("Menu", "Меню")),
+                (
+                    "close",
+                    10,
+                    l.tr("Close", "Закрыть"),
+                    l.tr("[Close]", "[Закрыть]"),
+                ),
+            ];
+            let mut slots = actions.map(|(id, n, long, short)| {
+                let key = map.map_or_else(
+                    || {
+                        if id == "close" {
+                            "Esc".into()
+                        } else {
+                            format!("F{n}")
+                        }
+                    },
+                    |map| super::menu::shortcut(map, id),
+                );
+                (key, long, short)
+            });
+            // The compact MC format joins key and label. Delimit a non-numeric exit.
+            let wide = slots
+                .iter()
+                .map(|(key, label, _)| Span::raw(key).width() + 2 + Span::raw(*label).width())
+                .sum::<usize>()
+                + slots.len()
+                - 1;
+            if wide > usize::from(area.width)
+                && let Some(exit) = slots.last_mut()
+            {
+                exit.1 = exit.2;
+            }
+            for hit in McKeyBar::paint(Rect::new(area.x, y, area.width, 1), &slots, theme, buf) {
+                let n = actions[hit.original_index].1;
                 self.mouse_keys.push((
-                    Rect::new(x, y, size as u16, 1),
+                    Rect::new(hit.x, y, hit.width, 1),
                     super::KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE),
                 ));
-                x += size as u16;
-                if x == area.right() {
-                    break;
-                }
-                x += 1;
             }
         }
     }

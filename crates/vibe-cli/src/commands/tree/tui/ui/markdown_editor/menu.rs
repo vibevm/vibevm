@@ -1,8 +1,8 @@
 #![deny(unsafe_code)]
 use super::{EditorOutcome, KeyCode as K, KeyEvent, KeyModifiers as M, MarkdownEditor};
 use crate::commands::tree::tui::{
-    theme::{Theme, Tier},
-    ui::{active_selection, window::Window},
+    theme::Theme,
+    ui::system::modal::{MenuItem, Modal, ModalBlock, ModalKind, ModalSpec},
 };
 use ratatui_core::{buffer::Buffer, layout::Rect};
 
@@ -42,7 +42,13 @@ const ACTIONS: &[(&str, &str, &str, K, M)] = &[
         M::ALT,
     ),
     ("view", "Next mode", "Следующий режим", K::F(3), M::NONE),
-    ("split", "Toggle Split", "Режим Split", K::F(4), M::NONE),
+    (
+        "split",
+        "Toggle Split",
+        "Раздельный режим",
+        K::F(4),
+        M::NONE,
+    ),
     (
         "width",
         "Toggle width",
@@ -135,55 +141,57 @@ impl MarkdownEditor {
                     area.bottom() - 1,
                     format!("{text:width$}"),
                     width,
-                    theme.selection(),
+                    theme.cursor_active(),
                 );
                 return;
             }
             Overlay::Actions(selected) => *selected,
         };
         let title = self.lang.tr(" Actions ", " Действия ");
-        let labels = ACTIONS.iter().map(|&(id, en, ru, code, mods)| {
-            let key = map.map_or_else(
-                || {
-                    crate::commands::tree::tui::keymap_bridge::event_to_key(
-                        &ratatui_crossterm::crossterm::event::Event::Key(KeyEvent::new(code, mods)),
-                    )
-                    .expect("menu key")
-                    .to_string()
-                },
-                |map| shortcut(map, id),
-            );
-            format!("{} ({key})", self.lang.tr(en, ru))
-        });
-        let longest = labels
-            .clone()
-            .map(|label| ratatui_core::text::Span::raw(label).width())
-            .max()
-            .unwrap_or_default();
-        let width = area.width.min(longest as u16 + 6);
-        let inner = Window::centered(area, buf, title, width, ACTIONS.len() as u16 + 2, theme);
-        let height = usize::from(inner.height);
-        let first = (selected + 1).saturating_sub(height);
-        for (i, label) in labels.enumerate().skip(first).take(height) {
-            let y = inner.y + (i - first) as u16;
-            let marker = if i == selected && theme.tier() == Tier::T0 {
-                ">"
-            } else {
-                " "
-            };
-            let mut style = theme.modal_surface();
-            if i == selected {
-                style = style.patch(active_selection(theme));
-            }
-            buf.set_style(Rect::new(inner.x, y, inner.width, 1), style);
-            buf.set_stringn(
-                inner.x,
-                y,
-                format!("{marker} {label}"),
-                usize::from(inner.width),
-                style,
-            );
-        }
+        let labels = ACTIONS
+            .iter()
+            .map(|&(id, en, ru, code, mods)| {
+                let key = map.map_or_else(
+                    || {
+                        crate::commands::tree::tui::keymap_bridge::event_to_key(
+                            &ratatui_crossterm::crossterm::event::Event::Key(KeyEvent::new(
+                                code, mods,
+                            )),
+                        )
+                        .expect("menu key")
+                        .to_string()
+                    },
+                    |map| shortcut(map, id),
+                );
+                (self.lang.tr(en, ru), format!("({key})"))
+            })
+            .collect::<Vec<_>>();
+        let items = labels
+            .iter()
+            .enumerate()
+            .map(|(i, (label, key))| MenuItem {
+                label,
+                key,
+                group: None,
+                danger: false,
+                active: i == selected,
+            })
+            .collect();
+        Modal::paint(
+            area,
+            &ModalSpec {
+                kind: ModalKind::Menu,
+                title: title.trim(),
+                blocks: vec![ModalBlock::MenuItems(items)],
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 54,
+                max_height: 24,
+                hint_entries: vec![],
+            },
+            theme,
+            buf,
+        );
     }
 }
 

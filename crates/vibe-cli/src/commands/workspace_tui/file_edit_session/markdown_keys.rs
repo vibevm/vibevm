@@ -93,7 +93,7 @@ fn live_markdown_view_changes_input_footer_and_menu() -> Result<()> {
     press(&mut app, K::Char('m'), KeyModifiers::ALT);
     assert_ne!(mode(&app), initial);
     let footer = draw(&mut app);
-    assert!(footer.contains("Alt+M[") && !footer.contains("F3"));
+    assert!(footer.contains("Alt+M: Mode") && !footer.contains("F3"));
     press(&mut app, K::F(9), KeyModifiers::NONE);
     let menu = draw(&mut app);
     assert!(menu.contains("(Alt+M)") && !menu.contains("F3"));

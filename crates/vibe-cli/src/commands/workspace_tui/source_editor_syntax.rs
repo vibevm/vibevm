@@ -60,10 +60,12 @@ impl DecorationProvider for SearchHighlightProvider {
                 } else {
                     Modifier::REVERSED
                 })
+            } else if active {
+                theme.cursor_active()
             } else {
                 Style::default()
                     .fg(theme.color(Role::Base))
-                    .bg(theme.color(if active { Role::Accent } else { Role::Gold }))
+                    .bg(theme.color(Role::Gold))
             };
             if active {
                 style = style.add_modifier(Modifier::BOLD);

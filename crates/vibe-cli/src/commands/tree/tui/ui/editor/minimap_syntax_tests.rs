@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::sync::Arc;
 
 use ratatui_core::{
@@ -92,8 +93,9 @@ fn search_marker_bins_bound_to_height_prioritize_active_hit_and_preserve_thumb()
     assert!(!bins.is_empty());
     assert!(bins.len() <= 20);
     assert!(
-        bins.iter().any(|m| m.line == 40 && m.role == Role::Accent),
-        "active hit must win its bin with Role::Accent: {bins:?}"
+        bins.iter()
+            .any(|m| m.line == 40 && m.role == Role::Selection),
+        "active hit must win its bin with Role::Selection: {bins:?}"
     );
     assert!(
         bins.iter().any(|m| m.role != Role::Accent),

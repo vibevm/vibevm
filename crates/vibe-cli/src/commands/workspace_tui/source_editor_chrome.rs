@@ -3,7 +3,10 @@
 use super::*;
 use crate::commands::tree::tui::{
     theme::Tier,
-    ui::{KeyBar, KeyCap, active_selection, window::Window},
+    ui::system::{
+        hint_bar::McKeyBar,
+        modal::{ListRow, MenuItem, Modal, ModalBlock, ModalKind, ModalSpec},
+    },
 };
 use ratatui_core::style::{Color, Style};
 
@@ -37,7 +40,7 @@ fn row(buf: &mut Buffer, area: Rect, y: u16, text: &str, style: Style) {
 
 impl SourceEditor {
     pub(super) fn draw_chrome(
-        &self,
+        &mut self,
         area: Rect,
         buf: &mut Buffer,
         theme: &Theme,
@@ -61,29 +64,37 @@ impl SourceEditor {
         let mut body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
         if body.height > 0 {
             body.height -= 1;
-            let labels = if matches!(self.lang, UiLang::En) {
-                ["Save", "Find", "Menu", "Close"]
-            } else {
-                ["Сохранить", "Поиск", "Меню", "Закрыть"]
-            };
-            let keys = [
-                label("save", "2"),
-                label("find", "7"),
-                label("menu", "9"),
-                label("close", "10"),
+            let l = self.lang;
+            let slots = [
+                (
+                    label("save", "F2"),
+                    l.tr("Save", "Сохранить"),
+                    l.tr("Save", "Сохр."),
+                ),
+                (
+                    label("find", "F7"),
+                    l.tr("Find", "Поиск"),
+                    l.tr("Find", "Поиск"),
+                ),
+                (
+                    label("menu", "F9"),
+                    l.tr("Menu", "Меню"),
+                    l.tr("Menu", "Меню"),
+                ),
+                (
+                    label("close", "F10"),
+                    l.tr("Close", "Закрыть"),
+                    l.tr("Close", "Закрыть"),
+                ),
             ];
-            let items = std::array::from_fn::<_, 4, _>(|i| KeyCap {
-                num: &keys[i],
-                label: labels[i],
-                target: None,
-                enabled: true,
-            });
-            KeyBar { items: &items }.render(
-                Rect::new(area.x, body.bottom(), area.width, 1),
-                buf,
-                theme,
-                None,
-            );
+            let bar = Rect::new(area.x, body.bottom(), area.width, 1);
+            for hit in McKeyBar::paint(bar, &slots, theme, buf) {
+                let code = K::F([2, 7, 9, 10][hit.original_index]);
+                self.key_hits.push((
+                    Rect::new(hit.x, bar.y, hit.width, 1),
+                    KeyEvent::new(code, M::NONE),
+                ));
+            }
         }
         if body.height > 0 {
             body.height -= 1;
@@ -93,10 +104,13 @@ impl SourceEditor {
             let eol = doc.eol().label();
             let sep = if theme.tier() == Tier::T0 { "|" } else { "·" };
             let status = format!(
-                "{language} {sep} {} {sep} {eol} {sep} {} lines {sep} Ln {}, Col {}",
+                "{language} {sep} {} {sep} {eol} {sep} {} {} {sep} {} {}, {} {}",
                 doc.encoding().encoding.name(),
                 doc.len_lines(),
+                line_unit(self.lang, doc.len_lines()),
+                self.lang.tr("Ln", "Стр."),
                 pos.line + 1,
+                self.lang.tr("Col", "Кол."),
                 pos.col + 1
             );
             let status = truncate_left(&status, area.width.into(), theme.tier());
@@ -181,8 +195,28 @@ impl SourceEditor {
                 }
             })
             .collect();
-        let labels: Vec<_> = rows.iter().map(String::as_str).collect();
-        self.draw_choices(area, buf, theme, selected, title, &labels);
+        let items = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let (label, key) = row.split_at(row.find(" (").unwrap_or(row.len()));
+                MenuItem {
+                    group: None,
+                    label,
+                    key: key.trim(),
+                    danger: false,
+                    active: i == selected,
+                }
+            })
+            .collect();
+        choices(
+            area,
+            buf,
+            theme,
+            title,
+            ModalKind::Menu,
+            ModalBlock::MenuItems(items),
+        );
     }
 
     pub(in super::super) fn draw_choices(
@@ -194,38 +228,70 @@ impl SourceEditor {
         title: &'static str,
         labels: &[&str],
     ) {
-        let width = labels
+        let rows = labels
             .iter()
-            .map(|label| label.width())
-            .max()
-            .unwrap_or_default() as u16
-            + 4;
-        let inner = Window::centered(area, buf, title, width, labels.len() as u16 + 2, theme);
-        let height = usize::from(inner.height);
-        let start = (selected + 1).saturating_sub(height);
-        let selected = selected.saturating_sub(start);
-        for (i, label) in labels.iter().skip(start).take(height).enumerate() {
-            let marker = if selected == i && theme.tier() == Tier::T0 {
-                ">"
-            } else {
-                " "
-            };
-            let mut style = theme.modal_surface();
-            if selected == i {
-                style = style.patch(active_selection(theme));
-            }
-            row(
-                buf,
-                inner,
-                inner.y + i as u16,
-                &format!("{marker} {label}"),
-                style,
-            );
-        }
+            .enumerate()
+            .map(|(i, label)| ListRow {
+                label,
+                active: i == selected,
+            })
+            .collect();
+        choices(
+            area,
+            buf,
+            theme,
+            title,
+            ModalKind::List,
+            ModalBlock::ListRows(rows),
+        );
     }
 }
 
-// Margin providers and wide-glyph continuation cells can reset the widget fill.
+fn choices(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    title: &str,
+    kind: ModalKind,
+    block: ModalBlock<'_>,
+) {
+    Modal::paint(
+        area,
+        &ModalSpec {
+            kind,
+            title: title.trim(),
+            blocks: vec![block],
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 54,
+            max_height: 24,
+            hint_entries: vec![],
+        },
+        theme,
+        buf,
+    );
+}
+
+fn line_unit(lang: UiLang, n: usize) -> &'static str {
+    if matches!(lang, UiLang::En) {
+        return if n == 1 { "line" } else { "lines" };
+    }
+    match (n % 100, n % 10) {
+        (11..=14, _) => "строк",
+        (_, 1) => "строка",
+        (_, 2..=4) => "строки",
+        _ => "строк",
+    }
+}
+
+#[test]
+fn russian_line_units() {
+    assert_eq!(
+        [1, 2, 5, 11, 21].map(|n| line_unit(UiLang::Ru, n)),
+        ["строка", "строки", "строк", "строк", "строка"]
+    );
+}
+
 pub(super) fn fill_gaps(area: Rect, buf: &mut Buffer, theme: &Theme) {
     if let Some(bg) = theme.surface().bg {
         for y in area.y..area.bottom() {

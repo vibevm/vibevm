@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::{
     theme::{PaletteName, Theme, Tier},
@@ -86,7 +87,7 @@ fn search_allows_save_close_blocks_replace_in_reading_and_stays_above_status() {
         .position(|r| r.contains("Find:") && r.contains("[1/2]"))
         .expect("expected shared search bar with [1/2]");
     assert!(
-        rows[15].contains("2[Save]") && rows[15].contains("10[Close]"),
+        rows[15].contains("F2: Save") && rows[15].contains("Esc: Close"),
         "expected KeyBar on bottom row 15, got: {}",
         rows[15]
     );
@@ -219,4 +220,36 @@ fn verbatim_mixed_eol_and_crlf_clone_preserved_through_markdown_editor() {
     let crlf = MarkdownEditor::new("a\r\nb", "crlf.md", UiLang::En);
     assert_eq!(crlf.value(), "a\r\nb");
     assert_eq!(crlf.clone().value(), "a\r\nb");
+}
+
+#[test]
+fn compact_footer_keeps_one_clickable_exit_in_every_mode() {
+    for lang in [UiLang::En, UiLang::Ru] {
+        for mode in [
+            PreviewMode::Live,
+            PreviewMode::Split,
+            PreviewMode::Source,
+            PreviewMode::Reading,
+        ] {
+            let mut ed = MarkdownEditor::new("text", "doc.md", lang);
+            ed.mode = mode;
+            let area = Rect::new(0, 0, 64, 24);
+            let mut buf = Buffer::empty(area);
+            ed.render(area, &mut buf, &Theme::default());
+            let rows = buf_rows(&buf, area);
+            let close = lang.tr("Close", "Закрыть");
+            assert_eq!(rows.join(" ").matches(close).count(), 1);
+            let bar = &rows[23];
+            assert!(
+                bar.contains(&format!("Esc: {close}")) || bar.contains(&format!("Esc[{close}]")),
+                "{bar}"
+            );
+            let x = bar.split_once("Esc").unwrap().0.chars().count() as u16;
+            assert!(
+                ed.mouse_keys
+                    .iter()
+                    .any(|(rect, key)| rect.contains((x, 23).into()) && key.code == K::F(10))
+            );
+        }
+    }
 }

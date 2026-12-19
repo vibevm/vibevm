@@ -141,7 +141,7 @@ pub(crate) fn build_search_marker_bins(
     if let Some(line) = active_line {
         bins[bin(line)] = Some(MarginMarker {
             line,
-            role: Role::Accent,
+            role: Role::Selection,
         });
     }
     bins.into_iter().flatten().collect()
@@ -357,9 +357,16 @@ impl RightMarginProvider for MinimapProvider {
         for marker in markers {
             let line = marker.line.min(total_rows.saturating_sub(1));
             let y = (scale(line) / total) as u16;
-            buf[(area.right() - 1, area.y + y)]
-                .set_char('▪')
-                .set_fg(theme.color(marker.role));
+            buf[(area.right() - 1, area.y + y)].set_char('▪').set_fg(
+                if marker.role == Role::Selection {
+                    theme
+                        .cursor_active()
+                        .bg
+                        .unwrap_or_else(|| theme.color(marker.role))
+                } else {
+                    theme.color(marker.role)
+                },
+            );
         }
     }
 }

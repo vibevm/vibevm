@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::theme::Theme;
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -73,7 +74,7 @@ fn unicode_cursor_click_uses_visual_cells_and_wraps() {
 }
 
 #[test]
-fn toolbar_save_and_dirty_close_use_same_outcomes_as_keyboard() {
+fn footer_save_and_dirty_close_use_same_outcomes_as_keyboard() {
     let area = Rect::new(0, 0, 160, 40);
     let mut buf = Buffer::empty(area);
     let mut editor = editor("caption");
@@ -81,7 +82,7 @@ fn toolbar_save_and_dirty_close_use_same_outcomes_as_keyboard() {
     let (rect, _) = *editor
         .mouse_keys
         .iter()
-        .find(|(_, key)| key.code == KeyCode::Char('s'))
+        .find(|(_, key)| key.code == KeyCode::F(2))
         .unwrap();
     assert_eq!(
         editor.handle_mouse(mouse(

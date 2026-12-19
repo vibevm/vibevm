@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Buffer, MarkdownEditor, PreviewMode, Rect, Theme, body};
 
 pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Theme) {
@@ -13,7 +14,7 @@ pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Th
         } else {
             ["╔", "═", "╗", "║", "╚", "╝"]
         };
-        let border = if read { t.border() } else { t.accent() };
+        let border = t.panel_border(false);
         let line = h.repeat(sheet.width as usize - 2);
         buf.set_string(sheet.x, sheet.y, format!("{tl}{line}{tr}"), border);
         buf.set_string(
@@ -45,7 +46,7 @@ pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Th
             sheet.y,
             format!(" {label}{dirty}{ro} "),
             width as usize - 2,
-            t.selection(),
+            t.context_primary(),
         );
     }
     e.set_viewport(inner.width, inner.height);
@@ -59,14 +60,19 @@ pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Th
         ("╦", "║", "╩")
     };
     if framed {
-        buf.set_string(mid, sheet.y, top, t.accent());
+        buf.set_string(mid, sheet.y, top, t.panel_border(false));
         if inner.right() - mid >= 12 {
-            buf.set_string(mid + 2, sheet.y, " Preview ", t.header());
+            buf.set_string(
+                mid + 2,
+                sheet.y,
+                e.lang.tr(" Preview ", " Просмотр "),
+                t.context_muted(),
+            );
         }
-        buf.set_string(mid, sheet.bottom() - 1, bottom, t.accent());
+        buf.set_string(mid, sheet.bottom() - 1, bottom, t.panel_border(false));
     }
     for y in inner.y..inner.bottom() {
-        buf.set_string(mid, y, bar, t.accent());
+        buf.set_string(mid, y, bar, t.panel_border(false));
     }
     let left = Rect {
         width: mid - inner.x,

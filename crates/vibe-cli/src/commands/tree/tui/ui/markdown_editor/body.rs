@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 use super::{MarkdownEditor, PreviewMode, images};
 use crate::commands::tree::tui::theme::{Role, Theme, Tier};
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::Rect,
@@ -308,7 +309,7 @@ pub(super) fn pane(
                 label,
                 gutter,
                 if source && row.source == editor.cursor_row {
-                    theme.accent().add_modifier(Modifier::BOLD)
+                    SystemStyle(theme).heading()
                 } else if issue {
                     theme.warning()
                 } else {
@@ -337,7 +338,7 @@ pub(super) fn pane(
     // A clipped first line starts mid-wrap: mark its continuation without hiding text.
     if start > 0 && !rows[start].first && !reading && cursor != Some((0, start)) {
         buf[(area.x + gutter as u16, area.y)]
-            .set_style(theme.accent().add_modifier(Modifier::REVERSED));
+            .set_style(theme.context_muted().add_modifier(Modifier::REVERSED));
     }
     if let Some((x, y)) = cursor
         && y >= start
@@ -345,7 +346,7 @@ pub(super) fn pane(
         && x < width
     {
         let screen_y = area.y + (y - start) as u16;
-        let mut caret = theme.selection();
+        let mut caret = SystemStyle(theme).active();
         if theme.tier() == Tier::T0 {
             caret = caret.add_modifier(Modifier::REVERSED | Modifier::UNDERLINED);
         } else {
@@ -365,9 +366,7 @@ pub(super) fn pane(
         let style = if theme.tier() == Tier::T0 {
             Style::new().add_modifier(Modifier::REVERSED)
         } else {
-            Style::new()
-                .bg(theme.color(Role::Accent))
-                .fg(theme.color(Role::Base))
+            SystemStyle(theme).active()
         };
         for (dy, row) in rows.iter().skip(start).take(height).enumerate() {
             for (dx, &col) in row.columns.iter().take(width).enumerate() {
@@ -544,11 +543,11 @@ fn append_box(
         } else {
             "│"
         };
-        let mut spans = vec![Span::styled(format!("{bar} "), theme.accent())];
+        let mut spans = vec![Span::styled(format!("{bar} "), theme.ref_badge())];
         spans.extend(row.line.spans);
         spans.push(Span::styled(
             format!("{} {bar}", " ".repeat(padding)),
-            theme.accent(),
+            theme.ref_badge(),
         ));
         rows.push(Row {
             line: Line::from(spans),

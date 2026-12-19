@@ -1,5 +1,7 @@
+#![deny(unsafe_code)]
 //! Lossless source-character to display-cell projection for individual Markdown tokens.
 use crate::commands::tree::tui::theme::Theme;
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::{
     style::{Modifier, Style},
     text::Span,
@@ -60,11 +62,11 @@ pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Th
     let ascii = theme.tier().uses_ascii_frames();
     let prefix = if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
         style = match hashes {
-            1 => theme
-                .title()
+            1 => SystemStyle(theme)
+                .heading()
                 .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-            2 => theme.title().add_modifier(Modifier::BOLD),
-            _ => theme.accent().add_modifier(Modifier::BOLD),
+            2 => SystemStyle(theme).heading(),
+            _ => SystemStyle(theme).subtle().add_modifier(Modifier::BOLD),
         };
         Some((hashes + 1, ""))
     } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
@@ -95,9 +97,9 @@ pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Th
     if let Some((length, replacement)) = prefix {
         let end = indent + length;
         if raw || touched(cursor, indent, end, source.len()) {
-            out.literal(source, indent, end, theme.accent());
+            out.literal(source, indent, end, theme.ref_badge());
         } else {
-            out.replace(source, indent, end, replacement, theme.accent());
+            out.replace(source, indent, end, replacement, theme.ref_badge());
         }
         start = end;
     }
@@ -152,7 +154,7 @@ fn inline(
             let stop = at + close + 1;
             let expanded = raw || touched(cursor, at, stop, source.len());
             let link_style = style
-                .patch(theme.accent())
+                .patch(theme.ref_badge())
                 .add_modifier(Modifier::UNDERLINED);
             if expanded {
                 out.literal(source, at, at + 1, theme.dim());

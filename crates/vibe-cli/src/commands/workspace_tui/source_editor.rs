@@ -65,6 +65,7 @@ pub(super) struct SourceEditor {
     last_match: Option<usize>,
     pending_nav_checkpoint: Option<EditorPosition>,
     viewport_restored: bool,
+    key_hits: Vec<(Rect, KeyEvent)>,
     pub(super) last_body_rect: Rect,
     dragging_text: bool,
     pub(super) syntax: SyntaxSession,
@@ -140,6 +141,7 @@ impl SourceEditor {
             last_match: None,
             pending_nav_checkpoint: None,
             viewport_restored: false,
+            key_hits: Vec::new(),
             last_body_rect: Rect::default(),
             dragging_text: false,
             syntax: SyntaxSession::new(LanguageRegistry::builtin_core()),
@@ -386,6 +388,14 @@ impl SourceEditor {
         ) {
             return Keep;
         }
+        if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some((_, key)) = self
+                .key_hits
+                .iter()
+                .find(|(r, _)| r.contains((m.column, m.row).into()))
+        {
+            return self.handle_key(*key);
+        }
         let rows = self.document().len_lines();
         let top = self.widget.scroll_top();
         let row = match m.kind {
@@ -467,6 +477,7 @@ impl SourceEditor {
         theme: &Theme,
         label: &dyn Fn(&str, &str) -> String,
     ) {
+        self.key_hits.clear();
         let area = area.intersection(buf.area);
         if area.is_empty() {
             return;

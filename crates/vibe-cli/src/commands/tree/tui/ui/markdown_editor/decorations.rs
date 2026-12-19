@@ -102,7 +102,7 @@ fn prefix(text: &str, len: usize, theme: &Theme, out: &mut Spans) -> usize {
         emit(
             out,
             end..len,
-            DecorationKind::Style(theme.accent().add_modifier(Modifier::BOLD)),
+            DecorationKind::Style(theme.text().add_modifier(Modifier::BOLD)),
             start..end,
         );
         return end;
@@ -125,7 +125,12 @@ fn prefix(text: &str, len: usize, theme: &Theme, out: &mut Spans) -> usize {
             } else {
                 unicode
             };
-            emit(out, start..end, replace(glyph, theme.accent()), start..end);
+            emit(
+                out,
+                start..end,
+                replace(glyph, theme.ref_badge()),
+                start..end,
+            );
             return end;
         }
     }
@@ -173,7 +178,7 @@ fn inline(chars: &[char], mut at: usize, theme: &Theme, out: &mut Spans) {
         if marker == '['
             && let Some((label, end)) = link(chars, at)
         {
-            let style = theme.accent().add_modifier(Modifier::UNDERLINED);
+            let style = theme.ref_badge().add_modifier(Modifier::UNDERLINED);
             emit(out, at..at + 1, DecorationKind::Conceal, at..end);
             emit(out, at + 1..label, DecorationKind::Style(style), at..end);
             emit(

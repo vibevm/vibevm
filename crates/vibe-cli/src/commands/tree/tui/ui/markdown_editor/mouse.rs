@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Editor-owned pointer routing; hosts must route here before background controls.
 use super::{EditorOutcome, MarkdownEditor, PreviewMode};
 use crate::commands::tree::tui::theme::Theme;
@@ -69,9 +70,8 @@ impl MarkdownEditor {
             .min(usize::from(area.width)) as u16;
         use crate::commands::tree::tui::theme::Role;
         let style = match code {
-            KeyCode::F(3) if self.mode != PreviewMode::Split => theme.selection(),
-            KeyCode::Char('s') if modifiers == KeyModifiers::CONTROL => theme.selection(),
-            KeyCode::F(4) if self.mode == PreviewMode::Split => theme.selection(),
+            KeyCode::F(3) if self.mode != PreviewMode::Split => theme.cursor_active(),
+            KeyCode::F(4) if self.mode == PreviewMode::Split => theme.cursor_active(),
             _ if self.mode == PreviewMode::Reading => theme.dim().bg(theme.color(Role::Surface1)),
             _ => theme.text().bg(theme.color(Role::Surface1)),
         };

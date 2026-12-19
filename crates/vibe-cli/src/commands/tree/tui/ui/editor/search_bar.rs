@@ -71,7 +71,7 @@ pub(crate) fn render_search_bar(
             ""
         };
         let style = if focused {
-            theme.accent()
+            theme.cursor_active()
         } else {
             theme.text()
         };
