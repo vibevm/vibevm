@@ -38,10 +38,16 @@ fn live_shortcut_dispatch_and_label() {
         .iter()
         .map(|cell| cell.symbol())
         .collect::<String>();
-    assert!(text.starts_with("F12 ") && !text.contains("/ "), "{text}");
+    assert!(text.trim().is_empty(), "{text}");
     let key = KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE);
     state.handle(key, UiLang::En);
     assert!(state.searching);
+    state.draw(area, &mut buf, &Theme::default(), UiLang::En);
+    let active: String = (0..area.width).map(|x| buf[(x, 25)].symbol()).collect();
+    assert!(
+        active.starts_with("F12 |") && !active.contains("/ "),
+        "{active}"
+    );
 }
 
 impl ContribState {
