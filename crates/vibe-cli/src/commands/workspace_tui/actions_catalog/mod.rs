@@ -1,5 +1,5 @@
-//! Workspace presentation and default bindings. Effects belong to the owning screen.
 #![deny(unsafe_code)]
+//! Workspace presentation and default bindings. Effects belong to the owning screen.
 use super::{Screen, UiLang, WorkspaceApp};
 use vibe_actions::{
     Action, ActionAddr, ActionScope, BUILTIN_DEFAULT_WEIGHT, BindingPolicy, Capability, Catalogue,
@@ -84,6 +84,7 @@ impl WorkspaceActionBundle {
                     | "commit"
                     | "commit.tree_diff"
                     | "diff"
+                    | "files.compare"
                     | "commit.diff"
                     | "commit.shelf"
                     | "commit.resolver"

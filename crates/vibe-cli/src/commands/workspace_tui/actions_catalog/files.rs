@@ -2,6 +2,8 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_FILES,"vibe.files";
+        "compare.branch", "Compare with branch", "Сравнить с веткой", "Alt+B", Safe;
+        "compare.revision", "Compare with revision", "Сравнить с ревизией", "Alt+R", Safe;
         "up", "Previous file", "Предыдущий файл", "Up,k", Safe;
         "down", "Next file", "Следующий файл", "Down,j", Safe;
         "first", "First entry", "Первая запись", "Home", Safe;

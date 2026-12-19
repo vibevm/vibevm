@@ -10,6 +10,7 @@ mod changes;
 mod chrome;
 mod clipboard;
 pub(crate) mod commit;
+pub(crate) mod compare_ui;
 pub(crate) mod contrib;
 mod contrib_bridge;
 mod header_coords;

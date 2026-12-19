@@ -2,6 +2,27 @@
 use super::*;
 
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
+    rows! {b,SCOPE_FILES_COMPARE,"vibe.files.compare";
+        "up", "Move up", "Вверх", "Up,k", Safe;
+        "down", "Move down", "Вниз", "Down,j", Safe;
+        "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
+        "page.down", "Next page", "Следующая страница", "PageDown", Safe;
+        "first", "First row", "Первая строка", "Home", Safe;
+        "last", "Last row", "Последняя строка", "End", Safe;
+        "open.diff", "Compare selected file", "Сравнить выбранный файл", "Enter,F3", Safe;
+        "filter.all", "Show all files", "Показать все файлы", "a", Safe;
+        "filter.left", "Left only", "Только слева", "l", Safe;
+        "filter.right", "Right only", "Только справа", "r", Safe;
+        "filter.diff", "Changed only", "Только изменённые", "d", Safe;
+        "filter.equal", "Identical only", "Только одинаковые", "e", Safe;
+        "filter.text", "Filter by path", "Фильтр по пути", "/", Safe;
+        "copy.right", "Copy left to right", "Копировать слева направо", "F5,>", Mutating;
+        "copy.left", "Copy right to left", "Копировать справа налево", "Shift+F5,<", Mutating;
+        "sync", "Sync marked files", "Синхронизировать отмеченные", "s", Mutating;
+        "mark", "Mark file", "Отметить файл", "Space,Insert", Safe;
+        "method.cycle", "Cycle compare method", "Сменить метод сравнения", "m", Safe;
+        "close", "Close comparison", "Закрыть сравнение", "Esc", Safe;
+    }
     rows! {b,SCOPE_DIFF,"vibe.diff";
         "up", "Move up", "Вверх", "Up,k", Safe;
         "down", "Move down", "Вниз", "Down,j", Safe;

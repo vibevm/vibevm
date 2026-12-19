@@ -39,6 +39,7 @@ scopes! {
     SCOPE_NETWORK_ITEM, screen, "network.item", "Torrent item", "Раздача";
     SCOPE_SETTINGS_KEYBOARD, screen, "settings.keyboard", "Keyboard", "Клавиатура";
     SCOPE_FILES_VIEWER, screen, "files.viewer", "File viewer", "Просмотр файла";
+    SCOPE_FILES_COMPARE, screen, "files.compare", "Directory comparison", "Сравнение каталогов";
     SCOPE_FILES_DIFF, screen, "files.diff", "File comparison", "Сравнение файлов";
     SCOPE_FILES_ARCHIVE, screen, "files.archive", "Archive", "Архив";
     SCOPE_FILES_FIND, screen, "files.find", "Find files", "Поиск файлов";

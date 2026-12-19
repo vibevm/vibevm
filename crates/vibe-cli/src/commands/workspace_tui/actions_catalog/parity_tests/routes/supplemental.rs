@@ -1,6 +1,26 @@
 #![deny(unsafe_code)]
 
 pub(super) const ROUTES: &str = r#"
+[files.compare vibe.files.compare]
+open.diff Enter,F3
+filter.all a
+filter.left l
+filter.right r
+filter.diff d
+filter.equal e
+filter.text /
+copy.right F5,>
+copy.left Shift+F5,<
+sync s
+mark Space,Insert
+method.cycle m
+close Esc
+up Up,k
+down Down,j
+page.up PageUp
+page.down PageDown
+first Home
+last End
 [tree vibe.tree]
 ordering.cycle n
 mode.cycle x

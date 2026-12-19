@@ -36,6 +36,8 @@ quit q,F10
 [everywhere.project core]
 picker Ctrl+O
 [files vibe.files]
+compare.branch Alt+B
+compare.revision Alt+R
 up Up,k
 down Down,j
 first Home
@@ -238,6 +240,7 @@ finish Ctrl+E
 save Ctrl+S,Enter
 cancel Esc
 [log vibe.log]
+compare =
 next Tab
 prev BackTab
 up Up
@@ -346,6 +349,7 @@ clear -
 invert *
 quit q
 [branches vibe.branches]
+compare =
 up Up
 down Down
 left Left

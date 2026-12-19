@@ -57,6 +57,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "quit", "Quit workspace", "Выйти из рабочего пространства", "q", Safe;
     }
     rows! {b,SCOPE_BRANCHES,"vibe.branches";
+        "compare", "Compare branch with worktree", "Сравнить ветку с рабочим деревом", "=", Safe;
         "up", "Previous branch", "Предыдущая ветка", "Up", Safe;
         "down", "Next branch", "Следующая ветка", "Down", Safe;
         "left", "Move left", "Влево", "Left", Safe;
@@ -151,6 +152,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "delete", "Delete shelf or stash", "Удалить отложенные изменения", "Delete", Dangerous;
     }
     rows! {b,SCOPE_LOG,"vibe.log";
+        "compare", "Compare revision with worktree", "Сравнить ревизию с рабочим деревом", "=", Safe;
         "next", "Next pane", "Следующая панель", "Tab", Safe;
         "prev", "Previous pane", "Предыдущая панель", "BackTab", Safe;
         "up", "Previous row", "Предыдущая строка", "Up", Safe;

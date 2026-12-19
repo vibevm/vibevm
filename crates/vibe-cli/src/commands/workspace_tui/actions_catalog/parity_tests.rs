@@ -74,10 +74,10 @@ fn every_default_has_metadata_and_round_trips() {
                 BindingPolicy::Protected
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
-            "files" | "commit" | "commit.tree_diff" | "diff" | "commit.diff" | "commit.shelf"
-            | "commit.resolver" | "log" | "log.branches" | "log.reset" | "log.rebase"
-            | "branches" | "branches.snapshot" | "worktrees" | "repos" | "repos.menu"
-            | "repos.packages" | "contributions" | "network" | "network.account"
+            "files" | "files.compare" | "commit" | "commit.tree_diff" | "diff" | "commit.diff"
+            | "commit.shelf" | "commit.resolver" | "log" | "log.branches" | "log.reset"
+            | "log.rebase" | "branches" | "branches.snapshot" | "worktrees" | "repos"
+            | "repos.menu" | "repos.packages" | "contributions" | "network" | "network.account"
             | "network.spot" | "network.torrent" | "network.item" | "editor.markdown"
             | "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
             | "editor.source" => BindingPolicy::Rebindable,
@@ -386,7 +386,12 @@ mod literals;
 fn shared_diff_defaults_have_no_scope_conflicts() {
     let b = WorkspaceActionBundle::build();
     for addr in &b.order {
-        if !matches!(addr.group(), "vibe.diff" | "vibe.commit.diff") {
+        if !matches!(
+            (addr.group(), addr.name()),
+            ("vibe.diff" | "vibe.commit.diff" | "vibe.files.compare", _)
+                | ("vibe.files", "compare.branch" | "compare.revision")
+                | ("vibe.branches" | "vibe.log", "compare")
+        ) {
             continue;
         }
         let scope = b.registry.get(addr).unwrap().scope();
