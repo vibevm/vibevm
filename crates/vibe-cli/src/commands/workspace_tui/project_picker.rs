@@ -1,6 +1,11 @@
+#![deny(unsafe_code)]
 //! Local directory entry for runtime project switching, also available before a tree exists.
 use super::*;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::ui::system::{
+    form::FormField,
+    hint_bar::HintEntry,
+    modal::{Modal, ModalBlock, ModalButton, ModalKind, ModalSpec},
+};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
 #[derive(Default)]
 pub(super) struct ProjectPicker {
@@ -55,46 +60,50 @@ impl WorkspaceApp {
             return;
         };
         let l = self.lang;
-        let inner = Window::centered(
-            area,
-            buf,
-            l.tr("Open project directory", "Открыть каталог проекта"),
-            76,
-            7,
-            &self.theme,
-        );
-        let mut lines = vec![
-            format!(
-                "{} {}",
-                if picker.focus == 0 { "›" } else { " " },
-                picker.path
-            ),
-            l.tr("Tab: select · Esc: cancel", "Tab: выбрать · Esc: отмена")
-                .into(),
-            format!(
-                "{} OK     {} {}",
-                if picker.focus == 1 { "›" } else { " " },
-                if picker.focus == 2 { "›" } else { " " },
-                l.tr("Cancel", "Отмена")
-            ),
-        ];
+        let mut blocks = vec![ModalBlock::Fields(vec![FormField {
+            label: l.tr("Directory", "Каталог"),
+            value: &picker.path,
+            placeholder: l.tr("Path to project directory", "Путь к каталогу проекта"),
+            caption: None,
+            focused: picker.focus == 0,
+            enabled: true,
+        }])];
         if picker.invalid {
-            lines.push(
-                l.tr(
-                    "Cannot open project. Check directory and vibe.toml.",
-                    "Не удалось открыть проект. Проверьте каталог и vibe.toml.",
-                )
-                .into(),
-            );
+            blocks.push(ModalBlock::Warning(l.tr(
+                "Cannot open project. Check directory and vibe.toml.",
+                "Не удалось открыть проект. Проверьте каталог и vibe.toml.",
+            )));
         }
-        for (dy, line) in lines.iter().take(inner.height as usize).enumerate() {
-            buf.set_stringn(
-                inner.x,
-                inner.y + dy as u16,
-                line,
-                inner.width as usize,
-                self.theme.panel(),
-            );
-        }
+        let spec = ModalSpec {
+            kind: ModalKind::Form,
+            title: l.tr("Open project directory", "Открыть каталог проекта"),
+            blocks,
+            buttons: ["OK", l.tr("Cancel", "Отмена")]
+                .into_iter()
+                .map(|label| ModalButton {
+                    label,
+                    destructive: false,
+                    enabled: true,
+                })
+                .collect(),
+            focused_button: picker.focus.wrapping_sub(1),
+            max_width: 76,
+            max_height: 12,
+            hint_entries: vec![
+                HintEntry {
+                    key: "Tab",
+                    label: l.tr("Select", "Выбрать"),
+                    priority: 1,
+                    is_help: false,
+                },
+                HintEntry {
+                    key: "Esc",
+                    label: l.tr("Cancel", "Отмена"),
+                    priority: 0,
+                    is_help: false,
+                },
+            ],
+        };
+        Modal::paint(area, &spec, &self.theme, buf);
     }
 }

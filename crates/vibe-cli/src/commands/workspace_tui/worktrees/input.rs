@@ -436,10 +436,8 @@ fn ctrl_n_creates_in_browse_and_selector_while_f1_stays_search_everywhere_and_ke
     let mut help = app(1, false);
     help.lang = UiLang::En;
     help.help.open = true;
-    assert!(
-        snapshot_headless(&mut help, 160, 30, &[])
-            .unwrap()
-            .contains("F7: New")
-    );
+    let snapshot = snapshot_headless(&mut help, 160, 30, &[]).unwrap();
+    let footer = snapshot.lines().last().unwrap();
+    assert!(footer.contains("Esc: Close") && !footer.contains("F7: New"));
     Ok(())
 }

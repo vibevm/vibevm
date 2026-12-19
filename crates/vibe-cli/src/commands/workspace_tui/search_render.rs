@@ -3,7 +3,7 @@
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style},
+    style::Modifier,
     text::{Line, Span},
     widgets::Widget,
 };
@@ -11,8 +11,18 @@ use ratatui_core::{
 use super::super::{
     tg_i18n::UiLang,
     tree::tui::{
-        theme::{Role, Theme},
-        ui::{Window, active_selection},
+        theme::Theme,
+        ui::{
+            Window,
+            modal_frame::ModalAir,
+            system::{
+                cursor::{CursorState, paint_row_bg},
+                empty::EmptyState,
+                hint_bar::{HintBar, HintEntry},
+                style::SystemStyle,
+                table::COL_GAP,
+            },
+        },
     },
 };
 use super::{
@@ -37,41 +47,32 @@ pub(super) fn draw_with_hits(
     if !state.is_open() || area.width < 8 || area.height < 6 {
         return;
     }
-    let width = area.width.saturating_sub(4).clamp(68, 108).min(area.width);
-    let height = area.height.saturating_sub(2).clamp(16, 26).min(area.height);
-    let inner = Window::centered(
+    let ink = SystemStyle(theme);
+    let outer = Window::popup_rect(
+        area,
+        area.width.saturating_sub(4).min(108),
+        area.height.saturating_sub(2).min(26),
+    );
+    let inner = Window::paint_popup(
         area,
         buf,
         Line::styled(
             lang.tr(" Search Everywhere ", " Поиск везде "),
-            theme.title(),
+            ink.modal_title(false),
         ),
-        width,
-        height,
+        outer,
+        ink.modal_border(false),
         theme,
+        true,
     );
-    // Keep blank gutters in the border's foreground run. All content supplies
-    // its own ink; the raised modal background stays intact.
-    buf.set_style(inner, theme.border());
     hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
-    hits.block(Rect::new(
-        inner.x.saturating_sub(1),
-        inner.y.saturating_sub(1),
-        inner.width.saturating_add(2),
-        inner.height.saturating_add(2),
-    ));
-    let padded = Rect::new(
-        inner.x + 1,
-        inner.y,
-        inner.width.saturating_sub(2),
-        inner.height,
-    );
-    let [query, tabs, hint, results, preview, keys] = Layout::vertical([
+    hits.block(outer);
+    let padded = ModalAir::for_inner(inner, inner.height, 0, 32).content_rect(inner);
+    let [query, tabs, hint, results, preview] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(0),
-        Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(padded);
@@ -83,7 +84,7 @@ pub(super) fn draw_with_hits(
         Constraint::Length(Line::raw(&button).width() as u16),
     ])
     .areas(query);
-    Widget::render(Line::styled(button, theme.accent()), shortcut, buf);
+    Widget::render(Line::styled(button, ink.heading()), shortcut, buf);
     hits.push(shortcut, HitTarget::Key(KeyCode::F(2), KeyModifiers::NONE));
     let n = state.matches.len();
     let count = format!(" {n} {} ", match_label(n, lang));
@@ -92,39 +93,15 @@ pub(super) fn draw_with_hits(
         Layout::horizontal([Constraint::Min(0), Constraint::Length(count_width)]).areas(query);
     Widget::render(
         Line::from(vec![
-            Span::styled("> ", theme.accent()),
+            Span::styled("> ", ink.heading()),
             Span::styled(state.query.clone(), theme.text()),
-            Span::styled("_", theme.accent()),
+            Span::styled("_", ink.heading()),
         ]),
         input,
         buf,
     );
-    Widget::render(Line::styled(count, theme.selection()), count_area, buf);
-    let spans: Vec<_> = state
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(index, category)| {
-            Span::styled(
-                format!(" {} ", tab_label(*category, lang)),
-                if index == state.tab_idx {
-                    active_selection(theme)
-                } else {
-                    theme.dim()
-                },
-            )
-        })
-        .collect();
-    let mut x = tabs.x;
-    for (index, span) in spans.iter().enumerate() {
-        let w = (span.width() as u16).min(tabs.right().saturating_sub(x));
-        hits.push(
-            Rect::new(x, tabs.y, w, tabs.height),
-            HitTarget::SearchTab(index),
-        );
-        x += w;
-    }
-    Widget::render(Line::from(spans), tabs, buf);
+    Widget::render(Line::styled(count, ink.muted()), count_area, buf);
+    draw_tabs(tabs, buf, state, theme, lang, hits);
     let context = screen_label(state.context, lang);
     let description = if state.tab_idx == 0 {
         format!(
@@ -138,7 +115,7 @@ pub(super) fn draw_with_hits(
         lang.tr("Searching selected category", "Поиск в выбранной категории")
             .to_owned()
     };
-    Widget::render(Line::styled(display(description), theme.dim()), hint, buf);
+    Widget::render(Line::styled(display(description), ink.muted()), hint, buf);
     draw_results(
         Rect::new(inner.x, results.y, inner.width, results.height),
         buf,
@@ -169,6 +146,9 @@ pub(super) fn draw_with_hits(
             target_hint(&item.target, lang)
         })
         .unwrap_or_else(|| {
+            if !state.query.is_empty() {
+                return String::new();
+            }
             lang.tr(
                 "Type to search across the workspace",
                 "Введите запрос для поиска в рабочей области",
@@ -176,28 +156,98 @@ pub(super) fn draw_with_hits(
             .to_owned()
         });
     Widget::render(
-        Line::styled(display(preview_text), theme.accent()),
+        Line::styled(display(preview_text), ink.subtle()),
         preview,
         buf,
     );
-    Widget::render(
-        Line::styled(
-            if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-                lang.tr(
-                    "Up/Dn select | Tab scope | Enter open | Esc close",
-                    "Up/Dn выбор | Tab категория | Enter открыть | Esc закрыть",
-                )
-            } else {
-                lang.tr(
-                    "↑/↓ select · Tab scope · Enter open · Esc close",
-                    "↑/↓ выбор · Tab категория · Enter открыть · Esc закрыть",
-                )
-            },
-            theme.dim(),
-        ),
-        keys,
-        buf,
+    let hints = [
+        ("Enter", lang.tr("Open", "Открыть")),
+        ("Esc", lang.tr("Close", "Закрыть")),
+        ("Tab", lang.tr("Scope", "Категория")),
+        ("↑/↓", lang.tr("Select", "Выбор")),
+    ];
+    let mut hints: Vec<_> = hints
+        .into_iter()
+        .enumerate()
+        .map(|(i, (key, label))| HintEntry {
+            key,
+            label,
+            priority: i as u8,
+            is_help: false,
+        })
+        .collect();
+    HintBar::gate_submit(
+        &mut hints,
+        "Enter",
+        state
+            .selected_item()
+            .is_some_and(|item| !item.catalog().is_some_and(|e| e.disabled)),
     );
+    let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+    hits.block(bar);
+    for h in HintBar::paint(bar, &hints, true, theme, buf) {
+        let code = match hints[h.original_index].key {
+            "Enter" => KeyCode::Enter,
+            "Esc" => KeyCode::Esc,
+            "Tab" => KeyCode::Tab,
+            _ => continue,
+        };
+        hits.push(
+            Rect::new(h.x, bar.y, h.width, 1),
+            HitTarget::Key(code, KeyModifiers::NONE),
+        );
+    }
+}
+
+fn draw_tabs(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
+) {
+    if area.is_empty() || state.tab_idx >= state.tabs.len() {
+        return;
+    }
+    let ink = SystemStyle(theme);
+    let (left, right) = if ink.mono() {
+        ("<", ">")
+    } else {
+        ("‹", "›")
+    };
+    let label = |i: usize| tab_label(state.tabs[i], lang);
+    let width = |i| Span::raw(label(i)).width() as u16 + 2;
+    // Keep the longest prefix ending at the active tab that leaves room for edge markers.
+    let active = state.tab_idx;
+    let mut start = active;
+    let mut used = width(active) + u16::from(active + 1 < state.tabs.len());
+    while start > 0 && used + width(start - 1) + u16::from(start > 1) <= area.width {
+        start -= 1;
+        used += width(start);
+    }
+    let mut x = area.x;
+    if start > 0 {
+        buf.set_string(x, area.y, left, ink.heading());
+        x += 1;
+    }
+    for i in start..state.tabs.len() {
+        let w = width(i);
+        if x + w + u16::from(i + 1 < state.tabs.len()) > area.right() {
+            buf.set_string(area.right() - 1, area.y, right, ink.heading());
+            break;
+        }
+        let rect = Rect::new(x, area.y, w, 1);
+        let style = if i == active {
+            ink.active()
+        } else {
+            ink.subtle()
+        };
+        buf.set_style(rect, style);
+        buf.set_string(x + 1, area.y, label(i), style);
+        hits.push(rect, HitTarget::SearchTab(i));
+        x += w;
+    }
 }
 
 fn match_label(n: usize, lang: UiLang) -> &'static str {
@@ -241,9 +291,11 @@ fn draw_results(
         return;
     }
     if state.matches.is_empty() {
-        Widget::render(
-            Line::styled(lang.tr("No matches", "Совпадений нет"), theme.dim()),
+        EmptyState::paint(
             area,
+            lang.tr("No matches", "Совпадений нет"),
+            None,
+            theme,
             buf,
         );
         return;
@@ -283,57 +335,29 @@ fn draw_hit(
     buf: &mut Buffer,
     hit: &Match,
     selected: bool,
-    checkouts: &super::search_worktrees::CheckoutIndex,
+    _checkouts: &super::search_worktrees::CheckoutIndex,
     theme: &Theme,
     lang: UiLang,
 ) {
-    let base = if selected {
-        active_selection(theme)
+    let ink = SystemStyle(theme);
+    let (area, base) = if selected {
+        (
+            paint_row_bg(area, CursorState::Active, theme, buf),
+            ink.active(),
+        )
+    } else if hit.item.catalog().is_some_and(|e| e.disabled) {
+        (area, ink.muted())
     } else {
-        theme.text()
+        (area, ink.text())
     };
-    let disabled = hit.item.catalog().is_some_and(|e| e.disabled);
-    let base = if disabled {
-        base.add_modifier(Modifier::DIM)
-    } else {
-        base
-    };
-    if selected {
-        buf.set_style(area, base);
-    } else if disabled {
-        buf.set_style(area, Style::new().add_modifier(Modifier::DIM));
-    }
-    let area = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
-    let role = match hit.item.category {
-        Category::Worktree | Category::Dir | Category::Package => Role::Accent,
-        Category::Repo => Role::Rose,
-        Category::Telegram => Role::Foam,
-        Category::Setting => Role::Gold,
-        Category::Tree => Role::Muted,
-        Category::Contrib => Role::Foam,
-        Category::Action => Role::Gold,
-    };
-    let badge_style = Style::new()
-        .fg(theme.color(Role::Base))
-        .bg(theme.color(role))
-        .add_modifier(Modifier::BOLD);
-    let accent = match &hit.item.target {
-        Target::Worktree { path, .. } => checkouts
-            .containing(path)
-            .map(|c| checkouts.accent(c, theme)),
-        _ => None,
-    };
-    let badge_style = accent.map_or(badge_style, |wt| {
-        Style::new()
-            .fg(wt.fg.unwrap_or(theme.color(Role::Accent)))
-            .bg(theme.color(Role::Surface1))
-            .add_modifier(Modifier::BOLD)
-    });
-    let base = if selected {
-        base
-    } else {
-        accent.map_or(base, |s| base.patch(s))
-    };
+    let inset = u16::from(!(selected && ink.mono()));
+    let area = Rect::new(
+        area.x + inset,
+        area.y,
+        area.width.saturating_sub(inset + 1),
+        1,
+    );
+    let badge_style = if selected { base } else { ink.subtle() };
     const BADGE_WIDTH: usize = Category::Contrib.badge().len();
     let badge = format!(" {:<BADGE_WIDTH$} ", hit.item.category.badge());
     let [badge_area, title_area] = Layout::horizontal([
@@ -352,26 +376,16 @@ fn draw_hit(
     } else {
         secondary
     };
-    let secondary_width = (Line::raw(secondary.clone()).width() as u16).min(title_area.width / 2);
-    let [title, subtitle] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(secondary_width)])
-            .areas(title_area);
-    // Carry bold ink from the badge through the separator and title padding
-    // instead of resetting it on either side of the title.
+    let secondary = secondary.replace(" · ", "  ·  ").replace(" | ", "  |  ");
+    let secondary_width = (Span::raw(&secondary).width() as u16).min(title_area.width / 2);
+    let [title, _, subtitle] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(if secondary.is_empty() { 0 } else { COL_GAP }),
+        Constraint::Length(secondary_width),
+    ])
+    .areas(title_area);
     let title_style = base.add_modifier(Modifier::BOLD);
-    if !selected && !title_area.is_empty() {
-        buf.set_style(
-            Rect::new(title.x - 1, title.y, title.width + 1, 1),
-            title_style,
-        );
-    }
-    let highlight = if selected {
-        base.add_modifier(Modifier::UNDERLINED)
-    } else {
-        theme
-            .accent()
-            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-    };
+    let highlight = title_style.add_modifier(Modifier::UNDERLINED);
     let line = if hit.highlights.is_empty() {
         Line::styled(hit.item.title.as_str(), title_style)
     } else {
@@ -388,7 +402,7 @@ fn draw_hit(
     };
     Widget::render(line, title, buf);
     Widget::render(
-        Line::styled(secondary, if selected { base } else { theme.dim() }),
+        Line::styled(secondary, if selected { base } else { ink.muted() }),
         subtitle,
         buf,
     );
@@ -453,5 +467,92 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
 }
 
 #[cfg(test)]
+use crate::commands::tree::tui::theme::Role;
+#[cfg(test)]
 #[path = "search_render_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod viewport_tests {
+    use super::super::search_everywhere::Item;
+    use super::*;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+
+    #[test]
+    fn complete_active_tabs_and_original_click_indices() {
+        let mut state = SearchState::default();
+        state.open(Screen::Files, true, vec![]);
+        assert!(state.tabs.len() > 5);
+        for lang in [UiLang::En, UiLang::Ru] {
+            for tier in [Tier::T0, Tier::T3] {
+                let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+                for w in [120, 80, 64] {
+                    for active in 0..state.tabs.len() {
+                        state.mouse_tab(active);
+                        let a = Rect::new(0, 0, w, 24);
+                        let mut buf = Buffer::empty(a);
+                        let mut hits = HitMap::default();
+                        draw_with_hits(a, &mut buf, &state, &theme, lang, &mut hits);
+                        let mut visible = vec![];
+                        for y in 0..24 {
+                            for x in 0..w {
+                                if let Some(HitTarget::SearchTab(i)) = hits.hit(x, y) {
+                                    visible.push((x, y, i.to_owned()));
+                                }
+                            }
+                        }
+                        assert!(visible.iter().any(|v| v.2 == active));
+                        for group in visible.chunk_by(|a, b| a.2 == b.2) {
+                            let label: String = group
+                                .iter()
+                                .map(|&(x, y, _)| buf[(x, y)].symbol())
+                                .collect();
+                            assert_eq!(
+                                label,
+                                format!(" {} ", tab_label(state.tabs[group[0].2], lang))
+                            );
+                        }
+                        let &(x, y, index) = visible.last().unwrap();
+                        let Some(HitTarget::SearchTab(clicked)) = hits.hit(x, y) else {
+                            panic!()
+                        };
+                        state.mouse_tab(clicked.to_owned());
+                        assert_eq!(state.tab_idx, index);
+                        let line: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+                        assert_eq!(
+                            line.contains(if tier == Tier::T0 { "<" } else { "‹" }),
+                            visible[0].2 > 0
+                        );
+                        assert_eq!(
+                            line.contains(if tier == Tier::T0 { ">" } else { "›" }),
+                            index + 1 < state.tabs.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn long_titles_leave_two_spaces_before_shortcuts_and_context() {
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let mut s = SearchState::default();
+        s.open(
+            Screen::Files,
+            true,
+            vec![Item {
+                title: "Я".repeat(130),
+                subtitle: "Alt+Backspace · Files".into(),
+                category: Category::Dir,
+                target: Target::Dir { path: ".".into() },
+                aliases: vec![],
+            }],
+        );
+        for w in [120, 80, 64] {
+            let a = Rect::new(0, 0, w, 24);
+            let mut buf = Buffer::empty(a);
+            draw(a, &mut buf, &s, &theme, UiLang::Ru);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("Я  Alt+Backspace  ·  Files"), "{text}");
+        }
+    }
+}

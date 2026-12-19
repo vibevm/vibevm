@@ -13,7 +13,7 @@ fn frame(area: Rect, modal: bool) -> Rect {
         .min(area.width);
     let h = (area.height.saturating_mul(82) / 100)
         .clamp(18, 30)
-        .min(area.height);
+        .min(area.height.saturating_sub(2));
     Rect::new(
         area.x + (area.width - w) / 2,
         area.y + (area.height - h) / 2,
@@ -26,49 +26,20 @@ fn put(buf: &mut Buffer, r: Rect, s: &str, style: Style) {
         buf.set_stringn(r.x, r.y, s, r.width as usize, style);
     }
 }
-fn cells(buf: &mut Buffer, r: Rect, values: [&str; 3], cols: [u16; 3], style: Style, ascii: bool) {
-    let mut x = r.x;
-    for (s, w) in values.into_iter().zip(cols) {
-        let span = Rect::new(x, r.y, w, 1);
-        if width(s) > w && w > 3 {
-            let dots = if ascii { "..." } else { "…" };
-            put(buf, span, s, style);
-            put(
-                buf,
-                Rect::new(x + w - width(dots), r.y, width(dots), 1),
-                dots,
-                style,
-            );
-        } else {
-            put(buf, span, s, style);
-        }
-        x += w + 1;
-    }
-}
-pub(super) fn paint_frame(f: Rect, buf: &mut Buffer, t: &Theme) {
-    let ascii = t.tier().uses_ascii_frames();
-    let border = if ascii {
-        ['+', '+', '+', '+', '-', '|']
-    } else {
-        ['╭', '╮', '╰', '╯', '─', '│']
-    };
-    for y in f.y..f.bottom() {
-        for x in f.x..f.right() {
-            let c = match (x - f.x, y - f.y) {
-                (0, 0) => border[0],
-                (0, j) if j == f.height - 1 => border[2],
-                (i, 0) if i == f.width - 1 => border[1],
-                (i, j) if i == f.width - 1 && j == f.height - 1 => border[3],
-                (_, j) if j == 0 || j == f.height - 1 => border[4],
-                (i, _) if i == 0 || i == f.width - 1 => border[5],
-                _ => ' ',
-            };
-            let cell = &mut buf[(x, y)];
-            cell.reset();
-            cell.set_char(c).set_style(t.panel());
-        }
-    }
-}
+use crate::commands::tree::tui::ui::{
+    Window,
+    modal_frame::ModalAir,
+    system::{
+        cursor::{CursorState, paint_row_bg},
+        empty::EmptyState,
+        hint_bar::{HintBar, HintEntry},
+        panel::Panel,
+        style::SystemStyle,
+        table::*,
+        wrap,
+    },
+};
+use ratatui_core::text::Line;
 impl ShortcutsView {
     pub(in crate::commands::workspace_tui) fn draw(
         &mut self,
@@ -89,12 +60,7 @@ impl ShortcutsView {
         if f.width < 12 || f.height < 8 {
             return;
         }
-        paint_frame(f, buf, t);
-        let pad = if modal && f.width >= 90 { 3 } else { 1 };
-        let x = f.x + pad;
-        let w = f.width - 2 * pad;
-        let line = |y| Rect::new(x, y, w, 1);
-        let mut y = f.y + if pad == 3 { 2 } else { 1 };
+        let ink = SystemStyle(t);
         let title = if modal {
             l.tr(
                 "Workspace Help / Keyboard Shortcuts",
@@ -103,15 +69,72 @@ impl ShortcutsView {
         } else {
             l.tr("Keyboard / Shortcuts", "Клавиатура / Сочетания клавиш")
         };
-        put(buf, line(y), if ascii { "*" } else { "◆" }, t.accent());
         let mut title = title.to_owned();
         if self.only_modified {
             title.push_str(if ascii { " | " } else { " · " });
             title.push_str(l.tr("filter: modified", "фильтр: изменённые"));
         }
-        put(buf, Rect::new(x + 2, y, w - 2, 1), &title, t.accent());
-        y += 1;
-        let overlay = Rect::new(x, y, w, f.bottom() - y - 1);
+        let overlay = if modal {
+            let inner = Window::paint_popup(
+                area,
+                buf,
+                Line::default(),
+                f,
+                ink.modal_border(false),
+                t,
+                true,
+            );
+            let entries = [
+                ("Enter", l.tr("Run", "Выполнить")),
+                ("Esc", l.tr("Close", "Закрыть")),
+                ("Tab", l.tr("Press keys", "Клавиши")),
+                ("F4", l.tr("Edit", "Правка")),
+                ("F1", l.tr("Search", "Поиск")),
+            ];
+            let hints: Vec<_> = entries
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    if self.dialog.is_some() {
+                        *i == 1
+                    } else {
+                        !matches!(*i, 0 | 3) || self.selected().is_some()
+                    }
+                })
+                .map(|(i, (key, label))| HintEntry {
+                    key,
+                    label,
+                    priority: i as u8,
+                    is_help: false,
+                })
+                .collect();
+            HintBar::paint(
+                Rect::new(area.x, area.bottom() - 1, area.width, 1),
+                &hints,
+                true,
+                t,
+                buf,
+            );
+            ModalAir::for_inner(inner, 12, 0, 42).content_rect(inner)
+        } else {
+            Panel::paint(f, &title, false, t, buf)
+        };
+        let x = overlay.x;
+        let w = overlay.width;
+        let mut y = overlay.y;
+        let line = |y| Rect::new(x, y, w, 1);
+        if w < 6 || overlay.height < 6 {
+            return;
+        }
+        if modal {
+            put(
+                buf,
+                line(y),
+                &format!("{} {title}", if ascii { "*" } else { "◆" }),
+                ink.heading(),
+            );
+            y += 1;
+        }
         let toggle = match (self.press, ascii) {
             (true, false) => l.tr("[Search · Tab]", "[Поиск · Tab]"),
             (true, true) => l.tr("[Search | Tab]", "[Поиск | Tab]"),
@@ -127,13 +150,13 @@ impl ShortcutsView {
         if modal && w > width(search) + width(toggle) + 6 {
             end -= width(search);
             self.search = Rect::new(end, y, width(search), 1);
-            put(buf, self.search, search, t.accent());
+            put(buf, self.search, search, ink.heading());
             end -= 1;
         }
         if end - x > width(toggle) + 4 {
             end -= width(toggle);
             self.toggle = Rect::new(end, y, width(toggle), 1);
-            put(buf, self.toggle, toggle, t.accent());
+            put(buf, self.toggle, toggle, ink.heading());
             end -= 1;
         }
         let prefix = if self.press {
@@ -141,7 +164,7 @@ impl ShortcutsView {
         } else {
             l.tr("Find: ", "Поиск: ")
         };
-        put(buf, Rect::new(x, y, end - x, 1), prefix, t.dim());
+        put(buf, Rect::new(x, y, end - x, 1), prefix, ink.muted());
         let len = (end - x).saturating_sub(width(prefix));
         if len > 0 {
             let start = self
@@ -154,7 +177,7 @@ impl ShortcutsView {
                 buf,
                 Rect::new(x + width(prefix), y, len, 1),
                 &self.query[start..],
-                t.selection(),
+                ink.text(),
             );
         }
         y += 1;
@@ -168,26 +191,15 @@ impl ShortcutsView {
                 && let Some((reason, outcome)) =
                     message.rsplit_once(if ascii { " | " } else { " · " })
             {
-                put(buf, line(y), &format!("! {reason}"), t.accent());
+                put(buf, line(y), &format!("! {reason}"), ink.heading());
                 y += 1;
-                put(buf, line(y), &format!("  {outcome}"), t.accent());
+                put(buf, line(y), &format!("  {outcome}"), ink.heading());
             } else {
-                put(buf, line(y), &format!("! {message}"), t.accent());
+                put(buf, line(y), &format!("! {message}"), ink.heading());
             }
             y += 1;
         }
-        let mut bottom = f.bottom() - 2;
-        let hint = if modal {
-            l.tr(
-                "Enter Run | F4 Edit | Tab Press keys | F1 Search | Esc Close",
-                "Enter Выполнить | F4 Правка | Tab Клавиши | F1 Поиск | Esc Закрыть",
-            )
-        } else {
-            l.tr(
-                "Enter Edit | Saves immediately | Esc Back",
-                "Enter Правка | Сохраняется сразу | Esc Назад",
-            )
-        };
+        let mut bottom = overlay.bottom() - 1;
         let footer = |text: &'static str| {
             if ascii {
                 std::borrow::Cow::Borrowed(text)
@@ -195,14 +207,21 @@ impl ShortcutsView {
                 std::borrow::Cow::Owned(text.replace(" | ", " · "))
             }
         };
-        put(buf, line(bottom), &footer(hint), t.dim());
-        bottom -= 1;
+        if !modal {
+            put(
+                buf,
+                line(bottom),
+                l.tr("Saves immediately", "Сохраняется сразу"),
+                ink.muted(),
+            );
+            bottom -= 1;
+        }
         if bottom >= y + 6 && w >= 46 {
             bottom -= self.toolbar(Rect::new(x, bottom - 1, w, 2), buf, t, l);
         }
         if modal && f.height >= 24 && self.query.is_empty() {
             if self.screen == Some(Screen::Files) {
-                put(buf,line(bottom),&footer(l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown")),t.dim());
+                put(buf,line(bottom),&footer(l.tr("Editor: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown","Редактор: F2 F9 Ctrl+F Ctrl+R Ctrl+G Ctrl+D Alt+Left Alt+E Alt+V | Markdown")),ink.muted());
                 bottom -= 1;
             }
             if self.screen == Some(Screen::Branches) && !ascii {
@@ -213,7 +232,7 @@ impl ShortcutsView {
                         "○ clean · ✎ dirty/shelved · ☁ remote · ! missing",
                         "○ чисто · ✎ изменения · ☁ удалённая · ! отсутствует",
                     ),
-                    t.dim(),
+                    ink.muted(),
                 );
                 bottom -= 1;
             }
@@ -228,7 +247,7 @@ impl ShortcutsView {
                     buf,
                     line(bottom),
                     &chunk.iter().collect::<String>(),
-                    t.accent(),
+                    ink.heading(),
                 );
                 bottom -= 1;
             }
@@ -242,7 +261,7 @@ impl ShortcutsView {
                     "Terminal may not send this combination separately",
                     "Терминал может не различать это сочетание",
                 ),
-                t.accent(),
+                ink.heading(),
             );
             put(
                 buf,
@@ -251,10 +270,12 @@ impl ShortcutsView {
                     "[Enter: Terminal Key Probe]",
                     "[Enter: Проверка клавиш терминала]",
                 ),
-                t.accent(),
+                ink.heading(),
             );
             bottom -= 2;
-        } else if let Some(e) = self.selected() {
+        } else if bottom > y + 2
+            && let Some(e) = self.selected()
+        {
             let note = if !modal {
                 let sep = if ascii { " | " } else { " · " };
                 let status = if e.modified {
@@ -278,9 +299,19 @@ impl ShortcutsView {
             } else {
                 e.note.clone()
             };
-            put(buf, line(bottom), &note, t.accent());
+            put(buf, line(bottom), &note, ink.heading());
             bottom -= 1;
-            put(buf, line(bottom), &e.name, t.panel());
+            if modal && !e.keys.is_empty() {
+                let lines = wrap::wrap_text(&e.keys, w.into());
+                for text in lines.iter().rev() {
+                    if bottom <= y + 1 {
+                        break;
+                    }
+                    put(buf, line(bottom), text, ink.heading());
+                    bottom -= 1;
+                }
+            }
+            put(buf, line(bottom), &e.name, ink.text());
             bottom -= 1;
         }
         if bottom <= y {
@@ -296,45 +327,48 @@ impl ShortcutsView {
         let visible = self.rows.iter().skip(self.offset).take(table_h as usize);
         let keys = l.tr("Keys", "Клавиши");
         let scope = l.tr("Where", "Где");
-        let mut kw = width(keys).max(8);
-        let mut sw = width(scope).max(6);
+        let col = |id, title: &str, min, weight, drop_rank| TableCol {
+            id,
+            title: title.into(),
+            min,
+            weight,
+            drop_rank,
+            align: TableAlign::Left,
+            truncate: TruncateMode::Tail,
+        };
+        let mut kw = 8;
+        let mut sw = 6;
         for row in visible.clone() {
             if let Row::Item(i) = row {
                 let e = &self.entries[*i];
-                kw = kw.max(width(&e.keys) + if e.modified { 2 } else { 0 });
+                kw = kw.max(width(&e.keys) + 2 * u16::from(e.modified));
                 sw = sw.max(width(&e.scope));
             }
         }
-        // Reserve 26 cells for actions and two separators when both side columns fit.
-        let budget = w.saturating_sub(28).max(16).min(w - 2);
-        let keys_cap = if w < 82 { 15 } else { 18 };
-        let where_cap = if w < 72 {
-            16.min(budget / 2)
-        } else {
-            budget - keys_cap
-        };
-        sw = sw.min(where_cap);
-        kw = kw.min(keys_cap).min(budget - sw);
-        let cols = [w.saturating_sub(kw + sw + 2), kw, sw];
-        cells(
-            buf,
-            line(y),
-            [l.tr("Action", "Действие"), keys, scope],
-            cols,
-            t.accent(),
-            ascii,
-        );
+        let budget = w.saturating_sub(30 + u16::from(ascii));
+        let kw = kw
+            .min(if w < 82 { 15 } else { 26 })
+            .min(budget.saturating_sub(6).max(8));
+        let sw = sw.min(budget.saturating_sub(kw).max(6));
+        let cols = [
+            col("action", l.tr("Action", "Действие"), 12, 1, None),
+            col("keys", keys, kw, 0, Some(1)),
+            col("scope", scope, sw, 0, Some(0)),
+        ];
+        let geom = TableGeometry::plan(w - u16::from(ascii), &cols);
+        paint_table_header(line(y), &geom, &cols, t, buf);
         y += 1;
         if self.rows.is_empty() && !self.notice {
-            put(
-                buf,
-                line(y),
+            EmptyState::paint(
+                self.table,
                 if self.only_modified {
                     l.tr("No modified shortcuts", "Изменённых сочетаний нет")
                 } else {
                     l.tr("No matching shortcuts", "Сочетания не найдены")
                 },
-                t.dim(),
+                None,
+                t,
+                buf,
             );
         }
         for (n, row) in visible.enumerate() {
@@ -348,24 +382,22 @@ impl ShortcutsView {
                         l.tr("Everywhere", "Везде"),
                         l.tr("Other", "Остальные"),
                     ][*i],
-                    t.accent(),
+                    ink.heading(),
                 ),
                 Row::Item(i) => {
                     let e = &self.entries[*i];
-                    let style = if self.selected == self.offset + n {
-                        t.row_selection()
-                    } else if e.disabled {
-                        t.dim()
+                    let r = if self.selected == self.offset + n {
+                        paint_row_bg(r, CursorState::Active, t, buf)
                     } else {
-                        t.panel()
+                        buf.set_style(r, if e.disabled { ink.muted() } else { ink.text() });
+                        r
                     };
-                    buf.set_style(r, style);
                     let keys = if e.modified {
                         format!("* {}", e.keys)
                     } else {
                         e.keys.clone()
                     };
-                    cells(buf, r, [&e.name, &keys, &e.scope], cols, style, ascii);
+                    paint_table_row(r, &geom, &cols, &[&e.name, &keys, &e.scope], t, buf);
                 }
             }
         }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Coordinates are resolved on state changes; rendering borrows the cached projection.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -153,13 +154,13 @@ pub(super) fn draw_stub_screen(
     lang: UiLang,
     screen: Screen,
 ) {
-    if !area.is_empty() {
-        buf.set_stringn(
-            area.x,
-            area.y,
-            screen.stub_description(lang).unwrap_or(""),
-            area.width as usize,
-            theme.dim(),
-        );
-    }
+    use crate::commands::tree::tui::ui::system::{empty::EmptyState, style::SystemStyle, wrap};
+    let description = screen.stub_description(lang).unwrap_or("");
+    let style = SystemStyle(theme);
+    let text = if style.mono() {
+        wrap::display(description, style.tier()).replace("⇧", "Shift+")
+    } else {
+        description.to_owned()
+    };
+    EmptyState::paint(area, &text, None, theme, buf);
 }

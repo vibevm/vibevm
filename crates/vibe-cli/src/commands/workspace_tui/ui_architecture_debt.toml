@@ -1,6 +1,5 @@
 # Exact legacy occurrences, including raw Clear imports. Shrink on migration.
 debt = [
-    { path = "src/commands/workspace_tui/search_render.rs", rule = "RAW_DIM", count = 2, target_wave = 1 },
     { path = "src/commands/tree/tui/ui/editor/minimap.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },
     { path = "src/commands/tree/tui/ui/editor/search_bar.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },
     { path = "src/commands/tree/tui/ui/markdown_editor/body.rs", rule = "RAW_ACCENT", count = 5, target_wave = 4 },
@@ -10,13 +9,6 @@ debt = [
     { path = "src/commands/tree/tui/ui/markdown_editor/split.rs", rule = "RAW_ACCENT", count = 4, target_wave = 4 },
     { path = "src/commands/tree/tui/ui/markdown_editor/view.rs", rule = "RAW_CLEAR", count = 4, target_wave = 4 },
     { path = "src/commands/tree/tui/ui/markdown_highlight.rs", rule = "RAW_ACCENT", count = 3, target_wave = 4 },
-    { path = "src/commands/workspace_tui/omni.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
-    { path = "src/commands/workspace_tui/project_picker.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
-    { path = "src/commands/workspace_tui/search_render.rs", rule = "RAW_ACCENT", count = 8, target_wave = 4 },
-    { path = "src/commands/workspace_tui/search_render.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
-    { path = "src/commands/workspace_tui/search_worktrees.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },
-    { path = "src/commands/workspace_tui/shortcuts_view/edit_render.rs", rule = "RAW_ACCENT", count = 8, target_wave = 4 },
-    { path = "src/commands/workspace_tui/shortcuts_view/render.rs", rule = "RAW_ACCENT", count = 13, target_wave = 4 },
     { path = "src/commands/workspace_tui/source_editor_chrome.rs", rule = "RAW_KEYBAR", count = 2, target_wave = 4 },
     { path = "src/commands/workspace_tui/source_editor_chrome.rs", rule = "RAW_WINDOW", count = 1, target_wave = 4 },
     { path = "src/commands/workspace_tui/source_editor_syntax.rs", rule = "RAW_ACCENT", count = 1, target_wave = 4 },

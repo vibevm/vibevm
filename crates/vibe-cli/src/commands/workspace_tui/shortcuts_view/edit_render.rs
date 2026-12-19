@@ -3,11 +3,13 @@ use super::{
     edit::{Command, EditDialog},
     *,
 };
-use ratatui_core::style::Style;
+use crate::commands::tree::tui::ui::{Window, system::style::SystemStyle};
+use ratatui_core::{style::Style, text::Line};
 
 impl ShortcutsView {
     pub(super) fn toolbar(&mut self, area: Rect, buf: &mut Buffer, t: &Theme, l: UiLang) -> u16 {
         use Command::*;
+        let ink = SystemStyle(t);
         let mut x = area.x;
         let labels = [
             (Replace, l.tr("[F4 Edit]", "[F4 Правка]")),
@@ -54,9 +56,9 @@ impl ShortcutsView {
                 y,
                 label,
                 if cmd == Modified && self.only_modified {
-                    t.selection()
+                    ink.subtle()
                 } else {
-                    t.accent()
+                    ink.heading()
                 },
             );
             x += len + 1;
@@ -91,8 +93,16 @@ impl ShortcutsView {
             w,
             h,
         );
-        render::paint_frame(frame, buf, t);
-        buf.set_stringn(frame.x + 2, frame.y, title, usize::from(w - 4), t.accent());
+        let ink = SystemStyle(t);
+        Window::paint_popup(
+            area,
+            buf,
+            Line::styled(title, ink.modal_title(false)),
+            frame,
+            ink.modal_border(false),
+            t,
+            true,
+        );
         let area = Rect::new(frame.x + 2, frame.y + 1, w - 4, h - 2);
         let mut lines = Vec::new();
         let mut push = |s: &str, style: Style| {
@@ -118,25 +128,25 @@ impl ShortcutsView {
         let cancel = l.tr("Esc Cancel", "Esc Отмена");
         match dialog {
             EditDialog::ConfirmReset(msg) => {
-                push(msg, t.accent());
+                push(msg, ink.heading());
                 push(
                     l.tr(
                         "Enter Confirm · Esc Cancel",
                         "Enter Подтвердить · Esc Отмена",
                     ),
-                    t.selection(),
+                    ink.subtle(),
                 );
             }
             EditDialog::Refusal(msg) => {
                 if let Some(e) = self.selected() {
-                    push(&e.name, t.panel());
+                    push(&e.name, ink.text());
                 }
-                push(&format!("! {msg}"), t.accent());
-                push(l.tr("Esc Close", "Esc Закрыть"), t.selection());
+                push(&format!("! {msg}"), ink.heading());
+                push(l.tr("Esc Close", "Esc Закрыть"), ink.subtle());
             }
             EditDialog::Capture { replace, preview } => {
                 let Some(e) = self.selected() else { return };
-                push(&format!("{} ({})", e.name, e.scope), t.accent());
+                push(&format!("{} ({})", e.name, e.scope), ink.heading());
                 let current = if e.keys.is_empty() {
                     l.tr("Unbound", "Не назначено")
                 } else {
@@ -144,7 +154,7 @@ impl ShortcutsView {
                 };
                 push(
                     &format!("{}: {current}", l.tr("Current", "Сейчас")),
-                    t.panel(),
+                    ink.text(),
                 );
                 let mode = if *replace {
                     l.tr("Replace", "Заменить")
@@ -160,14 +170,14 @@ impl ShortcutsView {
                         "{mode} · {}: {keys}",
                         l.tr("Press new keys", "Нажмите новое сочетание")
                     ),
-                    t.selection(),
+                    ink.subtle(),
                 );
                 push(
                     l.tr(
                         "Saves immediately (no Ctrl+S)",
                         "Сохраняется сразу (без Ctrl+S)",
                     ),
-                    t.dim(),
+                    ink.muted(),
                 );
                 if let Some(p) = preview {
                     if p.unreliable {
@@ -176,15 +186,15 @@ impl ShortcutsView {
                                 "! Terminal may not send this combination separately",
                                 "! Терминал может не различать это сочетание",
                             ),
-                            t.accent(),
+                            ink.heading(),
                         );
                         push(
                             l.tr("[P: Terminal Key Probe]", "[P: Проверка клавиш терминала]"),
-                            t.accent(),
+                            ink.heading(),
                         );
                     }
                     for msg in &p.messages {
-                        push(msg, t.accent());
+                        push(msg, ink.heading());
                     }
                 }
                 let save = match preview {
@@ -196,14 +206,14 @@ impl ShortcutsView {
                     Some(p) if p.steal => l.tr("Enter Reassign", "Enter Переназначить"),
                     _ => l.tr("Enter Save", "Enter Сохранить"),
                 };
-                push(&format!("{save} · {cancel}"), t.selection());
+                push(&format!("{save} · {cancel}"), ink.subtle());
             }
         }
         let h = area.height as usize;
         if lines.len() > h {
             let last = lines.split_off(lines.len() - 2);
             lines.truncate(h - 3);
-            lines.push(("...".into(), t.dim()));
+            lines.push(("...".into(), ink.muted()));
             lines.extend(last);
         }
         let start = area.y + (area.height - lines.len() as u16) / 2;

@@ -133,8 +133,6 @@ fn assert_columns(v: &ShortcutsView, text: &str, lang: UiLang) {
     if v.host != ShortcutsHost::HelpModal {
         assert!(scope <= 12);
     }
-    let keys = keys.min(if t.width < 82 { 15 } else { 18 });
-    let action = t.width as usize - keys - scope - 2;
     let header: String = text
         .lines()
         .nth(t.y as usize - 1)
@@ -143,15 +141,11 @@ fn assert_columns(v: &ShortcutsView, text: &str, lang: UiLang) {
         .skip(t.x as usize)
         .take(t.width as usize)
         .collect();
-    assert_eq!(
-        header,
-        format!(
-            "{:<action$} {:<keys$} {:<scope$}",
-            lang.tr("Action", "Действие"),
-            lang.tr("Keys", "Клавиши"),
-            lang.tr("Where", "Где"),
-        )
-    );
+    let (a, rest) = header.split_once(lang.tr("Keys", "Клавиши")).unwrap();
+    let (k, _) = rest.split_once(lang.tr("Where", "Где")).unwrap();
+    assert!(a.starts_with(lang.tr("Action", "Действие")) && a.ends_with("  "));
+    assert!(k.ends_with("  "));
+    assert!(k.chars().count() + lang.tr("Keys", "Клавиши").chars().count() >= keys.min(8) + 2);
 }
 
 fn assert_action_width(text: &str) {
@@ -394,14 +388,21 @@ fn tier_separators_and_localized_details() {
                 } else {
                     assert_eq!(detail.trim(), badge);
                 }
-                let footer = line(v.frame.bottom() - 2);
-                let start = if host == ShortcutsHost::HelpModal {
-                    lang.tr("Enter Run", "Enter Выполнить")
+                if host == ShortcutsHost::HelpModal {
+                    let footer: String = (0..buf.area.width)
+                        .map(|x| buf[(x, buf.area.bottom() - 1)].symbol())
+                        .collect();
+                    assert!(
+                        footer.contains(lang.tr("Enter: Run", "Enter: Выполнить")),
+                        "{footer}"
+                    );
+                    assert!(!footer.contains(wrong));
                 } else {
-                    lang.tr("Enter Edit", "Enter Правка")
-                };
-                assert!(footer.trim().contains(&format!("{start}{sep}")), "{footer}");
-                assert!(!footer.contains(wrong));
+                    assert_eq!(
+                        line(v.frame.bottom() - 2).trim(),
+                        lang.tr("Saves immediately", "Сохраняется сразу")
+                    );
+                }
                 v.press = true;
                 v.draw(buf.area, &mut buf, &app.theme, lang);
                 let button: String = (v.toggle.x..v.toggle.right())
@@ -410,5 +411,16 @@ fn tier_separators_and_localized_details() {
                 assert_eq!(button, format!("[{}{sep}Tab]", lang.tr("Search", "Поиск")));
             }
         }
+    }
+}
+
+#[test]
+fn parent_directory_full_chords_are_visible() {
+    let (_root, mut app) = fixture(Screen::Files);
+    app.lang = UiLang::Ru;
+    help_modal::open_with_query(&mut app, "Родительский каталог");
+    for w in [120, 80, 64] {
+        let text = snapshot_headless(&mut app, w, 36, &[]).unwrap();
+        assert!(text.contains("Backspace/Ctrl+PageUp"), "{text}");
     }
 }

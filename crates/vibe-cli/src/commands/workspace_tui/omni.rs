@@ -5,8 +5,11 @@ use super::{
     search_everywhere::{Activation, Item, SearchOutcome, SearchState, Target},
     *,
 };
-use crate::commands::tree::tui::ui::Window;
-use ratatui_core::text::{Line, Span};
+use crate::commands::tree::tui::ui::system::{
+    hint_bar::HintEntry,
+    modal::{ListRow, Modal, ModalBlock, ModalKind, ModalSpec},
+};
+use ratatui_core::text::Span;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
 
 #[derive(Default)]
@@ -118,47 +121,54 @@ impl WorkspaceApp {
                 &mut self.mouse.hits,
             );
         } else if let Some((links, idx)) = &self.omni.chooser {
-            let inner = Window::centered(
-                area,
-                buf,
-                Line::styled(
-                    self.lang.tr(
-                        " Published in · Choose repository ",
-                        " Опубликовано · Выберите репозиторий ",
-                    ),
-                    self.theme.title(),
-                ),
-                area.width.min(70),
-                area.height.min(links.len().min(14) as u16 + 3),
-                &self.theme,
-            );
-            let offset = idx.saturating_sub(inner.height.saturating_sub(1) as usize);
-            for (row, (i, link)) in links
+            let labels: Vec<_> = links
                 .iter()
-                .enumerate()
-                .skip(offset)
-                .take(inner.height as usize)
-                .enumerate()
-            {
-                buf.set_stringn(
-                    inner.x,
-                    inner.y + row as u16,
+                .map(|link| {
                     format!(
-                        "{} {} · {} · {} · {}",
-                        if i == *idx { "▸" } else { " " },
+                        "{} · {} · {} · {}",
                         repos::safe_text(&link.repo),
                         repos::safe_text(&link.version),
                         link.kind,
                         link.scope
-                    ),
-                    inner.width as usize,
-                    if i == *idx {
-                        self.theme.selection()
-                    } else {
-                        self.theme.text()
-                    },
-                );
-            }
+                    )
+                })
+                .collect();
+            let rows = labels
+                .iter()
+                .enumerate()
+                .map(|(i, label)| ListRow {
+                    label,
+                    active: i == *idx,
+                })
+                .collect();
+            let l = self.lang;
+            let spec = ModalSpec {
+                kind: ModalKind::List,
+                title: l.tr(
+                    "Published in · Choose repository",
+                    "Опубликовано · Выберите репозиторий",
+                ),
+                blocks: vec![ModalBlock::ListRows(rows)],
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 70,
+                max_height: 18,
+                hint_entries: [
+                    ("Enter", l.tr("Open", "Открыть")),
+                    ("Esc", l.tr("Cancel", "Отмена")),
+                    ("↑/↓", l.tr("Select", "Выбрать")),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (key, label))| HintEntry {
+                    key,
+                    label,
+                    priority: i as u8,
+                    is_help: false,
+                })
+                .collect(),
+            };
+            Modal::paint(area, &spec, &self.theme, buf);
         }
     }
     fn go_published(&mut self, link: &PublishedLink) {

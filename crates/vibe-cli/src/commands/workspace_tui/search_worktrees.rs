@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Read-only checkout projection shared by the palette, chrome and local package views.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{
@@ -99,14 +100,18 @@ impl CheckoutIndex {
                 repos::safe_text(&row.path.file_name().unwrap_or_default().to_string_lossy())
             })
     }
+    #[cfg(test)]
     pub fn accent(&self, row: &Checkout, theme: &Theme) -> ratatui_core::style::Style {
+        self.marker_style(row, theme)
+    }
+    fn marker_style(&self, row: &Checkout, theme: &Theme) -> ratatui_core::style::Style {
         theme.worktree_accent(row.slot.unwrap_or_default(), 0, &self.policy)
     }
     pub fn marker(&self, path: &Path, theme: &Theme) -> Option<Span<'static>> {
         let row = self.containing(path)?;
         Some(Span::styled(
             format!("WT {} ", row.label()),
-            self.accent(row, theme),
+            self.marker_style(row, theme),
         ))
     }
 }
