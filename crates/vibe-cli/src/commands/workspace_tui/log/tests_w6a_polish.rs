@@ -291,7 +291,7 @@ fn rebase_editor_r2_split_plan_result_dropped_cursor_and_single_bar() {
                 "Warnings:",
                 PUSH,
                 CHILD,
-                "Space: pick → reword → squash → fixup → edit → drop",
+                "pick → reword → squash → fixup → edit → drop",
             ],
         );
         assert_eq!(
@@ -300,6 +300,13 @@ fn rebase_editor_r2_split_plan_result_dropped_cursor_and_single_bar() {
             width >= 100
         );
         assert_eq!(text.matches("Ctrl+S:").count(), 1);
+        assert_eq!(text.matches("Space:").count(), 1);
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .contains("Space: action · Tab: preview · Ctrl+S: review and start · Esc: cancel")
+        );
         assert_eq!(text.matches("Tab: preview").count(), 1);
     }
 }

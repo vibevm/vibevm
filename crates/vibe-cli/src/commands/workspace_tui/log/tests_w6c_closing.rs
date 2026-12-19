@@ -55,7 +55,7 @@ fn sibling_refusal_modal_shows_wt_place_close_only_and_hides_mode_and_undo() {
                 "main is also open in wt0 — resetting it here would change that worktree.",
                 "Do it in wt0, or switch wt0 to another branch.",
                 "[ Close ]",
-                "Enter/Esc: close",
+                "Enter: close · Esc: close",
             ],
         );
         for bad in [
@@ -70,7 +70,7 @@ fn sibling_refusal_modal_shows_wt_place_close_only_and_hides_mode_and_undo() {
         let ru = snapshot(&s, 120, 36, UiLang::Ru, Tier::T3);
         assert!(!snapshot(&s, 120, 36, UiLang::Ru, Tier::T3).contains("> [ Закрыть ]"));
         assert!(snapshot(&s, 120, 36, UiLang::Ru, Tier::T0).contains("> [ Закрыть ]"));
-        assert!(ru.contains("[ Закрыть ]") && ru.contains("Enter/Esc: закрыть"));
+        assert!(ru.contains("[ Закрыть ]") && ru.contains("Enter: закрыть · Esc: закрыть"));
         key(&mut s, K::Right);
         key(&mut s, k);
         assert!(!s.captures());

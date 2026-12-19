@@ -217,7 +217,6 @@ impl RebaseEditorModal {
     pub(super) fn content(
         &self,
         l: UiLang,
-        keys: &live_keys::LiveKeys,
         width: u16,
         height: u16,
     ) -> (String, Vec<(String, bool)>, String, String) {
@@ -329,14 +328,11 @@ impl RebaseEditorModal {
                 msg.replace('\n', " / ")
             )
         } else {
-            format!(
-                "{}: {}",
-                keys.label("vibe.log.rebase", "action", l.tr("Space", "Пробел")),
-                l.tr(
-                    "pick → reword → squash → fixup → edit → drop",
-                    "взять → изменить → объединить → добавить → правка → удалить"
-                )
+            l.tr(
+                "pick → reword → squash → fixup → edit → drop",
+                "взять → изменить → объединить → добавить → правка → удалить",
             )
+            .into()
         };
         (title, rows, notes.join("\n"), help)
     }

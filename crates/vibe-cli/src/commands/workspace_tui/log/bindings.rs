@@ -94,6 +94,7 @@ impl LogScreenState {
                     Some(Overlay::RebaseEditor(_)) => self.keys.label(
                         "vibe.log.rebase",
                         match key {
+                            "Space" | "Пробел" => "action",
                             "Tab" => "preview",
                             "Ctrl+S" => "apply",
                             _ => "cancel",

@@ -67,7 +67,7 @@ fn actions(
         ("", l.tr("Revert", "Обратный коммит"), "", Op(Revert)),
         (
             "",
-            l.tr("Reset branch here...", "Сбросить ветку сюда..."),
+            l.tr("Reset branch here…", "Сбросить ветку сюда…"),
             "x",
             Op(Reset),
         ),
@@ -87,8 +87,8 @@ fn actions(
         (
             "",
             l.tr(
-                "Interactive rebase from here...",
-                "Интерактивное перебазирование отсюда...",
+                "Interactive rebase from here…",
+                "Интерактивное перебазирование отсюда…",
             ),
             "",
             Op(Interactive),
@@ -141,7 +141,7 @@ fn actions(
         ),
         (
             "",
-            l.tr("Push...", "Отправить..."),
+            l.tr("Push…", "Отправить…"),
             if s.ctrl_shift_k { "Ctrl+Shift+K" } else { "" },
             Op(Push),
         ),
@@ -187,7 +187,10 @@ pub(super) fn key(
     }
     true
 }
-pub(super) fn items(s: &LogScreenState, l: UiLang) -> Vec<(&'static str, String, String, bool)> {
+pub(super) fn items(
+    s: &LogScreenState,
+    l: UiLang,
+) -> Vec<(&'static str, &'static str, String, bool)> {
     actions(s, l)
         .into_iter()
         .map(|(section, label, key, action)| {
@@ -200,7 +203,7 @@ pub(super) fn items(s: &LogScreenState, l: UiLang) -> Vec<(&'static str, String,
             } else {
                 s.log_label(key)
             };
-            (section, label.replace("...", "…"), key, danger)
+            (section, label, key, danger)
         })
         .collect()
 }

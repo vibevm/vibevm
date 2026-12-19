@@ -74,7 +74,7 @@ fn danger_defaults_and_refusals() {
                 "Cannot reset branch",
                 "wt3",
                 "[ Close ]",
-                "Enter/Esc: close",
+                "Enter: close · Esc: close",
             ] {
                 assert!(text.contains(label), "{text}");
             }

@@ -225,7 +225,7 @@ impl Overlay {
     pub fn bar(&self, l: UiLang) -> &'static str {
         match self {
             PushPreview(m) => m.bar(l),
-            HistoryDanger(m) if m.blocked()=>l.tr("Enter/Esc: close","Enter/Esc: закрыть"),
+            HistoryDanger(m) if m.blocked()=>l.tr("Enter: close · Esc: close","Enter: закрыть · Esc: закрыть"),
             HistoryDanger(m) if matches!(m.op,history_ops::Rewrite::Reset(_))&&!m.has_checkbox()=>l.tr("Left/Right: choose · Tab: mode · Enter: confirm · Esc: cancel · PgUp/PgDn: warnings","Влево/вправо: выбор · Tab: режим · Enter: да · Esc: отмена · PgUp/PgDn: предупреждения"),
             HistoryDanger(m) => match (m.has_checkbox(), m.has_warnings()) {
                 (false,false)=>l.tr("Left/Right: choose · Enter: confirm · Esc: cancel","Влево/вправо: выбор · Enter: подтвердить · Esc: отмена"),
@@ -234,8 +234,8 @@ impl Overlay {
                 (true,true)=>l.tr("Space: toggle · Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel","Пробел: флажок · Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена"),
             },
             RebaseEditor(..) => l.tr(
-                "Tab: preview · Ctrl+S: review and start · Esc: cancel",
-                "Tab: просмотр · Ctrl+S: проверка и запуск · Esc: отмена",
+                "Space: action · Tab: preview · Ctrl+S: review and start · Esc: cancel",
+                "Пробел: действие · Tab: просмотр · Ctrl+S: проверка и запуск · Esc: отмена",
             ),
             RewordInput(..) => l.tr(
                 "Ctrl+U: clear · Enter: review · Esc: cancel",
@@ -250,8 +250,8 @@ impl Overlay {
                 "Esc: закрыть · PgUp/PgDn: прокрутка",
             ),
             DeleteTag(..) | UndoConfirm(..) => l.tr(
-                "Esc: cancel · Left/Right: choose · Enter: confirm",
-                "Esc: отмена · Влево/вправо: выбор · Enter: подтвердить",
+                "Left/Right: choose · Enter: confirm · Esc: cancel",
+                "Влево/вправо: выбор · Enter: подтвердить · Esc: отмена",
             ),
             Menu(..)=>l.tr("Up/Down: select · Enter: run · Esc: close","Вверх/вниз: выбор · Enter: выполнить · Esc: закрыть"),
             Jump(..)=>l.tr("Enter: go · Esc: cancel","Enter: перейти · Esc: отмена"),

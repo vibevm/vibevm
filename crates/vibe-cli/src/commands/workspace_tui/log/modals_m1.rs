@@ -257,7 +257,7 @@ impl Overlay {
             RebaseEditor(m) => {
                 spec.kind = List;
                 spec.max_width = 114;
-                (title, plan, notes, help) = m.content(l, &state.keys, area.width, area.height);
+                (title, plan, notes, help) = m.content(l, area.width, area.height);
                 spec.title = &title;
                 spec.blocks.push(ListRows(
                     plan.iter()
