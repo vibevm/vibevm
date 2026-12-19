@@ -149,13 +149,12 @@ impl SourceEditor {
         self.sync_syntax_decorations();
     }
 
-    fn sync_syntax_decorations(&mut self) {
+    pub(super) fn sync_syntax_decorations(&mut self) {
+        let page = self.widget.page().enabled;
         self.widget.decorations_mut().clear();
-        self.widget
-            .decorations_mut()
-            .push(Box::new(SyntaxDecorationProvider::new(
-                self.syntax.cache_view(),
-            )));
+        self.widget.decorations_mut().push(Box::new(
+            SyntaxDecorationProvider::new(self.syntax.cache_view()).for_page(page),
+        ));
         if !self.search_ranges.is_empty() {
             self.widget
                 .decorations_mut()

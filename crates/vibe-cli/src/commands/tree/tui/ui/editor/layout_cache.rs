@@ -1,6 +1,6 @@
+#![deny(unsafe_code)]
 //! Bounded per-document cache. Call invalidate_delta after edits and invalidate_all
 //! when switching documents; a hit never reads the rope.
-#![deny(unsafe_code)]
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -24,6 +24,7 @@ struct CachedEntry {
 }
 
 pub(crate) struct LineLayoutCache {
+    pub(super) page_marks: Option<bool>,
     capacity: usize,
     entries: HashMap<usize, CachedEntry>,
     // Tick -> line, so scrolling never scans the cache to find an eviction victim.
@@ -35,6 +36,7 @@ pub(crate) struct LineLayoutCache {
 impl LineLayoutCache {
     pub(crate) fn new(capacity: usize) -> Self {
         Self {
+            page_marks: None,
             capacity: capacity.max(1),
             entries: HashMap::new(),
             recency: BTreeMap::new(),
@@ -88,6 +90,7 @@ impl LineLayoutCache {
     ) -> &LaidOutLine {
         let mut hasher = DefaultHasher::new();
         (
+            self.page_marks,
             wrap,
             max_width,
             tab_width,
@@ -113,7 +116,7 @@ impl LineLayoutCache {
             .and_modify(|entry| entry.tick = self.tick);
         let mut build = || {
             self.wrap_calls += 1;
-            LaidOutLine::build(
+            LaidOutLine::build_page(
                 &rope.line(line).to_string(),
                 spans,
                 policy,
@@ -122,6 +125,7 @@ impl LineLayoutCache {
                 max_width,
                 tab_width,
                 base_style,
+                self.page_marks,
             )
         };
         let entry = entry.or_insert_with(|| CachedEntry {

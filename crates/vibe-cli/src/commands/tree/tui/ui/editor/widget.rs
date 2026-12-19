@@ -22,7 +22,7 @@ pub(crate) enum EditorAction {
 pub(crate) struct TextEditorWidget {
     pub(super) doc: TextDocument,
     pub(super) selections: SelectionSet,
-    preferred_col: Option<usize>,
+    pub(super) preferred_col: Option<usize>,
     edit_policy: EditPolicy,
     pub(super) reveal_policy: RevealPolicy,
     pub(super) wrap_mode: WrapMode,
@@ -35,6 +35,7 @@ pub(crate) struct TextEditorWidget {
     pub(super) scroll_top: usize,
     pub(super) scroll_left: u16,
     pub(super) page_size: usize,
+    pub(super) page: super::widget_page::WidgetPage,
     pub(crate) zen_dim: bool,
     pub(super) show_gutter: bool,
     pub(super) show_right_margin: bool,
@@ -77,6 +78,7 @@ impl TextEditorWidget {
             scroll_top: 0,
             scroll_left: 0,
             page_size: 20,
+            page: Default::default(),
             zen_dim: false,
             show_gutter: true,
             show_right_margin: true,
@@ -206,6 +208,8 @@ impl TextEditorWidget {
         let Some(pos) = self.hit_test(area, x, y, theme) else {
             return false;
         };
+        self.page.goal = None;
+        self.page.scroll.mouse_click();
         let head = self.doc.line_col_to_char(pos.line, pos.col);
         let anchor = if extend {
             self.selections.primary().anchor
@@ -219,7 +223,7 @@ impl TextEditorWidget {
     pub(crate) fn drag_to(&mut self, area: Rect, x: u16, y: u16, theme: &Theme) -> bool {
         self.click_at(area, x, y, true, theme)
     }
-    fn select(&mut self, sel: Selection) {
+    pub(super) fn select(&mut self, sel: Selection) {
         let old = self.doc.char_to_line(self.selections.primary().head);
         let new = self.doc.char_to_line(sel.head);
         if self.reveal_policy == RevealPolicy::Cursor && old != new {
@@ -269,6 +273,15 @@ impl TextEditorWidget {
     pub(crate) fn handle_key(&mut self, stroke: KeyStroke) -> EditorAction {
         self.keymap
             .resolve(stroke)
+            .filter(|cmd| {
+                self.page.enabled
+                    || !matches!(cmd, EditorCommand::ToggleSpecialChars)
+                        && !(matches!(cmd, EditorCommand::ToggleWrap)
+                            && matches!(
+                                stroke.code,
+                                ratatui_crossterm::crossterm::event::KeyCode::F(5)
+                            ))
+            })
             .map_or(EditorAction::None, |cmd| self.execute(cmd))
     }
     pub(crate) fn draw(&mut self, area: Rect, theme: &Theme, buf: &mut Buffer) {
@@ -277,6 +290,13 @@ impl TextEditorWidget {
 
     pub(crate) fn execute(&mut self, cmd: EditorCommand) -> EditorAction {
         use EditorCommand::*;
+        self.page.scroll.key();
+        if !matches!(
+            cmd,
+            MoveUp | MoveDown | SelectUp | SelectDown | PageUp | PageDown
+        ) {
+            self.page.goal = None;
+        }
         if self.tracked_version != self.doc.version() {
             self.undo_targets.clear();
             self.redo_targets.clear();
@@ -294,11 +314,11 @@ impl TextEditorWidget {
             GotoLine => EditorAction::GotoLineRequested,
             ToggleMinimap => EditorAction::ToggleMinimapRequested,
             ToggleWrap => {
-                self.set_wrap_mode(match self.wrap_mode {
-                    WrapMode::None => WrapMode::Word,
-                    WrapMode::Word => WrapMode::Char,
-                    WrapMode::Char => WrapMode::None,
-                });
+                self.toggle_wrap();
+                EditorAction::None
+            }
+            ToggleSpecialChars => {
+                self.toggle_special();
                 EditorAction::None
             }
             CycleRevealPolicy => {
@@ -333,90 +353,6 @@ impl TextEditorWidget {
         self.clipboard.copy(&raw)
     }
     // A preserved CRLF is one cursor step, even in a mixed-ending file.
-    fn adjacent(&self, pos: usize, left: bool) -> usize {
-        let next = if left {
-            pos.saturating_sub(1)
-        } else {
-            (pos + 1).min(self.doc.len_chars())
-        };
-        let rope = self.doc.rope();
-        if self.doc.eol() == Eol::Mixed
-            && next > 0
-            && next < rope.len_chars()
-            && rope.char(next - 1) == '\r'
-            && rope.char(next) == '\n'
-        {
-            if left { next - 1 } else { next + 1 }
-        } else {
-            next
-        }
-    }
-    fn navigate(&mut self, cmd: EditorCommand) {
-        use EditorCommand::*;
-        let sel = self.selections.primary();
-        let (line, col) = self.doc.line_col(sel.head);
-        let len = self.doc.len_chars();
-        let preferred = self.preferred_col.take().unwrap_or(col);
-        let head = match cmd {
-            MoveLeft | SelectLeft => self.adjacent(sel.head, true),
-            MoveRight | SelectRight => self.adjacent(sel.head, false),
-            MoveWordLeft | MoveWordRight => self.word(sel.head, cmd == MoveWordLeft),
-            MoveDocStart => 0,
-            MoveDocEnd | SelectAll => len,
-            MoveLineStart | SelectLineStart => self.doc.line_to_char(line),
-            MoveLineEnd | SelectLineEnd => self.doc.line_col_to_char(line, usize::MAX),
-            MoveUp | MoveDown | SelectUp | SelectDown | PageUp | PageDown => {
-                self.preferred_col = Some(preferred);
-                let step = if matches!(cmd, PageUp | PageDown) {
-                    self.page_size
-                } else {
-                    1
-                };
-                let target = if matches!(cmd, MoveUp | SelectUp | PageUp) {
-                    line.saturating_sub(step)
-                } else {
-                    (line + step).min(self.doc.len_lines() - 1)
-                };
-                self.doc.line_col_to_char(target, preferred)
-            }
-            _ => unreachable!(),
-        };
-        let anchor = match cmd {
-            SelectAll => 0,
-            SelectLeft | SelectRight | SelectUp | SelectDown | SelectLineStart | SelectLineEnd => {
-                sel.anchor
-            }
-            _ => head,
-        };
-        self.select(Selection { anchor, head });
-        let row = self
-            .projection
-            .doc_line_to_vrow(self.doc.len_lines(), self.doc.char_to_line(head));
-        self.scroll_top = self
-            .scroll_top
-            .clamp((row + 1).saturating_sub(self.page_size), row);
-    }
-    fn word(&self, mut pos: usize, left: bool) -> usize {
-        let rope = self.doc.rope();
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
-        for want_word in [!left, left] {
-            while if left {
-                pos > 0
-            } else {
-                pos < rope.len_chars()
-            } {
-                if is_word(rope.char(pos - usize::from(left))) != want_word {
-                    break;
-                }
-                if left {
-                    pos -= 1;
-                } else {
-                    pos += 1;
-                }
-            }
-        }
-        pos
-    }
     fn edit(&mut self, cmd: EditorCommand) -> EditorAction {
         use EditorCommand::*;
         let sel = self.selections.primary();

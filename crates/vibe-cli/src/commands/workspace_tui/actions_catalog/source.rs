@@ -47,6 +47,7 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
             "Move line down",
             "Переместить строку вниз",
         ),
+        ToggleSpecialChars => ("toggle.marks", "Toggle marks", "Непечатаемые знаки"),
         ToggleWrap => (
             "toggle.wrap",
             "Toggle word wrap",

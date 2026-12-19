@@ -53,6 +53,7 @@ pub(crate) mod render;
 #[allow(dead_code)]
 pub(crate) mod widget;
 mod widget_display;
+mod widget_page;
 
 #[allow(unused_imports)]
 pub(crate) use self::{
@@ -105,3 +106,8 @@ mod w5_hooks_tests;
 #[cfg(test)]
 #[path = "w6_engine_tests.rs"]
 mod w6_engine_tests;
+
+mod page_scroll;
+#[cfg(test)]
+mod page_tests;
+mod widget_navigation;

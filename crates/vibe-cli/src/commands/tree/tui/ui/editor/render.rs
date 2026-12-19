@@ -1,7 +1,8 @@
 #![deny(unsafe_code)]
 
 use super::{
-    EditorPosition, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, wrap::VisualRow,
+    EditorPosition, RevealPolicy, TextEditorWidget, VirtualRow, WrapMode, widget_page::LineMarks,
+    wrap::VisualRow,
 };
 use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
@@ -32,8 +33,11 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
     let height = text.height;
     let status = height < area.height;
     let gutter = text.x - area.x;
-    let right = area.right() - text.right();
+    // The sheet's right padding sits between the text and the right margin.
+    let pad = w.page.sheet.unwrap_or(0).min(area.right() - text.right());
+    let right = area.right() - text.right() - pad;
     w.page_size = height.into();
+    w.follow_page(text.width, theme.tier() == Tier::T0);
     let sel = w.selections.primary();
     let (line, col) = w.doc.line_col(sel.head);
     let focus = (w.zen_dim && theme.tier() != Tier::T0).then(|| {
@@ -52,7 +56,11 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         )
     });
     // Clear only our pane, including blank gutters, continuations and space below EOF.
-    let surface = w.surface_fill.then(|| theme.surface());
+    let surface = if w.page.enabled {
+        Some(theme.page())
+    } else {
+        w.surface_fill.then(|| theme.surface())
+    };
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
             let cell = &mut buf[(x, y)];
@@ -111,6 +119,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         let start = w.doc.line_to_char(index);
         let active = active_ranges(w, index);
         let spans = w.decorations.collect_line(w.doc.rope(), index, theme);
+        let marks = w.line_marks(index, theme);
         let layout = w.layout_cache.get_or_layout(
             w.doc.rope(),
             index,
@@ -124,6 +133,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         );
 
         let cursor = (index == line).then(|| layout.raw_to_visual(col));
+        let rows = layout.rows.len();
         let left = if w.wrap_mode == WrapMode::None {
             w.scroll_left
         } else {
@@ -139,23 +149,48 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
                 let style = w
                     .gutter
                     .format_row(&row, sub, Some(line), total, theme, &mut number);
+                if w.page.enabled {
+                    number = if sub == 0 {
+                        format!("{:>width$} ", index + 1, width = usize::from(gutter - 1))
+                    } else {
+                        String::new()
+                    };
+                }
                 buf.set_stringn(area.x, y, &number, gutter.into(), style);
             }
-            if w.highlight_cursor_line && theme.tier() != Tier::T0 && index == line {
+            if !w.page.enabled
+                && w.highlight_cursor_line
+                && theme.tier() != Tier::T0
+                && index == line
+            {
                 buf.set_style(
                     Rect::new(text.x, y, text.width, 1),
                     ratatui_core::style::Style::new().bg(theme.color(Role::Surface1)),
                 );
             }
             let selected = sel.start().saturating_sub(start)..sel.end().saturating_sub(start);
-            paint_row(
-                buf,
-                Rect::new(text.x, y, text.width, 1),
-                visual,
-                left,
-                selected,
-                theme,
-            );
+            let row_rect = Rect::new(text.x, y, text.width, 1);
+            paint_row(buf, row_rect, visual, left, selected, theme, marks.as_ref());
+            if let Some(m) = &marks {
+                let end = visual.width.saturating_sub(left);
+                if sub + 1 == rows
+                    && visual.width >= left
+                    && (end < text.width || (end == text.width && pad > 0))
+                    && let Some(glyph) = m.end()
+                {
+                    buf[(text.x + end, y)].set_symbol(glyph).set_style(m.mark);
+                }
+                if sub > 0 && gutter > 0 {
+                    buf[(text.x - 1, y)]
+                        .set_symbol(m.continuation())
+                        .set_style(m.mark);
+                }
+            }
+            if w.page.sheet.is_some_and(|pad| pad > 0) && w.wrap_mode == WrapMode::None {
+                if let Some(m) = &marks {
+                    m.overflow(buf, row_rect, gutter, visual.width, left);
+                }
+            }
             if focus.as_ref().is_some_and(|r| !r.contains(&index)) {
                 crate::commands::tree::tui::theme::focus::mute(
                     buf,
@@ -166,12 +201,16 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
             if let Some((r, x)) = cursor
                 && r == sub
                 && x >= left
-                && x - left < text.width
+                && text.width > 0
+                && (x - left < text.width || w.page.enabled)
             {
-                let pos = (text.x + (x - left), y);
+                let pos = (
+                    text.x + (x - left).min(text.width - 1 + u16::from(pad > 0)),
+                    y,
+                );
                 w.last_cursor_screen = Some(pos);
                 if w.paint_caret {
-                    if theme.tier() == Tier::T0 {
+                    if theme.tier() == Tier::T0 || (w.page.enabled && theme.tier() == Tier::T1) {
                         buf[pos]
                             .modifier
                             .insert(Modifier::REVERSED | Modifier::UNDERLINED);
@@ -193,6 +232,13 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
             theme,
             buf,
         );
+    }
+    if w.page.enabled && right > 0 {
+        for y in area.y..text.bottom() {
+            for x in area.right() - right..area.right() {
+                buf[(x, y)].bg = theme.page().bg.unwrap_or_default();
+            }
+        }
     }
     if status {
         let eol = w.doc.eol().label();
@@ -216,8 +262,9 @@ fn paint_row(
     left: u16,
     selected: Range<usize>,
     theme: &Theme,
+    marks: Option<&LineMarks>,
 ) {
-    let mut column = 0usize;
+    let mut column = usize::from(row.indent);
     let left = usize::from(left);
     for cell in &row.cells {
         let at = column;
@@ -229,10 +276,10 @@ fn paint_row(
             continue;
         }
         let x = area.x + (at - left) as u16;
-        let style = if !selected.is_empty()
+        let selected_cell = !selected.is_empty()
             && selected.start < cell.raw_char_end
-            && cell.raw_char_start < selected.end
-        {
+            && cell.raw_char_start < selected.end;
+        let style = if selected_cell {
             cell.style.patch(theme.selection())
         } else {
             cell.style
@@ -248,11 +295,19 @@ fn paint_row(
         for dx in 1..cell.width {
             buf[(x + dx, area.y)].set_symbol(" ").set_style(style);
         }
+        if let Some((glyph, mark)) = marks.and_then(|m| m.cell(cell)) {
+            for (i, c) in glyph.text.chars().take(cell.width.into()).enumerate() {
+                let target = &mut buf[(x + i as u16, area.y)];
+                target.set_char(c);
+                if !selected_cell {
+                    target.set_style(mark);
+                }
+            }
+        }
     }
 }
 
 fn text_rect(w: &TextEditorWidget, area: Rect, theme: &Theme) -> Rect {
-    let total = w.doc.len_lines();
     let status = w.show_status_bar && area.height >= 2;
     let height = area.height - u16::from(status);
     let right = if w.show_right_margin {
@@ -261,14 +316,20 @@ fn text_rect(w: &TextEditorWidget, area: Rect, theme: &Theme) -> Rect {
         0
     };
     let gutter = if w.show_gutter {
-        w.gutter.width(total, theme).min(area.width - right)
+        w.gutter_width(theme).min(area.width - right)
     } else {
         0
     };
-    Rect::new(area.x + gutter, area.y, area.width - right - gutter, height)
+    let pad = w.page.sheet.unwrap_or(0).min(area.width - right - gutter);
+    Rect::new(
+        area.x + gutter,
+        area.y,
+        area.width - right - gutter - pad,
+        height,
+    )
 }
 
-fn active_ranges(w: &TextEditorWidget, index: usize) -> SmallVec<[Range<usize>; 2]> {
+pub(super) fn active_ranges(w: &TextEditorWidget, index: usize) -> SmallVec<[Range<usize>; 2]> {
     let start = w.doc.line_to_char(index);
     let end = w.doc.line_col_to_char(index, usize::MAX);
     let mut active = SmallVec::<[Range<usize>; 2]>::new();

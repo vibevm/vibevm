@@ -54,6 +54,7 @@ pub(crate) enum EditorCommand {
     LastEditLocation,
     ToggleWrap,
     ToggleMinimap,
+    ToggleSpecialChars,
     CycleRevealPolicy,
     Close,
 }

@@ -220,6 +220,7 @@ impl SourceEditor {
     }
     pub(super) fn apply_prefs(&mut self, prefs: EditorPrefs) {
         self.prefs = prefs;
+        self.widget.update_page_prefs(&prefs.page);
         self.minimap_style = match prefs.minimap_style {
             MinimapStylePref::Braille => MinimapStyle::Braille,
             MinimapStylePref::HalfBlock => MinimapStyle::HalfBlock,
@@ -292,7 +293,7 @@ impl SourceEditor {
                     Keep
                 };
             }
-            Some("toggle.wrap" | "toggle.minimap") if self.zen => return Keep,
+            Some("toggle.minimap") if self.zen => return Keep,
             Some("menu") => {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
@@ -353,14 +354,6 @@ impl SourceEditor {
             EditorAction::Edited(_) | EditorAction::None => {}
         }
         Keep
-    }
-    fn reveal_cursor(&mut self) {
-        let pos = self.position();
-        let height = usize::from(self.last_minimap_rect.height.max(1));
-        self.widget.set_scroll_top(
-            pos.scroll_top
-                .clamp((pos.line + 1).saturating_sub(height), pos.line),
-        );
     }
     fn jump(&mut self, at: usize) {
         let (line, col) = self.document().line_col(at);
@@ -439,7 +432,7 @@ impl SourceEditor {
             MouseEventKind::ScrollDown => (top + 3).min(rows - 1),
             _ => return Keep,
         };
-        self.widget.set_scroll_top(row);
+        self.widget.mouse_scroll(row);
         self.sync_syntax_viewport();
         Keep
     }
@@ -481,61 +474,14 @@ impl SourceEditor {
     pub(super) fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         self.render_live(area, buf, theme, &|_, k| k.into());
     }
-    pub(super) fn render_live(
-        &mut self,
-        area: Rect,
-        buf: &mut Buffer,
-        theme: &Theme,
-        label: &dyn Fn(&str, &str) -> String,
-    ) {
-        self.key_hits.clear();
-        let area = area.intersection(buf.area);
-        if area.is_empty() {
-            return;
-        }
-        let body = if self.zen {
-            self.draw_prompt(area, buf, theme)
-        } else {
-            self.draw_chrome(area, buf, theme, label)
-        };
-        if !self.zen {
-            self.capabilities = MinimapCapabilities {
-                area_width: area.width,
-                supports_braille: true,
-                tier: theme.tier(),
-            };
-            let margin = self.margin();
-            let width = margin.width(theme).min(body.width);
-            let first_frame = self.last_minimap_rect.height == 0;
-            self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
-            self.widget.set_right_margin(Box::new(margin));
-            let resized = self.last_body_rect.height != body.height;
-            self.last_body_rect = body;
-            if resized && !self.search_hit_lines.is_empty() {
-                self.sync_search_markers();
-            }
-            if first_frame && !self.viewport_restored {
-                self.reveal_cursor();
-            }
-            self.viewport_restored = false;
-        } else {
-            self.last_minimap_rect = Rect::default();
-            self.last_body_rect = body;
-        }
-        self.widget.draw(body, theme, buf);
-        self.sync_syntax_viewport();
-        if !self.zen {
-            chrome::fill_gaps(area, buf, theme);
-        }
-        if let Some(SourceOverlay::Menu { selected }) = self.overlay {
-            self.draw_menu(area, buf, theme, selected, label);
-        } else if let Some(SourceOverlay::LanguagePicker { selected }) = self.overlay {
-            self.draw_language_picker(area, buf, theme, selected);
-        }
-    }
 }
+#[path = "source_editor_page.rs"]
+mod page;
 #[path = "source_editor_session.rs"]
 mod session;
+#[cfg(test)]
+#[path = "source_editor_page_tests.rs"]
+mod source_editor_page_tests;
 #[cfg(test)]
 #[path = "source_editor_tests.rs"]
 mod source_editor_tests;

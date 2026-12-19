@@ -1,5 +1,5 @@
-//! Grapheme-preserving layout of one decorated logical line.
 #![deny(unsafe_code)]
+//! Grapheme-preserving layout of one decorated logical line.
 
 use std::{cmp::Reverse, collections::BTreeMap, ops::Range};
 
@@ -7,6 +7,7 @@ use ratatui_core::style::Style;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use super::super::editor_chrome::{contribution::WrapPolicy, marks::Mark, wrap_rules};
 use super::decorations::{DecorationKind, DecorationSpan, RevealPolicy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,6 +28,7 @@ pub(crate) struct VisualCell {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VisualRow {
+    pub(crate) indent: u16,
     pub(crate) cells: Vec<VisualCell>,
     pub(crate) width: u16,
 }
@@ -95,6 +97,30 @@ impl LaidOutLine {
         tab_width: u16,
         base_style: Style,
     ) -> Self {
+        Self::build_page(
+            line_text,
+            spans,
+            policy,
+            active_ranges,
+            wrap,
+            max_width,
+            tab_width,
+            base_style,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_page(
+        line_text: &str,
+        spans: &[DecorationSpan],
+        policy: RevealPolicy,
+        active_ranges: &[Range<usize>],
+        wrap: WrapMode,
+        max_width: u16,
+        tab_width: u16,
+        base_style: Style,
+        show_hidden: Option<bool>,
+    ) -> Self {
         let clean = line_text
             .strip_suffix("\r\n")
             .or_else(|| line_text.strip_suffix('\n'))
@@ -123,7 +149,20 @@ impl LaidOutLine {
         let mut skip_until = 0;
         let mut column = 0usize;
         let tab = usize::from(tab_width.max(1));
-        for g in clean.graphemes(true) {
+        // Split joined controls only when they occupy a visible cell.
+        let mut rest = clean;
+        while !rest.is_empty() {
+            let cluster = rest.graphemes(true).next().unwrap();
+            let split = if show_hidden == Some(true) {
+                cluster
+                    .char_indices()
+                    .find(|(_, c)| matches!(Mark::of(*c), Some(Mark::ZeroWidth)))
+                    .map(|(i, c)| if i == 0 { c.len_utf8() } else { i })
+            } else {
+                None
+            };
+            let (g, tail) = rest.split_at(split.unwrap_or(cluster.len()));
+            rest = tail;
             let start = offset;
             offset += g.chars().count();
             if start < skip_until {
@@ -151,7 +190,13 @@ impl LaidOutLine {
                 let spaces = tab - column % tab;
                 (" ".repeat(spaces), spaces)
             } else {
-                (g.to_owned(), g.width())
+                let width = match (show_hidden, Mark::of(g.chars().next().unwrap())) {
+                    (Some(_), Some(Mark::Control(_))) => 2,
+                    (Some(_), Some(Mark::Bidi))
+                    | (Some(true), Some(Mark::ZeroWidth | Mark::SoftHyphen)) => 1,
+                    _ => g.width(),
+                };
+                (g.to_owned(), width)
             };
             cells.push(VisualCell {
                 grapheme,
@@ -163,14 +208,18 @@ impl LaidOutLine {
             column += width;
         }
         Self {
-            rows: wrap_cells(cells, wrap, max_width.max(1)),
+            rows: if show_hidden.is_some() && wrap == WrapMode::Word {
+                code_rows(cells, max_width.max(1), tab_width)
+            } else {
+                wrap_cells(cells, wrap, max_width.max(1))
+            },
             raw_char_len,
         }
     }
 
     pub(crate) fn raw_to_visual(&self, raw_char: usize) -> (usize, u16) {
         for (index, row) in self.rows.iter().enumerate() {
-            let mut x = 0u16;
+            let mut x = row.indent;
             for cell in &row.cells {
                 if raw_char < cell.raw_char_end {
                     return (index, x);
@@ -185,7 +234,7 @@ impl LaidOutLine {
     pub(crate) fn visual_to_raw(&self, row: usize, col: u16) -> usize {
         let last = self.rows.len() - 1;
         let cells = &self.rows[row.min(last)].cells;
-        let mut x = 0usize;
+        let mut x = usize::from(self.rows[row.min(last)].indent);
         for cell in cells {
             if usize::from(col) < x + usize::from(cell.width.max(1)) {
                 return cell.raw_char_start;
@@ -203,7 +252,11 @@ impl LaidOutLine {
 fn wrap_cells(cells: Vec<VisualCell>, mode: WrapMode, limit: u16) -> Vec<VisualRow> {
     if mode == WrapMode::None {
         let width = cells.iter().fold(0u16, |w, c| w.saturating_add(c.width));
-        return vec![VisualRow { cells, width }];
+        return vec![VisualRow {
+            cells,
+            width,
+            indent: 0,
+        }];
     }
     let mut rows = Vec::new();
     let mut row = VisualRow::default();
@@ -219,6 +272,7 @@ fn wrap_cells(cells: Vec<VisualCell>, mode: WrapMode, limit: u16) -> Vec<VisualR
                 rows.push(row);
                 row = VisualRow {
                     cells: suffix,
+                    indent: 0,
                     width: remaining,
                 };
             } else {
@@ -232,5 +286,66 @@ fn wrap_cells(cells: Vec<VisualCell>, mode: WrapMode, limit: u16) -> Vec<VisualR
         row.cells.push(cell);
     }
     rows.push(row);
+    rows
+}
+
+// The break stream has display widths, but keeps glue and discretionary
+// breaks. Its byte boundaries map back to whole cells, never into a tab.
+fn code_rows(cells: Vec<VisualCell>, width: u16, tab: u16) -> Vec<VisualRow> {
+    if cells.is_empty() {
+        return vec![VisualRow::default()];
+    }
+    let leading = cells
+        .iter()
+        .take_while(|c| c.grapheme.starts_with(" "))
+        .fold(0u16, |n, c| n.saturating_add(c.width));
+    let policy = WrapPolicy::Code {
+        continuation_indent: leading.saturating_add(tab).min(width / 2),
+    };
+    let mut stream = String::new();
+    let mut ends = Vec::with_capacity(cells.len());
+    for c in &cells {
+        let ch = c.grapheme.chars().next().unwrap();
+        match Mark::of(ch) {
+            Some(Mark::Bidi) => stream.push('X'),
+            // A single wide grapheme prevents splitting the two-cell caret label.
+            Some(Mark::Control(_)) => stream.push('\u{3000}'),
+            Some(Mark::ZeroWidth) if c.width > 0 => {
+                stream.push_str(if wrap_rules::is_no_break(ch) {
+                    "\u{a0}"
+                } else {
+                    "!"
+                })
+            }
+            Some(Mark::SoftHyphen) if c.width > 0 => stream.push_str("-"),
+            _ => stream.push_str(&c.grapheme),
+        }
+        ends.push(stream.len());
+    }
+    let mut rows = Vec::new();
+    let mut cells = cells.into_iter();
+    let mut start = 0;
+    let mut index = 0;
+    while start < stream.len() {
+        let br = wrap_rules::next_row(&stream[start..], width.into(), policy, !rows.is_empty());
+        let mut row = VisualRow {
+            indent: br.indent as u16,
+            width: br.indent as u16,
+            ..Default::default()
+        };
+        let end = start + br.end;
+        while start < end {
+            let mut cell = cells.next().unwrap();
+            start = ends[index];
+            index += 1;
+            if start == end && (br.hyphen || (start < stream.len() && cell.grapheme == "\u{ad}")) {
+                cell.grapheme = "-".into();
+                cell.width = 1;
+            }
+            row.width = row.width.saturating_add(cell.width);
+            row.cells.push(cell);
+        }
+        rows.push(row);
+    }
     rows
 }
