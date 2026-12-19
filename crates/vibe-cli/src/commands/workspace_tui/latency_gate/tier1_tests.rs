@@ -409,6 +409,7 @@ fn tier1_viewer_2mib_down_and_diff_viewer_paging() {
     assert!(!app.files.captures(), "Esc must close Viewer modal");
     let _ = measure_event_and_frame(&mut term, &down, &mut app);
     app.files.open_diff_for_selected_pair();
+    app.files.wait_diff();
     assert!(app.files.captures(), "DiffViewer modal must capture input");
     let _ = measure_frame(&mut term, &mut app);
     let pgdn = Event::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));

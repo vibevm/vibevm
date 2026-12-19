@@ -1,13 +1,11 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
 use super::{ChangesMode, ChangesOverlayAction, ChangesProviderState};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use vibe_wt::{
-    RepoContext,
-    git_client::{self, RevisionSource},
-};
+use vibe_wt::git_client;
 
 impl ChangesProviderState {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> ChangesOverlayAction {
@@ -54,6 +52,16 @@ impl ChangesProviderState {
             }
             self.cursor = 0;
             return ChangesOverlayAction::Continue;
+        }
+        if let Some(p) = &mut self.diff_preview {
+            if key.code == KeyCode::Tab {
+                p.focused = !p.focused;
+                return ChangesOverlayAction::Continue;
+            }
+            if p.focused && !matches!(key.code, KeyCode::Esc | KeyCode::Char('r' | 'd')) {
+                p.key(key);
+                return ChangesOverlayAction::Continue;
+            }
         }
         let visible = self.visible_rows();
         self.cursor = self.cursor.min(visible.len().saturating_sub(1));
@@ -150,27 +158,6 @@ impl ChangesProviderState {
             _ => {}
         }
         ChangesOverlayAction::Continue
-    }
-
-    fn open_diff(&mut self, path: &str) {
-        match RepoContext::discover(&self.worktree_root).and_then(|repo| {
-            git_client::build_diff_view(
-                &repo,
-                &self.worktree_root,
-                path,
-                RevisionSource::Worktree,
-                self.reveal_secrets,
-            )
-        }) {
-            Ok(diff) => {
-                self.diff_preview = Some(diff);
-                self.error = None;
-            }
-            Err(e) => {
-                self.error = Some(e.to_string());
-                self.reveal_secrets = false;
-            }
-        }
     }
 }
 

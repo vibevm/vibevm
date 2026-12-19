@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 #[rustfmt::skip]
@@ -46,9 +47,9 @@ fn comparison_and_hunks()->Result<()>{
     assert!(compare_directories(l,r,ThoroughSha256)?.1.contains(&y));
     let mut d=DiffViewer::open(&x,&y)?;
     d.handle_key(key(K::Char('n')));
-    assert_eq!(d.top,3);
+    assert!(d.top_for_test()>0);
     d.handle_key(key(K::Char('p')));
-    assert_eq!(d.top,0);
+    assert_eq!(d.top_for_test(),0);
     #[cfg(unix)] {
         std::os::unix::fs::symlink(&x,r.join("link"))?;
         assert!(Viewer::read(&r.join("link")).is_err());

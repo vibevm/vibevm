@@ -315,6 +315,8 @@ fn viewers(report: &mut Report, root: &Path) {
                 frame.elapsed = start.elapsed();
                 assert!(app.files.captures());
                 let m = if let Some(code) = code {
+                    app.files.wait_diff();
+                    measure_frame(&mut term, &mut app);
                     measure_event_and_frame(&mut term, &key(code), &mut app)
                 } else {
                     EventFrameMetrics {

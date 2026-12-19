@@ -1,0 +1,374 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::tree::tui::ui::{diff::*, system::panel::Panel};
+use ratatui_crossterm::crossterm::event::{KeyModifiers as M, MouseButton, MouseEvent};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Arc,
+};
+use vibe_wt::{WtEnv, git_client as git};
+#[path = "viewer_diff_revert.rs"]
+mod revert;
+#[cfg(test)]
+#[path = "viewer_diff_tests.rs"]
+mod tests;
+#[derive(Clone)]
+pub enum DiffSideSpec {
+    File(PathBuf),
+    Revision {
+        worktree_root: PathBuf,
+        rev: String,
+        rel_path: String,
+        label: String,
+    },
+}
+impl DiffSideSpec {
+    fn label(&self) -> String {
+        match self {
+            Self::File(p) => sanitize(&p.to_string_lossy()),
+            Self::Revision { label, .. } => sanitize(label),
+        }
+    }
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(p) => p,
+            Self::Revision { rel_path, .. } => Path::new(rel_path),
+        }
+    }
+    fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
+        match self {
+            Self::File(p) => {
+                let (root, name) = parts(p)?;
+                git::read_worktree_file_bounded(root, name, limit)?
+            }
+            Self::Revision {
+                worktree_root,
+                rev,
+                rel_path,
+                ..
+            } => git::read_revision_blob_bounded(worktree_root, rev, rel_path, limit)?,
+        }
+        .ok_or_else(|| anyhow::anyhow!("Missing file: {}", self.label()))
+    }
+}
+fn parts(p: &Path) -> Result<(&Path, &str)> {
+    let root = p
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Ok((
+        root,
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| anyhow::anyhow!("Invalid file name"))?,
+    ))
+}
+type Bytes = Arc<(Vec<u8>, Vec<u8>)>;
+struct Loaded {
+    view: DiffViewState,
+    bytes: Bytes,
+    writable: bool,
+}
+fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded> {
+    let limit = if show {
+        HARD_DIFF_MAX_BYTES
+    } else {
+        DEFAULT_DIFF_MAX_BYTES
+    };
+    let a = pair[0].read(limit)?;
+    let b = pair[1].read(limit)?;
+    let size = a.total_bytes.max(b.total_bytes);
+    let source = if a.truncated || b.truncated {
+        DiffLimitState::TooLarge {
+            bytes: size as usize,
+            lines: 0,
+            hard_capped: size > HARD_DIFF_MAX_BYTES as u64,
+        }
+    } else if let (Ok(l), Ok(r)) = (std::str::from_utf8(&a.bytes), std::str::from_utf8(&b.bytes)) {
+        DiffDocument::compare(l, r, prefs.whitespace, show)
+    } else {
+        DiffLimitState::Binary
+    };
+    let writable = matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
+    let view = DiffViewState::new(source, prefs, Some(pair[1].path()));
+    Ok(Loaded {
+        view,
+        bytes: Arc::new((a.bytes, b.bytes)),
+        writable,
+    })
+}
+pub struct PairViewer {
+    pair: [DiffSideSpec; 2],
+    view: RefCell<DiffViewState>,
+    bytes: Bytes,
+    writable: bool,
+    rx: Option<mpsc::Receiver<Result<Loaded>>>,
+    show: bool,
+    notice: Option<String>,
+    lang: Cell<UiLang>,
+    edit: Option<(PathBuf, Option<usize>)>,
+    prompt: Option<revert::Prompt>,
+    env: WtEnv,
+}
+impl PairViewer {
+    pub fn start_pair(left: DiffSideSpec, right: DiffSideSpec, prefs: DiffPrefs) -> Self {
+        let mut this = Self {
+            pair: [left, right],
+            view: RefCell::new(DiffViewState::new(
+                DiffLimitState::Loading(String::new()),
+                prefs,
+                None,
+            )),
+            bytes: Default::default(),
+            writable: false,
+            rx: None,
+            show: false,
+            notice: None,
+            lang: Cell::new(UiLang::En),
+            edit: None,
+            prompt: None,
+            env: WtEnv::from_process(),
+        };
+        this.reload();
+        this
+    }
+    fn reload(&mut self) {
+        let prefs = self.view.get_mut().prefs;
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        let pair = self.pair.clone();
+        let show = self.show;
+        self.bytes = Default::default();
+        self.writable = false;
+        *self.view.get_mut() = DiffViewState::new(
+            DiffLimitState::Loading(self.lang.get().tr("Loading…", "Загрузка…").into()),
+            prefs,
+            None,
+        );
+        std::thread::spawn(move || {
+            let _ = tx.send(load(&pair, prefs, show));
+        });
+    }
+    pub fn busy(&self) -> bool {
+        self.rx.is_some()
+    }
+    pub fn poll(&mut self) -> bool {
+        let Some(rx) = &self.rx else { return false };
+        let result = match rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(e) => Err(e.into()),
+        };
+        self.rx = None;
+        match result {
+            Ok(data) => {
+                *self.view.get_mut() = data.view;
+                self.bytes = data.bytes;
+                self.writable = data.writable;
+            }
+            Err(e) => {
+                let v = self.view.get_mut();
+                *v = DiffViewState::new(
+                    DiffLimitState::Empty(sanitize(&e.to_string())),
+                    v.prefs,
+                    None,
+                );
+            }
+        }
+        true
+    }
+    #[cfg(test)]
+    pub fn wait_ready(&mut self) {
+        let start = std::time::Instant::now();
+        while self.busy() {
+            assert!(start.elapsed().as_secs() < 10);
+            self.poll();
+            std::thread::yield_now();
+        }
+    }
+    #[cfg(test)]
+    pub fn open(l: &Path, r: &Path) -> Result<Self> {
+        let mut d = Self::start_pair(
+            DiffSideSpec::File(l.into()),
+            DiffSideSpec::File(r.into()),
+            Default::default(),
+        );
+        d.wait_ready();
+        let v = d.view.get_mut();
+        if let DiffLimitState::Empty(s) = v.source() {
+            anyhow::bail!("{s}")
+        };
+        v.set_viewport(Rect::new(0, 0, 78, 20));
+        Ok(d)
+    }
+    #[cfg(test)]
+    pub(in crate::commands::workspace_tui::file_manager) fn top_for_test(&self) -> usize {
+        self.view.borrow().cursor
+    }
+    pub fn take_edit(&mut self) -> Option<(PathBuf, Option<usize>)> {
+        self.edit.take()
+    }
+    pub fn handle_key(&mut self, k: KeyEvent) -> bool {
+        if self.prompt.is_some() {
+            self.prompt_key(k);
+            return false;
+        }
+        if k.modifiers.intersects(M::ALT | M::CONTROL) {
+            return false;
+        }
+        self.notice = None;
+        let l = self.lang.get();
+        let v = self.view.get_mut();
+        match k.code {
+            K::Esc | K::F(10) | K::Char('q') => return true,
+            K::Char('e' | 'u' | 'U') | K::F(8) if !self.writable => {
+                self.notice = Some(
+                    l.tr(
+                        "Right side is not writable",
+                        "Правая сторона недоступна для записи",
+                    )
+                    .into(),
+                )
+            }
+            K::Char('e') => {
+                self.edit = Some((self.pair[1].path().to_owned(), v.current_right_line()))
+            }
+            K::Char('u' | 'U') | K::F(8) => self.revert(k.code),
+            K::Down | K::Char('j') => v.down(),
+            K::Up | K::Char('k') => v.up(),
+            K::Home => v.home(),
+            K::End => v.end(),
+            K::PageDown => v.page_down(),
+            K::PageUp => v.page_up(),
+            K::Right | K::Char('l') => v.pan_right(),
+            K::Left | K::Char('h') => v.pan_left(),
+            K::Char('v') => self.notice = v.toggle_mode(0, false, l),
+            K::Char('w') => v.toggle_word_diff(),
+            K::Char('W') if self.rx.is_none() => {
+                v.prefs.whitespace = v.next_whitespace();
+                self.reload();
+            }
+            K::Enter
+                if matches!(
+                    v.source(),
+                    DiffLimitState::TooLarge {
+                        hard_capped: false,
+                        ..
+                    }
+                ) =>
+            {
+                self.show = true;
+                self.reload();
+            }
+            K::Char('z') | K::Enter => {
+                v.toggle_fold();
+            }
+            K::Char('Z' | 'f') | K::F(2) => v.toggle_all_folds(),
+            K::Char('+') => v.adjust_context(1),
+            K::Char('-') => v.adjust_context(-1),
+            K::F(7) if k.modifiers.contains(M::SHIFT) => {
+                v.prev_hunk();
+            }
+            K::F(6) | K::Char('[' | 'p') => {
+                v.prev_hunk();
+            }
+            K::F(7) | K::Char(']' | 'n') => {
+                v.next_hunk();
+            }
+            _ => {}
+        }
+        false
+    }
+    pub fn mouse(&mut self, m: MouseEvent) -> bool {
+        if self.prompt.is_some() {
+            return true;
+        }
+        let v = self.view.get_mut();
+        match m.kind {
+            MouseEventKind::ScrollUp => v.wheel(-3),
+            MouseEventKind::ScrollDown => v.wheel(3),
+            MouseEventKind::Down(MouseButton::Left) => match v.click(m.column, m.row) {
+                None => return false,
+                Some(DiffHit::ShowAnyway) => {
+                    self.show = true;
+                    self.reload();
+                }
+                _ => {}
+            },
+            _ => return false,
+        }
+        true
+    }
+    pub fn draw(&self, a: Rect, b: &mut Buffer, t: &Theme, h: &mut HitMap, l: UiLang) {
+        if a.is_empty() {
+            return;
+        }
+        self.lang.set(l);
+        let title = format!("{} → {}", self.pair[0].label(), self.pair[1].label());
+        let mut inner = Panel::paint(
+            Rect {
+                height: a.height - 1,
+                ..a
+            },
+            &title,
+            true,
+            t,
+            b,
+        );
+        let mut v = self.view.borrow_mut();
+        if !inner.is_empty() {
+            let mode = if DiffLayout::for_width(inner.width, v.prefs.view_mode).split() {
+                l.tr("Side-by-side", "Рядом")
+            } else {
+                l.tr("Unified", "Единый")
+            };
+            let words = if v.prefs.word_diff {
+                l.tr("on", "вкл")
+            } else {
+                l.tr("off", "выкл")
+            };
+            let spaces = match v.prefs.whitespace {
+                WhitespaceMode::None => l.tr("exact", "точно"),
+                WhitespaceMode::Trailing => l.tr("trailing", "концевые"),
+                WhitespaceMode::All => l.tr("all", "все"),
+                WhitespaceMode::BlankLines => l.tr("blank lines", "пустые строки"),
+            };
+            let actions = if self.writable {
+                l.tr("e: edit · u/U: revert", "e: правка · u/U: откат")
+            } else {
+                l.tr("Read only", "Только чтение")
+            };
+            let status = format!(
+                "v: {mode} · w: {words} · W: {spaces} · ± {} · {actions}",
+                v.prefs.context_lines
+            );
+            b.set_stringn(
+                inner.x,
+                inner.y,
+                self.notice.as_ref().unwrap_or(&status),
+                inner.width as usize,
+                t.text(),
+            );
+            inner.y += 1;
+            inner.height -= 1;
+        }
+        v.draw(inner, true, l, t, b);
+        bar(
+            a,
+            b,
+            t,
+            h,
+            l,
+            [
+                ("2", l.tr("Folds", "Складки")),
+                ("6", l.tr("Prev", "Назад")),
+                ("7", l.tr("Next", "Далее")),
+                ("8", l.tr("Revert file", "Откат файла")),
+                ("10", l.tr("Close", "Закрыть")),
+            ],
+        );
+        if let Some(p) = &self.prompt {
+            p.draw(a, t, b, l);
+        }
+    }
+}

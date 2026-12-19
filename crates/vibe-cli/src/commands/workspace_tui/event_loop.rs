@@ -245,6 +245,7 @@ pub(super) fn poll_tick(app: &mut WorkspaceApp) -> bool {
                 polled
             }
         }
+        Screen::Worktrees => app.worktrees.poll(),
         Screen::Commit => app.commit.poll(),
         Screen::Branches => {
             let polled = app.branches.poll();

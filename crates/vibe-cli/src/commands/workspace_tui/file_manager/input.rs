@@ -56,6 +56,11 @@ impl FileManagerWidget {
             return None;
         }
         if let Event::Mouse(m) = event {
+            if let Modal::Diff(d) = &mut self.modal
+                && d.mouse(*m)
+            {
+                return None;
+            }
             if matches!(
                 m.kind,
                 MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
@@ -63,15 +68,6 @@ impl FileManagerWidget {
                 match &mut self.modal {
                     Modal::Viewer(v) => {
                         v.wheel(m.kind);
-                        return None;
-                    }
-                    Modal::Diff(d) => {
-                        let code = if m.kind == MouseEventKind::ScrollUp {
-                            K::Up
-                        } else {
-                            K::Down
-                        };
-                        d.handle_key(KeyEvent::new(code, M::NONE));
                         return None;
                     }
                     _ => {}
@@ -257,6 +253,8 @@ impl FileManagerWidget {
             Modal::Diff(d) => {
                 if d.handle_key(*k) {
                     self.modal = Modal::None;
+                } else if let Some((path, line)) = d.take_edit() {
+                    return Some(A::EditFile(path, line));
                 }
                 return None;
             }

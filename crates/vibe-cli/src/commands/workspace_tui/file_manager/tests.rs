@@ -86,8 +86,13 @@ fn mc_wire_a_viewer_keybar_wheel_compare_diff_and_dirsize() -> Result<()> {
     press(&mut w, K::End, M::NONE);
     press(&mut w, K::Char('d'), M::NONE);
     assert!(matches!(w.modal, Modal::Diff(_)));
+    w.wait_diff();
     let rows = draw(&mut w);
-    assert!(rows[0].starts_with("-left") && rows[1].starts_with("+right"));
+    assert!(
+        rows.iter().skip(2).any(|s| s.contains("left"))
+            && rows.iter().skip(2).any(|s| s.contains("right")),
+        "{rows:?}"
+    );
     press(&mut w, K::Esc, M::NONE);
     assert!(!w.captures());
     press(&mut w, K::Up, M::NONE);

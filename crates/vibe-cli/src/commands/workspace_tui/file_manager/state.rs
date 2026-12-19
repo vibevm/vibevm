@@ -53,5 +53,5 @@ pub(super) enum Modal {
     Archive(viewer::viewer_archive::ArchiveBrowser),
     Find(viewer::viewer_find::FindFileModal),
     Viewer(viewer::Viewer),
-    Diff(viewer::viewer_diff::DiffViewer),
+    Diff(DiffViewer),
 }

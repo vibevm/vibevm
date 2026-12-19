@@ -1,0 +1,175 @@
+#![deny(unsafe_code)]
+use super::*;
+fn fixture(a: &str, b: &str) -> (tempfile::TempDir, PairViewer) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let left = root.join("left.rs");
+    let right = root.join("right.rs");
+    fs::write(&left, a).unwrap();
+    fs::write(&right, b).unwrap();
+    let mut d = PairViewer::start_pair(
+        DiffSideSpec::File(left),
+        DiffSideSpec::File(right),
+        DiffPrefs {
+            view_mode: DiffViewMode::Unified,
+            ..Default::default()
+        },
+    );
+    assert!(d.busy());
+    d.env = WtEnv::empty();
+    d.env.xdg_data_home = Some(root.join("history"));
+    d.env.config_path = Some(root.join("prefs.toml"));
+    fs::write(root.join("prefs.toml"), "[history]\nenabled = true\n").unwrap();
+    d.wait_ready();
+    (dir, d)
+}
+fn press(d: &mut PairViewer, k: K) {
+    d.handle_key(KeyEvent::new(k, M::NONE));
+}
+fn paint(d: &PairViewer, width: u16) -> String {
+    let a = Rect::new(0, 0, width, 24);
+    let mut b = Buffer::empty(a);
+    d.draw(
+        a,
+        &mut b,
+        &Theme::default(),
+        &mut HitMap::default(),
+        UiLang::En,
+    );
+    b.content.iter().map(|c| c.symbol()).collect()
+}
+#[test]
+fn async_limits() {
+    let (_dir, mut d) = fixture("a", &"b".repeat(DEFAULT_DIFF_MAX_BYTES + 1));
+    assert!(matches!(
+        d.view.borrow().source(),
+        DiffLimitState::TooLarge {
+            hard_capped: false,
+            ..
+        }
+    ));
+    press(&mut d, K::Enter);
+    d.wait_ready();
+    assert!(d.view.borrow().document().is_some());
+}
+#[test]
+fn navigation_modes_folds_and_edit() {
+    let common = "common\n".repeat(30);
+    let (dir, mut d) = fixture(&format!("a\n{common}x"), &format!("b\n{common}y"));
+    paint(&d, 80);
+    press(&mut d, K::Char('v'));
+    assert!(paint(&d, 80).contains("needs 80 cols"));
+    paint(&d, 120);
+    press(&mut d, K::Char('v'));
+    assert!(d.view.borrow().layout.split());
+    press(&mut d, K::Char('w'));
+    assert!(!d.view.borrow().prefs.word_diff);
+    press(&mut d, K::Char(']'));
+    assert!(d.top_for_test() > 0);
+    press(&mut d, K::Char('['));
+    assert_eq!(d.top_for_test(), 0);
+    press(&mut d, K::Char('e'));
+    assert_eq!(d.take_edit(), Some((dir.path().join("right.rs"), Some(1))));
+    let n = d.view.borrow().projection.rows.len();
+    let fold = d
+        .view
+        .borrow()
+        .projection
+        .rows
+        .iter()
+        .position(|r| matches!(r, DiffRow::Fold { .. }))
+        .unwrap();
+    d.view.get_mut().cursor = fold;
+    press(&mut d, K::Char('z'));
+    assert!(d.view.borrow().projection.rows.len() > n);
+    press(&mut d, K::Char('W'));
+    d.wait_ready();
+    assert_eq!(d.view.borrow().prefs.whitespace, WhitespaceMode::Trailing);
+}
+#[test]
+fn disabled_history_requires_explicit_consent() {
+    let (dir, mut d) = fixture("a", "b");
+    fs::write(dir.path().join("prefs.toml"), "[history]\nenabled=false\n").unwrap();
+    let path = dir.path().join("right.rs");
+    for k in [K::Char('u'), K::F(8)] {
+        press(&mut d, k);
+        assert_eq!(d.prompt.as_ref().unwrap().kind, ModalKind::Danger);
+        press(&mut d, K::Enter);
+        assert_eq!(fs::read(&path).unwrap(), b"b");
+    }
+    press(&mut d, K::Down);
+    press(&mut d, K::Char('U'));
+    assert_eq!(d.prompt.as_ref().unwrap().kind, ModalKind::Danger);
+    press(&mut d, K::Tab);
+    press(&mut d, K::Enter);
+    d.wait_ready();
+    assert_eq!(fs::read(path).unwrap(), b"a");
+}
+#[test]
+fn failed_capture_preserves_file() {
+    let (dir, mut d) = fixture("a", "b");
+    fs::write(dir.path().join("history"), "occupied").unwrap();
+    press(&mut d, K::Char('u'));
+    assert_eq!(d.prompt.as_ref().unwrap().kind, ModalKind::Message);
+    assert!(paint(&d, 120).contains("[ Close ]"));
+    assert_eq!(fs::read(dir.path().join("right.rs")).unwrap(), b"b");
+}
+#[test]
+fn reversible_line_and_whole_file() {
+    let (dir, mut d) = fixture("a\r\nb", "c\r\nd");
+    let path = dir.path().join("right.rs");
+    press(&mut d, K::Down);
+    press(&mut d, K::Char('U'));
+    d.wait_ready();
+    assert_eq!(fs::read(&path).unwrap(), b"a\r\nd");
+    assert!(dir.path().join("history").is_dir());
+    press(&mut d, K::F(8));
+    assert_eq!(d.prompt.as_ref().unwrap().kind, ModalKind::Danger);
+    press(&mut d, K::Tab);
+    press(&mut d, K::Enter);
+    d.wait_ready();
+    assert_eq!(fs::read(path).unwrap(), b"a\r\nb");
+}
+
+#[test]
+fn revision_pair_is_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    git(&["init", "-q"]);
+    for value in ["before", "after"] {
+        fs::write(root.join("file.rs"), value).unwrap();
+        git(&["add", "file.rs"]);
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            value,
+        ]);
+    }
+    let rev = |name: &str| DiffSideSpec::Revision {
+        worktree_root: root.into(),
+        rev: name.into(),
+        rel_path: "file.rs".into(),
+        label: name.into(),
+    };
+    let mut d = PairViewer::start_pair(rev("HEAD~1"), rev("HEAD"), Default::default());
+    d.wait_ready();
+    assert!(d.view.borrow().document().is_some());
+    for k in [K::Char('e'), K::Char('u'), K::F(8)] {
+        press(&mut d, k);
+        assert!(d.prompt.is_none() && d.take_edit().is_none() && d.notice.is_some());
+    }
+}

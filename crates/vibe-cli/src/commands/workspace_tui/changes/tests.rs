@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -181,6 +182,7 @@ fn p4b1_diff_preview_masks_env_secrets_by_default_and_reveals_on_r() {
     assert_eq!(masked.matches("Hidden:").count(), 1);
     assert!(!masked.contains("Protected content") && !masked.contains("Content hidden"));
     press(&mut state, KeyCode::Char('r'));
+    state.poll_diff_ready_for_test();
     assert!(state.reveal_secrets);
     assert!(paint(&state).contains("xyz-999"));
     assert!(matches!(
@@ -546,6 +548,7 @@ fn g1a_changes_overlay_renders_pure_russian_without_english_chrome() {
         press(&mut state, KeyCode::Esc);
         focus(&mut state, "notes/a");
         press(&mut state, KeyCode::Char('d'));
+        state.poll_diff_ready_for_test();
         let view = check(&state);
         assert!(view.contains("Рабочее дерево") && view.contains("verbatim English content"));
         press(&mut state, KeyCode::Esc);

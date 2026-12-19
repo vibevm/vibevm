@@ -1,9 +1,10 @@
+#![deny(unsafe_code)]
 //! Compare directory nodes and same-named regular file pairs.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use viewer::viewer_diff::{CompareMode, DiffViewer, compare_directories};
+use viewer::viewer_diff::{CompareMode, compare_directories};
 impl FileManagerWidget {
     pub(crate) fn open_compare_pair(&mut self, left: PathBuf, right: PathBuf, mode: CompareMode) {
         if !self.retarget_dual(left, right) {
@@ -54,9 +55,10 @@ impl FileManagerWidget {
         } else {
             (opposite.as_path(), path.as_path())
         };
-        match DiffViewer::open(pair.0, pair.1) {
-            Ok(diff) => self.modal = Modal::Diff(diff),
-            Err(e) => self.status = e.to_string(),
-        }
+        self.modal = Modal::Diff(PairViewer::start_pair(
+            DiffSideSpec::File(pair.0.into()),
+            DiffSideSpec::File(pair.1.into()),
+            Default::default(),
+        ));
     }
 }

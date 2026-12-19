@@ -17,7 +17,7 @@ use ratatui_core::{
     widgets::Widget,
 };
 use ratatui_widgets::paragraph::Paragraph;
-use vibe_wt::git_client::{CheckState, DiffLineKind, RevisionSource};
+use vibe_wt::git_client::CheckState;
 
 impl ChangesProviderState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
@@ -84,10 +84,10 @@ impl ChangesProviderState {
                 panes[1],
                 &format!(
                     "{} · {}",
-                    lang.tr("Diff", "Различия"),
+                    lang.tr("Diff · Worktree", "Различия · Рабочее дерево"),
                     safe_text(&diff.rel_path)
                 ),
-                false,
+                diff.focused,
                 theme,
                 buf,
             );
@@ -113,53 +113,11 @@ impl ChangesProviderState {
                     theme.warning(),
                 ));
             }
-            if diff.is_binary && !diff.is_secret_masked {
-                lines.push(Line::styled(
-                    lang.tr("Binary file", "Двоичный файл"),
-                    theme.dim(),
-                ));
+            if diff.is_secret_masked {
+                Paragraph::new(lines).render(content, buf);
+            } else {
+                diff.draw(content, buf, theme, lang);
             }
-            for hunk in diff.hunks.iter().filter(|_| !diff.is_secret_masked) {
-                let header = if hunk.header == format!("{:?}", diff.source) {
-                    match &diff.source {
-                        RevisionSource::Worktree => lang.tr("Worktree", "Рабочее дерево").into(),
-                        RevisionSource::Index => lang.tr("Index", "Индекс").into(),
-                        RevisionSource::Head => lang.tr("Head", "Текущий коммит").into(),
-                        RevisionSource::Shelf(id) => {
-                            format!("{}: {}", lang.tr("Shelf", "Полка"), safe_text(id))
-                        }
-                    }
-                } else {
-                    safe_text(&hunk.header)
-                };
-                lines.push(Line::styled(
-                    truncate_tail(&header, content.width as usize, theme.tier()),
-                    theme.dim(),
-                ));
-                for line in &hunk.lines {
-                    let style = match line.kind {
-                        DiffLineKind::Added => theme.success(),
-                        DiffLineKind::Removed => theme.danger(),
-                        DiffLineKind::Masked => theme.warning(),
-                        _ => theme.text(),
-                    };
-                    // Explicit reveal permits credential content, never terminal controls.
-                    // Filenames and UI messages still use the credential-safe sanitizer.
-                    let content = if self.reveal_secrets {
-                        line.text.chars().filter(|c| !c.is_control()).collect()
-                    } else {
-                        safe_text(&line.text)
-                    };
-                    lines.push(Line::styled(content, style));
-                }
-            }
-            if diff.truncated && !diff.is_secret_masked {
-                lines.push(Line::styled(
-                    lang.tr("[preview truncated]", "[просмотр сокращён]"),
-                    theme.warning(),
-                ));
-            }
-            Paragraph::new(lines).render(content, buf);
         }
         text(
             areas[1],

@@ -366,3 +366,14 @@ impl WorkspaceApp {
         self.sync_embedded();
     }
 }
+
+impl Worktrees {
+    pub(super) fn poll(&mut self) -> bool {
+        self.commit_modal.as_mut().is_some_and(|p| p.poll())
+            | self
+                .dialog
+                .as_mut()
+                .and_then(|d| d.carry_picker.as_mut())
+                .is_some_and(|p| p.poll())
+    }
+}

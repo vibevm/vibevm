@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
+mod diff_job;
 mod input;
 mod render;
 #[cfg(test)]
@@ -15,7 +16,7 @@ use std::{
 };
 use vibe_wt::{
     RepoContext, WtResult,
-    git_client::{self, ChangeKind, DiffView, SelectionSet},
+    git_client::{self, ChangeKind, SelectionSet},
 };
 
 pub(crate) enum ChangesMode {
@@ -59,7 +60,7 @@ pub(crate) struct ChangesProviderState {
     pub cursor: usize,
     pub filter: String,
     pub filter_active: bool,
-    pub diff_preview: Option<DiffView>,
+    pub diff_preview: Option<diff_job::Preview>,
     pub reveal_secrets: bool,
     pub commit_message: Option<String>,
     pub error: Option<String>,
@@ -67,6 +68,12 @@ pub(crate) struct ChangesProviderState {
 
 impl ChangesProviderState {
     fn hint(&self, lang: UiLang) -> &'static str {
+        if self.diff_preview.as_ref().is_some_and(|p| p.focused) {
+            return lang.tr(
+                "Tab: tree · v: view · w: words · z: fold · Esc: close",
+                "Tab: дерево · v: вид · w: слова · z: свернуть · Esc: закрыть",
+            );
+        }
         match self.mode {
             ChangesMode::CarryOutsideGit { .. } => {
                 lang.tr("Space: check · d: diff · a: all · n: none · Enter: confirm · Esc: cancel",

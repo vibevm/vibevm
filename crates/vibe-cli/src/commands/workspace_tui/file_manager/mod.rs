@@ -1,5 +1,5 @@
-//! File browsing state, independent of the enclosing terminal and shell.
 #![deny(unsafe_code)]
+//! File browsing state, independent of the enclosing terminal and shell.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod compare_nodes;
 mod dialog;
@@ -17,6 +17,7 @@ mod panel_view;
 mod panelize;
 mod render;
 mod viewer;
+pub(crate) use viewer::viewer_diff::{DiffSideSpec, DiffViewer, PairViewer};
 #[cfg(test)]
 mod w3_local_history_tests;
 use super::{
@@ -177,6 +178,7 @@ impl FileManagerWidget {
             || self.op.is_some()
             || self.compare.is_some()
             || matches!(self.modal, Modal::Loading(_))
+            || matches!(&self.modal,Modal::Diff(d) if d.busy())
     }
     pub(crate) fn retarget_left(&mut self, dir: PathBuf) -> bool {
         if self.is_busy() {
@@ -344,7 +346,18 @@ impl FileManagerWidget {
             let _ = tx.send(ops::run_shell_command_with_sink(&cwd, &cmd, sink.as_ref()));
         });
     }
+    #[cfg(test)]
+    pub(crate) fn wait_diff(&mut self) {
+        if let Modal::Diff(d) = &mut self.modal {
+            d.wait_ready();
+        }
+    }
     pub fn tick(&mut self) -> bool {
+        if let Modal::Diff(d) = &mut self.modal
+            && d.poll()
+        {
+            return true;
+        }
         let mut changed = false;
         if let Modal::Viewer(v) = &mut self.modal {
             changed = v.poll_scan();
