@@ -405,13 +405,9 @@ impl Overlay {
                         .collect(),
                 ));
             }
-            Diff(s, i) => {
+            GitOutput(s, i) => {
                 spec.kind = Message;
-                spec.title = if state.last_remote_error_output.as_ref() == Some(s) {
-                    l.tr("Git output", "Вывод Git")
-                } else {
-                    l.tr("Commit Diff", "Изменения коммита")
-                };
+                spec.title = l.tr("Git output", "Вывод Git");
                 spec.max_width = 120;
                 spec.blocks.push(Paragraph(s));
                 scroll = *i;
@@ -455,7 +451,7 @@ impl Overlay {
             }
         }
         let layout = Modal::paint_scrolled(area, &spec, scroll, t, b);
-        if matches!(self, Diff(..)) {
+        if matches!(self, GitOutput(..)) {
             state.diff_rows.set(layout.total_rows);
         }
     }

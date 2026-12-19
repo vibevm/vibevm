@@ -126,6 +126,9 @@ fn relative(now: i64, ts: i64, w: u16, l: UiLang) -> String {
 }
 impl LogScreenState {
     pub(crate) fn draw(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+        if let Some(diff) = &self.diff {
+            return diff.draw(r, b, t, l);
+        }
         let mut g = Geometry {
             width: r.width,
             height: r.height,

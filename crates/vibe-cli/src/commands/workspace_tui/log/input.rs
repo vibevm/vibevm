@@ -167,8 +167,11 @@ impl LogScreenState {
                 ids.reverse();
                 Request::Revert(ids)
             }
-            Working => Request::DiffCommitVsWt(id),
-            Compare if ids.len() == 2 => Request::DiffTwoCommits(ids.remove(0), ids.remove(0)),
+            Working => return self.start_diff(ComparisonKind::DiffCommitVsWt(id)),
+            Compare if ids.len() == 2 => {
+                return self
+                    .start_diff(ComparisonKind::DiffTwoCommits(ids.remove(0), ids.remove(0)));
+            }
             Reset => Request::InspectRewriteSafety(Rewrite::Reset(id)),
             Drop => Request::InspectRewriteSafety(Rewrite::DropSelected(ids)),
             Reword => Request::InspectRewriteSafety(Rewrite::Reword(id)),
@@ -219,7 +222,7 @@ impl LogScreenState {
                     self.focus = Details;
                     self.select(self.cursor);
                 }
-                Details => return self.open_file(),
+                Details => self.commit_diff(),
             },
             (K::F(4), M::NONE) => return self.open_file(),
             (K::Char('b'), M::NONE) => {
@@ -235,7 +238,7 @@ impl LogScreenState {
                 self.overlay = self
                     .last_remote_error_output
                     .clone()
-                    .map(|text| Overlay::Diff(text, 0))
+                    .map(|text| Overlay::GitOutput(text, 0))
             }
             (K::Char('/'), M::NONE) => self.overlay = Some(Overlay::filter(&self.filter)),
             (K::Char('g'), M::CONTROL) => self.overlay = Some(Overlay::Jump(String::new())),
@@ -282,15 +285,11 @@ impl LogScreenState {
                     self.say("No tag selected", "Не выбран тег");
                 }
             }
-            (K::F(3), M::NONE) if self.marks.len() == 2 => {
+            (K::F(3), M::NONE) if self.focus != Details && self.marks.len() == 2 => {
                 self.history(modals::History::Compare, selector)
             }
             (K::F(3), M::NONE) => {
-                if let Some(oid) = self.oid() {
-                    self.enqueue(Request::LoadCommitDiff(oid.into()));
-                } else {
-                    self.say("No commit selected", "Не выбран коммит");
-                }
+                self.commit_diff();
             }
             (K::Char('z'), M::CONTROL) => self.enqueue(Request::PreviewUndo),
             (K::Char('r'), M::CONTROL) => self.reload(),
@@ -306,6 +305,9 @@ impl LogScreenState {
         LogAction::Handled
     }
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, l: UiLang) -> LogAction {
+        if self.diff.is_some() {
+            return self.diff_event(event, selector, l);
+        }
         if self.comparison.active() {
             match event {
                 Event::Mouse(m) => self.comparison.mouse(*m),

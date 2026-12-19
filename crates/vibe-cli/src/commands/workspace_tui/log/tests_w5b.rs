@@ -369,14 +369,14 @@ fn diffs_and_history_keymap() {
     for k in [K::Char(' '), K::Down, K::Char(' '), K::F(3)] {
         key(&mut s, k);
     }
-    wait(&mut s, |s| s.captures());
-    assert!(log(&s).contains("+hello"));
+    wait(&mut s, |s| s.diff_ready());
+    assert!(log(&s).contains("hello"));
     key(&mut s, K::Esc);
     key(&mut s, K::Home);
     std::fs::write(p.join("src/a"), "dirty\n").unwrap();
     s.history(modals::History::Working, false);
-    wait(&mut s, |s| s.captures());
-    assert!(log(&s).contains("+dirty"));
+    wait(&mut s, |s| s.diff_ready());
+    assert!(log(&s).contains("dirty"));
 }
 
 #[test]

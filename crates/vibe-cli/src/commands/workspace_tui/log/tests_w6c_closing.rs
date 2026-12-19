@@ -118,7 +118,7 @@ fn remote_error_diagnostics_cover_causes_and_v_opens_redacted_details() {
     let raw = s.last_remote_error_output.clone().unwrap();
     assert!(raw.contains("fatal:") && !raw.contains("hidden"), "{raw}");
     key(&mut s, K::Char('v'));
-    assert!(matches!(&s.overlay,Some(Overlay::Diff(text,0)) if text==&raw));
+    assert!(matches!(&s.overlay,Some(Overlay::GitOutput(text,0)) if text==&raw));
     check(&s, &["fatal:"]);
     key(&mut s, K::Esc);
     s.invalidate_remote();

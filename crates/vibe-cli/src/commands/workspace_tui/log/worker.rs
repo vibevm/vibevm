@@ -5,11 +5,7 @@ specmark::scope!(
 );
 use super::*;
 use history_ops::{HistoryDangerModal, Rewrite};
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    sync::mpsc,
-};
+use std::{process::Command, sync::mpsc};
 use vibe_wt::{WtResult, git_client as git, replay_core::*};
 
 pub(super) enum Request {
@@ -31,11 +27,8 @@ pub(super) enum Request {
     ContinueRebase,
     AbortRebase,
     RecoverRebase,
-    DiffTwoCommits(String, String),
-    DiffCommitVsWt(String),
     LoadDetails(String),
     JumpRef(String),
-    LoadCommitDiff(String),
     CreateTag {
         name: String,
         target_oid: String,
@@ -84,7 +77,6 @@ pub(super) enum Reply {
     Done,
     Details(CommitDetails),
     Jump(String),
-    Diff(String),
     Preview(String, String),
     Changed(String, String),
     Error(&'static str, &'static str),
@@ -149,12 +141,6 @@ impl LogWorker {
                             send(Reply::Done);
                             continue;
                         }
-                        Request::DiffTwoCommits(a, b) => {
-                            git::diff_two_commits(root, &a, &b).map(diff)
-                        }
-                        Request::DiffCommitVsWt(a) => {
-                            git::diff_commit_vs_worktree(root, &a).map(diff)
-                        }
                         Request::InspectRewriteSafety(op) => {
                             vibe_wt::git::audit::without_preview_writes(|| {
                                 history_ops::prepare(root, op, None)
@@ -195,17 +181,6 @@ impl LogWorker {
                         Request::JumpRef(q) => {
                             error = Reply::Error("Commit not found", "Коммит не найден");
                             git::resolve_commit_ref(root, &q).map(Reply::Jump)
-                        }
-                        Request::LoadCommitDiff(oid) => {
-                            vibe_wt::git::audit::without_preview_writes(|| {
-                                Ok(match patch(root, &oid) {
-                                    Some(text) => Reply::Diff(text),
-                                    None => Reply::Error(
-                                        "Cannot load diff",
-                                        "Не удалось загрузить изменения",
-                                    ),
-                                })
-                            })
                         }
                         Request::CreateTag {
                             name,
@@ -336,43 +311,6 @@ pub(super) fn stream(
     .map_err(|e| e.to_string())?;
     Ok(())
 }
-fn patch(root: &Path, oid: &str) -> Option<String> {
-    const LIMIT: u64 = 256 * 1024;
-    let mut child = Command::new("git")
-        .current_dir(root)
-        .args([
-            "--no-optional-locks",
-            "show",
-            "--format=",
-            "--patch",
-            "--stat",
-            "--no-ext-diff",
-            "--no-textconv",
-            oid,
-            "--",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut bytes = Vec::new();
-    let read = child.stdout.take()?.take(LIMIT + 1).read_to_end(&mut bytes);
-    let truncated = bytes.len() > LIMIT as usize;
-    if truncated || read.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait().ok()?;
-    read.ok()?;
-    if truncated {
-        bytes.truncate(LIMIT as usize);
-        bytes.extend_from_slice(b"\n...");
-    } else if !status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 pub(super) fn session(root: &Path) -> WtResult<Option<InteractiveRebaseState>> {
     match read_interactive_rebase_state(root)? {
         Some(s) => rebase_modal::owned(root, s),
@@ -434,16 +372,6 @@ fn verify(root: &Path, onto: &str, expected: &RewriteSafetyReport) -> WtResult<(
         });
     }
     Ok(())
-}
-fn diff(report: git::CommitDiffReport) -> Reply {
-    Reply::Diff(
-        report
-            .files
-            .into_iter()
-            .map(|f| f.patch)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
 }
 fn history(r: git::HistoryOpReport, n: usize, pick: bool) -> Reply {
     let (en, ru) = if pick {

@@ -6,6 +6,8 @@ specmark::scope!(
 mod bindings;
 mod cache;
 mod details_render;
+mod diff_modal;
+use diff_modal::ComparisonKind;
 pub(crate) mod graph;
 mod history_ops;
 mod input;
@@ -121,6 +123,7 @@ pub(crate) struct LogScreenState {
     rebase_place_badge: Option<String>,
     rebase_state: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     overlay: Option<Overlay>,
+    diff: Option<Box<diff_modal::LogDiff>>,
     notice: Option<(String, String)>,
     geometry: Cell<Geometry>,
 }
@@ -149,7 +152,7 @@ impl LogScreenState {
         self.open_commit = false;
     }
     pub(crate) fn captures(&self) -> bool {
-        self.comparison.active() || self.overlay.is_some()
+        self.diff.is_some() || self.comparison.active() || self.overlay.is_some()
     }
     pub(crate) fn worktree_root(&self) -> Option<&Path> {
         self.root.as_deref()
@@ -233,6 +236,7 @@ impl LogScreenState {
         self.file = 0;
         self.scroll = 0;
         self.overlay = None;
+        self.diff = None;
         self.notice = None;
         self.streaming = true;
         let mut g = self.geometry.get();
@@ -325,6 +329,7 @@ impl LogScreenState {
         let old = self.now_epoch_secs;
         self.update_clock();
         let mut changed = self.comparison.poll() || old / 60 != self.now_epoch_secs / 60;
+        changed |= self.diff.as_mut().is_some_and(|d| d.poll());
         for _ in 0..8 {
             let Some((generation, r)) = self.worker.as_ref().and_then(|w| w.rx.try_recv().ok())
             else {
@@ -497,11 +502,6 @@ impl LogScreenState {
                         "Commit filtered out or not loaded",
                         "Коммит отфильтрован или не загружен",
                     );
-                }
-            }
-            Reply::Diff(text) => {
-                if self.overlay.is_none() {
-                    self.overlay = Some(Overlay::Diff(text, 0));
                 }
             }
             Reply::Preview(id, summary) => {

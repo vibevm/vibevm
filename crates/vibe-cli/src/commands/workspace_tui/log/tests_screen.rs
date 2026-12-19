@@ -202,8 +202,8 @@ fn compose_filters_jump_and_patch() {
         wait(&mut s, |s| s.cursor == i);
     }
     key(&mut s, K::F(3));
-    wait(&mut s, |s| s.captures());
-    assert!(matches!(&s.overlay,Some(Overlay::Diff(text,_)) if text.contains("+hello")));
+    wait(&mut s, |s| s.diff_ready());
+    assert!(snapshot(&s, 120, 36, En, Tier::T3).contains("hello"));
 }
 fn confirm(s: &mut LogScreenState) {
     key(s, K::Right);

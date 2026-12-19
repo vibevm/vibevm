@@ -17,7 +17,7 @@ pub(super) enum Overlay {
     DeleteTag(String, String, bool),
     UndoConfirm(String, String, bool),
     Menu(usize),
-    Diff(String, usize),
+    GitOutput(String, usize),
 }
 #[derive(Clone, Copy)]
 pub(super) enum History {
@@ -190,7 +190,7 @@ impl LogScreenState {
                     return;
                 }
             }
-            Diff(text, i) => {
+            GitOutput(text, i) => {
                 if enter {
                     return;
                 }
@@ -245,7 +245,7 @@ impl Overlay {
                 "Enter: apply · Esc: cancel · Ctrl+U: clear · Tab: field · Space: family",
                 "Enter: применить · Esc: отмена · Ctrl+U: сброс · Tab: поле · Space: семья",
             ),
-            Diff(..) => l.tr(
+            GitOutput(..) => l.tr(
                 "Esc: close · PgUp/PgDn: scroll",
                 "Esc: закрыть · PgUp/PgDn: прокрутка",
             ),

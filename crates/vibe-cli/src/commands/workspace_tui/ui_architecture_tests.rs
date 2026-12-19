@@ -12,9 +12,7 @@ use syn::{
 type Counts = BTreeMap<&'static str, usize>;
 
 // Delete entries as their renderers migrate; remove the table in Wave 5.
-const RAW_DIFF_MIGRATION_PENDING: &[&str] = &[
-    "log/worker.rs", // Wave 4
-];
+const RAW_DIFF_MIGRATION_PENDING: &[&str] = &[];
 fn owned(path: &str, rule: &str) -> bool {
     if rule == "RAW_DIFF" {
         return path.starts_with("src/commands/tree/tui/ui/diff/")
