@@ -1,13 +1,13 @@
+#![deny(unsafe_code)]
 //! Read-only merge review shared by the Places and Branches panels.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::changes::plural_files;
+use super::modal_ui::*;
 use super::{actions::*, *};
-use crate::commands::tree::tui::ui::Window;
 use anyhow::{Context, ensure};
-use ratatui_core::{text::Line, widgets::Widget};
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
+
 use std::path::Path;
 use vibe_wt::{
     RepoContext,
@@ -256,13 +256,21 @@ impl MergeModalModel {
         }
     }
     pub(crate) fn target_row(&self) -> String {
+        self.target_row_lang(UiLang::En)
+    }
+    fn target_row_lang(&self, l: UiLang) -> String {
         self.target_options
             .iter()
             .enumerate()
             .map(|(i, o)| {
                 let (kind, name) = match o {
-                    MergeTargetOption::PlaceParent(s) => ("parent of this worktree", s),
-                    MergeTargetOption::BranchParent(s) => ("parent of the branch", s),
+                    MergeTargetOption::PlaceParent(s) => (
+                        l.tr("parent of this worktree", "родитель рабочего дерева"),
+                        s,
+                    ),
+                    MergeTargetOption::BranchParent(s) => {
+                        (l.tr("parent of the branch", "родитель ветки"), s)
+                    }
                 };
                 format!(
                     "({}) {name} — {kind}",
@@ -304,20 +312,38 @@ pub(super) fn draw_merge_modal(
     buf: &mut Buffer,
     theme: &Theme,
     error: Option<&str>,
+    l: UiLang,
 ) {
     let mut rows = vec![
-        format!("From:        {}", m.source_label),
-        format!("Into:        {}", m.selected_target()),
+        format!("{}: {}", l.tr("From", "Откуда"), m.source_label),
+        format!("{}: {}", l.tr("Into", "Куда"), m.selected_target()),
     ];
     if m.target_options.len() > 1 {
-        rows.push("The worktree and the branch have different parents".into());
-        rows.extend(m.target_row().lines().map(str::to_owned));
+        rows.push(
+            l.tr(
+                "The worktree and the branch have different parents",
+                "У рабочего дерева и ветки разные родители",
+            )
+            .into(),
+        );
+        rows.extend(m.target_row_lang(l).lines().map(str::to_owned));
     }
-    rows.push(m.target_impact_summary.clone());
+    rows.push(match l {
+        UiLang::Ru => {
+            if let Some(path) = &m.target_worktree_path {
+                format!("Файлы будут обновлены: {}", path.display())
+            } else {
+                "Целевая ветка не открыта, её история обновится".into()
+            }
+        }
+        _ => m.target_impact_summary.clone(),
+    });
     if m.batch_items.is_empty() {
         rows.push(format!(
-            "Outside Git: {}",
+            "{}: {}",
+            l.tr("Outside Git", "Вне Git"),
             outside_git_row(
+                l,
                 m.outside_git_count,
                 m.carry_paths.len(),
                 m.keep_worktree || m.keep_reason.is_some(),
@@ -326,8 +352,13 @@ pub(super) fn draw_merge_modal(
         ));
     } else {
         rows.push(format!(
-            "Batch merge: {} marked worktrees (sequential, independent failures skipped)",
-            m.batch_items.len()
+            "{}: {} {}",
+            l.tr("Batch merge", "Групповое слияние"),
+            m.batch_items.len(),
+            l.tr(
+                "marked worktrees (sequential, independent failures skipped)",
+                "отмеченных деревьев (по очереди, ошибки пропускаются)"
+            )
         ));
         for item in &m.batch_items {
             if let Some(model) = m
@@ -341,8 +372,10 @@ pub(super) fn draw_merge_modal(
                     item.target.as_deref().unwrap_or("default")
                 ));
                 rows.push(format!(
-                    "Outside Git: {}",
+                    "{}: {}",
+                    l.tr("Outside Git", "Вне Git"),
                     outside_git_row(
+                        l,
                         model.outside_git_count,
                         item.carry_paths.len(),
                         item.keep || model.keep_reason.is_some(),
@@ -350,16 +383,19 @@ pub(super) fn draw_merge_modal(
                     )
                 ));
                 rows.push(format!(
-                    "After merge: branch {} deleted · worktree {}",
+                    "{} {} {} · {} {}",
+                    l.tr("After merge: branch", "После слияния: ветка"),
                     model.source_branch,
+                    l.tr("deleted", "удаляется"),
+                    l.tr("worktree", "дерево"),
                     if item.keep || model.keep_reason.is_some() {
-                        "kept"
+                        l.tr("kept", "сохраняется")
                     } else {
-                        "removed"
+                        l.tr("removed", "удаляется")
                     }
                 ));
                 if model.target_options.len() > 1 {
-                    rows.extend(model.target_row().lines().map(str::to_owned));
+                    rows.extend(model.target_row_lang(l).lines().map(str::to_owned));
                 }
             }
         }
@@ -370,26 +406,88 @@ pub(super) fn draw_merge_modal(
     if m.batch_items.is_empty() {
         let retained = m.keep_worktree || m.keep_reason.is_some();
         rows.push(format!(
-            "After merge: branch {} deleted · worktree {}",
+            "{} {} {} · {} {}",
+            l.tr("After merge: branch", "После слияния: ветка"),
             m.source_branch,
-            if retained { "kept" } else { "removed" }
+            l.tr("deleted", "удаляется"),
+            l.tr("worktree", "дерево"),
+            if retained {
+                l.tr("kept", "сохраняется")
+            } else {
+                l.tr("removed", "удаляется")
+            }
         ));
         if let Some(reason) = &m.keep_reason {
-            rows.push(format!("Worktree kept: {reason}"));
+            rows.push(format!(
+                "{}: {}",
+                l.tr("Worktree kept", "Дерево сохраняется"),
+                match reason.as_str() {
+                    "primary worktree" => l.tr("primary worktree", "основное дерево"),
+                    "has living children" => l.tr("has living children", "есть потомки"),
+                    _ => reason,
+                }
+            ));
         }
     }
-    rows.push(if m.batch_items.is_empty() {
-        "[ Merge ]   [ Cancel ]".into()
+    let action = if m.batch_items.is_empty() {
+        l.tr("Merge", "Слить ветки").into()
     } else {
-        format!("[ Merge {} items ]   [ Cancel ]", m.batch_items.len())
-    });
-    rows.push("Left/Right: target · Tab: keep · Enter: merge · Esc: cancel".into());
+        format!(
+            "{} {} {}",
+            l.tr("Merge", "Слить"),
+            m.batch_items.len(),
+            l.tr("items", "деревьев")
+        )
+    };
+    let body = rows
+        .iter()
+        .map(|s| repos::safe_text(s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut blocks = vec![ModalBlock::Paragraph(&body)];
     if let Some(e) = error {
-        rows.push(e.into());
+        blocks.insert(0, ModalBlock::Warning(e));
     }
-    draw_rows(rows, area, buf, theme);
+    let mut dialog = spec(
+        l,
+        ModalKind::Confirm,
+        l.tr("Merge", "Слияние"),
+        blocks,
+        &action,
+        true,
+    );
+    if m.target_options.len() > 1 {
+        dialog
+            .hint_entries
+            .push(hint("←/→", l.tr("Target", "Цель")));
+    }
+    dialog
+        .hint_entries
+        .push(hint("Tab", l.tr("Keep worktree", "Сохранить дерево")));
+    Modal::paint(area, &dialog, theme, buf);
 }
-fn outside_git_row(count: usize, selected: usize, retained: bool, picker: bool) -> String {
+fn outside_git_row(
+    l: UiLang,
+    count: usize,
+    selected: usize,
+    retained: bool,
+    picker: bool,
+) -> String {
+    if l == UiLang::Ru {
+        return format!(
+            "Отличий: {count}, к переносу: {selected}; остальные {}{}",
+            if retained {
+                "останутся в исходном дереве"
+            } else {
+                "попадут в корзину"
+            },
+            if picker && count > 0 {
+                " · c: выбрать файлы"
+            } else {
+                ""
+            }
+        );
+    }
     let mut text = if selected == 0 {
         let fate = if retained {
             " (they stay in the source worktree)"
@@ -412,57 +510,27 @@ fn outside_git_row(count: usize, selected: usize, retained: bool, picker: bool) 
             }
         )
     };
-    if picker {
+    if picker && count > 0 {
         text.push_str(" · c: choose files");
     }
     text
 }
 pub(crate) fn draw_rows(rows: Vec<String>, area: Rect, buf: &mut Buffer, theme: &Theme) {
-    let width = area.width.min(120);
-    let cells = usize::from(width.saturating_sub(2)).max(1);
-    let height = area.height.min(
-        (rows
-            .iter()
-            .map(|s| {
-                ratatui_core::text::Line::raw(s)
-                    .width()
-                    .max(1)
-                    .div_ceil(cells)
-            })
-            .sum::<usize>()
-            + 3) as u16,
+    let body = rows
+        .iter()
+        .filter(|s| !s.starts_with("[ ") || !s.contains("[ Cancel ]"))
+        .map(|s| repos::safe_text(s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let dialog = spec(
+        UiLang::En,
+        ModalKind::Confirm,
+        "Merge",
+        vec![ModalBlock::Paragraph(&body)],
+        "Merge",
+        true,
     );
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(" Merge ", theme.title()),
-        width,
-        height,
-        theme,
-    );
-    let lines = rows
-        .into_iter()
-        .map(|s| {
-            let safe = repos::safe_text(&s);
-            let text = if !s.chars().any(char::is_control)
-                && safe == s.split_whitespace().collect::<Vec<_>>().join(" ")
-            {
-                s
-            } else {
-                safe
-            };
-            if (text.starts_with("[ ") || text.starts_with("[< ")) && text.contains("   [ Cancel ]")
-            {
-                Line::raw(text).centered()
-            } else {
-                Line::raw(text)
-            }
-        })
-        .collect::<Vec<_>>();
-    Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .style(theme.modal_surface())
-        .render(inner, buf);
+    Modal::paint(area, &dialog, theme, buf);
 }
 
 #[cfg(test)]

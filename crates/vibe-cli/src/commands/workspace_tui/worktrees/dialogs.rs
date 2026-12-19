@@ -1,15 +1,11 @@
+#![deny(unsafe_code)]
 //! Modal consent is local UI state, not Git force or hook approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::super::changes::{ChangesOverlayAction, ChangesProviderState};
+use super::modal_ui::*;
 use super::{actions::*, *};
-use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome, Window};
-use ratatui_core::{text::Line, widgets::Widget};
+use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use ratatui_crossterm::crossterm::event::KeyEventKind;
-use ratatui_widgets::{
-    clear::Clear,
-    paragraph::{Paragraph, Wrap},
-};
-
 enum Page {
     Edit,
     Choose,
@@ -319,162 +315,177 @@ impl WorkspaceApp {
     }
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
         if let Some((_, _, modal)) = &self.worktrees.subtree_modal {
-            modal.draw(area, buf, &self.theme);
+            modal.draw_localized(area, buf, &self.theme, self.lang);
             return;
         }
         if let Some(picker) = &self.worktrees.commit_modal {
-            Clear.render(area, buf);
-            picker.draw(area, buf, &self.theme, self.lang);
+            super::modal_ui::picker(area, buf, &self.theme, self.lang, picker);
             return;
         }
         if self.worktrees.overlay.is_some() {
             self.draw_slot_overlay(area, buf);
             return;
         }
-        if let Some((branch, err)) = &self.worktrees.selector_prompt {
-            let w = area.width.min(76);
-            let h = area.height.min(8);
-            let inner = Window::centered(
-                area,
-                buf,
-                Line::styled(" New worktree for agent ", self.theme.title()),
-                w,
-                h,
-                &self.theme,
+        let l = self.lang;
+        let invalid = l.tr(
+            "Enter a valid literal branch name",
+            "Введите допустимое имя ветки",
+        );
+        if let Some((branch, _)) = &self.worktrees.selector_prompt {
+            let enabled =
+                branch.trim().is_empty() || vibe_wt::is_valid_literal_branch_name(branch.trim());
+            let mut blocks = vec![field(
+                l.tr("Branch", "Ветка"),
+                branch,
+                l.tr("Automatic name", "Автоматическое имя"),
+            )];
+            if !enabled {
+                blocks.push(ModalBlock::Warning(invalid));
+            }
+            let dialog = spec(
+                l,
+                ModalKind::Form,
+                l.tr("New worktree for agent", "Новое рабочее дерево для агента"),
+                blocks,
+                l.tr("Create and launch", "Создать и запустить"),
+                enabled,
             );
-            Paragraph::new(format!(
-                "Branch (empty = auto petname): {branch}_\nEnter: Create & launch   Esc: Cancel\n{}",
-                err.as_deref().unwrap_or("")
-            ))
-            .wrap(Wrap { trim: false })
-            .style(self.theme.modal_surface())
-            .render(inner, buf);
+            Modal::paint(area, &dialog, &self.theme, buf);
             return;
         }
         let Some(d) = &self.worktrees.dialog else {
             return;
         };
         if let Some(picker) = &d.carry_picker {
-            Clear.render(area, buf);
-            picker.draw(area, buf, &self.theme, self.lang);
+            super::modal_ui::picker(area, buf, &self.theme, self.lang, picker);
             return;
         }
         if let Some(m) = &d.merge_modal {
-            merge_modal::draw_merge_modal(m, area, buf, &self.theme, d.error.as_deref());
+            merge_modal::draw_merge_modal(m, area, buf, &self.theme, d.error.as_deref(), l);
             return;
         }
         let path = repos::safe_text(&d.job.target.canonical_path.display().to_string());
-        let op = match &d.job.operation {
+        let mut blocks = vec![ModalBlock::Paragraph(&path)];
+        let summary;
+        let branch;
+        let mut dialog = match &d.job.operation {
             Operation::Create {
                 branch,
                 child,
                 no_stash,
-            } => format!(
-                "Branch: {branch}\nTab: {}   F2: {}",
-                if *child { "Child" } else { "Independent" },
-                if *no_stash {
-                    "--no-stash"
-                } else {
-                    "Dirty transfer"
+            } => {
+                let valid = vibe_wt::is_valid_literal_branch_name(branch);
+                blocks.push(field(
+                    l.tr("Branch", "Ветка"),
+                    branch,
+                    l.tr("New branch name", "Имя новой ветки"),
+                ));
+                if !valid {
+                    blocks.push(ModalBlock::Warning(invalid));
                 }
-            ),
-            Operation::Merge { target, keep, .. } => format!(
-                "{} -> {} @ {}\nTab: {}",
-                d.job
-                    .target
-                    .expected_branch
-                    .as_deref()
-                    .unwrap_or("detached"),
-                target,
-                d.job.target.expected_target_oid.as_deref().unwrap_or("?"),
-                if *keep {
-                    "Keep source"
-                } else {
-                    "Remove source"
-                }
-            ),
-            Operation::MergeBatch(items) => format!("Batch merge: {} worktrees", items.len()),
-            Operation::PurgeNow => "Permanent purge; cannot undo".into(),
-            Operation::Remove(mode) => {
-                format!("Remove ({mode:?}); {} descendants", d.job.descendants.len())
+                summary = format!(
+                    "Tab: {} · F2: {}",
+                    if *child {
+                        l.tr("Child", "Дочернее")
+                    } else {
+                        l.tr("Independent", "Независимое")
+                    },
+                    if *no_stash {
+                        "--no-stash"
+                    } else {
+                        l.tr("Transfer changes", "Перенос изменений")
+                    }
+                );
+                blocks.push(ModalBlock::Note(&summary));
+                spec(
+                    l,
+                    ModalKind::Form,
+                    l.tr("New worktree", "Новое рабочее дерево"),
+                    blocks,
+                    l.tr("Create worktree", "Создать дерево"),
+                    valid,
+                )
             }
+            Operation::Remove(_) if matches!(d.page, Page::Choose) => {
+                blocks.push(ModalBlock::Paragraph(l.tr(
+                    "r: Reparent children\ns: Remove entire subtree",
+                    "r: Сменить родителя потомков\ns: Удалить всё поддерево",
+                )));
+                spec(
+                    l,
+                    ModalKind::Message,
+                    l.tr("Choose removal mode", "Способ удаления"),
+                    blocks,
+                    l.tr("Cancel", "Отмена"),
+                    true,
+                )
+            }
+            Operation::PurgeNow => {
+                branch = format!(
+                    "{}: {}",
+                    l.tr("Branch", "Ветка"),
+                    repos::safe_text(
+                        d.job
+                            .target
+                            .expected_branch
+                            .as_deref()
+                            .unwrap_or("detached")
+                    )
+                );
+                blocks.insert(0, ModalBlock::Paragraph(&branch));
+                blocks.push(ModalBlock::Warning(l.tr(
+                    "Permanent purge; cannot undo",
+                    "Удаление навсегда; отменить нельзя",
+                )));
+                spec(
+                    l,
+                    ModalKind::Danger,
+                    l.tr(
+                        "Purge worktree permanently?",
+                        "Удалить рабочее дерево навсегда?",
+                    ),
+                    blocks,
+                    l.tr("Purge permanently", "Удалить навсегда"),
+                    true,
+                )
+            }
+            Operation::Remove(mode) => {
+                summary = format!(
+                    "{} · {}: {}",
+                    match mode {
+                        Removal::Recursive => l.tr("Remove subtree", "Удалить поддерево"),
+                        Removal::Reparent => l.tr("Reparent children", "Сменить родителя"),
+                        _ => l.tr("Move to trash", "В корзину"),
+                    },
+                    l.tr("Descendants", "Потомки"),
+                    d.job.descendants.len()
+                );
+                blocks.push(ModalBlock::Warning(&summary));
+                spec(
+                    l,
+                    ModalKind::Danger,
+                    l.tr("Remove worktree?", "Удалить рабочее дерево?"),
+                    blocks,
+                    l.tr("Remove worktree", "Удалить дерево"),
+                    true,
+                )
+            }
+            _ => spec(
+                l,
+                ModalKind::Confirm,
+                l.tr("Merge", "Слияние"),
+                blocks,
+                l.tr("Merge branches", "Слить ветки"),
+                true,
+            ),
         };
         if let Page::Danger(state) = &d.page {
-            let purge = matches!(d.job.operation, Operation::PurgeNow);
-            let headline = if purge {
-                self.lang.tr(
-                    "Purge worktree permanently?",
-                    "Удалить рабочее дерево навсегда?",
-                )
-            } else if matches!(d.job.operation, Operation::Remove(_)) {
-                self.lang.tr("Remove worktree?", "Удалить рабочее дерево?")
-            } else {
-                self.lang
-                    .tr("Confirm worktree action", "Подтвердите действие")
-            };
-            let summary = if purge {
-                vec![
-                    format!(
-                        "Branch: {}",
-                        repos::safe_text(
-                            d.job
-                                .target
-                                .expected_branch
-                                .as_deref()
-                                .unwrap_or("detached")
-                        )
-                    ),
-                    format!("Path: {path}"),
-                    self.lang
-                        .tr(
-                            "Permanent purge; cannot undo",
-                            "Удаление навсегда; отменить нельзя",
-                        )
-                        .into(),
-                ]
-            } else {
-                vec![path, op]
-            };
-            let mut modal = DangerModal::new(
-                headline,
-                summary,
-                self.lang.tr(
-                    "Git safety checks remain enabled",
-                    "Проверки безопасности Git остаются включены",
-                ),
-                self.lang,
-            );
-            if purge {
-                modal = modal.with_buttons(
-                    self.lang.tr("[ Cancel ]", "[ Отмена ]"),
-                    self.lang
-                        .tr("[ Purge permanently ]", "[ Удалить навсегда ]"),
-                );
-            }
-            modal.render(area, buf, &self.theme, state);
-            return;
+            dialog.focused_button = usize::from(state.confirmed_selected);
+            dialog.blocks.push(ModalBlock::Note(l.tr(
+                "Git safety checks remain enabled",
+                "Проверки безопасности Git остаются включены",
+            )));
         }
-        let w = area.width.min(84);
-        let h = area.height.min(10);
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(" Worktree action ", self.theme.title()),
-            w,
-            h,
-            &self.theme,
-        );
-        let hint = if matches!(d.page, Page::Choose) {
-            "Enter/Esc: Cancel   r: Reparent children   s: Recursive subtree"
-        } else {
-            "Enter: Continue   Esc: Cancel"
-        };
-        Paragraph::new(format!(
-            "{path}\n{op}\n{hint}\n{}",
-            d.error.as_deref().unwrap_or("")
-        ))
-        .wrap(Wrap { trim: false })
-        .style(self.theme.modal_surface())
-        .render(inner, buf);
+        Modal::paint(area, &dialog, &self.theme, buf);
     }
 }

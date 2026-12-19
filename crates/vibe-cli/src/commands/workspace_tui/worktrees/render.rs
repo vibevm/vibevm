@@ -1,22 +1,23 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 use crate::commands::tree::tui::theme::{Role, Tier};
-use crate::commands::tree::tui::ui::{action_pill, active_selection};
-use ratatui_core::{style::Modifier, widgets::Widget};
-use ratatui_widgets::{block::Block, borders::BorderType};
-
-pub(super) const ASCII_BORDER: ratatui_core::symbols::border::Set =
-    ratatui_core::symbols::border::Set {
-        top_left: "+",
-        top_right: "+",
-        bottom_left: "+",
-        bottom_right: "+",
-        vertical_left: "|",
-        vertical_right: "|",
-        horizontal_top: "-",
-        horizontal_bottom: "-",
-    };
-
+use crate::commands::tree::tui::ui::system::{
+    cursor::{CursorState, paint_row_bg},
+    hint_bar::{HintBar, HintEntry},
+    panel::Panel,
+    screen_frame::ScreenFrame,
+    table::*,
+    wrap,
+};
+use ratatui_core::{style::Style, text::Line};
+fn cursor(current: bool, files: bool) -> CursorState {
+    match (current, files) {
+        (false, _) => CursorState::None,
+        (true, true) => CursorState::Inactive,
+        _ => CursorState::Active,
+    }
+}
 fn metrics(bytes: Option<u64>, total: Option<u64>, descendants: usize, ascii: bool) -> String {
     let fam = 1 + descendants;
     let Some(b) = bytes else {
@@ -56,25 +57,75 @@ fn coordinate(node: &inventory::Node) -> String {
     }
     repos::safe_text(&coord)
 }
+// Palette slots repeat. Keep the inventory ordinal when clipping, so even
+// two paths with the same final component remain distinguishable.
+fn tile_label(id: usize, name: &str, width: u16, tier: Tier) -> String {
+    let width = usize::from(width);
+    if Line::raw(name).width() <= width {
+        return name.to_owned();
+    }
+    let ordinal = (id + 1).to_string();
+    let room = width.saturating_sub(ordinal.len() + 1);
+    if room <= if tier == Tier::T0 { 3 } else { 1 } {
+        return ordinal;
+    }
+    format!("{ordinal} {}", wrap::truncate_head(name, room, tier))
+}
 impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn draw_worktrees(
         &mut self,
         mut a: Rect,
         buf: &mut Buffer,
     ) {
-        if self.worktrees.columns_mode {
-            self.draw_worktree_columns(a, buf);
+        if a.is_empty() {
+            self.worktrees.layout = Layout::default();
             return;
         }
-        let selector = self.is_selector();
+        let lang = self.lang;
+        let mut frame = ScreenFrame::plan(a);
+        if a.height <= 24
+            && let Some(row) = frame.air_row.take()
+        {
+            frame.body.y = row.y;
+            frame.body.height += 1;
+        }
+        let w = &self.worktrees;
+        let mut keys = vec![
+            (w.shortcut("menu", "F2"), lang.tr("Menu", "Меню")),
+            (w.shortcut("view", "v"), lang.tr("View", "Вид")),
+        ];
+        keys.extend(actions::key_hints(self.is_selector(), lang, w));
+        let mut entries: Vec<_> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, (key, label))| HintEntry {
+                key,
+                label,
+                priority: i as u8,
+                is_help: false,
+            })
+            .collect();
+        let help = w.shortcut("help", "?");
+        entries.push(HintEntry {
+            key: &help,
+            label: lang.tr("Help", "Справка"),
+            priority: 0,
+            is_help: true,
+        });
+        HintBar::paint(frame.hints, &entries, false, &self.theme, buf);
+        let bar = frame.context;
+        if bar.is_empty() {
+            self.worktrees.layout = Layout::default();
+            return;
+        }
+        a = frame.body;
+        if self.worktrees.columns_mode {
+            self.draw_worktree_columns(bar, a, buf);
+            return;
+        }
         let p = self.worktree_prefs;
         let w = &mut self.worktrees;
         let mut l = Layout::default();
-        if a.is_empty() {
-            w.layout = l;
-            return;
-        }
-        let bar = line(&mut a);
         buf.set_style(bar, self.theme.status_bar());
         let width = if p.right_pane_visible && a.width >= 2 {
             ((u32::from(a.width) * u32::from(p.split_percent)) / 100).max(1) as u16
@@ -90,39 +141,53 @@ impl WorkspaceApp {
             v => v,
         };
         let mut x = bar.x;
-        let on = |b| if b { "ON" } else { "OFF" };
+        let name = match l.view {
+            View::Bricks => lang.tr("Bricks", "Плитки"),
+            View::Treemap => lang.tr("Treemap", "Карта"),
+            _ if p.family_mode => lang.tr("Tree", "Дерево"),
+            _ => lang.tr("List", "Список"),
+        };
+        let on = |b| if b { "+" } else { "-" };
         for (hot, text) in [
             (
                 'v',
                 if p.default_view == View::Auto {
-                    format!("Auto({:?})", l.view)
+                    format!("{} {name}", lang.tr("Auto", "Авто"))
                 } else {
-                    format!("{:?}", p.default_view)
+                    name.into()
                 },
             ),
-            ('h', format!("Family: {}", on(p.family_mode))),
+            (
+                'h',
+                format!("{}: {}", lang.tr("Family", "Семья"), on(p.family_mode)),
+            ),
             (
                 'c',
-                format!(
-                    "Color: {}",
-                    if p.color_heuristic { "Rainbow" } else { "Mono" }
-                ),
+                format!("{}: {}", lang.tr("Color", "Цвет"), on(p.color_heuristic)),
             ),
             (
                 'w',
                 format!(
-                    "Area: {}",
+                    "{}: {}",
+                    lang.tr("Area", "Область"),
                     if p.treemap_metric == TreemapMetric::DiskBytes {
-                        "Disk"
+                        lang.tr("Disk", "Диск")
                     } else {
-                        "Family"
+                        lang.tr("Family", "Семья")
                     }
                 ),
             ),
-            ('z', format!("Files: {}", on(p.right_pane_visible))),
+            (
+                'z',
+                format!(
+                    "{}: {}",
+                    lang.tr("Files", "Файлы"),
+                    on(p.right_pane_visible)
+                ),
+            ),
         ] {
-            if x >= bar.right() {
-                break;
+            if x >= bar.right() || Line::raw(&text).width() + 2 > usize::from(bar.right() - x) {
+                continue;
             }
             let (end, _) = buf.set_stringn(
                 x,
@@ -130,32 +195,29 @@ impl WorkspaceApp {
                 format!("[{text}]"),
                 usize::from(bar.right() - x),
                 if (hot == 'z' && w.files_focus) || (hot == 'v' && !w.files_focus) {
-                    active_selection(&self.theme)
+                    self.theme.cursor_active()
                 } else if (hot == 'h' && !p.family_mode)
                     || (hot == 'z' && !p.right_pane_visible)
                     || (hot == 'c' && !p.color_heuristic)
                 {
                     self.theme.status_bar()
                 } else {
-                    action_pill(&self.theme)
+                    self.theme.ref_badge()
                 },
             );
             l.pills.push((Rect::new(x, bar.y, end - x, 1), hot));
             x = end.saturating_add(1);
         }
-        if x < bar.right() {
-            buf.set_stringn(
-                x,
-                bar.y,
-                actions::format_keybar(selector, self.lang, self.theme.tier() == Tier::T0, w),
-                usize::from(bar.right() - x),
-                self.theme.dim(),
-            );
-        }
         if let Some(msg) = &w.model.warning {
             let r = line(&mut a);
             if !r.is_empty() {
-                buf.set_stringn(r.x, r.y, msg, r.width.into(), self.theme.dim());
+                buf.set_stringn(
+                    r.x,
+                    r.y,
+                    format!("! {msg}"),
+                    r.width.into(),
+                    self.theme.status_warn(),
+                );
             }
         }
         let full = a;
@@ -184,7 +246,7 @@ impl WorkspaceApp {
             buf.set_stringn(
                 bar.x,
                 bar.y,
-                "Tab: switch slot",
+                lang.tr("Tab: switch slot", "Tab: сменить слот"),
                 bar.width as usize,
                 self.theme.status_bar(),
             );
@@ -218,6 +280,15 @@ impl WorkspaceApp {
             }
             info = line(&mut a);
         }
+        if l.view == View::List && a.width >= 10 && a.height >= 4 {
+            a = Panel::paint(
+                a,
+                lang.tr("Place", "Место"),
+                !w.files_focus,
+                &self.theme,
+                buf,
+            );
+        }
         l.area = a;
         match l.view {
             View::Bricks => bricks::layout(w, &mut l, p, &self.dir_cache),
@@ -232,7 +303,7 @@ impl WorkspaceApp {
             let text = format!(
                 "{}{}",
                 if l.fallback {
-                    "Disk incomplete: descendants. "
+                    lang.tr("Disk incomplete: descendants. ", "Нет размера: потомки. ")
                 } else {
                     ""
                 },
@@ -254,34 +325,71 @@ impl WorkspaceApp {
             if r.is_empty() {
                 continue;
             }
-            let mut style =
-                self.theme
-                    .worktree_accent(tile.token.slot, tile.token.step, &self.color_policy);
             let current = Some(tile.id) == selected;
-            if current && l.view == View::List && r.height == 1 {
-                style = if w.files_focus {
-                    self.theme.row_selection()
+            let active = current && !w.files_focus;
+            let node = &w.model.nodes[tile.id];
+            let tier = self.theme.tier();
+            let title_name = coordinate(node);
+            let state = cursor(current, w.files_focus);
+            if l.view == View::List {
+                let a = paint_row_bg(r, state, &self.theme, buf);
+                let a = if a.width >= 10 && a.x == r.x {
+                    Rect::new(a.x + 1, a.y, a.width - 1, 1)
                 } else {
-                    active_selection(&self.theme)
+                    a
                 };
-                buf.set_style(r, style);
-            }
-            if r.height >= 3 && r.width >= 4 {
-                let base = self.theme.color(Role::Base);
-                let active = current && !w.files_focus;
-                let block = if ascii {
-                    Block::bordered().border_set(ASCII_BORDER)
-                } else if active {
-                    Block::bordered().border_type(BorderType::Double)
-                } else {
-                    Block::bordered().border_type(BorderType::Rounded)
-                }
-                .style(style.bg(base));
-                let inner = block.inner(r);
-                block.render(r, buf);
-                if inner.is_empty() {
+                let dirty = w
+                    .preview_cache
+                    .as_ref()
+                    .filter(|c| c.key == node.key)
+                    .and_then(|c| c.report.as_ref())
+                    .map(|p| p.dirty_count > 0);
+                let (status, ink) = match dirty {
+                    Some(true) => (lang.tr("! dirty", "! изм."), self.theme.status_warn()),
+                    Some(false) => (lang.tr("clean", "чисто"), self.theme.status_ok()),
+                    None if node.detached => {
+                        (lang.tr("detached", "без ветки"), self.theme.status_warn())
+                    }
+                    None if node.primary => {
+                        (lang.tr("primary", "основное"), self.theme.ref_badge())
+                    }
+                    None => (lang.tr("linked", "связанное"), self.theme.status_info()),
+                };
+                let cols = [
+                    TableCol {
+                        id: "place",
+                        title: String::new(),
+                        min: 6,
+                        weight: 1,
+                        align: TableAlign::Left,
+                        truncate: TruncateMode::Tail,
+                        drop_rank: None,
+                    },
+                    TableCol {
+                        id: "status",
+                        title: String::new(),
+                        min: 9,
+                        weight: 0,
+                        align: TableAlign::Left,
+                        truncate: TruncateMode::Tail,
+                        drop_rank: Some(0),
+                    },
+                ];
+                let geom = TableGeometry::plan(a.width, &cols);
+                let name = format!("{}{title_name}", tile.prefix);
+                if a.width < 10 {
+                    buf.set_stringn(a.x, a.y, name, a.width.into(), Style::new());
                     continue;
                 }
+                paint_table_row(a, &geom, &cols, &[&name, status], &self.theme, buf);
+                if !current && let Some(span) = geom.columns.get(1) {
+                    buf.set_style(Rect::new(a.x + span.x, a.y, span.width, 1), ink);
+                }
+                continue;
+            }
+            if r.height >= 3 && r.width >= 10 {
+                let base = self.theme.color(Role::Base);
+                let inner = Panel::paint(r, "", active, &self.theme, buf);
                 let fill = self.theme.worktree_tile_fill(
                     tile.token.slot,
                     tile.token.step,
@@ -290,25 +398,26 @@ impl WorkspaceApp {
                 );
                 let body = self.theme.text().bg(fill.unwrap_or(base));
                 buf.set_style(inner, body);
-                let header = if active {
-                    active_selection(&self.theme)
-                } else if current {
-                    self.theme.row_selection()
-                } else {
-                    body.add_modifier(Modifier::BOLD)
-                };
-                let node = &w.model.nodes[tile.id];
-                let title_name = coordinate(node);
-                let marker = if active { ">" } else { " " };
-                let title = format!("{marker}{}#{} {title_name}", tile.prefix, node.slot);
                 let Rect {
                     x,
                     y,
                     width,
                     height,
                 } = inner;
-                buf.set_style(Rect::new(x, y, width, 1), header);
-                buf.set_stringn(x, y, title, width.into(), header);
+                let header = paint_row_bg(Rect::new(x, y, width, 1), state, &self.theme, buf);
+                let title = format!("#{} {title_name}", node.slot);
+                let title = tile_label(tile.id, &title, header.width, tier);
+                buf.set_stringn(
+                    header.x,
+                    y,
+                    title,
+                    header.width.into(),
+                    if current {
+                        Style::new()
+                    } else {
+                        self.theme.panel_title(false)
+                    },
+                );
                 let path = &node.key.path;
                 if height >= 2 {
                     let bytes = self.dir_cache.peek(path).and_then(|m| m.disk_bytes);
@@ -318,42 +427,57 @@ impl WorkspaceApp {
                         node.live_descendant_count,
                         ascii,
                     );
-                    buf.set_stringn(x, y + 1, text, width.into(), body);
+                    buf.set_stringn(
+                        x,
+                        y + 1,
+                        text.replace("fam", lang.tr("fam", "семья")),
+                        width.into(),
+                        body,
+                    );
                 }
                 if height >= 3 {
                     let detail = if p.family_mode && !node.children.is_empty() {
                         format!(
-                            " {} {} children",
+                            " {} {} {}",
                             if ascii { ">" } else { "▸" },
-                            node.children.len()
+                            node.children.len(),
+                            lang.tr("children", "потомков")
                         )
                     } else {
                         let name = path
                             .file_name()
                             .unwrap_or(path.as_os_str())
                             .to_string_lossy();
-                        let primary = if node.primary { " [primary]" } else { "" };
+                        let primary = if node.primary {
+                            lang.tr(" [primary]", " [основное]")
+                        } else {
+                            ""
+                        };
                         format!(" {}{primary}", repos::safe_text(&name))
                     };
                     buf.set_stringn(x, y + 2, detail, width.into(), body);
                 }
                 continue;
-            } else if l.view == View::Treemap {
-                buf.set_style(r, style.add_modifier(Modifier::UNDERLINED));
             }
-            let text = format!(
-                "{}{}{}",
-                if current && !w.files_focus { ">" } else { " " },
-                tile.prefix,
-                coordinate(&w.model.nodes[tile.id])
+            let a = paint_row_bg(Rect { height: 1, ..r }, state, &self.theme, buf);
+            let text = tile_label(tile.id, &title_name, a.width, tier);
+            buf.set_stringn(
+                a.x,
+                a.y,
+                text,
+                a.width.into(),
+                if current {
+                    Style::new()
+                } else {
+                    self.theme.ref_badge()
+                },
             );
-            buf.set_stringn(r.x, r.y, text, r.width.into(), style);
         }
         if w.model.nodes.is_empty() && !a.is_empty() {
             buf.set_stringn(
                 a.x,
                 a.y,
-                "No worktrees loaded",
+                lang.tr("No worktrees loaded", "Нет рабочих деревьев"),
                 a.width.into(),
                 self.theme.dim(),
             );

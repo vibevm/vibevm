@@ -1,22 +1,19 @@
-//! Finder columns consume only the installed inventory and cached preview.
+#![deny(unsafe_code)]
+use crate::commands::tree::tui::ui::system::{cursor::*, panel::Panel, wrap};
+// Finder columns consume only the installed inventory and cached preview.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
 use slot_engine::columns::{build_sliding_chain, plan_columns};
 impl WorkspaceApp {
-    pub(super) fn draw_worktree_columns(&mut self, area: Rect, buf: &mut Buffer) {
+    pub(super) fn draw_worktree_columns(&mut self, area: Rect, content: Rect, buf: &mut Buffer) {
         if area.is_empty() {
             return;
         }
         let w = &mut self.worktrees;
         let swapped = w.places_slot_index() == Some(1);
-        let content = Rect::new(
-            area.x,
-            area.y + 1,
-            area.width,
-            area.height.saturating_sub(1),
-        );
+        let lang = self.lang;
         let mut plan = plan_columns(
             content,
             self.worktree_prefs.tree_columns,
@@ -38,7 +35,7 @@ impl WorkspaceApp {
             next = w.model.nodes[i].parent;
         }
         chain.reverse();
-        let ascii = self.theme.tier().uses_ascii_frames();
+        let ascii = self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
         let hidden = chain.len() > plan.effective_columns as usize;
         let overflow = if hidden {
             if ascii { "< " } else { "‹ " }
@@ -51,22 +48,31 @@ impl WorkspaceApp {
             .collect::<Vec<_>>()
             .join(if ascii { " > " } else { " ▸ " });
         let label = if !plan.dual_pane {
-            "Columns · Tab: switch slot".into()
+            lang.tr("Columns · Tab: switch slot", "Колонки · Tab: сменить слот")
+                .into()
         } else {
-            format!("Columns · {overflow}{crumb}")
+            format!("{} · {overflow}{crumb}", lang.tr("Columns", "Колонки"))
         };
         let mut suffix = if plan.dual_pane && plan.clamped {
             format!(
-                " · Cols {}→{}",
-                plan.requested_columns, plan.effective_columns
+                " · {} {}→{}",
+                lang.tr("Cols", "Кол."),
+                plan.requested_columns,
+                plan.effective_columns
             )
         } else {
             String::new()
         };
         if !w.dual.marks.ids().is_empty() {
-            suffix.push_str(&format!(" · {} marked roots", w.marked_roots().len()));
+            suffix.push_str(&format!(
+                " · {} {}",
+                w.marked_roots().len(),
+                lang.tr("marked roots", "отмечено")
+            ));
         }
-        let reserved = ratatui_core::text::Line::raw(&suffix)
+        let label = wrap::display(&label, self.theme.tier());
+        let suffix = wrap::display(&suffix, self.theme.tier());
+        let reserved = ratatui_core::text::Line::raw(suffix.as_ref())
             .width()
             .min(area.width as usize);
         buf.set_style(
@@ -120,16 +126,8 @@ impl WorkspaceApp {
             plan.effective_columns as usize,
         );
         for (column, (r, col)) in plan.left_columns.iter().zip(columns).enumerate() {
-            for y in r.y..r.bottom() {
-                if r.width > 0 {
-                    buf.set_string(
-                        r.right() - 1,
-                        y,
-                        if ascii { "|" } else { "│" },
-                        self.theme.dim(),
-                    );
-                }
-            }
+            let focused = !w.files_focus && col.entries.iter().any(|e| Some(e.id) == w.cursor());
+            let r = Panel::paint(*r, lang.tr("Place", "Место"), focused, &self.theme, buf);
             let selected = col.entries.iter().position(|e| e.in_chain).unwrap_or(0);
             let start = selected.saturating_sub(r.height.saturating_sub(1) as usize);
             for (row, entry) in col
@@ -172,12 +170,22 @@ impl WorkspaceApp {
                     }
                 );
                 let tile = Rect::new(r.x, r.y + row as u16, r.width.saturating_sub(1), 1);
-                let style = if Some(entry.id) == w.cursor() && !w.files_focus {
-                    self.theme.selection()
+                let state = if focused && entry.in_chain {
+                    CursorState::Active
+                } else if entry.in_chain {
+                    CursorState::Inactive
                 } else {
-                    self.theme.text()
+                    CursorState::None
                 };
-                buf.set_stringn(tile.x, tile.y, text, tile.width as usize, style);
+                let a = paint_row_bg(tile, state, &self.theme, buf);
+                let text = wrap::truncate_tail(&text, a.width.into(), self.theme.tier());
+                buf.set_stringn(
+                    a.x,
+                    a.y,
+                    text,
+                    a.width.into(),
+                    ratatui_core::style::Style::new(),
+                );
                 layout.order.push(entry.id);
                 layout.tiles.push(Tile {
                     id: entry.id,

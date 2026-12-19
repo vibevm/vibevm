@@ -1,237 +1,244 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
 use crate::commands::{
-    tree::tui::{theme::Theme, ui::Window},
+    tg_i18n::UiLang,
+    tree::tui::{
+        theme::Theme,
+        ui::system::{form::FormField, hint_bar::HintEntry, modal::*},
+    },
     workspace_tui::repos::safe_text,
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
-use ratatui_widgets::paragraph::{Paragraph, Wrap};
-
+use ratatui_core::{buffer::Buffer, layout::Rect};
 impl SubtreeModalState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let verb = if self.kind == SubtreeModalKind::Copy {
-            "Copy"
+        self.draw_localized(area, buf, theme, UiLang::En)
+    }
+    pub(crate) fn draw_localized(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
+        let copy = self.kind == SubtreeModalKind::Copy;
+        let title = if copy {
+            l.tr("Copy subtree", "Копировать поддерево")
         } else {
-            "Move"
+            l.tr("Move subtree", "Переместить поддерево")
         };
-        let width = area.width.min(120);
-        let content_width = usize::from(width.saturating_sub(2)).max(1);
-        let mut rows = vec![
-            Line::raw(format!("From: {}", safe_text(&self.source_label))),
-            Line::raw(if self.by_place {
-                "Scope: this worktree and its child worktrees"
-            } else {
-                "Scope: this branch and its descendant branches"
-            }),
-            Line::raw(format!(
+        let scope = if self.by_place {
+            l.tr(
+                "Scope: this worktree and its child worktrees",
+                "Область: это рабочее дерево и его потомки",
+            )
+        } else {
+            l.tr(
+                "Scope: this branch and its descendant branches",
+                "Область: эта ветка и её потомки",
+            )
+        };
+        let counts = match l {
+            UiLang::Ru => format!(
+                "Мест: {} · Веток: {} · Коммитов: {}",
+                self.place_count, self.branch_count, self.commit_count
+            ),
+            _ => format!(
                 "{} · {} · {}",
                 counted(self.place_count, "place", "places"),
                 counted(self.branch_count, "branch", "branches"),
                 counted(self.commit_count, "commit", "commits")
-            )),
-        ];
-        let focused = self.fields()[self.focus % self.fields().len()];
-        for field in self.fields() {
-            if matches!(field, Field::NameTemplate | Field::DescendantsTogether) {
-                rows.push(Line::styled("Options:", theme.dim()));
-            }
-            let check = |value| if value { "[x]" } else { "[ ]" };
-            let label = match field {
-                Field::Destination => format!(
-                    "Into: {}",
-                    self.destinations
-                        .get(self.dest_idx)
-                        .map(|s| safe_text(s))
-                        .unwrap_or_else(|| "No destinations".into())
-                ),
-                Field::Strategy => {
-                    for (strategy, label) in [
-                        (SubtreeModalStrategy::AsIs, "1: As is"),
-                        (SubtreeModalStrategy::Accumulate, "2: Accumulate"),
-                        (SubtreeModalStrategy::OwnWork, "3: Own work"),
-                    ] {
-                        let style = if focused == *field {
-                            theme.accent()
-                        } else {
-                            theme.text()
-                        };
-                        rows.push(Line::styled(
-                            format!(
-                                "  ({}) {label}",
-                                if self.strategy == strategy { "*" } else { " " }
-                            ),
-                            style,
-                        ));
-                        for line in explanation_lines(
-                            &safe_text(&self.strategy_explanation(strategy)),
-                            content_width,
-                        ) {
-                            rows.push(Line::styled(
-                                line,
-                                if self.strategy == strategy {
-                                    theme.text()
-                                } else {
-                                    theme.dim()
-                                },
-                            ));
-                        }
-                    }
-                    continue;
-                }
-                Field::NameTemplate => {
-                    let mut preview = self
-                        .sample_branch_names
-                        .iter()
-                        .take(2)
-                        .map(|name| safe_text(&self.name_template.replace("{name}", name)))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    if self.sample_branch_names.len() > 2 {
-                        preview.push_str(", …");
-                    }
-                    format!(
-                        "Name template: {} → {preview}",
-                        safe_text(&self.name_template)
-                    )
-                }
-                Field::CreateWorktrees => {
-                    format!("{} Create worktrees", check(self.create_worktrees))
-                }
-                Field::WithUncommitted => format!(
-                    "{} Include uncommitted changes",
-                    check(self.with_uncommitted)
-                ),
-                Field::AllLivingBranches => {
-                    format!(
-                        "{} Include branches not open in any worktree",
-                        check(self.all_living_branches)
-                    )
-                }
-                Field::CatchUp => {
-                    format!(
-                        "{} Catch up on target — replay onto latest commits of the target",
-                        check(self.catch_up)
-                    )
-                }
-                Field::RunHooks => format!("{} Run hooks", check(self.run_hooks)),
-                Field::DescendantsTogether => format!(
-                    "{} Move descendants together",
-                    check(self.descendants_together)
-                ),
-                Field::ExternalDependents => format!(
-                    "{} Include external dependents — also move branches branched off this subtree",
-                    check(self.include_external_dependents)
-                ),
-            };
-            rows.push(Line::styled(
-                format!("{} {label}", if focused == *field { ">" } else { " " }),
-                if focused == *field {
-                    theme.accent()
-                } else {
-                    theme.text()
-                },
-            ));
-        }
-        if self.drops_signatures
-            && matches!(
-                self.strategy,
-                SubtreeModalStrategy::Accumulate | SubtreeModalStrategy::OwnWork
-            )
-        {
-            rows.push(Line::styled(
-                "Rewritten commits lose their signatures",
-                theme.warning(),
-            ));
-        }
-        for (label, notices) in [
-            ("External dependents", &self.external_dependents),
-            ("External merges", &self.external_merges),
-            ("Remote", &self.remote_notices),
-        ] {
-            for notice in notices {
-                rows.push(Line::styled(
-                    format!("{label}: {}", safe_text(notice)),
-                    theme.warning(),
-                ));
-            }
-        }
-        if let Some(reason) = self.cannot_confirm() {
-            rows.push(Line::styled(
-                format!("Cannot {}: {}", verb.to_lowercase(), safe_text(reason)),
-                theme.warning(),
-            ));
-        }
-        rows.push(Line::styled(
-            format!("[ {verb} subtree ]   [ Cancel ]"),
-            if self.cannot_confirm().is_some() {
-                theme.dim()
-            } else {
-                theme.accent()
-            },
-        ));
-        rows.push(Line::styled(
-            "Tab: field · ←/→: choice · Space: toggle · Enter: confirm · Esc: cancel",
-            theme.dim(),
-        ));
-        let height = (rows
-            .iter()
-            .map(|l| wrapped_height(l, content_width))
-            .sum::<usize>()
-            + 2)
-        .min(usize::from(area.height)) as u16;
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(format!(" {verb} subtree "), theme.title()),
-            width,
-            height,
-            theme,
-        );
-        Paragraph::new(rows)
-            .wrap(Wrap { trim: false })
-            .style(theme.modal_surface())
-            .render(inner, buf);
-    }
-}
-
-// Account for word wrapping, including indentation and long unbroken names.
-// Keeping trailing whitespace in each word makes this a conservative estimate.
-fn wrapped_height(line: &Line<'_>, width: usize) -> usize {
-    let mut height = 1;
-    let mut used = 0;
-    for word in line.to_string().split_inclusive(char::is_whitespace) {
-        let cells = Line::raw(word).width();
-        if used > 0 && used + cells > width {
-            height += 1;
-            used = 0;
-        }
-        height += cells.saturating_sub(1) / width;
-        used += if cells == 0 {
-            0
-        } else {
-            (cells - 1) % width + 1
+            ),
         };
-    }
-    height
-}
-
-fn explanation_lines(text: &str, width: usize) -> Vec<String> {
-    let indent = " ".repeat(4.min(width.saturating_sub(1)));
-    let mut rows = Vec::new();
-    let mut line = indent.clone();
-    for word in text.split_whitespace() {
-        let space = usize::from(line.len() > indent.len());
-        if space > 0 && Line::raw(&line).width() + 1 + Line::raw(word).width() > width {
-            rows.push(line);
-            line = indent.clone();
+        let source = safe_text(&self.source_label);
+        let header = format!("{}: {source}\n{scope}\n{counts}", l.tr("From", "Откуда"));
+        let focused = self.fields()[self.focus % self.fields().len()];
+        let dest = self
+            .destinations
+            .get(self.dest_idx)
+            .map(|d| safe_text(d))
+            .unwrap_or_default();
+        let mut blocks = vec![];
+        let reason = self.cannot_confirm().map(|r| {
+            let r = match r {
+                "Choose an available destination" => l.tr(
+                    "Choose an available destination",
+                    "Выберите доступное назначение",
+                ),
+                "Enter a name template" => l.tr("Enter a name template", "Введите шаблон имени"),
+                "Catch up cannot be combined with Accumulate" => l.tr(
+                    "Catch up cannot be combined with Accumulate",
+                    "Нельзя совместить обновление и накопление",
+                ),
+                _ => r,
+            };
+            format!(
+                "{}: {}",
+                if copy {
+                    l.tr("Cannot copy", "Нельзя копировать")
+                } else {
+                    l.tr("Cannot move", "Нельзя переместить")
+                },
+                safe_text(r)
+            )
+        });
+        if let Some(r) = &reason {
+            blocks.push(ModalBlock::Warning(r));
         }
-        if line.len() > indent.len() {
-            line.push(' ');
+        blocks.push(ModalBlock::Paragraph(&header));
+        blocks.push(ModalBlock::Fields(vec![FormField {
+            label: l.tr("Into:", "Куда:"),
+            value: &dest,
+            placeholder: l.tr("No destinations", "Нет назначения"),
+            caption: None,
+            focused: focused == Field::Destination,
+            enabled: true,
+        }]));
+        use SubtreeModalStrategy::*;
+        let choices = [
+            (AsIs, l.tr("1: As is", "1: Как есть")),
+            (Accumulate, l.tr("2: Accumulate", "2: Накопить")),
+            (OwnWork, l.tr("3: Own work", "3: Свои изменения")),
+        ];
+        let descriptions = choices.map(|(strategy, label)| {
+            let text = match l {
+                UiLang::Ru => match strategy {
+                    AsIs => format!("История сохранится, включая коммиты {source}."),
+                    Accumulate => {
+                        "Изменения прежних родителей войдут в первый коммит. Файлы не изменятся."
+                            .into()
+                    }
+                    OwnWork => "Перенести только собственные коммиты поддерева.".into(),
+                },
+                _ => safe_text(&self.strategy_explanation(strategy)),
+            };
+            format!(
+                "({}) {label}\n    {text}",
+                if strategy == self.strategy { "*" } else { " " }
+            )
+        });
+        for ((strategy, _), text) in choices.iter().zip(&descriptions) {
+            blocks.push(if *strategy != self.strategy {
+                ModalBlock::Note(text)
+            } else if focused == Field::Strategy {
+                ModalBlock::Heading(text)
+            } else {
+                ModalBlock::Paragraph(text)
+            });
         }
-        line.push_str(word);
+        let mut preview = self
+            .sample_branch_names
+            .iter()
+            .take(2)
+            .map(|name| safe_text(&self.name_template.replace("{name}", name)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if self.sample_branch_names.len() > 2 {
+            preview.push_str(", …");
+        }
+        let template = safe_text(&self.name_template);
+        if copy {
+            blocks.push(ModalBlock::Fields(vec![FormField {
+                label: l.tr("Name template:", "Шаблон имени:"),
+                value: &template,
+                placeholder: "{name}",
+                caption: (!preview.is_empty()).then_some(&preview),
+                focused: focused == Field::NameTemplate,
+                enabled: true,
+            }]));
+        }
+        let mut options = vec![];
+        for f in self.fields() {
+            let (value,label)=match f{
+Field::CreateWorktrees=>(self.create_worktrees,l.tr("Create worktrees","Создать рабочие деревья")),
+Field::WithUncommitted=>(self.with_uncommitted,l.tr("Include uncommitted changes","Включить незакоммиченные изменения")),
+Field::AllLivingBranches=>(self.all_living_branches,l.tr("Include branches not open in any worktree","Включить неоткрытые ветки")),
+Field::RunHooks=>(self.run_hooks,l.tr("Run hooks","Запускать хуки")),
+Field::DescendantsTogether=>(self.descendants_together,l.tr("Move descendants together","Переместить вместе с потомками")),
+Field::ExternalDependents=>(self.include_external_dependents,l.tr("Include external dependents — also move branches branched off this subtree","Перенести внешние зависимые ветки")),
+Field::CatchUp=>(self.catch_up,l.tr("Catch up on target — replay onto latest commits of the target","Перенести поверх последних коммитов цели")),_=>continue};
+            options.push((
+                format!("[{}] {label}", if value { "x" } else { " " }),
+                *f == focused,
+            ));
+        }
+        blocks.push(ModalBlock::Heading(l.tr("Options:", "Параметры:")));
+        blocks.push(ModalBlock::ListRows(
+            options
+                .iter()
+                .map(|(label, active)| ListRow {
+                    label,
+                    active: *active,
+                })
+                .collect(),
+        ));
+        let mut notices = Vec::new();
+        if self.drops_signatures && self.strategy != AsIs {
+            notices.push(
+                l.tr(
+                    "Rewritten commits lose their signatures",
+                    "Перезаписанные коммиты потеряют подписи",
+                )
+                .to_owned(),
+            );
+        }
+        for (label, items) in [
+            (
+                l.tr("External dependents", "Внешние зависимости"),
+                &self.external_dependents,
+            ),
+            (
+                l.tr("External merges", "Внешние слияния"),
+                &self.external_merges,
+            ),
+            (
+                l.tr("Remote", "Удалённый репозиторий"),
+                &self.remote_notices,
+            ),
+        ] {
+            for item in items {
+                notices.push(format!("{label}: {}", safe_text(item)));
+            }
+        }
+        let warnings = notices.join("\n");
+        if !warnings.is_empty() {
+            blocks.push(ModalBlock::Warning(&warnings));
+        }
+        let hint = |key, label, priority| HintEntry {
+            key,
+            label,
+            priority,
+            is_help: false,
+        };
+        let mut hints = vec![
+            hint("Tab", l.tr("field", "поле"), 1),
+            hint("←/→", l.tr("choice", "выбор"), 1),
+            hint("Space", l.tr("toggle", "переключить"), 1),
+        ];
+        if reason.is_none() {
+            hints.push(hint("Enter", l.tr("confirm", "подтвердить"), 1));
+        }
+        hints.push(HintEntry {
+            is_help: true,
+            ..hint("Esc", l.tr("cancel", "отмена"), 0)
+        });
+        let spec = ModalSpec {
+            kind: ModalKind::Form,
+            title,
+            blocks,
+            buttons: vec![
+                ModalButton {
+                    label: title,
+                    enabled: reason.is_none(),
+                    destructive: false,
+                },
+                ModalButton {
+                    label: l.tr("Cancel", "Отмена"),
+                    enabled: true,
+                    destructive: false,
+                },
+            ],
+            focused_button: usize::MAX,
+            max_width: 140,
+            max_height: u16::MAX,
+            hint_entries: hints,
+        };
+        Modal::paint(area, &spec, theme, buf);
     }
-    rows.push(line);
-    rows
 }

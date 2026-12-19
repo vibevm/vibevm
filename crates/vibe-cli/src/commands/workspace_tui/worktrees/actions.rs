@@ -346,6 +346,17 @@ pub(in crate::commands::workspace_tui) fn format_keybar(
     w: &Worktrees,
 ) -> String {
     let sep = if ascii { " | " } else { " · " };
+    key_hints(selector, lang, w)
+        .into_iter()
+        .map(|(key, label)| format!("{key}: {label}"))
+        .collect::<Vec<_>>()
+        .join(sep)
+}
+pub(super) fn key_hints(
+    selector: bool,
+    lang: UiLang,
+    w: &Worktrees,
+) -> Vec<(String, &'static str)> {
     let items = if selector {
         SELECTOR_KEYBAR
     } else {
@@ -354,8 +365,7 @@ pub(in crate::commands::workspace_tui) fn format_keybar(
     items
         .iter()
         .map(|h| {
-            format!(
-                "{}: {}",
+            (
                 w.shortcut(
                     match h.keys {
                         "^N/n" => "create",
@@ -367,11 +377,10 @@ pub(in crate::commands::workspace_tui) fn format_keybar(
                         "Enter" => "enter",
                         _ => "right",
                     },
-                    h.keys
+                    h.keys,
                 ),
-                lang.tr(h.en, h.ru)
+                lang.tr(h.en, h.ru),
             )
         })
-        .collect::<Vec<_>>()
-        .join(sep)
+        .collect()
 }

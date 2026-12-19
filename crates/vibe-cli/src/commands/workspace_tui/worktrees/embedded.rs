@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 impl WorkspaceApp {
@@ -39,9 +40,19 @@ impl WorkspaceApp {
                 "{} [{}]",
                 w.model.nodes[i].display_coordinate(),
                 if w.dual.link.linked {
-                    "linked".to_owned()
+                    self.lang.tr("files linked", "файлы связаны").to_owned()
                 } else {
-                    format!("unlinked · {} relink", w.shortcut("relink", "F3"))
+                    format!(
+                        "{} {} {} {}",
+                        self.lang.tr("files unlinked", "файлы отвязаны"),
+                        if self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                            "|"
+                        } else {
+                            "·"
+                        },
+                        w.shortcut("relink", "F3"),
+                        self.lang.tr("relink", "связать")
+                    )
                 }
             )
         });

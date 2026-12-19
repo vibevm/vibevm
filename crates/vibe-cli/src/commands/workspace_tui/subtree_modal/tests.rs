@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -173,9 +174,8 @@ fn designer_copy_and_move_show_inline_explanations_and_live_names() {
         }
         if kind == SubtreeModalKind::Copy {
             assert!(view.contains("the copy still builds on commits of feat/billing"));
-            assert!(view.contains(
-                "Name template: {name}-copy → feat/billing-copy, feat/billing-ui-copy, …"
-            ));
+            assert!(view.contains("feat/billing-copy, feat/billing-ui-copy, …"));
+            assert!(view.contains("Name template:  [ {name}-copy"));
             state.focus = 2;
             press(&mut state, K::Char('2'));
             assert!(
@@ -192,7 +192,7 @@ fn designer_copy_and_move_show_inline_explanations_and_live_names() {
 }
 
 #[test]
-fn wrapped_names_and_notices_keep_actions_and_hint_inside_modal() {
+fn wrapped_names_and_notices_keep_actions_and_bottom_hints_visible() {
     for kind in [SubtreeModalKind::Copy, SubtreeModalKind::Move] {
         let name = "feat/billing-and-invoice-reconciliation-for-international-accounts";
         for notice in [
@@ -223,10 +223,10 @@ fn wrapped_names_and_notices_keep_actions_and_hint_inside_modal() {
             );
             let bottom = view
                 .lines()
-                .position(|l| l.starts_with(['└', '╰']))
+                .position(|l| l.trim_start().starts_with(['└', '╰']))
                 .unwrap();
             let hint = view.lines().position(|l| l.contains("Tab: field")).unwrap();
-            assert!(hint < bottom && bottom < 30);
+            assert!(bottom < hint && hint == 29);
         }
     }
 }
@@ -358,10 +358,19 @@ fn move_explanations_keep_hanging_indent_and_plain_english_options() {
         .position(|l| l.contains("3: Own work"))
         .unwrap();
     assert!(end > start + 1, "{view}");
+    let indent = lines[start].find("Work of").unwrap();
     for line in &lines[start..end] {
-        assert!(line.starts_with("│    "), "{line}");
+        let content = line.trim_start().trim_start_matches('│');
+        if !content.trim_start().starts_with('│') {
+            assert_eq!(line.find(content.trim_start()).unwrap(), indent, "{view}");
+        }
     }
-    assert!(lines[end - 1].starts_with("│    byte-identical."), "{view}");
+    assert!(
+        lines[start..end]
+            .iter()
+            .any(|line| line.contains("byte-identical.")),
+        "{view}"
+    );
     assert!(!view.contains("--catch-up"), "{view}");
     assert!(
         view.contains("Include external dependents — also move branches branched off this subtree"),

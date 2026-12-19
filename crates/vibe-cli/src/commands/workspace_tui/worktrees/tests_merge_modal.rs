@@ -254,11 +254,11 @@ fn p4b3_worktrees_merge_modal_shows_b2_diverged_targets_outside_git_and_executes
         assert!(text.contains(label), "{text}");
     }
     for label in [
-        "From:        ",
-        "Into:        ",
+        "From: child",
+        "Into: physical",
         "Outside Git: ",
         "After merge: ",
-        "[ Merge ]   [ Cancel ]",
+        "[ Merge ]    [ Cancel ]",
     ] {
         assert!(text.contains(label), "{text}");
     }

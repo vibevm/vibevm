@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! One catalogue for menu, key bar, search and selector filtering.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -197,7 +198,7 @@ fn localized_actions(
                     "Рабочее дерево: F1 открывает поиск действий; в MC открывает справку",
                 )),
                 SlotActionId::PurgeNow => Some(lang.tr(
-                    "Worktree: Shift+F8 asks first and defaults to Cancel, unlike MC F8 deletion",
+                    "Shift+F8 defaults to Cancel, unlike MC F8 deletion",
                     "Рабочее дерево: Shift+F8 требует подтверждения; по умолчанию выбрана отмена, в отличие от F8 в MC",
                 )),
                 _ => None,
@@ -319,93 +320,101 @@ pub(crate) fn draw_mapped_menu(
     selected: usize,
     shortcut: impl Fn(&ResolvedAction) -> String,
 ) {
-    use crate::commands::tree::tui::ui::Window;
-    use ratatui_core::layout::Rect;
-    let width = area.width.min(92);
-    let inner_w = width.saturating_sub(2);
-    let gap = if inner_w >= 90 { 1 } else { 2 };
-    let key_w = 23.min(inner_w / 3);
-    let act_w = 22.min(inner_w / 3);
-    let note_w = inner_w.saturating_sub(key_w + act_w + 2 * gap);
-    let mut visual = Vec::new();
-    let mut selected_start = 0;
-    let mut selected_end = 0;
-    for (i, a) in localized_actions(context, lang).iter().enumerate() {
-        let keys = wrap_action_text(&shortcut(a), key_w);
-        let labels = wrap_action_text(lang.tr(a.label_en, a.label_ru), act_w);
-        let notes = wrap_action_text(a.disabled_reason.or(a.vwt_rule_note).unwrap_or(""), note_w);
-        if i == selected {
-            selected_start = visual.len();
-        }
-        for row in 0..keys.len().max(labels.len()).max(notes.len()) {
-            visual.push((
-                i,
-                a.enabled,
-                keys.get(row).cloned().unwrap_or_default(),
-                labels.get(row).cloned().unwrap_or_default(),
-                notes.get(row).cloned().unwrap_or_default(),
-            ));
-        }
-        if i == selected {
-            selected_end = visual.len();
+    use crate::commands::tree::tui::{
+        theme::Tier,
+        ui::system::{hint_bar::HintEntry, modal::*},
+    };
+    let ascii = theme.tier() == Tier::T0;
+    let actions = localized_actions(context, lang);
+    let keys: Vec<_> = actions.iter().map(shortcut).collect();
+    let notes: Vec<_> = actions
+        .iter()
+        .map(|a| {
+            a.disabled_reason
+                .or(a.vwt_rule_note)
+                .map(|note| wrap_action_text(note, area.width.saturating_sub(10).min(106)))
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut items = Vec::new();
+    for (i, a) in actions.iter().enumerate() {
+        items.push(MenuItem {
+            group: None,
+            label: lang.tr(a.label_en, a.label_ru),
+            key: &keys[i],
+            danger: matches!(a.id, SlotActionId::DeleteToTrash | SlotActionId::PurgeNow),
+            active: i == selected,
+        });
+        for note in &notes[i] {
+            items.push(MenuItem {
+                group: None,
+                label: note,
+                key: "",
+                danger: false,
+                active: false,
+            });
         }
     }
-    let height = (visual.len() as u16 + 3).min(area.height);
-    let inner = Window::centered(area, buf, title.to_owned(), width, height, theme);
-    if inner.is_empty() {
+    let mut hints = vec![HintEntry {
+        key: "Esc",
+        label: lang.tr("Close", "Закрыть"),
+        priority: 1,
+        is_help: false,
+    }];
+    if actions.get(selected).is_some_and(|a| a.enabled) {
+        hints.push(HintEntry {
+            key: "Enter",
+            label: lang.tr("Choose", "Выбрать"),
+            priority: 0,
+            is_help: false,
+        });
+    }
+    let spec = ModalSpec {
+        kind: ModalKind::Menu,
+        title,
+        blocks: vec![ModalBlock::MenuItems(items)],
+        buttons: vec![],
+        focused_button: 0,
+        max_width: 114,
+        max_height: u16::MAX,
+        hint_entries: hints,
+    };
+    // Scroll the action and its reason together, not just the first row.
+    let layout = Modal::measure(area, &spec, theme);
+    let end = notes
+        .iter()
+        .take(selected.saturating_add(1))
+        .map(|n| 1 + n.len())
+        .sum::<usize>();
+    let scroll = end.saturating_sub(layout.body.height.into());
+    let layout = Modal::paint_scrolled(area, &spec, scroll, theme, buf);
+    let above = layout.offset;
+    let below = layout
+        .total_rows
+        .saturating_sub(above + usize::from(layout.body.height));
+    if (above == 0 && below == 0) || layout.body.is_empty() {
         return;
     }
-    let act_x = inner.x.saturating_add(key_w + gap).min(inner.right());
-    let note_x = act_x.saturating_add(act_w + gap).min(inner.right());
-    let overflow = visual.len() > inner.height as usize && inner.height >= 2;
-    let visible_h = inner.height - u16::from(overflow);
-    let start = selected_end
-        .saturating_sub(visible_h as usize)
-        .min(selected_start);
-    for (y, (i, enabled, key, label, note)) in visual
-        .iter()
-        .skip(start)
-        .take(visible_h as usize)
-        .enumerate()
-    {
-        let y = inner.y + y as u16;
-        let style = if *i == selected {
-            theme.selection()
-        } else if *enabled {
-            theme.text()
-        } else {
-            theme.dim()
-        };
-        if *i == selected {
-            buf.set_style(Rect::new(inner.x, y, inner.width, 1), style);
-        }
-        buf.set_stringn(inner.x, y, key, key_w as usize, style);
-        buf.set_stringn(
-            act_x,
-            y,
-            label,
-            usize::from(act_w.min(inner.right() - act_x)),
-            style,
-        );
-        buf.set_stringn(
-            note_x,
-            y,
-            note,
-            note_w as usize,
-            if *i == selected { style } else { theme.dim() },
-        );
+    let (up, down, sep) = if ascii {
+        ("^", "v", " | ")
+    } else {
+        ("↑", "↓", " · ")
+    };
+    let mut parts = Vec::new();
+    if above > 0 {
+        parts.push(format!("{up} {above} {}", lang.tr("more", "выше")));
     }
-    if overflow {
-        let below = visual.len().saturating_sub(start + visible_h as usize);
-        let indicator = format!("↑ {start} more · ↓ {below} more · ↑↓ scroll");
-        buf.set_stringn(
-            inner.x,
-            inner.bottom() - 1,
-            indicator,
-            inner.width as usize,
-            theme.dim(),
-        );
+    if below > 0 {
+        parts.push(format!("{down} {below} {}", lang.tr("more", "ниже")));
     }
+    parts.push(format!("{up}{down} {}", lang.tr("scroll", "прокрутка")));
+    buf.set_stringn(
+        layout.body.x,
+        layout.outer.bottom() - 1,
+        parts.join(sep),
+        layout.body.width.into(),
+        theme.dim(),
+    );
 }
 
 #[test]

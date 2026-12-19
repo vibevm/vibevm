@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 use inventory::Node;
@@ -276,7 +277,7 @@ fn wtw_treemap_and_bricks_tinted_tiles_and_t0_ascii() {
             }
             if tier == Tier::T0 {
                 assert_eq!(buf[(r.x, r.y)].symbol(), "+");
-                assert_eq!(buf[(r.x + 1, r.y)].symbol(), "-");
+                assert_eq!(buf[(r.x + 1, r.y)].symbol(), "=");
                 assert_eq!(buf[(r.x, r.y + 1)].symbol(), "|");
                 continue;
             }
@@ -285,7 +286,7 @@ fn wtw_treemap_and_bricks_tinted_tiles_and_t0_ascii() {
                     .map(|x| buf[(x, r.y + dy)].symbol())
                     .collect::<String>()
             };
-            assert_ne!(buf[(r.x + 1, r.y + 2)].bg, a.theme.color(Role::Base));
+            assert_ne!(buf[(r.x + 2, r.y + 2)].bg, a.theme.color(Role::Base));
             assert!(row(1).contains("#7"));
             assert!(row(2).contains("90.0 MiB (90%)"));
             assert!(row(3).contains("[primary]"));

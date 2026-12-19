@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Inventory state is keyed by checkout identity; rectangles belong to one draw only.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
@@ -15,6 +16,7 @@ mod columns_view;
 mod dialogs;
 mod executor;
 pub(super) mod merge_modal;
+mod modal_ui;
 mod modals;
 mod preview;
 mod recovery;
@@ -23,6 +25,8 @@ mod slot_bridge;
 mod tests_actions;
 #[cfg(test)]
 mod tests_merge_modal;
+#[cfg(test)]
+mod tests_system;
 pub(super) use actions::WorktreeJobRequest;
 mod bindings;
 mod bricks;

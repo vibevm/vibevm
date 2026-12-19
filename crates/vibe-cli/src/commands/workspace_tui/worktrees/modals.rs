@@ -1,9 +1,10 @@
+#![deny(unsafe_code)]
 //! Overlays capture input before shell navigation or provider dispatch.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::{DangerModal, DangerModalState, DangerOutcome, Window};
+use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use ratatui_crossterm::crossterm::event::KeyEventKind;
 use slot_engine::actions::{ActionContext, VIRTUAL_PLACES, resolve_actions};
 pub(super) enum WorktreeOverlay {
@@ -112,7 +113,8 @@ impl WorkspaceApp {
                         K::Up => *row = row.saturating_sub(1),
                         K::Down => *row = (*row + 1).min(VIRTUAL_PLACES.len() - 1),
                         K::Enter => {
-                            self.worktree_notice(VIRTUAL_PLACES[*row].label_en);
+                            let p = &VIRTUAL_PLACES[*row];
+                            self.worktree_notice(self.lang.tr(p.label_en, p.label_ru));
                             keep = false;
                         }
                         _ => {}
@@ -176,8 +178,11 @@ impl WorkspaceApp {
         } else {
             area
         };
-        let mut selected = None;
-        let lines = match overlay {
+        use super::modal_ui::*;
+        let l = self.lang;
+        let lines: Vec<String>;
+        let body;
+        let dialog = match overlay {
             WorktreeOverlay::Menu(row) => {
                 slot_engine::actions::draw_mapped_menu(
                     area,
@@ -198,80 +203,112 @@ impl WorkspaceApp {
                 );
                 return;
             }
-            WorktreeOverlay::Properties => self
-                .worktrees
-                .preview_cache
-                .as_ref()
-                .map(|p| p.text.lines().map(String::from).collect())
-                .unwrap_or_default(),
-            WorktreeOverlay::Relabel(_, text) => vec![
-                format!("Place label: {text}_"),
-                "Enter: Apply · Esc: Cancel".into(),
-            ],
-            WorktreeOverlay::Filter => vec![format!("Filter: {}_", self.worktrees.filter)],
-            WorktreeOverlay::History(row) => {
-                selected = Some(*row);
-                self.worktrees
-                    .active_slot()
-                    .history
-                    .entries()
-                    .iter()
-                    .map(|a| format!("{a:?}"))
-                    .collect()
+            WorktreeOverlay::Properties => {
+                body = self
+                    .worktrees
+                    .preview_cache
+                    .as_ref()
+                    .map(|p| p.text.as_str())
+                    .unwrap_or_else(|| l.tr("Unavailable", "Недоступно"));
+                spec(
+                    l,
+                    ModalKind::Message,
+                    l.tr("Properties", "Свойства"),
+                    vec![ModalBlock::Paragraph(body)],
+                    l.tr("Close", "Закрыть"),
+                    true,
+                )
             }
-            WorktreeOverlay::Virtual(row) => {
-                selected = Some(*row);
-                VIRTUAL_PLACES
-                    .iter()
-                    .map(|p| self.lang.tr(p.label_en, p.label_ru).into())
-                    .collect()
+            WorktreeOverlay::Relabel(_, text) => spec(
+                l,
+                ModalKind::Form,
+                l.tr("Relabel", "Изменить метку"),
+                vec![field(
+                    l.tr("Place label", "Метка места"),
+                    text,
+                    l.tr("Label", "Метка"),
+                )],
+                l.tr("Apply label", "Применить метку"),
+                true,
+            ),
+            WorktreeOverlay::Filter => spec(
+                l,
+                ModalKind::Form,
+                l.tr("Filter", "Фильтр"),
+                vec![field(
+                    l.tr("Filter", "Фильтр"),
+                    &self.worktrees.filter,
+                    l.tr("All places", "Все места"),
+                )],
+                l.tr("Apply filter", "Применить фильтр"),
+                true,
+            ),
+            WorktreeOverlay::History(row) | WorktreeOverlay::Virtual(row) => {
+                let history = matches!(overlay, WorktreeOverlay::History(_));
+                lines = if history {
+                    self.worktrees
+                        .active_slot()
+                        .history
+                        .entries()
+                        .iter()
+                        .map(|a| {
+                            use slot_engine::SlotRootAnchor::*;
+                            repos::safe_text(&match a {
+                                RepoRoot { repo_name, .. } => repo_name.clone(),
+                                PlaceNode {
+                                    place_label, path, ..
+                                } => format!("{place_label} · {}", path.display()),
+                                BranchNode { name, .. } => name.clone(),
+                                Directory { path } => path.display().to_string(),
+                            })
+                        })
+                        .collect()
+                } else {
+                    VIRTUAL_PLACES
+                        .iter()
+                        .map(|p| l.tr(p.label_en, p.label_ru).into())
+                        .collect()
+                };
+                let blocks = if lines.is_empty() {
+                    vec![ModalBlock::Note(l.tr("No entries", "Нет записей"))]
+                } else {
+                    vec![ModalBlock::ListRows(
+                        lines
+                            .iter()
+                            .enumerate()
+                            .map(|(i, label)| ListRow {
+                                label,
+                                active: i == *row,
+                            })
+                            .collect(),
+                    )]
+                };
+                spec(
+                    l,
+                    ModalKind::List,
+                    if history {
+                        l.tr("History", "История")
+                    } else {
+                        l.tr("Virtual places", "Виртуальные места")
+                    },
+                    blocks,
+                    l.tr("Open place", "Открыть место"),
+                    !lines.is_empty(),
+                )
             }
             WorktreeOverlay::Undo { summary, state, .. } => {
-                DangerModal::new(
-                    "Undo last operation?",
-                    vec![summary.clone()],
-                    "Review before executing",
-                    self.lang,
-                )
-                .render(area, buf, &self.theme, state);
-                return;
+                let mut d = spec(
+                    l,
+                    ModalKind::Danger,
+                    l.tr("Undo last operation?", "Отменить последнее действие?"),
+                    vec![ModalBlock::Warning(summary)],
+                    l.tr("Undo operation", "Отменить действие"),
+                    true,
+                );
+                d.focused_button = usize::from(state.confirmed_selected);
+                d
             }
         };
-        let inner = Window::centered(
-            area,
-            buf,
-            match overlay {
-                WorktreeOverlay::Properties => "Properties",
-                WorktreeOverlay::Relabel(..) => "Relabel",
-                WorktreeOverlay::Filter => "Filter",
-                WorktreeOverlay::History(_) => "History",
-                WorktreeOverlay::Virtual(_) => "Virtual places",
-                _ => "Worktrees",
-            },
-            area.width.min(100),
-            area.height.min((lines.len() + 2) as u16),
-            &self.theme,
-        );
-        let start = selected
-            .unwrap_or(0)
-            .saturating_sub(inner.height.saturating_sub(1) as usize);
-        for (i, line) in lines
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(inner.height as usize)
-        {
-            buf.set_stringn(
-                inner.x,
-                inner.y + (i - start) as u16,
-                line,
-                inner.width as usize,
-                if selected == Some(i) {
-                    self.theme.selection()
-                } else {
-                    self.theme.text()
-                },
-            );
-        }
+        Modal::paint(area, &dialog, &self.theme, buf);
     }
 }
