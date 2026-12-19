@@ -25,7 +25,12 @@ fn button(label: &str) -> ModalButton<'_> {
 }
 // Journal prose is a storage format, not UI copy. Only interpolate recognized
 // operands; never pass an unfamiliar record through to the confirmation.
-fn undo_copy(raw: &str, l: UiLang, state: &LogScreenState) -> (&'static str, String, String) {
+fn undo_copy(
+    raw: &str,
+    l: UiLang,
+    state: &LogScreenState,
+    ascii: bool,
+) -> (&'static str, String, String) {
     let words = raw.split_whitespace().collect::<Vec<_>>();
     let words = words.as_slice();
     if let ["committed", oid] | ["committed", oid, "on", _] = words
@@ -37,9 +42,10 @@ fn undo_copy(raw: &str, l: UiLang, state: &LogScreenState) -> (&'static str, Str
             && matches.next().is_none()
             && !row.subject.trim().is_empty()
         {
-            text.push_str(l.tr(" \"", " «"));
+            let quotes = if ascii { UiLang::En } else { l };
+            text.push_str(quotes.tr(" \"", " «"));
             text.push_str(&row.subject);
-            text.push_str(l.tr("\"", "»"));
+            text.push_str(quotes.tr("\"", "»"));
         }
         let question = match words.last().filter(|_| words.len() == 4) {
             Some(branch) => format!(
@@ -198,7 +204,12 @@ impl Overlay {
         match self {
             UndoConfirm(_, summary, y) => {
                 spec.buttons[0] = button(l.tr("Keep", "Оставить"));
-                (spec.title, question, msg) = undo_copy(summary, l, state);
+                (spec.title, question, msg) = undo_copy(
+                    summary,
+                    l,
+                    state,
+                    t.tier() == crate::commands::tree::tui::theme::Tier::T0,
+                );
                 spec.blocks = vec![Heading(&question), Paragraph(&msg)];
                 action = spec.title;
                 yes = *y;
