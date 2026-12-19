@@ -5,7 +5,7 @@ use super::{CacheUi, ChatKind, Pane, RestoreMode};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
-        theme::Theme,
+        theme::{Theme, Tier},
         ui::{
             format_bytes,
             hit_map::{HitMap, HitTarget},
@@ -56,12 +56,17 @@ impl CacheUi {
             .flat_map(|r| &r.packages)
             .filter(|p| p.archive_present)
             .count();
+        let sep = if theme.tier() == Tier::T0 {
+            " | "
+        } else {
+            " · "
+        };
         let header = format!(
-            "{} | {} | {} {} | {ready}/{count} {} | {}: {}",
+            "{}{sep}{}{sep}{} {}{sep}{ready}/{count} {}{sep}{}: {}",
             lang.tr("Local Cache", "Локальный кэш"),
             format_bytes(total, lang),
             self.snapshot.repos.len(),
-            lang.tr("repos", "репозиториев"),
+            repo_word(self.snapshot.repos.len(), lang),
             lang.tr("ready", "готово"),
             lang.tr("Selected", "Выбрано"),
             format_bytes(self.plan().0.bytes, lang)
@@ -71,11 +76,11 @@ impl CacheUi {
             area.y,
             header,
             usize::from(area.width),
-            theme.title(),
+            theme.text(),
         );
         if let Some(repo) = self.current() {
             let detail = format!(
-                "META: {} | {}: {} | {}: {}",
+                "META: {}{sep}{}: {}{sep}{}: {}",
                 format_bytes(repo.meta_bytes, lang),
                 lang.tr("Covers", "Обложки"),
                 format_bytes(repo.thumbnail_bytes, lang),
@@ -449,5 +454,31 @@ impl CacheUi {
                 hits.push(rect, HitTarget::Row { pane: 16, index });
             }
         }
+    }
+}
+
+fn repo_word(n: usize, lang: UiLang) -> &'static str {
+    match lang {
+        UiLang::En if n == 1 => "repo",
+        UiLang::En => "repos",
+        UiLang::Ru if (11..=14).contains(&(n % 100)) => "репозиториев",
+        UiLang::Ru => match n % 10 {
+            1 => "репозиторий",
+            2..=4 => "репозитория",
+            _ => "репозиториев",
+        },
+    }
+}
+#[test]
+fn cache_repository_counts() {
+    for (n, word) in [
+        (1, "репозиторий"),
+        (2, "репозитория"),
+        (5, "репозиториев"),
+        (11, "репозиториев"),
+        (14, "репозиториев"),
+        (21, "репозиторий"),
+    ] {
+        assert_eq!(repo_word(n, UiLang::Ru), word);
     }
 }
