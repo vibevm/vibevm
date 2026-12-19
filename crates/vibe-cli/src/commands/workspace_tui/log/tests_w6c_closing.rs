@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::remote_modal::format_remote_error;
 
 #[test]
@@ -243,12 +244,12 @@ fn recovery_f2_preselects_recover_and_completed_rebase_strip() {
     s.rebase_state.as_mut().unwrap().phase = RebasePhase::Finalizing;
     check(
         &s,
-        &["Rebase was interrupted while finishing · F2: recover"],
+        &["Rebase was interrupted while finishing", "F2: recover"],
     );
     key(&mut s, K::F(2));
     assert!(matches!(s.overlay, Some(Overlay::Menu(0))));
-    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">   Recover rebase"));
-    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">   Recover rebase"));
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">Recover rebase"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">Recover rebase"));
     check(&s, &["  Recover rebase"]);
 }
 #[test]
@@ -317,7 +318,7 @@ fn push_default_focus_force_lost_commits_menu_f3_and_120_badges() {
     assert!(
         view(&s)
             .lines()
-            .nth(3)
+            .nth(4)
             .unwrap()
             .contains("[feat/metrics wt0]"),
         "{}",
@@ -327,7 +328,7 @@ fn push_default_focus_force_lost_commits_menu_f3_and_120_badges() {
         r.place_badge = None;
     }
     assert!(
-        view(&s).lines().nth(3).unwrap().contains("[feat/metrics]"),
+        view(&s).lines().nth(4).unwrap().contains("[feat/metrics]"),
         "{}",
         view(&s)
     );

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -97,7 +98,7 @@ fn cached_render_after_removal_all_layouts_languages_tiers() {
                 if w >= 96 {
                     assert!(
                         text.lines()
-                            .nth(2)
+                            .nth(3)
                             .unwrap()
                             .contains(l.tr("Author", "Автор"))
                     );
@@ -250,7 +251,7 @@ fn tag_lifecycle_and_selector_guards() {
     key(&mut s, K::F(8));
     assert!(matches!(s.overlay, Some(Overlay::DeleteTag(_, _, false))));
     let dialog = snapshot(&s, 140, 38, En, Tier::T3);
-    assert!(dialog.contains("DANGER ZONE · Delete tag") && dialog.contains("[ Cancel ]"));
+    assert!(dialog.contains("⚠ Delete tag") && dialog.contains("[ Cancel ]"));
     key(&mut s, K::Enter);
     assert!(!s.captures());
     assert_eq!(git(p, &["tag"]), "release");
@@ -275,7 +276,7 @@ fn tag_lifecycle_and_selector_guards() {
         ctrl(&mut s, 'z');
         wait(&mut s, |s| s.captures());
         assert!(matches!(&s.overlay,Some(Overlay::UndoConfirm(id,_,false)) if !id.is_empty()));
-        assert!(snapshot(&s, 140, 38, En, Tier::T3).contains("DANGER ZONE · Undo operation"));
+        assert!(snapshot(&s, 140, 38, En, Tier::T3).contains("Undo operation"));
         if cancel {
             key(&mut s, K::Enter);
             assert_eq!(git(p, &["tag"]), "");
@@ -413,23 +414,23 @@ fn log_table_and_details_at_140_columns() {
         En,
     );
     assert!(
-        b[(107, 2)]
+        b[(107, 3)]
             .modifier
             .contains(ratatui_core::style::Modifier::BOLD)
     );
     let view = snapshot(&s, 140, 38, En, Tier::T3);
     let lines: Vec<_> = view.lines().collect();
-    assert!(lines[1].contains("Commits"));
+    assert!(lines[2].contains("Commits"));
     assert!(
-        lines[2]
+        lines[3]
             .chars()
-            .skip(26)
+            .skip(28)
             .collect::<String>()
             .starts_with("Subject")
     );
-    assert!(lines[3].contains("[main wt0]"));
-    assert!(lines[3].contains("Oleg Chirukhin") && lines[3].contains("2 h ago"));
-    assert!(lines[4].contains("token"), "{view}");
+    assert!(lines[4].contains("[main wt0]"));
+    assert!(lines[4].contains("Oleg Chirukhin") && lines[4].contains("2 h ago"));
+    assert!(lines[5].contains("token"), "{view}");
     for bad in [
         "[redacted]",
         "[r…",
@@ -441,13 +442,13 @@ fn log_table_and_details_at_140_columns() {
     ] {
         assert!(!view.contains(bad), "{view}");
     }
-    assert!(view.contains("Oleg Chirukh… · 1970-01-01 00:00"), "{view}");
+    assert!(view.contains("Oleg Chiruk… · 1970-01-01 00:00"), "{view}");
     assert!(view.contains("body line"));
     assert!(view.contains(&format!("Commit: {}", short(&s.commits[0].oid))));
     assert!(view.contains("Changed files (1)"));
-    assert_eq!(s.geometry.get().rows.y, 2);
+    assert_eq!(s.geometry.get().rows.y, 3);
     s.branch = 1;
-    assert!(s.handle_branch_click(3, 2, En));
+    assert!(s.handle_branch_click(3, 3, En));
     assert_eq!(s.branch, 0);
     assert!(!s.collapsed.is_empty());
 }
@@ -471,7 +472,7 @@ fn badges_and_location_while_streaming() {
     s.commits[0].subject = "123456789012345678901234567890".into();
     s.commits[0].author_name = "Oleg Chirukhin".into();
     let simple = snapshot(&s, 140, 38, En, Tier::T3);
-    assert!(simple.contains("[feat/auth wt1] +3 123456789012345678901234"));
+    assert!(simple.contains("[feat/auth wt1] +3 1234567890123456789…"));
     let cells = &mut s.graph_rows[1].cells;
     cells.resize(7, cells[0].clone());
     for _ in 0..3 {
@@ -483,16 +484,13 @@ fn badges_and_location_while_streaming() {
     assert!(
         !view.contains("Loaded:") && !view.contains(&p.file_name().unwrap().to_string_lossy()[..])
     );
-    let row = view.lines().nth(3).unwrap();
-    assert!(
-        row.contains("[feat/auth wt1] +3 123456789012345678…"),
-        "{row}"
-    );
+    let row = view.lines().nth(4).unwrap();
+    assert!(row.contains("[feat/auth wt1] +3 1234567890123…"), "{row}");
     assert!(row.contains("Oleg Chirukhin"));
     assert!(!row.contains("[HEAD]"));
     for (tier, tag, tree) in [(Tier::T3, "[◇ a]", "◇ a"), (Tier::T0, "[#a]", "# a")] {
         let wide = snapshot(&s, 180, 38, En, tier);
-        let row = wide.lines().nth(3).unwrap();
+        let row = wide.lines().nth(4).unwrap();
         assert!(
             row.contains(&format!("[feat/auth wt1] {tag} +2 ")),
             "{wide}"

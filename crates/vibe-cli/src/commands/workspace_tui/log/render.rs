@@ -1,11 +1,20 @@
+#![deny(unsafe_code)]
 //! Pure projection of cached history. Only last-frame geometry changes here.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::theme::{Role, Tier};
+use crate::commands::tree::tui::theme::Tier;
 use LogLayoutMode::*;
 use ratatui_core::text::Line;
+use system::{
+    cursor::{CursorState, paint_row_bg},
+    empty::EmptyState,
+    hint_bar::*,
+    panel::{Panel, PanelGroup},
+    screen_frame::*,
+    table::*,
+};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LogLayoutMode {
     ThreePane,
@@ -26,16 +35,7 @@ impl LogLayoutMode {
     }
 }
 pub(super) fn caption(s: &str, t: &Theme) -> String {
-    if t.tier() == Tier::T0 {
-        s.replace('·', "|")
-            .replace('…', "...")
-            .replace('→', "->")
-            .replace('—', "-")
-            .replace('•', "*")
-            .replace('×', "x")
-    } else {
-        s.to_owned()
-    }
+    system::wrap::display(s, t.tier()).into_owned()
 }
 pub(super) fn split(r: Rect, w: u16) -> (Rect, Rect) {
     let w = w.min(r.width);
@@ -65,18 +65,22 @@ fn panes(r: Rect, g: Geometry, open: bool, focus: Pane) -> [Rect; 3] {
     let branch_width = (w.saturating_mul(22) / 100).clamp(24, 34);
     match LogLayoutMode::for_size(w, g.height, open) {
         ThreePane => {
-            let (tree, rest) = split(r, if open { 22 } else { 0 });
-            let (table, d) = split(rest, rest.width.saturating_sub(34));
-            [tree, table, d]
+            let v = PanelGroup::split_horizontal(r, &[(22, 0), (30, 1), (35, 0)], 1);
+            if open {
+                [v[0], v[1], v[2]]
+            } else {
+                let v = PanelGroup::split_horizontal(r, &[(30, 1), (35, 0)], 1);
+                [empty, v[0], v[1]]
+            }
         }
         TwoPane => {
-            let (table, d) = split(r, w * 62 / 100);
-            [empty, table, d]
+            let v = PanelGroup::split_horizontal(r, &[(30, 2), (27, 1)], 1);
+            [empty, v[0], v[1]]
         }
         TwoPaneBranchesTop => {
             let (top, d) = if g.height >= 22 { stack(r) } else { (r, empty) };
-            let (tree, table) = split(top, branch_width);
-            [tree, table, d]
+            let v = PanelGroup::split_horizontal(top, &[(branch_width, 0), (30, 1)], 1);
+            [v[0], v[1], d]
         }
         Stacked => {
             let (top, d) = stack(r);
@@ -132,32 +136,20 @@ impl LogScreenState {
             self.geometry.set(g);
             return;
         }
-        let extra = u16::from(self.rebase_state.is_some());
-        if let Some(s) = &self.rebase_state {
-            line(
-                r,
-                1,
-                b,
-                t.danger(),
-                &caption(
-                    &rebase_modal::banner_with_subject(
-                        s,
-                        l,
-                        rebase_modal::halt_index(s)
-                            .and_then(|i| s.steps.get(i))
-                            .and_then(|step| self.rebase_step_subjects.get(&step.oid))
-                            .map(String::as_str),
-                    )
-                    .replacen("F2", &self.shortcut("menu", "F2"), 1),
-                    t,
-                ),
-            );
-        }
-        let content = Rect {
-            y: r.y + 1 + extra,
-            height: r.height - 2 - extra,
-            ..r
-        };
+        let layout = ScreenFrame::plan(r);
+        let content = layout.body;
+        let (primary, meta) = self.context(l);
+        let status = self.status(l);
+        paint_context_bar(
+            layout.context,
+            &primary,
+            &meta,
+            status
+                .as_ref()
+                .map(|(msg, k, extra)| (msg.as_str(), *k, extra.as_str())),
+            t,
+            b,
+        );
         let open = self.open(r.width);
         let [tree, table, details] = panes(content, g, open, self.focus);
         if !tree.is_empty() {
@@ -191,22 +183,19 @@ impl LogScreenState {
             g.details_rows = self.draw_details(details, b, t, l);
         }
         self.geometry.set(g);
-        let strip = self.strip(l);
-        line(
-            r,
-            0,
-            b,
-            t.accent(),
-            &ellipsize(&caption(&strip, t), r.width, t),
-        );
-        let bar = if let Some(o) = &self.overlay {
-            o.draw(content, b, t, l, self);
-            o.bar(l)
+        if let Some(o) = &self.overlay {
+            o.draw(r, b, t, l, self);
+            return;
+        }
+        let bar = if self.remote_busy {
+            l.tr("Esc: cancel · F2: menu", "Esc: отмена · F2: меню")
         } else if self.rebase_state.as_ref().is_some_and(rebase_modal::halted) {
             l.tr(
                 "F2: continue / abort · F3: diff",
                 "F2: продолжить / прервать · F3: изменения",
             )
+        } else if self.rebase_state.is_some() {
+            l.tr("F2: recover", "F2: восстановить")
         } else if self.focus == Pane::Branches {
             l.tr(
                 "Enter: filter/fold · b: hide · Tab: panes · F8: delete tag · F2: menu",
@@ -217,50 +206,71 @@ impl LogScreenState {
                 "F4: files · Tab: panes · F3: diff · F2: menu",
                 "F4: файлы · Tab: панели · F3: изменения · F2: меню",
             )
-        } else if r.width < 84 {
-            l.tr(
-                "b: branches · /: filter · Tab: panes · F2: menu",
-                "b: ветки · /: фильтр · Tab: панели · F2: меню",
-            )
         } else {
             l.tr("b: branches · f: family · /: filter · Ctrl+G: go to · t: tag · F2: menu · F3: diff · Ctrl+Z: undo","b: ветки · f: семья · /: фильтр · Ctrl+G: перейти · t: тег · F2: меню · F3: изменения · Ctrl+Z: отмена")
         };
-        let bar = caption(&self.live_bar(bar), t);
-        let sep = caption(" · ", t);
-        let segments = bar.split(&sep).collect::<Vec<_>>();
-        line(
-            r,
-            r.height - 1,
-            b,
-            t.status_bar(),
-            &fit_hint_bar(&segments, &sep, r.width),
-        );
+        let live = self.live_bar(bar);
+        let mut hints = hint_entries(&live);
+        if r.width < 104 {
+            hints.push(HintEntry {
+                key: "?",
+                label: l.tr("help", "справка"),
+                priority: 0,
+                is_help: true,
+            });
+        }
+        HintBar::paint(layout.hints, &hints, false, t, b);
     }
-    fn strip(&self, l: UiLang) -> String {
-        if let Some((en, ru)) = &self.notice {
-            return self.live_notice(l.tr(en, ru));
-        }
+    fn status(&self, l: UiLang) -> Option<(String, StatusKind, String)> {
         if self.remote_busy {
-            return l
-                .tr(
-                    "Remote operation in progress · Esc: cancel",
-                    "Сетевая операция… · Esc: отмена",
-                )
-                .replace("Esc:", &format!("{}:", self.shortcut("cancel", "Esc")));
+            return Some((
+                self.remote_progress(l),
+                StatusKind::Progress,
+                format!(
+                    "{}: {}",
+                    self.shortcut("cancel", "Esc"),
+                    l.tr("cancel", "отмена")
+                ),
+            ));
         }
-        if let Some(s) = &self.rebase_state {
-            let place = self
-                .rebase_place_badge
-                .as_ref()
-                .map(|p| format!("{p} : "))
-                .unwrap_or_default();
-            return format!(
-                "{place}{} · {}",
-                s.branch,
-                l.tr("rebasing", "перебазирование")
-            );
+        if let Some((en, ru)) = &self.notice {
+            let msg = self.live_notice(l.tr(en, ru));
+            let kind = if self.last_remote_error_output.is_some() || en.contains("failed") {
+                StatusKind::Error
+            } else if en.contains("complete") || en.starts_with("Fetched") {
+                StatusKind::Success
+            } else {
+                StatusKind::Info
+            };
+            let (msg, extra) = msg.split_once(" · ").unwrap_or((&msg, ""));
+            return Some((msg.into(), kind, extra.into()));
         }
-        let location = if let Some(refs) = &self.refs {
+        let s = self.rebase_state.as_ref()?;
+        let banner = rebase_modal::banner_with_subject(
+            s,
+            l,
+            rebase_modal::halt_index(s)
+                .and_then(|i| s.steps.get(i))
+                .and_then(|step| self.rebase_step_subjects.get(&step.oid))
+                .map(String::as_str),
+        );
+        Some((
+            banner.split(" · F2").next()?.replace(" (F2)", ""),
+            StatusKind::Warning,
+            String::new(),
+        ))
+    }
+    fn context(&self, l: UiLang) -> (String, String) {
+        let location = if let Some(s) = &self.rebase_state {
+            format!(
+                "{}{}",
+                self.rebase_place_badge
+                    .as_ref()
+                    .map(|b| format!("{b} : "))
+                    .unwrap_or_default(),
+                s.branch
+            )
+        } else if let Some(refs) = &self.refs {
             let branch = refs
                 .head_branch
                 .as_deref()
@@ -281,7 +291,10 @@ impl LogScreenState {
                 .into_owned()
         };
         let n = self.commits.len();
-        let mut parts = vec![location, history_ops::count(n, l)];
+        let mut parts = vec![history_ops::count(n, l)];
+        if self.rebase_state.is_some() {
+            parts.insert(0, l.tr("rebasing", "перебазирование").into());
+        }
         if self.streaming {
             parts.push(l.tr("loading more", "догрузка").into());
         }
@@ -313,10 +326,11 @@ impl LogScreenState {
                 parts.push(format!("{name}: {value}"));
             }
         }
-        parts.join(" · ")
+        (location, parts.join(" · "))
     }
     fn table(&self, r: Rect, b: &mut Buffer, t: &Theme, l: UiLang, author: bool) {
-        let inner = frame(r, b, t, l.tr("Commits", "Коммиты"));
+        let focused = self.focus == Pane::Table;
+        let inner = Panel::paint(r, l.tr("Commits", "Коммиты"), focused, t, b);
         if inner.is_empty() {
             return;
         }
@@ -327,138 +341,173 @@ impl LogScreenState {
             .iter()
             .skip(start)
             .take(height)
-            .map(|g| g.cells.len() + 1)
+            .map(|g| g.cells.len())
             .max()
             .unwrap_or(2)
             .min(14) as u16;
-        let (mark, rest) = split(inner, 1);
         if self.commits.is_empty() && !self.streaming {
-            let msg = if self.filter != LogFilter::default() {
-                l.tr(
-                    "No commits match the filter · Ctrl+U: clear",
-                    "Нет коммитов по фильтру · Ctrl+U: сбросить",
-                )
-            } else {
-                l.tr("No commits", "Нет коммитов")
-            };
-            line(inner, 0, b, t.dim(), &caption(msg, t));
+            let filtered = self.filter != LogFilter::default();
+            EmptyState::paint(
+                inner,
+                if filtered {
+                    l.tr("No commits match the filter", "Нет коммитов по фильтру")
+                } else {
+                    l.tr("No commits", "Нет коммитов")
+                },
+                filtered.then(|| l.tr("Ctrl+U: clear", "Ctrl+U: сбросить")),
+                t,
+                b,
+            );
             return;
         }
-        let min_subject = if inner.width >= 66 { 16 } else { 10 };
-        let reserve = graph_width + min_subject + 15;
+        let ascii = t.tier() == Tier::T0;
+        let gutter = u16::from(ascii && inner.x == r.x + 1);
+        let (_, inner) = split(inner, gutter);
+        let marks = u16::from(!self.marks.is_empty() || self.rebase_state.is_some());
+        let col = |id, title: &str, min, weight, drop_rank| TableCol {
+            id,
+            title: title.into(),
+            min,
+            weight,
+            drop_rank,
+            align: if id == "date" {
+                TableAlign::Right
+            } else {
+                TableAlign::Left
+            },
+            truncate: TruncateMode::Tail,
+        };
         let dw = if inner.width >= 85 {
             16
-        } else if rest.width >= reserve + 19 {
-            11
+        } else if inner.width >= 74
+            && self
+                .commits
+                .iter()
+                .skip(start)
+                .take(height)
+                .all(|c| self.now_epoch_secs.saturating_sub(c.author_timestamp) < 604800)
+        {
+            8
         } else {
-            0
+            10
         };
-        let hash_width = if rest.width >= reserve + 8 { 8 } else { 0 };
-        let space = rest.width.saturating_sub(dw + hash_width);
-        let badge_width = self
-            .commits
-            .iter()
-            .skip(start)
-            .take(height)
-            .map(|c| Line::raw(self.badges(&c.oid, u16::MAX, false, t)).width())
-            .max()
-            .unwrap_or_default()
-            .min(u16::MAX as usize) as u16;
-        let author_reserve = reserve.saturating_add(badge_width.saturating_sub(15));
-        let aw = if author {
-            [16, 12, 8]
-                .into_iter()
-                .find(|w| space >= author_reserve.saturating_add(*w))
-                .unwrap_or(0)
-        } else {
-            0
-        };
-        let available = space.saturating_sub(aw);
-        let graph_width = graph_width.min(available.saturating_sub(min_subject + 15).max(2));
-        let (graph, rest) = split(rest, graph_width);
-        let (subject, rest) = split(rest, available.saturating_sub(graph_width));
-        let (author, rest) = split(rest, aw);
-        let (when, hash) = split(rest, dw);
-        for (area, label) in [
-            (subject, l.tr("Subject", "Тема")),
-            (author, l.tr("Author", "Автор")),
-            (when, l.tr("Date", "Дата")),
-            (hash, l.tr("Hash", "Хеш")),
-        ] {
-            line(area, 0, b, t.dim(), label);
-        }
-        for (i, c) in self.commits.iter().enumerate().skip(start).take(height) {
-            let y = (i - start + 1) as u16;
-            let style = if i == self.cursor {
-                if self.focus == Pane::Table {
-                    t.selection()
+        let cols = [
+            col("graph", "", graph_width + marks, 0, None),
+            col("subject", l.tr("Subject", "Тема"), 18, 1, None),
+            col(
+                "author",
+                l.tr("Author", "Автор"),
+                if !author {
+                    inner.width
+                } else if inner.width >= 74 {
+                    14
                 } else {
-                    t.row_selection()
-                }
-            } else {
-                t.text()
-            };
-            line(
-                mark,
+                    9
+                },
+                0,
+                Some(0),
+            ),
+            col("date", l.tr("Date", "Дата"), dw, 0, Some(1)),
+            col("hash", l.tr("Hash", "Хеш"), 7, 0, Some(2)),
+        ];
+        let geom = TableGeometry::plan(inner.width, &cols);
+        paint_table_header(inner, &geom, &cols, t, b);
+        let Some(subject) = geom.columns.get(1) else {
+            return;
+        };
+        for (i, c) in self.commits.iter().enumerate().skip(start).take(height) {
+            let y = inner.y + (i - start + 1) as u16;
+            let row = Rect {
+                height: 1,
                 y,
+                ..inner
+            };
+            let selected = i == self.cursor;
+            let state = match (selected, focused) {
+                (true, true) => CursorState::Active,
+                (true, false) => CursorState::Inactive,
+                _ => CursorState::None,
+            };
+            paint_row_bg(
+                Rect::new(r.x + 1, y, r.width.saturating_sub(2), 1),
+                state,
+                t,
                 b,
-                style,
-                if self.marks.contains(&c.oid) {
+            );
+            let budget = subject
+                .width
+                .saturating_sub(Line::raw(&c.subject).width().min(8) as u16);
+            let prefix = self.badges(&c.oid, budget, subject.width >= 50, t);
+            let label = format!("{prefix}{}", c.subject);
+            let date = relative(self.now_epoch_secs, c.author_timestamp, dw, l);
+            paint_table_row(
+                row,
+                &geom,
+                &cols,
+                &["", &label, &c.author_name, &date, short(&c.oid)],
+                t,
+                b,
+            );
+            if !selected {
+                for span in &geom.columns {
+                    let ink = match span.index {
+                        2 | 3 => t.context_primary(),
+                        4 => t.context_muted(),
+                        _ => continue,
+                    };
+                    b.set_style(Rect::new(row.x + span.x, y, span.width, 1), ink);
+                }
+                if focused && !prefix.is_empty() {
+                    b.set_style(
+                        Rect::new(
+                            row.x + subject.x,
+                            y,
+                            subject.width.min(Line::raw(&prefix).width() as u16),
+                            1,
+                        ),
+                        t.status_warn(),
+                    );
+                }
+            }
+            if marks > 0 {
+                let mark = if self.marks.contains(&c.oid) {
                     "*"
                 } else {
-                    self.rebase_state.as_ref().map_or(" ", |s| {
-                        rebase_modal::marker(s, &c.oid, t.tier() == Tier::T0)
-                    })
-                },
-            );
-            let g = &self.graph_rows[i];
-            let ascii = t.tier() == Tier::T0;
-            for (j, cell) in g.visible(graph.width as usize).enumerate() {
-                let role = match cell.lane_color {
-                    0 => Role::Accent,
-                    1 => Role::Foam,
-                    2 => Role::Subtext,
-                    3 => Role::Love,
-                    4 => Role::Muted,
-                    5 => Role::Text,
-                    _ => Role::Border,
+                    self.rebase_state
+                        .as_ref()
+                        .map_or(" ", |s| rebase_modal::marker(s, &c.oid, ascii))
                 };
-                let ch = if ascii {
+                b[(row.x, y)].set_symbol(mark);
+            }
+            for (j, cell) in self.graph_rows[i]
+                .visible(geom.columns[0].width.saturating_sub(marks) as usize)
+                .enumerate()
+            {
+                let target = &mut b[(row.x + marks + j as u16, y)];
+                target.set_char(if ascii {
                     cell.ch_ascii
                 } else {
                     cell.ch_unicode
-                };
-                b[(graph.x + j as u16, graph.y + y)]
-                    .set_char(ch)
-                    .set_style(t.text())
-                    .set_fg(t.color(role));
+                });
+                if !selected {
+                    target.set_fg(t.graph_lane(cell.lane_color as usize));
+                }
             }
-            let actual = Line::raw(&c.subject).width();
-            let budget = subject
-                .width
-                .saturating_sub(actual.min(min_subject as usize) as u16);
-            let prefix = self.badges(&c.oid, budget, subject.width >= 50, t);
-            let label = format!("{prefix}{}", c.subject);
-            line(subject, y, b, style, &ellipsize(&label, subject.width, t));
-            line(
-                author,
-                y,
-                b,
-                style,
-                &ellipsize(&c.author_name, aw.saturating_sub(1), t),
-            );
-            line(
-                when,
-                y,
-                b,
-                style,
-                &relative(self.now_epoch_secs, c.author_timestamp, dw, l),
-            );
-            line(hash, y, b, style, short(&c.oid));
         }
     }
 }
-
+pub(super) fn hint_entries(bar: &str) -> Vec<HintEntry<'_>> {
+    bar.split(" · ")
+        .filter_map(|s| s.split_once(": "))
+        .enumerate()
+        .map(|(i, (key, label))| HintEntry {
+            key,
+            label,
+            priority: i as u8,
+            is_help: false,
+        })
+        .collect()
+}
 pub(crate) fn fit_hint_bar(segments: &[&str], sep: &str, max_width: u16) -> String {
     let mut result = String::new();
     let mut used = 0;

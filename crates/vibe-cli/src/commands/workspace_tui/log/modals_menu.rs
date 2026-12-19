@@ -1,10 +1,10 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::theme::Tier;
+
 use modals::History::{self, *};
-use ratatui_core::text::Line;
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -187,41 +187,20 @@ pub(super) fn key(
     }
     true
 }
-pub(super) fn rows(
-    s: &LogScreenState,
-    l: UiLang,
-    t: &Theme,
-    width: u16,
-    cursor: usize,
-) -> (Vec<String>, usize) {
-    let mut rows = Vec::new();
-    let mut selected = 0;
-    for (i, (section, label, key, action)) in actions(s, l).into_iter().enumerate() {
-        if !section.is_empty() {
-            let rule = if t.tier() == Tier::T0 { "-" } else { "─" };
-            let n = (width as usize).saturating_sub(Line::raw(section).width() + 2);
-            rows.push(format!("{section}  {}", rule.repeat(n)));
-        }
-        let danger = matches!(
-            action,
-            Key(K::F(8)) | Op(Reset | Drop | Squash | Reword | Interactive | Abort)
-        );
-        let prefix = if i == cursor {
-            selected = rows.len();
-            if t.tier() == Tier::T0 { "> " } else { "  " }
-        } else {
-            "  "
-        };
-        let sign = if danger { "! " } else { "  " };
-        let key = if matches!(action, Key(K::F(8))) {
-            s.keys.label("vibe.log.branches", "delete", key)
-        } else {
-            s.log_label(key)
-        };
-        let room = width.saturating_sub(4 + Line::raw(&key).width() as u16);
-        let name = ellipsize(label, room.saturating_sub(1), t);
-        let pad = " ".repeat((room as usize).saturating_sub(Line::raw(&name).width()));
-        rows.push(format!("{prefix}{sign}{name}{pad}{key}"));
-    }
-    (rows, selected)
+pub(super) fn items(s: &LogScreenState, l: UiLang) -> Vec<(&'static str, String, String, bool)> {
+    actions(s, l)
+        .into_iter()
+        .map(|(section, label, key, action)| {
+            let danger = matches!(
+                action,
+                Key(K::F(8)) | Op(Reset | Drop | Squash | Reword | Interactive | Abort)
+            );
+            let key = if matches!(action, Key(K::F(8))) {
+                s.keys.label("vibe.log.branches", "delete", key)
+            } else {
+                s.log_label(key)
+            };
+            (section, label.replace("...", "…"), key, danger)
+        })
+        .collect()
 }

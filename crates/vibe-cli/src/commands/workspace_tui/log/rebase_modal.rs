@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -213,16 +214,13 @@ impl RebaseEditorModal {
         self.invalidate();
         None
     }
-    pub fn draw(
+    pub(super) fn content(
         &self,
-        area: Rect,
-        b: &mut Buffer,
-        t: &Theme,
         l: UiLang,
         keys: &live_keys::LiveKeys,
-    ) {
-        use ratatui_core::widgets::Widget;
-        ratatui_widgets::clear::Clear.render(area, b);
+        width: u16,
+        height: u16,
+    ) -> (String, Vec<(String, bool)>, String, String) {
         let title = format!(
             "{} {}: {} {} {} {}",
             l.tr("Rebase", "Перебазирование"),
@@ -232,85 +230,7 @@ impl RebaseEditorModal {
             short(&self.plan.onto_oid),
             self.onto_subject
         );
-        let inner = frame(area, b, t, &title);
-        if inner.is_empty() {
-            return;
-        }
-        let mut bottom = inner.height - 1;
-        line(
-            inner,
-            bottom,
-            b,
-            t.accent(),
-            &render::caption(
-                &format!(
-                    "{}: {}",
-                    keys.label("vibe.log.rebase", "action", l.tr("Space", "Пробел")),
-                    l.tr(
-                        "pick → reword → squash → fixup → edit → drop",
-                        "взять → изменить → объединить → добавить → правка → удалить"
-                    )
-                ),
-                t,
-            ),
-        );
-        if let Some(msg) = &self.editing {
-            bottom = bottom.saturating_sub(1);
-            line(
-                inner,
-                bottom,
-                b,
-                t.selection(),
-                &format!(
-                    "{}: {}_",
-                    l.tr("Message", "Сообщение"),
-                    msg.replace('\n', " / ")
-                ),
-            );
-        }
-        if let Some(p) = &self.cached_preview {
-            let warnings = history_ops::warnings(&p.safety, l);
-            if !warnings.is_empty() {
-                let n = warnings.len().min(bottom.saturating_sub(5) as usize);
-                bottom = bottom.saturating_sub(n as u16 + 1);
-                line(
-                    inner,
-                    bottom,
-                    b,
-                    t.danger(),
-                    l.tr("Warnings:", "Предупреждения:"),
-                );
-                for (i, w) in warnings.iter().take(n).enumerate() {
-                    line(
-                        inner,
-                        bottom + 1 + i as u16,
-                        b,
-                        t.warning(),
-                        &render::caption(w, t),
-                    );
-                }
-            }
-        }
-        let body = Rect {
-            height: bottom,
-            ..inner
-        };
-        let (left, right) = if area.width >= 100 {
-            render::split(body, body.width / 2)
-        } else {
-            let height = bottom / 2;
-            (
-                Rect { height, ..body },
-                Rect {
-                    y: body.y + height,
-                    height: bottom - height,
-                    ..body
-                },
-            )
-        };
-        line(left, 0, b, t.accent(), l.tr("Plan:", "План:"));
-        let limit = left.height.saturating_sub(1) as usize;
-        let start = (self.cursor + 1).saturating_sub(limit);
+        let mut plan = vec![];
         let mut dropped = vec![];
         for (i, s) in self.steps().iter().enumerate() {
             let badge = match s.action {
@@ -333,85 +253,91 @@ impl RebaseEditorModal {
             } else {
                 ""
             };
-            if !(start..start + limit).contains(&i) {
-                continue;
-            }
-            let (cursor, style) = if i == self.cursor {
-                (">", t.selection())
-            } else {
-                (" ", t.text())
-            };
-            let row = format!("{cursor} {sign}[{}] {badge} {description}", i + 1);
-            line(
-                left,
-                (i - start + 1) as u16,
-                b,
-                style,
-                &ellipsize(&render::caption(&row, t), left.width, t),
-            );
+            plan.push((
+                format!("{sign}[{}] {badge} {description}", i + 1),
+                i == self.cursor,
+            ));
         }
+        let mut result = vec![];
+        let mut notes = vec![];
         if let Some(p) = &self.cached_preview {
-            let mut result = vec![];
             for s in &p.steps {
                 if let Some(msg) = &s.resulting_subject {
                     if matches!(s.action, Squash | Fixup) {
                         result.pop();
                     }
-                    result.push(msg.as_str());
+                    result.push(msg.clone());
                 }
             }
-            line(
-                right,
-                0,
-                b,
-                t.accent(),
-                &format!(
-                    "{}: {}",
-                    l.tr("Result", "Итог"),
-                    history_ops::count(result.len(), l)
-                ),
-            );
-            let mut rows = result
-                .into_iter()
-                .map(|msg| (msg, t.text()))
-                .collect::<Vec<_>>();
+            let count = history_ops::count(result.len(), l);
             if !dropped.is_empty() {
-                rows.push((l.tr("Dropped:", "Удалены:"), t.danger()));
-                rows.extend(dropped.iter().map(|s| (s.as_str(), t.danger())));
+                result.push(l.tr("Dropped:", "Удалены:").into());
+                result.extend(dropped);
             }
-            for (i, (msg, style)) in rows
-                .into_iter()
-                .skip(self.preview_offset)
-                .take(right.height.saturating_sub(1) as usize)
-                .enumerate()
-            {
-                line(
-                    right,
-                    i as u16 + 1,
-                    b,
-                    style,
-                    &ellipsize(msg, right.width, t),
-                );
+            result = result.into_iter().skip(self.preview_offset).collect();
+            result.insert(0, format!("{}: {count}", l.tr("Result", "Итог")));
+            let warnings = history_ops::warnings(&p.safety, l);
+            if !warnings.is_empty() {
+                notes.push(l.tr("Warnings:", "Предупреждения:").to_owned());
+                notes.extend(warnings);
             }
         } else if self.error {
-            line(
-                right,
-                0,
-                b,
-                t.danger(),
+            notes.push(
                 l.tr(
                     "Invalid plan - check messages and fold order",
                     "Проверьте сообщения и порядок объединения",
-                ),
+                )
+                .into(),
             );
         } else {
-            line(
-                right,
-                0,
-                b,
-                t.dim(),
-                l.tr("Result: preview pending", "Итог: нужен просмотр"),
+            result.push(
+                l.tr("Result: preview pending", "Итог: нужен просмотр")
+                    .into(),
             );
         }
+        let limit = usize::from(height.saturating_sub(10))
+            .saturating_sub(notes.len())
+            .max(2);
+        let side = width >= 100;
+        let visible = if side { limit } else { (limit / 2).max(1) };
+        let start = (self.cursor + 1).saturating_sub(visible);
+        let mut rows = vec![(l.tr("Plan:", "План:").to_owned(), false)];
+        rows.extend(plan.into_iter().skip(start).take(visible));
+        if side {
+            let col = usize::from(width.min(114) - 10) / 2;
+            for (i, item) in result.into_iter().take(visible + 1).enumerate() {
+                if rows.len() <= i {
+                    rows.push((String::new(), false));
+                }
+                let text = &mut rows[i].0;
+                *text = system::wrap::truncate_tail(
+                    text,
+                    col,
+                    crate::commands::tree::tui::theme::Tier::T3,
+                );
+                let gap = col + 2 - ratatui_core::text::Line::raw(text.as_str()).width();
+                text.push_str(&" ".repeat(gap));
+                text.push_str(&item);
+            }
+        } else {
+            rows.extend(result.into_iter().take(visible + 2).map(|s| (s, false)));
+        }
+        let help = if let Some(msg) = &self.editing {
+            format!(
+                "{}: {}_",
+                l.tr("Message", "Сообщение"),
+                msg.replace('\n', " / ")
+            )
+        } else {
+            format!(
+                "{}: {}",
+                keys.label("vibe.log.rebase", "action", l.tr("Space", "Пробел")),
+                l.tr(
+                    "pick → reword → squash → fixup → edit → drop",
+                    "взять → изменить → объединить → добавить → правка → удалить"
+                )
+            )
+        };
+        (title, rows, notes.join("\n"), help)
     }
 }

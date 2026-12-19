@@ -1,9 +1,9 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-use crate::commands::tree::tui::ui::Window;
-use ratatui_core::text::Line;
+
 use vibe_wt::git_client::{PushPreview, PushRemoteOptions};
 
 pub(super) fn redact_remote_url(raw: &str) -> String {
@@ -197,61 +197,25 @@ impl PushModalState {
             )
         }
     }
-    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+    pub(super) fn content(&self, l: UiLang) -> (String, Vec<(String, bool)>, bool) {
         let p = &self.preview;
         let force = p.needs_force_with_lease;
         let dest = format!("{}/{}", p.remote, p.branch).replace(char::is_control, " ");
         let title = if force {
-            let warn = if t.tier().uses_ascii_frames() {
-                "!"
-            } else {
-                "⚠"
-            };
-            format!(
-                "{warn} {}",
-                l.tr(
-                    "DANGER ZONE · Force push with lease",
-                    "ОПАСНАЯ ЗОНА · Принудительная отправка",
-                )
-            )
+            l.tr("Force push with lease", "Принудительная отправка")
+                .into()
         } else {
             format!("{} · {dest}", l.tr("Push", "Отправка"))
         };
-        let w = area.width.min(108);
-        let h = area.height.min(23);
-        let inner = Window::centered_with(
-            area,
-            b,
-            Line::styled(
-                format!(" {} ", render::caption(&title, t)),
-                if force { t.danger_badge() } else { t.title() },
-            ),
-            w,
-            h,
-            if force { t.danger_border() } else { t.border() },
-            t,
-        );
-        if inner.is_empty() {
-            return;
-        }
-        let mut y = 0;
-        let mut row = |text: &str, style| {
-            line(
-                inner,
-                y,
-                b,
-                style,
-                &ellipsize(&render::caption(text, t), inner.width, t),
-            );
-            y += 1;
-        };
+        let mut lines = Vec::new();
+        let mut row = |text: &str, danger: bool| lines.push((text.to_owned(), danger));
         row(
             &format!(
                 "{}: {dest} ({})",
                 l.tr("To", "Куда"),
                 redact_remote_url(&p.remote_url)
             ),
-            t.text(),
+            false,
         );
         if force {
             let n = p.behind;
@@ -267,13 +231,13 @@ impl PushModalState {
                     lost.push_str(&format!(" {} {msg}", short(id)));
                 }
             }
-            row(&lost, t.danger());
+            row(&lost, true);
             if n > 1 {
                 for (id, msg) in self.remote_ahead_commits.iter().take(4) {
-                    row(&format!("  {} {msg}", short(id)), t.text());
+                    row(&format!("  {} {msg}", short(id)), false);
                 }
                 if n > 4 {
-                    row(&format!("... +{} {}", n - 4, l.tr("more", "ещё")), t.dim());
+                    row(&format!("... +{} {}", n - 4, l.tr("more", "ещё")), false);
                 }
             }
             if p.expected_remote_oid.is_none() {
@@ -282,20 +246,20 @@ impl PushModalState {
                         "Lease unavailable — force push disabled",
                         "Нет ожидаемого коммита — отправка запрещена",
                     ),
-                    t.danger(),
+                    true,
                 );
             }
         }
         if p.needs_upstream {
             row(
                 l.tr("Will set upstream", "Будет настроено отслеживание ветки"),
-                t.text(),
+                false,
             );
         }
         if p.ahead == 0 && !force && !p.needs_upstream {
             row(
                 l.tr("Nothing to push — up to date", "Нет изменений для отправки"),
-                t.dim(),
+                false,
             );
         } else {
             let count = history_ops::count(p.ahead, l);
@@ -303,33 +267,11 @@ impl PushModalState {
                 UiLang::En => count.replacen(' ', " outgoing ", 1),
                 UiLang::Ru => format!("{count} для отправки"),
             };
-            row(&format!("{outgoing}:"), t.accent());
+            row(&format!("{outgoing}:"), false);
         }
-        let last = inner.height - 1;
-        let limit = last.saturating_sub(if force { 2 } else { 0 });
-        for (i, c) in p
-            .outgoing_commits
-            .iter()
-            .skip(self.scroll)
-            .take(limit.saturating_sub(y) as usize)
-            .enumerate()
-        {
-            let text = format!("  {} {}", c.short_oid, c.subject);
-            line(
-                inner,
-                y + i as u16,
-                b,
-                t.text(),
-                &ellipsize(&text, inner.width, t),
-            );
-        }
-        if force && last >= 2 {
+        if force {
             let mark = if self.allow_force { "x" } else { " " };
-            line(
-                inner,
-                last - 2,
-                b,
-                t.text(),
+            row(
                 &format!(
                     "[{mark}] {}",
                     l.tr(
@@ -337,60 +279,21 @@ impl PushModalState {
                         "Я понимаю, что удалённая история будет переписана"
                     )
                 ),
+                false,
             );
             if !self.allow_force && p.expected_remote_oid.is_some() {
-                line(
-                    inner,
-                    last - 1,
-                    b,
-                    t.dim(),
+                row(
                     l.tr(
                         "Check the box to enable force push",
                         "Для отправки установите флажок",
                     ),
+                    false,
                 );
             }
         }
-        let button = |focus, label: &str| {
-            format!(
-                "{}{label}",
-                if focus && t.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-                    "> "
-                } else {
-                    ""
-                }
-            )
-        };
-        let cancel = button(!self.confirm, l.tr("[ Cancel ]", "[ Отмена ]"));
-        let action = button(
-            self.confirm,
-            if force {
-                l.tr("[ Force push ]", "[ Отправить с заменой ]")
-            } else {
-                l.tr("[ Push ]", "[ Отправить ]")
-            },
-        );
-        let (left, right) = render::split(inner, Line::raw(&cancel).width() as u16 + 2);
-        let style = if self.confirm {
-            t.text()
-        } else {
-            t.selection()
-        };
-        line(left, last, b, style, &cancel);
-        line(
-            right,
-            last,
-            b,
-            if !self.enabled() {
-                t.dim()
-            } else if self.confirm {
-                t.selection()
-            } else if force {
-                t.danger()
-            } else {
-                t.text()
-            },
-            &action,
-        );
+        for c in p.outgoing_commits.iter().skip(self.scroll).take(12) {
+            row(&format!("{} {}", c.short_oid, c.subject), false);
+        }
+        (title, lines, self.enabled())
     }
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Cached history and UI-side streaming reducer.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -24,6 +25,9 @@ mod tests_w5b;
 mod tests_w6a_polish;
 mod worker;
 use super::{Theme, UiLang, branch_tree::*};
+use crate::commands::tree::tui::ui::system;
+mod fetch;
+mod modals_m1;
 use graph::*;
 use modals::Overlay;
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -83,6 +87,9 @@ pub(crate) struct LogScreenState {
     remote_root: Option<PathBuf>,
     remote_cancel: Arc<AtomicBool>,
     remote_busy: bool,
+    remote_fetch: bool,
+    remote_name: Option<String>,
+    diff_rows: std::cell::Cell<usize>,
     last_remote_error_output: Option<String>,
     query_gen: u64,
     cancel: Arc<AtomicBool>,
@@ -256,6 +263,10 @@ impl LogScreenState {
         } else {
             None
         };
+        if remote_op_id.is_some() {
+            self.remote_fetch = matches!(request, Request::Fetch);
+            self.remote_name = None;
+        }
         let job = Job {
             remote_op_id,
             generation: self.query_gen,
@@ -268,6 +279,21 @@ impl LogScreenState {
             request,
         };
         self.send(job);
+    }
+    fn remote_progress(&self, l: UiLang) -> String {
+        if self.remote_fetch {
+            if let Some(n) = &self.remote_name {
+                return l
+                    .tr(
+                        &format!("Fetching from {n}…"),
+                        &format!("Получение из {n}…"),
+                    )
+                    .into();
+            }
+            return l.tr("Fetching…", "Получение…").into();
+        }
+        l.tr("Remote operation in progress", "Сетевая операция…")
+            .into()
     }
     fn send(&mut self, job: Job) {
         use std::sync::mpsc::TrySendError;
@@ -331,6 +357,18 @@ impl LogScreenState {
                 self.remote_root = None;
                 self.last_remote_error_output = None;
                 match result {
+                    RemoteReply::Fetching(name) => {
+                        self.remote_busy = true;
+                        self.remote_root = Some(root);
+                        self.remote_name = Some(name);
+                    }
+                    RemoteReply::Cancelled if self.remote_fetch && self.remote_name.is_some() => {
+                        let n = self.remote_name.as_deref().unwrap();
+                        self.say(
+                            &format!("Fetch from {n} cancelled"),
+                            &format!("Получение из {n} отменено"),
+                        )
+                    }
                     RemoteReply::Cancelled => {
                         self.say("Remote operation cancelled", "Сетевая операция отменена")
                     }
@@ -539,3 +577,6 @@ pub(super) fn draw_sample_history_danger(
     );
     Overlay::HistoryDanger(m).draw(area, buf, theme, lang, &LogScreenState::default());
 }
+
+#[cfg(test)]
+mod tests_w1_captures;

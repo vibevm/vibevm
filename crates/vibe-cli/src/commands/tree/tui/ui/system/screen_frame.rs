@@ -6,6 +6,7 @@ pub(crate) enum StatusKind {
     Warning,
     Error,
     Progress,
+    Info,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ScreenFrameLayout {
@@ -73,6 +74,7 @@ pub(crate) fn paint_context_bar(
         return;
     };
     let (mark, ink) = match kind {
+        StatusKind::Info => ("", theme.status_info()),
         StatusKind::Success => (if s.mono() { "+" } else { "✓" }, s.success()),
         StatusKind::Warning => ("!", s.warning()),
         StatusKind::Error => (if s.mono() { "x" } else { "✕" }, s.danger()),
@@ -80,7 +82,9 @@ pub(crate) fn paint_context_bar(
     };
     let mut status = mark.to_owned();
     if room >= 2 && !msg.is_empty() {
-        status.push(' ');
+        if !mark.is_empty() {
+            status.push(' ');
+        }
         status.push_str(&wrap::truncate_tail(msg, room - 1, tier));
     }
     let extra = detail(extra, room + 1 - status.width(), tier);

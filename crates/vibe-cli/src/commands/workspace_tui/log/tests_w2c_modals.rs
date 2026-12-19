@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
@@ -56,12 +57,12 @@ fn history_danger_shrinks_to_content_scrims_backdrop_and_uses_modal_surface() {
     assert!(right_border < area.width - 1);
     assert_eq!(buf[(right_border - 1, 18)].bg, Color::Rgb(43, 42, 38));
 
-    // DeleteTag popup also routes through unified Window (scrim + T0 UTF-8/ASCII double border).
+    // DeleteTag popup also routes through unified Window (scrim + T0 ASCII even with UTF-8 frame preference).
     let delete = Overlay::DeleteTag("v1.0".into(), "abcdef1".into(), false);
     let t0_utf8 = Theme::new(PaletteName::MisanthropicDark, Tier::T0).with_unicode_frames(true);
     let mut buf = seed_backdrop(area);
     delete.draw(area, &mut buf, &t0_utf8, UiLang::En, &state);
-    assert!(area.positions().any(|p| buf[p].symbol() == "╔"));
+    assert!(area.positions().any(|p| buf[p].symbol() == "+"));
     assert_eq!(buf[(1, 1)].fg, Color::Rgb(210, 90, 60));
 
     let t0_ascii = Theme::new(PaletteName::MisanthropicDark, Tier::T0);

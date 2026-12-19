@@ -117,7 +117,7 @@ impl Modal {
             .enumerate()
             .map(|(i, b)| {
                 let mark = if s.mono() && b.enabled && spec.focused_button == i {
-                    ">"
+                    "> "
                 } else {
                     ""
                 };
@@ -269,6 +269,25 @@ impl Modal {
                 rect
             };
             buf.set_line(a.x, y, &r.line, a.width);
+        }
+        if layout.total_rows > body.height as usize && !body.is_empty() {
+            let x = layout.outer.right() - 1;
+            if layout.offset > 0 {
+                buf.set_string(
+                    x,
+                    body.y,
+                    if s.mono() { "^" } else { "↑" },
+                    theme.key_label(),
+                );
+            }
+            if layout.offset + usize::from(body.height) < layout.total_rows {
+                buf.set_string(
+                    x,
+                    body.bottom() - 1,
+                    if s.mono() { "v" } else { "↓" },
+                    theme.key_label(),
+                );
+            }
         }
         let buttons: Vec<_> = spec
             .buttons

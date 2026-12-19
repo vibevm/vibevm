@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{LogAction, LogScreenState};
 
 #[test]
@@ -88,7 +89,7 @@ fn f2_menu_remote_section_ctrl_shift_k_and_url_redaction() {
         "Fetch",
         "Pull (merge)",
         "Pull (rebase)",
-        "Push...",
+        "Push…",
     ] {
         rest = rest
             .split_once(item)
@@ -99,7 +100,7 @@ fn f2_menu_remote_section_ctrl_shift_k_and_url_redaction() {
     assert!(
         view(&s)
             .lines()
-            .any(|r| r.contains("Push...") && r.contains("Ctrl+Shift+K"))
+            .any(|r| r.contains("Push…") && r.contains("Ctrl+Shift+K"))
     );
     key(&mut s, K::Esc);
     for op in [Fetch, PullMerge, PullRebase, Push] {
@@ -216,10 +217,10 @@ fn non_ff_push_danger_zone_stale_lease_then_fetch_and_retry() {
     preview(&mut s);
     let text = view(&s);
     for item in [
-        "DANGER ZONE · Force push with lease",
+        "⚠ Force push with lease",
         short(&old),
         "[ ] I understand this rewrites remote history",
-        "[ Cancel ]  [ Force push ]",
+        "[ Cancel ]    [ Force push ]",
         "Check the box",
         "1 commit on origin will be lost: ",
     ] {
@@ -239,7 +240,10 @@ fn non_ff_push_danger_zone_stale_lease_then_fetch_and_retry() {
         .find(|(_, r)| r.contains("[ Force push ]"))
         .unwrap();
     let x = row.split_once("[ Force push ]").unwrap().0.chars().count();
-    assert_eq!(Some(buffer[(x as u16, y as u16)].fg), theme.dim().fg);
+    assert_eq!(
+        Some(buffer[(x as u16, y as u16)].fg),
+        theme.button_disabled().fg
+    );
     key(&mut s, K::Right);
     assert!(
         matches!(&s.overlay,Some(Overlay::PushPreview(m)) if !m.confirm && m.build_push_options().is_none())
@@ -291,7 +295,7 @@ fn fetch_pull_conflict_handoff_reload_and_esc_cancel_retry() {
     s.worker = Some(LogWorker::start().unwrap());
     s.send(job);
     finish(&mut s);
-    assert!(view(&s).contains("Remote operation cancelled"));
+    assert!(view(&s).contains("Fetch from origin cancelled"));
     assert_ne!(git(p, &["rev-parse", "origin/main"]), peer);
     s.history(Fetch, false);
     s.reload();

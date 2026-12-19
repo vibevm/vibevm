@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::rebase_modal::banner_with_subject;
 use super::render::{fit_hint_bar, format_thousands};
 
@@ -49,7 +50,7 @@ fn delete_tag_modal_shows_question_oid7_undo_and_buttons() {
         contains(
             &text,
             &[
-                "DANGER ZONE · Delete tag",
+                "⚠ Delete tag",
                 &format!("Delete tag v1.1.0 ({})?", short(&s.commits[0].oid)),
                 "Ctrl+Z · Undo last worktree operation",
                 "[ Cancel ]",
@@ -88,10 +89,10 @@ fn graph_never_clips_own_commit_node_at_140_and_deep_lanes() {
         assert_eq!(s.graph_rows[1].commit_lane, n - 1);
         for (tier, node, overflow) in [(Tier::T3, '●', '…'), (Tier::T0, '*', '>')] {
             let text = snapshot(&s, 140, 36, En, tier);
-            for row in text.lines().skip(3).take(2) {
+            for row in text.lines().skip(4).take(2) {
                 let graph: String = row
                     .chars()
-                    .skip(24)
+                    .skip(25)
                     .take(if n == 4 { 8 } else { 14 })
                     .collect();
                 assert_eq!(graph.matches(node).count(), 1, "{row}");
@@ -124,7 +125,7 @@ fn badges_visible_across_all_widths_and_t0_without_wasting_space() {
     for tier in [Tier::T3, Tier::T0] {
         for w in [140, 120, 100, 84, 64, 180] {
             let text = snapshot(&s, w, 36, En, tier);
-            let row = text.lines().nth(3).unwrap();
+            let row = text.lines().nth(4).unwrap();
             assert!(row.contains("[main wt0] "), "{row}");
             if w == 180 {
                 assert!(row.contains(" +2 tip"), "{row}");
@@ -141,7 +142,7 @@ fn n_tail_empty_filter_create_tag_menu_separators_loading() {
     let mut s = LogScreenState::default();
     assert!(view(&s).contains("No commits"));
     s.filter.grep = Some("absent".into());
-    assert!(view(&s).contains("No commits match the filter · Ctrl+U: clear"));
+    contains(&view(&s), &["No commits match the filter", "Ctrl+U: clear"]);
     let mut s = loaded(repo().path());
     key(&mut s, K::Char('t'));
     contains(
@@ -154,8 +155,8 @@ fn n_tail_empty_filter_create_tag_menu_separators_loading() {
     key(&mut s, K::Esc);
     key(&mut s, K::F(2));
     let menu = view(&s);
-    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">   Create tag"));
-    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">   Create tag"));
+    assert!(!snapshot(&s, 120, 36, En, Tier::T3).contains(">Create tag"));
+    assert!(snapshot(&s, 120, 36, En, Tier::T0).contains(">Create tag"));
     contains(
         &menu,
         &[
@@ -168,8 +169,8 @@ fn n_tail_empty_filter_create_tag_menu_separators_loading() {
             "Up/Down: select · Enter: run · Esc: close",
         ],
     );
-    assert!(menu.lines().any(|r| r.contains("F8│")));
-    assert!(menu.lines().any(|r| r.contains("F3│")));
+    assert!(menu.lines().any(|r| r.contains("F8  │")));
+    assert!(menu.lines().any(|r| r.contains("F3  │")));
     assert!(!menu.contains("Tab: field") && !menu.contains('|'));
     key(&mut s, K::Esc);
     s.handle(&event(K::Char('g'), M::CONTROL), false, En);
@@ -229,17 +230,17 @@ fn reset_modal_r1_radio_warnings_and_always_visible_buttons() {
     contains(
         &text,
         &[
-            "DANGER ZONE · Reset branch",
+            "⚠ Reset branch",
             &format!("Reset main to {} base?", short(&target)),
             &format!(
                 "1 commit leaves the branch: {} tip",
                 short(&s.commits[0].oid)
             ),
-            "( ) Soft  (•) Mixed  ( ) Hard",
+            "( ) Soft   (•) Mixed   ( ) Hard",
             PUSH,
             CHILD,
             "[ ] I understand a force push will be needed",
-            "Reversible with Ctrl+Z / vwt undo",
+            "Reversible with Ctrl+Z",
             "[ Cancel ]",
             "[ Reset branch ]",
             "confirm force push above to enable",
@@ -284,7 +285,7 @@ fn rebase_editor_r2_split_plan_result_dropped_cursor_and_single_bar() {
             &[
                 &format!("Rebase main: 3 commits after {} base", short(&onto)),
                 "[1] pick",
-                &format!("> × [3] drop {} three", short(&s.commits[0].oid)),
+                &format!("× [3] drop {} three", short(&s.commits[0].oid)),
                 "Result: 2 commits",
                 "Dropped:",
                 "Warnings:",
@@ -357,7 +358,7 @@ fn halted_rebase_r4_strip_banner_and_step_markers() {
             &text,
             &[
                 "wt1 : feat/rebase-demo · rebasing",
-                &format!("Rebase halted · step 2 of {n}: tip · F2: continue / abort"),
+                &format!("Rebase halted · step 2 of {n}: tip"),
             ],
         );
         assert!(

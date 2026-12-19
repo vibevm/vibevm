@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -79,14 +80,14 @@ pub(super) struct HistoryDangerModal {
     pub op: Rewrite,
     pub safety: Option<RewriteSafetyReport>,
     plan: Option<RebasePlan>,
-    mode: ResetMode,
+    pub(super) mode: ResetMode,
     pub yes: bool,
     allow: bool,
     offset: usize,
     branch: String,
     preview: Vec<RebasePreviewStep>,
     target_subject: String,
-    leaving: Vec<String>,
+    pub(super) leaving: Vec<String>,
 }
 impl HistoryDangerModal {
     pub fn new(op: Rewrite, safety: Option<RewriteSafetyReport>, plan: Option<RebasePlan>) -> Self {
@@ -231,11 +232,15 @@ impl HistoryDangerModal {
                     .and_then(|s| s.current_branch.as_deref())
                     .unwrap_or("HEAD");
                 rows.push(format!(
-                    "{} {branch} {} {} {}?",
+                    "{} {branch} {} {}{}?",
                     l.tr("Reset", "Сбросить"),
                     l.tr("to", "до"),
                     short(id),
-                    self.target_subject
+                    if self.target_subject.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {}", self.target_subject)
+                    }
                 ));
                 let n = self.leaving.len();
                 let verb = l.tr(
@@ -374,11 +379,8 @@ impl HistoryDangerModal {
             let room = height.saturating_sub(rows.len() + 3);
             rows.extend(warnings(s, l).into_iter().skip(self.offset).take(room));
             rows.push(
-                l.tr(
-                    "Reversible with Ctrl+Z / vwt undo",
-                    "Можно отменить через Ctrl+Z / vwt undo.",
-                )
-                .into(),
+                l.tr("Reversible with Ctrl+Z", "Можно отменить через Ctrl+Z.")
+                    .into(),
             );
             breaks.push(rows.len());
             if self.has_checkbox() {

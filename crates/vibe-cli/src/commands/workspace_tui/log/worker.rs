@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Bounded requests; replies must never wait for the active screen to drain them.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -53,6 +54,7 @@ impl Request {
     }
 }
 pub(super) enum RemoteReply {
+    Fetching(String),
     PushPreview(git::PushPreview, Vec<(String, String)>),
     PullConflict(String, String),
     Done(String, String),
@@ -118,6 +120,13 @@ impl LogWorker {
                         | Request::InspectPush
                         | Request::Push(_)) => {
                             if let Some(op_id) = job.remote_op_id {
+                                if matches!(request, Request::Fetch) {
+                                    send(Reply::Remote {
+                                        op_id,
+                                        root: root.clone(),
+                                        result: RemoteReply::Fetching(configured_remote(root)),
+                                    });
+                                }
                                 let result = remote(root, request, job.cancel);
                                 if !send(Reply::Remote {
                                     op_id,
@@ -532,14 +541,7 @@ fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply
             let lost = lost_commits(root, &p);
             PushPreview(p, lost)
         }),
-        Request::Fetch => git::fetch_remote(
-            root,
-            &git::FetchOptions {
-                exec,
-                ..Default::default()
-            },
-        )
-        .map(|_| Done("Fetch complete".into(), "Данные получены".into())),
+        Request::Fetch => super::fetch::run(root, exec),
         Request::Pull(mode) => git::pull_remote(
             root,
             &git::PullOptions {

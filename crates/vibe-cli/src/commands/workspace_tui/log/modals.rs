@@ -1,20 +1,11 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::quick_actions::undo_hint;
 use super::*;
-use crate::commands::tree::tui::theme::Tier;
-use crate::commands::tree::tui::ui::{
-    Window,
-    modal_frame::{ModalAir, popup_size},
-};
 use Overlay::*;
 use input::moved;
-use ratatui_core::{
-    text::{Line, Span},
-    widgets::Widget,
-};
-use ratatui_widgets::clear::Clear;
 pub(super) enum Overlay {
     PushPreview(remote_modal::PushModalState),
     HistoryDanger(history_ops::HistoryDangerModal),
@@ -200,8 +191,16 @@ impl LogScreenState {
                 }
             }
             Diff(text, i) => {
+                if enter {
+                    return;
+                }
                 if k.modifiers == M::NONE {
-                    *i = moved(*i, k.code, 10, text.lines().count());
+                    *i = moved(
+                        *i,
+                        k.code,
+                        10,
+                        self.diff_rows.get().max(text.lines().count()),
+                    );
                 }
             }
         }
@@ -227,6 +226,7 @@ impl Overlay {
         match self {
             PushPreview(m) => m.bar(l),
             HistoryDanger(m) if m.blocked()=>l.tr("Enter/Esc: close","Enter/Esc: закрыть"),
+            HistoryDanger(m) if matches!(m.op,history_ops::Rewrite::Reset(_))&&!m.has_checkbox()=>l.tr("Left/Right: choose · Tab: mode · Enter: confirm · Esc: cancel · PgUp/PgDn: warnings","Влево/вправо: выбор · Tab: режим · Enter: да · Esc: отмена · PgUp/PgDn: предупреждения"),
             HistoryDanger(m) => match (m.has_checkbox(), m.has_warnings()) {
                 (false,false)=>l.tr("Left/Right: choose · Enter: confirm · Esc: cancel","Влево/вправо: выбор · Enter: подтвердить · Esc: отмена"),
                 (false,true)=>l.tr("Left/Right: choose · Enter: confirm · PgUp/PgDn: warnings · Esc: cancel","Влево/вправо: выбор · Enter: подтвердить · PgUp/PgDn: предупреждения · Esc: отмена"),
@@ -261,294 +261,7 @@ impl Overlay {
             ),
         }
     }
-    pub fn draw(&self, area: Rect, b: &mut Buffer, t: &Theme, l: UiLang, state: &LogScreenState) {
-        let danger_title;
-        let mut breaks = Vec::new();
-        let (title, mut lines, mut selected) = match self {
-            HistoryDanger(m) => {
-                let (mut rows, boundaries, label) =
-                    m.rows(l, area.height.saturating_sub(2) as usize);
-                for row in &mut rows {
-                    *row = row.replace("Ctrl+Z", &state.shortcut("undo", "Ctrl+Z"));
-                }
-                breaks = boundaries;
-                let i = rows.len() - 1;
-                danger_title = if m.blocked() {
-                    label
-                } else {
-                    format!("{} · {label}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"))
-                };
-                (danger_title.as_str(), rows, i)
-            }
-            PushPreview(m) => return m.draw(area, b, t, l),
-            RebaseEditor(m) => return m.draw(area, b, t, l, &state.keys),
-            RewordInput(_, msg) => (
-                l.tr("Commit message", "Сообщение коммита"),
-                msg.split('\n').map(str::to_owned).collect(),
-                msg.matches('\n').count(),
-            ),
-            Filter(v, f, i) => {
-                let labels = [
-                    l.tr("Text", "Текст"),
-                    l.tr("Author", "Автор"),
-                    l.tr("Path", "Путь"),
-                    l.tr("Since", "С"),
-                    l.tr("Until", "До"),
-                ];
-                let mut rows: Vec<_> = labels
-                    .iter()
-                    .zip(v)
-                    .map(|(k, s)| format!("{k}: {s}"))
-                    .collect();
-                rows.push(format!(
-                    "[{}] {}",
-                    if *f { "x" } else { " " },
-                    l.tr("Family only", "Только семья")
-                ));
-                (l.tr("Filter", "Фильтр"), rows, *i)
-            }
-            Jump(s) => (
-                l.tr("Go to commit / ref", "Перейти к коммиту / ссылке"),
-                vec![s.clone()],
-                0,
-            ),
-            CreateTag(oid, subject, v, i) => (
-                l.tr("Create tag", "Создать тег"),
-                vec![
-                    format!("{}: {}", l.tr("Name", "Имя"), v[0]),
-                    format!("{}: {}", l.tr("Message", "Сообщение"), v[1]),
-                    format!("{}: {} {subject}", l.tr("At", "На"), short(oid)),
-                ],
-                *i,
-            ),
-            DeleteTag(name, oid, _) => (
-                l.tr("DANGER ZONE · Delete tag", "ОПАСНАЯ ЗОНА · Удалить тег"),
-                vec![
-                    format!("{} {name} ({oid})?", l.tr("Delete tag", "Удалить тег")),
-                    undo_hint(l).replace("Ctrl+Z", &state.shortcut("undo", "Ctrl+Z")),
-                ],
-                usize::MAX,
-            ),
-            UndoConfirm(_, summary, _) => (
-                l.tr(
-                    "DANGER ZONE · Undo operation",
-                    "ОПАСНАЯ ЗОНА · Отмена операции",
-                ),
-                vec![summary.clone()],
-                usize::MAX,
-            ),
-            Menu(i) => {
-                let (rows, selected) =
-                    modals_menu::rows(state, l, t, area.width.min(68).saturating_sub(2), *i);
-                (l.tr("Actions", "Действия"), rows, selected)
-            }
-            Diff(s, i) => (
-                if state.last_remote_error_output.as_ref() == Some(s) {
-                    l.tr("Git output", "Вывод Git")
-                } else {
-                    l.tr("Commit Diff", "Изменения коммита")
-                },
-                s.lines()
-                    .skip(*i)
-                    .take(area.height as usize)
-                    .map(str::to_owned)
-                    .collect(),
-                usize::MAX,
-            ),
-        };
-        let diff = matches!(self, Diff(..) | RebaseEditor(..));
-        let danger = matches!(self, DeleteTag(..) | UndoConfirm(..))
-            || matches!(self, HistoryDanger(m) if !m.blocked());
-        let mut caption = render::caption(title, t);
-        if danger {
-            let warn = if t.tier().uses_ascii_frames() {
-                "!"
-            } else {
-                "⚠"
-            };
-            caption = format!("{warn} {caption}");
-        }
-        let mut inner = if diff {
-            Clear.render(area, b);
-            frame(area, b, t, &caption)
-        } else {
-            let rows = lines.len() as u16;
-            let gap_slots = breaks.len() as u16;
-            let history = matches!(self, HistoryDanger(_));
-            let cols = if history {
-                lines
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| {
-                        let extra = if danger && i == selected { 16 } else { 0 };
-                        Line::raw(render::caption(s, t)).width() + extra
-                    })
-                    .max()
-                    .unwrap_or_default()
-                    .max(Line::raw(&caption).width())
-                    .min(78) as u16
-            } else {
-                0
-            };
-            let (w, h) = if history {
-                popup_size(
-                    area,
-                    cols,
-                    rows,
-                    gap_slots,
-                    36.min(area.width),
-                    area.width.min(84),
-                    0,
-                    area.height,
-                )
-            } else if matches!(self, Menu(_)) {
-                let width = lines
-                    .iter()
-                    .map(|s| Line::raw(s.as_str()).width())
-                    .max()
-                    .unwrap_or(24)
-                    .max(Line::raw(&caption).width() + 2)
-                    .saturating_add(4)
-                    .min(68)
-                    .min(area.width as usize);
-                (width as u16, area.height.min(rows + 2))
-            } else {
-                (area.width.min(68), area.height.min(rows + 4))
-            };
-            let inner = Window::centered_with(
-                area,
-                b,
-                Line::styled(
-                    format!(" {caption} "),
-                    if danger { t.danger_badge() } else { t.title() },
-                ),
-                w,
-                h,
-                if danger {
-                    t.danger_border()
-                } else {
-                    t.border()
-                },
-                t,
-            );
-            if history {
-                let air = ModalAir::for_inner(inner, rows, gap_slots, cols);
-                if air.block_gap > 0 {
-                    for i in breaks.into_iter().rev() {
-                        lines.insert(i, String::new());
-                    }
-                    selected = lines.len() - 1;
-                }
-                air.content_rect(inner)
-            } else {
-                inner
-            }
-        };
-        if inner.is_empty() {
-            return;
-        }
-        if let DeleteTag(_, _, yes) | UndoConfirm(_, _, yes) = self {
-            let action = if matches!(self, DeleteTag(..)) {
-                l.tr("[ Delete tag ]", "[ Удалить тег ]")
-            } else {
-                l.tr("[ Undo ]", "[ Отменить ]")
-            };
-            buttons(inner, inner.height - 1, b, t, l, action, *yes, true);
-            inner.height -= 1;
-        }
-
-        let skip = if selected == usize::MAX {
-            0
-        } else {
-            (selected + 1).saturating_sub(inner.height as usize)
-        };
-        for (i, s) in lines
-            .drain(..)
-            .enumerate()
-            .skip(skip)
-            .take(inner.height as usize)
-        {
-            let y = (i - skip) as u16;
-            if let HistoryDanger(m) = self
-                && i == selected
-            {
-                if m.blocked() {
-                    let close = if t.tier() == Tier::T0 {
-                        format!("> {s}")
-                    } else {
-                        s
-                    };
-                    Line::styled(close, t.selection())
-                        .centered()
-                        .render(Rect::new(inner.x, inner.y + y, inner.width, 1), b);
-                } else {
-                    buttons(
-                        inner,
-                        y,
-                        b,
-                        t,
-                        l,
-                        &render::caption(&s, t),
-                        m.yes,
-                        m.enabled(),
-                    );
-                }
-                continue;
-            }
-            let style = if i == selected {
-                t.selection()
-            } else {
-                t.text()
-            };
-            let text = if matches!(self, HistoryDanger(..)) {
-                render::caption(&s, t)
-            } else {
-                s
-            };
-            line(inner, y, b, style, &ellipsize(&text, inner.width, t));
-        }
-    }
 }
-fn buttons(
-    r: Rect,
-    y: u16,
-    b: &mut Buffer,
-    t: &Theme,
-    l: UiLang,
-    action: &str,
-    yes: bool,
-    enabled: bool,
-) {
-    let cancel = l.tr("[ Cancel ]", "[ Отмена ]");
-    let cancel = if yes || t.tier() != Tier::T0 {
-        cancel.into()
-    } else {
-        format!("> {cancel}")
-    };
-    let action = if yes && t.tier() == Tier::T0 {
-        format!("> {action}")
-    } else {
-        action.into()
-    };
-    let action_style = if !enabled {
-        t.dim()
-    } else if yes {
-        t.selection()
-    } else {
-        t.danger()
-    };
-    let cancel = Span::styled(cancel, if yes { t.text() } else { t.selection() });
-    let action = Span::styled(action, action_style);
-    let gap = if cancel.width() + action.width() + 4 <= r.width as usize {
-        "    "
-    } else {
-        "  "
-    };
-    Line::from(vec![cancel, Span::raw(gap), action])
-        .centered()
-        .render(Rect::new(r.x, r.y + y, r.width, 1), b);
-}
-
 #[cfg(test)]
 #[path = "tests_w2c_modals.rs"]
 mod tests_w2c_modals;

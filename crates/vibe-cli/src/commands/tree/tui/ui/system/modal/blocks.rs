@@ -93,7 +93,7 @@ impl ModalBlock<'_> {
                     let mark = if !selected {
                         " "
                     } else if s.mono() {
-                        "x"
+                        "*"
                     } else {
                         "•"
                     };
@@ -135,7 +135,13 @@ impl ModalBlock<'_> {
             Self::MenuItems(items) => {
                 for i in items {
                     if let Some(group) = i.group {
-                        rows.push(Line::styled(clip(group, width), s.muted()).into());
+                        let mut label = clip(group, width);
+                        if label.width() + 2 < width {
+                            let n = width - label.width() - 2;
+                            label.push_str("  ");
+                            label.push_str(&if s.mono() { "-" } else { "─" }.repeat(n));
+                        }
+                        rows.push(Line::styled(label, s.muted()).into());
                     }
                     let room = width - usize::from(i.active && s.mono());
                     let key = display(i.key, tier);

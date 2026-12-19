@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::rebase_modal::RebaseEditorModal;
 use vibe_wt::replay_core::{RebaseAction, RebaseStep};
 
@@ -88,7 +89,7 @@ fn danger_defaults_and_refusals() {
             }
         } else {
             for label in [
-                "DANGER ZONE",
+                "⚠ Reset branch",
                 "[ Cancel ]",
                 "origin/feat/auth",
                 "feat/auth-ui (wt2)",
@@ -249,7 +250,8 @@ fn real_conflict_and_edit_commit_menu_abort() {
             "Rebase halted · step 1 of 1: "
         };
         assert!(
-            text.contains(&format!("{label}tip · F2: continue / abort")),
+            text.contains(&format!("{label}tip"))
+                && text.matches("F2: continue / abort").count() == 1,
             "{text}"
         );
         let _ = id;

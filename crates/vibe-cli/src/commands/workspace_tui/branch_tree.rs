@@ -1,3 +1,8 @@
+#![deny(unsafe_code)]
+use crate::commands::tree::tui::ui::system::{
+    cursor::{CursorState, paint_row_bg},
+    panel::Panel,
+};
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -245,7 +250,11 @@ pub(crate) fn draw_branch_tree_with_options(
     if area.is_empty() {
         return;
     }
-    let inner = frame(area, buf, theme, title);
+    let inner = if !options.show_header && !options.show_where {
+        Panel::paint(area, title, focused, theme, buf)
+    } else {
+        frame(area, buf, theme, title)
+    };
     rows_with_options(
         inner,
         buf,
@@ -324,7 +333,28 @@ fn rows_with_options(
         .saturating_sub(height.saturating_sub(1));
     for (i, row) in rows.iter().enumerate().skip(start).take(height) {
         let y = (i - start) as u16 + offset;
-        let style = if focused && selected == Some(i) {
+        let style = if !options.show_header && !options.show_where {
+            if selected == Some(i) {
+                let row = Rect::new(inner.x.saturating_sub(1), inner.y + y, inner.width + 2, 1);
+                paint_row_bg(
+                    row,
+                    if focused {
+                        CursorState::Active
+                    } else {
+                        CursorState::Inactive
+                    },
+                    theme,
+                    buf,
+                );
+                if focused {
+                    theme.cursor_active()
+                } else {
+                    theme.cursor_inactive()
+                }
+            } else {
+                theme.panel_body(focused)
+            }
+        } else if focused && selected == Some(i) {
             theme.selection()
         } else {
             theme.text()
