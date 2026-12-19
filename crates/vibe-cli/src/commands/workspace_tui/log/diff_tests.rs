@@ -47,6 +47,7 @@ fn selected_file_and_manifest_navigation() {
             (K::Char('J'), M::SHIFT, "b.rs"),
             (K::Char(']'), M::NONE, "c.rs"),
             (K::F(7), M::SHIFT, "b.rs"),
+            (K::F(7), M::NONE, "c.rs"),
         ] {
             s.handle(&event(code, mods), false, En);
             assert!(matches!(
@@ -56,7 +57,8 @@ fn selected_file_and_manifest_navigation() {
             ready(&mut s);
             assert_eq!(active(&s).bytes.1, path.as_bytes());
         }
-        key(&mut s, K::Esc);
+        key(&mut s, K::F(10));
+        assert!(!s.diff_open());
     }
 }
 #[test]
@@ -170,6 +172,10 @@ fn localized_shared_layout_modes_and_editor() {
                 if tier == Tier::T0 {
                     assert!(text.contains("->") && !text.contains('·'), "{text}");
                 }
+                let hints = text.lines().last().unwrap();
+                assert!(hints.contains(lang.tr("]: next", "]: далее")), "{hints}");
+                assert!(hints.contains(lang.tr("Esc: close", "Esc: закрыть")), "{hints}");
+                assert!(!hints.contains("F7:") && !hints.contains("F10:"));
                 let split = active(&s).view.borrow().layout.split();
                 key(&mut s, K::Char('v'));
                 snapshot(&s, 120, 36, lang, tier);

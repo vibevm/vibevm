@@ -347,8 +347,8 @@ impl LogDiff {
         }
         v.draw(inner, true, l, t, b);
         let mut hints = render::hint_entries(l.tr(
-            "F7: next · v: view · w: words · F10: close",
-            "F7: далее · v: вид · w: слова · F10: закрыть",
+            "]: next · Esc: close · v: view · w: words",
+            "]: далее · Esc: закрыть · v: вид · w: слова",
         ));
         if self.writable {
             hints.push(HintEntry {
