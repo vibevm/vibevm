@@ -8,7 +8,9 @@ specmark::scope!(
 
 mod change_tree;
 pub mod changelists;
+pub mod compare;
 pub use changelists::*;
+pub use compare::*;
 mod conflicts;
 mod remote_diag;
 mod remote_ops;
