@@ -12,6 +12,21 @@ use syn::{
 type Counts = BTreeMap<&'static str, usize>;
 
 fn owned(path: &str, rule: &str) -> bool {
+    if rule == "MC_KEYBAR" {
+        return path == "src/commands/tree/tui/ui/system/hint_bar.rs"
+            || path
+                .strip_prefix("src/commands/workspace_tui/")
+                .is_some_and(|p| {
+                    [
+                        "file_manager/",
+                        "worktrees/",
+                        "source_editor",
+                        "markdown_editor/",
+                    ]
+                    .iter()
+                    .any(|prefix| p.starts_with(prefix))
+                });
+    }
     if path.starts_with("src/commands/tree/tui/theme/") {
         return matches!(rule, "RAW_COLOR" | "RAW_ACCENT");
     }
@@ -164,6 +179,7 @@ impl Guard {
                 "Rgb" | "Indexed" | "Red" | "Yellow" | "Green" | "Magenta" | "Cyan" | "Blue" | "*",
             ) => "RAW_COLOR",
             ("Modifier", "DIM") => "RAW_DIM",
+            ("McKeyBar", _) | (_, "McKeyBar") => "MC_KEYBAR",
             ("KeyBar" | "KeyCap", "new" | "default") => "RAW_KEYBAR",
             (_, "KeyBar" | "KeyCap") if constructor => "RAW_KEYBAR",
             _ => return,
@@ -465,4 +481,11 @@ fn ignores_domain_names_literals_and_tests() {
         #[cfg(test)] fn helper() { Block::default(); }
     "#;
     assert!(scan("screen.rs", source).is_empty());
+}
+
+#[test]
+fn rejects_mc_bar_outside_parity_screens() {
+    let source = "use ui::McKeyBar as Bar; fn draw(){Bar::paint();}";
+    assert!(scan("src/commands/workspace_tui/log/render.rs", source).contains_key("MC_KEYBAR"));
+    assert!(scan("src/commands/workspace_tui/worktrees/render.rs", source).is_empty());
 }
