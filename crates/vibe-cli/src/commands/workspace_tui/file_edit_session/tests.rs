@@ -260,3 +260,58 @@ fn source_editor_and_markdown_editor_share_mc_keys() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn source_editor_syntax_foregrounds_survive_zen_without_focus_dim() -> Result<()> {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    use ratatui_core::style::Color;
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("route.rs");
+    fs::write(
+        &path,
+        "\n// Atlas\npub fn arrival(time: u32) -> bool {\n    let label = \"route\";\n    time > 0\n}",
+    )?;
+    let mut app = WorkspaceApp::new(Screen::Files, None, tmp.path().into(), None, true);
+    app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    app.editor_prefs.zen_focus_dim = false;
+    assert!(app.install_editor(Origin::Files, path, None, false, false));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.has_pending_syntax() {
+        assert!(Instant::now() < deadline);
+        app.poll_syntax();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let colors = |app: &mut WorkspaceApp| {
+        let area = Rect::new(0, 0, 120, 36);
+        let mut buf = Buffer::empty(area);
+        app.draw_edit(area, &mut buf);
+        ["Atlas", "fn ", "route\"", "arrival", "u32"].map(|token| {
+            (0..area.height)
+                .find_map(|y| {
+                    let line = (0..area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>();
+                    let (prefix, _) = line.split_once(token)?;
+                    Some(buf[(prefix.chars().count() as u16, y)].fg)
+                })
+                .unwrap_or_else(|| panic!("missing {token}"))
+        })
+    };
+    let normal = colors(&mut app);
+    assert!(
+        normal
+            .iter()
+            .all(|c| matches!(c, Color::Rgb(..)) && *c != Color::Rgb(250, 249, 245)),
+        "{normal:?}"
+    );
+    assert_eq!(
+        std::collections::HashSet::from(normal).len(),
+        5,
+        "{normal:?}"
+    );
+    app.toggle_editor_zen(Instant::now());
+    assert!(app.editor_zen());
+    assert_eq!(colors(&mut app), normal);
+    Ok(())
+}
