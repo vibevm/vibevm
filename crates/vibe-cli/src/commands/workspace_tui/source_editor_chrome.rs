@@ -65,7 +65,7 @@ impl SourceEditor {
         if body.height > 0 {
             body.height -= 1;
             let l = self.lang;
-            let slots = [
+            let mut slots = [
                 (
                     label("save", "F2"),
                     l.tr("Save", "Сохранить"),
@@ -87,6 +87,9 @@ impl SourceEditor {
                     l.tr("Close", "Закрыть"),
                 ),
             ];
+            if slots[3].0 == "Esc" {
+                slots[3].0.clear();
+            }
             let bar = Rect::new(area.x, body.bottom(), area.width, 1);
             for hit in McKeyBar::paint(bar, &slots, theme, buf) {
                 let code = K::F([2, 7, 9, 10][hit.original_index]);

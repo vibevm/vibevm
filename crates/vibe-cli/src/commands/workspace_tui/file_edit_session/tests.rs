@@ -220,3 +220,43 @@ fn source_editor_and_markdown_editor_match_zen_location() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn source_editor_and_markdown_editor_share_mc_keys() -> Result<()> {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let tmp = tempfile::tempdir()?;
+    for lang in [UiLang::En, UiLang::Ru] {
+        for md in [false, true] {
+            let path = tmp.path().join(if md { "README.md" } else { "route.rs" });
+            fs::write(&path, "text")?;
+            let mut app = WorkspaceApp::new(Screen::Files, None, tmp.path().into(), None, true);
+            app.lang = lang;
+            assert!(app.install_editor(Origin::Files, path, None, md, false));
+            for tier in [Tier::T3, Tier::T1, Tier::T0] {
+                app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+                for width in [120, 80, 64] {
+                    let area = Rect::new(0, 0, width, 24);
+                    let mut buf = Buffer::empty(area);
+                    app.draw_edit(area, &mut buf);
+                    let bar = (0..width)
+                        .map(|x| buf[(x, 23)].symbol())
+                        .collect::<String>();
+                    assert!(!bar.contains("Esc"), "{bar}");
+                    for (n, label) in [
+                        (9, lang.tr("Menu", "Меню")),
+                        (10, lang.tr("Close", "Закрыть")),
+                    ] {
+                        assert!(
+                            bar.contains(&format!("F{n}: {label}"))
+                                || bar.contains(&format!("{n}{label}")),
+                            "{bar}"
+                        );
+                    }
+                }
+            }
+            let _ = shell::handle(&Event::Key(KeyEvent::new(K::Esc, M::NONE)), &mut app)?;
+            assert!(!app.file_edit_open());
+        }
+    }
+    Ok(())
+}

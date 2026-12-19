@@ -87,7 +87,7 @@ fn search_allows_save_close_blocks_replace_in_reading_and_stays_above_status() {
         .position(|r| r.contains("Find:") && r.contains("[1/2]"))
         .expect("expected shared search bar with [1/2]");
     assert!(
-        rows[15].contains("F2: Save") && rows[15].contains("Esc: Close"),
+        rows[15].contains("F2: Save") && rows[15].contains("F10: Close"),
         "expected KeyBar on bottom row 15, got: {}",
         rows[15]
     );
@@ -241,10 +241,10 @@ fn compact_footer_keeps_one_clickable_exit_in_every_mode() {
             assert_eq!(rows.join(" ").matches(close).count(), 1);
             let bar = &rows[23];
             assert!(
-                bar.contains(&format!("Esc: {close}")) || bar.contains(&format!("Esc[{close}]")),
+                bar.contains(&format!("F10: {close}")) || bar.contains(&format!("10{close}")),
                 "{bar}"
             );
-            let x = bar.split_once("Esc").unwrap().0.chars().count() as u16;
+            let x = bar.split_once("10").unwrap().0.chars().count() as u16;
             assert!(
                 ed.mouse_keys
                     .iter()

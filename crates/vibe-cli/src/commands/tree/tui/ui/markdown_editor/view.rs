@@ -350,39 +350,31 @@ impl MarkdownEditor {
                     l.tr("Split", "Разд."),
                 ),
                 ("find", 7, l.tr("Find", "Поиск"), l.tr("Find", "Поиск")),
-                ("menu", 9, l.tr("Actions", "Действия"), l.tr("Menu", "Меню")),
+                ("menu", 9, l.tr("Menu", "Меню"), l.tr("Menu", "Меню")),
                 (
                     "close",
                     10,
                     l.tr("Close", "Закрыть"),
-                    l.tr("[Close]", "[Закрыть]"),
+                    l.tr("Close", "Закрыть"),
                 ),
             ];
-            let mut slots = actions.map(|(id, n, long, short)| {
-                let key = map.map_or_else(
-                    || {
-                        if id == "close" {
-                            "Esc".into()
-                        } else {
-                            format!("F{n}")
-                        }
-                    },
-                    |map| super::menu::shortcut(map, id),
-                );
+            let slots = actions.map(|(id, n, long, short)| {
+                let key = match map {
+                    None => format!("F{n}"),
+                    Some(map) if id == "close" => {
+                        let addr =
+                            vibe_actions::ActionAddr::new("vibe.markdown.editor", id).unwrap();
+                        map.bindings_for(&addr)
+                            .into_iter()
+                            .map(|b| vibe_actions::format_chord(&b.chord))
+                            .filter(|k| k != "Esc")
+                            .min_by_key(|k| k != "F10")
+                            .unwrap_or_default()
+                    }
+                    Some(map) => super::menu::shortcut(map, id),
+                };
                 (key, long, short)
             });
-            // The compact MC format joins key and label. Delimit a non-numeric exit.
-            let wide = slots
-                .iter()
-                .map(|(key, label, _)| Span::raw(key).width() + 2 + Span::raw(*label).width())
-                .sum::<usize>()
-                + slots.len()
-                - 1;
-            if wide > usize::from(area.width)
-                && let Some(exit) = slots.last_mut()
-            {
-                exit.1 = exit.2;
-            }
             for hit in McKeyBar::paint(Rect::new(area.x, y, area.width, 1), &slots, theme, buf) {
                 let n = actions[hit.original_index].1;
                 self.mouse_keys.push((
