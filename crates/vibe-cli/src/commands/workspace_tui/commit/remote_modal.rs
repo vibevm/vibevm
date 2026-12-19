@@ -499,7 +499,12 @@ pub(super) fn button_lines(
         lines.push(Line::from(vec![pad(first_w), first]));
         lines.push(Line::from(vec![pad(second_w), second]));
     }
-    let reason = s.notice.as_deref().or(disabled).unwrap_or_default();
+    let reason = if s.focus == CommitFocus::Diff {
+        disabled
+    } else {
+        s.notice.as_deref().or(disabled)
+    }
+    .unwrap_or_default();
     lines.push(Line::raw(
         display(
             &clean_text(&s.fitted_notice(reason, l, width)),

@@ -62,15 +62,15 @@ fn b316_only_hunk_boxes_change_at_nonzero_scroll() {
         v.detach_selection_overlay();
         v.end();
         let before = draw(&s);
-        let pos = || {
+        let pos = |s: &CommitScreenState| {
             let v = s.diff.as_ref().unwrap().view.borrow();
             (v.cursor, v.scroll, v.projection.rows.clone())
         };
-        let start = pos();
+        let start = pos(&s);
         assert!(start.1 > 0);
-        s.refresh_overlay();
+        select(&mut s, FILE, None);
         let after = draw(&s);
-        assert_eq!(pos(), start);
+        assert_eq!(pos(&s), start);
         let changes: Vec<_> = area
             .positions()
             .filter(|&p| before[p] != after[p])

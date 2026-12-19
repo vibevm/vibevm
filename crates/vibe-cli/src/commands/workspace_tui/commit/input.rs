@@ -122,6 +122,21 @@ impl CommitScreenState {
             self.overlay_key(*key, selector, lang);
             return CommitAction::Handled;
         }
+        if self.focus == CommitFocus::Diff && self.preview.is_some() && key.modifiers == M::NONE {
+            match key.code {
+                K::Up | K::PageUp => {
+                    self.diff_scroll =
+                        self.diff_scroll
+                            .saturating_sub(if key.code == K::Up { 1 } else { 10 })
+                }
+                K::Down | K::PageDown => {
+                    self.diff_scroll =
+                        self.diff_scroll
+                            .saturating_add(if key.code == K::Down { 1 } else { 10 })
+                }
+                _ => {}
+            }
+        }
         match (key.code, key.modifiers) {
             (K::Char('s'), M::ALT) if self.focus != CommitFocus::Message => {
                 self.request_shelve(selector, lang)
@@ -373,6 +388,9 @@ impl CommitScreenState {
                 }
             }
             _ => {}
+        }
+        if matches!(key.code, K::Char(' ' | 'a' | 'n') | K::Insert) {
+            self.refresh_overlay();
         }
         self.request_diff(false);
         CommitAction::Handled

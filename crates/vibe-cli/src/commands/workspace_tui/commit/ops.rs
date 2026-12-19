@@ -255,7 +255,18 @@ impl CommitScreenState {
                 && diff.show == self.show_anyway =>
             {
                 self.raw_hunks.insert(rel_path, raw_hunks);
-                self.diff = Some(diff);
+                // A contextual preview may already be visible. Reuse its viewport,
+                // folds and syntax cache when the worker inspected identical bytes.
+                if !self.diff.as_ref().is_some_and(|current| {
+                    current.rel_path == diff.rel_path
+                        && current.whitespace == diff.whitespace
+                        && current.show == diff.show
+                        && current.bytes == diff.bytes
+                        && current.view.borrow().document().is_some()
+                        && diff.view.borrow().document().is_some()
+                }) {
+                    self.diff = Some(diff);
+                }
                 self.refresh_overlay();
             }
             Ok(Reply::Partial(result, lang)) => self.accept_partial(result, lang),
@@ -508,6 +519,9 @@ impl CommitScreenState {
                     return;
                 }
             }
+        }
+        if command.is_mutation() && !matches!(command, Command::Partial(..)) {
+            self.last_revert_receipt = None;
         }
         self.pending = Some(Job {
             generation: self.generation,

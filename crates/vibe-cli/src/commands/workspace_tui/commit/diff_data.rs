@@ -69,12 +69,13 @@ pub(super) fn load(
                             }
                             _ => dv::DiffLimitState::Binary,
                         };
-                        if matches!(source, dv::DiffLimitState::Ready(_))
-                            && head.is_some()
-                            && entry.is_some_and(|e| e.kind != ChangeKind::Untracked)
-                        {
+                        if matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
-                            raw_hunks = h;
+                            if head.is_some()
+                                && entry.is_some_and(|e| e.kind != ChangeKind::Untracked)
+                            {
+                                raw_hunks = h;
+                            }
                         }
                         source
                     }
@@ -146,6 +147,7 @@ impl CommitScreenState {
         let env = WtEnv::from_process();
         #[cfg(test)]
         let env = self.history_env.clone().unwrap_or(env);
+        self.notice = None;
         self.busy = true;
         self.enqueue(Command::Partial(action, env, lang));
     }
