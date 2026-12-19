@@ -515,7 +515,10 @@ fn branch_polish_where_ellipsis_places_and_single_columns_bar() {
     node.ahead_of_target = 2;
     assert!(!rendered(&state, 120).contains("[+2/-0]"));
     let view = rendered(&state, 120);
-    assert!(view.contains("open in wt0 (a-very-long-phys…"), "{view}");
+    assert!(
+        view.contains("open in wt0") && !view.contains("open in wt0 ("),
+        "{view}"
+    );
     assert!(!view.contains("[+0/-0]"));
     select(&mut state, "topic");
     state.columns_mode = true;
