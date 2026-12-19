@@ -213,9 +213,11 @@ fn commit_and_push_hook_failure_explicitly_states_nothing_was_pushed() {
     assert!(
         view(&s)
             .lines()
-            .any(|line| line.contains("Nothing was pushed.") && line.contains("│"))
+            .any(|line| line.contains("Neither commit nor push ran.") && line.contains("│"))
     );
-    assert!(render(&s, UiLang::Ru, 180, 40, "Ctrl+Enter").contains("Отправка не выполнялась."));
+    assert!(
+        render(&s, UiLang::Ru, 180, 40, "Ctrl+Enter").contains("Коммит и отправка не выполнены.")
+    );
     fs::remove_file(hook).unwrap();
     press(&mut s, K::Esc);
     assert!(view(&s).contains("Nothing was pushed."));

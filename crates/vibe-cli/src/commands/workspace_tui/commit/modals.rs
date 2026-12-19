@@ -119,21 +119,16 @@ impl CommitScreenState {
             && fallback.contains("Nothing was pushed.")
             && Line::raw(&full).width() > usize::from(width)
         {
-            if width < 36 {
-                return lang
-                    .tr("No commit or push: @", "Нет коммита и отправки")
-                    .replace('@', hook_name(fallback));
+            let summary = lang.tr(
+                "No commit. Nothing was pushed.",
+                "Коммит не создан. Отправка не выполнялась.",
+            );
+            if width >= 43 {
+                summary.to_owned()
+            } else {
+                lang.tr("No commit or push", "Нет коммита и отправки")
+                    .to_owned()
             }
-            if width < 45 {
-                return lang
-                    .tr("No commit or push: @", "Нет коммита и отправки: @")
-                    .replace('@', hook_name(fallback));
-            }
-            lang.tr(
-                "No commit. Nothing was pushed. @ failed.",
-                "Коммит не создан. Отправка не выполнялась. Ошибка хука @.",
-            )
-            .replace("@", hook_name(fallback))
         } else {
             full
         }

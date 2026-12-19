@@ -90,6 +90,7 @@ impl CommitScreenState {
                 output,
                 scroll: offset,
             } => {
+                let name = hook_name(name);
                 title = match l {
                     UiLang::En => format!("{name} hook failed"),
                     UiLang::Ru => format!("Хук {name} не пройден"),
@@ -97,8 +98,8 @@ impl CommitScreenState {
                 spec.title = &title;
                 if self.notice.as_deref() == Some(&commit_hook_no_push_status(name, UiLang::En)) {
                     spec.blocks.push(BlockContent::Warning(l.tr(
-                        "No commit was created. Nothing was pushed.",
-                        "Коммит не создан. Отправка не выполнялась.",
+                        "Neither commit nor push ran.",
+                        "Коммит и отправка не выполнены.",
                     )));
                 }
                 body = hook_output(output);
