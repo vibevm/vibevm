@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The built-in page declarations over the `vibe.tree.*` preference keys
 //! (PROP-041 §2, built on PROP-040's data layer + PROP-037 §9's declared
 //! schema). The settings the `vibe tree` TUI already owns — palette, tier,
@@ -13,17 +14,15 @@
 //! ([`crate::commands::tree::tui::settings`]); the origin hint (§3
 //! `#tree-shows-origin-hint`) reads them through `ResolvedPrefs::inspect`.
 
-#![deny(unsafe_code)]
-
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#registry");
 
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
-    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, EDITOR_MINIMAP_STYLE,
-    EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL, FAMILY_MODE,
-    KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS, MONOCHROME_ROLE,
-    RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREE_COLUMNS, TREEMAP_METRIC,
+    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, DIFF_EXTERNAL_TOOL,
+    EDITOR_MINIMAP_STYLE, EDITOR_MINIMAP_VISIBLE, EDITOR_MINIMAP_WIDTH, EDITOR_PREFER_EXTERNAL,
+    FAMILY_MODE, KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
+    MONOCHROME_ROLE, RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREE_COLUMNS, TREEMAP_METRIC,
 };
 
 // ── the group ids (stable, #stable-id-law) ───────────────────────────────────
@@ -148,6 +147,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             EDITOR_MINIMAP_WIDTH,
             EDITOR_MINIMAP_VISIBLE,
             EDITOR_PREFER_EXTERNAL,
+            DIFF_EXTERNAL_TOOL,
         ])
         .with_body(default_body),
         PageDecl::new(

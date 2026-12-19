@@ -37,6 +37,7 @@ mod tier_tests;
 
 use std::path::{Path, PathBuf};
 
+use crate::commands::tree::tui::settings::ui_prefs::DIFF_EXTERNAL_TOOL;
 use specmark::spec;
 use vibe_settings::loader::Layer;
 use vibe_settings::schema::KeyMeta;
@@ -182,7 +183,8 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
         .iter()
         .filter_map(|key| {
             let meta = ctx.schema.get(key)?.clone();
-            let resolved = ctx.prefs.get(key);
+            let value = field_value(ctx.prefs, key);
+            let resolved = value.as_ref();
             let control = build_control(&meta, resolved);
             let baseline = if key == "vibe.tree.tier" {
                 control.current_value()
@@ -212,7 +214,28 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
     }
 }
 
+// Never prefill an executable command from a project-controlled layer.
+fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Option<toml::Value> {
+    if key == DIFF_EXTERNAL_TOOL {
+        prefs.inspect(key)?.l1
+    } else {
+        prefs.get(key).cloned()
+    }
+}
+
 impl Form {
+    fn layer_for(&self, key: &str) -> Layer {
+        if key == DIFF_EXTERNAL_TOOL {
+            Layer::L1
+        } else {
+            self.write_layer
+        }
+    }
+    fn focused_layer(&self) -> Layer {
+        self.focused_field()
+            .map_or(self.write_layer, |f| self.layer_for(&f.key))
+    }
+
     /// Test constructor with explicit layer paths (so `apply` can be exercised
     /// against a tempdir without touching the operator's real `~/.vibe/`).
     #[cfg(test)]
@@ -257,7 +280,7 @@ impl Form {
         ))
     }
     pub(crate) fn write_path(&self) -> &Path {
-        self.paths.path(self.write_layer)
+        self.paths.path(self.focused_layer())
     }
 
     /// Move the field focus up one field (↑).
@@ -277,6 +300,12 @@ impl Form {
     /// Cycle the write-layer L1 → L2 → L3 → L1 (Tab, PROP-041 §4
     /// `#write-layer-choice`).
     pub fn cycle_write_layer(&mut self) {
+        if self
+            .focused_field()
+            .is_some_and(|f| f.key == DIFF_EXTERNAL_TOOL)
+        {
+            return;
+        }
         self.write_layer = match self.write_layer {
             Layer::L1 => Layer::L2,
             Layer::L2 => Layer::L3,

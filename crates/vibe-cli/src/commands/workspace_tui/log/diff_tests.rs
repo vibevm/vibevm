@@ -174,7 +174,10 @@ fn localized_shared_layout_modes_and_editor() {
                 }
                 let hints = text.lines().last().unwrap();
                 assert!(hints.contains(lang.tr("]: next", "]: далее")), "{hints}");
-                assert!(hints.contains(lang.tr("Esc: close", "Esc: закрыть")), "{hints}");
+                assert!(
+                    hints.contains(lang.tr("Esc: close", "Esc: закрыть")),
+                    "{hints}"
+                );
                 assert!(!hints.contains("F7:") && !hints.contains("F10:"));
                 let split = active(&s).view.borrow().layout.split();
                 key(&mut s, K::Char('v'));
@@ -343,14 +346,22 @@ fn external_diff_hosts_and_editor_return() {
         }
         for k in [K::Esc, K::Enter] {
             external(&mut app, "");
-            assert_eq!(app.external_error, Some(ExternalDiffError::NotConfigured));
+            assert_eq!(
+                app.external_error.as_ref().unwrap().error,
+                ExternalDiffError::NotConfigured
+            );
             let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
             shell::draw(b.area, &mut b, &mut app);
             let text = b.content.iter().map(|c| c.symbol()).collect::<String>();
             assert!(
-                text.contains("[ Close ]") && text.contains("Enter, Esc: close"),
+                text.contains("[ Close ]")
+                    && text.contains("[ Open settings ]")
+                    && text.contains("Enter: confirm"),
                 "{text}"
             );
+            if k == K::Enter {
+                send(&mut app, K::Tab, M::NONE);
+            }
             send(&mut app, k, M::NONE);
             assert!(app.external_error.is_none() && app.diff_focused());
         }
@@ -370,7 +381,7 @@ fn external_diff_hosts_and_editor_return() {
                 &mut app,
                 r#"/bin/sh -c 'printf after > "$2"' stub {left} {right}"#,
             );
-            assert_eq!(app.external_error, None);
+            assert!(app.external_error.is_none());
             assert_eq!(fs::read(&path).unwrap(), b"after");
             assert!(
                 matches!(sink.0.lock().unwrap().as_slice(), [HistoryEvent::Opened {..}, HistoryEvent::PreExternalOp {op_id:Some(id),..}, HistoryEvent::ExternalChange {..}, HistoryEvent::OpOutcome {op_id, committed:true,..}] if id == op_id)

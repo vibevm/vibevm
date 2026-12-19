@@ -127,12 +127,11 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     }
     if let Some(error) = &app.external_error {
         app.mouse.hits.block(area);
-        tui::ui::system::modal::Modal::paint(
-            area,
-            &error.to_message_modal(app.lang),
-            &app.theme,
-            buf,
-        );
+        let mut spec = error
+            .error
+            .to_message_modal(app.lang, app.theme.tier() == tui::theme::Tier::T0);
+        spec.focused_button = usize::from(error.close_selected);
+        tui::ui::system::modal::Modal::paint(area, &spec, &app.theme, buf);
     }
 }
 
@@ -183,10 +182,14 @@ fn handle_input(
     hint: Option<PhysicalKeyHint>,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
-    if app.external_error.is_some() && !matches!(event, Event::Resize(..)) {
-        if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && matches!(k.code, KeyCode::Esc | KeyCode::Enter))
-        {
+    if let Some(modal) = &mut app.external_error
+        && !matches!(event, Event::Resize(..))
+    {
+        if let Some(open_settings) = modal.handle(event) {
             app.external_error = None;
+            if open_settings {
+                super::settings_screen::open_external_diff_setting(app)?;
+            }
         }
         return Ok(Control::Changed);
     }

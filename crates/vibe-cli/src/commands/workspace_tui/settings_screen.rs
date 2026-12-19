@@ -36,6 +36,17 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn open_external_diff_setting(app: &mut WorkspaceApp) -> Result<()> {
+    use crate::commands::tree::tui::settings::ui_prefs::DIFF_EXTERNAL_TOOL;
+    if app.navigate(Screen::Settings, super::NavIntent::Plain) {
+        activate(app)?;
+        if let Some(settings) = &mut app.settings {
+            settings.select_search_target("vibe.prefs.appearance.editor", Some(DIFF_EXTERNAL_TOOL));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
     let keyboard = app.local_action(event, "settings.keyboard");

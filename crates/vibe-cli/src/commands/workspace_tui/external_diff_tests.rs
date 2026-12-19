@@ -41,17 +41,31 @@ fn errors_are_localized_messages() {
         let error = request().execute(&Events::default(), cmd, tty).unwrap_err();
         assert_eq!(error, expected);
         for lang in [UiLang::En, UiLang::Ru] {
-            let spec = error.to_message_modal(lang);
+            let spec = error.to_message_modal(lang, false);
             assert_eq!(spec.kind, ModalKind::Message);
-            assert_eq!(spec.buttons.len(), 1);
-            assert_eq!(spec.buttons[0].label, lang.tr("Close", "Закрыть"));
-            assert_eq!(spec.hint_entries[0].key, "Enter, Esc");
-            assert_eq!(spec.hint_entries[0].label, lang.tr("close", "закрыть"));
+            assert_eq!(
+                spec.buttons.last().unwrap().label,
+                lang.tr("Close", "Закрыть")
+            );
             assert_eq!(spec.blocks.len(), 3);
             if expected == Error::NotConfigured {
-                assert!(
-                    matches!(spec.blocks[2], ModalBlock::Note(text) if text.contains("vibe.diff.external-tool"))
+                assert_eq!(spec.buttons.len(), 2);
+                assert_eq!(
+                    spec.buttons[0].label,
+                    lang.tr("Open settings", "Открыть настройки")
                 );
+                assert_eq!(spec.focused_button, 0);
+                assert_eq!(spec.hint_entries[0].key, "←/→");
+                assert_eq!(
+                    error.to_message_modal(lang, true).hint_entries[0].key,
+                    "Left/Right"
+                );
+                assert!(
+                    matches!(spec.blocks[2], ModalBlock::Note(text) if text.contains("meld {left} {right}") && !text.contains("settings.toml"))
+                );
+            } else {
+                assert_eq!(spec.buttons.len(), 1);
+                assert_eq!(spec.hint_entries[0].key, "Enter, Esc");
             }
         }
     }
@@ -120,7 +134,10 @@ sys.exit(int(code))
         if code == 2 {
             let error = result.unwrap_err();
             assert_eq!(error, Error::ExitStatus(2));
-            assert_eq!(error.to_message_modal(UiLang::En).kind, ModalKind::Message);
+            assert_eq!(
+                error.to_message_modal(UiLang::En, false).kind,
+                ModalKind::Message
+            );
         } else {
             assert_eq!(
                 result,

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The provenance-edit clear action (PROP-041 §5 `#provenance-edit`). Splits the
 //! `clear_focused` Configurable-lifecycle method out of [`super::lifecycle`] so
 //! that file stays under the ≤600-line AI-Native budget. From the provenance
@@ -50,10 +51,10 @@ impl Form {
         // the library gate the CLI `prefs set` uses (same gate as apply;
         // PROP-040 §7 #scope-matrix) — a clear cannot go through
         // `PrefsOp::Set`, so the standalone check is the library call here.
-        vibe_settings::cli::check_writable(schema, &key, self.write_layer)?;
+        vibe_settings::cli::check_writable(schema, &key, self.focused_layer())?;
 
         // Write phase: load → remove_dotted → diff → atomic write.
-        let layer = self.write_layer;
+        let layer = self.focused_layer();
         let path = self.write_path();
         let mut table = load_layer(path).map_err(|err| ApplyError::Load {
             layer: layer.label().to_owned(),
@@ -77,6 +78,7 @@ impl Form {
         };
         let fallback = prefs
             .inspect(&key)
+            .filter(|_| key != super::DIFF_EXTERNAL_TOOL)
             .and_then(|iv| fallback_after_clearing(&iv, cleared_origin))
             .or_else(|| self.fields[field_idx].meta.default.clone())
             .unwrap_or_else(|| toml::Value::String(String::new()));

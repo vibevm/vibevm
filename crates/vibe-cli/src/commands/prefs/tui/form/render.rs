@@ -1,15 +1,5 @@
-//! The form render pass (PROP-041 §4 `#edit-form`, `#apply-indicator`, §5
-//! `#provenance-view`, §6 `#validation-feedback`). Draws the open page as a
-//! vertical form of typed fields — one per preference key — into the right
-//! pane's inner rect. Each field renders its label + the `applies` badge
-//! (PROP-040 §10, shown per field per `#apply-indicator`) + the per-type
-//! control, with the focused field marked by the theme's fold glyph. A field in
-//! error renders an inline warning line under its control (§6); the focused
-//! field renders its provenance block under the control when the view is open
-//! (§5). The form owns the write layer and dirty status; the parent owns shortcuts.
-
 #![deny(unsafe_code)]
-
+//! Render the open settings form and focused field provenance.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#edit-form");
 
 use crate::commands::tree::tui::ui::system::style::SystemStyle;
@@ -184,8 +174,8 @@ pub(crate) fn render_with_hits(
         let width = Line::raw(format!(
             "{}{} ({})",
             lang.tr(" Write layer: ", " Слой записи: "),
-            form.write_layer.label(),
-            layer_descriptor(form.write_layer, lang)
+            form.focused_layer().label(),
+            layer_descriptor(form.focused_layer(), lang)
         ))
         .width()
         .min(usize::from(area.width)) as u16;
@@ -278,7 +268,13 @@ fn render_body(
         ));
         y = write_line_obj(body, y, line, buf);
 
-        // Control rows.
+        if field.key == super::DIFF_EXTERNAL_TOOL {
+            let example = lang.tr(
+                "Example: meld {left} {right}",
+                "Пример: meld {left} {right}",
+            );
+            y = write_line(body, y, example, theme.dim(), buf);
+        }
         let control_y = y;
         y = render_control(body, y, field, focused, theme, lang, buf);
         for row in control_y..y {
@@ -335,7 +331,7 @@ fn render_body(
                 y,
                 &field.key,
                 &iv,
-                form.write_layer,
+                form.focused_layer(),
                 theme,
                 buf,
             );
@@ -481,10 +477,10 @@ fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, b
     if y >= area.y + area.height {
         return;
     }
-    let layer_desc = layer_descriptor(form.write_layer, lang);
+    let layer_desc = layer_descriptor(form.focused_layer(), lang);
     let line = Line::from(vec![
         Span::styled(lang.tr(" Write layer: ", " Слой записи: "), theme.dim()),
-        Span::styled(form.write_layer.label(), SystemStyle(theme).heading()),
+        Span::styled(form.focused_layer().label(), SystemStyle(theme).heading()),
         Span::styled(format!(" ({layer_desc})"), theme.dim()),
     ]);
     let next = write_line_obj(area, y, line, buf);
@@ -526,6 +522,7 @@ fn short_label(path: &str, lang: UiLang) -> &str {
         KEYBOARD_HINT_DISMISSED => {
             return lang.tr("Hide layout hint", "Скрыть подсказку раскладки");
         }
+        super::DIFF_EXTERNAL_TOOL => return lang.tr("External diff tool", "Программа сравнения"),
         EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль минимапа"),
         EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина минимапа"),
         EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать минимап"),

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The Configurable lifecycle — `is_modified` / `apply` / `reset` (PROP-041 §4
 //! `#configurable-lifecycle`, `#write-layer-choice`). The clean-room IntelliJ
 //! `Configurable` contract: a cheap `is_modified()` (form vs the captured
@@ -79,7 +80,7 @@ impl Form {
             // through the library gate the CLI `prefs set` uses (PROP-040 §7
             // #scope-matrix), so both surfaces refuse the same writes with the
             // same reason.
-            check_writable(schema, &field.key, self.write_layer)?;
+            check_writable(schema, &field.key, self.layer_for(&field.key))?;
             // An Int text field whose string is not an integer is invalid (§6
             // #validation-feedback gates apply; the inline-error render is a
             // later phase — the typed error carries the reason).
@@ -96,33 +97,54 @@ impl Form {
             }
         }
 
-        // Write phase — mirror TreeSettings::try_set against the chosen layer:
-        // every mutation goes through the library's scope-checked dotted set,
-        // and the single `write_layer` below is the only disk touch (a refusal
-        // mid-loop leaves nothing on disk).
-        let layer = self.write_layer;
-        let path = self.write_path();
+        // An Editor form can contain both project preferences and a user-only command.
+        let user = vibe_settings::loader::Layer::L1;
+        self.apply_layer(schema, self.write_layer)?;
+        if self.write_layer != user {
+            self.apply_layer(schema, user)?;
+        }
+
+        // Update baselines so is_modified reads false post-apply (the form's
+        // model is now the applied values — the Configurable contract).
+        for field in &mut self.fields {
+            field.baseline = field.control.current_value();
+        }
+        Ok(())
+    }
+
+    fn apply_layer(
+        &self,
+        schema: &Schema,
+        layer: vibe_settings::loader::Layer,
+    ) -> Result<(), ApplyError> {
+        let mut changed = self
+            .fields
+            .iter()
+            .filter(|f| self.layer_for(&f.key) == layer && f.control.current_value() != f.baseline)
+            .peekable();
+        if changed.peek().is_none() {
+            return Ok(());
+        }
+        let path = self.paths.path(layer);
         let mut table = load_layer(path).map_err(|err| ApplyError::Load {
             layer: layer.label().to_owned(),
             message: err.to_string(),
         })?;
-        for field in &self.fields {
+        for field in changed {
             let current = field.control.current_value();
-            if current != field.baseline {
-                if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
-                    super::provenance_edit::remove_dotted(&mut table, &field.key);
+            if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
+                super::provenance_edit::remove_dotted(&mut table, &field.key);
+            } else {
+                let current = if field.key == "vibe.tree.tier" {
+                    current
+                        .as_str()
+                        .and_then(|value| value.parse::<i64>().ok())
+                        .map(toml::Value::Integer)
+                        .unwrap_or(current)
                 } else {
-                    let current = if field.key == "vibe.tree.tier" {
-                        current
-                            .as_str()
-                            .and_then(|value| value.parse::<i64>().ok())
-                            .map(toml::Value::Integer)
-                            .unwrap_or(current)
-                    } else {
-                        current
-                    };
-                    set_in_layer(schema, &mut table, &field.key, current, layer)?;
-                }
+                    current
+                };
+                set_in_layer(schema, &mut table, &field.key, current, layer)?;
             }
         }
         let diffed = diff_from_default(&table, schema);
@@ -131,11 +153,6 @@ impl Form {
             message: err.to_string(),
         })?;
 
-        // Update baselines so is_modified reads false post-apply (the form's
-        // model is now the applied values — the Configurable contract).
-        for field in &mut self.fields {
-            field.baseline = field.control.current_value();
-        }
         Ok(())
     }
 
@@ -148,7 +165,8 @@ impl Form {
     )]
     pub fn reset(&mut self, prefs: &ResolvedPrefs) {
         for field in &mut self.fields {
-            let resolved = prefs.get(&field.key);
+            let value = super::field_value(prefs, &field.key);
+            let resolved = value.as_ref();
             field.control = super::control::build_control(&field.meta, resolved);
             field.baseline = if field.key == "vibe.tree.tier" {
                 field.control.current_value()

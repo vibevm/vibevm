@@ -140,7 +140,7 @@ pub(crate) struct WorkspaceApp {
     help: help_modal::Help,
     shift: shortcut::DoubleShiftDetector,
     pub quit: bool,
-    external_error: Option<foreground::external_diff::ExternalDiffError>,
+    external_error: Option<foreground::external_diff::ErrorModal>,
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
     editor_prefs: EditorPrefs,

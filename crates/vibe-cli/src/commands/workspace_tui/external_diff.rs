@@ -256,11 +256,47 @@ impl Drop for Session {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct ErrorModal {
+    pub error: ExternalDiffError,
+    pub close_selected: bool,
+}
+impl From<ExternalDiffError> for ErrorModal {
+    fn from(error: ExternalDiffError) -> Self {
+        Self {
+            error,
+            close_selected: false,
+        }
+    }
+}
+impl ErrorModal {
+    /// None keeps the dialog open; dismissal returns whether to open Settings.
+    pub(crate) fn handle(
+        &mut self,
+        event: &ratatui_crossterm::crossterm::event::Event,
+    ) -> Option<bool> {
+        use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind};
+        let Event::Key(k) = event else { return None };
+        if k.kind != KeyEventKind::Press {
+            return None;
+        }
+        let configure = self.error == Error::NotConfigured;
+        match k.code {
+            KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right if configure => {
+                self.close_selected = !self.close_selected;
+                None
+            }
+            KeyCode::Enter => Some(configure && !self.close_selected),
+            KeyCode::Esc => Some(false),
+            _ => None,
+        }
+    }
+}
 impl ExternalDiffError {
-    pub(crate) fn to_message_modal(&self, l: UiLang) -> ModalSpec<'static> {
+    pub(crate) fn to_message_modal(&self, l: UiLang, ascii: bool) -> ModalSpec<'static> {
         let configure = l.tr(
-            "Set vibe.diff.external-tool in user settings (~/.vibe/settings.toml).",
-            "Задайте vibe.diff.external-tool в настройках пользователя (~/.vibe/settings.toml).",
+            "Open Settings (0) → Editor → External diff tool (e.g. meld {left} {right}).",
+            "Откройте Настройки (0) → Редактор → Программа сравнения (например: meld {left} {right}).",
         );
         let (why, fix) = match self {
             Self::NotConfigured => (
@@ -319,6 +355,39 @@ impl ExternalDiffError {
                 l.tr("Retry the comparison.", "Повторите сравнение."),
             ),
         };
+        let mut buttons = vec![];
+        let mut hints = vec![];
+        let configure = *self == Self::NotConfigured;
+        if configure {
+            buttons.push(ModalButton {
+                label: l.tr("Open settings", "Открыть настройки"),
+                destructive: false,
+                enabled: true,
+            });
+            hints.push(HintEntry {
+                key: if ascii { "Left/Right" } else { "←/→" },
+                label: l.tr("select", "выбор"),
+                priority: 1,
+                is_help: false,
+            });
+            hints.push(HintEntry {
+                key: "Enter",
+                label: l.tr("confirm", "подтвердить"),
+                priority: 0,
+                is_help: false,
+            });
+        }
+        buttons.push(ModalButton {
+            label: l.tr("Close", "Закрыть"),
+            destructive: false,
+            enabled: true,
+        });
+        hints.push(HintEntry {
+            key: if configure { "Esc" } else { "Enter, Esc" },
+            label: l.tr("close", "закрыть"),
+            priority: 0,
+            is_help: false,
+        });
         ModalSpec {
             kind: ModalKind::Message,
             title: l.tr("External diff", "Внешнее сравнение"),
@@ -329,20 +398,11 @@ impl ExternalDiffError {
                 ModalBlock::Paragraph(why),
                 ModalBlock::Note(fix),
             ],
-            buttons: vec![ModalButton {
-                label: l.tr("Close", "Закрыть"),
-                destructive: false,
-                enabled: true,
-            }],
+            buttons,
             focused_button: 0,
             max_width: 104,
             max_height: u16::MAX,
-            hint_entries: vec![HintEntry {
-                key: "Enter, Esc",
-                label: l.tr("close", "закрыть"),
-                priority: 0,
-                is_help: false,
-            }],
+            hint_entries: hints,
         }
     }
 }
@@ -421,7 +481,7 @@ impl WorkspaceApp {
                 }))
             }
             Some(Err(e)) => {
-                self.external_error = Some(e);
+                self.external_error = Some(e.into());
                 Control::Changed
             }
             None => Control::Continue,

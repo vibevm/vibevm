@@ -34,7 +34,7 @@ impl ForegroundRequest {
                         reloaded_right: Some(_),
                     }) => app.reload_external_diff(),
                     Ok(_) => {}
-                    Err(err) => app.external_error = Some(err),
+                    Err(err) => app.external_error = Some(err.into()),
                 }
                 Ok(())
             }

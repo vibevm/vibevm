@@ -30,6 +30,88 @@ fn fixture() -> Result<(tempfile::TempDir, WorkspaceApp)> {
 }
 
 #[test]
+fn external_diff_modal_opens_editor_and_saves_only_to_user() -> Result<()> {
+    use crate::commands::tree::tui::settings::ui_prefs::DIFF_EXTERNAL_TOOL;
+    use foreground::external_diff::ExternalDiffError;
+    for lang in [UiLang::Ru, UiLang::En] {
+        let (tmp, mut app) = fixture()?;
+        let project = tmp.path().join(".vibe/settings.toml");
+        let supplied = "[vibe.diff]\nexternal-tool = 'project-command'\n";
+        std::fs::write(&project, supplied)?;
+        app.settings = None;
+        app.active = Screen::Files;
+        app.lang = lang;
+        app.external_error = Some(ExternalDiffError::NotConfigured.into());
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+        shell::draw(buf.area, &mut buf, &mut app);
+        let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+        assert!(
+            text.contains(lang.tr("[ Open settings ]", "[ Открыть настройки ]")),
+            "{text}"
+        );
+        assert!(text.contains(lang.tr("[ Close ]", "[ Закрыть ]")));
+        assert!(!text.contains("settings.toml"));
+        for code in [KeyCode::Right, KeyCode::Left, KeyCode::Enter] {
+            let _ = shell::handle(&key(code), &mut app)?;
+        }
+        assert_eq!(app.active, Screen::Settings);
+        assert!(app.external_error.is_none());
+        let settings = app.settings.as_mut().unwrap();
+        settings.lang = lang;
+        assert_eq!(
+            settings.open_page.as_deref(),
+            Some("vibe.prefs.appearance.editor")
+        );
+        assert!(settings.form_focused);
+        let field = settings.form.as_ref().unwrap().focused_field().unwrap();
+        assert_eq!(field.key, DIFF_EXTERNAL_TOOL);
+        assert_ne!(
+            field.control.current_value().as_str(),
+            Some("project-command")
+        );
+        shell::draw(buf.area, &mut buf, &mut app);
+        let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+        assert!(
+            text.contains(lang.tr("External diff tool", "Программа сравнения")),
+            "{text}"
+        );
+        assert!(text.contains("meld {left} {right}"));
+    }
+    let (tmp, mut app) = fixture()?;
+    let local = tmp.path().join(".vibe/settings.local.toml");
+    let before = std::fs::read(&local)?;
+    settings_screen::open_external_diff_setting(&mut app)?;
+    let command = "meld {left} {right}";
+    let current = app
+        .settings
+        .as_ref()
+        .unwrap()
+        .form
+        .as_ref()
+        .unwrap()
+        .focused_field()
+        .unwrap()
+        .control
+        .current_value();
+    for _ in current.as_str().unwrap().chars() {
+        let _ = shell::handle(&key(KeyCode::Backspace), &mut app)?;
+    }
+    for c in command.chars() {
+        let _ = shell::handle(&key(KeyCode::Char(c)), &mut app)?;
+    }
+    let save = Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let _ = shell::handle(&save, &mut app)?;
+    let user = vibe_settings::loader::load_layer(&tmp.path().join("user/settings.toml"))?;
+    assert_eq!(
+        user["vibe"]["diff"]["external-tool"].as_str(),
+        Some(command)
+    );
+    assert_eq!(std::fs::read(local)?, before);
+    assert!(!tmp.path().join(".vibe/settings.toml").exists());
+    Ok(())
+}
+
+#[test]
 fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()> {
     let (_tmp, mut app) = fixture()?;
     app.settings
