@@ -54,7 +54,9 @@ impl BranchesState {
             BranchOverlay::Merge(m) => {
                 return merge_modal::draw_branch_merge_modal(m, area, buf, theme, lang);
             }
-            BranchOverlay::Subtree { modal, .. } => return modal.draw(area, buf, theme),
+            BranchOverlay::Subtree { modal, .. } => {
+                return modal.draw_localized(area, buf, theme, lang);
+            }
             BranchOverlay::Menu(row) => {
                 return self.menu(area, buf, theme, lang, *row, selector_mode);
             }

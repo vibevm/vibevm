@@ -127,65 +127,23 @@ impl BranchesState {
         row: usize,
         selector_mode: bool,
     ) {
-        use crate::commands::tree::tui::ui::system::{modal::*, wrap};
+        use crate::commands::tree::tui::ui::system::wrap;
         let title = wrap::display(
             lang.tr("Actions · Branches", "Действия · Ветки"),
             theme.tier(),
         );
-        use slot_engine::actions::{ActionContext, draw_action_menu, resolve_actions};
-        let ctx = ActionContext { selector_mode };
-        let actions = resolve_actions(ctx);
-        let labels: Vec<_> = actions
-            .iter()
-            .map(|action| {
+        slot_engine::actions::draw_mapped_menu(
+            area,
+            buf,
+            theme,
+            lang,
+            &title,
+            slot_engine::actions::ActionContext { selector_mode },
+            row,
+            |action| {
                 self.keys
                     .default_label(GROUP, action.id.key(), action.shortcut)
-            })
-            .collect();
-        if labels
-            .iter()
-            .zip(&actions)
-            .all(|(label, a)| label == a.shortcut)
-        {
-            return draw_action_menu(
-                area,
-                buf,
-                theme,
-                lang,
-                &title,
-                ActionContext { selector_mode },
-                row,
-            );
-        }
-        use slot_engine::actions::SlotActionId::*;
-        let mut spec = modals::spec(ModalKind::Menu, &title);
-        spec.blocks.push(ModalBlock::MenuItems(
-            actions
-                .iter()
-                .enumerate()
-                .map(|(i, a)| MenuItem {
-                    group: None,
-                    label: lang.tr(a.label_en, a.label_ru),
-                    key: &labels[i],
-                    danger: matches!(a.id, DeleteToTrash | PurgeNow),
-                    active: row == i,
-                })
-                .collect(),
-        ));
-        if actions.get(row).is_some_and(|a| a.enabled) {
-            spec.hint_entries
-                .push(modals::hint("Enter", lang.tr("Select", "Выбрать"), 0));
-        } else {
-            spec.blocks.insert(
-                0,
-                ModalBlock::Note(lang.tr(
-                    "Selection mode: inspection only",
-                    "Режим выбора: только просмотр",
-                )),
-            );
-        }
-        spec.hint_entries
-            .push(modals::hint("Esc", lang.tr("Cancel", "Отмена"), 0));
-        Modal::paint(area, &spec, theme, buf);
+            },
+        );
     }
 }
