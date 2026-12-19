@@ -38,7 +38,8 @@ fn polish_01_file_edit_frameless_split_keeps_filename_and_word_status() -> Resul
                 .sum::<usize>(),
             2
         );
-        assert!(row(14).contains("Words: 2"), "{}", row(14));
+        // The Markdown heading marker is punctuation, not a second word.
+        assert!(row(14).contains("Words: 1 ·"), "{}", row(14));
     }
     Ok(())
 }

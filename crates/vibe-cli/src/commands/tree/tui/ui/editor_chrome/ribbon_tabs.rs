@@ -280,3 +280,51 @@ impl Tab {
         self.keytip.map(|k| k.physical)
     }
 }
+
+/// Keep the full action description in hints and search results.
+pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
+    let (en, ru) = match name {
+        "paste" => ("Paste", "Вставить"),
+        "cut" => ("Cut", "Вырезать"),
+        "copy" => ("Copy", "Копировать"),
+        "clear.formatting" => ("Clear", "Очистить"),
+        "quote" => ("Quote", "Цитата"),
+        "styles.gallery" => ("Styles", "Стили"),
+        "replace" => ("Replace", "Заменить"),
+        "find" => ("Find", "Найти"),
+        "table.row.above" => ("Row ↑", "Строка ↑"),
+        "table.row.below" => ("Row ↓", "Строка ↓"),
+        "table.col.left" => ("Col ←", "Столбец ←"),
+        "table.col.right" => ("Col →", "Столбец →"),
+        "table.delete" => ("Delete", "Удалить"),
+        "table.align.left" => ("Left", "Левый"),
+        "table.align.center" => ("Center", "Центр"),
+        "table.align.right" => ("Right", "Правый"),
+        "table.format" => ("Align", "Выровнять"),
+        "select.all" => ("All", "Всё"),
+        "duplicate.line" => ("Dup", "Дубль"),
+        "delete.line" => ("Del", "Удалить"),
+        "move.line.up" => ("Line ↑", "Строка ↑"),
+        "move.line.down" => ("Line ↓", "Строка ↓"),
+        "goto.line" => ("Go to", "Перейти"),
+        "last.edit.location" => ("Last", "Правка"),
+        "back" => ("Back", "← Назад"),
+        "forward" => ("Fwd", "→ Вперёд"),
+        "syntax.language" => ("Lang", "Язык"),
+        "insert.table" => ("Table", "Таблица"),
+        "image" => ("Image", "Рисунок"),
+        "link" => ("Link", "Ссылка"),
+        "insert.codeblock" => ("Code block", "Блок кода"),
+        "insert.html.comment" => ("Comment", "Комментарий"),
+        "insert.symbol" => ("Symbol", "Символ"),
+        "insert.date" => ("Date", "Дата"),
+        "insert.linebreak" => ("Line break", "Разрыв строки"),
+        "toggle.zen" => ("Zen", "Дзен"),
+        "keytips.mode" => ("KeyTips", "Подсказки"),
+        "spacing.menu" => ("Spacing", "Интервал"),
+        "layout.save.default" => ("Save default", "По умолчанию"),
+        "layout.reset.doc" => ("Reset", "Сбросить"),
+        _ => return None,
+    };
+    Some(tr(lang, en, ru))
+}

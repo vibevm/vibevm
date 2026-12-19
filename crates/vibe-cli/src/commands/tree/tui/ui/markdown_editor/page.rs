@@ -139,6 +139,22 @@ impl MarkdownEditor {
     pub(crate) fn page_prefs(&self) -> PagePrefs {
         self.page.prefs
     }
+    pub(crate) fn split_sheet(&self, body: Rect, prose: SheetSpec) -> Option<sheet::SheetPlan> {
+        (self.mode == PreviewMode::Split).then(|| self.split_pages(body, prose)[0])
+    }
+    fn split_pages(&self, body: Rect, prose: SheetSpec) -> [sheet::SheetPlan; 2] {
+        let gutter = (self.line_count().to_string().len() as u16 + 2).max(4);
+        sheet::split(
+            body,
+            body.width >= 120,
+            SheetSpec {
+                code: true,
+                gutter,
+                ..prose
+            },
+            prose,
+        )
+    }
     pub(crate) fn shell_selection(&self) -> Option<String> {
         self.selection()
             .map(|_| self.doc.rope().slice(self.edit_range()).to_string())
@@ -317,7 +333,7 @@ impl MarkdownEditor {
             ..prose
         };
         if self.mode == PreviewMode::Split {
-            let [a, b] = sheet::split(body, area.width >= 120, source, prose);
+            let [a, b] = self.split_pages(body, prose);
             self.page_pane(a, PreviewMode::Source, buf, t);
             self.page_pane(b, PreviewMode::Reading, buf, t);
         } else {
@@ -474,8 +490,8 @@ impl EditorShellContribution for &MarkdownEditor {
         }
         let labels = [
             self.lang.tr("Read", "Чтение"),
-            self.lang.tr("Live", "Текст"),
-            self.lang.tr("Source", "Код"),
+            self.lang.tr("Live", "Живой"),
+            self.lang.tr("Source", "Исходник"),
             self.lang.tr("Split", "Рядом"),
         ];
         let active = match self.mode {

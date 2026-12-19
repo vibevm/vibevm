@@ -125,6 +125,7 @@ impl Paint<'_, '_> {
             self.put(right, y, text, w, band, Some(hit));
         }
         let mut x = a.x + 4;
+        let right = right.saturating_sub(2).max(a.x);
         let room = right.saturating_sub(x) as usize;
         let mut widths = s
             .tabs
@@ -204,66 +205,41 @@ impl Paint<'_, '_> {
             self.put(a.x, y + row, "", a.width, body, None)
         }
         let tab = s.tab();
-        let columns = tab
-            .groups
-            .iter()
-            .map(|group| group.commands.len().div_ceil(s.rows))
-            .sum::<usize>()
-            .max(1);
-        let gallery = tab
-            .items()
-            .enumerate()
-            .find(|(_, c)| c.kind == RibbonItemKind::Gallery);
-        let gallery_width = if gallery.is_some() { 9 } else { 0 };
-        let available = (a.width as usize).saturating_sub(tab.groups.len() + gallery_width);
-        let ordinary = columns
-            .saturating_sub(usize::from(gallery.is_some()))
-            .max(1);
-        let cell = (available / ordinary).clamp(4, 18) as u16;
+        let tips = s.focused() || v.tips == KeyTipsMode::Always;
+        let prefix = if tips { 2 } else { 0 };
         let mut x = a.x;
         let mut start = 0;
-        for group in &tab.groups {
-            let cell = if gallery.is_some_and(|(idx, _)| idx == start) {
-                9
-            } else {
-                cell
-            };
-            let width = cell * group.commands.len().div_ceil(s.rows) as u16;
-            let reserve = if gallery.is_some_and(|(idx, _)| idx > start) {
-                10
+        for (i, group) in tab.groups.iter().enumerate() {
+            let captions: Vec<_> = group.commands.iter().map(|c| self.caption(s, c)).collect();
+            // A column shares the widest caption of its rows, plus a trailing space.
+            let cells: Vec<_> = captions
+                .chunks(s.rows)
+                .map(|column| {
+                    prefix + column.iter().map(|t| t.width() as u16).max().unwrap_or(0) + 1
+                })
+                .collect();
+            let width = cells.iter().sum::<u16>().max(if labels {
+                group.label.width() as u16
             } else {
                 0
-            };
-            if x + width + reserve > a.right() {
-                if let Some((idx, c)) = gallery.filter(|(idx, _)| *idx >= start) {
-                    let text = format!(" {} {}", tr(v.lang, "Styles", "Стили"), g.list);
-                    self.put(x, y, &text, 9, body, Some(Hit::Item(idx)));
-                    if s.focused() || v.tips == KeyTipsMode::Always {
-                        self.put(
-                            x,
-                            y,
-                            &c.keytip.letter(v.lang).to_string(),
-                            1,
-                            t.key_label_style(),
-                            None,
-                        )
-                    }
-                    x += 9;
-                }
-                let w = g.overflow.width() as u16;
+            });
+            let more = i + 1 < tab.groups.len();
+            let overflow = g.overflow.width() as u16;
+            if width + if more { 1 + overflow } else { 0 } > a.right().saturating_sub(x) {
                 self.put(
-                    x.min(a.right().saturating_sub(w)).max(a.x),
+                    a.right().saturating_sub(overflow).max(a.x),
                     y,
                     g.overflow,
-                    w,
+                    overflow,
                     body,
                     Some(Hit::All),
                 );
                 break;
             }
-            for (j, c) in group.commands.iter().enumerate() {
+            let mut col = x;
+            for (j, (c, text)) in group.commands.iter().zip(captions).enumerate() {
                 let idx = start + j;
-                let col = x + cell * (j / s.rows) as u16;
+                let cell = cells[j / s.rows];
                 let row = y + (j % s.rows) as u16;
                 let style = if s.focus == (TabBody { item_idx: idx }) {
                     t.ribbon_focused_style()
@@ -274,10 +250,9 @@ impl Paint<'_, '_> {
                 } else {
                     body
                 };
-                let text = self.caption(s, c, cell - 1);
                 self.put(col, row, "", cell, style, Some(Hit::Item(idx)));
-                self.put(col + 1, row, &text, cell - 1, style, None);
-                if s.focused() || v.tips == KeyTipsMode::Always {
+                self.put(col + prefix, row, &text, cell - prefix, style, None);
+                if tips {
                     self.put(
                         col,
                         row,
@@ -286,6 +261,9 @@ impl Paint<'_, '_> {
                         t.key_label_style(),
                         None,
                     )
+                }
+                if (j + 1) % s.rows == 0 {
+                    col += cell;
                 }
             }
             if labels {
@@ -306,7 +284,7 @@ impl Paint<'_, '_> {
             x += 1;
         }
     }
-    fn caption(&self, s: &RibbonState, c: &RibbonCommandSpec, width: u16) -> String {
+    fn caption(&self, s: &RibbonState, c: &RibbonCommandSpec) -> String {
         let v = self.view;
         let g = v.glyphs;
         let Some(entry) = s.catalog.get(c.action) else {
@@ -318,13 +296,22 @@ impl Paint<'_, '_> {
             "strike" => tr(v.lang, "S", "З"),
             "underline" => tr(v.lang, "U", "Ч"),
             "spoiler" => "‖",
-            "code" => "<>",
+            "code" => "‹›",
+            "list.bullet" => "•",
+            "list.numbered" => "№",
+            "list.task" => g.unchecked,
+            "task.toggle" => g.checked,
+            "insert.hr" => "──",
             "outdent" => g.outdent,
             "indent" => g.indent,
             "undo" => g.undo,
             "redo" => g.redo,
             "toggle.marks" => "¶",
-            "find" => g.find,
+            "find" if c.kind == RibbonItemKind::SplitButton => {
+                return format!("{} {}", g.find, tr(v.lang, "Find", "Найти"))
+                    .trim_start()
+                    .to_owned();
+            }
             "goto" if c.keytip.physical == 'G' && entry.addr.group() == "vibe.markdown.editor" => {
                 g.list
             }
@@ -339,20 +326,19 @@ impl Paint<'_, '_> {
             _ => "",
         };
         let label = if icon.is_empty() {
-            entry.label(v.lang)
+            super::ribbon_tabs::short_label(v.lang, entry.addr.name())
+                .unwrap_or_else(|| entry.label(v.lang))
         } else {
             icon
         };
         let menu = matches!(c.kind, RibbonItemKind::Gallery | RibbonItemKind::Menu);
         let bracket = g.mono && c.pressed && entry.addr.name() != "toggle.lock";
-        let w = width.saturating_sub(if bracket { 2 } else { u16::from(menu) });
-        let text = truncate_tail(label, w.into(), v.theme.tier());
         if bracket {
-            format!("[{text}]")
+            format!("[{label}]")
         } else if menu {
-            format!("{text}{}", g.list)
+            format!("{label} {}", g.list)
         } else {
-            text
+            label.to_owned()
         }
     }
     fn popup(&mut self, s: &RibbonState, idx: usize, offset: u16) {

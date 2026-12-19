@@ -40,6 +40,8 @@ pub(super) struct FileEditSession {
     zen: Option<zen::EditorZenState>,
     shell: EditorShell,
     words: Option<(u64, usize)>,
+    #[cfg(test)]
+    test_paths: Option<crate::commands::prefs::LayerPaths>,
 }
 impl FileEditSession {
     fn open(
@@ -114,6 +116,8 @@ impl FileEditSession {
             zen: None,
             shell,
             words: None,
+            #[cfg(test)]
+            test_paths: None,
             prompt: None,
             buttons: Default::default(),
         })

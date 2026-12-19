@@ -64,6 +64,12 @@ impl SessionEditor {
             },
         )
     }
+    fn stats_text(&self) -> String {
+        match self {
+            Markdown(e) => e.value(),
+            Source(e) => e.document().rope().to_string(),
+        }
+    }
     fn selected(&self) -> Option<String> {
         match self {
             Markdown(e) => e.shell_selection(),
@@ -98,7 +104,7 @@ impl FileEditSession {
         self.shell.refresh(p, spec);
         let (body, plan) = self.shell.body(area, zen, self.editor.inner());
         let air = (plan.top, plan.bottom);
-        let (group, info, eol, pos, heading, ch, words) = match &mut self.editor {
+        let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
                 e.shell_page(lang, air);
                 e.render_with_keymap(body, buf, t, Some(map));
@@ -109,7 +115,14 @@ impl FileEditSession {
                     e.position(),
                     e.current_heading_index(),
                     e.shell_char(),
-                    e.word_count(),
+                    e.split_sheet(
+                        body,
+                        SheetSpec {
+                            pad_top: plan.top,
+                            pad_bottom: plan.bottom,
+                            ..spec
+                        },
+                    ),
                 )
             }
             Source(e) => {
@@ -118,10 +131,6 @@ impl FileEditSession {
                 e.render_live(body, buf, t, &|_, k| k.into());
                 let pos = e.position();
                 let doc = e.document();
-                let rev = e.revision();
-                if self.words.is_none_or(|(v, _)| v != rev) {
-                    self.words = Some((rev, doc.rope().to_string().unicode_words().count()));
-                }
                 (
                     "vibe.editor",
                     doc.encoding(),
@@ -129,10 +138,19 @@ impl FileEditSession {
                     pos,
                     None,
                     doc.line_text(pos.line).chars().nth(pos.col),
-                    self.words.unwrap().1,
+                    None,
                 )
             }
         };
+        let rev = match &self.editor {
+            Markdown(e) => e.revision(),
+            Source(e) => e.revision(),
+        };
+        if self.words.is_none_or(|(v, _)| v != rev) {
+            let text = self.editor.stats_text();
+            self.words = Some((rev, DocumentStats::compute(&text, None).words));
+        }
+        let words = self.words.unwrap().1;
         let selected_words = self.editor.selected().map(|s| s.unicode_words().count());
         let label = |id: &str, n| {
             let (group, id) = if n == 9 {
@@ -150,6 +168,7 @@ impl FileEditSession {
         let frame = Frame {
             area,
             body,
+            split_sheet,
             plan,
             lang,
             theme: t,
@@ -177,9 +196,20 @@ impl FileEditSession {
 impl WorkspaceApp {
     fn write_page(&mut self, key: &'static str, value: toml::Value) {
         #[cfg(not(test))]
-        if let Err(e) = crate::commands::prefs::load(&self.root)
-            .and_then(|l| set_editor_pref_key(&l.paths, key, value.clone()).map(|_| ()))
-        {
+        let paths = crate::commands::prefs::load(&self.root).map(|l| Some(l.paths));
+        #[cfg(test)]
+        let paths: anyhow::Result<_> =
+            Ok(self.file_edit.as_ref().and_then(|s| s.test_paths.as_ref()));
+        if let Err(e) = paths.and_then(|paths| {
+            if let Some(paths) = paths {
+                crate::commands::tree::tui::settings::ui_prefs::set_editor_pref_key(
+                    &paths,
+                    key,
+                    value.clone(),
+                )?;
+            }
+            Ok(())
+        }) {
             self.file_edit
                 .as_mut()
                 .unwrap()
@@ -295,10 +325,7 @@ impl WorkspaceApp {
                         };
                     }
                     "file.stats" | "file.info" => {
-                        let text = match &s.editor {
-                            Markdown(e) => e.value(),
-                            Source(e) => e.document().rope().to_string(),
-                        };
+                        let text = s.editor.stats_text();
                         let stats = DocumentStats::compute(&text, s.editor.selected().as_deref());
                         s.shell.active_modal = Some(if id == "file.stats" {
                             ShellModal::Stats(StatsModal(stats))

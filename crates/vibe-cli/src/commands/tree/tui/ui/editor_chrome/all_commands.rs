@@ -86,7 +86,7 @@ impl Catalog {
     }
     pub fn sync(&mut self, map: &vibe_actions::Keymap) {
         for e in &mut self.entries {
-            e.shortcut = map.primary_label(&e.addr).unwrap_or_else(|| "—".into());
+            e.shortcut = map.primary_label(&e.addr).unwrap_or_default();
         }
     }
     pub fn get(&self, action: &str) -> Option<&Entry> {
@@ -169,7 +169,13 @@ impl AllCommandsModal {
                 let e = &view.catalog.entries[i];
                 let uri = e.addr.to_string();
                 let path = paths.get(uri.as_str()).map_or("F9 F9", String::as_str);
-                (e.label(lang).to_owned(), e.hint(lang, path, view.mac))
+                let hint = e.hint(lang, path, view.mac);
+                let hint = if e.shortcut.is_empty() {
+                    format!("— · {hint}")
+                } else {
+                    hint
+                };
+                (e.label(lang).to_owned(), hint)
             })
             .collect::<Vec<_>>();
         let title = format!(

@@ -70,6 +70,7 @@ pub(crate) struct EditorShell {
 pub(crate) struct Frame<'a> {
     pub area: Rect,
     pub body: Rect,
+    pub split_sheet: Option<sheet::SheetPlan>,
     pub plan: HeightPlan,
     pub lang: UiLang,
     pub theme: &'a Theme,
@@ -185,14 +186,16 @@ impl EditorShell {
         self.ribbon.refresh(lang, editor, caret);
         self.ribbon.catalog.sync(f.map);
         self.ruler.refresh_markers(editor, caret);
-        let sheet = sheet::plan(
-            body,
-            SheetSpec {
-                pad_top: plan.top,
-                pad_bottom: plan.bottom,
-                ..self.spec
-            },
-        );
+        let sheet = f.split_sheet.unwrap_or_else(|| {
+            sheet::plan(
+                body,
+                SheetSpec {
+                    pad_top: plan.top,
+                    pad_bottom: plan.bottom,
+                    ..self.spec
+                },
+            )
+        });
         self.last_ruler_hits = ruler::paint(buf, sheet, plan.ruler, &self.ruler, g, theme);
         let row = |i| Rect::new(area.x, area.bottom() - i, area.width, 1);
         self.last_status_hits = if plan.status {

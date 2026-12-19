@@ -340,3 +340,45 @@ fn headless_tiers_and_overlay() {
         }
     }
 }
+
+#[test]
+fn natural_columns_keep_whole_groups_and_separate_tips() {
+    let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    let glyphs = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false);
+    for (w, h) in [(120, 36), (80, 24), (64, 24)] {
+        let area = Rect::new(0, 0, w, h);
+        let mut buf = Buffer::empty(area);
+        let mut s = state();
+        let p = plan(h, Full, RulerMode::Off, 0, 0, false, false);
+        let view = RibbonView {
+            area,
+            plan: &p,
+            theme: &theme,
+            glyphs: &glyphs,
+            lang: Ru,
+            filename: "guide.md",
+            tips: KeyTipsMode::Tabs,
+            macos_option_no: false,
+        };
+        if w == 120 {
+            press(&mut s, F(9));
+        }
+        view.draw(&mut s, &mut buf);
+        let row = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        assert!(row(0).contains("guide.md  ⋯"));
+        let body = row(1) + &row(2);
+        for word in ["Вставить", "Копировать", "Вырезать"] {
+            assert!(body.contains(word), "{body}");
+        }
+        assert!(!body.contains('…'));
+        if w == 120 {
+            for word in ["М Вставить", "1 Ж", "4 З", "Заменить", "Стили ▾"]
+            {
+                assert!(body.contains(word), "{body}");
+            }
+        } else {
+            assert!(row(1).ends_with('»'));
+            assert_eq!(s.hit(w - 1, 1), Some(RibbonHit::All));
+        }
+    }
+}

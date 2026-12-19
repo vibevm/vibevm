@@ -453,30 +453,7 @@ pub(crate) fn paint(
         put(x, " ", if full && !in_text { body } else { track }, None);
     }
     if active {
-        let mut i = 0;
-        while i < t.width {
-            if i % 10 == 0 {
-                let n = i.to_string();
-                if n.len() <= usize::from(t.width - i) {
-                    put(t.x + i, &n, track, None);
-                }
-                i += n.len() as u16;
-            } else {
-                put(
-                    t.x + i,
-                    if i % 5 == 0 {
-                        g.tick
-                    } else if g.mono {
-                        "."
-                    } else {
-                        g.space
-                    },
-                    track,
-                    None,
-                );
-                i += 1;
-            }
-        }
+        let mut markers = Vec::new();
         let mut n = 0;
         for m in &state.markers {
             let (s, h) = match m.kind {
@@ -496,8 +473,39 @@ pub(crate) fn paint(
             };
             let col = i32::from(m.column) + shift;
             if (0..i32::from(t.width)).contains(&col) {
-                put(t.x + col as u16, s, track, h);
+                markers.push((col as u16, s, h));
             }
+        }
+        let mut i = 0;
+        while i < t.width {
+            if i % 10 == 0 {
+                let n = i.to_string();
+                if n.len() <= usize::from(t.width - i)
+                    && !markers
+                        .iter()
+                        .any(|(col, _, _)| (i..i + n.len() as u16).contains(col))
+                {
+                    put(t.x + i, &n, track, None);
+                }
+                i += n.len() as u16;
+            } else {
+                put(
+                    t.x + i,
+                    if i % 5 == 0 {
+                        g.tick
+                    } else if g.mono {
+                        "."
+                    } else {
+                        g.space
+                    },
+                    track,
+                    None,
+                );
+                i += 1;
+            }
+        }
+        for (col, s, h) in markers {
+            put(t.x + col, s, track, h);
         }
     }
     for (x, h, s) in [

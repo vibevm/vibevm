@@ -175,3 +175,46 @@ fn locked_controls_and_document_wrap_roundtrip() {
         assert_eq!(chrome(&app).spec.text_width, before.text_width + 4);
     }
 }
+
+#[test]
+fn size_lock_survives_l1_reload_and_fresh_session() {
+    use crate::commands::{
+        prefs::LayerPaths,
+        tree::tui::settings::{TreeSettings, ui_prefs::read_editor_prefs},
+    };
+    let (dir, mut app) = fixture(true);
+    let temp_paths = || LayerPaths {
+        l1: dir.path().join("prefs/settings.toml"),
+        l2: dir.path().join("project.toml"),
+        l3: dir.path().join("local.toml"),
+    };
+    let paths = temp_paths();
+    fs::create_dir_all(paths.l1.parent().unwrap()).unwrap();
+    app.file_edit.as_mut().unwrap().test_paths = Some(temp_paths());
+    assert!(chrome(&app).prefs.size_lock);
+    send(&mut app, K::Char('l'), M::CONTROL);
+    let table = fs::read_to_string(&paths.l1)
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    assert_eq!(
+        table["vibe"]["editor"]["page"]["size-lock"].as_bool(),
+        Some(false)
+    );
+    drop(app);
+    let prefs = read_editor_prefs(&TreeSettings::with_paths(paths.l1, paths.l2, paths.l3).load());
+    assert!(!prefs.page.size_lock);
+    let mut fresh = WorkspaceApp::new(Screen::Files, None, dir.path().into(), None, true);
+    fresh.layout = Some(tui_store::TuiStoreLayout::from_settings_dir(
+        dir.path().join("prefs"),
+    ));
+    fresh.editor_prefs = prefs;
+    assert!(fresh.install_editor(
+        Origin::Files,
+        dir.path().join("notes.md"),
+        None,
+        true,
+        false
+    ));
+    assert!(!chrome(&fresh).prefs.size_lock);
+}

@@ -248,3 +248,18 @@ fn margins_modal_lock_bounds_and_reference() {
         RulerAction::CommitDocLayout(m.preview())
     );
 }
+
+#[test]
+fn marker_suppresses_both_decade_digits() {
+    let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    let g = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false);
+    let p = sheet::plan(Rect::new(0, 3, 120, 33), spec());
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let mut state = RulerState::new(draft(), true);
+    for col in [10, 11] {
+        state.set_markers(vec![marker(Kind::TableColumn, col)]);
+        paint(&mut buf, p, RulerMode::Full, &state, g, &theme);
+        assert_eq!(buf[(p.text.x + col, 2)].symbol(), g.table_column);
+        assert_eq!(buf[(p.text.x + 21 - col, 2)].symbol(), " ");
+    }
+}
