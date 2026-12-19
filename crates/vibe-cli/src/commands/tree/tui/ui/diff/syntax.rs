@@ -37,7 +37,7 @@ impl SyntaxCache {
             self.lines.clear();
         }
         self.lines.entry((old, index)).or_insert_with(|| {
-            let mut out = vec![];
+            let mut out = Runs::new();
             // Never feed an entire minified blob to the parser in a frame.
             let input = &text[..text.floor_char_boundary(8192.min(text.len()))];
             let Some(tree) = parser.parse(input, None) else {
@@ -67,7 +67,15 @@ impl SyntaxCache {
                     None
                 };
                 if let Some(t) = token {
-                    out.push((node.byte_range(), t));
+                    let span = node.byte_range();
+                    if let Some((last, token)) = out.last_mut()
+                        && *token == t
+                        && last.end == span.start
+                    {
+                        last.end = span.end;
+                    } else {
+                        out.push((span, t));
+                    }
                 } else if cursor.goto_first_child() {
                     continue;
                 }

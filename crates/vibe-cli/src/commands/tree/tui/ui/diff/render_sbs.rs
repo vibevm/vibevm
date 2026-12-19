@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::{render::LinePainter, *};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 fn number(n: Option<usize>) -> String {
     match n {
         Some(n) if n > 99999 => "#####".into(),
@@ -38,6 +40,29 @@ impl DiffViewState {
         } else {
             None
         };
+        // Both halves share the source prefix, even for pure intra-line insertions.
+        let first = if let Pair {
+            kind: DiffKind::Modified,
+            old_idx: Some(a),
+            new_idx: Some(b),
+        } = doc.pairs[id]
+        {
+            let limit = painter.pan.saturating_add(code as usize);
+            let mut col = 0;
+            for (left, right) in doc.old[a]
+                .text
+                .graphemes(true)
+                .zip(doc.new[b].text.graphemes(true))
+            {
+                if left != right || col >= limit {
+                    break;
+                }
+                col += if left == "\t" { 4 } else { left.width() };
+            }
+            Some(col)
+        } else {
+            None
+        };
         let mut x = rect.x;
         let split = self.layout.split();
         for old in [true, false] {
@@ -62,6 +87,26 @@ impl DiffViewState {
             let gutter = format!("{check}{nums}{}", sign(kind));
             let width = (gutter.len() as u16).min(rect.right() - x);
             painter.gutter(Rect::new(x, rect.y, width, 1), &gutter, kind);
+            if let Some(col) = first
+                && width > 0
+            {
+                let glyph = match (
+                    col < painter.pan,
+                    col >= painter.pan.saturating_add(code as usize),
+                    painter.pal.mono(),
+                ) {
+                    (true, _, true) => "<",
+                    (true, _, false) => "«",
+                    (_, true, true) => ">",
+                    (_, true, false) => "»",
+                    _ => "",
+                };
+                if !glyph.is_empty() {
+                    painter.buf[(x + width - 1, rect.y)]
+                        .set_symbol(glyph)
+                        .set_style(painter.pal.sign(kind));
+                }
+            }
             x += width;
             if let Some(i) = idx
                 && code > 0

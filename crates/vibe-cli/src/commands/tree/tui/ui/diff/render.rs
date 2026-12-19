@@ -133,7 +133,7 @@ impl DiffViewState {
             };
             let content = paint_row_bg(rect, cursor, theme, buf);
             let ink = if cursor == CursorState::None {
-                buf.set_style(rect, style);
+                // Leave unused cells on Base; a page turn should not erase a full-width tint.
                 style
             } else {
                 Style::new()
@@ -178,6 +178,12 @@ impl LinePainter<'_> {
         let base = self.pal.line(kind);
         // Style emitted code runs only. Tinting unused cells out to the viewport
         // edge dirties large blank rectangles on every page transition.
+        let text = if words.last().is_some_and(|r| r.end == text.len()) {
+            text
+        } else {
+            text.trim_end_matches(' ')
+        };
+        let mut clipped = false;
         let mut run = String::new();
         let mut style = base;
         let mut x = area.x;
@@ -199,6 +205,13 @@ impl LinePainter<'_> {
             let word = words.peek().filter(|r| r.contains(&i));
             if word.is_some() {
                 ink = ink.patch(self.pal.word(old, kind));
+            }
+            if g == " "
+                && ink.bg == style.bg
+                && ink.add_modifier == style.add_modifier
+                && ink.sub_modifier == style.sub_modifier
+            {
+                ink.fg = style.fg;
             }
             if ink != style && !run.is_empty() {
                 self.buf
@@ -239,18 +252,24 @@ impl LinePainter<'_> {
                     continue;
                 }
                 if size > usize::from(area.right() - x - width) {
+                    clipped = true;
                     break 'body;
                 }
                 run.push_str(piece);
                 width += size as u16;
             }
-            if width == area.right() - x {
-                break;
-            }
         }
         if !run.is_empty() {
             self.buf
                 .set_stringn(x, area.y, run, (area.right() - x) as usize, style);
+        }
+        if clipped {
+            let last = area.right() - 1;
+            let marker = if self.pal.mono() { ">" } else { "…" };
+            if last > area.x && self.buf[(last - 1, area.y)].symbol().width() > 1 {
+                self.buf[(last - 1, area.y)].set_symbol(" ");
+            }
+            self.buf[(last, area.y)].set_symbol(marker).set_style(base);
         }
     }
 }
