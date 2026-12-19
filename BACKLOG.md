@@ -3449,11 +3449,11 @@ Source: [`campaigns/next-semantic-transfer-2026-11/NST-FINAL-REPORT.md`](campaig
 
 Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`).
 
-- **P3 · `vwt-git-client` Commit and Push hook-failure wording (`crates/vibe-cli/src/commands/workspace_tui/commit/modals.rs`).** `"Nothing was pushed."` does not explicitly state that the commit was also not created; prefer `"Nothing was committed or pushed."` Size S.
-- **P3 · `vwt-git-client` TUI remote progress & cancel strips (`crates/vibe-cli/src/commands/workspace_tui/{log,commit}/remote_modal.rs`).** `"Remote operation in progress"` and `"Remote operation cancelled"` do not name the operation and remote; prefer `"Fetching from origin… · Esc: cancel"` and `"Fetch from origin cancelled"`. Size S.
-- **P3 · `vwt-git-client` TUI remote completion strips (`crates/vibe-cli/src/commands/workspace_tui/{log,commit}/remote_modal.rs`).** `"Fetch complete"` / `"Pull complete"` / `"Push complete"` omit the concrete result; prefer e.g. `"Fetched origin: 3 new commits"`, `"Pushed 1 commit to origin/main"`, `"Already up to date"`. Size S.
-- **P3 · `vwt-git-client` CLI remote auth error wording (`crates/vibe-wt/src/display/errors.rs`, `cli/remote.rs`).** `"Authentication failed for remote operation."` does not name the remote (TUI names it), and `Why` duplicates `Fix`. Size S.
-- **P3 · `vwt-git-client` CLI abort-rebase wording (`crates/vibe-wt/src/cli/conflicts.rs`).** `"Aborted Rebase"` → `"Rebase aborted"`. Size S.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] `vwt-git-client` Commit and Push hook-failure wording (`crates/vibe-cli/src/commands/workspace_tui/commit/modals.rs`).** Closed in `d3be4aaf2`/`c79816190`: states explicitly that neither commit nor push was performed.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] `vwt-git-client` TUI remote progress & cancel strips (`crates/vibe-cli/src/commands/workspace_tui/{log,commit}/remote_modal.rs`).** Closed in `420ea5d98`/`bad5d2847`: M5/M11 background status names operation and sanitized remote.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] `vwt-git-client` TUI remote completion strips (`crates/vibe-cli/src/commands/workspace_tui/{log,commit}/remote_modal.rs`).** Closed in `420ea5d98`/`bad5d2847`: shows concrete operation summary with sanitized remote.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] `vwt-git-client` CLI remote auth error wording (`crates/vibe-wt/src/display/errors.rs`, `cli/remote.rs`).** Closed in `fb549c58c`: human TTY names sanitized remote and separates `Why` from `Fix` without duplication.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] `vwt-git-client` CLI abort-rebase wording (`crates/vibe-wt/src/cli/conflicts.rs`).** Closed in `fb549c58c` (`cli/shelf_conflicts.rs`): `"Rebase aborted"`.
 
 
 ## 2026-12-17 · `vwt-editor-syntax-2026-12` audit — third-party dependency notices
@@ -3470,7 +3470,7 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 
 ## 2026-12-18 · Workspace TUI Search Everywhere
 
-- **P3 · Search Everywhere tab strip truncates at 80 columns (`crates/vibe-cli/src/commands/workspace_tui/search_render.rs`).** At 80 columns the Russian tab strip cuts off mid-label at «Деревья Gi» and drops later tabs such as Actions. Keep this out of the current keymap work; address it with horizontal tab scrolling or compact labels in a later UI pass. Size S.
+- **P3 · [resolved in vwt-ui-system-2026-12 @ 23a26bc40] Search Everywhere tab strip truncates at 80 columns (`crates/vibe-cli/src/commands/workspace_tui/search_render.rs`).** Closed in `b598dc948`: whole-tab viewport with `‹`/`›` overflow indicators and original-index hit boxes.
 
 ## 2026-12-19 · Workspace CLI JSON error format
 
