@@ -83,7 +83,12 @@ impl FileManagerWidget {
             }
         };
         let brief = p.view == Brief && w >= 12;
-        let mut columns = vec![col("Name", "Имя", if brief { 7 } else { 14 }, None)];
+        let mut columns = vec![col(
+            "Name",
+            "Имя",
+            if p.view == Full { 14 } else { 7 },
+            None,
+        )];
         if brief {
             columns.push(col("Name", "Имя", 7, None));
         } else {
