@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -62,7 +63,7 @@ fn snapshot_sizes_are_human_right_aligned_and_names_ellipsized() {
         let right: String = (20..29).map(|x| buf[(x, row)].symbol()).collect();
         assert_eq!(right, format!("{size:>9}"));
     }
-    let name: String = (1..19).map(|x| buf[(x, 2)].symbol()).collect();
+    let name: String = (1..18).map(|x| buf[(x, 2)].symbol()).collect();
     assert!(name.ends_with('…'), "{name}");
 }
 impl BranchSnapshotViewer {
@@ -145,7 +146,7 @@ impl BranchSnapshotViewer {
         true
     }
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        self.draw_with_keys(area, buf, theme, lang, &Default::default())
+        self.draw_with_keys(area, buf, theme, lang, &Default::default(), true)
     }
     pub(super) fn draw_with_keys(
         &self,
@@ -154,8 +155,12 @@ impl BranchSnapshotViewer {
         theme: &Theme,
         lang: UiLang,
         keys: &super::super::log::live_keys::LiveKeys,
+        focused: bool,
     ) {
-        use super::render::{ellipsize, frame, line};
+        use super::render::{ellipsize, line};
+        use crate::commands::tree::tui::ui::system::{
+            cursor::*, hint_bar::HintBar, panel::*, wrap,
+        };
         let short: String = self.commit_oid.chars().take(7).collect();
         let title = format!(
             " {} · {} @{} ",
@@ -166,7 +171,17 @@ impl BranchSnapshotViewer {
             repos::safe_text(&self.display_name),
             short
         );
-        let inner = frame(area, buf, theme, &title);
+        let inner = Panel::paint_spec(
+            area,
+            PanelSpec {
+                title: title.trim(),
+                focused,
+                min_content_width: area.width.saturating_sub(2),
+            },
+            theme,
+            buf,
+        )
+        .inner;
         let height = inner.height.saturating_sub(2) as usize;
         self.last_body_height.set(height.max(1));
         line(
@@ -174,13 +189,20 @@ impl BranchSnapshotViewer {
             0,
             buf,
             theme.dim(),
-            &format!("/{}  (read-only Git tree)", repos::safe_text(&self.subdir)),
+            &format!(
+                "/{}  ({})",
+                repos::safe_text(&self.subdir),
+                lang.tr("read-only Git tree", "дерево Git только для чтения")
+            ),
         );
         if let Some(file) = &self.preview {
             let banner = if file.is_binary {
-                " [binary file — preview suppressed]"
+                lang.tr(
+                    " [binary file - preview suppressed]",
+                    " [двоичный файл - просмотр недоступен]",
+                )
             } else if file.truncated {
-                " [truncated]"
+                lang.tr(" [truncated]", " [обрезано]")
             } else {
                 ""
             };
@@ -188,11 +210,12 @@ impl BranchSnapshotViewer {
                 inner,
                 1,
                 buf,
-                theme.text(),
+                theme.panel_body(focused),
                 &format!(
-                    "{} · {} bytes{banner}",
+                    "{} | {} {}{banner}",
                     repos::safe_text(&file.rel_path),
-                    file.total_bytes
+                    file.total_bytes,
+                    lang.tr("bytes", "байт")
                 ),
             );
             if !file.is_binary {
@@ -205,7 +228,7 @@ impl BranchSnapshotViewer {
                         inner,
                         i as u16 + 2,
                         buf,
-                        theme.text(),
+                        theme.panel_body(focused),
                         &repos::safe_text(text),
                     );
                 }
@@ -223,7 +246,7 @@ impl BranchSnapshotViewer {
                 let suffix = match entry.kind {
                     Kind::Tree => "/",
                     Kind::Symlink => "@",
-                    Kind::Submodule => " (submodule)",
+                    Kind::Submodule => lang.tr(" (submodule)", " (подмодуль)"),
                     Kind::Blob => "",
                 };
                 let size = entry
@@ -234,15 +257,31 @@ impl BranchSnapshotViewer {
                         _ => format!("{:.1} M", b as f64 / 1048576.),
                     })
                     .unwrap_or_default();
-                let size_w = inner.width.min(9);
-                let name_w = inner.width.saturating_sub(size_w + 1);
+                let cell = paint_row_bg(
+                    Rect::new(inner.x, inner.y + (i - start) as u16 + 1, inner.width, 1),
+                    if i != self.cursor {
+                        CursorState::None
+                    } else if focused {
+                        CursorState::Active
+                    } else {
+                        CursorState::Inactive
+                    },
+                    theme,
+                    buf,
+                );
+                let size_w = if cell.width >= 17 { 9 } else { 0 };
+                let name_w = cell.width.saturating_sub(size_w + 2);
                 let style = if i == self.cursor {
-                    theme.selection()
+                    if focused {
+                        theme.cursor_active()
+                    } else {
+                        theme.cursor_inactive()
+                    }
                 } else {
-                    theme.text()
+                    theme.panel_body(focused)
                 };
                 line(
-                    Rect::new(inner.x, inner.y, name_w, inner.height),
+                    Rect::new(cell.x, inner.y, name_w, inner.height),
                     (i - start) as u16 + 1,
                     buf,
                     style,
@@ -259,22 +298,37 @@ impl BranchSnapshotViewer {
         }
         let parent = keys.label(bindings::SNAP, "parent", "Backspace");
         let close = keys.label(bindings::SNAP, "close", "Esc");
-        let hint = self.notice.clone().unwrap_or_else(|| {
-            if self.preview.is_some() {
-                format!("{parent} / {close}: back to tree")
-            } else {
-                format!(
-                    "{}: open · {parent}: up · {close}: close",
-                    keys.label(bindings::SNAP, "open", "Enter")
-                )
-            }
-        });
-        line(
-            inner,
-            inner.height.saturating_sub(1),
-            buf,
-            theme.dim(),
-            &repos::safe_text(&hint),
+        let open = keys.label(bindings::SNAP, "open", "Enter");
+        let row = Rect::new(
+            inner.x,
+            inner.bottom().saturating_sub(1),
+            inner.width,
+            inner.height.min(1),
         );
+        if let Some(notice) = &self.notice {
+            line(
+                row,
+                0,
+                buf,
+                theme.dim(),
+                &wrap::display(
+                    &repos::safe_text(&notice.replacen(
+                        "Submodule pointer",
+                        lang.tr("Submodule pointer", "Указатель подмодуля"),
+                        1,
+                    )),
+                    theme.tier(),
+                ),
+            );
+        } else {
+            let mut hints = vec![
+                modals::hint(&close, lang.tr("Close", "Закрыть"), 1),
+                modals::hint(&parent, lang.tr("Up", "Вверх"), 2),
+            ];
+            if self.preview.is_none() {
+                hints.push(modals::hint(&open, lang.tr("Open", "Открыть"), 0));
+            }
+            HintBar::paint(row, &hints, false, theme, buf);
+        }
     }
 }

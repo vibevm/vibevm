@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -23,23 +24,40 @@ struct BranchMergeItem {
 }
 pub(super) fn open_branch_merge(s: &mut BranchesState) -> BranchActionOutcome {
     let inspect = || -> Result<BranchMergeModal> {
-        let inv = s.inventory.as_ref().context("No branch inventory")?;
+        let inv = s.inventory.as_ref().context(
+            s.lang
+                .get()
+                .tr("No branch inventory", "Список веток не загружен"),
+        )?;
         let ids: Vec<_> = s.dual.marks.ids().into_iter().collect();
-        let selected = s.selected_ref.as_ref().context("No branch selected")?;
+        let selected = s
+            .selected_ref
+            .as_ref()
+            .context(s.lang.get().tr("No branch selected", "Ветка не выбрана"))?;
         let names = if ids.len() >= 2 { ids } else { vec![selected] };
         let repo = vibe_wt::RepoContext::discover(&s.repo_root)?;
         let env = vibe_wt::WtEnv::empty();
         let mut items = vec![];
         for id in names {
-            let n = inv
-                .nodes
-                .iter()
-                .find(|n| &n.full_ref == id)
-                .context("Marked branch disappeared")?;
-            ensure!(!n.is_remote, "Remote-only branch cannot be merged locally");
+            let n = inv.nodes.iter().find(|n| &n.full_ref == id).context(
+                s.lang
+                    .get()
+                    .tr("Marked branch disappeared", "Отмеченная ветка исчезла"),
+            )?;
+            ensure!(
+                !n.is_remote,
+                s.lang.get().tr(
+                    "Remote-only branch cannot be merged locally",
+                    "Для слияния нужна локальная ветка"
+                )
+            );
             let checked_out = if matches!(n.home, BranchHome::Active { .. }) {
                 Some(MergeModalModel::inspect_single(
-                    n.place_path.as_deref().context("Missing active place")?,
+                    n.place_path.as_deref().context(
+                        s.lang
+                            .get()
+                            .tr("Missing active place", "Нет активного места"),
+                    )?,
                     &n.name,
                     &n.name,
                 )?)
@@ -58,12 +76,18 @@ pub(super) fn open_branch_merge(s: &mut BranchesState) -> BranchActionOutcome {
                 (
                     preview["target_branch"]
                         .as_str()
-                        .context("Missing merge target")?
+                        .context(s.lang.get().tr("Missing merge target", "Нет цели слияния"))?
                         .into(),
                     preview["remote_notice"].as_str().map(str::to_owned),
                 )
             };
-            ensure!(target != n.name, "Source is the merge target");
+            ensure!(
+                target != n.name,
+                s.lang.get().tr(
+                    "Source is the merge target",
+                    "Источник совпадает с целью слияния"
+                )
+            );
             items.push(BranchMergeItem {
                 source: n.name.clone(),
                 where_label: n.where_label.clone(),
@@ -129,7 +153,10 @@ fn execute(s: &BranchesState, m: &BranchMergeModal) -> Result<Option<String>> {
     for i in &m.items {
         ensure!(
             vibe_wt::branch_oid(&repo, &i.target)? == i.oid,
-            "Merge target changed; review again"
+            s.lang.get().tr(
+                "Merge target changed; review again",
+                "Цель слияния изменилась, проверьте ещё раз"
+            )
         );
     }
     if m.items.len() == 1 {
@@ -172,17 +199,28 @@ pub(super) fn draw_branch_merge_modal(
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
+    lang: UiLang,
 ) {
     let mut rows = vec![];
     if m.items.len() > 1 {
         rows.push(format!(
-            "Batch merge: {} marked branches (sequential, independent failures skipped)",
-            m.items.len()
+            "{}: {} ({})",
+            lang.tr("Batch merge", "Групповое слияние"),
+            m.items.len(),
+            lang.tr(
+                "marked branches, sequential, independent failures skipped",
+                "отмеченных веток, по очереди, независимые ошибки пропускаются"
+            )
         ));
     }
     for i in &m.items {
-        rows.push(format!("from: {} ({})", i.source, i.where_label));
-        rows.push(format!("to: {}", i.target));
+        rows.push(format!(
+            "{}: {} ({})",
+            lang.tr("from", "из"),
+            i.source,
+            localized_place(&i.where_label, lang)
+        ));
+        rows.push(format!("{}: {}", lang.tr("to", "в"), i.target));
         if let Some(model) = &i.checked_out {
             if model.target_options.len() > 1 {
                 rows.push(model.target_row());
@@ -194,14 +232,33 @@ pub(super) fn draw_branch_merge_modal(
         }
     }
     rows.push(format!(
-        "After merge: branch ({}) delete / ({}) keep",
+        "{}: ({}) {} / ({}) {}",
+        lang.tr("After merge: branch", "Ветка после слияния"),
         if m.keep_branch { " " } else { "*" },
-        if m.keep_branch { "*" } else { " " }
+        lang.tr("delete", "удалить"),
+        if m.keep_branch { "*" } else { " " },
+        lang.tr("keep", "оставить")
     ));
-    rows.push("[< OK >]   [ Cancel ]".into());
-    rows.push("Left/Right: target · Tab: keep · Enter: merge · Esc: cancel".into());
+    rows.push(
+        lang.tr(
+            "[< Merge branches >]   [ Cancel ]",
+            "[< Слить ветки >]   [ Отмена ]",
+        )
+        .into(),
+    );
+    rows.push(
+        lang.tr(
+            "Left/Right: target · Tab: keep · Enter: merge · Esc: cancel",
+            "Left/Right: цель · Tab: оставить · Enter: слить · Esc: отмена",
+        )
+        .into(),
+    );
     if let Some(e) = &m.error {
         rows.push(e.clone());
+    }
+    for text in &mut rows {
+        *text =
+            crate::commands::tree::tui::ui::system::wrap::display(text, theme.tier()).into_owned();
     }
     draw_rows(rows, area, buf, theme);
 }

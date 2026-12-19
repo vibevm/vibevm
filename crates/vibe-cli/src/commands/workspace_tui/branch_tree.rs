@@ -2,36 +2,18 @@
 use crate::commands::tree::tui::ui::system::{
     cursor::{CursorState, paint_row_bg},
     panel::Panel,
+    table::*,
+    wrap,
 };
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::{Theme, UiLang};
 use crate::commands::tree::tui::theme::Tier;
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Style, widgets::Widget};
-use ratatui_widgets::{block::Block, borders::BorderType};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
 use std::collections::HashSet;
-const ASCII_BORDER: ratatui_core::symbols::border::Set = ratatui_core::symbols::border::Set {
-    top_left: "+",
-    top_right: "+",
-    bottom_left: "+",
-    bottom_right: "+",
-    vertical_left: "|",
-    vertical_right: "|",
-    horizontal_top: "-",
-    horizontal_bottom: "-",
-};
 pub(crate) fn frame(area: Rect, buf: &mut Buffer, theme: &Theme, title: &str) -> Rect {
-    let mut block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .title(title)
-        .style(theme.panel());
-    if theme.tier() == Tier::T0 {
-        block = block.border_set(ASCII_BORDER);
-    }
-    let inner = block.inner(area);
-    block.render(area, buf);
-    inner
+    Panel::paint(area, title.trim(), false, theme, buf)
 }
 pub(crate) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &str) {
     if area.width > 0 && row < area.height {
@@ -40,28 +22,12 @@ pub(crate) fn line(area: Rect, row: u16, buf: &mut Buffer, style: Style, text: &
     }
 }
 pub(crate) fn ellipsize(text: &str, width: u16, theme: &Theme) -> String {
-    use ratatui_core::text::Line;
-    let text = text.replace(char::is_control, " ");
-    if Line::raw(&text).width() <= usize::from(width) {
-        return text;
-    }
-    let tail = if theme.tier() == Tier::T0 {
-        "..."
-    } else {
-        "…"
-    };
-    let tail: String = tail.chars().take(usize::from(width)).collect();
-    let available = usize::from(width).saturating_sub(Line::raw(&tail).width());
-    let mut prefix = String::new();
-    for c in text.chars() {
-        if Line::raw(format!("{prefix}{c}")).width() > available {
-            break;
-        }
-        prefix.push(c);
-    }
-    prefix + &tail
+    wrap::truncate_tail(
+        &text.replace(char::is_control, " "),
+        width.into(),
+        theme.tier(),
+    )
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BranchTreeGroup {
     Head,
@@ -250,11 +216,7 @@ pub(crate) fn draw_branch_tree_with_options(
     if area.is_empty() {
         return;
     }
-    let inner = if !options.show_header && !options.show_where {
-        Panel::paint(area, title, focused, theme, buf)
-    } else {
-        frame(area, buf, theme, title)
-    };
+    let inner = Panel::paint(area, title.trim(), focused, theme, buf);
     rows_with_options(
         inner,
         buf,
@@ -302,27 +264,55 @@ fn rows_with_options(
     options: BranchTreeOptions,
 ) {
     let ascii = theme.tier() == Tier::T0;
-    let branch_w = if !options.show_where {
-        inner.width
-    } else if inner.width >= 44 {
-        ((u32::from(inner.width) * 45 / 100) as u16).clamp(20, 34)
-    } else {
-        inner.width / 2
-    };
-    let where_width = inner.width.saturating_sub(branch_w.saturating_add(1));
-    let left = Rect {
-        width: branch_w,
-        ..inner
-    };
-    let right = Rect {
-        x: inner.right().saturating_sub(where_width),
-        width: where_width,
-        ..inner
+    if inner.is_empty() {
+        return;
+    }
+    let delta_width = rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            BranchTreeRowKind::Item(i) => i.delta.as_ref().map(String::len),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let mut cols = vec![TableCol {
+        id: "branch",
+        title: lang.tr("BRANCH", "ВЕТКА").into(),
+        min: 16,
+        weight: 1,
+        align: TableAlign::Left,
+        truncate: TruncateMode::Head,
+        drop_rank: None,
+    }];
+    if delta_width > 0 {
+        cols.push(TableCol {
+            id: "delta",
+            title: "+/-".into(),
+            min: delta_width as u16,
+            weight: 0,
+            align: TableAlign::Right,
+            truncate: TruncateMode::Tail,
+            drop_rank: Some(2),
+        });
+    }
+    if options.show_where {
+        cols.push(TableCol {
+            id: "where",
+            title: lang.tr("WHERE", "ГДЕ").into(),
+            min: 14,
+            weight: 2,
+            align: TableAlign::Left,
+            truncate: TruncateMode::Tail,
+            drop_rank: Some(1),
+        });
+    }
+    let geom = TableGeometry::plan(inner.width, &cols);
+    let Some(first) = geom.columns.first() else {
+        return;
     };
     let offset = u16::from(options.show_header);
     if options.show_header {
-        line(inner, 0, buf, theme.dim(), lang.tr("BRANCH", "ВЕТКА"));
-        line(right, 0, buf, theme.dim(), lang.tr("WHERE", "ГДЕ"));
+        paint_table_header(inner, &geom, &cols, theme, buf);
     }
     let selected = rows
         .iter()
@@ -333,36 +323,40 @@ fn rows_with_options(
         .saturating_sub(height.saturating_sub(1));
     for (i, row) in rows.iter().enumerate().skip(start).take(height) {
         let y = (i - start) as u16 + offset;
-        let style = if !options.show_header && !options.show_where {
-            if selected == Some(i) {
-                let row = Rect::new(inner.x.saturating_sub(1), inner.y + y, inner.width + 2, 1);
-                paint_row_bg(
-                    row,
-                    if focused {
-                        CursorState::Active
-                    } else {
-                        CursorState::Inactive
-                    },
-                    theme,
-                    buf,
-                );
-                if focused {
-                    theme.cursor_active()
-                } else {
-                    theme.cursor_inactive()
-                }
+        let full = Rect::new(inner.x, inner.y + y, inner.width, 1);
+        let marked = selected == Some(i);
+        let state = match (marked, focused) {
+            (false, _) => CursorState::None,
+            (true, true) => CursorState::Active,
+            _ => CursorState::Inactive,
+        };
+        let gutter =
+            if inner.width >= 16 && inner.x > buf.area.x && inner.right() < buf.area.right() {
+                1
             } else {
-                theme.panel_body(focused)
-            }
-        } else if focused && selected == Some(i) {
-            theme.selection()
-        } else {
-            theme.text()
+                0
+            };
+        let painted = paint_row_bg(
+            Rect::new(
+                full.x.saturating_sub(gutter),
+                full.y,
+                full.width + 2 * gutter,
+                1,
+            ),
+            state,
+            theme,
+            buf,
+        );
+        let cell = painted.intersection(full);
+        let style = match state {
+            CursorState::Active => theme.cursor_active(),
+            CursorState::Inactive => theme.cursor_inactive(),
+            CursorState::None => theme.panel_body(focused),
         };
         let prefix = family_prefixes
             .get(i)
             .cloned()
-            .unwrap_or_else(|| "  ".repeat(row.depth.min(inner.width as usize)));
+            .unwrap_or_else(|| "  ".repeat(row.depth.min(inner.width.into())));
         if let BranchTreeRowKind::Item(item) = &row.kind {
             let glyph = if ascii {
                 item.glyph_ascii
@@ -370,37 +364,42 @@ fn rows_with_options(
                 item.glyph_unicode
             };
             let label = if row.depth > 1 && family_prefixes.get(i).is_none() {
-                item.label.rsplit('/').next().unwrap_or_default()
+                item.label.rsplit("/").next().unwrap_or_default()
             } else {
                 &item.label
             };
-            let mut text = format!("{prefix}{glyph} {label}");
-            if let Some(badge) = &item.badge {
-                text.push(' ');
-                text.push_str(badge);
-            }
-            if item.needs_alignment {
-                text.push_str(" [needs alignment]");
-            }
-            let delta = item
-                .delta
-                .as_ref()
-                .map(|d| format!(" {d}"))
-                .unwrap_or_default();
-            let w = ratatui_core::text::Line::raw(&delta).width();
-            let text = if !delta.is_empty() && branch_w as usize > w + 4 {
-                format!("{}{delta}", ellipsize(&text, branch_w - w as u16, theme))
+            let width = usize::from(first.width.saturating_sub(cell.x - full.x));
+            let prefix = wrap::truncate_head(&prefix, width.saturating_sub(11), theme.tier());
+            let lead = format!("{prefix}{glyph} ");
+            let room = width.saturating_sub(ratatui_core::text::Line::raw(&lead).width());
+            let badge = if item.needs_alignment {
+                lang.tr("[needs alignment]", "[нужно выровнять]")
             } else {
-                ellipsize(&format!("{text}{delta}"), branch_w, theme)
+                item.badge.as_deref().unwrap_or_default()
             };
-            line(left, y, buf, style, &text);
-            line(
-                right,
-                y,
-                buf,
-                style,
-                &ellipsize(&item.where_label, where_width, theme),
+            let badge_width = ratatui_core::text::Line::raw(badge).width() + 1;
+            let show = !badge.is_empty() && room >= badge_width + 9;
+            let name = wrap::truncate_head(
+                &label.replace(char::is_control, " "),
+                if show { room - badge_width } else { room },
+                theme.tier(),
             );
+            let title = format!("{lead}{name}");
+            let mut values = vec![title.as_str()];
+            if delta_width > 0 {
+                values.push(item.delta.as_deref().unwrap_or_default());
+            }
+            values.push(&item.where_label);
+            paint_table_row(cell, &geom, &cols, &values, theme, buf);
+            if show {
+                let x = cell.x + ratatui_core::text::Line::raw(&title).width() as u16 + 1;
+                buf.set_string(
+                    x,
+                    cell.y,
+                    badge,
+                    if marked { style } else { theme.ref_badge() },
+                );
+            }
         } else {
             let name = match &row.kind {
                 BranchTreeRowKind::Group(group) => group.name(lang),
@@ -413,17 +412,18 @@ fn rows_with_options(
                 (false, true) => "▸",
                 (false, false) => "▾",
             };
+            let count = format!("({})", row.count);
+            let room = usize::from(cell.width).saturating_sub(count.len() + 2);
             line(
-                inner,
-                y,
+                cell,
+                0,
                 buf,
                 style,
-                &ellipsize(
-                    &format!("{prefix}{marker} {name} ({})", row.count),
-                    inner.width,
-                    theme,
-                ),
+                &wrap::truncate_tail(&format!("{prefix}{marker} {name}"), room, theme.tier()),
             );
+            if room > 0 {
+                buf.set_string(cell.right() - count.len() as u16, cell.y, count, style);
+            }
         }
     }
 }

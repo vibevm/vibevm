@@ -1,61 +1,73 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-pub(super) use super::super::branch_tree::{ellipsize, frame, line};
+pub(super) use super::super::branch_tree::{ellipsize, line};
 use super::*;
 use crate::commands::tree::tui::{
     theme::Tier,
-    ui::{DangerModal, Window},
+    ui::system::{
+        cursor::{CursorState, paint_row_bg},
+        panel::Panel,
+        screen_frame::{ScreenFrame, paint_context_bar},
+        style::SystemStyle,
+        wrap,
+    },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
-use ratatui_widgets::clear::Clear;
+use ratatui_core::{buffer::Buffer, layout::Rect};
+
 use slot_engine::{
     SlotKind,
     columns::{build_sliding_chain, plan_columns},
 };
 impl BranchesState {
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        Clear.render(area, buf);
+        self.lang.set(lang);
         if area.is_empty() {
             return;
         }
-        let mut bar = if area.width < 64 {
-            format!("{}: switch slot", self.shortcut("focus", "Tab"))
-        } else {
-            format!(
-                "[{}] {}{} {}",
-                if self.columns_mode { "Columns" } else { "List" },
-                if self.filter.is_empty() {
-                    String::new()
-                } else {
-                    format!("Filter: {} ", repos::safe_text(&self.filter))
-                },
-                if self.dual.marks.ids().is_empty() {
-                    String::new()
-                } else {
-                    format!("{} marks ", self.dual.marks.ids().len())
-                },
-                self.bar()
-            )
-        };
-        let footer = u16::from(area.height >= 5);
-        if footer != 0 {
+        for p in area.intersection(buf.area).positions() {
+            buf[p].reset();
+            buf[p].set_style(SystemStyle(theme).base());
+        }
+        let layout = ScreenFrame::plan(area);
+        // The full-height host can also pass a bare 24-row viewport.
+        let mut content = layout.body;
+        if area.height <= 24
+            && let Some(air) = layout.air_row
+        {
+            content = air.union(content);
+        }
+        let mut bar = lang.tr("List", "Список").to_owned();
+        let mut meta = vec![];
+        if !self.filter.is_empty() {
+            meta.push(format!(
+                "{}: {}",
+                lang.tr("Filter", "Фильтр"),
+                repos::safe_text(&self.filter)
+            ));
+        }
+        let count = self.dual.marks.ids().len();
+        if count > 0 {
+            meta.push(format!("{}: {count}", lang.tr("Marks", "Отметки")));
+        }
+        if !self.columns_mode && meta.is_empty() {
             let legend = if theme.tier() == Tier::T0 {
-                "o clean · * dirty/shelved · ~ remote · ! missing"
+                lang.tr(
+                    "o clean | * dirty/shelved | ~ remote | ! missing",
+                    "o чисто | * правки/полка | ~ сервер | ! нет",
+                )
             } else {
                 lang.tr(
                     "○ clean · ✎ dirty/shelved · ☁ remote · ! missing",
                     "○ чисто · ✎ правки/полка · ☁ сервер · ! нет",
                 )
             };
-            line(area, area.height - 1, buf, theme.dim(), legend);
+            if area.width >= 60 {
+                meta.push(legend.into());
+            }
         }
-        let content = Rect::new(
-            area.x,
-            area.y + 1,
-            area.width,
-            area.height.saturating_sub(1 + footer),
-        );
+        self.hints(layout.hints, buf, theme, lang);
         let mut plan = plan_columns(
             content,
             if self.columns_mode {
@@ -87,7 +99,7 @@ impl BranchesState {
                 } else {
                     plan.right_rect.map_or(0, |r| r.width)
                 };
-                bar = self.columns_bar(width);
+                bar = self.columns_bar(width, lang, theme);
             }
             self.draw_slot(
                 0,
@@ -100,16 +112,16 @@ impl BranchesState {
         if let Some(right) = plan.right_rect {
             self.draw_slot(1, right, buf, theme, lang);
         }
-        line(area, 0, buf, theme.status_bar(), &bar);
+        paint_context_bar(layout.context, &bar, &meta.join(" · "), None, theme, buf);
     }
     fn draw_slot(&self, index: usize, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         if index == 1 {
             if let Some(viewer) = &self.snapshot_viewer {
-                viewer.draw_with_keys(area, buf, theme, lang, &self.keys);
+                viewer.draw_with_keys(area, buf, theme, lang, &self.keys, index == self.dual.focus);
                 return;
             }
             if self.dual.quick_preview {
-                self.draw_preview(area, buf, theme);
+                self.draw_preview(area, buf, theme, lang);
                 return;
             }
         }
@@ -120,37 +132,43 @@ impl BranchesState {
         };
         match kind {
             SlotKind::Branches if self.columns_mode && self.inventory.is_some() => {
-                self.draw_columns(area, buf, theme)
+                self.draw_columns(area, buf, theme, lang)
             }
             SlotKind::Branches => self.draw_list(area, buf, theme, lang),
-            SlotKind::Places => self.draw_places(area, buf, theme),
+            SlotKind::Places => self.draw_places(area, buf, theme, lang, index == self.dual.focus),
             _ => {
-                let inner = frame(
+                let inner = Panel::paint(
                     area,
-                    buf,
-                    theme,
                     if kind == SlotKind::Files {
-                        " Files "
+                        lang.tr("Files", "Файлы")
                     } else {
-                        " Changes "
+                        lang.tr("Changes", "Изменения")
                     },
+                    index == self.dual.focus,
+                    theme,
+                    buf,
                 );
                 line(
                     inner,
                     0,
                     buf,
                     theme.dim(),
-                    &format!("{}: inspect selected branch", self.shortcut("files", "F3")),
+                    lang.tr("Inspect selected branch", "Просмотр выбранной ветки"),
                 );
             }
         }
     }
     fn draw_list(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        let inner = frame(area, buf, theme, " Branches ");
+        let focused = self.dual.focus == self.branch_slot();
+        let inner = Panel::paint(area, lang.tr("Branches", "Ветки"), focused, theme, buf);
         let list_height = inner.height.saturating_sub(1) as usize; // Exclude the column header.
         self.last_list_height.set(list_height.max(1));
         if self.inventory.is_none() && self.is_loading() {
-            let message = lang.tr("Loading branches…", "Загрузка веток…");
+            let message = wrap::display(
+                lang.tr("Loading branches…", "Загрузка веток…"),
+                theme.tier(),
+            );
+            let message = message.as_ref();
             let width = ratatui_core::text::Line::raw(message).width() as u16;
             let dx = inner.width.saturating_sub(width) / 2;
             let row = if inner.height <= 1 {
@@ -168,11 +186,13 @@ impl BranchesState {
                 0,
                 buf,
                 theme.dim(),
-                self.last_error.as_deref().unwrap_or("No branches loaded"),
+                self.last_error
+                    .as_deref()
+                    .unwrap_or(lang.tr("No branches loaded", "Ветки не загружены")),
             );
             return;
         };
-        let (rows, prefixes) = self.list_rows();
+        let (rows, prefixes) = self.list_rows(lang);
         let prefixes: Vec<_> = prefixes
             .into_iter()
             .map(|p| super::tree_label(p, theme))
@@ -184,11 +204,11 @@ impl BranchesState {
             lang,
             &rows,
             self.selected_ref.as_deref(),
-            true,
+            focused,
             &prefixes,
         );
     }
-    pub(super) fn list_rows(&self) -> (Vec<BranchTreeRow>, Vec<String>) {
+    pub(super) fn list_rows(&self, lang: UiLang) -> (Vec<BranchTreeRow>, Vec<String>) {
         let Some(inv) = &self.inventory else {
             return Default::default();
         };
@@ -207,10 +227,10 @@ impl BranchesState {
                     .then(|| format!("[+{}/-{}]", n.ahead_of_target, n.behind_of_target));
                 let where_label = format!(
                     "{}{}",
-                    n.where_label,
+                    localized_place(&n.where_label, lang),
                     n.shelf_summary
                         .as_ref()
-                        .map(|s| format!(" · {s}"))
+                        .map(|s| format!(" · {}", localized_shelf(s, lang)))
                         .unwrap_or_default()
                 );
                 let item = BranchTreeItem {
@@ -248,7 +268,7 @@ impl BranchesState {
                     })
                     .collect(),
             );
-            rows.extend(model.visible_rows(&self.collapsed, &self.filter, UiLang::En));
+            rows.extend(model.visible_rows(&self.collapsed, &self.filter, lang));
         }
         (rows, prefixes)
     }
@@ -268,9 +288,9 @@ impl BranchesState {
         chain.reverse();
         chain
     }
-    fn columns_bar(&self, width: u16) -> String {
+    fn columns_bar(&self, width: u16, lang: UiLang, theme: &Theme) -> String {
         let Some(inv) = &self.inventory else {
-            return "Columns".into();
+            return lang.tr("Columns", "Колонки").into();
         };
         let chain = self.column_chain();
         let count = self.tree_columns.min((width / 22).max(1) as u8);
@@ -280,20 +300,29 @@ impl BranchesState {
             .collect::<Vec<_>>()
             .join(" ▸ ");
         let clamp = if count < self.tree_columns {
-            format!(" · Cols {}→{count}", self.tree_columns)
+            format!(
+                " · {} {}→{count}",
+                lang.tr("Cols", "Кол."),
+                self.tree_columns
+            )
         } else {
             String::new()
         };
         repos::safe_text(&format!(
-            "Columns · {}{crumb}{clamp}",
+            "{} · {}{crumb}{clamp}",
+            lang.tr("Columns", "Колонки"),
             if chain.len() > count as usize {
-                "‹ "
+                if theme.tier() == Tier::T0 {
+                    "< "
+                } else {
+                    "‹ "
+                }
             } else {
                 ""
             }
         ))
     }
-    fn draw_columns(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn draw_columns(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let Some(inv) = &self.inventory else {
             return;
         };
@@ -312,11 +341,17 @@ impl BranchesState {
         );
         for (column, col) in cols.iter().enumerate() {
             let width = area.width / u16::from(count);
-            let inner = frame(
+            let focused = self.dual.focus == self.branch_slot()
+                && col
+                    .entries
+                    .iter()
+                    .any(|e| Some(&inv.nodes[e.id].full_ref) == self.selected_ref.as_ref());
+            let inner = Panel::paint(
                 Rect::new(area.x + column as u16 * width, area.y, width, area.height),
-                buf,
+                lang.tr("Branches", "Ветки"),
+                focused,
                 theme,
-                "",
+                buf,
             );
             let selected = col.entries.iter().position(|e| e.in_chain).unwrap_or(0);
             self.last_list_height.set(usize::from(inner.height).max(1));
@@ -328,28 +363,41 @@ impl BranchesState {
                 .take(inner.height as usize)
                 .enumerate()
             {
-                line(
-                    inner,
-                    row as u16,
+                let state = if !entry.in_chain {
+                    CursorState::None
+                } else if focused {
+                    CursorState::Active
+                } else {
+                    CursorState::Inactive
+                };
+                let a = paint_row_bg(
+                    Rect::new(inner.x, inner.y + row as u16, inner.width, 1),
+                    state,
+                    theme,
                     buf,
-                    if entry.in_chain {
-                        theme.selection()
-                    } else {
-                        theme.text()
-                    },
-                    &format!(
-                        "{} {}",
-                        if entry.in_chain { "▌" } else { " " },
-                        repos::safe_text(&inv.nodes[entry.id].name)
-                    ),
                 );
+                let name = wrap::truncate_head(
+                    &repos::safe_text(&inv.nodes[entry.id].name),
+                    a.width.into(),
+                    theme.tier(),
+                );
+                if !a.is_empty() {
+                    buf.set_string(a.x, a.y, name, ratatui_core::style::Style::new());
+                }
             }
         }
     }
-    fn draw_places(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let inner = frame(area, buf, theme, " Places ");
+    fn draw_places(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        focused: bool,
+    ) {
+        let inner = Panel::paint(area, lang.tr("Places", "Места"), focused, theme, buf);
         let home = self.selected_node().map(|n| &n.home);
-        let banner = self.place_banner(home);
+        let banner = self.place_banner(home, lang, theme);
         let mut row = 0;
         if !banner.is_empty() {
             for text in slot_engine::actions::wrap_action_text(&banner, inner.width) {
@@ -362,49 +410,112 @@ impl BranchesState {
             let label = repos::safe_text(&p.label);
             let branch = p.branch.as_deref().map(repos::safe_text);
             let badge = match home {
-                Some(BranchHome::Active { place_id }) if place_id == &p.id => " ★ active",
-                Some(BranchHome::Deferred { place_id }) if place_id == &p.id => " ◇ deferred",
+                Some(BranchHome::Active { place_id }) if place_id == &p.id => {
+                    if theme.tier() == Tier::T0 {
+                        lang.tr(" * active", " * активная")
+                    } else {
+                        lang.tr(" ★ active", " ★ активная")
+                    }
+                }
+                Some(BranchHome::Deferred { place_id }) if place_id == &p.id => {
+                    if theme.tier() == Tier::T0 {
+                        lang.tr(" o deferred", " o отложена")
+                    } else {
+                        lang.tr(" ◇ deferred", " ◇ отложена")
+                    }
+                }
                 _ => "",
             };
-            line(
-                inner,
-                row,
+            if row >= inner.height {
+                break;
+            }
+            let name = match branch.as_deref() {
+                Some(b) if b == label => format!("{id}  {b}"),
+                Some(b) => format!("{id}  {label} : {b}"),
+                None => format!("{id}  {label} : {}", lang.tr("detached", "без ветки")),
+            };
+            let cursor = match (badge.is_empty(), focused) {
+                (true, _) => CursorState::None,
+                (false, true) => CursorState::Active,
+                _ => CursorState::Inactive,
+            };
+            let cell = paint_row_bg(
+                Rect::new(inner.x, inner.y + row, inner.width, 1),
+                cursor,
+                theme,
                 buf,
-                if badge.is_empty() {
-                    theme.text()
-                } else {
-                    theme.selection()
-                },
-                &match branch.as_deref() {
-                    Some(b) if b == label => format!("{id}  {b}{badge}"),
-                    Some(b) => format!("{id}  {label} : {b}{badge}"),
-                    None => format!("{id}  {label} : detached{badge}"),
-                },
             );
+            let badge_w = ratatui_core::text::Line::raw(badge).width();
+            let name = wrap::truncate_tail(
+                &name,
+                usize::from(cell.width).saturating_sub(badge_w),
+                theme.tier(),
+            );
+            let x = cell.x + ratatui_core::text::Line::raw(&name).width() as u16;
+            if !cell.is_empty() {
+                buf.set_string(cell.x, cell.y, name, ratatui_core::style::Style::new());
+            }
+            if x < cell.right() && !badge.is_empty() {
+                buf.set_stringn(
+                    x,
+                    cell.y,
+                    badge,
+                    usize::from(cell.right() - x),
+                    if focused {
+                        theme.cursor_active()
+                    } else {
+                        theme.ref_badge()
+                    },
+                );
+            }
             row += 1;
         }
     }
-    fn draw_preview(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn draw_preview(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
         let Some(n) = self.selected_node() else {
             return;
         };
-        let inner = frame(
+        let focused = self.dual.focus == 1;
+        let inner = Panel::paint(
             area,
-            buf,
+            &format!(
+                "{} · {}",
+                l.tr("Quick preview", "Просмотр"),
+                repos::safe_text(&n.name)
+            ),
+            focused,
             theme,
-            &format!(" Quick preview · {} ", repos::safe_text(&n.name)),
+            buf,
         );
-        for (row, text) in [
-            format!("WHERE: {}", n.where_label),
-            format!("Merge target: {}", n.merge_target.as_deref().unwrap_or("—")),
-            format!("Ahead/Behind: {}/{}", n.ahead_of_target, n.behind_of_target),
-            format!("Shelf: {}", n.shelf_summary.as_deref().unwrap_or("none")),
-            format!("Tip OID: {}", n.tip_oid.as_deref().unwrap_or("missing")),
-            format!("Needs alignment: {}", n.needs_alignment),
-            format!(
-                "{} / {}: close",
-                self.shortcut("preview", "Space"),
-                self.shortcut("cancel", "Esc")
+        for (row, (key, value)) in [
+            (l.tr("Where", "Где"), localized_place(&n.where_label, l)),
+            (
+                l.tr("Merge target", "Цель слияния"),
+                n.merge_target.as_deref().unwrap_or("-").to_owned(),
+            ),
+            (
+                l.tr("Ahead/Behind", "Впереди/позади"),
+                format!("{}/{}", n.ahead_of_target, n.behind_of_target),
+            ),
+            (
+                l.tr("Shelf", "Полка"),
+                localized_shelf(n.shelf_summary.as_deref().unwrap_or(l.tr("none", "нет")), l),
+            ),
+            (
+                l.tr("Tip OID", "Коммит"),
+                n.tip_oid
+                    .as_deref()
+                    .unwrap_or(l.tr("missing", "нет"))
+                    .to_owned(),
+            ),
+            (
+                l.tr("Needs alignment", "Нужно выровнять"),
+                if n.needs_alignment {
+                    l.tr("yes", "да")
+                } else {
+                    l.tr("no", "нет")
+                }
+                .to_owned(),
             ),
         ]
         .iter()
@@ -414,143 +525,9 @@ impl BranchesState {
                 inner,
                 row as u16,
                 buf,
-                theme.text(),
-                &repos::safe_text(text),
+                theme.panel_body(focused),
+                &wrap::display(&repos::safe_text(&format!("{key}: {value}")), theme.tier()),
             );
-        }
-    }
-    pub(crate) fn draw_overlay(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        theme: &Theme,
-        lang: UiLang,
-        chrome_height: u16,
-        selector_mode: bool,
-    ) {
-        let Some(overlay) = &self.overlay else {
-            return;
-        };
-        let y = area.y.max(chrome_height).min(area.bottom());
-        let area = Rect::new(area.x, y, area.width, area.bottom() - y);
-        match overlay {
-            BranchOverlay::Merge(m) => merge_modal::draw_branch_merge_modal(m, area, buf, theme),
-            BranchOverlay::Subtree { modal, .. } => modal.draw(area, buf, theme),
-            BranchOverlay::Menu(row) => self.menu(area, buf, theme, lang, *row, selector_mode),
-            BranchOverlay::DeleteConfirm {
-                branch,
-                summary,
-                state,
-            } => DangerModal::new(
-                format!("Delete branch {}?", repos::safe_text(branch)),
-                summary.iter().map(|s| repos::safe_text(s)).collect(),
-                &format!(
-                    "A backup ref is kept. {} restores the branch.",
-                    self.shortcut("undo", "Ctrl+Z")
-                ),
-                lang,
-            )
-            .with_buttons("[ Cancel ]", "[ Delete branch ]")
-            .render(area, buf, theme, state),
-            BranchOverlay::UndoConfirm { summary, state, .. } => DangerModal::new(
-                "Undo operation?",
-                vec![repos::safe_text(summary)],
-                "Review before confirming",
-                lang,
-            )
-            .with_buttons("[ Cancel ]", "[ Undo ]")
-            .render(area, buf, theme, state),
-            _ => {
-                let (title, rows, error) = match overlay {
-                    BranchOverlay::Create {
-                        from_branch,
-                        name,
-                        error,
-                    } => (
-                        "Create branch",
-                        vec![format!("From: {from_branch}"), format!("Name: {name}")],
-                        error.as_deref(),
-                    ),
-                    BranchOverlay::Rename {
-                        old_name,
-                        new_name,
-                        error,
-                    } => (
-                        "Rename branch",
-                        vec![format!("From: {old_name}"), format!("Name: {new_name}")],
-                        error.as_deref(),
-                    ),
-                    BranchOverlay::SwitchInPlace {
-                        branch,
-                        places,
-                        selected,
-                        error,
-                    } => (
-                        "Open branch in place",
-                        std::iter::once(branch.clone())
-                            .chain(places.iter().enumerate().map(|(i, p)| {
-                                format!(
-                                    "{} {} ({})",
-                                    if i == *selected { ">" } else { " " },
-                                    p.id,
-                                    p.label
-                                )
-                            }))
-                            .collect(),
-                        error.as_deref(),
-                    ),
-                    BranchOverlay::Filter => ("Filter branches", vec![self.filter.clone()], None),
-                    BranchOverlay::History(selected) => {
-                        let slot = if self.dual.focus == 0 {
-                            &self.dual.left
-                        } else {
-                            &self.dual.right
-                        };
-                        (
-                            "History",
-                            slot.history
-                                .entries()
-                                .iter()
-                                .enumerate()
-                                .map(|(i, anchor)| {
-                                    format!("{} {anchor:?}", if i == *selected { ">" } else { " " })
-                                })
-                                .collect(),
-                            None,
-                        )
-                    }
-                    _ => unreachable!(),
-                };
-                let inner = Window::centered(
-                    area,
-                    buf,
-                    title,
-                    area.width.min(76),
-                    area.height.min((rows.len() + 6) as u16),
-                    theme,
-                );
-                for (i, text) in rows
-                    .iter()
-                    .chain(
-                        error
-                            .iter()
-                            .map(|s| *s)
-                            .map(String::from)
-                            .collect::<Vec<_>>()
-                            .iter(),
-                    )
-                    .enumerate()
-                {
-                    line(inner, i as u16, buf, theme.text(), &repos::safe_text(text));
-                }
-                line(
-                    inner,
-                    inner.height.saturating_sub(1),
-                    buf,
-                    theme.dim(),
-                    "Enter: accept · Esc: cancel",
-                );
-            }
         }
     }
 }
@@ -580,7 +557,7 @@ fn reload_preserves_scrolled_list_and_selection() {
     let area = Rect::new(0, 0, 80, 7);
     let mut before = Buffer::empty(area);
     state.draw_list(area, &mut before, &Theme::default(), UiLang::En);
-    assert!(state.list_rows().0.len() > state.last_list_height.get());
+    assert!(state.list_rows(UiLang::En).0.len() > state.last_list_height.get());
     state.start_refresh(dir.path());
     assert!(state.is_loading() && state.inventory.is_some());
     let mut during = Buffer::empty(area);

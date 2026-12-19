@@ -62,26 +62,58 @@ impl BranchesState {
             }
         })
     }
-    pub(super) fn bar(&self) -> String {
-        format!(
-            "{}: files · {}: place · {}: actions",
-            self.shortcut("files", "F3"),
-            self.shortcut("switch", "F6"),
-            self.shortcut("menu", "F2")
-        )
-    }
-    pub(super) fn place_banner(&self, home: Option<&BranchHome>) -> String {
+    pub(super) fn hints(
+        &self,
+        area: ratatui_core::layout::Rect,
+        buf: &mut ratatui_core::buffer::Buffer,
+        theme: &Theme,
+        l: UiLang,
+    ) {
+        use modals::hint;
         let files = self.shortcut("files", "F3");
-        match home {
-            Some(BranchHome::Shelved) => format!(
-                "shelved — no active place ({files}: read-only snapshot · {}: open in place)",
-                self.shortcut("switch", "F6")
-            ),
-            Some(BranchHome::RemoteOnly { .. }) => {
-                format!("remote only — no local place ({files}: read-only snapshot)")
-            }
-            _ => String::new(),
+        let switch = self.shortcut("switch", "F6");
+        let menu = self.shortcut("menu", "F2");
+        let focus = self.shortcut("focus", "Tab");
+        let preview = self.shortcut("preview", "Space");
+        let mut entries = vec![
+            hint(&files, l.tr("Files", "Файлы"), 0),
+            hint(&switch, l.tr("Place", "Место"), 1),
+            hint(&menu, l.tr("actions", "Действия"), 2),
+            hint(&focus, l.tr("Focus", "Фокус"), 3),
+            hint("?", l.tr("Help", "Справка"), 0),
+        ];
+        if self.dual.quick_preview {
+            entries.insert(0, hint(&preview, l.tr("Close", "Закрыть"), 0));
         }
+        crate::commands::tree::tui::ui::system::hint_bar::HintBar::paint(
+            area, &entries, false, theme, buf,
+        );
+    }
+    pub(super) fn place_banner(
+        &self,
+        home: Option<&BranchHome>,
+        l: UiLang,
+        theme: &Theme,
+    ) -> String {
+        let files = self.shortcut("files", "F3");
+        let switch = self.shortcut("switch", "F6");
+        let snapshot = l.tr("read-only snapshot", "снимок только для чтения");
+        let text = match home {
+            Some(BranchHome::Shelved) => format!(
+                "{} ({files}: {snapshot} · {switch}: {})",
+                l.tr("shelved — no active place", "отложена — нет рабочего места"),
+                l.tr("open in place", "открыть в месте")
+            ),
+            Some(BranchHome::RemoteOnly { .. }) => format!(
+                "{} ({files}: {snapshot})",
+                l.tr(
+                    "remote only — no local place",
+                    "только на удалённом — нет локального места"
+                )
+            ),
+            _ => String::new(),
+        };
+        crate::commands::tree::tui::ui::system::wrap::display(&text, theme.tier()).into_owned()
     }
 }
 
@@ -95,7 +127,11 @@ impl BranchesState {
         row: usize,
         selector_mode: bool,
     ) {
-        use ratatui_core::text::Line;
+        use crate::commands::tree::tui::ui::system::{modal::*, wrap};
+        let title = wrap::display(
+            lang.tr("Actions · Branches", "Действия · Ветки"),
+            theme.tier(),
+        );
         use slot_engine::actions::{ActionContext, draw_action_menu, resolve_actions};
         let ctx = ActionContext { selector_mode };
         let actions = resolve_actions(ctx);
@@ -116,40 +152,40 @@ impl BranchesState {
                 buf,
                 theme,
                 lang,
-                "Actions · Branches",
+                &title,
                 ActionContext { selector_mode },
                 row,
             );
         }
-        let inner = crate::commands::tree::tui::ui::Window::centered(
-            area,
-            buf,
-            Line::styled(" Actions · Branches ", theme.title()),
-            area.width.min(92),
-            area.height.min(actions.len() as u16 + 2),
-            theme,
-        );
-        let start = row.saturating_sub(inner.height.saturating_sub(1) as usize);
-        for (i, a) in actions
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(inner.height as usize)
-        {
-            let style = if row == i {
-                theme.row_selection()
-            } else if a.enabled {
-                theme.text()
-            } else {
-                theme.dim()
-            };
-            render::line(
-                inner,
-                (i - start) as u16,
-                buf,
-                style,
-                &format!("{:<24}{}", labels[i], lang.tr(a.label_en, a.label_ru)),
+        use slot_engine::actions::SlotActionId::*;
+        let mut spec = modals::spec(ModalKind::Menu, &title);
+        spec.blocks.push(ModalBlock::MenuItems(
+            actions
+                .iter()
+                .enumerate()
+                .map(|(i, a)| MenuItem {
+                    group: None,
+                    label: lang.tr(a.label_en, a.label_ru),
+                    key: &labels[i],
+                    danger: matches!(a.id, DeleteToTrash | PurgeNow),
+                    active: row == i,
+                })
+                .collect(),
+        ));
+        if actions.get(row).is_some_and(|a| a.enabled) {
+            spec.hint_entries
+                .push(modals::hint("Enter", lang.tr("Select", "Выбрать"), 0));
+        } else {
+            spec.blocks.insert(
+                0,
+                ModalBlock::Note(lang.tr(
+                    "Selection mode: inspection only",
+                    "Режим выбора: только просмотр",
+                )),
             );
         }
+        spec.hint_entries
+            .push(modals::hint("Esc", lang.tr("Cancel", "Отмена"), 0));
+        Modal::paint(area, &spec, theme, buf);
     }
 }

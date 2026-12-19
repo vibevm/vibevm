@@ -1,3 +1,7 @@
+#![deny(unsafe_code)]
+mod copy;
+mod modals;
+use copy::{localized_place, localized_shelf};
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -137,6 +141,7 @@ pub(crate) enum BranchOverlay {
     History(usize),
 }
 pub(crate) struct BranchesState {
+    lang: std::cell::Cell<UiLang>,
     keys: super::log::live_keys::LiveKeys,
     pub(crate) dual: slot_engine::DualSlotState,
     pub(crate) inventory: Option<vibe_wt::BranchTreeInventory>,
@@ -160,6 +165,7 @@ pub(crate) struct BranchesState {
 impl BranchesState {
     pub(crate) fn new(repo_root: PathBuf) -> Self {
         Self {
+            lang: std::cell::Cell::new(UiLang::En),
             keys: Default::default(),
             dual: slot_engine::DualSlotState::for_branches(PathBuf::new(), String::new()),
             inventory: None,
@@ -231,7 +237,7 @@ impl BranchesState {
         rows
     }
     fn move_selection(&mut self, delta: isize) {
-        let (rows, _) = self.list_rows();
+        let (rows, _) = self.list_rows(self.lang.get());
         let index = rows
             .iter()
             .position(|row| Some(&row.key) == self.selected_ref.as_ref())
@@ -533,3 +539,7 @@ mod tests_connectors {
         assert_eq!(tree_label("│ ├─x └─y".into(), &ascii), "| |-x `-y");
     }
 }
+
+mod mutations;
+#[cfg(test)]
+mod tests_ui;

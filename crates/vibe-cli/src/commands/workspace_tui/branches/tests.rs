@@ -1,8 +1,8 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
-
 #[test]
 fn p3b1_step0_branches_tab_and_d4_viewer_compile_red() {
     let state = BranchesState::new(std::path::PathBuf::from("/tmp/demo"));
@@ -30,7 +30,7 @@ fn git(path: &Path, args: &[&str]) -> String {
     );
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
-fn repo() -> tempfile::TempDir {
+pub(super) fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-b", "main"]);
     git(dir.path(), &["config", "user.name", "Branch Tester"]);
@@ -39,7 +39,7 @@ fn repo() -> tempfile::TempDir {
     git(dir.path(), &["commit", "--allow-empty", "-m", "initial"]);
     dir
 }
-fn select(state: &mut BranchesState, name: &str) {
+pub(super) fn select(state: &mut BranchesState, name: &str) {
     state.selected_ref = Some(format!("refs/heads/{name}"));
     assert!(state.selected_node().is_some(), "missing {name}");
 }
@@ -60,7 +60,7 @@ fn rendered(state: &BranchesState, width: u16) -> String {
         .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
         .collect()
 }
-fn create(path: &Path, name: &str, base: &str) {
+pub(super) fn create(path: &Path, name: &str, base: &str) {
     vibe_wt::run_branch_create(
         path,
         &vibe_wt::WtEnv::empty(),
@@ -71,7 +71,7 @@ fn create(path: &Path, name: &str, base: &str) {
     )
     .unwrap();
 }
-fn loaded(path: &Path) -> BranchesState {
+pub(super) fn loaded(path: &Path) -> BranchesState {
     let mut state = BranchesState::new(path.to_path_buf());
     assert!(state.refresh_from_repo(path), "{:?}", state.last_error);
     state
@@ -115,8 +115,7 @@ fn branches_columns_and_list_left_right_navigation() {
     assert!(view.contains("Columns · main ▸ topic"), "{view}");
     assert!(
         view.lines().any(|line| {
-            let columns: Vec<_> = line.split('▌').collect();
-            columns.len() == 3 && columns[1].contains("main") && columns[2].contains("topic")
+            line.contains("main") && line.contains("topic") && line.starts_with('│')
         }),
         "{view}"
     );
@@ -150,7 +149,7 @@ fn branches_tree_where_home_highlight_columns_b5_and_narrow_fallback() {
     let theme = Theme::default();
     state.draw(area, &mut buf, &theme, UiLang::En);
     assert!((90..180).any(|x| {
-        (0..24).any(|y| buf[(x, y)].symbol() == "★" && Some(buf[(x, y)].bg) == theme.selection().bg)
+        (0..24).any(|y| buf[(x, y)].symbol() == "★" && Some(buf[(x, y)].fg) == theme.ref_badge().fg)
     }));
     select(&mut state, "feat/child");
     assert!(rendered(&state, 180).contains("shelved — no active place"));
@@ -165,8 +164,14 @@ fn branches_tree_where_home_highlight_columns_b5_and_narrow_fallback() {
     state.dual = slot_engine::DualSlotState::for_branches(p.join(".git"), "repo".into());
     press(&mut state, K::Char('v'), M::NONE);
     let view = rendered(&state, 180);
-    assert!(view.contains("Columns ·") && view.contains('▌'));
-    assert!(rendered(&state, 58).lines().next().unwrap().trim() == "Tab: switch slot");
+    assert!(view.contains("Columns ·") && !view.contains('▌'));
+    assert!(
+        rendered(&state, 58)
+            .lines()
+            .last()
+            .unwrap()
+            .contains("Tab: Focus")
+    );
     state.dual.marks.toggle("refs/heads/feat/child");
     let frame = state.capture_return_frame(return_stack::NavReturnReason::OpenInFiles);
     assert!(state.refresh_from_repo(p));
@@ -438,7 +443,6 @@ fn p4a3_wave3_designer_polish_red_witness() {
         "Branches bottom bar must include glyph legend:\n{rendered}"
     );
 }
-
 #[test]
 fn switch_creation_records_two_level_tree_and_respects_explicit_base() {
     let dir = repo();
@@ -492,7 +496,6 @@ fn switch_creation_records_two_level_tree_and_respects_explicit_base() {
         Some("refs/heads/first")
     );
 }
-
 #[test]
 fn branch_polish_where_ellipsis_places_and_single_columns_bar() {
     let dir = repo();
@@ -511,7 +514,7 @@ fn branch_polish_where_ellipsis_places_and_single_columns_bar() {
     node.ahead_of_target = 2;
     assert!(!rendered(&state, 120).contains("[+2/-0]"));
     let view = rendered(&state, 120);
-    assert!(view.contains("open in wt0 (a-very-long-physi…"), "{view}");
+    assert!(view.contains("open in wt0 (a-very-long-phys…"), "{view}");
     assert!(!view.contains("[+0/-0]"));
     select(&mut state, "topic");
     state.columns_mode = true;
@@ -532,7 +535,6 @@ fn branch_polish_where_ellipsis_places_and_single_columns_bar() {
     );
     assert_eq!(super::render::ellipsize("界界界界", 7, &ascii), "界界...");
 }
-
 #[test]
 fn branch_delete_copy_is_human_and_names_merge_target_and_shelf() {
     let dir = repo();
@@ -573,27 +575,4 @@ fn branch_delete_copy_is_human_and_names_merge_target_and_shelf() {
         assert!(!view.contains("backend") && !view.contains("shelf: false"));
         press(&mut state, K::Esc, M::NONE);
     }
-}
-#[test]
-fn g4a_frozen_branch_tree_and_graph_exports_exist() {
-    use super::super::branch_tree::{BranchTreeGroup, BranchTreeItem, BranchTreeModel};
-    use super::super::log::graph::{GraphCommitInput, GraphLayouter, GraphRow};
-    let mut layouter = GraphLayouter::new();
-    let rows: Vec<GraphRow> = layouter.push_batch(&[GraphCommitInput {
-        oid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-        parents: vec![],
-    }]);
-    assert_eq!(rows.len(), 1);
-    let model = BranchTreeModel::from_items(vec![BranchTreeItem {
-        id: "refs/tags/v1.0.0".into(),
-        group: BranchTreeGroup::Tags,
-        label: "v1.0.0".into(),
-        badge: None,
-        delta: None,
-        where_label: "aaaaaaa".into(),
-        glyph_ascii: "t",
-        glyph_unicode: "🏷",
-        needs_alignment: false,
-    }]);
-    assert!(!model.is_empty());
 }

@@ -1,10 +1,11 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::super::subtree_modal::{SubtreeModalKind, exec as subtree_exec};
 use super::*;
 use crate::commands::tree::tui::ui::DangerOutcome;
-use BranchActionOutcome::{Handled, Notice, RefreshAll};
+use BranchActionOutcome::{Handled, Notice};
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
 };
@@ -39,7 +40,15 @@ impl BranchesState {
             })
         {
             self.overlay = None;
-            return Notice("Selection mode: inspection only".into());
+            return Notice(
+                self.lang
+                    .get()
+                    .tr(
+                        "Selection mode: inspection only",
+                        "Режим выбора: только просмотр",
+                    )
+                    .into(),
+            );
         }
         if self.overlay.is_some() {
             return self.overlay_key(key, selector_mode);
@@ -57,7 +66,15 @@ impl BranchesState {
             && (matches!(key.code, K::F(4..=8) | K::Char('d' | 'n' | 'm' | 'M'))
                 || (ctrl && key.code == K::Char('z')))
         {
-            return Notice("Selection mode: inspection only".into());
+            return Notice(
+                self.lang
+                    .get()
+                    .tr(
+                        "Selection mode: inspection only",
+                        "Режим выбора: только просмотр",
+                    )
+                    .into(),
+            );
         }
         let page = self.page_step();
         if (self.dual.focus == 1 || key.code == K::Esc)
@@ -214,7 +231,15 @@ impl BranchesState {
                     return Handled;
                 };
                 if n.is_default || n.is_remote {
-                    return Notice("Cannot rename default or remote-only branch".into());
+                    return Notice(
+                        self.lang
+                            .get()
+                            .tr(
+                                "Cannot rename default or remote-only branch",
+                                "Нельзя переименовать основную или удалённую ветку",
+                            )
+                            .into(),
+                    );
                 }
                 self.overlay = Some(BranchOverlay::Rename {
                     old_name: n.name.clone(),
@@ -297,7 +322,14 @@ impl BranchesState {
             };
         }
         if shift {
-            return Notice("Branch has no live checkout; press F3 for read-only snapshot".into());
+            return Notice(format!(
+                "{}: {}",
+                self.shortcut("files", "F3"),
+                self.lang.get().tr(
+                    "Branch has no live checkout; read-only snapshot",
+                    "Нет рабочего места; снимок только для чтения"
+                )
+            ));
         }
         match BranchSnapshotViewer::open(self.repo_root.clone(), &n.full_ref) {
             Ok(viewer) => {
@@ -311,99 +343,6 @@ impl BranchesState {
                 Handled
             }
             Err(e) => Notice(e),
-        }
-    }
-    fn switch_picker(&mut self) -> BranchActionOutcome {
-        let Some(n) = self.selected_node() else {
-            return Handled;
-        };
-        if n.is_remote {
-            return Notice(
-                "Remote-only branch: create a local branch before opening in a place".into(),
-            );
-        }
-        if self.places.is_empty() {
-            return Notice("No places available".into());
-        }
-        self.overlay = Some(BranchOverlay::SwitchInPlace {
-            branch: n.name.clone(),
-            places: self.places.clone(),
-            selected: 0,
-            error: None,
-        });
-        Handled
-    }
-    fn delete(&mut self) -> BranchActionOutcome {
-        let Some(n) = self.selected_node() else {
-            return Handled;
-        };
-        if n.is_default || n.is_remote {
-            return Notice("Cannot delete default or remote-only branch".into());
-        }
-        if !n.has_shelf
-            && n.integrated
-            && n.ahead_of_target == 0
-            && matches!(n.home, BranchHome::Shelved)
-        {
-            let name = n.name.clone();
-            let result = vibe_wt::run_branch_delete(
-                &self.repo_root,
-                &vibe_wt::WtEnv::empty(),
-                &name,
-                false,
-                false,
-            );
-            return match result {
-                Ok(_) => {
-                    self.refresh_from_repo(&self.repo_root.clone());
-                    Notice(format!(
-                        "Deleted branch {name} · {} undo",
-                        self.shortcut("undo", "Ctrl+Z")
-                    ))
-                }
-                Err(e) => Notice(e.to_string()),
-            };
-        }
-        let target = n
-            .merge_target
-            .as_deref()
-            .map(vibe_wt::family::display_branch_name)
-            .unwrap_or("target");
-        self.overlay = Some(BranchOverlay::DeleteConfirm {
-            branch: n.name.clone(),
-            summary: vec![
-                n.where_label.clone(),
-                match n.ahead_of_target {
-                    0 => format!("No unmerged commits ahead of {target}"),
-                    1 => format!("1 commit is not merged into {target}"),
-                    k => format!("{k} commits are not merged into {target}"),
-                },
-                if n.has_shelf {
-                    format!(
-                        "Shelf: {} will be deleted too",
-                        n.shelf_summary.as_deref().unwrap_or("uncommitted changes")
-                    )
-                } else {
-                    "No shelved changes".into()
-                },
-            ],
-            state: DangerModalState::new(),
-        });
-        Handled
-    }
-    fn mutation_result<T>(&mut self, result: vibe_wt::WtResult<T>) -> BranchActionOutcome {
-        match result {
-            Ok(_) => {
-                if self.refresh_from_repo(&self.repo_root.clone()) {
-                    RefreshAll
-                } else {
-                    Notice(format!(
-                        "Operation completed; refresh failed: {}",
-                        self.last_error.as_deref().unwrap_or("unknown error")
-                    ))
-                }
-            }
-            Err(e) => Notice(e.to_string()),
         }
     }
     fn overlay_key(&mut self, key: KeyEvent, selector_mode: bool) -> BranchActionOutcome {
@@ -441,7 +380,7 @@ impl BranchesState {
                 name,
                 error,
             } => {
-                if key.code == K::Enter {
+                if key.code == K::Enter && !name.trim().is_empty() {
                     let result = vibe_wt::run_branch_create(
                         &self.repo_root,
                         &env,
@@ -456,6 +395,7 @@ impl BranchesState {
                         return self.mutation_result(result);
                     }
                 } else {
+                    *error = None;
                     edit(name, key);
                 }
             }
@@ -464,7 +404,7 @@ impl BranchesState {
                 new_name,
                 error,
             } => {
-                if key.code == K::Enter {
+                if key.code == K::Enter && !new_name.trim().is_empty() {
                     let result = vibe_wt::run_branch_rename(
                         &self.repo_root,
                         &env,
@@ -479,6 +419,7 @@ impl BranchesState {
                         return self.mutation_result(result);
                     }
                 } else {
+                    *error = None;
                     edit(new_name, key);
                 }
             }
