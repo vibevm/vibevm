@@ -240,6 +240,26 @@ impl Modal {
         theme: &Theme,
         buf: &mut Buffer,
     ) -> ModalLayout {
+        Self::paint_rows(viewport, spec, scroll, theme, buf, true)
+    }
+    /// A caller painting a scroll footer supplies its own overflow cues.
+    pub fn paint_with_scroll_footer(
+        viewport: Rect,
+        spec: &ModalSpec<'_>,
+        scroll: usize,
+        theme: &Theme,
+        buf: &mut Buffer,
+    ) -> ModalLayout {
+        Self::paint_rows(viewport, spec, scroll, theme, buf, false)
+    }
+    fn paint_rows(
+        viewport: Rect,
+        spec: &ModalSpec<'_>,
+        scroll: usize,
+        theme: &Theme,
+        buf: &mut Buffer,
+        edge_arrows: bool,
+    ) -> ModalLayout {
         let viewport = viewport.intersection(buf.area);
         let mut layout = Self::measure_at(viewport, spec, scroll, theme);
         if layout.outer.is_empty() {
@@ -272,7 +292,7 @@ impl Modal {
             };
             buf.set_line(a.x, y, &r.line, a.width);
         }
-        if layout.total_rows > body.height as usize && !body.is_empty() {
+        if edge_arrows && layout.total_rows > body.height as usize && !body.is_empty() {
             let x = layout.outer.right() - 1;
             if layout.offset > 0 {
                 buf.set_string(

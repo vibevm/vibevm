@@ -387,7 +387,7 @@ pub(crate) fn draw_mapped_menu(
         .map(|n| 1 + n.len())
         .sum::<usize>();
     let scroll = end.saturating_sub(layout.body.height.into());
-    let layout = Modal::paint_scrolled(area, &spec, scroll, theme, buf);
+    let layout = Modal::paint_with_scroll_footer(area, &spec, scroll, theme, buf);
     let above = layout.offset;
     let below = layout
         .total_rows
@@ -411,7 +411,7 @@ pub(crate) fn draw_mapped_menu(
     buf.set_stringn(
         layout.body.x,
         layout.outer.bottom() - 1,
-        parts.join(sep),
+        format!(" {} ", parts.join(sep)),
         layout.body.width.into(),
         theme.dim(),
     );
