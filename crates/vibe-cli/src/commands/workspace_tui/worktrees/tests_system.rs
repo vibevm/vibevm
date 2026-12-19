@@ -22,10 +22,20 @@ fn whole_hints_all_views() {
                     let bottom: String = (0..width).map(|x| b[(x, height - 1)].symbol()).collect();
                     let hits = &a.worktrees.layout.key_hits;
                     assert_eq!(hits.len(), 10, "{bottom}");
+                    assert!(
+                        hits.windows(2).all(|pair| pair[0].0.right() < pair[1].0.x),
+                        "{bottom}"
+                    );
                     for (i, (r, n)) in hits.iter().enumerate() {
                         assert_eq!(*n, i as u8 + 1);
                         assert_eq!(r.y, height - 1);
                         let text: String = (r.x..r.right()).map(|x| b[(x, r.y)].symbol()).collect();
+                        if *n == 2 {
+                            assert!(text.ends_with(lang.tr("Menu", "Меню")), "{bottom}");
+                        }
+                        if *n == 9 {
+                            assert!(text.contains(lang.tr("Pull", "Верх")), "{bottom}");
+                        }
                         assert!(
                             text.contains(&n.to_string())
                                 && text.chars().skip(1).any(char::is_alphabetic),

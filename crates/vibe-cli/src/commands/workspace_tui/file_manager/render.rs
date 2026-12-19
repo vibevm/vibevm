@@ -64,7 +64,8 @@ impl FileManagerWidget {
         .map(|id| self.shortcut(id));
         let labels = match lang {
             UiLang::En => [
-                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Menu", "Quit",
+                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "PullDn",
+                "Quit",
             ],
             UiLang::Ru => [
                 "Поиск",
@@ -75,24 +76,24 @@ impl FileManagerWidget {
                 "Перенести",
                 "Папка",
                 "Удалить",
-                "Меню",
+                "Верх",
                 "Выход",
             ],
         };
         let compact = match lang {
             UiLang::En => [
-                "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Menu", "Quit",
+                "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Pull", "Quit",
             ],
             UiLang::Ru => [
-                "Поиск",
+                "Най.",
                 "Меню",
                 "Вид",
-                "Правка",
+                "Ред.",
                 "Коп.",
                 "Пер.",
-                "Папка",
+                "Кат.",
                 "Уд.",
-                "Меню",
+                "Верх",
                 "Выход",
             ],
         };
@@ -454,5 +455,25 @@ mod tests {
             assert!(frame.contains(s), "{s}");
         }
         assert!(!frame.contains("·"));
+    }
+}
+
+#[test]
+fn separate_file_actions_and_pulldown() {
+    let mut files = FileManagerWidget::new(FileManagerMode::DualPane, "/tmp".into(), None);
+    for lang in [UiLang::En, UiLang::Ru] {
+        for width in [120, 80, 64] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, width, 1));
+            files.draw_hints(buf.area, &mut buf, &Theme::default(), lang);
+            let row: String = buf.content.iter().map(|c| c.symbol()).collect();
+            let words: Vec<_> = row
+                .replace(": ", "")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(words.len(), 10, "{row}");
+            assert!(words[1].ends_with(lang.tr("Menu", "Меню")), "{row}");
+            assert!(words[8].contains(lang.tr("Pull", "Верх")), "{row}");
+        }
     }
 }

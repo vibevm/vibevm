@@ -87,7 +87,7 @@ impl HintBar {
         let mut run = String::new();
         for h in &mut hints {
             h.x += a.x;
-            if !run.is_empty() {
+            if !run.is_empty() && entries[h.original_index].key != "?" {
                 run.push_str(separator(s.tier()));
             }
             let gap = usize::from(h.x - a.x).saturating_sub(run.width());
@@ -147,19 +147,11 @@ impl McKeyBar {
                 out.push((i, key.width(), text));
             }
             let available = usize::from(a.width);
-            if !short
-                && used
-                    + if numeric {
-                        0
-                    } else {
-                        out.len().saturating_sub(1)
-                    }
-                    > available
-            {
+            if !short && used + out.len().saturating_sub(1) > available {
                 continue;
             }
             // Exceptionally long custom chords: drop whole slots before the exit action.
-            while used > available && !out.is_empty() {
+            while used + out.len().saturating_sub(1) > available {
                 used -= out.remove(out.len().saturating_sub(2)).2.width();
             }
             let gaps = out.len().saturating_sub(1).max(1);
@@ -204,4 +196,26 @@ fn catalog_before_numeric_functions_and_reserved_help() {
     );
     assert_eq!(hints.last().unwrap().x, 75);
     assert_eq!(HintBar::plan(5, &entries, Tier::T0)[0].text, "?: Go");
+}
+
+#[test]
+fn right_aligned_help_has_no_dangling_separator() {
+    let entries = ["Tab", "F2", "?"].map(|key| HintEntry {
+        key,
+        label: "Go",
+        priority: 0,
+        is_help: key == "?",
+    });
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 1));
+    let theme = Theme::default();
+    HintBar::paint(buf.area, &entries, false, &theme, &mut buf);
+    let row: String = buf.content.iter().map(|c| c.symbol()).collect();
+    assert_eq!(
+        row,
+        format!(
+            "Tab: Go{}F2: Go{:19}?: Go",
+            separator(SystemStyle(&theme).tier()),
+            ""
+        )
+    );
 }

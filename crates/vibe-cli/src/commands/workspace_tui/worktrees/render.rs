@@ -503,7 +503,7 @@ impl WorkspaceApp {
         ];
         let labels = match l {
             UiLang::En => [
-                "Search", "Menu", "Relink", "Agent", "Copy", "Move", "New", "Remove", "Menu",
+                "Search", "Menu", "Relink", "Agent", "Copy", "Move", "New", "Remove", "PullDn",
                 "Quit",
             ],
             UiLang::Ru => [
@@ -515,13 +515,13 @@ impl WorkspaceApp {
                 "Перенести",
                 "Новое",
                 "Удалить",
-                "Меню",
+                "Верх",
                 "Выход",
             ],
         };
         let compact = match l {
             UiLang::En => [
-                "Find", "Menu", "Link", "Agent", "Copy", "Move", "New", "Del", "Menu", "Quit",
+                "Find", "Menu", "Link", "Agent", "Copy", "Move", "New", "Del", "Pull", "Quit",
             ],
             UiLang::Ru => [
                 "Поиск",
@@ -532,7 +532,7 @@ impl WorkspaceApp {
                 "Пер.",
                 "Новое",
                 "Уд.",
-                "Меню",
+                "Верх",
                 "Выход",
             ],
         };
