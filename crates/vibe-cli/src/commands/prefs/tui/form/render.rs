@@ -95,6 +95,7 @@ pub(crate) fn render_with_hits(
         virtual_buf.set_style(virtual_area, theme.panel());
         let mut virtual_hits = Vec::new();
         let (actual_end, actual_start, actual_focus_end) = render_body(
+            buf.area.width,
             virtual_area,
             &mut virtual_buf,
             form,
@@ -185,6 +186,7 @@ pub(crate) fn render_with_hits(
 }
 
 fn render_body(
+    viewport_width: u16,
     body: Rect,
     buf: &mut Buffer,
     form: &Form,
@@ -218,6 +220,43 @@ fn render_body(
         let focused = idx == form.focus;
         if focused {
             focus_start = y as usize;
+        }
+        if field.key == "vibe.editor.column-width" && form.fields[0].key == super::PRESET {
+            use crate::commands::tree::tui::ui::editor_chrome::{
+                ruler::DocLayoutDelta,
+                sheet::{self, SheetSpec},
+            };
+            let int = |key: &str| {
+                form.fields
+                    .iter()
+                    .find(|f| f.key == key)
+                    .and_then(|f| f.control.current_value().as_integer())
+                    .unwrap_or_default()
+                    .clamp(0, 160) as u16
+            };
+            let spec = SheetSpec {
+                text_width: int(&field.key),
+                pad_left: int("vibe.editor.page.padding-left"),
+                pad_right: int("vibe.editor.page.padding-right"),
+                ..Default::default()
+            };
+            let actual = sheet::plan(Rect::new(0, 0, viewport_width, 1), spec)
+                .text
+                .width;
+            y = write_line(
+                body,
+                y,
+                lang.tr("Sheet and text", "Лист и текст"),
+                theme.title(),
+                buf,
+            );
+            y = write_line(
+                body,
+                y,
+                &DocLayoutDelta::from_spec(spec).reference(actual, lang),
+                theme.dim(),
+                buf,
+            );
         }
         let label = short_label(&field.key, lang);
         let badge = match field.applies_label() {

@@ -23,7 +23,9 @@ mod ribbon_tests;
 
 pub(crate) mod contribution;
 pub(crate) mod keybar;
+pub(crate) mod margins_modal;
 pub(crate) mod marks;
+pub(crate) mod ruler;
 pub(crate) mod scroll;
 pub(crate) mod sheet;
 pub(crate) mod stats_modal;

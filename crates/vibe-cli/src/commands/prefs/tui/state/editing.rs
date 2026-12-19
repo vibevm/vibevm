@@ -80,9 +80,10 @@ impl PrefsApp {
     pub(in crate::commands::prefs::tui) fn refresh_appearance(&mut self) {
         self.theme = build_theme(&self.prefs);
         self.lang = language(&self.prefs);
-        let Some(form) = self.form.as_ref() else {
+        let Some(form) = self.form.as_mut() else {
             return;
         };
+        form.sync_preset();
         let mut palette = tree_settings::parse_palette(
             self.prefs
                 .get(tree_settings::KEY_PALETTE)

@@ -66,6 +66,7 @@ impl Form {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#write-layer-choice"
     )]
     pub fn apply(&mut self, schema: &Schema) -> Result<(), ApplyError> {
+        self.sync_preset();
         // #configurable-lifecycle — apply is gated on is_modified; never write a no-op.
         if !self.is_modified() {
             return Ok(());
@@ -165,6 +166,9 @@ impl Form {
     )]
     pub fn reset(&mut self, prefs: &ResolvedPrefs) {
         for field in &mut self.fields {
+            if field.key == super::PRESET {
+                continue;
+            }
             let value = super::field_value(prefs, &field.key);
             let resolved = value.as_ref();
             field.control = super::control::build_control(&field.meta, resolved);
@@ -178,6 +182,7 @@ impl Form {
             };
         }
         self.focus = 0;
+        self.sync_preset();
     }
 }
 

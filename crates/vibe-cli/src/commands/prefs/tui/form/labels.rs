@@ -18,6 +18,42 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
     };
     match path {
+        super::PRESET => return lang.tr("Appearance preset", "Набор оформления"),
+        "vibe.editor.shell.ribbon" => return lang.tr("Ribbon", "Лента"),
+        "vibe.editor.shell.ruler" => return lang.tr("Ruler", "Линейка"),
+        "vibe.editor.shell.status-bar" => return lang.tr("Status bar", "Строка состояния"),
+        "vibe.editor.shell.keytips" => return lang.tr("Key tips", "Подсказки клавиш"),
+        "vibe.editor.shell.icons" => return lang.tr("Icons", "Значки"),
+        "vibe.editor.shell.ambiguous-width" => {
+            return lang.tr("Ambiguous width", "Неоднозначная ширина");
+        }
+        "vibe.editor.shell.macos-option-as-alt" => {
+            return lang.tr("Option as Alt on macOS", "Option как Alt на macOS");
+        }
+        "vibe.editor.page.padding-left" => return lang.tr("Left margin", "Поле слева"),
+        "vibe.editor.page.padding-right" => return lang.tr("Right margin", "Поле справа"),
+        "vibe.editor.page.padding-top" => return lang.tr("Top margin", "Поле сверху"),
+        "vibe.editor.page.padding-bottom" => return lang.tr("Bottom margin", "Поле снизу"),
+        "vibe.editor.page.paragraph-spacing" => {
+            return lang.tr("Paragraph spacing", "Интервал между абзацами");
+        }
+        "vibe.editor.page.scroll-off" => {
+            return lang.tr("Scroll margin (rows)", "Запас прокрутки по вертикали");
+        }
+        "vibe.editor.page.scroll-off-horizontal" => {
+            return lang.tr("Scroll margin (columns)", "Запас прокрутки по горизонтали");
+        }
+        "vibe.editor.page.soft-wrap" => return lang.tr("Soft wrap", "Перенос по словам"),
+        "vibe.editor.page.special-chars" => {
+            return lang.tr("Special characters", "Непечатаемые знаки");
+        }
+        "vibe.editor.page.compact" => return lang.tr("Compact view", "Компактный вид"),
+        "vibe.editor.page.size-lock" => {
+            return lang.tr("Lock sheet sizes", "Закрепить размеры листа");
+        }
+        "vibe.editor.page.code-width" => return lang.tr("Code width", "Ширина кода"),
+        "vibe.editor.page.sheet-left-offset" => return lang.tr("Left edge", "Левый край"),
+        "vibe.editor.page.sheet-right-offset" => return lang.tr("Right edge", "Правый край"),
         "vibe.tree.palette" => return lang.tr("palette", "палитра"),
         KEYBOARD_LAYOUTS => return lang.tr("Keyboard layouts", "Раскладки клавиатуры"),
         KEYBOARD_CUSTOM_SHIFT_DIGITS => {
@@ -70,6 +106,32 @@ pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a 
         }
     } else if lang == UiLang::Ru {
         match (key, option) {
+            (super::PRESET, "Minimum") => "Минимум",
+            (super::PRESET, "Keyboard") => "Клавиатура",
+            (super::PRESET, "Custom") => "Свой",
+            ("vibe.editor.shell.ribbon", "full") => "полная",
+            ("vibe.editor.shell.ribbon", "compact") => "компактная",
+            ("vibe.editor.shell.ribbon", "tabs") => "только вкладки",
+            ("vibe.editor.shell.ribbon", "hidden") => "скрыть",
+            ("vibe.editor.shell.ruler", "off") => "выкл.",
+            ("vibe.editor.shell.ruler", "thin") => "тонкая",
+            ("vibe.editor.shell.ruler", "full") => "полная",
+            ("vibe.editor.shell.status-bar", "word") => "как в Word",
+            ("vibe.editor.shell.status-bar", "quiet") => "тихая",
+            ("vibe.editor.shell.keytips", "on-entry") => "при входе",
+            ("vibe.editor.shell.keytips", "tabs") => "на вкладках",
+            ("vibe.editor.shell.keytips", "always") => "всегда",
+            ("vibe.editor.shell.icons", "full") => "полные",
+            ("vibe.editor.shell.icons", "simple") => "простые",
+            ("vibe.editor.shell.ambiguous-width", "auto") => "авто",
+            ("vibe.editor.shell.ambiguous-width", "narrow") => "узкая",
+            ("vibe.editor.shell.ambiguous-width", "wide") => "широкая",
+            ("vibe.editor.shell.macos-option-as-alt", "auto") => "авто",
+            ("vibe.editor.shell.macos-option-as-alt", "yes") => "да",
+            ("vibe.editor.shell.macos-option-as-alt", "no") => "нет",
+            ("vibe.editor.page.special-chars", "off") => "выкл.",
+            ("vibe.editor.page.special-chars", "important") => "важные",
+            ("vibe.editor.page.special-chars", "all") => "все",
             ("vibe.tree.palette", id) => {
                 crate::commands::tree::tui::theme::SyntaxTheme::from_id(id)
                     .map_or(id, |theme| theme.label(lang))
@@ -213,5 +275,5 @@ fn russian_selections_render_labels_and_save_wire_values() {
             );
         }
     }
-    assert_eq!(selections, 14);
+    assert_eq!(selections, 22);
 }

@@ -16,6 +16,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#registry");
 
+#[path = "settings_editor_pages.rs"]
+mod editor;
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
@@ -132,16 +134,17 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             body.form.write_layer = vibe_settings::loader::Layer::L1;
             body
         }),
+        PageDecl::new(editor::GROUP, "Editor", "").with_weight(14),
+        editor::appearance(),
         PageDecl::new(
             "vibe.prefs.appearance.editor",
-            "Editor",
+            "Code editor",
             "Default writing measure for newly opened documents.",
         )
-        .with_parent(GROUP_APPEARANCE)
-        .with_weight(40)
+        .with_parent(editor::GROUP)
+        .with_weight(20)
         .with_keys(&[
             "vibe.editor.width",
-            "vibe.editor.column-width",
             "vibe.editor.zen-focus-dim",
             EDITOR_MINIMAP_STYLE,
             EDITOR_MINIMAP_WIDTH,
@@ -358,7 +361,9 @@ pub(crate) fn localized_page_name<'a>(
         (PAGE_KEYBOARD_TERMINAL_KEYS, "Terminal keys" | "Клавиши терминала") => {
             lang.tr("Terminal keys", "Клавиши терминала")
         }
-        ("vibe.prefs.appearance.editor", "Editor") => lang.tr("Editor", "Редактор"),
+        (editor::GROUP, _) => lang.tr("Editor", "Редактор"),
+        (editor::PAGE, _) => lang.tr("Appearance", "Оформление"),
+        ("vibe.prefs.appearance.editor", _) => lang.tr("Code editor", "Редактор кода"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
         ("vibe.prefs.appearance.language", "Language / Язык") => {
             lang.tr("Language / Язык", "Язык")
@@ -425,15 +430,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_five_groups_and_eighteen_leaf_pages() {
+    fn builtin_registry_has_six_groups_and_nineteen_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 23);
+        assert_eq!(r.pages().len(), 25);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 18);
+        assert_eq!(leaves, 19);
     }
 
     #[test]
-    fn builtin_tree_resolves_five_groups_with_their_children() {
+    fn builtin_tree_resolves_six_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -446,6 +451,7 @@ mod tests {
             group_ids,
             [
                 GROUP_APPEARANCE,
+                editor::GROUP,
                 GROUP_KEYBOARD,
                 GROUP_TREE,
                 GROUP_SPOT,
@@ -455,8 +461,8 @@ mod tests {
         // Appearance has language + palette + syntax highlighting + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 6);
-        let keyboard = &roots[1];
+        assert_eq!(appearance.children.len(), 5);
+        let keyboard = &roots[2];
         assert_eq!(
             keyboard
                 .children

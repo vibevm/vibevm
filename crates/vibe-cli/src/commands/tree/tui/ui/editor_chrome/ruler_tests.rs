@@ -1,0 +1,250 @@
+#![deny(unsafe_code)]
+use super::super::{margins_modal::MarginsModal, sheet};
+use super::*;
+use crate::commands::tree::tui::{
+    settings::page_prefs::IconSet,
+    theme::{PaletteName, Tier},
+};
+use ratatui_core::{layout::Rect, style::Color};
+fn spec() -> SheetSpec {
+    SheetSpec {
+        text_width: 78,
+        pad_left: 4,
+        pad_right: 4,
+        pad_top: 1,
+        pad_bottom: 1,
+        ..Default::default()
+    }
+}
+fn draft() -> DocLayoutDelta {
+    DocLayoutDelta::from_spec(spec())
+}
+fn settings(path: &std::path::Path) -> TreeSettings {
+    TreeSettings::with_paths(
+        path.join("user.toml"),
+        path.join("project.toml"),
+        path.join("local.toml"),
+    )
+}
+fn marker(kind: Kind, column: u16) -> RulerMarker {
+    RulerMarker {
+        kind,
+        column,
+        action: None,
+    }
+}
+#[test]
+fn full_thin_and_degraded_across_tiers() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefs = settings(dir.path());
+    for tier in [Tier::T3, Tier::T1, Tier::T0] {
+        let theme = Theme::new(PaletteName::RosePine, tier);
+        let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        for (w, h, mode) in [
+            (120, 36, RulerMode::Full),
+            (80, 24, RulerMode::Full),
+            (120, 36, RulerMode::Thin),
+            (80, 24, RulerMode::Thin),
+        ] {
+            let full = mode == RulerMode::Full && h >= 26;
+            let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
+            let p = sheet::plan(Rect::new(0, 3, w, h - 3), spec());
+            let y = if full { 2 } else { 3 };
+            let mut state = RulerState::new(draft(), true);
+            state.set_markers(vec![
+                marker(Kind::ListBullet, 2),
+                marker(Kind::ListText, 4),
+                marker(Kind::TableColumn, 8),
+                marker(Kind::ManualWrap, 12),
+                marker(Kind::Indent, 14),
+            ]);
+            for focused in [false, true] {
+                if focused {
+                    state.key(KeyCode::F(6).into(), &prefs);
+                    state.set_locked(false);
+                }
+                let hits = paint(&mut buf, p, mode, &state, g, &theme);
+                let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+                assert!(
+                    row.contains(if focused { g.unlocked } else { g.locked }),
+                    "{row}"
+                );
+                if tier <= Tier::T1 {
+                    assert!(buf.content.iter().all(|c| c.bg == Color::Reset));
+                }
+                if full || focused {
+                    assert!(row.contains("10") && row.contains("20"));
+                    assert_eq!(buf[(p.text.x, y)].symbol(), "0");
+                    for (i, s) in [
+                        (2, g.bullet),
+                        (4, g.item_text),
+                        (8, g.table_column),
+                        (12, g.manual_wrap),
+                        (14, g.indent_level),
+                    ] {
+                        assert_eq!(buf[(p.text.x + i, y)].symbol(), s);
+                    }
+                    assert!(hits.contains(&(p.text.x + 8, y, TableColumn(1))));
+                } else {
+                    assert!((p.text.x..p.text.right()).all(|x| buf[(x, y)].symbol() == " "));
+                    assert_eq!(buf[(p.text.x - 1, y)].symbol(), g.margin_left);
+                    assert_eq!(buf[(p.text.right(), y)].symbol(), g.margin_right);
+                }
+                if full {
+                    assert_eq!(
+                        buf[(p.page.x, y)].symbol(),
+                        if focused { g.handle_left } else { g.edge_left }
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
+fn drag_keyboard_and_live_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefs = settings(dir.path());
+    let mut r = RulerState::new(draft(), false);
+    r.begin_drag(RightEdge, 103);
+    r.drag_to(99, false);
+    assert_eq!(
+        r.status_hint(UiLang::Ru).unwrap(),
+        "Правый край листа: +39 от центра · лист 78 · текст 70"
+    );
+    assert_eq!(
+        r.status_hint(UiLang::En).unwrap(),
+        "Right sheet edge: +39 from center · sheet 78 · text 70"
+    );
+    assert_eq!(r.preview().sheet_left_offset, -39);
+    r.drag_to(99, true);
+    assert_eq!(r.preview().sheet_left_offset, -43);
+    assert_eq!(r.preview().text_width, 74);
+    r.key(KeyCode::Esc.into(), &prefs);
+    assert_eq!(r.preview(), draft());
+    r.key(KeyCode::F(6).into(), &prefs);
+    r.key(KeyCode::Tab.into(), &prefs);
+    r.key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT), &prefs);
+    let d = r.preview();
+    assert_eq!(
+        (d.sheet_left_offset, d.sheet_right_offset, d.text_width),
+        (-43, 42, 77)
+    );
+    assert_eq!(
+        r.key(KeyCode::Enter.into(), &prefs),
+        RulerAction::CommitDocLayout(d)
+    );
+    r.begin_drag(LeftMargin, 10);
+    r.drag_to(12, false);
+    assert_eq!(
+        r.status_hint(UiLang::Ru).unwrap(),
+        "Поле слева: 6 · текст 75"
+    );
+    r.cancel();
+    assert_eq!(r.preview(), d);
+}
+#[test]
+fn locked_geometry_but_not_text_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefs = settings(dir.path());
+    let mut r = RulerState::new(draft(), read_page_prefs(&prefs.load()).size_lock);
+    assert_eq!(
+        locked_notice(UiLang::Ru),
+        "Размеры листа закреплены — Ctrl+L или Макет → Замок (F9 Д Д)"
+    );
+    assert_eq!(
+        locked_notice(UiLang::En),
+        "Sheet sizes are locked — Ctrl+L or Layout → Lock (F9 L L)"
+    );
+    for h in [LeftEdge, RightEdge, LeftMargin, RightMargin] {
+        assert_eq!(r.begin_drag(h, 10), RulerAction::LockedNotice);
+    }
+    r.key(KeyCode::F(6).into(), &prefs);
+    for _ in 0..6 {
+        assert_eq!(
+            r.key(KeyCode::Right.into(), &prefs),
+            RulerAction::LockedNotice
+        );
+        r.key(KeyCode::Tab.into(), &prefs);
+    }
+    assert_eq!(r.preview(), draft());
+    r.set_markers(vec![
+        marker(Kind::ListBullet, 0),
+        marker(Kind::ListText, 2),
+        marker(Kind::TableColumn, 4),
+        marker(Kind::TableColumn, 12),
+    ]);
+    for h in [ListMarker, ListText] {
+        r.begin_drag(h, 10);
+        r.drag_to(11, false);
+        assert_eq!(r.status_hint(UiLang::Ru).unwrap(), "Уровень 2");
+        assert_eq!(r.commit(), RulerAction::AdjustListIndent { level: 2 });
+    }
+    r.begin_drag(TableColumn(2), 12);
+    r.drag_to(13, false);
+    assert_eq!(r.status_hint(UiLang::Ru).unwrap(), "Столбец 2: ширина 9");
+    assert_eq!(
+        r.commit(),
+        RulerAction::AlignTableColumn {
+            column: 2,
+            width: 9
+        }
+    );
+    assert_eq!(
+        r.key(
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            &prefs
+        ),
+        RulerAction::SizeLock(false)
+    );
+    assert!(!read_page_prefs(&settings(dir.path()).load()).size_lock);
+    r.begin_drag(LeftMargin, 10);
+    r.drag_to(11, false);
+    assert_eq!(r.preview().margins[0], 5);
+    r.toggle_lock(&prefs);
+    assert_eq!(r.preview(), draft());
+    assert!(read_page_prefs(&settings(dir.path()).load()).size_lock);
+}
+#[test]
+fn margins_modal_lock_bounds_and_reference() {
+    assert!(matches!(
+        MarginsModal::open(draft(), true),
+        Err(RulerAction::LockedNotice)
+    ));
+    let mut m = MarginsModal::open(draft(), false).unwrap();
+    assert_eq!(m.key(KeyCode::Right, true), RulerAction::LockedNotice);
+    assert_eq!(m.key(KeyCode::Enter, true), RulerAction::LockedNotice);
+    assert_eq!(m.preview(), draft());
+    assert_eq!(
+        draft().reference(78, UiLang::Ru),
+        "78 · лист 86 (−43 … +43 от центра)"
+    );
+    let area = Rect::new(0, 0, 64, 24);
+    let mut buf = Buffer::empty(area);
+    m.paint(
+        area,
+        UiLang::Ru,
+        &Theme::new(PaletteName::RosePine, Tier::T3),
+        &mut buf,
+    );
+    let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("78 (60)"), "{text}");
+    for key in [KeyCode::Left, KeyCode::Right] {
+        for _ in 0..5 {
+            for _ in 0..200 {
+                m.key(key, false);
+            }
+            m.key(KeyCode::Tab, false);
+        }
+        if key == KeyCode::Left {
+            assert_eq!(m.preview().margins, [0; 4]);
+            assert_eq!(m.preview().text_width, 40);
+        } else {
+            assert_eq!(m.preview().margins, [16, 16, 4, 4]);
+            assert_eq!(m.preview().text_width, 160);
+        }
+    }
+    assert_eq!(
+        m.key(KeyCode::Enter, false),
+        RulerAction::CommitDocLayout(m.preview())
+    );
+}

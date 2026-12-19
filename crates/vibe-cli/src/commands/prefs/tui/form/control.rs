@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The per-type field controls (PROP-041 §4 `#form-per-type`). Each
 //! [`FieldControl`] is the editable shape for one preference key, derived from
 //! the key's [`KeyMeta`]: **bool → toggle**, **enum / closed-set string →
@@ -14,8 +15,6 @@
 //! `KeyMeta` (REVIEW phase 2.4, see PROP-040 §6 `#schema-fields`) will carry
 //! this on the metadata itself; until then the table here is the one place the
 //! closed sets live for the surface.
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#form-per-type");
 
@@ -39,6 +38,16 @@ use crate::commands::tree::tui::ui::TextField;
 fn known_options(key: &str) -> Option<&'static [&'static str]> {
     use crate::commands::tree::tui::settings::ui_prefs::*;
     match key {
+        "vibe.editor.shell.ribbon" => Some(&["full", "compact", "tabs", "hidden"]),
+        "vibe.editor.shell.ruler" => Some(&["off", "thin", "full"]),
+        "vibe.editor.shell.status-bar" => Some(&["word", "quiet"]),
+        "vibe.editor.shell.keytips" => Some(&["on-entry", "tabs", "always"]),
+        "vibe.editor.shell.icons" => Some(&["full", "simple"]),
+        "vibe.editor.shell.ambiguous-width" => Some(&["auto", "narrow", "wide"]),
+        "vibe.editor.shell.macos-option-as-alt" => Some(&["auto", "yes", "no"]),
+        "vibe.editor.page.special-chars" => {
+            Some(crate::commands::tree::tui::settings::page_prefs::SpecialChars::OPTIONS)
+        }
         EDITOR_MINIMAP_STYLE => Some(MinimapStylePref::OPTIONS),
         EDITOR_MINIMAP_WIDTH => Some(MinimapWidthPref::OPTIONS),
         DEFAULT_MODE => Some(UiLaunchMode::OPTIONS),
@@ -90,6 +99,7 @@ fn short_label(path: &str) -> String {
 pub struct Selection {
     /// The composed radio group — the single source of label/options/selection.
     group: RadioGroup,
+    derived_last: bool,
 }
 
 impl Selection {
@@ -99,7 +109,13 @@ impl Selection {
     pub fn new(label: impl Into<String>, options: Vec<String>, selected: usize) -> Self {
         Self {
             group: RadioGroup::new(label, options).selected(selected),
+            derived_last: false,
         }
+    }
+
+    pub(super) fn with_derived_last(mut self) -> Self {
+        self.derived_last = true;
+        self
     }
 
     /// The option labels.
@@ -128,11 +144,17 @@ impl Selection {
 
     pub fn cycle_next(&mut self) {
         self.group.select_down();
+        if self.derived_last && self.group.selected_index() + 1 == self.options().len() {
+            self.group.select_down();
+        }
     }
 
     /// Cycle to the previous option.
     pub fn cycle_prev(&mut self) {
         self.group.select_up();
+        if self.derived_last && self.group.selected_index() + 1 == self.options().len() {
+            self.group.select_up();
+        }
     }
 
     /// Render through the composed `RadioGroup` (§1 `#built-on-tree-tui` — the

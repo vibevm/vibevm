@@ -121,6 +121,23 @@ pub struct FormField {
 impl FormField {
     /// An untouched, absent optional integer is not an invalid edit.
     pub(super) fn is_valid(&self) -> bool {
+        use crate::commands::tree::tui::settings::page_prefs::*;
+        let bounds = match self.key.as_str() {
+            PAGE_PADDING_LEFT | PAGE_PADDING_RIGHT => Some(0..=16),
+            PAGE_PADDING_TOP | PAGE_PADDING_BOTTOM => Some(0..=4),
+            PAGE_SCROLL_OFF => Some(0..=10),
+            PAGE_SCROLL_OFF_H => Some(0..=20),
+            PAGE_PARAGRAPH_SPACING => Some(0..=1),
+            PAGE_CODE_WIDTH => Some(40..=200),
+            _ => None,
+        };
+        if let Some(range) = bounds {
+            return self
+                .control
+                .current_value()
+                .as_integer()
+                .is_some_and(|v| range.contains(&v));
+        }
         if self.key == "vibe.editor.column-width" {
             return matches!(&self.control, FieldControl::Text { field, .. }
                 if field.value().parse::<i64>().is_ok_and(|n| (40..=160).contains(&n)));
@@ -224,9 +241,91 @@ fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Opt
     }
 }
 
+const PRESET: &str = "appearance-preset";
 impl Form {
+    pub(crate) fn add_preset(&mut self) {
+        use vibe_settings::schema::{KeyType, Scope};
+        if self.fields.len() < 4 {
+            return;
+        }
+        let meta = KeyMeta::new(PRESET, KeyType::String, Scope::User, "Appearance preset")
+            .expect("valid UI key");
+        let options = ["Word", "Minimum", "Keyboard", "Custom"]
+            .map(str::to_owned)
+            .to_vec();
+        self.fields.insert(
+            0,
+            FormField {
+                key: PRESET.into(),
+                meta,
+                control: FieldControl::Selection(
+                    control::Selection::new("", options, 0).with_derived_last(),
+                ),
+                baseline: "Word".into(),
+            },
+        );
+        self.sync_preset();
+    }
+    // A derived selector never differs from its own baseline after an event.
+    // Only the four real fields enter the layer transaction.
+    pub(crate) fn sync_preset(&mut self) {
+        use crate::commands::tree::tui::settings::page_prefs::*;
+        let Some((selector, rest)) = self.fields.split_first_mut() else {
+            return;
+        };
+        if selector.key != PRESET {
+            return;
+        }
+        let FieldControl::Selection(s) = &mut selector.control else {
+            return;
+        };
+        let name = s.selected_option();
+        if selector.baseline.as_str() != Some(name) && name != "Custom" {
+            let preset = match name {
+                "Minimum" => AppearancePreset::Minimum,
+                "Keyboard" => AppearancePreset::Keyboard,
+                _ => AppearancePreset::Word,
+            };
+            let (a, b, c, d) = preset.apply_values();
+            for (field, val) in rest
+                .iter_mut()
+                .zip([a.label(), b.label(), c.label(), d.label()])
+            {
+                if let FieldControl::Selection(sel) = &mut field.control {
+                    sel.select_option(val);
+                }
+            }
+        }
+        let value = |i: usize| match &rest[i].control {
+            FieldControl::Selection(v) => v.selected_option(),
+            _ => "",
+        };
+        let (Some(ribbon), Some(ruler), Some(status_bar), Some(keytips)) = (
+            RibbonMode::parse(value(0)),
+            RulerMode::parse(value(1)),
+            StatusBarMode::parse(value(2)),
+            KeyTipsMode::parse(value(3)),
+        ) else {
+            return;
+        };
+        let prefs = ShellAppearancePrefs {
+            ribbon,
+            ruler,
+            status_bar,
+            keytips,
+            ..Default::default()
+        };
+        let current = match AppearancePreset::from_shell_prefs(&prefs) {
+            AppearancePreset::Minimum => "Minimum",
+            AppearancePreset::Word => "Word",
+            AppearancePreset::Keyboard => "Keyboard",
+            AppearancePreset::Custom => "Custom",
+        };
+        s.select_option(current);
+        selector.baseline = current.into();
+    }
     fn layer_for(&self, key: &str) -> Layer {
-        if key == DIFF_EXTERNAL_TOOL {
+        if key == DIFF_EXTERNAL_TOOL || self.fields.first().is_some_and(|f| f.key == PRESET) {
             Layer::L1
         } else {
             self.write_layer
@@ -301,6 +400,9 @@ impl Form {
     /// Cycle the write-layer L1 → L2 → L3 → L1 (Tab, PROP-041 §4
     /// `#write-layer-choice`).
     pub fn cycle_write_layer(&mut self) {
+        if self.fields.first().is_some_and(|f| f.key == PRESET) {
+            return;
+        }
         if self
             .focused_field()
             .is_some_and(|f| f.key == DIFF_EXTERNAL_TOOL)
