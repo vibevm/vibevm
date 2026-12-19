@@ -58,6 +58,7 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    viewer_keys: super::log::live_keys::LiveKeys,
     keymaps: Option<(vibe_actions::Keymap, vibe_actions::Keymap)>,
     lang: UiLang,
     history_sink: Arc<dyn HistorySink>,
@@ -117,6 +118,7 @@ impl FileManagerWidget {
     }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            viewer_keys: Default::default(),
             keymaps: None,
             lang: UiLang::En,
             history_sink: Arc::new(NoopHistorySink),

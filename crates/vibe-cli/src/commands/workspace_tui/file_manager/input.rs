@@ -13,6 +13,11 @@ impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
         let translated;
         let event = if let Event::Key(k) = event
+            && matches!(&self.modal, Modal::Viewer(v) if !v.prompting())
+        {
+            translated = Event::Key(self.viewer_keys.event(*k, |_| true)?);
+            &translated
+        } else if let Event::Key(k) = event
             && (!self.captures() || self.cmdline_active)
         {
             translated = Event::Key(self.mapped_key(*k)?);

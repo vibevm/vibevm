@@ -64,8 +64,7 @@ impl FileManagerWidget {
         .map(|id| self.shortcut(id));
         let labels = match lang {
             UiLang::En => [
-                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands",
-                "Quit",
+                "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Menu", "Quit",
             ],
             UiLang::Ru => [
                 "Поиск",
@@ -76,32 +75,34 @@ impl FileManagerWidget {
                 "Перенести",
                 "Папка",
                 "Удалить",
-                "Команды",
+                "Меню",
                 "Выход",
             ],
         };
-        let mut hints: Vec<_> = shortcuts
-            .iter()
+        let compact = match lang {
+            UiLang::En => [
+                "Find", "Menu", "View", "Edit", "Copy", "Move", "Dir", "Del", "Menu", "Quit",
+            ],
+            UiLang::Ru => [
+                "Поиск",
+                "Меню",
+                "Вид",
+                "Правка",
+                "Коп.",
+                "Пер.",
+                "Папка",
+                "Удал.",
+                "Меню",
+                "Выход",
+            ],
+        };
+        let slots: Vec<_> = shortcuts
+            .into_iter()
             .enumerate()
-            .map(|(i, key)| HintEntry {
-                key: if key == "—" { "" } else { key },
-                label: labels[i],
-                priority: [0, 7, 1, 2, 3, 5, 4, 6, 8, 9][i],
-                is_help: false,
-            })
+            .map(|(i, key)| (key, labels[i], compact[i]))
             .collect();
-        hints.push(HintEntry {
-            key: "?",
-            label: lang.tr("Help", "Справка"),
-            priority: 0,
-            is_help: true,
-        });
-        for item in HintBar::paint(bar, &hints, false, theme, buf) {
-            let key = if item.original_index == 10 {
-                KeyCode::Char('?')
-            } else {
-                KeyCode::F(item.original_index as u8 + 1)
-            };
+        for item in McKeyBar::paint(bar, &slots, theme, buf) {
+            let key = KeyCode::F(item.original_index as u8 + 1);
             self.hits.push(
                 Rect::new(item.x, bar.y, item.width, 1),
                 HitTarget::Key(key, KeyModifiers::NONE),
@@ -135,7 +136,15 @@ impl FileManagerWidget {
             return;
         }
         if let Modal::Viewer(v) = &self.modal {
-            v.draw(area, buf, theme, &mut self.hits, lang);
+            v.draw(
+                area,
+                buf,
+                theme,
+                &mut self.hits,
+                lang,
+                &self.viewer_keys,
+                owner_hints,
+            );
             return;
         }
         if let Modal::Archive(browser) = &self.modal {

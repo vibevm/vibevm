@@ -28,6 +28,8 @@ impl FileManagerWidget {
         defaults: &Keymap,
         effective: &Keymap,
     ) {
+        self.viewer_keys =
+            super::super::log::live_keys::LiveKeys::new("vibe.files.viewer", defaults, effective);
         self.keymaps = Some((project(defaults), project(effective)));
     }
 
@@ -140,43 +142,27 @@ fn check_bar(lang: UiLang, width: u16, rebound: bool) {
         lang,
     );
     let y = area.bottom() - 1;
-    let labels = match lang {
-        UiLang::En => [
-            "Search", "Menu", "View", "Edit", "Copy", "Move", "Mkdir", "Delete", "Commands", "Quit",
-        ],
-        UiLang::Ru => [
-            "Поиск",
-            "Меню",
-            "Просмотр",
-            "Правка",
-            "Копировать",
-            "Перенести",
-            "Папка",
-            "Удалить",
-            "Команды",
-            "Выход",
-        ],
-    };
-    let line: String = (area.x..area.right())
-        .map(|x| buf[(x, y)].symbol())
-        .collect();
-    assert!(
-        line.starts_with(&format!("{}: {}", keys[0], labels[0])) && line.contains("?: "),
-        "{line}"
-    );
-    for (i, key) in keys.iter().enumerate() {
-        let Some(start) = line.find(&format!("{key}: ")) else {
-            assert!(i != 6 || width < 120);
-            continue;
-        };
-        let expected = format!("{key}: {}", labels[i]);
-        assert!(line[start..].starts_with(&expected), "{line}");
-        let x = area.x + line[..start].chars().count() as u16;
-        for col in x..x + expected.chars().count() as u16 {
-            assert!(
-                matches!(w.hits.hit(col,y),Some(HitTarget::Key(K::F(n),_)) if n.to_owned()==i as u8+1)
-            );
+    let mut seen = [false; 10];
+    let mut line = String::new();
+    for x in area.x..area.right() {
+        let symbol = buf[(x, y)].symbol();
+        line.push_str(symbol);
+        if let Some(HitTarget::Key(K::F(n), _)) = w.hits.hit(x, y) {
+            seen[n as usize - 1] = true;
+        } else {
+            assert_eq!(symbol, " ");
         }
+    }
+    assert!(seen.iter().all(|v| *v), "{line}");
+    if width >= 120 {
+        assert!(
+            line.contains(&format!("{}: {}", keys[0], lang.tr("Search", "Поиск"))),
+            "{line}"
+        );
+        assert!(
+            line.contains(&format!("{}: {}", keys[6], lang.tr("Mkdir", "Папка"))),
+            "{line}"
+        );
     }
     assert!(w.hits.hit(area.right(), y).is_none());
 }

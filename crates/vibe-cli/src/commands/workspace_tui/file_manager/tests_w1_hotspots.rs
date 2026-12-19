@@ -65,7 +65,15 @@ fn w1_viewer_uses_precomputed_line_starts_and_diff_viewer_supports_paging() {
     let area = Rect::new(0, 0, 80, 20);
     let mut buf = Buffer::empty(area);
     let mut hits = HitMap::default();
-    viewer.draw(area, &mut buf, &Theme::default(), &mut hits, UiLang::En);
+    viewer.draw(
+        area,
+        &mut buf,
+        &Theme::default(),
+        &mut hits,
+        UiLang::En,
+        &Default::default(),
+        None,
+    );
     let rendered: String = (0..20)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
         .map(|(x, y)| buf[(x, y)].symbol())

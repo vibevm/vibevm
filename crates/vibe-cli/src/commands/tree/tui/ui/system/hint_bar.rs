@@ -127,7 +127,7 @@ impl McKeyBar {
                 .unwrap_or(u16::MAX)
         });
         // Try full words before authored compact synonyms. Never slice a label.
-        for (numeric, short, space) in [(false, false, " "), (true, false, ""), (true, true, "")] {
+        for (numeric, short, space) in [(false, false, ": "), (true, false, ""), (true, true, "")] {
             let mut out = vec![];
             let mut used = 0;
             for &(i, (key, long, small)) in &items {

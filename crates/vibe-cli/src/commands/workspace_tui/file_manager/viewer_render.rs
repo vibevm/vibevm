@@ -1,7 +1,16 @@
 #![deny(unsafe_code)]
 use super::*;
 impl Viewer {
-    pub fn draw(&self, a: Rect, b: &mut Buffer, t: &Theme, h: &mut HitMap, l: UiLang) {
+    pub fn draw(
+        &self,
+        a: Rect,
+        b: &mut Buffer,
+        t: &Theme,
+        h: &mut HitMap,
+        l: UiLang,
+        keys: &crate::commands::workspace_tui::log::live_keys::LiveKeys,
+        owner_hints: Option<Rect>,
+    ) {
         if a.height < 2 || a.width == 0 {
             return;
         }
@@ -91,21 +100,28 @@ impl Viewer {
                 ],
             );
         } else {
-            bar(
-                a,
-                b,
-                t,
-                h,
-                l,
-                [
-                    ("2", l.tr("Wrap", "Перенос")),
-                    ("7", l.tr("Search", "Поиск")),
-                    ("10", l.tr("Close", "Закрыть")),
-                    ("4", l.tr("Hex", "Двоичный")),
-                    ("5", l.tr("Goto", "Перейти")),
-                    ("8", l.tr("Lines", "Строки")),
-                ],
-            );
+            let row = owner_hints.unwrap_or(Rect::new(a.x, a.bottom() - 1, a.width, 1));
+            let actions = [
+                (2, "wrap", l.tr("Wrap", "Перенос")),
+                (4, "hex", l.tr("Hex", "Двоичный")),
+                (5, "goto", l.tr("Goto", "Перейти")),
+                (7, "find", l.tr("Search", "Поиск")),
+                (8, "lines", l.tr("Lines", "Строки")),
+                (10, "close", l.tr("Close", "Закрыть")),
+            ];
+            let slots = actions.map(|(n, id, label)| {
+                (
+                    keys.label("vibe.files.viewer", id, &format!("F{n}")),
+                    label,
+                    label,
+                )
+            });
+            for item in McKeyBar::paint(row, &slots, t, b) {
+                h.push(
+                    Rect::new(item.x, row.y, item.width, 1),
+                    HitTarget::Pane(actions[item.original_index].0),
+                );
+            }
         }
     }
 }
