@@ -232,6 +232,9 @@ impl StatusBar<'_> {
         let quiet = self.mode == StatusBarMode::Quiet;
         let g = self.glyphs;
         for s in segments {
+            if matches!(s.order, DropAt::Position | DropAt::Section) {
+                continue;
+            }
             let compact = quiet || stage >= Some(s.order);
             if s.order == DropAt::Modes {
                 if compact {

@@ -21,6 +21,8 @@ pub(crate) struct WidgetPage {
     pub enabled: bool,
     pub prefs: PagePrefs,
     pub special: SpecialChars,
+    pub air: Option<(u16, u16)>,
+    pub fit: bool,
     pub sheet: Option<u16>,
     pub(super) scroll: scroll::ScrollState,
     pub(super) width: u16,
@@ -94,6 +96,7 @@ impl TextEditorWidget {
                 p.padding_bottom,
             ] = m;
         }
+        self.page.fit = o.width_mode.as_deref() == Some("fit-to-screen");
         self.page.special = o
             .special_chars
             .as_deref()
@@ -102,6 +105,40 @@ impl TextEditorWidget {
         let wrap = o.soft_wrap.unwrap_or(p.soft_wrap);
         self.page.prefs = p;
         self.set_wrap_mode(if wrap { WrapMode::Word } else { WrapMode::None });
+    }
+    pub(crate) fn shell_air(&mut self, air: (u16, u16)) {
+        self.page.air = Some(air)
+    }
+    pub(crate) fn change_layout(
+        &mut self,
+        d: Option<super::super::editor_chrome::ruler::DocLayoutDelta>,
+        p: &PagePrefs,
+        fit: bool,
+    ) {
+        if let Some(d) = d {
+            let o = &mut self.page.overrides;
+            o.margins = Some(d.margins);
+            o.sheet_left_offset = Some(d.sheet_left_offset);
+            o.sheet_right_offset = Some(d.sheet_right_offset);
+            o.column_width = Some(d.text_width);
+            o.width_mode = Some(
+                if fit {
+                    "fit-to-screen"
+                } else {
+                    "centered-column"
+                }
+                .into(),
+            );
+        } else {
+            self.page.overrides = Default::default();
+        }
+        if let (Some(path), Some(layout)) = (&self.page.path, &self.page.layout) {
+            let mut store = DocStore::load(layout);
+            let _ = store
+                .set(path, self.page.overrides.clone())
+                .and_then(|_| store.save(layout));
+        }
+        self.update_page_prefs(p);
     }
     fn persist(&mut self) {
         if let (Some(path), Some(layout)) = (&self.page.path, &self.page.layout) {

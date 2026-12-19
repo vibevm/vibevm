@@ -32,6 +32,7 @@ pub(super) struct Page {
     pub left: usize,
     // Source anchor and visual sub-row for each bounded pane.
     pub anchors: [Option<(usize, usize)>; 2],
+    pub air: Option<(u16, u16)>,
     pub message: Option<&'static str>,
 }
 impl Clone for Page {
@@ -48,6 +49,7 @@ impl Clone for Page {
             },
             left: self.left,
             anchors: self.anchors,
+            air: self.air,
             message: self.message,
         }
     }
@@ -129,6 +131,44 @@ impl MarkdownEditor {
             ..Default::default()
         };
         self.update_page_prefs(prefs);
+    }
+    pub(crate) fn shell_page(&mut self, lang: crate::commands::tg_i18n::UiLang, air: (u16, u16)) {
+        self.lang = lang;
+        self.page.air = Some(air);
+    }
+    pub(crate) fn page_prefs(&self) -> PagePrefs {
+        self.page.prefs
+    }
+    pub(crate) fn shell_selection(&self) -> Option<String> {
+        self.selection()
+            .map(|_| self.doc.rope().slice(self.edit_range()).to_string())
+    }
+    pub(crate) fn shell_char(&self) -> Option<char> {
+        self.line_text(self.cursor_row).chars().nth(self.cursor_col)
+    }
+    pub(crate) fn apply_defaults(&mut self, p: &PagePrefs, width: u16) {
+        self.column_width = self.page.doc.column_width.unwrap_or(width);
+        self.update_page_prefs(p)
+    }
+    pub(crate) fn change_layout(
+        &mut self,
+        d: Option<super::super::editor_chrome::ruler::DocLayoutDelta>,
+        p: &PagePrefs,
+        width: u16,
+    ) {
+        if let Some(d) = d {
+            let o = &mut self.page.doc;
+            o.margins = Some(d.margins);
+            o.sheet_left_offset = Some(d.sheet_left_offset);
+            o.sheet_right_offset = Some(d.sheet_right_offset);
+            o.column_width = Some(d.text_width);
+            o.width_mode = Some("centered-column".into());
+        } else {
+            self.page.doc = Default::default();
+        }
+        self.width_mode = EditorWidthMode::CenteredColumn;
+        self.page.persist();
+        self.apply_defaults(p, width);
     }
     pub(crate) fn flush_page(&self, store: &mut DocStore) -> std::io::Result<()> {
         if let Some(path) = &self.page.path {
@@ -235,12 +275,12 @@ impl MarkdownEditor {
                     .issue_index_on_line(self.cursor_row + 1)
                     .is_some(),
         );
-        let header = if self.zen {
+        let header = if self.zen || self.page.air.is_some() {
             0
         } else {
             (u16::from(plan.tabs) + plan.commands).min(2)
         };
-        let footer = if self.zen {
+        let footer = if self.zen || self.page.air.is_some() {
             0
         } else {
             u16::from(plan.keybar) + u16::from(plan.status) + u16::from(plan.telegram)
@@ -263,8 +303,8 @@ impl MarkdownEditor {
             text_width: self.column_width,
             pad_left: l,
             pad_right: r,
-            pad_top: plan.top,
-            pad_bottom: plan.bottom,
+            pad_top: self.page.air.map_or(plan.top, |a| a.0),
+            pad_bottom: self.page.air.map_or(plan.bottom, |a| a.1),
             fit_to_window: self.width_mode == EditorWidthMode::FitToScreen,
             sheet_left_offset: p.sheet_left_offset,
             sheet_right_offset: p.sheet_right_offset,
@@ -332,6 +372,16 @@ impl MarkdownEditor {
     }
 }
 impl EditorShellContribution for &MarkdownEditor {
+    fn tabs(&self) -> Vec<RibbonTabSpec> {
+        super::super::editor_chrome::ribbon_tabs::markdown_ribbon_tabs(
+            self.lang,
+            self.telegram_mode(),
+            self.can_indent(),
+        )
+    }
+    fn view_groups(&self) -> Vec<RibbonGroupSpec> {
+        super::super::editor_chrome::ribbon_tabs::markdown_view_groups(self.lang)
+    }
     fn context_tab(&self, _: CaretContext) -> Option<(ContextTabKind, RibbonTabSpec)> {
         self.context_ribbon()
     }
@@ -422,6 +472,24 @@ impl EditorShellContribution for &MarkdownEditor {
                 action: None,
             });
         }
+        let labels = [
+            self.lang.tr("Read", "Чтение"),
+            self.lang.tr("Live", "Текст"),
+            self.lang.tr("Source", "Код"),
+            self.lang.tr("Split", "Рядом"),
+        ];
+        let active = match self.mode {
+            PreviewMode::Reading => 0,
+            PreviewMode::Live => 1,
+            PreviewMode::Source => 2,
+            PreviewMode::Split => 3,
+        };
+        segments.push(StatusSegment {
+            label: labels.join(" "),
+            compact: Some(labels[active].into()),
+            order: StatusDropOrder::Modes,
+            action: None,
+        });
         segments
     }
     fn keybar_slots(&self) -> Vec<KeybarSlot> {

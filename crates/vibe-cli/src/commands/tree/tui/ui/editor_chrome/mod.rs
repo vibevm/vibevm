@@ -28,6 +28,7 @@ pub(crate) mod marks;
 pub(crate) mod ruler;
 pub(crate) mod scroll;
 pub(crate) mod sheet;
+pub(crate) mod shell;
 pub(crate) mod stats_modal;
 pub(crate) mod status_bar;
 pub(crate) mod wrap_rules;

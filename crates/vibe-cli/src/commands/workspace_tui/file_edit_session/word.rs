@@ -1,0 +1,387 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::tree::tui::{
+    settings::page_prefs::*,
+    ui::{
+        EditorWidthMode, PreviewMode,
+        editor::WrapMode,
+        editor_chrome::{
+            contribution::{CaretContext, EditorShellContribution},
+            ruler::{self, RulerAction},
+            sheet::SheetSpec,
+            shell::{Frame, ShellModal},
+            stats_modal::{DocumentStats, StatsModal},
+        },
+        markdown_editor::MarkdownRequest,
+    },
+};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use unicode_segmentation::UnicodeSegmentation;
+impl SessionEditor {
+    pub(super) fn contribute<T>(&self, f: impl FnOnce(&dyn EditorShellContribution) -> T) -> T {
+        match self {
+            Markdown(e) => f(&e.as_ref()),
+            Source(e) => f(e.as_ref()),
+        }
+    }
+    pub(super) fn inner(&self) -> bool {
+        match self {
+            Markdown(e) => e.inner_ui(),
+            Source(e) => e.overlay.is_some(),
+        }
+    }
+    pub(super) fn geometry(&self, t: &Theme) -> (PagePrefs, SheetSpec) {
+        let (p, text_width, fit_to_window, (code, gutter, right_slot)) = match self {
+            Markdown(e) => (
+                e.page_prefs(),
+                e.column_width,
+                e.width_mode == EditorWidthMode::FitToScreen,
+                (false, 0, 0),
+            ),
+            Source(e) => {
+                let mut p = e.widget.page().prefs;
+                p.special = e.widget.page().special;
+                p.soft_wrap = e.widget.wrap_mode() != WrapMode::None;
+                (p, p.code_width, e.widget.page().fit, e.shell_slots(t))
+            }
+        };
+        let [pad_left, pad_right, pad_top, pad_bottom] = p.padding();
+        (
+            p,
+            SheetSpec {
+                text_width,
+                fit_to_window,
+                code,
+                gutter,
+                right_slot,
+                pad_left,
+                pad_right,
+                pad_top,
+                pad_bottom,
+                sheet_left_offset: p.sheet_left_offset,
+                sheet_right_offset: p.sheet_right_offset,
+                ..Default::default()
+            },
+        )
+    }
+    fn selected(&self) -> Option<String> {
+        match self {
+            Markdown(e) => e.shell_selection(),
+            Source(e) => {
+                let s = e.widget.selected_raw_text();
+                (!s.is_empty()).then_some(s)
+            }
+        }
+    }
+}
+impl FileEditSession {
+    pub(in super::super) fn apply_prefs(&mut self, p: EditorPrefs, t: &Theme) {
+        match &mut self.editor {
+            Markdown(e) => e.apply_defaults(&p.page, p.column_width),
+            Source(e) => e.apply_prefs(p),
+        }
+        let (p, spec) = self.editor.geometry(t);
+        self.shell.refresh(p, spec);
+    }
+    pub(super) fn draw_shell(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        t: &Theme,
+        lang: UiLang,
+        user: &actions_catalog::user_keymap::UserKeymapState,
+        bundle: &actions_catalog::WorkspaceActionBundle,
+    ) {
+        let map = user.effective_keymap();
+        let zen = self.zen.is_some();
+        let (p, spec) = self.editor.geometry(t);
+        self.shell.refresh(p, spec);
+        let (body, plan) = self.shell.body(area, zen, self.editor.inner());
+        let air = (plan.top, plan.bottom);
+        let (group, info, eol, pos, heading, ch, words) = match &mut self.editor {
+            Markdown(e) => {
+                e.shell_page(lang, air);
+                e.render_with_keymap(body, buf, t, Some(map));
+                (
+                    "vibe.markdown.editor",
+                    self.md_encoding,
+                    self.md_eol,
+                    e.position(),
+                    e.current_heading_index(),
+                    e.shell_char(),
+                    e.word_count(),
+                )
+            }
+            Source(e) => {
+                e.set_lang(lang);
+                e.widget.shell_air(air);
+                e.render_live(body, buf, t, &|_, k| k.into());
+                let pos = e.position();
+                let doc = e.document();
+                let rev = e.revision();
+                if self.words.is_none_or(|(v, _)| v != rev) {
+                    self.words = Some((rev, doc.rope().to_string().unicode_words().count()));
+                }
+                (
+                    "vibe.editor",
+                    doc.encoding(),
+                    doc.eol(),
+                    pos,
+                    None,
+                    doc.line_text(pos.line).chars().nth(pos.col),
+                    self.words.unwrap().1,
+                )
+            }
+        };
+        let selected_words = self.editor.selected().map(|s| s.unicode_words().count());
+        let label = |id: &str, n| {
+            let (group, id) = if n == 9 {
+                ("vibe.editor.shell", "ribbon.menu")
+            } else {
+                (group, id)
+            };
+            let addr = vibe_actions::ActionAddr::new(group, id).unwrap();
+            if map.primary_label(&addr) != bundle.keymap.primary_label(&addr) {
+                map.primary_label(&addr).unwrap_or_else(|| "—".into())
+            } else {
+                format!("F{n}")
+            }
+        };
+        let frame = Frame {
+            area,
+            body,
+            plan,
+            lang,
+            theme: t,
+            path: &self.path.to_string_lossy(),
+            filename: &self.path.file_name().unwrap_or_default().to_string_lossy(),
+            encoding: info.encoding.name(),
+            eol: eol.label(),
+            caret: CaretContext {
+                line: pos.line,
+                byte_column: pos.col,
+                selection: selected_words.is_some(),
+            },
+            column: pos.col,
+            heading,
+            words,
+            selected_words,
+            ch,
+            zen,
+            map,
+            label: &label,
+        };
+        self.editor.contribute(|c| self.shell.draw(frame, c, buf));
+    }
+}
+impl WorkspaceApp {
+    fn write_page(&mut self, key: &'static str, value: toml::Value) {
+        #[cfg(not(test))]
+        if let Err(e) = crate::commands::prefs::load(&self.root)
+            .and_then(|l| set_editor_pref_key(&l.paths, key, value.clone()).map(|_| ()))
+        {
+            self.file_edit
+                .as_mut()
+                .unwrap()
+                .shell
+                .set_notice(e.to_string());
+            return;
+        }
+        let p = &mut self.editor_prefs.page;
+        let text = value.as_str().unwrap_or_default();
+        let number = value.as_integer().unwrap_or_default();
+        match key {
+            PAGE_SIZE_LOCK => p.size_lock = value.as_bool().unwrap(),
+            PAGE_COMPACT => p.compact = value.as_bool().unwrap(),
+            PAGE_PARAGRAPH_SPACING => p.paragraph_spacing = number as u16,
+            "vibe.editor.shell.ribbon" => p.shell.ribbon = RibbonMode::parse(text).unwrap(),
+            "vibe.editor.shell.ruler" => p.shell.ruler = RulerMode::parse(text).unwrap(),
+            "vibe.editor.shell.keytips" => p.shell.keytips = KeyTipsMode::parse(text).unwrap(),
+            PAGE_PADDING_LEFT => p.padding_left = number as u16,
+            PAGE_PADDING_RIGHT => p.padding_right = number as u16,
+            PAGE_PADDING_TOP => p.padding_top = number as u16,
+            PAGE_PADDING_BOTTOM => p.padding_bottom = number as u16,
+            PAGE_SHEET_LEFT_OFFSET => p.sheet_left_offset = number as i16,
+            PAGE_SHEET_RIGHT_OFFSET => p.sheet_right_offset = number as i16,
+            PAGE_CODE_WIDTH => p.code_width = number as u16,
+            "vibe.editor.column-width" => self.editor_prefs.column_width = number as u16,
+            _ => return,
+        }
+        self.apply_editor_prefs(self.editor_prefs);
+    }
+    pub(super) fn run_shell_action(&mut self, a: A) -> Outcome {
+        let s = self.file_edit.as_mut().unwrap();
+        let prefs = self.editor_prefs;
+        let mut key = None;
+        match a {
+            A::OpenAppearanceSettings => {
+                if let Err(err) = settings_screen::activate(self) {
+                    self.file_edit
+                        .as_mut()
+                        .unwrap()
+                        .shell
+                        .set_notice(err.to_string())
+                } else if self.navigate(Screen::Settings, NavIntent::Plain) {
+                    self.settings
+                        .as_mut()
+                        .unwrap()
+                        .open_page_focused("vibe.prefs.editor.appearance", "");
+                }
+                return Outcome::Keep;
+            }
+            A::Pref(k, v) => {
+                self.write_page(k, v);
+                return Outcome::Keep;
+            }
+            A::Key(n) => key = Some(Event::Key(KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE))),
+            A::Layout(d) => match &mut s.editor {
+                Markdown(e) => e.change_layout(d, &prefs.page, prefs.column_width),
+                Source(e) => e.widget.change_layout(d, &prefs.page, false),
+            },
+            A::Ruler(RulerAction::LockedNotice) => {
+                s.shell.set_notice(ruler::locked_notice(self.lang))
+            }
+            A::Ruler(r) => {
+                if let Markdown(e) = &mut s.editor {
+                    match r {
+                        RulerAction::AdjustListIndent { level } => {
+                            let old = e
+                                .page_contribution()
+                                .ruler_markers(CaretContext {
+                                    line: e.position().line,
+                                    byte_column: 0,
+                                    selection: false,
+                                })
+                                .first()
+                                .map_or(0, |m| m.column);
+                            e.apply_ruler_list_indent(level as i16 - old as i16);
+                        }
+                        RulerAction::AlignTableColumn { column, width } => {
+                            e.apply_ruler_table_col_width(column, width.into());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            A::Prompt(r, text) => {
+                if let Markdown(e) = &mut s.editor {
+                    match r {
+                        MarkdownRequest::EditLink(label, _) => {
+                            e.edit_link(&label, &text);
+                        }
+                        MarkdownRequest::Language(_) => {
+                            e.set_codeblock_language(&text);
+                        }
+                        MarkdownRequest::Open(_) => {
+                            s.shell.set_notice(text);
+                        }
+                    }
+                }
+            }
+            A::Invoke(_) | A::Command(_) => {
+                let id = match &a {
+                    A::Invoke(addr) => addr.name(),
+                    A::Command(n) => *n,
+                    _ => unreachable!(),
+                };
+                match id {
+                    "toggle.zen" => return Outcome::ToggleZen,
+                    "save" => return Outcome::Save,
+                    "close" => {
+                        return if s.editor.is_dirty() {
+                            Outcome::PromptDiscard
+                        } else {
+                            Outcome::Cancel
+                        };
+                    }
+                    "file.stats" | "file.info" => {
+                        let text = match &s.editor {
+                            Markdown(e) => e.value(),
+                            Source(e) => e.document().rope().to_string(),
+                        };
+                        let stats = DocumentStats::compute(&text, s.editor.selected().as_deref());
+                        s.shell.active_modal = Some(if id == "file.stats" {
+                            ShellModal::Stats(StatsModal(stats))
+                        } else {
+                            ShellModal::FileInfo(
+                                stats,
+                                s.snapshot.map_or(text.len() as u64, |x| x.0),
+                            )
+                        })
+                    }
+                    "layout.save.default" => {
+                        let d = s.shell.ruler.preview();
+                        let [l, r, t, b] = d.margins;
+                        let width = if matches!(s.editor, Markdown(_)) {
+                            "vibe.editor.column-width"
+                        } else {
+                            PAGE_CODE_WIDTH
+                        };
+                        for (k, v) in [
+                            (width, d.text_width as i64),
+                            (PAGE_PADDING_LEFT, l.into()),
+                            (PAGE_PADDING_RIGHT, r.into()),
+                            (PAGE_PADDING_TOP, t.into()),
+                            (PAGE_PADDING_BOTTOM, b.into()),
+                            (PAGE_SHEET_LEFT_OFFSET, d.sheet_left_offset.into()),
+                            (PAGE_SHEET_RIGHT_OFFSET, d.sheet_right_offset.into()),
+                        ] {
+                            self.write_page(k, v.into());
+                        }
+                        return Outcome::Keep;
+                    }
+                    _ => match &mut s.editor {
+                        Source(e) => {
+                            if id == "toggle.fit" {
+                                e.widget.change_layout(
+                                    Some(s.shell.ruler.preview()),
+                                    &prefs.page,
+                                    !e.widget.page().fit,
+                                );
+                            } else if e.execute_action(if id == "goto" { "goto.line" } else { id })
+                            {
+                                return e.take_navigation_request().unwrap_or(Outcome::Keep);
+                            }
+                        }
+                        Markdown(e) => match id {
+                            "mode.reading" => e.set_mode(PreviewMode::Reading),
+                            "mode.live" => e.set_mode(PreviewMode::Live),
+                            "mode.source" => e.set_mode(PreviewMode::Source),
+                            "split" => e.set_mode(PreviewMode::Split),
+                            "toggle.fit" | "toggle.wrap" | "toggle.marks" => {
+                                let c = match id {
+                                    "toggle.fit" => 'u',
+                                    "toggle.wrap" => 'z',
+                                    _ => '8',
+                                };
+                                key = Some(Event::Key(KeyEvent::new(
+                                    KeyCode::Char(c),
+                                    KeyModifiers::ALT,
+                                )))
+                            }
+                            _ => {
+                                if !e.execute_action(id)
+                                    && let A::Invoke(addr) = &a
+                                    && let Some(binding) =
+                                        self.actions.keymap.bindings_for(addr).first()
+                                {
+                                    key = shortcuts_view::event(binding.chord[0]);
+                                } else if id == "goto" {
+                                    key = Some(Event::Key(KeyEvent::new(
+                                        KeyCode::Char('g'),
+                                        KeyModifiers::CONTROL,
+                                    )))
+                                }
+                            }
+                        },
+                    },
+                }
+            }
+            _ => {}
+        }
+        if let Some(event) = key {
+            return s.editor.input(&event, &self.theme, &self.actions.keymap);
+        }
+        Outcome::Keep
+    }
+}

@@ -260,7 +260,7 @@ impl MarkdownEditor {
         }
     }
 
-    fn set_mode(&mut self, mode: PreviewMode) {
+    pub(crate) fn set_mode(&mut self, mode: PreviewMode) {
         if self.zen && mode == PreviewMode::Split {
             return;
         }

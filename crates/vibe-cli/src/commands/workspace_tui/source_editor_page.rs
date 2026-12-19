@@ -3,30 +3,14 @@ use super::{Buffer, Rect, SourceEditor, Theme};
 use crate::commands::{
     tree::tui::{
         settings::page_prefs::PagePrefs,
-        ui::editor_chrome::{contribution::*, doc_store::DocStore, height_plan, sheet},
+        ui::editor_chrome::{
+            contribution::*, doc_store::DocStore, height_plan, ribbon_tabs as sheet_tabs, sheet,
+        },
     },
     workspace_tui::tui_store::TuiStoreLayout,
 };
 use std::path::Path;
 
-fn command(
-    action: &'static str,
-    physical: char,
-    ru: char,
-    toggle: Option<bool>,
-) -> RibbonCommandSpec {
-    RibbonCommandSpec {
-        action,
-        keytip: KeyTip { physical, ru },
-        kind: if toggle.is_some() {
-            RibbonItemKind::Toggle
-        } else {
-            RibbonItemKind::Button
-        },
-        pressed: toggle.unwrap_or(false),
-        disabled_reason: None,
-    }
-}
 impl EditorShellContribution for SourceEditor {
     fn wrap_policy(&self) -> WrapPolicy {
         WrapPolicy::Code {
@@ -34,68 +18,18 @@ impl EditorShellContribution for SourceEditor {
         }
     }
     fn tabs(&self) -> Vec<RibbonTabSpec> {
-        let l = self.lang;
-        vec![RibbonTabSpec {
-            label: l.tr("Code", "Код").into(),
-            keytip: Some(KeyTip {
-                physical: 'K',
-                ru: 'Л',
-            }),
-            groups: vec![
-                RibbonGroupSpec {
-                    label: l.tr("Clipboard", "Буфер обмена").into(),
-                    commands: vec![
-                        command("copy", 'C', 'С', None),
-                        command("cut", 'X', 'Ч', None),
-                        command("paste", 'V', 'М', None),
-                    ],
-                },
-                RibbonGroupSpec {
-                    label: l.tr("Lines", "Строки").into(),
-                    commands: vec![
-                        command("duplicate.line", 'D', 'В', None),
-                        command("delete.line", 'L', 'Д', None),
-                    ],
-                },
-                RibbonGroupSpec {
-                    label: l.tr("Find", "Поиск").into(),
-                    commands: vec![
-                        command("find", 'F', 'А', None),
-                        command("replace", 'R', 'К', None),
-                    ],
-                },
-                RibbonGroupSpec {
-                    label: l.tr("Navigate", "Переход").into(),
-                    commands: vec![
-                        command("goto.line", 'G', 'П', None),
-                        command("back", 'B', 'И', None),
-                        command("forward", 'N', 'Т', None),
-                    ],
-                },
-            ],
-        }]
+        sheet_tabs::source_ribbon_tabs(self.lang)
     }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
-        vec![
-            RibbonGroupSpec {
-                label: self.lang.tr("Line numbers", "Номера строк").into(),
-                commands: vec![command(
-                    "toggle.line.numbers",
-                    'L',
-                    'Д',
-                    Some(self.show_line_numbers),
-                )],
-            },
-            RibbonGroupSpec {
-                label: self.lang.tr("Minimap", "Мини-карта").into(),
-                commands: vec![command(
-                    "toggle.minimap",
-                    'M',
-                    'Ь',
-                    Some(self.minimap_visible),
-                )],
-            },
-        ]
+        let mut groups = sheet_tabs::source_view_groups(self.lang);
+        for c in groups.iter_mut().flat_map(|g| &mut g.commands) {
+            c.pressed = if c.action.ends_with("toggle.minimap") {
+                self.minimap_visible
+            } else {
+                self.show_line_numbers
+            };
+        }
+        groups
     }
     fn status_segments(&self) -> Vec<StatusSegment> {
         let tabs = self
@@ -116,7 +50,7 @@ impl EditorShellContribution for SourceEditor {
         .map(|(i, label)| StatusSegment {
             label,
             compact: None,
-            order: StatusDropOrder::Modes,
+            order: StatusDropOrder::Encoding,
             action: (i == 0).then_some("syntax.language"),
         })
         .collect()
@@ -141,6 +75,17 @@ impl EditorShellContribution for SourceEditor {
     }
 }
 impl SourceEditor {
+    pub(in super::super) fn shell_slots(&self, theme: &Theme) -> (bool, u16, u16) {
+        (
+            self.show_line_numbers && !self.zen,
+            self.widget.gutter_width(theme),
+            if self.zen {
+                0
+            } else {
+                self.margin().width(theme)
+            },
+        )
+    }
     pub(in super::super) fn set_page(
         &mut self,
         prefs: &PagePrefs,
@@ -210,8 +155,9 @@ impl SourceEditor {
                 sheet_left_offset: p.sheet_left_offset,
                 sheet_right_offset: p.sheet_right_offset,
                 pad_right: right,
-                pad_top: air.top,
-                pad_bottom: air.bottom,
+                fit_to_window: self.widget.page().fit,
+                pad_top: self.widget.page().air.map_or(air.top, |a| a.0),
+                pad_bottom: self.widget.page().air.map_or(air.bottom, |a| a.1),
                 ..Default::default()
             },
         );
@@ -265,7 +211,7 @@ impl SourceEditor {
         if area.is_empty() {
             return;
         }
-        let mut body = if self.zen {
+        let mut body = if self.zen || self.widget.page().air.is_some() {
             self.draw_prompt(area, buf, theme)
         } else {
             self.draw_chrome(area, buf, theme, label)

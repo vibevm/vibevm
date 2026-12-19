@@ -486,7 +486,11 @@ pub(in crate::commands) fn set_editor_pref_key(
                 | ZEN_FOCUS_DIM
                 | EDITOR_MINIMAP_VISIBLE
                 | EDITOR_PREFER_EXTERNAL
-        ),
+                | "vibe.editor.column-width"
+                | "vibe.editor.shell.ribbon"
+                | "vibe.editor.shell.ruler"
+                | "vibe.editor.shell.keytips"
+        ) || super::page_prefs::PAGE_KEYS.contains(&key),
         "not an editor preference"
     );
     write_pref_l1(paths, key, value)

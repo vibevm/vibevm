@@ -265,7 +265,8 @@ pub(crate) fn ribbon_tabs(
     if !review.is_empty() || editor.annotations().is_some() {
         tabs.push(tab('R', t("Review", "Рецензирование"), review));
     }
-    if let Some((_, mut context)) = editor.context_tab(caret) {
+    if let Some((kind, context)) = editor.context_tab(caret) {
+        let mut context = markdown_context_tab(lang, kind).unwrap_or(context);
         context.keytip = Some(tip('J'));
         tabs.push(context);
     }

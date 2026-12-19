@@ -1,5 +1,5 @@
-//! Display-state snapshot used by Zen to restore the widget chrome.
 #![deny(unsafe_code)]
+//! Display-state snapshot used by Zen to restore the widget chrome.
 use super::{TextEditorWidget, WrapMode};
 
 impl TextEditorWidget {

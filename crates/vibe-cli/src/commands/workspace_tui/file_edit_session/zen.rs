@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::ui::{
-    EditorWidthMode, PreviewMode,
+    PreviewMode,
     editor::{MinimapStyle, MinimapWidth, WrapMode},
     system::{style::SystemStyle, wrap},
 };
@@ -16,8 +16,6 @@ enum Display {
     },
     Markdown {
         mode: PreviewMode,
-        width: EditorWidthMode,
-        column: u16,
         preview: usize,
     },
 }
@@ -69,20 +67,11 @@ impl WorkspaceApp {
                         chrome.2 = 0;
                         chrome.3 = 0;
                     }
+                    chrome.1 = e.widget.wrap_mode();
                     e.widget.restore_display(chrome);
                 }
-                (
-                    Markdown(e),
-                    Display::Markdown {
-                        mode,
-                        width,
-                        column,
-                        preview,
-                    },
-                ) => {
+                (Markdown(e), Display::Markdown { mode, preview }) => {
                     e.zen_dim = false;
-                    e.width_mode = width;
-                    e.column_width = column;
                     e.zen_view(
                         false,
                         mode,
@@ -105,19 +94,15 @@ impl WorkspaceApp {
                     chrome: e.widget.display_state(),
                 };
                 e.zen = true;
-                e.widget.restore_display(([false; 3], WrapMode::Word, 0, 0));
+                e.widget
+                    .restore_display(([false; 3], e.widget.wrap_mode(), 0, 0));
                 state
             }
             Markdown(e) => {
                 let mode = e.mode();
                 let preview = e.reading_anchor();
-                let state = Display::Markdown {
-                    mode,
-                    width: e.width_mode,
-                    column: e.column_width,
-                    preview,
-                };
-                e.width_mode = EditorWidthMode::FitToScreen;
+                let state = Display::Markdown { mode, preview };
+
                 e.zen_view(
                     true,
                     if mode == PreviewMode::Split {
@@ -179,8 +164,10 @@ impl FileEditSession {
             buf[p].reset();
             buf[p].set_style(base);
         }
-        let w = area.width.min(prefs.column_width.clamp(40, 160));
-        let body = Rect::new(area.x + (area.width - w) / 2, area.y, w, area.height - 1);
+        let body = Rect {
+            height: area.height - 1,
+            ..area
+        };
         let (group, mut pos) = match &mut self.editor {
             Source(e) => {
                 e.widget.zen_dim = prefs.zen_focus_dim;

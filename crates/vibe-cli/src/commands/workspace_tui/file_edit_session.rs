@@ -11,6 +11,8 @@ use crate::commands::tree::tui::ui::{
 };
 pub(super) mod history;
 mod markdown_keys;
+mod word;
+use crate::commands::tree::tui::ui::editor_chrome::shell::{EditorShell, FileEditAction as A};
 mod zen;
 use SessionEditor::*;
 use anyhow::ensure;
@@ -36,7 +38,8 @@ pub(super) struct FileEditSession {
     prompt: Option<usize>,
     buttons: [Rect; 3],
     zen: Option<zen::EditorZenState>,
-    notice: String,
+    shell: EditorShell,
+    words: Option<(u64, usize)>,
 }
 impl FileEditSession {
     fn open(
@@ -70,9 +73,18 @@ impl FileEditSession {
             let mut editor = MarkdownEditor::with_config(&text, config);
             editor.file_session = true;
             editor.set_reading_locked(info.roundtrip_lossy);
-            editor.width_mode = crate::commands::tree::tui::ui::EditorWidthMode::FitToScreen;
+            editor.column_width = app.editor_prefs.column_width;
             (Markdown(Box::new(editor)), snapshot, info, eol, trailing)
         };
+        let p = &app.editor_prefs.page;
+        match (&mut editor, &app.layout) {
+            (Markdown(e), Some(l)) => e.set_page_with_layout(p, Some(&path), l),
+            (Markdown(e), None) => e.set_page(p, Some(&path), None),
+            (Source(e), Some(l)) => e.set_page_in(p, &path, l),
+            (Source(e), None) => e.set_page(p, Some(&path), None),
+        }
+        let (prefs, spec) = editor.geometry(&app.theme);
+        let mut shell = editor.contribute(|c| EditorShell::new(lang, prefs, spec, c, &app.actions));
         if let Some(pos) = pos {
             editor.restore_position(pos);
         }
@@ -90,6 +102,7 @@ impl FileEditSession {
         } else {
             String::new()
         };
+        shell.set_notice(notice);
         Ok(Self {
             editor,
             path,
@@ -99,7 +112,8 @@ impl FileEditSession {
             md_eol,
             md_trailing_eol,
             zen: None,
-            notice,
+            shell,
+            words: None,
             prompt: None,
             buttons: Default::default(),
         })
@@ -201,7 +215,8 @@ impl WorkspaceApp {
         if let Some(s) = &mut self.file_edit
             && s.editor.is_dirty()
         {
-            s.notice = "Save or discard changes before navigating".into();
+            s.shell
+                .set_notice("Save or discard changes before navigating");
             return false;
         }
         match FileEditSession::open(path, origin, pos, self, md) {
@@ -219,7 +234,7 @@ impl WorkspaceApp {
                 };
                 widget.status = e.to_string();
                 if let Some(s) = &mut self.file_edit {
-                    s.notice = e.to_string();
+                    s.shell.set_notice(e.to_string());
                 }
                 false
             }
@@ -295,7 +310,13 @@ impl WorkspaceApp {
             break true;
         };
         if !skipped.is_empty() {
-            let notice = &mut self.file_edit.as_mut().unwrap().notice;
+            let notice = &mut self
+                .file_edit
+                .as_mut()
+                .unwrap()
+                .shell
+                .notice
+                .get_or_insert_with(String::new);
             if !notice.is_empty() {
                 notice.push_str("; ");
             }
@@ -308,21 +329,54 @@ impl WorkspaceApp {
         moved
     }
     pub(super) fn edit_event(&mut self, e: &Event, busy: bool) {
-        let Some(event) = self.markdown_event(e) else {
+        let Some(s) = self.file_edit.as_mut() else {
             return;
+        };
+        s.shell.notice = None;
+        let closing = s.prompt.is_some();
+        let before_rev = s.editor.revision();
+        let mut action = if !closing && !s.editor.inner() {
+            s.shell.handle(e)
+        } else {
+            A::Pass
+        };
+        if let A::Invoke(addr) = &action {
+            if let Some(a) = s.shell.command(addr.name()) {
+                action = a;
+            }
+        }
+        if let A::Command(id) = action
+            && let Some(a) = s.shell.command(id)
+        {
+            action = a;
+        }
+        let outcome = if matches!(action, A::Pass) {
+            let Some(event) = self.markdown_event(e) else {
+                return;
+            };
+            let Some(s) = self.file_edit.as_mut() else {
+                return;
+            };
+            if let Some(toggle) = s.zen_key(&event) {
+                if toggle {
+                    self.toggle_editor_zen(std::time::Instant::now());
+                }
+                return;
+            }
+            s.input(&event, &self.theme, self.user_keymap.effective_keymap())
+        } else {
+            self.run_shell_action(action)
         };
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
-        if let Some(toggle) = s.zen_key(&event) {
-            if toggle {
-                self.toggle_editor_zen(std::time::Instant::now());
-            }
-            return;
+        if let Markdown(e) = &mut s.editor
+            && let Some(r) = e.take_markdown_request()
+        {
+            s.shell.request(r);
         }
-        let closing = s.prompt.is_some();
-        let before_rev = s.editor.revision();
-        let outcome = s.input(&event, &self.theme, self.user_keymap.effective_keymap());
+        let (p, spec) = s.editor.geometry(&self.theme);
+        s.shell.refresh(p, spec);
         if let Some(position) = s.editor.take_nav_checkpoint() {
             self.editor_nav.push(NavLocation {
                 path: s.path.clone(),
@@ -358,10 +412,10 @@ impl WorkspaceApp {
             }
             Outcome::Save => {
                 if let Err(err) = s.save(busy, self.history_sink.as_ref(), self.lang) {
-                    s.notice = err.to_string();
+                    s.shell.set_notice(err.to_string());
                     return;
                 }
-                s.notice.clear();
+                s.shell.notice = None;
                 self.files.refresh();
                 self.embedded_files.refresh();
                 if !closing {
@@ -417,22 +471,7 @@ impl WorkspaceApp {
             self.editor_prefs,
             self.user_keymap.effective_keymap(),
         );
-        match &mut s.editor {
-            Source(e) => {
-                e.set_lang(self.lang);
-                let (user, d) = (&self.user_keymap, &self.actions.keymap);
-                e.render_live(area, buf, t, &|n, k| {
-                    actions_catalog::sync::live_label(user, d, "vibe.editor", n, k)
-                })
-            }
-            Markdown(e) => {
-                e.render_with_keymap(area, buf, t, Some(self.user_keymap.effective_keymap()))
-            }
-        }
-        let area = outer;
-        if !s.notice.is_empty() && !area.is_empty() {
-            buf.set_stringn(area.x, area.y, &s.notice, area.width as usize, t.panel());
-        }
+        s.draw_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
         if let Some(i) = s.prompt {
             file_edit_prompt::draw_prompt(area, buf, t, self.lang, &s.path, i, &mut s.buttons);
         }
@@ -443,3 +482,6 @@ mod tests;
 #[cfg(test)]
 #[path = "w6_session_nav_encoding_tests.rs"]
 mod w6_session_nav_encoding_tests;
+
+#[cfg(test)]
+mod word_shell_tests;

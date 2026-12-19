@@ -68,7 +68,12 @@ impl Catalog {
                 addr: addr.clone(),
                 en: bundle.label_en_ru(addr, UiLang::En).0,
                 ru: bundle.label_en_ru(addr, UiLang::Ru).0,
-                search: format!("{} {}", bundle.search_text(addr), addr.name()).to_lowercase(),
+                search: format!(
+                    "{} {}",
+                    bundle.search_text_for(addr, &bundle.keymap),
+                    addr.name()
+                )
+                .to_lowercase(),
                 shortcut: bundle
                     .keymap
                     .bindings_for(addr)
@@ -78,6 +83,11 @@ impl Catalog {
             });
         }
         Self { entries, index }
+    }
+    pub fn sync(&mut self, map: &vibe_actions::Keymap) {
+        for e in &mut self.entries {
+            e.shortcut = map.primary_label(&e.addr).unwrap_or_else(|| "—".into());
+        }
     }
     pub fn get(&self, action: &str) -> Option<&Entry> {
         self.index.get(action).map(|&i| &self.entries[i])

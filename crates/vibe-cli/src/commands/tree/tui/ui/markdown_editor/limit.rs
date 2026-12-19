@@ -1,5 +1,5 @@
-//! Advisory character-limit state for the status bar and embedders.
 #![deny(unsafe_code)]
+//! Advisory character-limit state for the status bar and embedders.
 use super::{CharacterLimitStatus, MarkdownEditor};
 
 impl MarkdownEditor {

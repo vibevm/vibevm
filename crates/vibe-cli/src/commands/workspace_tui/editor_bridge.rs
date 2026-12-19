@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 use super::PathBuf;
+#[cfg(test)]
 use super::Source;
 use super::{Arc, EditorPrefs, HistorySink, WorkspaceApp};
 #[cfg(test)]
@@ -10,8 +11,8 @@ use crate::commands::tree::tui::ui::editor::MinimapStyle;
 impl WorkspaceApp {
     pub(in crate::commands) fn apply_editor_prefs(&mut self, prefs: EditorPrefs) {
         self.editor_prefs = prefs;
-        if let Some(Source(e)) = self.file_edit.as_mut().map(|s| &mut s.editor) {
-            e.apply_prefs(prefs);
+        if let Some(s) = &mut self.file_edit {
+            s.apply_prefs(prefs, &self.theme);
         }
     }
     #[cfg(test)]

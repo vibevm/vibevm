@@ -11,6 +11,18 @@ pub(crate) fn draw_keybar(
     theme: &Theme,
     buf: &mut Buffer,
 ) -> Vec<(Rect, u8)> {
+    draw_live(area, lang, contribution, theme, buf, &|_, n| {
+        format!("F{n}")
+    })
+}
+pub(super) fn draw_live(
+    area: Rect,
+    lang: UiLang,
+    contribution: &dyn EditorShellContribution,
+    theme: &Theme,
+    buf: &mut Buffer,
+    label: &dyn Fn(&str, u8) -> String,
+) -> Vec<(Rect, u8)> {
     let extra = contribution.keybar_slots();
     let mut keys = vec![
         (2, lang.tr("Save", "Сохранить")),
@@ -28,7 +40,16 @@ pub(crate) fn draw_keybar(
     }
     let slots: Vec<_> = keys
         .iter()
-        .map(|(n, label)| (format!("F{n}"), *label, *label))
+        .map(|(n, text)| {
+            let id = match n {
+                2 => "save",
+                7 => "find",
+                10 => "close",
+                9 => "ribbon",
+                _ => extra.iter().find(|s| s.number == *n).unwrap().action,
+            };
+            (label(id, *n), *text, *text)
+        })
         .collect();
     let area = area.intersection(buf.area);
     McKeyBar::paint(area, &slots, theme, buf)

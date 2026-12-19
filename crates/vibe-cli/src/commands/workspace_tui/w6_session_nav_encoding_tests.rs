@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::theme::{PaletteName, Theme, Tier};
 use ratatui_crossterm::crossterm::event::{
@@ -76,7 +77,14 @@ fn blocker_a_lossless_roundtrip_unrepresentable_and_lossy_both_editors() -> Resu
         let _ = a.open_editor(Origin::Files, win_path.clone(), None);
         a.edit_event(&key(K::Char('→'), M::NONE), false);
         a.edit_event(&key(K::F(2), M::NONE), false);
-        let notice = &a.file_edit.as_ref().unwrap().notice;
+        let notice = &a
+            .file_edit
+            .as_ref()
+            .unwrap()
+            .shell
+            .notice
+            .as_deref()
+            .unwrap_or_default();
         assert!(
             notice.contains('→') && notice.contains("line 1"),
             "expected unrepresentable char & line notice for .{ext}, got: {notice:?}"
@@ -94,7 +102,13 @@ fn blocker_a_lossless_roundtrip_unrepresentable_and_lossy_both_editors() -> Resu
         let mut a = new_en_app(root.clone());
         let _ = a.open_editor(Origin::Files, lossy_path.clone(), None);
         assert!(
-            !a.file_edit.as_ref().unwrap().notice.is_empty(),
+            a.file_edit
+                .as_ref()
+                .unwrap()
+                .shell
+                .notice
+                .as_ref()
+                .is_some_and(|s| !s.is_empty()),
             "expected read-only notice on lossy .{ext}"
         );
         a.edit_event(&key(K::Char('x'), M::NONE), false);
@@ -213,7 +227,13 @@ fn blocker_b_real_keypress_back_forward_with_markdown_dirty_and_deleted() -> Res
     assert_eq!(a.file_edit.as_ref().unwrap().path, p1);
     assert_eq!(a.file_edit.as_ref().unwrap().location().position.line, 11);
     assert!(
-        !a.file_edit.as_ref().unwrap().notice.is_empty(),
+        a.file_edit
+            .as_ref()
+            .unwrap()
+            .shell
+            .notice
+            .as_ref()
+            .is_some_and(|s| !s.is_empty()),
         "expected notice when skipping deleted file"
     );
     Ok(())
@@ -327,15 +347,14 @@ fn last_edit_alt_e_source_search_mouse_f9_ru_and_modal_frame_prompt() -> Result<
     a.draw_edit(area, &mut ru_menu);
     let menu_text = buf_rows(&ru_menu, area).join("\n");
     assert!(
-        menu_text.contains("Действия")
-            && menu_text.contains("Сохранить")
-            && menu_text.contains("Дублировать")
-            && menu_text.contains("Назад")
-            && menu_text.contains("Alt+E"),
+        menu_text.contains("Файл") && menu_text.contains("Макет") && menu_text.contains("Вид"),
         "{menu_text}"
     );
     let _ = shell::handle(&key(K::Esc, M::NONE), &mut a)?;
 
+    assert!(a.file_edit.as_ref().unwrap().prompt.is_none());
+    let _ = shell::handle(&key(K::Esc, M::NONE), &mut a)?;
+    assert!(a.file_edit.as_ref().unwrap().prompt.is_none());
     // Esc on dirty file opens localized ModalFrame Save changes? with filename & equal button gaps.
     let _ = shell::handle(&key(K::Esc, M::NONE), &mut a)?;
     let mut prompt_buf = Buffer::empty(area);

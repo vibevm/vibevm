@@ -135,7 +135,7 @@ impl RibbonState {
             self.focus = TabBody { item_idx: 0 }
         }
     }
-    fn set_mode(&mut self, mode: RibbonMode) -> RibbonEvent {
+    pub(super) fn set_mode(&mut self, mode: RibbonMode) -> RibbonEvent {
         if matches!(mode, RibbonMode::Full | RibbonMode::Compact) {
             self.expanded = mode
         }

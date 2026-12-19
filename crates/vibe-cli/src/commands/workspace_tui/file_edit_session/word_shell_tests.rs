@@ -1,0 +1,177 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::tree::tui::{
+    settings::page_prefs::*,
+    ui::editor_chrome::{ribbon::RibbonFocus, status_bar::StatusClickTarget},
+};
+use ratatui_crossterm::crossterm::event::{
+    KeyEvent, KeyModifiers as M, MouseButton::Left, MouseEvent, MouseEventKind as Mouse,
+};
+fn fixture(md: bool) -> (tempfile::TempDir, WorkspaceApp) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(if md { "notes.md" } else { "code.rs" });
+    fs::write(&path, "hello world").unwrap();
+    let mut app = WorkspaceApp::new(Screen::Files, None, dir.path().into(), None, true);
+    app.lang = UiLang::En;
+    app.layout = Some(tui_store::TuiStoreLayout::from_settings_dir(
+        dir.path().join("prefs"),
+    ));
+    app.editor_prefs.page = PagePrefs::default();
+    assert!(app.install_editor(Origin::Files, path, None, md, false));
+    (dir, app)
+}
+fn send(app: &mut WorkspaceApp, k: K, m: M) {
+    let _ = shell::handle(&Event::Key(KeyEvent::new(k, m)), app).unwrap();
+}
+fn click(app: &mut WorkspaceApp, x: u16, y: u16, kind: Mouse) {
+    let _ = shell::handle(
+        &Event::Mouse(MouseEvent {
+            kind,
+            column: x,
+            row: y,
+            modifiers: M::NONE,
+        }),
+        app,
+    )
+    .unwrap();
+}
+fn draw(app: &mut WorkspaceApp, h: u16) -> Vec<String> {
+    let area = Rect::new(0, 0, 144, h);
+    let mut b = Buffer::empty(area);
+    shell::draw(area, &mut b, app);
+    (0..h)
+        .map(|y| (0..area.width).map(|x| b[(x, y)].symbol()).collect())
+        .collect()
+}
+fn chrome(app: &WorkspaceApp) -> &EditorShell {
+    &app.file_edit.as_ref().unwrap().shell
+}
+#[test]
+fn shared_sheet_presets_and_clickable_exit() {
+    for md in [true, false] {
+        let (_dir, mut app) = fixture(md);
+        for mode in [
+            AppearancePreset::Word,
+            AppearancePreset::Minimum,
+            AppearancePreset::Keyboard,
+            AppearancePreset::Word,
+        ] {
+            let mut prefs = app.editor_prefs;
+            let s = &mut prefs.page.shell;
+            (s.ribbon, s.ruler, s.status_bar, s.keytips) = mode.apply_values();
+            let s = *s;
+            app.apply_editor_prefs(prefs);
+            let rows = draw(&mut app, 36);
+            assert_eq!(chrome(&app).prefs.shell, s);
+            assert_eq!(rows[0].contains("File"), s.ribbon != RibbonMode::Hidden);
+            assert_eq!(
+                rows[34].contains("Line 1"),
+                s.status_bar == StatusBarMode::Word
+            );
+            assert!(rows[34].contains("Words: 2"), "{}", rows[34]);
+            assert_eq!(rows[35].matches("Close").count(), 1);
+            assert!(rows.iter().any(|r| r.contains("hello world")));
+            assert!(!rows.join("").contains(['╔', '╗', '╚', '╝', '┌', '┐']));
+            let (_, plan) = chrome(&app).body(Rect::new(0, 0, 144, 36), false, false);
+            assert_eq!(plan.ruler, s.ruler);
+            if s.ruler == RulerMode::Full {
+                assert!(!chrome(&app).last_ruler_hits.is_empty());
+            }
+        }
+        let rows = draw(&mut app, 24);
+        assert!(rows[23].contains("Ribbon"));
+        assert_eq!(
+            chrome(&app)
+                .body(Rect::new(0, 0, 144, 24), false, false)
+                .1
+                .ruler,
+            RulerMode::Thin
+        );
+        let r = chrome(&app)
+            .last_keybar_hits
+            .iter()
+            .find(|(_, n)| *n == 10)
+            .unwrap()
+            .0;
+        click(&mut app, r.x, r.y, Mouse::Down(Left));
+        assert!(!app.file_edit_open());
+    }
+}
+#[test]
+fn appearance_page_and_ribbon_escape_stack() {
+    for md in [true, false] {
+        let (_dir, mut app) = fixture(md);
+        send(&mut app, K::Char('x'), M::NONE);
+        for k in [
+            K::F(9),
+            K::Char(if md { 'h' } else { 'l' }),
+            K::Char(if md { 'l' } else { 'w' }),
+        ] {
+            send(&mut app, k, M::NONE)
+        }
+        assert!(matches!(
+            chrome(&app).ribbon.focus,
+            RibbonFocus::StyleGallery { .. } | RibbonFocus::Dropdown { .. }
+        ));
+        for _ in 0..4 {
+            send(&mut app, K::Esc, M::NONE)
+        }
+        assert!(app.file_edit.as_ref().unwrap().prompt.is_none());
+        assert!(!chrome(&app).ribbon.focused());
+        for k in [K::F(9), K::Char('f'), K::Char('a')] {
+            send(&mut app, k, M::NONE)
+        }
+        assert_eq!(app.active, Screen::Settings);
+        assert_eq!(
+            app.settings.as_ref().unwrap().open_page.as_deref(),
+            Some("vibe.prefs.editor.appearance")
+        );
+        assert!(app.file_edit_is_dirty());
+    }
+}
+#[test]
+fn locked_controls_and_document_wrap_roundtrip() {
+    for md in [true, false] {
+        let (_dir, mut app) = fixture(md);
+        if chrome(&app).prefs.size_lock {
+            send(&mut app, K::Char('l'), M::CONTROL)
+        }
+        send(&mut app, K::Char('l'), M::CONTROL);
+        assert!(app.editor_prefs.page.size_lock);
+        let before = chrome(&app).spec;
+        draw(&mut app, 36);
+        let (x, y, _) = chrome(&app).last_ruler_hits[0];
+        for (x, k) in [
+            (x, Mouse::Down(Left)),
+            (x + 2, Mouse::Drag(Left)),
+            (x + 2, Mouse::Up(Left)),
+        ] {
+            click(&mut app, x, y, k)
+        }
+        let r = chrome(&app)
+            .last_status_hits
+            .hits
+            .iter()
+            .find(|(_, t)| *t == StatusClickTarget::WidthSlider)
+            .unwrap()
+            .0;
+        click(&mut app, r.x, r.y, Mouse::Down(Left));
+        send(&mut app, K::Char(']'), M::ALT);
+        send(&mut app, K::Char('l'), M::ALT);
+        send(&mut app, K::Char('c'), M::NONE);
+        assert!(chrome(&app).active_modal.is_none());
+        assert_eq!(chrome(&app).spec, before);
+        let wrap = chrome(&app).prefs.soft_wrap;
+        send(&mut app, K::Char('z'), M::ALT);
+        assert_ne!(chrome(&app).prefs.soft_wrap, wrap);
+        let path = app.active_editor_path().unwrap();
+        send(&mut app, K::F(10), M::NONE);
+        assert!(!app.file_edit_open());
+        assert!(app.install_editor(Origin::Files, path, None, md, false));
+        assert!(chrome(&app).prefs.size_lock);
+        assert_ne!(chrome(&app).prefs.soft_wrap, wrap);
+        send(&mut app, K::Char('l'), M::CONTROL);
+        send(&mut app, K::Char(']'), M::ALT);
+        assert_eq!(chrome(&app).spec.text_width, before.text_width + 4);
+    }
+}

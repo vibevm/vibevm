@@ -69,7 +69,7 @@ pub fn inner_pad(rect: Rect) -> Rect {
 mod danger_modal;
 pub(crate) mod image_view;
 #[allow(dead_code)]
-mod markdown_editor;
+pub(crate) mod markdown_editor;
 #[allow(dead_code)]
 mod markdown_highlight;
 #[allow(dead_code)]

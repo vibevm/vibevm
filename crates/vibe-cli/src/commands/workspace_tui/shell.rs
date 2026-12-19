@@ -29,7 +29,7 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.mouse.hits.clear();
-    let editing = app.file_edit_open();
+    let editing = app.file_edit_open() && app.active != Screen::Settings;
     #[cfg(test)]
     {
         app.last_draw_skipped_background = editing;
@@ -223,6 +223,7 @@ fn handle_input(
     let resolved = app.shell_action(event, double_shift);
     let action = resolved.as_ref().map(|a| a.name());
     if !app.navigation_open()
+        && app.active != Screen::Settings
         && (app.file_edit_open() || app.embedded_focused() || app.active == Screen::Files)
         && !app.jobs_open()
         && !app.help.open

@@ -1,5 +1,5 @@
-//! Framed sub-blocks of a pane: fenced code bodies and the focused image source box.
 #![deny(unsafe_code)]
+//! Framed sub-blocks of a pane: fenced code bodies and the focused image source box.
 use super::{Row, append, blocks, tokens};
 use crate::commands::tree::tui::theme::Theme;
 use ratatui_core::text::{Line, Span};
