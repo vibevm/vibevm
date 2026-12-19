@@ -101,8 +101,8 @@ screen_tests! {
  commit,Commit,"vibe.commit/message","Ctrl+K","Ctrl+K: message";
  log,Log,"vibe.log/filter","/","/: filter";
  branches,Branches,"vibe.branches/menu","F2","F2: actions";
- repos,Repos,"vibe.repos/filter","/","/ Filter";
- network,Network,"vibe.network/filter","/","/ Filter";
+ repos,Repos,"vibe.repos/filter","/","/: Filter";
+ network,Network,"vibe.network/filter","/","/: Filter";
  contributions,Contribute,"vibe.contrib/filter","/","\n/ ";
  tree,Tree,"vibe.tree/sort","F2","F2 sort";
 }
