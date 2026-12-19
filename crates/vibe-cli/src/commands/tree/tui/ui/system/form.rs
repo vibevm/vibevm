@@ -10,6 +10,7 @@ pub(crate) struct FormField<'a> {
     pub focused: bool,
     pub enabled: bool,
 }
+
 pub(crate) struct Form;
 impl Form {
     pub(super) fn natural(fields: &[FormField<'_>], tier: Tier) -> usize {
@@ -60,11 +61,7 @@ impl Form {
                 width.saturating_sub(label + 6),
                 tier,
             );
-            let value_ink = if f.value.is_empty() && !focused {
-                s.muted()
-            } else {
-                ink
-            };
+            let value_ink = if f.value.is_empty() { s.muted() } else { ink };
             let lead = format!("{name}{}", " ".repeat(label + 2 - name.width()));
             lines.push((
                 Line::from(vec![
@@ -94,4 +91,28 @@ impl Form {
             buf.set_line(a.x, y, &line, a.width);
         }
     }
+}
+
+#[test]
+fn focused_placeholder_is_muted_between_active_brackets() {
+    let theme = Theme::default();
+    let s = SystemStyle(&theme);
+    let render = |value| {
+        let field = FormField {
+            label: "Name",
+            value,
+            placeholder: "v1.0.0",
+            caption: None,
+            focused: true,
+            enabled: true,
+        };
+        Form::lines(&[field], 32, &s).remove(0).0.spans
+    };
+    let empty = render("");
+    let filled = render("v1.0.0");
+    assert_eq!(empty[1].style, s.active());
+    assert_eq!(empty[3].style, s.active());
+    assert_eq!(empty[2].style, s.muted());
+    assert_eq!(filled[2].style, s.active());
+    assert_ne!(empty[2].style.fg, filled[2].style.fg);
 }
