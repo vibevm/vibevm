@@ -240,7 +240,13 @@ fn mkdir_rebind_updates_bar_menu_and_input_without_remapping_menu_commands() {
     press(&mut w, K::Esc, M::NONE);
     w.modal = Modal::Menu(1, 4, vec![]);
     let menu = draw(&mut w);
-    assert!(menu.contains("Mkdir  Alt+M") && !menu.contains("F7"));
+    assert!(!menu.contains("F7"));
+    let row = menu.chars().collect::<Vec<_>>();
+    assert!(row.chunks(140).any(|line| {
+        let line = line.iter().collect::<String>();
+        line.split_once("Mkdir")
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with("Alt+M"))
+    }));
     press(&mut w, K::Enter, M::NONE);
     assert!(matches!(w.modal, Modal::Mkdir(_)));
 }

@@ -161,6 +161,7 @@ impl FileManagerWidget {
                     &title,
                 );
                 let mut labels = menu::labels_for_lang(*tab, paths, lang);
+                let mut shortcuts = vec![String::new(); labels.len()];
                 for (i, label) in labels.iter_mut().enumerate() {
                     let id = match label.as_str() {
                         "RenMov" => "move",
@@ -179,11 +180,10 @@ impl FileManagerWidget {
                     } else {
                         label.as_str()
                     };
-                    *label = if *tab < 6 && !id.is_empty() {
-                        format!("{text}  {}", self.shortcut(id))
-                    } else {
-                        render::safe(text)
-                    };
+                    if *tab < 6 && !id.is_empty() {
+                        shortcuts[i] = self.shortcut(id);
+                    }
+                    *label = render::safe(text);
                 }
                 spec.blocks.push(if list {
                     ModalBlock::ListRows(
@@ -203,7 +203,7 @@ impl FileManagerWidget {
                             .enumerate()
                             .map(|(i, label)| MenuItem {
                                 label,
-                                key: "",
+                                key: &shortcuts[i],
                                 group: None,
                                 danger: *tab == 1 && i == 5,
                                 active: i == *row,
@@ -235,17 +235,17 @@ impl FileManagerWidget {
                 } else {
                     ModalBlock::Note(&summary)
                 });
-                let mut delete = button(lang.tr("Delete entries", "Удалить выбранное"));
+                let mut delete = button(lang.tr("Delete selected", "Удалить выбранное"));
                 delete.destructive = true;
-                spec.buttons = vec![delete, button(cancel)];
-                spec.focused_button = usize::from(!state.confirmed_selected);
+                spec.buttons = vec![button(cancel), delete];
+                spec.focused_button = usize::from(state.confirmed_selected);
                 paint(
                     area,
                     b,
                     t,
                     &mut self.hits,
                     spec,
-                    &[K::Char('y'), K::Esc],
+                    &[K::Esc, K::Char('y')],
                     &[
                         (K::Enter, "Enter", lang.tr("Choose", "Выбрать")),
                         (K::Esc, "Esc", cancel),
