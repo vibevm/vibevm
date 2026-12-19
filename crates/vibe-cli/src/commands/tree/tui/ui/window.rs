@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Centered modal frame with a tier-aware backdrop and raised surface.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#window");

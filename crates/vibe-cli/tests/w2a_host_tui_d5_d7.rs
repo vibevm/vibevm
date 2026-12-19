@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 #![cfg(unix)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
 use std::{

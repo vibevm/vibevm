@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The reusable view-component library (PROP-037 §2 "The component library").
 //!
 //! This is the abstraction that stops "a million implementations of the same
