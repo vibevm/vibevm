@@ -18,7 +18,7 @@ impl FileManagerWidget {
         }
         let focused = self.host_focused && self.focus == i;
         let ascii = t.tier().uses_ascii_frames();
-        use crate::commands::tree::tui::ui::system::{panel::Panel, table::*};
+        use crate::commands::tree::tui::ui::system::{panel::Panel, table::*, wrap};
         let inner = Panel::paint(r, "", focused, t, b);
         let (x, y, w, end) = (
             inner.x.max(r.x + 1),
@@ -82,8 +82,8 @@ impl FileManagerWidget {
                 drop_rank,
             }
         };
-        let mut columns = vec![col("Name", "Имя", 7, None)];
         let brief = p.view == Brief && w >= 12;
+        let mut columns = vec![col("Name", "Имя", if brief { 7 } else { 14 }, None)];
         if brief {
             columns.push(col("Name", "Имя", 7, None));
         } else {
@@ -136,6 +136,7 @@ impl FileManagerWidget {
                 b.set_string(start, y, key, style);
                 self.hits.push(Rect::new(start, y, 3, 1), hit(n));
             }
+            let label = wrap::truncate_head(&label, w.saturating_sub(8).into(), t.tier());
             b.set_stringn(x + 3, y, format!(" {label} "), (w - 6) as usize, badge);
         } else {
             b.set_stringn(x, y, label, w as usize, badge);
@@ -160,6 +161,7 @@ impl FileManagerWidget {
                     })
                     .unwrap_or_default()
             };
+            let status = wrap::truncate_head(&status, w.into(), t.tier());
             b.set_stringn(x, end - 1, status, w as usize, t.context_muted());
         }
         Some(Columns(cols, height))

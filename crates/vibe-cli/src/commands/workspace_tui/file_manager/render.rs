@@ -250,7 +250,7 @@ impl FileManagerWidget {
                         continue;
                     }
                     let value = match (col, meta) {
-                        ("Name", _) => label.clone(),
+                        ("Name", _) => wrap::truncate_tail(&label, cw.into(), theme.tier()),
                         ("Size", _) if parent => lang.tr("UP-DIR", "НАВЕРХ").into(),
                         ("Size", _) if *dir => self
                             .dir_sizes
@@ -327,7 +327,11 @@ impl FileManagerWidget {
             buf.set_stringn(
                 area.x,
                 bar.y - 1,
-                wrap::display(&safe(&footer), theme.tier()),
+                wrap::truncate_head(
+                    &wrap::display(&safe(footer.trim_end()), theme.tier()),
+                    area.width.into(),
+                    theme.tier(),
+                ),
                 area.width as usize,
                 theme.status_bar(),
             );
