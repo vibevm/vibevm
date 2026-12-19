@@ -318,19 +318,22 @@ fn tree_row(
             spans.push(chip(format_mode(&repo.mode, lang), theme.ref_badge()));
             spans.push(Span::raw(format!(" {}", data::label(&repo.name))));
             if width >= 55 {
-                spans.push(Span::styled(
+                // Optional detail must fit as a whole, including its separator.
+                let mut used: usize = spans.iter().map(Span::width).sum();
+                for detail in [
                     format!(" · {}", data::label(&repo.channel_label)),
-                    theme.dim(),
-                ));
-                spans.push(Span::styled(
                     format!(" · {}", repo_metadata(repo, lang)),
-                    theme.dim(),
-                ));
-                if repo.via_default {
-                    spans.push(Span::styled(
-                        lang.tr(" (via default)", " (основная)"),
-                        theme.dim(),
-                    ));
+                    lang.tr(" (via default)", " (основная)").to_owned(),
+                ]
+                .into_iter()
+                .take(if repo.via_default { 3 } else { 2 })
+                {
+                    let span = Span::styled(detail, theme.dim());
+                    used += span.width();
+                    if used > usize::from(width) {
+                        break;
+                    }
+                    spans.push(span);
                 }
             }
         }
@@ -383,4 +386,22 @@ fn repo_metadata(repo: &data::Repo, lang: UiLang) -> String {
         repo.cached_generation
             .map_or_else(|| "—".into(), |n| n.to_string())
     )
+}
+
+#[test]
+fn spot_details_fit_without_partial_metadata() {
+    let mut state = TgState::default();
+    state.snapshot.unbound.push(data::Repo {
+        name: "demo".into(),
+        channel_label: "News channel".into(),
+        ..Default::default()
+    });
+    let node = NetworkNode::SpotRepo(None, 0);
+    for width in [55, 60, 64, 100] {
+        let spans = tree_row(&state, &node, width, &Theme::default(), UiLang::Ru);
+        assert!(spans.iter().map(Span::width).sum::<usize>() <= usize::from(width));
+        let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(text.contains("News channel"));
+        assert_eq!(text.contains("META"), width == 100);
+    }
 }
