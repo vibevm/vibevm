@@ -103,8 +103,26 @@ screen_tests! {
  branches,Branches,"vibe.branches/menu","F2","F2: actions";
  repos,Repos,"vibe.repos/filter","/","/: Filter";
  network,Network,"vibe.network/filter","/","/: Filter";
- contributions,Contribute,"vibe.contrib/filter","/","\n/ ";
  tree,Tree,"vibe.tree/sort","F2","F2 sort";
+}
+#[test]
+fn contributions() {
+    let (_dir, mut app) = fixture(Screen::Contribute);
+    assert!(!draw(&mut app).contains("\n/ "));
+    send(&mut app, "/");
+    assert!(captured(&app));
+    assert!(draw(&mut app).contains("\n/ |"));
+    send(&mut app, "Esc");
+    load(&mut app, &[("vibe.contrib/filter", "F12")]);
+    send(&mut app, "/");
+    assert!(!captured(&app));
+    send(&mut app, "F12");
+    assert!(captured(&app));
+    let after = draw(&mut app);
+    assert!(
+        after.contains("\nF12 |") && !after.contains("\n/ "),
+        "{after}"
+    );
 }
 #[test]
 fn worktrees() {
