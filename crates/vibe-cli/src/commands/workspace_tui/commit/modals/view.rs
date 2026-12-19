@@ -261,6 +261,8 @@ impl CommitScreenState {
                     enabled: true,
                 }]));
                 spec.buttons = vec![cancel, button(verb, false, enabled)];
+                // The text field owns focus; no button index is active.
+                spec.focused_button = spec.buttons.len();
                 spec.hint_entries = hint_entries(if filter {
                     l.tr(
                         "Enter: apply · Esc: clear",
