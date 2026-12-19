@@ -15,6 +15,7 @@ use wrap::display;
 pub(crate) mod activity;
 pub(crate) mod cursor;
 pub(crate) mod empty;
+pub(crate) mod focus;
 pub(crate) mod form;
 pub(crate) mod hint_bar;
 pub(crate) mod modal;

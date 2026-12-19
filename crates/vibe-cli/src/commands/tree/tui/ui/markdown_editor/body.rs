@@ -41,16 +41,19 @@ pub(super) fn pane(
     if area.is_empty() {
         return;
     }
+    let surface = theme.surface();
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
             buf[(x, y)].reset();
-            buf[(x, y)].set_style(theme.surface());
+            buf[(x, y)].set_style(surface);
         }
     }
     let source = mode == PreviewMode::Source;
     let reading = mode == PreviewMode::Reading;
     let digits = editor.line_count().to_string().len();
-    let gutter = if source {
+    let gutter = if editor.zen {
+        0
+    } else if source {
         (digits + 2).min(usize::from(area.width.saturating_sub(1)))
     } else {
         usize::from(editor.telegram_mode() && area.width > 2) * 2
@@ -284,6 +287,25 @@ pub(super) fn pane(
     } else {
         editor.scroll_row = if bounded { rows[start].source } else { start };
     }
+    let focus = (editor.zen_dim && theme.tier() != Tier::T0).then(|| {
+        let line = if reading {
+            rows[start].source
+        } else {
+            editor.cursor_row
+        };
+        let line = line.clamp(window_start, window_end - 1);
+        let content = |n: usize| lines[n - window_start].trim();
+        let boundary = |n: usize| {
+            let text = content(n);
+            text.is_empty()
+                || text.starts_with(['#', '>'])
+                || text.starts_with("- ")
+                || text.starts_with("* ")
+        };
+        editor.fences.block(line).unwrap_or_else(|| {
+            super::super::system::focus::paragraph(line, window_start..window_end, boundary)
+        })
+    });
     for (dy, row) in rows.iter().skip(start).take(height).enumerate() {
         let y = area.y + dy as u16;
         let issue =
@@ -333,6 +355,13 @@ pub(super) fn pane(
             for (dx, cell) in row.pixels.iter().take(width).enumerate() {
                 buf[(x + dx as u16, y)] = cell.clone();
             }
+        }
+        if focus.as_ref().is_some_and(|r| !r.contains(&row.source)) {
+            crate::commands::tree::tui::theme::focus::mute(
+                buf,
+                Rect::new(x, y, width as u16, 1),
+                theme,
+            );
         }
     }
     // A clipped first line starts mid-wrap: mark its continuation without hiding text.

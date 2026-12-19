@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
-use super::{EditorOutcome, KeyCode as K, KeyEvent, KeyModifiers as M, MarkdownEditor};
+use super::{
+    EditorOutcome, KeyCode, KeyCode as K, KeyEvent, KeyModifiers as M, MarkdownEditor, PreviewMode,
+};
 use crate::commands::tree::tui::{
     theme::Theme,
     ui::system::modal::{MenuItem, Modal, ModalBlock, ModalKind, ModalSpec},
@@ -50,6 +52,13 @@ const ACTIONS: &[(&str, &str, &str, K, M)] = &[
         M::NONE,
     ),
     (
+        "toggle.zen",
+        "Toggle Editor Zen",
+        "Режим дзен",
+        K::F(12),
+        M::NONE,
+    ),
+    (
         "width",
         "Toggle width",
         "Ширина колонки",
@@ -82,6 +91,7 @@ impl MarkdownEditor {
     }
 
     pub(super) fn overlay_key(&mut self, key: KeyEvent) -> Option<EditorOutcome> {
+        let count = ACTIONS.len() - usize::from(!self.file_session);
         match &mut self.overlay {
             Overlay::Closed => match key.code {
                 K::F(9) => self.overlay = Overlay::Actions(0),
@@ -92,12 +102,21 @@ impl MarkdownEditor {
             },
             Overlay::Actions(selected) => match key.code {
                 K::Esc | K::F(9) => self.overlay = Overlay::Closed,
-                K::Down => *selected = (*selected + 1) % ACTIONS.len(),
-                K::Up => *selected = (*selected + ACTIONS.len() - 1) % ACTIONS.len(),
+                K::Down => *selected = (*selected + 1) % count,
+                K::Up => *selected = (*selected + count - 1) % count,
                 K::Enter => {
-                    let (_, _, _, code, modifiers) = ACTIONS[*selected];
+                    let (_, _, _, code, modifiers) = ACTIONS
+                        .iter()
+                        .filter(|a| self.file_session || a.0 != "toggle.zen")
+                        .nth(*selected)
+                        .copied()
+                        .unwrap();
                     self.overlay = Overlay::Closed;
                     self.search.open = false;
+                    if code == K::F(12) {
+                        self.zen_requested = true;
+                        return Some(EditorOutcome::Keep);
+                    }
                     return Some(self.handle_key(KeyEvent::new(code, modifiers)));
                 }
                 _ => {}
@@ -150,6 +169,7 @@ impl MarkdownEditor {
         let title = self.lang.tr(" Actions ", " Действия ");
         let labels = ACTIONS
             .iter()
+            .filter(|a| self.file_session || a.0 != "toggle.zen")
             .map(|&(id, en, ru, code, mods)| {
                 let key = map.map_or_else(
                     || {
@@ -163,7 +183,18 @@ impl MarkdownEditor {
                     },
                     |map| shortcut(map, id),
                 );
-                (self.lang.tr(en, ru), format!("({key})"))
+                (
+                    format!(
+                        "{}{}",
+                        if id == "toggle.zen" && self.zen {
+                            "[x] "
+                        } else {
+                            ""
+                        },
+                        self.lang.tr(en, ru)
+                    ),
+                    format!("({key})"),
+                )
             })
             .collect::<Vec<_>>();
         let items = labels
@@ -223,5 +254,57 @@ mod tests {
             ed.handle_key(KeyEvent::new(K::Enter, M::NONE)),
             EditorOutcome::Accept(ed.value())
         );
+    }
+}
+
+impl MarkdownEditor {
+    pub(super) fn navigate_preview(&mut self, code: KeyCode) {
+        let page = usize::from(self.viewport_height);
+        self.preview_scroll = match code {
+            KeyCode::Up => self.preview_scroll.saturating_sub(1),
+            KeyCode::Down => self.preview_scroll.saturating_add(1),
+            KeyCode::PageUp => self.preview_scroll.saturating_sub(page),
+            KeyCode::PageDown => self.preview_scroll.saturating_add(page),
+            KeyCode::Home => 0,
+            // Rendering can wrap source lines, so its final clamp owns the bound.
+            KeyCode::End => usize::MAX,
+            _ => self.preview_scroll,
+        };
+    }
+
+    pub(super) fn ensure_visible(&mut self) {
+        if self.mode != PreviewMode::Source {
+            return;
+        }
+        let height = usize::from(self.viewport_height);
+        if self.cursor_row < self.scroll_row {
+            self.scroll_row = self.cursor_row;
+        } else if self.cursor_row >= self.scroll_row.saturating_add(height) {
+            self.scroll_row = self.cursor_row.saturating_sub(height - 1);
+        }
+    }
+}
+
+impl MarkdownEditor {
+    pub(crate) fn inner_ui(&self) -> bool {
+        self.search.open || !matches!(self.overlay, Overlay::Closed)
+    }
+    pub(crate) fn zen_view(
+        &mut self,
+        active: bool,
+        mode: super::PreviewMode,
+        preview: usize,
+        scroll: usize,
+    ) {
+        self.zen = active;
+        self.set_mode(mode);
+        self.preview_scroll = preview;
+        self.scroll_row = scroll;
+        self.mouse_cells.clear();
+        self.mouse_keys.clear();
+        self.mouse_scrolled = false;
+    }
+    pub(crate) fn reading_anchor(&self) -> usize {
+        self.preview_scroll
     }
 }

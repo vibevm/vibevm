@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Per-document writing measure; persisted defaults are read only at open time.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use super::MarkdownEditor;
@@ -30,6 +31,9 @@ pub(super) fn saved_defaults() -> (EditorWidthMode, u16) {
 
 impl MarkdownEditor {
     pub(super) fn width_key(&mut self, key: KeyEvent) -> bool {
+        if self.zen {
+            return false;
+        }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {

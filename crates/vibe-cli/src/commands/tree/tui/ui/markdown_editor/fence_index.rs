@@ -97,3 +97,18 @@ impl FenceStateIndex {
 #[cfg(test)]
 #[path = "w5_md_decor_tests.rs"]
 mod w5_md_decor_tests;
+
+impl FenceStateIndex {
+    pub(super) fn block(&self, line: usize) -> Option<std::ops::Range<usize>> {
+        let end = self.entries.partition_point(|&(n, _)| n <= line);
+        let &(n, state) = self.entries.get(end.checked_sub(1)?)?;
+        let i = if state.is_some() {
+            end - 1
+        } else if n == line {
+            end.checked_sub(2)?
+        } else {
+            return None;
+        };
+        Some(self.entries[i].0..self.entries.get(i + 1).map_or(usize::MAX, |v| v.0 + 1))
+    }
+}

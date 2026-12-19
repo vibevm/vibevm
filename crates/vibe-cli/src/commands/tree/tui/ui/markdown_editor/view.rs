@@ -52,7 +52,13 @@ impl MarkdownEditor {
         self.mouse_cells.clear();
         self.mouse_keys.clear();
         let measure = column(area, self.width_mode, self.column_width);
-        let header_rows = if area.height >= 10 { 2 } else { 1 };
+        let header_rows = if self.zen {
+            0
+        } else if area.height >= 10 {
+            2
+        } else {
+            1
+        };
         let footer_rows = area.height.saturating_sub(header_rows).min(
             if area.height >= 10
                 && self.telegram_mode()
@@ -68,6 +74,7 @@ impl MarkdownEditor {
                 1
             },
         );
+        let footer_rows = if self.zen { 0 } else { footer_rows };
         let body_height = area.height.saturating_sub(header_rows + footer_rows);
 
         let search_rows = u16::from(self.search.open && body_height > 1);
@@ -77,7 +84,9 @@ impl MarkdownEditor {
             buf[p].set_style(base);
         }
         let header = Rect::new(measure.x, area.y, measure.width, header_rows);
-        self.toolbar(header, buf, theme);
+        if !self.zen {
+            self.toolbar(header, buf, theme);
+        }
         let sheet = column(
             Rect::new(
                 area.x,
@@ -89,7 +98,11 @@ impl MarkdownEditor {
             self.column_width,
         );
         buf.set_style(sheet, theme.surface());
-        split::draw(self, sheet, buf, theme);
+        if self.zen {
+            body::draw(self, sheet, buf, theme);
+        } else {
+            split::draw(self, sheet, buf, theme);
+        }
         if search_rows > 0 {
             let editable = self.mode != PreviewMode::Reading;
             render_search_bar(

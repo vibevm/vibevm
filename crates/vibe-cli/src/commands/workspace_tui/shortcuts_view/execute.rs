@@ -57,6 +57,9 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
         ("vibe.prefs", "keyboard.assistant") if !app.is_selector() => {
             app.keyboard_modal = Some(KeyboardModal::assistant())
         }
+        ("vibe.editor" | "vibe.markdown.editor", "toggle.zen") => {
+            app.toggle_editor_zen(std::time::Instant::now())
+        }
         ("core", "zen") => app.toggle_mode(),
         ("core", "cache") => app.open_cache(),
         ("core", "search") => return apply(app, Effect::Search, true),

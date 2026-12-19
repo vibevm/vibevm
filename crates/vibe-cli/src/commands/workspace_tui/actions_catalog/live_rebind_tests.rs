@@ -275,3 +275,110 @@ fn captures() {
     }
     fs::write(dir.join("INDEX.md"), index).unwrap();
 }
+
+#[test]
+fn editor_zen_bindings_and_fallback() {
+    for (md, group, scope, index) in [
+        (false, "vibe.editor", &SCOPE_SOURCE_EDITOR, 9),
+        (true, "vibe.markdown.editor", &SCOPE_MARKDOWN_EDITOR, 10),
+    ] {
+        let (_dir, mut app) = fixture(Screen::Files);
+        let addr = ActionAddr::new(group, "toggle.zen").unwrap();
+        let b = &app.actions;
+        assert!(b.is_rebindable(&addr));
+        assert!(
+            b.keymap
+                .conflicts_for(
+                    &b.registry,
+                    scope,
+                    &vibe_actions::parse_chord("F12").unwrap(),
+                    Some(&addr)
+                )
+                .is_empty()
+        );
+        send(&mut app, "F12");
+        assert!(!app.editor_zen());
+        let path = app.root.join(if md { "notes.md" } else { "notes.txt" });
+        fs::write(&path, "hello").unwrap();
+        assert!(app.install_editor(ws::files_bridge::Origin::Files, path, None, md, false));
+        let action = format!("{group}/toggle.zen");
+        load(&mut app, &[(&action, "Alt+M")]);
+        send(&mut app, "F12");
+        assert!(!app.editor_zen());
+        send(&mut app, "Alt+M");
+        assert!(app.editor_zen());
+        assert!(draw(&mut app).contains("Esc or Alt+M"));
+        send(&mut app, "Esc");
+        app.user_keymap.unbind_all(&app.actions, &addr).unwrap();
+        for k in ["F12", "Alt+M"] {
+            send(&mut app, k);
+            assert!(!app.editor_zen());
+        }
+        for active in [false, true] {
+            send(&mut app, "F9");
+            let menu = draw(&mut app);
+            assert!(
+                menu.contains("Toggle Editor Zen") && menu.contains("(—)"),
+                "{menu}"
+            );
+            assert_eq!(menu.contains("[x] Toggle Editor Zen"), active);
+            for _ in 0..index {
+                send(&mut app, "Down");
+            }
+            send(&mut app, "Enter");
+            assert_eq!(app.editor_zen(), !active);
+        }
+    }
+}
+
+#[test]
+fn editor_zen_deadline_geometry_and_escape_stack() {
+    use std::time::{Duration, Instant};
+    for md in [false, true] {
+        for shell in [ws::ShellMode::Full, ws::ShellMode::FullScreen] {
+            let (_dir, mut app) = fixture(Screen::Files);
+            app.mode = shell;
+            let path = app.root.join(if md { "notes.md" } else { "notes.txt" });
+            fs::write(&path, "hello").unwrap();
+            assert!(app.install_editor(ws::files_bridge::Origin::Files, path, None, md, false));
+            if md {
+                send(&mut app, "F4");
+            }
+            let prefs = app.editor_prefs;
+            let now = Instant::now();
+            app.toggle_editor_zen(now);
+            for (w, x) in [(120, 21), (80, 1), (64, 0)] {
+                let text = ws::snapshot_headless(&mut app, w, 24, &[]).unwrap();
+                assert_eq!(
+                    text.lines().next().unwrap().find("hello"),
+                    Some(x),
+                    "{text}"
+                );
+            }
+            for ms in [1999, 2000, 2001] {
+                assert_eq!(
+                    app.expire_zen_hint(now + Duration::from_millis(ms)),
+                    ms == 2000
+                );
+            }
+            assert!(app.zen_deadline().is_none());
+            assert!(!draw(&mut app).contains("exit Zen"));
+            for k in ["F11", "F9", "Esc", "F7", "Esc", "F1", "Esc"] {
+                send(&mut app, k);
+                assert!(app.editor_zen(), "{k}");
+                assert_eq!(app.mode, shell);
+            }
+            send(&mut app, "Esc");
+            assert!(!app.editor_zen());
+            assert_eq!(app.mode, shell);
+            assert_eq!(app.editor_prefs, prefs);
+            if let ws::file_edit_session::SessionEditor::Markdown(e) =
+                &app.file_edit.as_ref().unwrap().editor
+            {
+                assert_eq!(e.mode(), crate::commands::tree::tui::ui::PreviewMode::Split);
+            }
+            send(&mut app, "Esc");
+            assert!(!app.file_edit_open());
+        }
+    }
+}

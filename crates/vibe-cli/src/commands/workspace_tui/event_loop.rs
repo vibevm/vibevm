@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! One terminal lifetime per foreground handoff.
 use super::{AppEvent, NavIntent, Screen, WorkspaceApp, shell};
 use anyhow::Result;
@@ -150,6 +151,9 @@ fn run_loop<W: Write>(
         if app.has_pending_syntax() {
             wait = wait.min(Duration::from_millis(4));
         }
+        if let Some(deadline) = app.zen_deadline() {
+            wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+        }
         if event::poll(wait)? {
             let mut batch = vec![event::read()?];
             while batch.len() < 64 && event::poll(Duration::ZERO)? {
@@ -170,6 +174,7 @@ fn run_loop<W: Write>(
         }
         dirty |= app.poll_syntax();
         let now = Instant::now();
+        dirty |= app.expire_zen_hint(now);
         if now >= next_tick {
             next_tick = now + tick_interval;
             dirty |= poll_tick(app);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Prepare the destination before committing a screen or changing shell mode.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
@@ -162,6 +163,9 @@ impl WorkspaceApp {
         Ok(())
     }
     pub(super) fn toggle_mode(&mut self) {
+        if self.editor_zen() {
+            return;
+        }
         self.mode = match self.mode {
             ShellMode::Full => ShellMode::FullScreen,
             ShellMode::FullScreen => ShellMode::Full,

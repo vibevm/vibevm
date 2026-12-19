@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Resolve a registered worktree without mutating it or the caller’s cwd.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
 pub(crate) use super::agent_switch::{admit_existing, target_dir};

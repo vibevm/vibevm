@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 fn text(line: &Line<'_>) -> String {

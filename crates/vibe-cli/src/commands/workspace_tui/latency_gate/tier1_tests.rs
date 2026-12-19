@@ -31,6 +31,48 @@ fn new_measured_terminal(cols: u16, rows: u16) -> Terminal<MeasuringBackend<Coun
     .unwrap()
 }
 
+#[test]
+fn file_editor_zen_frame_budgets() {
+    for md in [false, true] {
+        for zen in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join(if md { "notes.md" } else { "notes.txt" });
+            std::fs::write(&path, "hello\n\nworld").unwrap();
+            let mut app = WorkspaceApp::new(Screen::Files, None, root.path().into(), None, true);
+            assert!(app.install_editor(files_bridge::Origin::Files, path, None, md, false));
+            if zen {
+                app.toggle_editor_zen(std::time::Instant::now());
+            }
+            let mut terminal = new_measured_terminal(120, 36);
+            measure_frame(&mut terminal, &mut app);
+            for (kind, keys) in [
+                ("typing", [KeyCode::Char('x'), KeyCode::Backspace]),
+                ("cursor", [KeyCode::Right, KeyCode::Left]),
+            ] {
+                let mut times = Vec::new();
+                let mut bytes = Vec::new();
+                for key in keys.into_iter().cycle().take(40) {
+                    let event = Event::Key(KeyEvent::new(key, KeyModifiers::NONE));
+                    let frame = measure_event_and_frame(&mut terminal, &event, &mut app);
+                    assert!(frame.rendered);
+                    times.push(frame.elapsed.as_micros());
+                    bytes.push(frame.ansi_bytes);
+                }
+                times.sort();
+                bytes.sort();
+                eprintln!(
+                    "markdown={md} zen={zen} {kind}: p95 {} us, {} bytes",
+                    times[37], bytes[37]
+                );
+                assert!(bytes[37] <= 600, "{bytes:?}");
+                if !cfg!(debug_assertions) {
+                    assert!(times[37] <= 8000);
+                }
+            }
+        }
+    }
+}
+
 fn release_down() -> Event {
     Event::Key(KeyEvent::new_with_kind(
         KeyCode::Down,

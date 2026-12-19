@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Selection is a purpose, independent of the current screen or its chrome.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;

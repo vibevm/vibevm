@@ -11,6 +11,7 @@ use crate::commands::tree::tui::ui::{
 };
 pub(super) mod history;
 mod markdown_keys;
+mod zen;
 use SessionEditor::*;
 use anyhow::ensure;
 pub(super) enum SessionEditor {
@@ -34,6 +35,7 @@ pub(super) struct FileEditSession {
     md_trailing_eol: &'static str,
     prompt: Option<usize>,
     buttons: [Rect; 3],
+    zen: Option<zen::EditorZenState>,
     notice: String,
 }
 impl FileEditSession {
@@ -66,6 +68,7 @@ impl FileEditSession {
             let config =
                 MarkdownEditorConfig::document(path.display().to_string(), lang).with_base_dir(dir);
             let mut editor = MarkdownEditor::with_config(&text, config);
+            editor.file_session = true;
             editor.set_reading_locked(info.roundtrip_lossy);
             editor.width_mode = crate::commands::tree::tui::ui::EditorWidthMode::FitToScreen;
             (Markdown(Box::new(editor)), snapshot, info, eol, trailing)
@@ -95,6 +98,7 @@ impl FileEditSession {
             md_encoding,
             md_eol,
             md_trailing_eol,
+            zen: None,
             notice,
             prompt: None,
             buttons: Default::default(),
@@ -310,6 +314,12 @@ impl WorkspaceApp {
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
+        if let Some(toggle) = s.zen_key(&event) {
+            if toggle {
+                self.toggle_editor_zen(std::time::Instant::now());
+            }
+            return;
+        }
         let closing = s.prompt.is_some();
         let before_rev = s.editor.revision();
         let outcome = s.input(&event, &self.theme, self.user_keymap.effective_keymap());
@@ -322,7 +332,8 @@ impl WorkspaceApp {
         if s.editor.revision() != before_rev {
             self.edit_locations.record(s.location());
         }
-        if let Source(ed) = &s.editor
+        if s.zen.is_none()
+            && let Source(ed) = &s.editor
             && ed.minimap_visible() != self.editor_prefs.minimap_visible
         {
             self.editor_prefs.minimap_visible = ed.minimap_visible();
@@ -341,6 +352,10 @@ impl WorkspaceApp {
             let _ = out.write_all(seq.as_bytes()).and_then(|_| out.flush());
         }
         match outcome {
+            Outcome::ToggleZen => {
+                self.toggle_editor_zen(std::time::Instant::now());
+                return;
+            }
             Outcome::Save => {
                 if let Err(err) = s.save(busy, self.history_sink.as_ref(), self.lang) {
                     s.notice = err.to_string();
@@ -385,6 +400,19 @@ impl WorkspaceApp {
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
         let Some(s) = &mut self.file_edit else { return };
         let t = &self.theme;
+        let area = area.intersection(buf.area);
+        if area.is_empty() {
+            return;
+        }
+        let outer = area;
+        let area = s.zen_area(
+            area,
+            buf,
+            t,
+            self.lang,
+            self.editor_prefs,
+            self.user_keymap.effective_keymap(),
+        );
         match &mut s.editor {
             Source(e) => {
                 e.set_lang(self.lang);
@@ -397,6 +425,7 @@ impl WorkspaceApp {
                 e.render_with_keymap(area, buf, t, Some(self.user_keymap.effective_keymap()))
             }
         }
+        let area = outer;
         if !s.notice.is_empty() && !area.is_empty() {
             buf.set_stringn(area.x, area.y, &s.notice, area.width as usize, t.panel());
         }
@@ -406,192 +435,7 @@ impl WorkspaceApp {
     }
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use file_manager::FileManagerAction as A;
-    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
-    #[test]
-    fn polish_01_file_edit_fits_screen_and_bounds_split_header_while_keeping_status_path()
-    -> Result<()> {
-        for name in [
-            "README.md",
-            "very_long_filename_exceeding_split_column_width_limit_here.md",
-        ] {
-            let tmp = tempfile::tempdir()?;
-            let root = tmp.path().to_owned();
-            let path = root.join(name);
-            fs::write(&path, "# Title")?;
-            let mut a = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
-            a.theme = crate::commands::tree::tui::theme::Theme::new(
-                crate::commands::tree::tui::theme::PaletteName::MisanthropicDark,
-                crate::commands::tree::tui::theme::Tier::T3,
-            );
-            a.files.visible_probe_requests(&mut a.prober);
-            a.files.apply_probe_updates(
-                dir_prober::ProbeOwner::FilesLeft,
-                dir_prober::Update::Files(vec![(path, false)], false),
-            );
-            let f4 = Event::Key(KeyEvent::new(K::F(4), M::NONE));
-            let _ = shell::handle(&f4, &mut a)?;
-            let _ = shell::handle(&f4, &mut a)?;
-            let area = Rect::new(0, 0, 100, 16);
-            let mut b = Buffer::empty(area);
-            a.draw_edit(area, &mut b);
-            let row = |y| (0..100).map(|x| b[(x, y)].symbol()).collect::<String>();
-            assert_eq!(b[(0, 2)].symbol(), "╔");
-            assert_eq!(b[(99, 2)].symbol(), "╗");
-            assert_eq!(b[(50, 2)].symbol(), "╦");
-            assert!(row(2).starts_with(&format!("╔═ {}", &name[..9])));
-            assert_eq!(
-                row(2)
-                    .split_once('╦')
-                    .unwrap()
-                    .1
-                    .trim_matches(['═', '╗', ' ']),
-                "Preview"
-            );
-            assert!(row(14).contains(root.file_name().unwrap().to_str().unwrap()));
-        }
-        Ok(())
-    }
-    #[test]
-    fn save_and_close_rechecks_pending_and_existing_targets() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
-        let root = tmp.path().to_owned();
-        let path = root.join("new.MARKDOWN");
-        let mut a = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
-        let key = |k| Event::Key(KeyEvent::new(k, M::NONE));
-        let _ = a.open_editor(Origin::Files, path.clone(), None);
-        a.edit_event(&key(K::Char('x')), false);
-        a.edit_event(&key(K::Esc), false);
-        a.edit_event(&key(K::Char('s')), true);
-        assert!(a.file_edit_is_dirty() && !path.exists());
-        fs::write(&path, "external")?;
-        a.edit_event(&key(K::F(2)), false);
-        assert!(a.file_edit_is_dirty());
-        assert_eq!(fs::read_to_string(&path)?, "external");
-        fs::remove_file(&path)?;
-        a.edit_event(&key(K::F(10)), false);
-        a.edit_event(&key(K::Char('s')), false);
-        assert!(!a.file_edit_open());
-        assert_eq!(fs::read_to_string(&path)?, "x");
-        fs::write(&path, "\u{feff}one\r\ntwo")?;
-        let _ = a.open_editor(Origin::Files, path.clone(), Some(2));
-        for k in [K::End, K::Char('!'), K::F(2)] {
-            a.edit_event(&key(k), false);
-        }
-        assert_eq!(fs::read_to_string(&path)?, "\u{feff}one\r\ntwo!");
-        fs::write(&path, "changed")?;
-        a.edit_event(&key(K::Char('?')), false);
-        a.edit_event(&key(K::F(2)), false);
-        assert!(a.file_edit_is_dirty());
-        assert_eq!(fs::read_to_string(&path)?, "changed");
-        #[cfg(unix)]
-        {
-            let link = root.join("link");
-            std::os::unix::fs::symlink(&root, &link)?;
-            assert!(write_printwd_file(&link.join("pwd"), &root).is_err());
-        }
-        Ok(())
-    }
-    #[test]
-    fn f4_on_markdown_opens_builtin_editor_saves_atomically_and_guards_dirty_close() -> Result<()> {
-        let (l, r) = (tempfile::tempdir()?, tempfile::tempdir()?);
-        let (left, right) = (l.path().to_owned(), r.path().to_owned());
-        let path = left.join("notes.md");
-        let initial = "# Title\r\nbody\r\n";
-        let saved = "# Title!\r\nbody\r\n";
-        fs::write(&path, initial)?;
-        let mut a = WorkspaceApp::new(Screen::Files, None, left.clone(), None, true);
-        a.files =
-            FileManagerWidget::new(FileManagerMode::DualPane, left.clone(), Some(right.clone()));
-        a.files.visible_probe_requests(&mut a.prober);
-        a.files.apply_probe_updates(
-            dir_prober::ProbeOwner::FilesLeft,
-            dir_prober::Update::Files(vec![(path.clone(), false)], false),
-        );
-        let key = |k| Event::Key(KeyEvent::new(k, M::NONE));
-        let ctrl = |c| Event::Key(KeyEvent::new(K::Char(c), M::CONTROL));
-        let f4 = key(K::F(4));
-        assert!(matches!(shell::handle(&f4, &mut a)?, Control::Changed));
-        assert!(a.file_edit_open());
-        let _ = shell::handle(&key(K::Esc), &mut a)?;
-        a.files.set_prefer_external_md(true);
-        let _ = shell::handle(&f4, &mut a)?;
-        assert!(matches!(a.foreground.take(),Some(ForegroundRequest::Editor(p)) if p==path));
-        a.files.set_prefer_external_md(false);
-        for e in [f4, key(K::End), key(K::Char('!'))] {
-            let _ = shell::handle(&e, &mut a)?;
-        }
-        a.edit_event(&key(K::F(2)), true);
-        assert!(a.file_edit_is_dirty());
-        assert_eq!(fs::read_to_string(&path)?, initial);
-        let _ = shell::handle(&key(K::F(2)), &mut a)?;
-        assert!(a.file_edit_open() && !a.file_edit_is_dirty());
-        assert_eq!(fs::read_to_string(&path)?, saved);
-        let _ = shell::handle(&Event::Paste("line1\r\nline2".into()), &mut a)?;
-        for e in [key(K::F(1)), ctrl('p')] {
-            let _ = shell::handle(&e, &mut a)?;
-            assert!(a.navigation_open());
-            let _ = shell::handle(&key(K::Esc), &mut a)?;
-        }
-        let _ = shell::handle(&key(K::F(10)), &mut a)?;
-        assert_eq!(a.file_edit.as_ref().unwrap().prompt, Some(2));
-        let _ = shell::handle(&key(K::Enter), &mut a)?;
-        assert!(a.file_edit_is_dirty());
-        for k in [K::F(10), K::Left, K::Enter] {
-            let _ = shell::handle(&key(k), &mut a)?;
-        }
-        assert!(!a.file_edit_open());
-        assert_eq!(fs::read_to_string(&path)?, saved);
-        for e in [key(K::F(9)), key(K::Esc), key(K::Tab), ctrl('o')] {
-            let _ = shell::handle(&e, &mut a)?;
-            assert_eq!(a.active, Screen::Files);
-        }
-        assert_eq!(a.active_files_cwd(), right);
-        assert!(matches!(a.foreground.take(),Some(ForegroundRequest::Subshell(p)) if p==right));
-        let out = left.join("pwd");
-        write_printwd_file(&out, &a.active_files_cwd())?;
-        assert_eq!(fs::read_to_string(&out)?, format!("{}\n", right.display()));
-        #[cfg(unix)]
-        {
-            let link = left.join("link");
-            std::os::unix::fs::symlink(&out, &link)?;
-            assert!(write_printwd_file(&link, &left).is_err());
-        }
-        a.active = Screen::Worktrees;
-        a.worktree_prefs.right_pane_visible = true;
-        a.worktrees.seed_test_checkout(left.clone());
-        let area = Rect::new(0, 0, 120, 36);
-        shell::draw(area, &mut Buffer::empty(area), &mut a);
-        a.set_embedded_focus(true);
-        assert!(a.embedded_focused());
-        let _ = a.dispatch_file_action_with(Origin::Embedded, Some(A::EditFile(path, None)), false);
-        assert!(a.file_edit_open());
-        let _ = shell::handle(&key(K::F(10)), &mut a)?;
-        assert!(!a.file_edit_open() && a.embedded_focused() && a.active == Screen::Worktrees);
-        let new = left.join("new.md");
-        for busy in [true, false] {
-            if !busy {
-                a.purpose = Purpose::SelectWorktree {
-                    originating_common: left.join(".git"),
-                    selected: None,
-                };
-            }
-            for origin in [Origin::Files, Origin::Embedded] {
-                for action in [
-                    A::EditFile(new.clone(), None),
-                    A::RunExternalEditor(new.clone()),
-                ] {
-                    let _ = a.dispatch_file_action_with(origin, Some(action), busy);
-                    assert!(!a.file_edit_open() && !new.exists() && a.foreground.is_none());
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
+mod tests;
 #[cfg(test)]
 #[path = "w6_session_nav_encoding_tests.rs"]
 mod w6_session_nav_encoding_tests;

@@ -129,6 +129,10 @@ pub struct MarkdownEditor {
     selection_anchor: Option<Pos>,
     clipboard: String,
     osc52_outbox: Option<String>,
+    pub(crate) file_session: bool,
+    pub(crate) zen_requested: bool,
+    pub(crate) zen: bool,
+    pub(crate) zen_dim: bool,
     overlay: menu::Overlay,
     search: search::SearchBar,
 }
@@ -182,6 +186,10 @@ impl MarkdownEditor {
             selection_anchor: None,
             clipboard: String::new(),
             osc52_outbox: None,
+            file_session: false,
+            zen_requested: false,
+            zen: false,
+            zen_dim: false,
             overlay: Default::default(),
             search: Default::default(),
         };
@@ -201,7 +209,7 @@ impl MarkdownEditor {
         self.refreshed_revision = Some(self.revision);
     }
 
-    fn line_count(&self) -> usize {
+    pub(crate) fn line_count(&self) -> usize {
         self.doc.len_lines()
     }
     fn line_text(&self, row: usize) -> String {
@@ -249,6 +257,9 @@ impl MarkdownEditor {
     }
 
     fn set_mode(&mut self, mode: PreviewMode) {
+        if self.zen && mode == PreviewMode::Split {
+            return;
+        }
         self.mode = if self.reading_locked {
             PreviewMode::Reading
         } else {
@@ -546,32 +557,6 @@ impl MarkdownEditor {
         }
         self.ensure_visible();
         EditorOutcome::Keep
-    }
-
-    fn navigate_preview(&mut self, code: KeyCode) {
-        let page = usize::from(self.viewport_height);
-        self.preview_scroll = match code {
-            KeyCode::Up => self.preview_scroll.saturating_sub(1),
-            KeyCode::Down => self.preview_scroll.saturating_add(1),
-            KeyCode::PageUp => self.preview_scroll.saturating_sub(page),
-            KeyCode::PageDown => self.preview_scroll.saturating_add(page),
-            KeyCode::Home => 0,
-            // Rendering can wrap source lines, so its final clamp owns the bound.
-            KeyCode::End => usize::MAX,
-            _ => self.preview_scroll,
-        };
-    }
-
-    fn ensure_visible(&mut self) {
-        if self.mode != PreviewMode::Source {
-            return;
-        }
-        let height = usize::from(self.viewport_height);
-        if self.cursor_row < self.scroll_row {
-            self.scroll_row = self.cursor_row;
-        } else if self.cursor_row >= self.scroll_row.saturating_add(height) {
-            self.scroll_row = self.cursor_row.saturating_sub(height - 1);
-        }
     }
 }
 

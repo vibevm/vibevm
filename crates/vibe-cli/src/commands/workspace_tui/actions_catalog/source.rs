@@ -126,6 +126,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         );
     }
     rows! {b,SCOPE_SOURCE_EDITOR,"vibe.editor";
+        "toggle.zen","Toggle Editor Zen","Переключить дзен-режим редактора","F12",Safe;
     "menu","Actions menu","Меню действий","F9",Safe;
     "back","Navigate back","Назад","Alt+Left",Safe;
     "forward","Navigate forward","Вперёд","Alt+Right",Safe;

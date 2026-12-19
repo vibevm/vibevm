@@ -116,6 +116,10 @@ impl SourceEditor {
             let status = truncate_left(&status, area.width.into(), theme.tier());
             row(buf, area, body.bottom(), &status, theme.panel());
         }
+        self.draw_prompt(body, buf, theme)
+    }
+    pub(super) fn draw_prompt(&self, area: Rect, buf: &mut Buffer, theme: &Theme) -> Rect {
+        let mut body = area;
         if body.height > 0 {
             match &self.overlay {
                 Some(SourceOverlay::Find {
@@ -179,6 +183,7 @@ impl SourceEditor {
             "forward",
             "last.edit.location",
             "toggle.wrap",
+            "toggle.zen",
             "toggle.minimap",
         ];
         let rows: Vec<_> = MENU
@@ -189,7 +194,15 @@ impl SourceEditor {
                 if let Some((title, keys)) = text.split_once(" (")
                     && let Some(name) = names.get(i)
                 {
-                    format!("{title} ({})", label(name, keys.trim_end_matches(')')))
+                    format!(
+                        "{}{title} ({})",
+                        if *name == "toggle.zen" && self.zen {
+                            "[x] "
+                        } else {
+                            ""
+                        },
+                        label(name, keys.trim_end_matches(')'))
+                    )
                 } else {
                     text.to_string()
                 }
@@ -272,26 +285,6 @@ fn choices(
     );
 }
 
-fn line_unit(lang: UiLang, n: usize) -> &'static str {
-    if matches!(lang, UiLang::En) {
-        return if n == 1 { "line" } else { "lines" };
-    }
-    match (n % 100, n % 10) {
-        (11..=14, _) => "строк",
-        (_, 1) => "строка",
-        (_, 2..=4) => "строки",
-        _ => "строк",
-    }
-}
-
-#[test]
-fn russian_line_units() {
-    assert_eq!(
-        [1, 2, 5, 11, 21].map(|n| line_unit(UiLang::Ru, n)),
-        ["строка", "строки", "строк", "строк", "строка"]
-    );
-}
-
 pub(super) fn fill_gaps(area: Rect, buf: &mut Buffer, theme: &Theme) {
     if let Some(bg) = theme.surface().bg {
         for y in area.y..area.bottom() {
@@ -307,7 +300,7 @@ pub(super) fn fill_gaps(area: Rect, buf: &mut Buffer, theme: &Theme) {
 
 use super::super::source_editor_syntax::{SOURCE_SYNTAX_ACTIONS, SourceSyntaxActionMeta};
 const LANG: &SourceSyntaxActionMeta = &SOURCE_SYNTAX_ACTIONS[0];
-const MENU: [(&str, &str, K, M); 11] = [
+const MENU: [(&str, &str, K, M); 12] = [
     (
         "Save (F2 / Ctrl+S)",
         "Сохранить (F2 / Ctrl+S)",
@@ -356,6 +349,12 @@ const MENU: [(&str, &str, K, M); 11] = [
         "Перенос строк (Alt+Z)",
         K::Char('z'),
         M::ALT,
+    ),
+    (
+        "Toggle Editor Zen (F12)",
+        "Режим дзен (F12)",
+        K::F(12),
+        M::NONE,
     ),
     ("Minimap (Alt+V)", "Минимап (Alt+V)", K::Char('v'), M::ALT),
     (LANG.name_en, LANG.name_ru, K::Null, M::NONE),
@@ -497,6 +496,9 @@ impl SourceEditor {
                 K::Down => *selected = (*selected + 1) % MENU.len(),
                 K::Enter => {
                     let (_, _, code, mods) = MENU[*selected];
+                    if code == K::F(12) {
+                        return ToggleZen;
+                    }
                     if code == K::Null {
                         self.overlay = Some(SourceOverlay::LanguagePicker { selected: 0 });
                         return Keep;

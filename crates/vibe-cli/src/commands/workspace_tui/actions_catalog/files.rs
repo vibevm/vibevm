@@ -63,6 +63,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "quit", "Exit Files", "Выйти из файлов", "F10,q", Safe;
     }
     rows! {b,SCOPE_MARKDOWN_EDITOR,"vibe.markdown.editor";
+        "toggle.zen","Toggle Editor Zen","Переключить дзен-режим редактора","F12",Safe;
         "back", "Navigate back", "Назад", "Alt+Left", Safe;
         "forward", "Navigate forward", "Вперёд", "Alt+Right", Safe;
         "last", "Last edit location", "Последняя правка", "Alt+E", Safe;

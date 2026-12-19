@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::style::{Color, Modifier};
 
 use crate::commands::tree::tui::settings::{KEY_SYNTAX_THEME, build_schema};
@@ -60,7 +61,7 @@ fn syntax_theme_ids_round_trip_and_default_to_flat_vibrant() {
         entry.default.as_ref().and_then(toml::Value::as_str),
         Some("flat-vibrant")
     );
-    assert_eq!(schema.len(), 29);
+    assert_eq!(schema.len(), 30);
 }
 
 #[test]

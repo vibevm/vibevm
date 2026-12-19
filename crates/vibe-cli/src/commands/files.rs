@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! CLI entry points resolve launch preferences before requiring a repository or terminal.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{

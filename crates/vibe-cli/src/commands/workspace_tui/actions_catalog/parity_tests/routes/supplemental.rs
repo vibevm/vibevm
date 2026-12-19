@@ -44,6 +44,7 @@ keyboard.probe t
 [editor.source vibe.editor]
 close Ctrl+W,F10
 menu F9
+toggle.zen F12
 back Alt+Left
 forward Alt+Right
 [editor.markdown vibe.markdown.editor]
@@ -54,6 +55,7 @@ goto Ctrl+G
 find F7,Ctrl+F
 save F2,Ctrl+S
 menu F9
+toggle.zen F12
 view F3,Ctrl+E
 split F4,Alt+P
 telegram Alt+T

@@ -12,6 +12,7 @@ use crate::commands::{
 
 pub struct WorkspaceActionCtx {
     pub screen: Screen,
+    pub editor_zen: bool,
     pub in_source_editor: bool,
     pub in_markdown_editor: bool,
     pub is_selector: bool,
@@ -30,6 +31,7 @@ impl WorkspaceActionCtx {
         let source = matches!(app.file_edit.as_ref().map(|f| &f.editor), Some(Source(_)));
         Self {
             screen: app.active,
+            editor_zen: app.editor_zen(),
             in_source_editor: source,
             in_markdown_editor: !source && app.file_edit_open(),
             is_selector: app.is_selector(),
@@ -111,6 +113,12 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
                 "Сначала откройте файл в этом редакторе",
             )
         };
+    }
+    if c.editor_zen && id == "zen" {
+        return disabled(
+            "Exit Editor Zen first",
+            "Сначала выйдите из дзен-режима редактора",
+        );
     }
     if editor && !matches!(id, "search" | "zen") {
         return disabled("Close the editor first", "Сначала закройте редактор");

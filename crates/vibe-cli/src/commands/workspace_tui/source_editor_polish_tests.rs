@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ropey::Rope;

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe tree` — the deterministic spec-tree analyzer (PROP-036).
 //!
 //! Read-only: joins the lockfile graph, the committed boot artifacts, and the

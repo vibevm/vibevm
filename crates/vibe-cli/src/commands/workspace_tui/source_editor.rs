@@ -21,6 +21,7 @@ mod chrome;
 pub(super) enum SourceEditorOutcome {
     Keep,
     Save,
+    ToggleZen,
     PromptDiscard,
     Cancel,
     NavigateBack,
@@ -51,20 +52,21 @@ pub(super) enum SourceOverlay {
 }
 pub(super) struct SourceEditor {
     pub(super) widget: TextEditorWidget,
+    pub(super) zen: bool,
     title: String,
     pub(super) lang: UiLang,
     prefs: EditorPrefs,
     pub(super) plain_only: bool,
-    minimap_style: MinimapStyle,
-    minimap_width: MinimapWidth,
-    minimap_visible: bool,
+    pub(super) minimap_style: MinimapStyle,
+    pub(super) minimap_width: MinimapWidth,
+    pub(super) minimap_visible: bool,
     pub(super) overlay: Option<SourceOverlay>,
     osc52: Option<String>,
     pub(super) last_minimap_rect: Rect,
     capabilities: MinimapCapabilities,
     last_match: Option<usize>,
     pending_nav_checkpoint: Option<EditorPosition>,
-    viewport_restored: bool,
+    pub(super) viewport_restored: bool,
     key_hits: Vec<(Rect, KeyEvent)>,
     pub(super) last_body_rect: Rect,
     dragging_text: bool,
@@ -126,6 +128,7 @@ impl SourceEditor {
             widget.set_clipboard_mode(ClipboardMode::Osc52);
         }
         let mut ed = Self {
+            zen: false,
             widget,
             title,
             lang,
@@ -282,6 +285,14 @@ impl SourceEditor {
             return self.overlay_key(overlay, key);
         }
         match name {
+            Some("toggle.zen") => {
+                return if key.kind == KeyEventKind::Press {
+                    ToggleZen
+                } else {
+                    Keep
+                };
+            }
+            Some("toggle.wrap" | "toggle.minimap") if self.zen => return Keep,
             Some("menu") => {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
@@ -482,29 +493,40 @@ impl SourceEditor {
         if area.is_empty() {
             return;
         }
-        let body = self.draw_chrome(area, buf, theme, label);
-        self.capabilities = MinimapCapabilities {
-            area_width: area.width,
-            supports_braille: true,
-            tier: theme.tier(),
+        let body = if self.zen {
+            self.draw_prompt(area, buf, theme)
+        } else {
+            self.draw_chrome(area, buf, theme, label)
         };
-        let margin = self.margin();
-        let width = margin.width(theme).min(body.width);
-        let first_frame = self.last_minimap_rect.height == 0;
-        self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
-        self.widget.set_right_margin(Box::new(margin));
-        let resized = self.last_body_rect.height != body.height;
-        self.last_body_rect = body;
-        if resized && !self.search_hit_lines.is_empty() {
-            self.sync_search_markers();
+        if !self.zen {
+            self.capabilities = MinimapCapabilities {
+                area_width: area.width,
+                supports_braille: true,
+                tier: theme.tier(),
+            };
+            let margin = self.margin();
+            let width = margin.width(theme).min(body.width);
+            let first_frame = self.last_minimap_rect.height == 0;
+            self.last_minimap_rect = Rect::new(body.right() - width, body.y, width, body.height);
+            self.widget.set_right_margin(Box::new(margin));
+            let resized = self.last_body_rect.height != body.height;
+            self.last_body_rect = body;
+            if resized && !self.search_hit_lines.is_empty() {
+                self.sync_search_markers();
+            }
+            if first_frame && !self.viewport_restored {
+                self.reveal_cursor();
+            }
+            self.viewport_restored = false;
+        } else {
+            self.last_minimap_rect = Rect::default();
+            self.last_body_rect = body;
         }
-        if first_frame && !self.viewport_restored {
-            self.reveal_cursor();
-        }
-        self.viewport_restored = false;
         self.widget.draw(body, theme, buf);
         self.sync_syntax_viewport();
-        chrome::fill_gaps(area, buf, theme);
+        if !self.zen {
+            chrome::fill_gaps(area, buf, theme);
+        }
         if let Some(SourceOverlay::Menu { selected }) = self.overlay {
             self.draw_menu(area, buf, theme, selected, label);
         } else if let Some(SourceOverlay::LanguagePicker { selected }) = self.overlay {
@@ -512,78 +534,8 @@ impl SourceEditor {
         }
     }
 }
-use super::{Event, file_edit_session::SessionEditor};
-use crate::commands::tree::tui::ui::EditorOutcome;
-impl SessionEditor {
-    pub(super) fn is_dirty(&self) -> bool {
-        match self {
-            Self::Source(e) => e.is_dirty(),
-            Self::Markdown(e) => e.is_dirty(),
-        }
-    }
-    pub(super) fn take_osc52_sequence(&mut self) -> Option<String> {
-        match self {
-            Self::Source(e) => e.take_osc52_sequence(),
-            Self::Markdown(e) => e.take_osc52_sequence(),
-        }
-    }
-    pub(super) fn revision(&self) -> u64 {
-        match self {
-            Self::Source(e) => e.revision(),
-            Self::Markdown(e) => e.revision(),
-        }
-    }
-    pub(super) fn restore_position(&mut self, pos: EditorPosition) {
-        match self {
-            Self::Source(e) => e.restore_position(pos),
-            Self::Markdown(e) => e.restore_position(pos),
-        }
-    }
-    pub(super) fn take_nav_checkpoint(&mut self) -> Option<EditorPosition> {
-        match self {
-            Self::Source(e) => e.take_nav_checkpoint(),
-            Self::Markdown(e) => e.take_nav_checkpoint(),
-        }
-    }
-    pub(super) fn input(
-        &mut self,
-        event: &Event,
-        theme: &Theme,
-        map: &vibe_actions::Keymap,
-    ) -> SourceEditorOutcome {
-        match self {
-            Self::Source(e) => match event {
-                Event::Key(k) => e.handle_mapped_key(*k, Some(map)),
-                Event::Mouse(m) => e.handle_mouse(*m, theme),
-                Event::Paste(text) => {
-                    e.handle_paste(text);
-                    Keep
-                }
-                _ => Keep,
-            },
-            Self::Markdown(e) => {
-                let outcome = match event {
-                    Event::Key(k) => e.handle_key(*k),
-                    Event::Mouse(m) => e.handle_mouse(*m),
-                    Event::Paste(text) => {
-                        e.handle_paste(text);
-                        return Keep;
-                    }
-                    _ => return Keep,
-                };
-                match outcome {
-                    EditorOutcome::Accept(_) => Save,
-                    EditorOutcome::Cancel => Cancel,
-                    EditorOutcome::PromptDiscard => PromptDiscard,
-                    EditorOutcome::NavigateBack => NavigateBack,
-                    EditorOutcome::NavigateForward => NavigateForward,
-                    EditorOutcome::NavigateLastEdit => NavigateLastEdit,
-                    EditorOutcome::Keep => Keep,
-                }
-            }
-        }
-    }
-}
+#[path = "source_editor_session.rs"]
+mod session;
 #[cfg(test)]
 #[path = "source_editor_tests.rs"]
 mod source_editor_tests;
@@ -595,3 +547,22 @@ mod source_editor_polish_tests;
 #[cfg(test)]
 #[path = "w2_editor_fixes_tests.rs"]
 mod w2_editor_fixes_tests;
+fn line_unit(lang: UiLang, n: usize) -> &'static str {
+    if matches!(lang, UiLang::En) {
+        return if n == 1 { "line" } else { "lines" };
+    }
+    match (n % 100, n % 10) {
+        (11..=14, _) => "строк",
+        (_, 1) => "строка",
+        (_, 2..=4) => "строки",
+        _ => "строк",
+    }
+}
+
+#[test]
+fn russian_line_units() {
+    assert_eq!(
+        [1, 2, 5, 11, 21].map(|n| line_unit(UiLang::Ru, n)),
+        ["строка", "строки", "строк", "строк", "строка"]
+    );
+}

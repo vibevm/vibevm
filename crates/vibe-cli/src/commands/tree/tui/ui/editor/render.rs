@@ -36,6 +36,21 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
     w.page_size = height.into();
     let sel = w.selections.primary();
     let (line, col) = w.doc.line_col(sel.head);
+    let focus = (w.zen_dim && theme.tier() != Tier::T0).then(|| {
+        let h = usize::from(height);
+        super::super::system::focus::paragraph(
+            line,
+            line.saturating_sub(h)..(line + h + 1).min(total),
+            |n| {
+                w.doc
+                    .rope()
+                    .line(n)
+                    .chars()
+                    .take(usize::from(text.width) + 1)
+                    .all(char::is_whitespace)
+            },
+        )
+    });
     // Clear only our pane, including blank gutters, continuations and space below EOF.
     let surface = w.surface_fill.then(|| theme.surface());
     for y in area.y..area.bottom() {
@@ -141,6 +156,13 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
                 selected,
                 theme,
             );
+            if focus.as_ref().is_some_and(|r| !r.contains(&index)) {
+                crate::commands::tree::tui::theme::focus::mute(
+                    buf,
+                    Rect::new(text.x, y, text.width, 1),
+                    theme,
+                );
+            }
             if let Some((r, x)) = cursor
                 && r == sub
                 && x >= left

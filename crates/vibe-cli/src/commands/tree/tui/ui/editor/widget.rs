@@ -35,6 +35,7 @@ pub(crate) struct TextEditorWidget {
     pub(super) scroll_top: usize,
     pub(super) scroll_left: u16,
     pub(super) page_size: usize,
+    pub(crate) zen_dim: bool,
     pub(super) show_gutter: bool,
     pub(super) show_right_margin: bool,
     pub(super) show_status_bar: bool,
@@ -76,6 +77,7 @@ impl TextEditorWidget {
             scroll_top: 0,
             scroll_left: 0,
             page_size: 20,
+            zen_dim: false,
             show_gutter: true,
             show_right_margin: true,
             show_status_bar: true,
@@ -550,5 +552,29 @@ impl TextEditorWidget {
         self.preferred_col = None;
         self.tracked_version = self.doc.version();
         EditorAction::Edited(delta)
+    }
+}
+
+impl TextEditorWidget {
+    pub(crate) fn display_state(&self) -> ([bool; 3], WrapMode, usize, u16) {
+        (
+            [
+                self.show_gutter,
+                self.show_right_margin,
+                self.show_status_bar,
+            ],
+            self.wrap_mode,
+            self.scroll_subrow,
+            self.scroll_left,
+        )
+    }
+    pub(crate) fn restore_display(
+        &mut self,
+        ([g, r, s], wrap, sub, left): ([bool; 3], WrapMode, usize, u16),
+    ) {
+        self.set_chrome(g, r, s);
+        self.set_wrap_mode(wrap);
+        self.scroll_subrow = sub;
+        self.scroll_left = left;
     }
 }

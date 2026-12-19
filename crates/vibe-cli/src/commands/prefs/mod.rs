@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe prefs <subcommand>` — the CLI surface for application/user preferences
 //! (PROP-040 §8 `#prefs-command`).
 //!
@@ -272,7 +273,7 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            29,
+            30,
             "tree, editor, worktree and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
@@ -319,7 +320,7 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            27,
+            28,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
         let palette = keys

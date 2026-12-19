@@ -47,6 +47,7 @@ pub use tier::{Tier, detect_tier, project_color};
 // The submodules are public so the palette, glyph, and tier vocabulary remains
 // available under `theme::*` as well as through the curated re-exports above.
 mod family_palettes;
+pub(crate) mod focus;
 pub mod glyphs;
 pub mod palette;
 pub mod palettes;
