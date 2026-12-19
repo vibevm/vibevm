@@ -30,6 +30,10 @@ fn owned(path: &str, rule: &str) -> bool {
     if path.starts_with("src/commands/tree/tui/theme/") {
         return matches!(rule, "RAW_COLOR" | "RAW_ACCENT");
     }
+    // Buffer snapshot codec: serialize existing RGB and DIM, never style UI.
+    if path == "src/commands/tree/tui/snapshot.rs" {
+        return matches!(rule, "RAW_COLOR" | "RAW_DIM");
+    }
     let Some(ui) = path.strip_prefix("src/commands/tree/tui/ui/") else {
         return false;
     };
@@ -39,7 +43,9 @@ fn owned(path: &str, rule: &str) -> bool {
             ui.starts_with("system/")
                 || matches!(ui, "window.rs" | "modal_frame.rs" | "danger_modal.rs")
         }
-        "RAW_COLOR" => ui == "scrim.rs", // decode existing cells for blending
+        // Blend existing cells or sample decoded image pixels, not chrome.
+        "RAW_COLOR" => matches!(ui, "scrim.rs" | "image_view.rs"),
+        "RAW_DIM" => ui == "scrim.rs", // strip DIM from underlying cells
         "RAW_ACCENT" => {
             ui.starts_with("system/")
                 || matches!(

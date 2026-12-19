@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Key handling (PROP-036 §2.11, PROP-037 §5/§7/§13). Navigation, folding, the
 //! detail modal, the F-key overlays, and quit. The modal and every overlay are
 //! captive: when open, only their own keys act and everything else is swallowed.
@@ -84,6 +85,19 @@ pub fn handle(event: &Event, app: &mut App) -> Result<Control<AppEvent>> {
     // The quit-confirm dialog captures input while open (PROP-037 §7.4).
     if app.confirm_quit {
         return Ok(handle_confirm_quit(event, app));
+    }
+
+    let help = matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('?'));
+    if app.help_open || help {
+        if help
+            || matches!(
+                event,
+                ct_event!(keycode press Esc) | ct_event!(keycode press Enter)
+            )
+        {
+            app.help_open = !app.help_open;
+        }
+        return Ok(Control::Changed);
     }
 
     // F1 opens Search Everywhere; F2/F3 open the sort / mode menus (PROP-037 §7).
@@ -185,7 +199,7 @@ pub fn handle(event: &Event, app: &mut App) -> Result<Control<AppEvent>> {
         }
         // Esc at the base screen opens the quit-confirm (PROP-037 §7.4).
         ct_event!(keycode press Esc) => {
-            // OK is the default-focused button when the dialog opens.
+            // Preserve the model-view default; Cancel is first visually.
             app.confirm_cancel_focused = false;
             app.confirm_quit = true;
             Control::Changed
@@ -201,7 +215,16 @@ pub fn handle(event: &Event, app: &mut App) -> Result<Control<AppEvent>> {
 fn handle_modal(event: &Event, app: &mut App) -> Control<AppEvent> {
     match event {
         ct_event!(keycode press Esc) | ct_event!(keycode press Enter) => {
+            app.card_scroll = 0;
             app.modal_open = false;
+            Control::Changed
+        }
+        ct_event!(keycode press Up) => {
+            app.card_scroll = app.card_scroll.saturating_sub(1);
+            Control::Changed
+        }
+        ct_event!(keycode press Down) => {
+            app.card_scroll = app.card_scroll.saturating_add(1);
             Control::Changed
         }
         // F6 copies the current screen (the open card) to the clipboard (§10.2).
@@ -215,7 +238,7 @@ fn handle_modal(event: &Event, app: &mut App) -> Control<AppEvent> {
 }
 
 /// The captive quit-confirm handler (PROP-037 §7.4). The dialog has two
-/// buttons — OK (default-focused) and Cancel; `Enter` activates the focused
+/// buttons — Cancel and OK (default-focused); `Enter` activates the focused
 /// one (OK quits, Cancel cancels), `Esc` cancels, Tab/←/→ move the focus.
 fn handle_confirm_quit(event: &Event, app: &mut App) -> Control<AppEvent> {
     match event {

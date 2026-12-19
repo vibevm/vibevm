@@ -1,42 +1,14 @@
-//! [`Group`] — a bordered frame clustering child components, with an optional
-//! name at the frame's top-right corner (PROP-037 §2.6 `#group`).
-//!
-//! ## Strategy — wrap (PROP-037 §2.1, option 1)
-//!
-//! Unlike [`Button`] (which invents, because `rat_widget`'s button is stateful),
-//! a group frame is a *stateless* border — exactly what
-//! `ratatui_widgets::block::Block` is. There is no focus graph, no event
-//! handling, no per-cell state: [`Group::render`] strokes a border in
-//! [`Theme::border()`], fills with [`Theme::panel()`], writes the name
-//! right-aligned in the top border, and returns `block.inner(area)`. So this is
-//! the straight wrap the §2.1 strategy names for `Group`: the whole look flows
-//! through [`theme`], and a restyle never touches this struct.
-//!
-//! [`Button`]: super::button::Button
-
+#![deny(unsafe_code)]
+//! Named groups delegate their frame, focus and content padding to M2.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#group");
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use ratatui_core::text::Line;
-use ratatui_core::widgets::Widget;
-use ratatui_widgets::block::Block;
+
 use specmark::spec;
 
 use super::super::theme::Theme;
 
-/// A bordered cluster of child components with an optional name at the frame's
-/// top-right corner (PROP-037 §2.6). Groups give a multi-setting dialog — the F2
-/// sort/shape menu (§7.2) — its visual structure.
-///
-/// Composes a `Block` for the frame; every colour comes from [`theme`]. Callers
-/// lay their children into the inner rect [`Group::render`] returns, and never
-/// touch `Block` directly for the group pattern (PROP-037 §2.1).
-///
-/// A group also carries the focus marker for the F2 menu's focus groups
-/// (PROP-037 §5.4 `#focus-groups`): when [`Group::focused`] is set the frame
-/// strokes in [`Theme::accent`] and the name in [`Theme::title`] so the user
-/// sees where `Tab` has landed; an unfocused group renders dim.
 #[derive(Debug, Clone)]
 pub struct Group {
     name: Option<String>,
@@ -83,36 +55,17 @@ impl Group {
     /// Render the bordered frame over `area` and return the inner content rect
     /// (PROP-037 §2.6).
     ///
-    /// Strokes a plain (square) border, fills the panel with [`Theme::panel()`],
-    /// writes the name right-aligned in the top border when set, and returns
-    /// `block.inner(area)` for the caller to lay children into. When focused
-    /// (PROP-037 §5.4) the border + name use the accent/title styles; otherwise
-    /// the muted `border()` / `dim()` styles — the visual signal of which
-    /// focus-group `Tab` is in.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#group")]
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) -> Rect {
-        let border_style = if self.focused {
-            theme.accent()
-        } else {
-            theme.border()
-        };
-        let title_style = if self.focused {
-            theme.title()
-        } else {
-            theme.dim()
-        };
-        let mut block = Block::bordered()
-            .border_style(border_style)
-            .style(theme.panel());
-        if let Some(name) = &self.name {
-            block = block.title_top(Line::styled(format!(" {name} "), title_style).right_aligned());
-        }
-        let inner = block.inner(area);
-        Widget::render(block, area, buf);
-        inner
+        super::system::panel::Panel::paint(
+            area,
+            self.name.as_deref().unwrap_or_default(),
+            self.focused,
+            theme,
+            buf,
+        )
     }
 }
-
 #[cfg(test)]
 impl Default for Group {
     fn default() -> Self {
@@ -146,11 +99,13 @@ mod tests {
         let mut buf = Buffer::empty(area);
         let theme = Theme::default();
         let inner = Group::new().render(area, &mut buf, &theme);
-        assert_eq!(inner, Rect::new(1, 1, 18, 3), "inner is inset by one cell");
-        // A square top-left border corner sits at the origin (plain border, not
-        // rounded — distinct from `Window`'s rounded popup frame).
+        assert_eq!(
+            inner,
+            Rect::new(2, 1, 16, 3),
+            "system panel horizontal gutter"
+        );
         let corner = buf[Position::new(0, 0)].symbol();
-        assert_eq!(corner, "\u{250c}", "plain square top-left corner \u{250c}");
+        assert_eq!(corner, "╭", "system panel corner");
     }
 
     /// A named group renders the name somewhere in the top border row.
@@ -172,8 +127,8 @@ mod tests {
     fn focused_group_strokes_the_border_in_accent() {
         let area = Rect::new(0, 0, 12, 4);
         let theme = Theme::default();
-        let accent = theme.accent();
-        let border = theme.border();
+        let accent = theme.panel_border(true);
+        let border = theme.panel_border(false);
         // Focused: a left-border cell (x=0, inner y) carries the accent style.
         let mut buf_f = Buffer::empty(area);
         Group::named("x")

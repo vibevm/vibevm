@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! [`MsgDialog`] — a centered [`Window`] with a title, a one-line body, and a
 //! focused `OK` [`Button`] (PROP-037 §2.10 `#coming-soon` base).
 //!
@@ -10,13 +11,15 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#coming-soon");
 
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Constraint, Layout, Rect};
-use ratatui_core::text::Line;
+use ratatui_core::layout::Rect;
+
 use specmark::spec;
 
 use super::super::theme::Theme;
-use super::button::Button;
-use super::window::Window;
+
+use super::super::render::{button, dialog, hint};
+use super::system::modal::{Modal, ModalBlock, ModalKind};
+use crate::commands::tg_i18n::UiLang;
 
 /// A minimal message dialog: a titled [`Window`], one body line, and a centred
 /// focused `OK` [`Button`] (PROP-037 §2.10). The base for `ComingSoon` and the
@@ -63,50 +66,23 @@ impl MsgDialog {
     /// (PROP-037 §2.10). Draws nothing if `area` is too small to hold the frame.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#coming-soon")]
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        // The frame needs: border(2) + body(1) + gap(1) + button(1) = 5 outer
-        // rows; refuse to draw into anything smaller.
+        self.render_local(area, buf, theme, UiLang::En);
+    }
+    pub(crate) fn render_local(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
         if area.width < 20 || area.height < 5 {
             return;
         }
-
-        // Width: fit the longer of the title/body with framing padding, clamped
-        // to the screen. `max(2)` covers an empty body/title gracefully.
-        let content = self
-            .body
-            .chars()
-            .count()
-            .max(self.title.chars().count())
-            .max(2) as u16;
-        let width = (content + 4).clamp(20, area.width.saturating_sub(2));
-        let height = 5u16.min(area.height);
-
-        let title_line = Line::styled(format!(" {} ", self.title), theme.title());
-        let inner = Window::centered(area, buf, title_line, width, height, theme);
-
-        // body row, a one-row gap, then the OK button row.
-        let [body_row, _gap, btn_row] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .areas(inner);
-
-        buf.set_stringn(
-            body_row.x,
-            body_row.y,
-            &self.body,
-            body_row.width as usize,
-            theme.text(),
+        let mut spec = dialog(
+            ModalKind::Message,
+            &self.title,
+            vec![ModalBlock::Paragraph(&self.body)],
+            vec![hint("Esc", l.tr("Close", "Закрыть"), 0)],
         );
-
-        let ok = Button::new("OK").focused(true);
-        let btn_w = ok.width().min(btn_row.width);
-        let btn_x = btn_row.x + btn_row.width.saturating_sub(btn_w) / 2;
-        let btn_area = Rect::new(btn_x, btn_row.y, btn_w, 1);
-        ok.render(btn_area, buf, theme);
+        spec.buttons.push(button("OK"));
+        spec.focused_button = 0;
+        Modal::paint(area, &spec, theme, buf);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

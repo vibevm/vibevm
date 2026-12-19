@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The file-destination modal (PROP-037 §10.5 `#copy-dest`): a [`TextField`]
 //! path entry plus `Save` / `Cancel` [`Button`]s. `Tab`/arrows cycle focus among
 //! the three (path → Save → Cancel), `Enter` on a button acts (Save writes the
@@ -11,13 +12,16 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-dest");
 
+use super::super::{
+    render::{dialog, hint},
+    ui::system::modal::{Modal, ModalBlock, ModalKind},
+};
+use crate::commands::tg_i18n::UiLang;
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Constraint, Layout, Rect};
-use ratatui_core::text::Line;
+use ratatui_core::layout::Rect;
 use specmark::spec;
 
 use super::super::theme::Theme;
-use super::super::ui::{Button, TextField, Window};
 
 /// The three focusable controls, in cycle order.
 const FOCUS_PATH: usize = 0;
@@ -106,75 +110,60 @@ impl FileDest {
     /// row. The focused control carries its theme highlight (the `█` cursor for
     /// the field, the accent bar for a button).
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-dest")]
-    pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if area.width < 28 || area.height < 9 {
-            return;
+    pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
+        use super::super::{render::button, ui::system::form::FormField};
+        let cancel = l.tr("Cancel", "Отмена");
+        let save = l.tr("Save", "Сохранить");
+        let enabled = !self.path.trim().is_empty();
+        let field = FormField {
+            label: l.tr("Path", "Путь"),
+            value: &self.path,
+            placeholder: l.tr("Enter a path", "Введите путь"),
+            caption: None,
+            focused: self.is_path_focused(),
+            enabled: true,
+        };
+        let mut hints = vec![
+            hint("Esc", cancel, 1),
+            hint("Tab", l.tr("Focus", "Фокус"), 2),
+        ];
+        if enabled || self.is_cancel_focused() {
+            hints.insert(
+                0,
+                hint(
+                    "Enter",
+                    if self.is_path_focused() {
+                        l.tr("Next", "Далее")
+                    } else if self.is_save_focused() {
+                        save
+                    } else {
+                        cancel
+                    },
+                    0,
+                ),
+            );
         }
-        let width = 48u16.min(area.width.saturating_sub(2));
-        let height = 9u16.min(area.height);
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(" Copy to file ", theme.title()),
-            width,
-            height,
-            theme,
+        let mut spec = dialog(
+            ModalKind::Form,
+            l.tr("Copy to file", "Копировать в файл"),
+            vec![ModalBlock::Fields(vec![field])],
+            hints,
         );
-
-        // label row, field row, gap, button row, hint row.
-        let [label_row, field_row, _gap, btn_row, hint_row] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .areas(inner);
-
-        buf.set_stringn(
-            label_row.x,
-            label_row.y,
-            "Path:",
-            label_row.width as usize,
-            theme.dim(),
-        );
-
-        let field = TextField::new()
-            .focused(self.is_path_focused())
-            .with_value(self.path.clone());
-        field.render(field_row, buf, theme);
-
-        // Save / Cancel side by side, centred as a pair.
-        let save = Button::new("Save").focused(self.is_save_focused());
-        let cancel = Button::new("Cancel").focused(self.is_cancel_focused());
-        let pair_w = save
-            .width()
-            .saturating_add(cancel.width())
-            .saturating_add(2);
-        let start_x = btn_row.x + btn_row.width.saturating_sub(pair_w) / 2;
-        save.render(Rect::new(start_x, btn_row.y, save.width(), 1), buf, theme);
-        cancel.render(
-            Rect::new(start_x + save.width() + 2, btn_row.y, cancel.width(), 1),
-            buf,
-            theme,
-        );
-
-        buf.set_stringn(
-            hint_row.x,
-            hint_row.y,
-            " type path  \u{2022}  Tab  \u{2022}  Enter  \u{2022}  Esc",
-            hint_row.width as usize,
-            theme.dim(),
-        );
+        spec.buttons = vec![button(cancel), button(save)];
+        spec.buttons[1].enabled = enabled;
+        spec.focused_button = match self.focus {
+            FOCUS_SAVE => 1,
+            FOCUS_CANCEL => 0,
+            _ => usize::MAX,
+        };
+        Modal::paint(area, &spec, theme, buf);
     }
 }
-
 impl Default for FileDest {
     fn default() -> Self {
         Self::new()
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,7 +228,7 @@ mod tests {
         }
         let area = Rect::new(0, 0, 52, 11);
         let mut buf = Buffer::empty(area);
-        fd.render(area, &mut buf, &theme);
+        fd.render(area, &mut buf, &theme, UiLang::En);
         // The path value is rendered.
         let has_path = (0..area.width)
             .any(|x| (0..area.height).any(|y| buf[Position::new(x, y)].symbol() == "o"));

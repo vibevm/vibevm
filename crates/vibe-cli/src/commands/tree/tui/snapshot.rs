@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Buffer → snapshot converters for the AIUI render plane (PROP-042 §2
 //! `#snapshot-contract`). `text` is lossless for layout (every glyph in grid
 //! order, per-row right-trim); `cells` is lossless for style (run-length-encoded
@@ -162,7 +163,7 @@ mod tests {
     // one test fn + `UPDATE_GOLDENS=1` to seed it. They catch spacing / centring
     // / truncation / footer-clip regressions with no terminal.
 
-    /// Scenario 1 — the base frame: the two-row centred footer, the status line,
+    /// Scenario 1 — the base frame: the single hint bar, the status line,
     /// the table over the one-package fixture.
     #[test]
     fn base_frame_matches_golden() {
@@ -247,5 +248,60 @@ mod tests {
         assert_eq!(v["cols"], 40);
         assert_eq!(v["rows"], 8);
         assert_eq!(v["grid"].as_array().expect("grid array").len(), 8);
+    }
+
+    #[test]
+    fn narrow_russian_tree_and_overlays_keep_ascii_chrome() {
+        use super::super::{
+            input, render,
+            state::App,
+            theme::{PaletteName, Theme, Tier},
+        };
+        use crate::commands::tg_i18n::UiLang;
+        use ratatui_core::{buffer::Buffer, layout::Rect};
+        use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+        let area = Rect::new(0, 0, 64, 24);
+        for (key, expected) in [
+            (None, "Пакеты: 0"),
+            (Some(KeyCode::F(1)), "Поиск везде"),
+            (Some(KeyCode::F(2)), "Сортировка и вид"),
+            (Some(KeyCode::F(3)), "Режим отображения"),
+            (Some(KeyCode::Esc), "Действительно выйти?"),
+            (Some(KeyCode::Char('?')), "Справка"),
+        ] {
+            let mut tree = fixture_tree();
+            tree.packages.clear();
+            tree.roots.clear();
+            let mut app = App::new(tree);
+            app.lang = UiLang::Ru;
+            app.theme = Theme::new(PaletteName::RosePine, Tier::T0);
+            if let Some(code) = key {
+                let _ = input::handle(
+                    &Event::Key(KeyEvent::new(code, KeyModifiers::NONE)),
+                    &mut app,
+                )
+                .unwrap();
+            }
+            let mut buf = Buffer::empty(area);
+            render::draw(area, &mut buf, &mut app);
+            let text = super::to_text(&buf);
+            assert!(text.contains(expected), "{text}");
+            assert!(
+                text.chars()
+                    .all(|c| c.is_ascii() || ('А'..='я').contains(&c) || matches!(c, 'ё' | 'Ё')),
+                "{text}"
+            );
+            if key.is_none() {
+                assert!(text.contains("В проекте нет пакетов"), "{text}");
+                assert!(
+                    text.lines()
+                        .last()
+                        .unwrap()
+                        .trim_end()
+                        .ends_with("?: Справка"),
+                    "{text}"
+                );
+            }
+        }
     }
 }

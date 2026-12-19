@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The detail modal: `Enter` opens the detail **Card** (PROP-037 §8
 //! `#detail-card`) centred over the tree, showing the selected row's full
 //! detail as a labelled vertical form — bold headers, wrapped values, a `✕`
@@ -21,9 +22,18 @@ use super::super::model::{
     Condition, ConditionKind, DeclaredLink, LoadOrigin, LoadType, Package, Source, SourceKind,
     Upstream,
 };
+use super::render::localized;
 use super::state::{App, RowNode};
 use super::theme::Theme;
 use super::ui::Card;
+use crate::commands::tg_i18n::UiLang;
+fn boolean(l: UiLang, value: bool) -> &'static str {
+    if value {
+        l.tr("true", "да")
+    } else {
+        l.tr("false", "нет")
+    }
+}
 
 /// Draw the detail modal centred over `area`: build a [`Card`] for the selected
 /// row and let it render itself (PROP-037 §8). A no-op when the selection
@@ -35,7 +45,7 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &App) {
     let Some(card) = detail_card(app) else {
         return;
     };
-    card.render(area, buf, &app.theme);
+    card.render_local(area, buf, &app.theme, app.lang, app.card_scroll);
 }
 
 /// Build the detail [`Card`] for the selected row, if any (PROP-036 §2.11).
@@ -44,30 +54,40 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &App) {
 /// field set.
 pub(super) fn detail_card(app: &App) -> Option<Card> {
     let row = app.selected_row()?;
+    let l = app.lang;
     match row.node {
         // Label rows carry no detail; `open_modal` never opens them, and a
         // `None` here keeps the modal closed if one ever slips through.
         RowNode::Separator | RowNode::Subheader => None,
         RowNode::InPlace(i) => {
             let spec = app.tree.in_place_specs.get(i)?;
-            let mut card = Card::new(Line::styled(" in-place spec ", app.theme.title()));
-            card.push("address", &spec.address);
-            card.push("file", &spec.file);
-            card.push("line", spec.line.to_string());
-            card.push("resolved", spec.resolved.to_string());
+            let mut card = Card::new(Line::styled(
+                l.tr(" in-place spec ", " спецификация "),
+                app.theme.title(),
+            ));
+            card.push(l.tr("address", "адрес"), &spec.address);
+            card.push(l.tr("file", "файл"), &spec.file);
+            card.push(l.tr("line", "строка"), spec.line.to_string());
+            card.push(l.tr("resolved", "разрешено"), boolean(l, spec.resolved));
             Some(card)
         }
         RowNode::Missing => {
-            let mut card = Card::new(Line::styled(" detail ", app.theme.title()));
+            let mut card = Card::new(Line::styled(
+                l.tr(" detail ", " сведения "),
+                app.theme.title(),
+            ));
             card.push("id", &row.id);
-            card.push("status", "not in the lockfile");
+            card.push(
+                l.tr("status", "статус"),
+                l.tr("not in the lockfile", "нет в файле блокировки"),
+            );
             Some(card)
         }
         RowNode::Package(i) => app
             .tree
             .packages
             .get(i)
-            .map(|p| package_card(p, &app.theme, &app.tree.boot.static_lane_name)),
+            .map(|p| package_card(p, &app.theme, &app.tree.boot.static_lane_name, l)),
     }
 }
 
@@ -78,70 +98,122 @@ pub(super) fn detail_card(app: &App) -> Option<Card> {
 /// `static_lane` is the lane file this project actually uses
 /// (`boot.static_lane_name`), so the `in …` flag names the real file rather
 /// than one hard-coded spelling.
-fn package_card(p: &Package, theme: &Theme, static_lane: &str) -> Card {
+fn package_card(
+    p: &Package,
+    theme: &Theme,
+    static_lane: &str,
+    l: crate::commands::tg_i18n::UiLang,
+) -> Card {
     let mut card = Card::new(Line::styled(format!(" {} ", p.id), theme.title()));
-    card.push("group", &p.group);
-    card.push("name", &p.name);
-    card.push("version", &p.version);
-    card.push("kind", &p.kind);
+    card.push(l.tr("group", "группа"), &p.group);
+    card.push(l.tr("name", "имя"), &p.name);
+    card.push(l.tr("version", "версия"), &p.version);
+    card.push(l.tr("kind", "тип"), &p.kind);
     if !p.authors.is_empty() {
-        card.push("package authors", p.authors.join(", "));
+        card.push(
+            l.tr("package authors", "авторы пакета"),
+            p.authors.join(", "),
+        );
     }
     if p.bridge {
-        card.push("role", "bridge (maintainer package)");
-        card.push("upstream", upstream_value(p.upstream.as_ref()));
+        card.push(
+            l.tr("role", "роль"),
+            l.tr(
+                "bridge (maintainer package)",
+                "мост (пакет сопровождающего)",
+            ),
+        );
+        card.push(
+            l.tr("upstream", "первоисточник"),
+            upstream_value(p.upstream.as_ref(), l),
+        );
     }
-    card.push("load type", load_type_label(p.load.load_type));
     card.push(
-        "declared link",
-        p.load.declared.map(declared_label).unwrap_or("(none)"),
+        l.tr("load type", "тип загрузки"),
+        localized(l, load_type_label(p.load.load_type)),
     );
     card.push(
-        "transitive",
+        l.tr("declared link", "объявленная связь"),
+        p.load
+            .declared
+            .map(|v| localized(l, declared_label(v)))
+            .unwrap_or(l.tr("(none)", "(нет)")),
+    );
+    card.push(
+        l.tr("transitive", "транзитивность"),
         format!(
-            "{}   (origin: {})",
-            p.load.transitive,
-            origin_label(p.load.origin)
+            "{}   ({}: {})",
+            boolean(l, p.load.transitive),
+            localized(l, "origin"),
+            localized(l, origin_label(p.load.origin))
         ),
     );
-    card.push("condition", condition_value(&p.condition));
-    card.push(&format!("in {static_lane}"), p.load.in_static_md);
-    card.push("in INDEX.md", p.load.in_index_md);
-    card.push("source", source_value(p.source.as_ref()));
     card.push(
-        "content hash",
-        p.content_hash.as_deref().unwrap_or("(none)"),
+        l.tr("condition", "условие"),
+        localized(l, &condition_value(&p.condition)),
     );
-    card.push("boot path", p.load.boot_path.as_deref().unwrap_or("(none)"));
-    card.push("dependencies", deps_value(&p.dependencies));
+    card.push(
+        &format!("{} {static_lane}", l.tr("in", "в")),
+        boolean(l, p.load.in_static_md),
+    );
+    card.push(
+        l.tr("in INDEX.md", "в INDEX.md"),
+        boolean(l, p.load.in_index_md),
+    );
+    card.push(
+        l.tr("source", "источник"),
+        source_value(p.source.as_ref(), l),
+    );
+    card.push(
+        l.tr("content hash", "хеш содержимого"),
+        p.content_hash.as_deref().unwrap_or(l.tr("(none)", "(нет)")),
+    );
+    card.push(
+        l.tr("boot path", "путь загрузки"),
+        p.load
+            .boot_path
+            .as_deref()
+            .unwrap_or(l.tr("(none)", "(нет)")),
+    );
+    card.push(
+        l.tr("dependencies", "зависимости"),
+        deps_value(&p.dependencies),
+    );
     card
 }
 
 /// Keep the package's delivery provenance and its foreign upstream provenance
 /// as separate labelled facts. Only portable identities are rendered here.
-fn upstream_value(upstream: Option<&Upstream>) -> String {
+fn upstream_value(upstream: Option<&Upstream>, l: UiLang) -> String {
     let Some(upstream) = upstream else {
-        return "(not recorded)".to_string();
+        return l.tr("(not recorded)", "(не указано)").to_string();
     };
     let mut lines = Vec::new();
     if let Some(describes) = &upstream.describes {
-        lines.push(format!("describes: {describes}"));
+        lines.push(format!("{}: {describes}", l.tr("describes", "описывает")));
     }
     for source in &upstream.sources {
         lines.push(format!("{}: {}", source.name, source.url));
         lines.push(format!(
-            "  upstream authors: {}",
+            "  {}: {}",
+            l.tr("upstream authors", "авторы первоисточника"),
             source.upstream_authors.join(", ")
         ));
-        lines.push(format!("  commit: {}", source.commit));
-        lines.push(format!("  hash: {}", source.content_hash));
+        lines.push(format!("  {}: {}", l.tr("commit", "коммит"), source.commit));
         lines.push(format!(
-            "  license: {} ({})",
-            source.license, source.license_url
+            "  {}: {}",
+            l.tr("hash", "хеш"),
+            source.content_hash
+        ));
+        lines.push(format!(
+            "  {}: {} ({})",
+            l.tr("license", "лицензия"),
+            source.license,
+            source.license_url
         ));
     }
     if lines.is_empty() {
-        "(not recorded)".to_string()
+        l.tr("(not recorded)", "(не указано)").to_string()
     } else {
         lines.join("\n")
     }
@@ -165,13 +237,13 @@ fn condition_value(c: &Condition) -> String {
 
 /// The source provenance value (PROP-036 §2.7 `source`): kind + url on the
 /// first line, indented `ref:`/`commit:` lines below when present.
-fn source_value(source: Option<&Source>) -> String {
+fn source_value(source: Option<&Source>, l: UiLang) -> String {
     match source {
-        None => "(none)".to_string(),
+        None => l.tr("(none)", "(нет)").to_string(),
         Some(s) => {
             let kind = s.kind.map(source_kind_label).unwrap_or("(unknown)");
             let url = s.url.as_deref().unwrap_or("");
-            let mut out = format!("{kind}   {url}");
+            let mut out = format!("{}   {url}", localized(l, kind));
             if let Some(git_ref) = &s.git_ref {
                 out.push_str(&format!("\nref: {git_ref}"));
             }
@@ -290,7 +362,12 @@ mod tests {
     #[test]
     fn package_card_carries_the_expected_field_set() {
         let theme = Theme::default();
-        let card = package_card(&fixture_pkg(), &theme, vibe_core::layout::STATIC_MD);
+        let card = package_card(
+            &fixture_pkg(),
+            &theme,
+            vibe_core::layout::STATIC_MD,
+            crate::commands::tg_i18n::UiLang::En,
+        );
         let headers: Vec<&str> = card.rows().iter().map(|r| r.header.as_str()).collect();
         for expected in [
             "group",
@@ -320,7 +397,12 @@ mod tests {
     #[test]
     fn package_card_folds_source_and_dependencies_values() {
         let theme = Theme::default();
-        let card = package_card(&fixture_pkg(), &theme, vibe_core::layout::STATIC_MD);
+        let card = package_card(
+            &fixture_pkg(),
+            &theme,
+            vibe_core::layout::STATIC_MD,
+            crate::commands::tg_i18n::UiLang::En,
+        );
         let rows: std::collections::HashMap<&str, &str> = card
             .rows()
             .iter()
@@ -360,7 +442,12 @@ mod tests {
                 license_file_sha256: "sha256:license".to_string(),
             }],
         });
-        let card = package_card(&package, &theme, vibe_core::layout::STATIC_MD);
+        let card = package_card(
+            &package,
+            &theme,
+            vibe_core::layout::STATIC_MD,
+            crate::commands::tg_i18n::UiLang::En,
+        );
         let rows: std::collections::HashMap<&str, &str> = card
             .rows()
             .iter()

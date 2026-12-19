@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The draw pass: the status line, the flattened scrollable table, and the
 //! mode-aware footer keymap hint (PROP-036 §2.11, PROP-037 §5). All colour comes
 //! from [`super::theme`]. The detail card, the Search Everywhere window, and the
@@ -5,19 +6,25 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#tui");
 
-use rat_widget::tabbed::{TabPlacement, TabType, Tabbed, TabbedState};
 use rat_widget::table::Table;
 use rat_widget::table::textdata::{Cell, Row};
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Constraint, Flex, Layout, Rect};
-use ratatui_core::style::{Modifier, Style};
+use ratatui_core::layout::{Constraint, Layout, Rect};
+use ratatui_core::style::Style;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::{StatefulWidget, Widget};
 
 use super::state::{App, DisplayMode, RowNode};
 use super::theme::Role;
-use super::ui::{Button, Window, inner_pad};
+use super::ui::system::{
+    empty::EmptyState,
+    hint_bar::{HintBar, HintEntry},
+    modal::{Modal, ModalBlock, ModalButton, ModalKind, ModalSpec},
+    style::SystemStyle,
+    wrap,
+};
 use super::{copy, modal, modes};
+use crate::commands::tg_i18n::UiLang;
 
 /// Draw the whole surface for this frame.
 pub fn draw(area: Rect, buf: &mut Buffer, app: &mut App) {
@@ -27,13 +34,12 @@ fn draw_labels(area: Rect, buf: &mut Buffer, app: &mut App, label: &dyn Fn(&str,
     if area.width == 0 || area.height == 0 {
         return;
     }
-    // A one-line gap between the tree and the footer — visual breathing room
-    // (an empty line, background only; nothing is rendered into it).
-    let [status, body, _gap, footer] = Layout::vertical([
+    // Keep transient copy feedback separate from the action bar.
+    let [status, body, feedback, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
         Constraint::Length(1),
-        Constraint::Length(2),
+        Constraint::Length(1),
     ])
     .areas(area);
 
@@ -42,7 +48,20 @@ fn draw_labels(area: Rect, buf: &mut Buffer, app: &mut App, label: &dyn Fn(&str,
         DisplayMode::Tabs => render_tabs(body, buf, app),
         _ => render_table(body, buf, app),
     }
+    if app.tree.packages.is_empty() {
+        EmptyState::paint(
+            body,
+            app.lang
+                .tr("No packages in this project", "В проекте нет пакетов"),
+            None,
+            &app.theme,
+            buf,
+        );
+    }
     render_footer(footer, buf, app, label);
+    if app.help_open {
+        render_help(area, buf, app, label);
+    }
 
     // The card sits on top of everything, drawn last (§2.11).
     if app.modal_open {
@@ -50,7 +69,7 @@ fn draw_labels(area: Rect, buf: &mut Buffer, app: &mut App, label: &dyn Fn(&str,
     }
     // Search Everywhere (F1) — a captive window over everything (PROP-037 §7.3).
     if let Some(search) = &app.search {
-        super::search::render::draw(area, buf, search, &app.theme);
+        super::search::render::draw(area, buf, search, &app.theme, app.lang);
     }
     // The F-key menus (F2/F3) — a captive dropdown (PROP-037 §7.1/§7.2).
     if app.menu.is_some() {
@@ -69,6 +88,16 @@ fn draw_labels(area: Rect, buf: &mut Buffer, app: &mut App, label: &dyn Fn(&str,
     }
     if app.file_dest.is_some() {
         copy::render_file_dest(area, buf, app);
+    }
+    if let Some(msg) = &app.flash {
+        Widget::render(
+            Line::styled(
+                wrap::display(msg, app.theme.tier()),
+                SystemStyle(&app.theme).heading(),
+            ),
+            feedback,
+            buf,
+        );
     }
 }
 
@@ -101,6 +130,7 @@ pub(crate) fn draw_live(
         }
     }
     if app.modal_open
+        || app.help_open
         || app.search.is_some()
         || app.menu.is_some()
         || app.confirm_quit
@@ -111,121 +141,201 @@ pub(crate) fn draw_live(
     }
 }
 
-/// The status line: ordering · display mode · the static lane's size under the
-/// name this project's lane actually carries (`STATIC.xml` on an XML spec
-/// target, else `STATIC.md` — `boot.static_lane_name`) · the package count ·
-/// the in-place `@spec` count · a non-fatal diagnostics indicator (shown only
-/// when something drifted).
+pub(super) fn hint<'a>(key: &'a str, label: &'a str, priority: u8) -> HintEntry<'a> {
+    HintEntry {
+        key,
+        label,
+        priority,
+        is_help: key == "?",
+    }
+}
+pub(super) fn button(label: &str) -> ModalButton<'_> {
+    ModalButton {
+        label,
+        enabled: true,
+        destructive: false,
+    }
+}
+pub(super) fn dialog<'a>(
+    kind: ModalKind,
+    title: &'a str,
+    blocks: Vec<ModalBlock<'a>>,
+    hint_entries: Vec<HintEntry<'a>>,
+) -> ModalSpec<'a> {
+    ModalSpec {
+        kind,
+        title,
+        blocks,
+        buttons: vec![],
+        focused_button: usize::MAX,
+        max_width: 80,
+        max_height: u16::MAX,
+        hint_entries,
+    }
+}
+pub(super) fn localized(lang: UiLang, text: &str) -> &str {
+    if lang == UiLang::En {
+        return text;
+    }
+    match text {
+        "topological" => "топологический",
+        "alphabetical" => "по алфавиту",
+        "all" => "все",
+        "sub-tables" => "подтаблицы",
+        "tabs" => "вкладки",
+        "Static" => "Статика",
+        "Dynamic" => "Динамика",
+        "No-boot" => "Без загрузки",
+        "static dependencies" => "статические зависимости",
+        "dynamic dependencies" => "динамические зависимости",
+        "no-boot" => "без загрузки",
+        "static" => "статич.",
+        "dynamic" => "динам.",
+        "none" => "нет",
+        "— not reached from a declared root —" => "- недостижимы из объявленных корней -",
+        "Display mode" => "Режим отображения",
+        "Sort & shape" => "Сортировка и вид",
+        "Sort by" => "Сортировать по",
+        "Shape" => "Вид дерева",
+        "Block order" => "Порядок блоков",
+        "static-first" => "сначала статические",
+        "dynamic-first" => "сначала динамические",
+        "members as roots" => "участники как корни",
+        "load-type forest" => "деревья по типу загрузки",
+        "pruned tree" => "сокращённое дерево",
+        "PNG export" => "Экспорт PNG",
+        "origin" => "происхождение",
+        "declared" => "объявлено",
+        "suggested" => "предложено",
+        "default" => "по умолчанию",
+        "static-transitive" => "транзитивная статическая",
+        "static-hard" => "жёсткая статическая",
+        "when-forced" => "задано условием",
+        "version" => "версия",
+        "kind" => "тип",
+        "load" => "загрузка",
+        "condition" => "условие",
+        "source" => "источник",
+        "hash" => "хеш",
+        "boot path" => "путь загрузки",
+        "dependency" => "зависимость",
+        "(none)" => "(нет)",
+        "(unknown)" => "(неизвестно)",
+        "registry" => "реестр",
+        "override" => "переопределение",
+        "path" => "путь",
+        "embedded" => "встроенный",
+        "local" => "локальный",
+        _ => text,
+    }
+}
 fn render_status(area: Rect, buf: &mut Buffer, app: &App) {
-    if area.width == 0 {
-        return;
-    }
-    let lane_value = match &app.tree.boot.static_md {
-        Some(lane) if lane.state == super::super::model::LaneState::Unreadable => {
-            "unreadable".to_string()
+    let l = app.lang;
+    let style = SystemStyle(&app.theme);
+    let lane = match &app.tree.boot.static_md {
+        Some(v) if v.state == super::super::model::LaneState::Unreadable => {
+            l.tr("unreadable", "не читается").to_owned()
         }
-        Some(lane) => format!("{}b / {}L", lane.bytes, lane.lines),
-        None => "0b / 0L".to_string(),
+        v => {
+            let (b, n) = v.as_ref().map_or((0, 0), |v| (v.bytes, v.lines));
+            format!("{b}{} / {n}{}", l.tr("b", "Б"), l.tr("L", "стр"))
+        }
     };
-    let label = app.theme.status_bar();
-    let value = app.theme.status_value();
-    let mut spans = vec![
-        Span::styled(" ordering ", label),
-        Span::styled(app.ordering.label(), value),
-        Span::styled("   mode ", label),
-        Span::styled(app.display_mode.label(), value),
-        Span::styled(format!("   {} ", app.tree.boot.static_lane_name), label),
-        Span::styled(lane_value, value),
-        Span::styled("   packages ", label),
-        Span::styled(app.tree.packages.len().to_string(), value),
-        Span::styled("   @spec ", label),
-        Span::styled(app.tree.in_place_specs.len().to_string(), value),
-    ];
-    // A drifted lockfile / other non-fatal findings surface here; hidden when
-    // clean so a healthy tree carries no warning noise.
+    let mut spans = vec![Span::styled(
+        format!(
+            " {}: {}",
+            l.tr("Packages", "Пакеты"),
+            app.tree.packages.len()
+        ),
+        style.heading(),
+    )];
+    let mut width = spans[0].width();
+    let mut add = |part: String, ink| {
+        let span = Span::styled(format!("  {part}"), ink);
+        if width + span.width() <= area.width as usize {
+            width += span.width();
+            spans.push(span);
+        }
+    };
     if !app.tree.diagnostics.is_empty() {
-        spans.push(Span::styled(
-            format!("   \u{26a0} {} diag", app.tree.diagnostics.len()),
-            Style::new()
-                .fg(app.theme.color(Role::Gold))
-                .bg(app.theme.color(Role::Surface0))
-                .add_modifier(Modifier::BOLD),
-        ));
+        add(
+            format!(
+                "! {} {}",
+                app.tree.diagnostics.len(),
+                l.tr("diag", "сообщ.")
+            ),
+            style.warning(),
+        );
     }
-    buf.set_style(area, label);
+    add(
+        format!(
+            "{} {}",
+            l.tr("ordering", "порядок"),
+            localized(l, app.ordering.label())
+        ),
+        style.text(),
+    );
+    add(
+        format!(
+            "{} {}",
+            l.tr("mode", "режим"),
+            localized(l, app.display_mode.label())
+        ),
+        style.text(),
+    );
+    add(
+        format!("{} {lane}", app.tree.boot.static_lane_name),
+        style.muted(),
+    );
+    add(
+        format!("@spec {}", app.tree.in_place_specs.len()),
+        style.muted(),
+    );
     Widget::render(Line::from(spans), area, buf);
 }
-
-/// The mode-aware footer (PROP-037 §5.2 `#keys`): **two centered rows** — the
-/// F-key command row above, the navigation + Enter/Esc row below — so the hints
-/// read as a balanced footer with visual rhythm, not one left-jammed line. Only
-/// the keys valid in the current context appear (the letter shortcuts the
-/// F-keys superseded are gone).
-fn render_footer(area: Rect, buf: &mut Buffer, app: &App, label: &dyn Fn(&str, &str) -> String) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let [row1, row2] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
-
-    // A copy/action flash takes the footer until the next input clears it —
-    // centered on the footer's first row.
-    if let Some(flash) = &app.flash {
-        Widget::render(
-            Line::styled(flash.clone(), app.theme.title()).centered(),
-            row1,
-            buf,
-        );
-        return;
-    }
-
-    // Row 1 — the F-key commands.
-    let sort = label("sort", "F2");
-    let mode = label("mode", "F3");
-    let copy = label("copy", "F6");
-    let fold = label("fold.toggle", "Space");
-    let details = label("card.open", "Enter");
-    let quit = label("confirm", "Esc");
-    let fkeys: [(&str, &str); 5] = [
-        ("F1", "search"),
-        (&sort, "sort"),
-        (&mode, "mode"),
-        ("F4", "settings"),
-        (&copy, "copy"),
-    ];
-    Widget::render(key_row(app, &fkeys), row1, buf);
-
-    // Row 2 — navigation, then Enter/Esc (the quit-confirm binding, §7.4).
-    let mut nav: Vec<(&str, &str)> = vec![
-        ("\u{2191}\u{2193}", "move"),
-        ("\u{2190}\u{2192}", "pan"),
-        // Every mode renders through the one Tree widget (PROP-037 §3.1, §4), so
-        // Space folds in all of them.
-        (&fold, "fold"),
-    ];
-    if app.display_mode == DisplayMode::Tabs {
-        // Shift+←/→ switches tabs; plain ←/→ stays tree-pan (PROP-037 §5.3).
-        // `Shift` is written `↑` per §5.2.
-        nav.push(("\u{2191}\u{2190}\u{2191}\u{2192}", "tab"));
-    }
-    nav.push((&details, "details"));
-    nav.push((&quit, "quit"));
-    Widget::render(key_row(app, &nav), row2, buf);
+fn actions(app: &App, label: &dyn Fn(&str, &str) -> String) -> Vec<(String, &'static str)> {
+    let l = app.lang;
+    vec![
+        (label("card.open", "Enter"), l.tr("Details", "Детали")),
+        (label("confirm", "Esc"), l.tr("Quit", "Выход")),
+        ("F1".into(), l.tr("Search", "Поиск")),
+        (label("sort", "F2"), l.tr("Sort", "Порядок")),
+        (label("mode", "F3"), l.tr("Mode", "Режим")),
+        ("F4".into(), l.tr("Settings", "Настройки")),
+        (label("copy", "F6"), l.tr("Copy", "Копировать")),
+        (label("fold.toggle", "Space"), l.tr("Fold", "Свернуть")),
+        ("?".into(), l.tr("Help", "Справка")),
+    ]
 }
-
-/// Build one centered footer row: `key desc` pairs separated by a dim `•`, the
-/// key in the accent key style and the description muted (PROP-037 §5.2). The
-/// row is centre-aligned so it sits under the middle of the screen, not jammed
-/// to the left edge.
-fn key_row(app: &App, entries: &[(&str, &str)]) -> Line<'static> {
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(entries.len() * 4);
-    for (i, (k, d)) in entries.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::styled("  \u{2022}  ", app.theme.dim()));
-        }
-        spans.push(Span::styled((*k).to_string(), app.theme.key()));
-        spans.push(Span::styled(format!(" {d}"), app.theme.key_desc()));
-    }
-    Line::from(spans).centered()
+fn render_footer(area: Rect, buf: &mut Buffer, app: &App, label: &dyn Fn(&str, &str) -> String) {
+    let actions = actions(app, label);
+    let entries: Vec<_> = actions
+        .iter()
+        .enumerate()
+        .map(|(i, (key, text))| hint(key, text, i as u8))
+        .collect();
+    HintBar::paint(area, &entries, false, &app.theme, buf);
+}
+fn render_help(area: Rect, buf: &mut Buffer, app: &App, label: &dyn Fn(&str, &str) -> String) {
+    let l = app.lang;
+    let actions = actions(app, label);
+    let mut rows: Vec<_> = actions.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    rows.extend([
+        ("Shift+F6", l.tr("Copy settings", "Параметры копирования")),
+        ("Up/Down", l.tr("Move", "Перемещение")),
+        ("Left/Right", l.tr("Pan", "Прокрутка")),
+        ("Shift+Left/Right", l.tr("Tab", "Вкладка")),
+    ]);
+    let close = l.tr("Close", "Закрыть");
+    let mut spec = dialog(
+        ModalKind::Message,
+        l.tr("Help", "Справка"),
+        vec![ModalBlock::KeyValue(rows)],
+        vec![hint("Esc", close, 0)],
+    );
+    spec.buttons.push(button(close));
+    spec.focused_button = 0;
+    Modal::paint(area, &spec, &app.theme, buf);
 }
 
 /// The flattened, scrollable, selectable table (PROP-036 §2.2, §2.11).
@@ -235,13 +345,13 @@ fn render_table(area: Rect, buf: &mut Buffer, app: &mut App) {
     }
     let rows = build_rows(app);
     let header = Row::new([
-        Cell::from("name"),
-        Cell::from("load"),
+        Cell::from(app.lang.tr("name", "имя")),
+        Cell::from(app.lang.tr("load", "загрузка")),
         Cell::from("S"),
         Cell::from("T"),
         Cell::from("C"),
     ])
-    .style(Some(app.theme.header()));
+    .style(Some(SystemStyle(&app.theme).column_header()));
 
     let table = Table::default()
         .rows(rows)
@@ -257,32 +367,26 @@ fn render_table(area: Rect, buf: &mut Buffer, app: &mut App) {
         .style(app.theme.text())
         // Explicit fg+bg so the selected row highlights whether or not the widget
         // holds keyboard focus.
-        .select_row_style(Some(app.theme.row_selection()));
+        .select_row_style(Some(SystemStyle(&app.theme).active()));
 
     StatefulWidget::render(table, area, buf, &mut app.table);
 }
 
-/// The Tabs display mode: the `Tabbed` chrome with the active tab's flat package
-/// list inside its content area (PROP-036 §2.11).
 fn render_tabs(area: Rect, buf: &mut Buffer, app: &mut App) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let order = modes::group_order(app.static_first);
-    let labels: Vec<&'static str> = order.iter().map(|g| g.tab_label()).collect();
-
-    let mut tabs_state = TabbedState::default();
-    tabs_state.select(Some(app.tab.min(order.len().saturating_sub(1))));
-
-    let tabbed = Tabbed::new()
-        .tab_type(TabType::Attached)
-        .placement(TabPlacement::Top)
-        .tabs(labels)
-        .style(app.theme.dim())
-        .select_style(app.theme.selection());
-    StatefulWidget::render(tabbed, area, buf, &mut tabs_state);
-
-    render_table(tabs_state.widget_area, buf, app);
+    let [bar, table] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    let s = SystemStyle(&app.theme);
+    let tabs: Vec<_> = modes::group_order(app.static_first)
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            Span::styled(
+                format!(" {} ", localized(app.lang, g.tab_label())),
+                if i == app.tab { s.active() } else { s.muted() },
+            )
+        })
+        .collect();
+    Widget::render(Line::from(tabs), bar, buf);
+    render_table(table, buf, app);
 }
 
 /// Build the coloured table rows for this frame, applying the horizontal pan to
@@ -299,16 +403,28 @@ fn build_rows(app: &App) -> Vec<Row<'static>> {
             } else {
                 r.name.chars().skip(app.h_offset).collect()
             };
+            let name = if is_label {
+                localized(app.lang, &name).to_string()
+            } else if matches!(r.node, RowNode::Missing) {
+                name.replace(
+                    "(not in lockfile)",
+                    app.lang.tr("(not in lockfile)", "(нет в файле блокировки)"),
+                )
+            } else {
+                name
+            };
+            let name = tree_text(&name, theme);
             match r.node {
                 RowNode::Package(_) | RowNode::InPlace(_) => Row::new([
                     Cell::from(name),
-                    Cell::from(r.load.to_string()).style(Some(theme.load(r.load))),
+                    Cell::from(localized(app.lang, &r.load.to_string()).to_owned())
+                        .style(Some(theme.load(r.load))),
                     // Column order S, T, C; each flag's ON colour is its column's
                     // own (S=Gold, T=Muted, C=Accent) so the three read at a
                     // glance, while OFF stays the shared dim style.
                     flag_cell(r.in_static, theme, Role::Gold),
                     flag_cell(r.transitive, theme, Role::Muted),
-                    flag_cell(r.condition, theme, Role::Accent),
+                    flag_cell(r.condition, theme, Role::Foam),
                 ]),
                 RowNode::Missing => Row::new([
                     Cell::from(name).style(Some(Style::new().fg(theme.color(Role::Love)))),
@@ -332,11 +448,7 @@ fn build_rows(app: &App) -> Vec<Row<'static>> {
                     Cell::from(""),
                     Cell::from(""),
                 ])
-                .style(Some(
-                    theme
-                        .accent()
-                        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-                )),
+                .style(Some(SystemStyle(theme).heading())),
             }
         })
         .collect()
@@ -354,53 +466,31 @@ fn flag_cell(on: bool, theme: &super::theme::Theme, on_role: Role) -> Cell<'stat
     }
 }
 
-/// The quit-confirm dialog (PROP-037 §7.4 `#quit-confirm`): a centered titled
-/// window with a body line and two buttons — **OK** (default-focused) and
-/// **Cancel**. `Enter` activates the focused button (OK quits, Cancel cancels);
-/// `Esc` cancels; Tab/←/→ move the focus between the buttons (handled in
-/// `input::handle_confirm_quit`). Drawn last, over everything.
-fn render_confirm_quit(area: Rect, buf: &mut Buffer, app: &App) {
-    let theme = &app.theme;
-    let title = Line::styled(" Really quit? ", theme.title());
-    // Seven rows tall — 2 border + interior padding above/below the three
-    // content rows (body · gap · buttons) — and wide enough for air around the
-    // widest element, so the dialog reads as a window, not a jammed box
-    // (PROP-037 §2.2.5 `#spacing`).
-    let width = 36u16.min(area.width.saturating_sub(4));
-    let height = 7u16.min(area.height.saturating_sub(2));
-    let inner = Window::centered(area, buf, title, width, height, theme);
-    let content = inner_pad(inner);
-    if content.width < 14 || content.height < 3 {
-        return;
+pub(super) fn tree_text(text: &str, theme: &super::theme::Theme) -> String {
+    if SystemStyle(theme).mono() {
+        wrap::display(text, theme.tier())
+            .replace(['├', '┬', '┼', '┤'], "+")
+            .replace('↳', ">")
+    } else {
+        text.to_owned()
     }
-    // The three content rows, centred vertically inside the padded content so
-    // the body and buttons sit off both the top and the bottom border.
-    let [body_row, _gap, btn_row] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .flex(Flex::Center)
-    .areas(content);
-
-    Widget::render(
-        Line::styled("Quit vibe tree?", theme.text()).centered(),
-        body_row,
-        buf,
+}
+fn render_confirm_quit(area: Rect, buf: &mut Buffer, app: &App) {
+    let l = app.lang;
+    let cancel = l.tr("Cancel", "Отмена");
+    let mut spec = dialog(
+        ModalKind::Confirm,
+        l.tr("Really quit?", "Действительно выйти?"),
+        vec![ModalBlock::Paragraph(
+            l.tr("Quit vibe tree?", "Выйти из vibe tree?"),
+        )],
+        vec![
+            hint("Enter", l.tr("Select", "Выбрать"), 0),
+            hint("Esc", cancel, 1),
+            hint("Tab", l.tr("Focus", "Фокус"), 2),
+        ],
     );
-
-    // OK is focused unless the user moved focus to Cancel; the pair is centred.
-    let ok = Button::new("OK").focused(!app.confirm_cancel_focused);
-    let cancel = Button::new("Cancel").focused(app.confirm_cancel_focused);
-    let ok_w = ok.width();
-    let cancel_w = cancel.width();
-    let gap = 2u16;
-    let total = ok_w.saturating_add(gap).saturating_add(cancel_w);
-    let start = btn_row.x + btn_row.width.saturating_sub(total) / 2;
-    ok.render(Rect::new(start, btn_row.y, ok_w, 1), buf, theme);
-    cancel.render(
-        Rect::new(start + ok_w + gap, btn_row.y, cancel_w, 1),
-        buf,
-        theme,
-    );
+    spec.buttons = vec![button(cancel), button(l.tr("OK", "Выйти"))];
+    spec.focused_button = usize::from(!app.confirm_cancel_focused);
+    Modal::paint(area, &spec, &app.theme, buf);
 }

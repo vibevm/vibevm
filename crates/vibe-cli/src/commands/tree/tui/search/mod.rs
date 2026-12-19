@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The `vibe tree` Search Everywhere window (PROP-037 §7.3, §13) — the F1 feature.
 //!
 //! The window is a captive modal over the tree. [`SearchState`] owns a
@@ -58,10 +59,10 @@ impl SearchState {
                 .unwrap_or(false),
         };
         let registry = catalogue::build_registry();
-        let (action_provider, action_addrs) = ActionProvider::build(&registry, ctx);
+        let (action_provider, action_addrs) = ActionProvider::build(&registry, ctx, app.lang);
         let providers: Vec<Box<dyn SearchProvider>> = vec![
             Box::new(PackageProvider::build(&app.tree)),
-            Box::new(FieldProvider::build(&app.tree)),
+            Box::new(FieldProvider::build(&app.tree, app.lang)),
             Box::new(action_provider),
         ];
         let engine = SearchEngine::new(providers);

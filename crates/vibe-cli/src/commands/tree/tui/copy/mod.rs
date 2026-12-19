@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The copy system (PROP-037 §10 `#copy`): the per-screen copy providers, the
 //! F6 copy / Shift+F6 copy-settings flow, and the depth-2 file-destination
 //! modal. Split into three files to stay under the 600-line budget:
@@ -117,28 +118,37 @@ fn screen_doc(app: &App) -> String {
 /// or a `\u{2717}` error if the clipboard is unavailable).
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-flow")]
 pub fn copy(app: &App) -> String {
-    if app.modal_open
+    let l = app.lang;
+    let (doc, success) = if app.modal_open
         && let Some(md) = card_markdown(app)
     {
-        return match write_clipboard(md) {
-            Ok(()) => "\u{2713} copied the card as Markdown".to_string(),
-            Err(e) => format!("\u{2717} copy failed: {e}"),
-        };
-    }
-    let (doc, count) = tree_markdown(app);
+        (
+            md,
+            l.tr("Card copied as Markdown", "Карточка скопирована в Markdown")
+                .to_owned(),
+        )
+    } else {
+        let (doc, count) = tree_markdown(app);
+        (
+            doc,
+            format!(
+                "{}: {count}",
+                l.tr(
+                    "Packages copied as Markdown",
+                    "Скопировано пакетов в Markdown"
+                )
+            ),
+        )
+    };
     match write_clipboard(doc) {
-        Ok(()) => format!(
-            "\u{2713} copied {count} package{} as Markdown",
-            if count == 1 { "" } else { "s" }
-        ),
-        Err(e) => format!("\u{2717} copy failed: {e}"),
+        Ok(()) => success,
+        Err(e) => format!("{}: {e}", l.tr("Copy failed", "Ошибка копирования")),
     }
 }
 
 /// Write `text` to the system clipboard via `arboard` (PROP-037 §10.5).
 fn write_clipboard(text: String) -> Result<(), String> {
-    let mut clipboard =
-        arboard::Clipboard::new().map_err(|e| format!("clipboard unavailable: {e}"))?;
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     clipboard.set_text(text).map_err(|e| e.to_string())
 }
 
@@ -184,15 +194,21 @@ pub fn confirm_file_dest_save(app: &mut App) {
     let Some(path) = app.file_dest.as_ref().map(|fd| fd.path().to_string()) else {
         return;
     };
+    if path.trim().is_empty() {
+        return;
+    }
     let doc = screen_doc(app);
     match write_file(&path, &doc) {
         Ok(()) => {
-            app.flash = Some(format!("\u{2713} saved to {path}"));
+            app.flash = Some(format!("{}: {path}", app.lang.tr("Saved to", "Сохранено")));
             app.file_dest = None;
             app.copy_settings = None;
         }
         Err(e) => {
-            app.flash = Some(format!("\u{2717} save failed: {e}"));
+            app.flash = Some(format!(
+                "{}: {e}",
+                app.lang.tr("Save failed", "Ошибка сохранения")
+            ));
         }
     }
 }
@@ -233,7 +249,7 @@ pub fn png_coming_soon(app: &mut App) {
 /// otherwise (PROP-037 §10.2).
 pub(super) fn render_settings(area: Rect, buf: &mut Buffer, app: &App) {
     if let Some(cs) = app.copy_settings.as_ref() {
-        cs.render(area, buf, &app.theme);
+        cs.render(area, buf, &app.theme, app.lang);
     }
 }
 
@@ -241,7 +257,7 @@ pub(super) fn render_settings(area: Rect, buf: &mut Buffer, app: &App) {
 /// otherwise (PROP-037 §10.5). Drawn over copy-settings by [`super::render`].
 pub(super) fn render_file_dest(area: Rect, buf: &mut Buffer, app: &App) {
     if let Some(fd) = app.file_dest.as_ref() {
-        fd.render(area, buf, &app.theme);
+        fd.render(area, buf, &app.theme, app.lang);
     }
 }
 

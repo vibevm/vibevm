@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Layer browser over the same descriptors as plain/JSON; hiding is never disabling.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#LAYERS-IN-TREE");
 use super::super::{
@@ -5,12 +6,21 @@ use super::super::{
     model::PackageTree,
     plain,
 };
-use super::{AppEvent, theme::Theme, ui::Window};
+use super::{
+    AppEvent,
+    render::{dialog, hint, tree_text},
+    theme::Theme,
+    ui::system::{
+        modal::{Modal, ModalBlock, ModalKind},
+        wrap,
+    },
+};
+use crate::commands::tg_i18n::UiLang;
 use anyhow::Result;
 use rat_salsa::{Control, RunConfig, SalsaAppContext, poll::PollCrossterm, run_tui};
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind};
-use ratatui_widgets::paragraph::Paragraph;
+
 use std::path::{Path, PathBuf};
 
 const LEGEND: &str = "Layers: Up/Down select · Space hide/show · Enter enable/disable personal/override · PgUp/PgDn scroll · Esc quit";
@@ -26,6 +36,7 @@ struct Browser {
     message: String,
     fatal: Option<anyhow::Error>,
     theme: Theme,
+    lang: UiLang,
 }
 impl Browser {
     fn new(root: &Path, project: &PackageTree, layers: Vec<Layer>) -> Self {
@@ -39,30 +50,59 @@ impl Browser {
             message: String::new(),
             fatal: None,
             theme: Theme::default(),
+            lang: UiLang::En,
         }
     }
     fn lines(&self, width: usize) -> Vec<String> {
-        let mut lines = vec![crate::output::language::cut(LEGEND, width)];
+        let l = self.lang;
+        let name = |id| {
+            l.tr(
+                layer_name(id),
+                match id {
+                    "project" => "Проект",
+                    "user" => "Личный",
+                    _ => "Переопределение",
+                },
+            )
+        };
+        let mut lines=vec![wrap::truncate_tail(l.tr(LEGEND,"Слои: Up/Down выбор | Space видимость | Enter вкл./выкл. | PgUp/PgDn прокрутка | Esc выход"),width,self.theme.tier())];
         for (index, layer) in self.layers.iter().enumerate() {
             lines.push(format!(
                 "{} {} [{}] {} · {}",
                 if index == self.selected { ">" } else { " " },
-                layer_name(layer.id),
+                name(layer.id),
                 if self.hidden[index] {
-                    "hidden"
+                    l.tr("hidden", "скрыт")
                 } else {
-                    "shown"
+                    l.tr("shown", "виден")
                 },
-                if layer.enabled { "enabled" } else { "disabled" },
-                layer.state
+                if layer.enabled {
+                    l.tr("enabled", "включён")
+                } else {
+                    l.tr("disabled", "отключён")
+                },
+                l.tr(
+                    layer.state,
+                    match layer.state {
+                        "available" => "доступен",
+                        "absent" => "отсутствует",
+                        "disabled" => "отключён",
+                        "invalid" => "некорректен",
+                        _ => layer.state,
+                    }
+                )
             ));
         }
         lines.push(self.message.clone());
         let selected = &self.layers[self.selected];
         if !self.hidden[self.selected] {
             lines.push(format!(
-                "{} layer · independent package identities",
-                layer_name(selected.id)
+                "{} · {}",
+                name(selected.id),
+                l.tr(
+                    "independent package identities",
+                    "независимые идентификаторы пакетов"
+                )
             ));
             let text = if selected.id == "project" {
                 Some(self.project.clone())
@@ -99,11 +139,21 @@ impl Browser {
             KeyCode::Char(' ') => self.hidden[self.selected] = !self.hidden[self.selected],
             KeyCode::Enter => {
                 if self.layers[self.selected].id == "project" {
-                    self.message =
-                        "The project layer is mandatory; hide/show changes this view only".into();
+                    self.message = self
+                        .lang
+                        .tr(
+                            "The project layer is mandatory; hide/show changes this view only",
+                            "Слой проекта обязателен. Скрытие меняет только вид.",
+                        )
+                        .into();
                 } else if !controls {
-                    self.message =
-                        "Persisted controls are unavailable in read-only rendering".into();
+                    self.message = self
+                        .lang
+                        .tr(
+                            "Persisted controls are unavailable in read-only rendering",
+                            "В режиме чтения настройки недоступны",
+                        )
+                        .into();
                 } else {
                     let enabled = self.layers[self.selected].enabled;
                     let command = if enabled {
@@ -133,11 +183,16 @@ impl Browser {
                     match result {
                         Ok(()) => {
                             self.layers = collect(&self.root);
-                            self.message="Layer loading changed for the next session; current session instructions are unchanged".into();
+                            self.message=self.lang.tr("Layer loading changed for the next session; current session instructions are unchanged","Загрузка слоёв изменится в следующем сеансе").into();
                         }
                         Err(_) => {
-                            self.message =
-                                "Layer control refused; inspect `vibe tree --layers --plain`".into()
+                            self.message = self
+                                .lang
+                                .tr(
+                                    "Layer control refused; inspect `vibe tree --layers --plain`",
+                                    "Изменение отклонено: проверьте `vibe tree --layers --plain`",
+                                )
+                                .into()
                         }
                     }
                 }
@@ -151,19 +206,21 @@ fn init(_: &mut Browser, _: &mut Global) -> Result<()> {
     Ok(())
 }
 fn render(area: Rect, buf: &mut Buffer, app: &mut Browser, _: &mut Global) -> Result<()> {
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::from(" Layered tree "),
-        area.width,
-        area.height,
-        &app.theme,
+    let l = app.lang;
+    let lines = app.lines(area.width.saturating_sub(8) as usize);
+    let text = tree_text(&lines.join("\n"), &app.theme);
+    let spec = dialog(
+        ModalKind::List,
+        l.tr("Layered tree", "Дерево слоёв"),
+        vec![ModalBlock::Paragraph(&text)],
+        vec![
+            hint("Space", l.tr("Show/hide", "Видимость"), 0),
+            hint("Enter", l.tr("Toggle", "Вкл./выкл."), 1),
+            hint("Esc", l.tr("Quit", "Выход"), 2),
+            hint("PgUp/PgDn", l.tr("Scroll", "Прокрутка"), 3),
+        ],
     );
-    let text = app.lines(inner.width as usize).join("\n");
-    Paragraph::new(text)
-        .style(app.theme.text())
-        .scroll((app.offset.min(u16::MAX as usize) as u16, 0))
-        .render(inner, buf);
+    Modal::paint_scrolled(area, &spec, app.offset, &app.theme, buf);
     Ok(())
 }
 fn event(event: &AppEvent, app: &mut Browser, _: &mut Global) -> Result<Control<AppEvent>> {
@@ -181,6 +238,16 @@ pub(in crate::commands::tree) fn run(
     layers: Vec<Layer>,
 ) -> Result<()> {
     let mut app = Browser::new(root, project, layers);
+    let settings = super::settings::TreeSettings::new();
+    let prefs = settings.load();
+    app.theme = settings.theme(&prefs);
+    if prefs
+        .get(super::settings::KEY_UI_LANGUAGE)
+        .and_then(toml::Value::as_str)
+        == Some("ru")
+    {
+        app.lang = UiLang::Ru;
+    }
     let mut global = Global::default();
     run_tui(
         init,

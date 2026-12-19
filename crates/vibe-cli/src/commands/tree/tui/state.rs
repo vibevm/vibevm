@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The interactive TUI application state and the fold-aware tree flatten
 //! (PROP-036 §2.11, §2.12). [`App`] owns the model and the derived, scrollable
 //! [`VisibleRow`] list; the tree flatten adapts the plain-output
@@ -88,6 +89,9 @@ pub struct App {
     /// tests (so a model mutator that persists — e.g. the F2 menu — is a no-op
     /// against the disk in tests). Carries the `vibe.tree.*` schema + paths.
     pub settings: Option<TreeSettings>,
+    pub(crate) lang: crate::commands::tg_i18n::UiLang,
+    pub(crate) help_open: bool,
+    pub(crate) card_scroll: usize,
     /// The flattened visible rows — recomputed on every fold change.
     pub rows: Vec<VisibleRow>,
     /// Node keys (`group/name`) the user has collapsed.
@@ -147,6 +151,9 @@ impl App {
             tree,
             theme: Theme::default(),
             settings: None,
+            lang: crate::commands::tg_i18n::UiLang::En,
+            help_open: false,
+            card_scroll: 0,
             rows: Vec::new(),
             folded: BTreeSet::new(),
             all_folded: false,
@@ -180,6 +187,14 @@ impl App {
     /// settings are absent/corrupt (the defaults already in place win).
     pub fn apply_prefs(&mut self, settings: TreeSettings) {
         let prefs = settings.load();
+        use crate::commands::tg_i18n::UiLang;
+        self.lang = match prefs
+            .get(super::settings::KEY_UI_LANGUAGE)
+            .and_then(toml::Value::as_str)
+        {
+            Some("ru") => UiLang::Ru,
+            _ => UiLang::En,
+        };
         self.theme = settings.theme(&prefs);
         let snap = settings.snapshot(&prefs);
         self.display_mode = snap.mode;

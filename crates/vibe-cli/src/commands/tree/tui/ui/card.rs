@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The [`Card`] component (PROP-037 §2.9 `#card`, §8 `#detail-card`): a
 //! [`Window`] laid out as a labelled vertical form. `Enter` on a package opens
 //! it over the tree — a filled "paper" panel with **bold** field headers,
@@ -20,11 +21,13 @@ use std::fmt::Display;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::text::Line;
-use ratatui_core::widgets::Widget;
+
 use specmark::spec;
 
+use super::super::render::{button, dialog, hint};
 use super::super::theme::Theme;
-use super::window::Window;
+use super::system::modal::{Modal, ModalBlock, ModalKind};
+use crate::commands::tg_i18n::UiLang;
 
 /// One labelled field of a [`Card`] — a bold header and a (possibly long,
 /// wrapping) value (PROP-037 §8). The value may contain newlines; each line is
@@ -99,115 +102,58 @@ impl Card {
     /// at word boundaries to the content width; they are never truncated.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#detail-card")]
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if area.width < 20 || area.height < 5 || self.rows.is_empty() {
+        self.render_local(area, buf, theme, UiLang::En, 0);
+    }
+    pub(crate) fn render_local(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        l: UiLang,
+        scroll: usize,
+    ) {
+        if self.rows.is_empty() || area.width < 20 || area.height < 5 {
             return;
         }
-
-        // A comfortable reading width, clamped to the screen. The content width
-        // (what values wrap against) is the popup width minus the two borders.
-        let width = 74u16.min(area.width.saturating_sub(2)).max(24);
-        let content_w = width.saturating_sub(2) as usize;
-
-        // Pre-wrap every row's value so the card's height follows its content
-        // rather than its raw line count — a long URL adds rows, a short scalar
-        // does not. This is the "long values wrap (never truncate)" contract.
-        let wrapped: Vec<Vec<String>> = self
+        let title = self.title.to_string();
+        let blocks = self
             .rows
             .iter()
-            .map(|r| wrap_lines(&r.value, content_w))
+            .flat_map(|r| {
+                [
+                    ModalBlock::Heading(&r.header),
+                    ModalBlock::Paragraph(&r.value),
+                ]
+            })
             .collect();
-
-        // Each row contributes header(1) + value_lines + a blank gap(1); the
-        // trailing gap keeps the bottom border clear of the last value.
-        let want_h: u16 = wrapped
-            .iter()
-            .map(|ls| 1u16 + ls.len() as u16 + 1)
-            .sum::<u16>()
-            .saturating_add(2); // + top/bottom border
-        let height = want_h.min(area.height);
-
-        let inner = Window::centered(area, buf, self.title.clone(), width, height, theme);
-
-        // The `✕` sits on the top border, one cell inside the top-right corner.
-        // `Window::centered` returns `block.inner(popup)`, so the popup itself
-        // is `inner` expanded by one cell on every side.
-        paint_close(inner, buf, theme);
-
-        // Lay the rows out top-to-bottom, clipping at the inner rect's bottom
-        // (height was clamped to the screen, so a tall card never overflows).
-        let bottom = inner.bottom();
-        let mut y = inner.y;
-        for (row, value_lines) in self.rows.iter().zip(wrapped.iter()) {
-            if y >= bottom {
-                break;
-            }
-            let header_area = Rect::new(inner.x, y, inner.width, 1);
-            Widget::render(
-                Line::styled(format!("{}:", row.header), theme.title()),
-                header_area,
-                buf,
+        let close = l.tr("Close", "Закрыть");
+        let mut spec = dialog(
+            ModalKind::Message,
+            title.trim(),
+            blocks,
+            vec![
+                hint("Esc", close, 0),
+                hint("F6", l.tr("Copy", "Копировать"), 1),
+                hint("Up/Down", l.tr("Scroll", "Прокрутка"), 2),
+            ],
+        );
+        spec.buttons.push(button(close));
+        spec.focused_button = 0;
+        spec.max_width = 74;
+        let layout = Modal::paint_scrolled(area, &spec, scroll, theme, buf);
+        if !layout.outer.is_empty() {
+            buf.set_string(
+                layout.outer.right() - 2,
+                layout.outer.y,
+                theme.glyphs().close,
+                theme.key_label(),
             );
-            y += 1;
-            for vl in value_lines {
-                if y >= bottom {
-                    break;
-                }
-                let value_area = Rect::new(inner.x, y, inner.width, 1);
-                Widget::render(Line::styled(vl.clone(), theme.text()), value_area, buf);
-                y += 1;
-            }
-            // Blank-line gap between fields (PROP-037 §8).
-            y = y.saturating_add(1);
         }
     }
 }
-
-/// Stamp the theme close glyph (`✕`) on the top border, one cell inside the
-/// top-right corner of the popup whose inner rect is `inner`.
-fn paint_close(inner: Rect, buf: &mut Buffer, theme: &Theme) {
-    let popup_w = inner.width.saturating_add(2);
-    let popup_x = inner.x.saturating_sub(1);
-    let popup_y = inner.y.saturating_sub(1);
-    let close_x = popup_x + popup_w.saturating_sub(2);
-    buf.set_string(close_x, popup_y, theme.glyphs().close, theme.accent());
-}
-
-/// Word-wrap `value` to `width` columns, honouring embedded newlines. Each
-/// newline starts a fresh wrapped line; each segment is wrapped greedily at
-/// word boundaries. A word longer than `width` overflows onto its own line (it
-/// is never truncated — PROP-037 §8 forbids truncation; a too-wide token is
-/// clipped by the terminal, not by us). Returns at least one line.
-fn wrap_lines(value: &str, width: usize) -> Vec<String> {
-    if width == 0 {
-        return vec![value.to_string()];
-    }
-    let mut out = Vec::new();
-    for segment in value.split('\n') {
-        let mut current = String::new();
-        for word in segment.split(' ') {
-            if current.is_empty() {
-                current.push_str(word);
-            } else {
-                let joined = current.chars().count() + 1 + word.chars().count();
-                if joined <= width {
-                    current.push(' ');
-                    current.push_str(word);
-                } else {
-                    out.push(std::mem::take(&mut current));
-                    current.push_str(word);
-                }
-            }
-        }
-        out.push(current);
-    }
-    if out.is_empty() {
-        out.push(String::new());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::system::wrap::wrap_text as wrap_lines;
     use super::*;
     use ratatui_core::layout::Position;
     use ratatui_core::style::Modifier;

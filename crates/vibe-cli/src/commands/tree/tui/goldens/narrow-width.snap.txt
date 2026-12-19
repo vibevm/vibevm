@@ -1,4 +1,4 @@
- ordering topological   mode all   STATIC.md 0b / 0L   p
+ Packages: 1  ordering topological  mode all  @spec 0
 name                               load      S   T   C
 g/a                                none      ○   ○   ○
 
@@ -16,5 +16,5 @@ g/a                                none      ○   ○   ○
 
 
 
- search  •  F2 sort  •  F3 mode  •  F4 settings  •  F6 c
-ove  •  ←→ pan  •  Space fold  •  Enter details  •  Esc
+
+Enter: Details · Esc: Quit · F1: Search          ?: Help

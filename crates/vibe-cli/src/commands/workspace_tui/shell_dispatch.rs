@@ -61,6 +61,7 @@ pub(super) fn draw_active_screen(
         ),
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {
+                tree.lang = app.lang;
                 tui::render::draw_live(content, buf, tree, &mut app.mouse.hits, &|n, k| {
                     label("vibe.tree", n, k)
                 })

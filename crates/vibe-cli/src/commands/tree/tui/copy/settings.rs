@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The copy-settings modal (PROP-037 §10.2 `#copy-flow`): two `RadioGroup`s —
 //! **format** (Markdown / PNG) and **destination** (clipboard / file) — with
 //! `↑`/`↓` moving the selection within the focused group, `Tab`/`Shift+Tab`
@@ -11,13 +12,17 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-flow");
 
+use super::super::{
+    render::{dialog, hint},
+    ui::system::modal::{Modal, ModalBlock, ModalKind},
+};
+use crate::commands::tg_i18n::UiLang;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use ratatui_core::text::Line;
 use specmark::spec;
 
 use super::super::theme::Theme;
-use super::super::ui::{RadioGroup, Window};
+use super::super::ui::RadioGroup;
 
 /// The copy format (PROP-037 §10.2). Markdown is real today; PNG is reserved
 /// (§10.4 — routes to the ComingSoon placeholder).
@@ -119,70 +124,56 @@ impl CopySettings {
     /// [`Window`] with the two radio groups stacked, the focused group marked
     /// with the theme `▸` focus arrow, and a key hint on the last row.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-flow")]
-    pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if area.width < 24 || area.height < 11 {
-            return;
+    pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) {
+        let mut blocks = Vec::new();
+        for (i, (name, labels, selected)) in [
+            (
+                l.tr("Format", "Формат"),
+                ["Markdown", "PNG"],
+                self.format.selected_index(),
+            ),
+            (
+                l.tr("Destination", "Назначение"),
+                [l.tr("Clipboard", "Буфер обмена"), l.tr("File", "Файл")],
+                self.dest.selected_index(),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            blocks.push(if i == self.focus {
+                ModalBlock::Heading(name)
+            } else {
+                ModalBlock::Note(name)
+            });
+            blocks.push(ModalBlock::RadioRow {
+                options: labels
+                    .iter()
+                    .enumerate()
+                    .map(|(n, &label)| (label, n == selected))
+                    .collect(),
+                caption: None,
+            });
         }
-        // Each group renders label(1) + 2 options = 3 rows; plus a one-row gap
-        // between them and the hint row. Window adds its own two border rows.
-        let width = 32u16.min(area.width.saturating_sub(2));
-        let height = 11u16.min(area.height);
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(" Copy ", theme.title()),
-            width,
-            height,
-            theme,
+        let spec = dialog(
+            ModalKind::Form,
+            l.tr("Copy", "Копирование"),
+            blocks,
+            vec![
+                hint("Enter", l.tr("Apply", "Применить"), 0),
+                hint("Esc", l.tr("Cancel", "Отмена"), 1),
+                hint("Tab", l.tr("Group", "Группа"), 2),
+                hint("Up/Down", l.tr("Select", "Выбрать"), 3),
+            ],
         );
-
-        // Format group at the top of the inner rect.
-        let fmt_area = Rect::new(inner.x, inner.y, inner.width, 3);
-        render_section(&self.format, fmt_area, buf, theme, self.focus == 0);
-
-        // Destination group one row below the format group's last option.
-        let dest_y = inner.y + 4;
-        let dest_area = Rect::new(inner.x, dest_y, inner.width, 3);
-        render_section(&self.dest, dest_area, buf, theme, self.focus == 1);
-
-        // Key hint on the last inner row.
-        let hint_y = inner.y + inner.height.saturating_sub(1);
-        buf.set_stringn(
-            inner.x,
-            hint_y,
-            " \u{2191}/\u{2193}  \u{2022}  Tab  \u{2022}  Enter  \u{2022}  Esc",
-            inner.width as usize,
-            theme.dim(),
-        );
+        Modal::paint(area, &spec, theme, buf);
     }
 }
-
 impl Default for CopySettings {
     fn default() -> Self {
         Self::new()
     }
 }
-
-/// Render one radio group with a focus marker: the theme `▸` glyph
-/// (`fold_collapsed`) in accent marks the focused group, a space the unfocused
-/// one. The [`RadioGroup`] renders into a rect inset by two cells so the marker
-/// sits clear of its label.
-fn render_section(group: &RadioGroup, area: Rect, buf: &mut Buffer, theme: &Theme, focused: bool) {
-    let marker = if focused {
-        theme.glyphs().fold_collapsed
-    } else {
-        " "
-    };
-    let marker_style = if focused { theme.accent() } else { theme.dim() };
-    buf.set_stringn(area.x, area.y, marker, area.width as usize, marker_style);
-    let inset = Rect {
-        x: area.x + 2,
-        width: area.width.saturating_sub(2),
-        ..area
-    };
-    group.render(inset, buf, theme);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,7 +218,7 @@ mod tests {
         let cs = CopySettings::new();
         let area = Rect::new(0, 0, 40, 14);
         let mut buf = Buffer::empty(area);
-        cs.render(area, &mut buf, &theme);
+        cs.render(area, &mut buf, &theme, UiLang::En);
         // Both labels appear somewhere in the rendered buffer.
         let has_format = (0..area.width)
             .any(|x| (0..area.height).any(|y| buf[Position::new(x, y)].symbol() == "F"));

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The `vibe tree` Search Everywhere providers (PROP-037 §7.3, §13.5): packages
 //! by name, every package-card field, and the `vibe.tree` action catalogue. Each
 //! materialises **owned** candidates when the window opens (no borrow on the
@@ -115,15 +116,20 @@ pub struct FieldProvider {
 
 impl FieldProvider {
     /// Materialise one candidate per (package, non-empty field).
-    pub fn build(tree: &PackageTree) -> Self {
+    pub fn build(tree: &PackageTree, l: crate::commands::tg_i18n::UiLang) -> Self {
+        use super::super::render::localized;
         let mut cands = Vec::new();
         for (pkg_idx, p) in tree.packages.iter().enumerate() {
             let mut push = |field: &'static str, value: String| {
                 if !value.is_empty() {
                     cands.push(FieldCand {
                         pkg_idx,
-                        field,
-                        value,
+                        field: localized(l, field),
+                        value: if matches!(field, "load" | "origin" | "declared") {
+                            localized(l, &value).to_owned()
+                        } else {
+                            value
+                        },
                         owner: p.id.clone(),
                     });
                 }
@@ -211,20 +217,47 @@ impl ActionProvider {
     /// Enumerate the registry, resolving each action's presentation + enablement
     /// over `ctx`. Returns the provider and the parallel address list — in the
     /// same order, so an `ItemRef` indexes both — the App dispatches by address.
-    pub fn build(registry: &Registry, ctx: TreeCtx) -> (Self, Vec<ActionAddr>) {
+    pub fn build(
+        registry: &Registry,
+        ctx: TreeCtx,
+        l: crate::commands::tg_i18n::UiLang,
+    ) -> (Self, Vec<ActionAddr>) {
         let vctx = Ctx::new().with(ctx);
         let mut cands = Vec::new();
         let mut addrs = Vec::new();
         for action in registry.iter() {
             let en = action.evaluate(&vctx);
             let addr = action.addr().clone();
+            let tr = |text: &str| {
+                l.tr(
+                    text,
+                    match text {
+                        "Cycle ordering" => "Сменить порядок",
+                        "Cycle display mode" => "Сменить режим отображения",
+                        "Swap static/dynamic priority" => "Сменить приоритет загрузки",
+                        "Fold / unfold selected" => "Свернуть / развернуть узел",
+                        "Fold / unfold all" => "Свернуть / развернуть всё",
+                        "Open details" => "Открыть карточку",
+                        "Next tab" => "Следующая вкладка",
+                        "Previous tab" => "Предыдущая вкладка",
+                        "Quit" => "Выйти",
+                        "only in sub-tables or tabs mode" => "только в подтаблицах или вкладках",
+                        "select a package in tree mode" => "выберите пакет в дереве",
+                        "only in tree mode" => "только в дереве",
+                        "select a package first" => "сначала выберите пакет",
+                        "only in tabs mode" => "только во вкладках",
+                        _ => text,
+                    },
+                )
+                .to_string()
+            };
             cands.push(ActionCand {
-                name: action.presentation().name().default_en().to_string(),
+                name: tr(action.presentation().name().default_en()),
                 desc: action.presentation().description().default_en().to_string(),
                 key: key_for(&addr.to_string()).to_string(),
                 synonyms: action.search_meta().synonyms().to_vec(),
                 enabled: en.enabled,
-                reason: en.reason.map(|r| r.as_str().to_string()),
+                reason: en.reason.map(|r| tr(r.as_str())),
             });
             addrs.push(addr);
         }
