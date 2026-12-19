@@ -12,14 +12,19 @@ use rat_widget::table::Table;
 use rat_widget::table::textdata::{Cell, Row};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Constraint, Layout, Rect};
-use ratatui_core::symbols::border;
+
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::{StatefulWidget, Widget};
-use ratatui_widgets::block::Block;
 
 use super::state::PrefsApp;
-use crate::commands::tree::tui::ui::Window;
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
+use crate::commands::tree::tui::ui::system::{
+    hint_bar::{HintBar, HintEntry},
+    modal::{ListRow, Modal, ModalBlock, ModalKind, ModalSpec},
+    panel::Panel,
+    style::SystemStyle,
+    wrap::truncate_tail,
+};
 
 /// Draw the whole settings surface for this frame.
 pub(crate) fn draw_with_hits(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
@@ -44,32 +49,8 @@ pub(crate) fn draw_live(
     .areas(area);
 
     render_status(status, buf, app);
-    render_body(body, buf, app, hits, label);
-    let save = label("apply", "Ctrl+S");
-    let focus = label("focus", "Tab");
-    render_footer(footer, buf, app, &save, &focus);
-    if footer.height > 0
-        && app.open_page.as_deref() != Some(super::settings::PAGE_KEYBOARD_SHORTCUTS)
-    {
-        let prefix = app
-            .lang
-            .tr(" ↑↓ Move · Tab Switch pane · ", " ↑↓ Выбор · Tab Панель · ")
-            .replace("Tab", &focus);
-        let label = app
-            .lang
-            .tr("Ctrl+S Save", "Ctrl+S Сохранить")
-            .replace("Ctrl+S", &save);
-        let prefix = footer_separators(&app.theme, &prefix);
-        let x = footer.x.saturating_add(Line::raw(prefix).width() as u16);
-        let width = Line::raw(label).width() as u16;
-        if x.saturating_add(width) <= footer.right() {
-            hits.push(
-                Rect::new(x, footer.y, width, 1),
-                HitTarget::SettingsAction(0),
-            );
-        }
-    }
-
+    render_body(body, buf, app, hits);
+    render_footer(footer, buf, app, hits, label);
     if let Some(choice) = app.unsaved_choice() {
         hits.block(area);
         render_unsaved(area, buf, app, choice, hits);
@@ -118,7 +99,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
                 .as_deref()
                 .map(|s| format!("  {s}"))
                 .unwrap_or_default(),
-            app.theme.accent(),
+            value,
         ),
     ];
     buf.set_style(area, label);
@@ -126,13 +107,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
 }
 
 /// The two-pane body: the page tree on the left, the open page on the right.
-fn render_body(
-    area: Rect,
-    buf: &mut Buffer,
-    app: &mut PrefsApp,
-    hits: &mut HitMap,
-    label: &dyn Fn(&str, &str) -> String,
-) {
+fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -150,64 +125,38 @@ fn render_body(
             hits.push(*rect, HitTarget::Row { pane: 0, index });
         }
     }
-    render_open_page(page_pane, buf, app, hits, label);
+    render_open_page(page_pane, buf, app, hits);
 }
 
-fn pane_block(app: &PrefsApp, focused: bool, title: &str) -> Block<'static> {
-    let theme = &app.theme;
-    let g = theme.glyphs();
-    let frame = if theme.tier().uses_ascii_frames() {
-        border::Set {
-            top_left: g.corner_tl,
-            top_right: g.corner_tr,
-            bottom_left: g.corner_bl,
-            bottom_right: g.corner_br,
-            horizontal_top: g.tree_horizontal,
-            horizontal_bottom: g.tree_horizontal,
-            vertical_left: g.tree_vertical,
-            vertical_right: g.tree_vertical,
-        }
-    } else {
-        border::ROUNDED
-    };
-    let title = if focused {
-        format!(" {} {title} ", g.flag_on)
-    } else {
-        format!(" {title} ")
-    };
-    Block::bordered()
-        .border_set(frame)
-        .border_style(if focused {
-            theme.accent()
-        } else {
-            theme.border()
-        })
-        .title(Line::styled(title, theme.title()))
-        .style(theme.panel())
-}
-
-/// The flattened, scrollable, selectable page tree (PROP-041 §3 #tree-widget).
 fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
-    let block = pane_block(app, !app.form_focused, app.lang.tr("Pages", "Страницы"));
-    let inner = block.inner(area);
-    Widget::render(block, area, buf);
+    let inner = Panel::paint(
+        area,
+        app.lang.tr("Pages", "Страницы"),
+        !app.form_focused,
+        &app.theme,
+        buf,
+    );
     if inner.width == 0 || inner.height == 0 {
         return;
     }
 
-    let rows = build_rows(app);
+    let rows = build_rows(app, inner.width);
     let table = Table::default()
         .rows(rows)
-        .widths([Constraint::Fill(1), Constraint::Length(8)])
+        .widths([Constraint::Fill(1)])
         .style(app.theme.panel())
-        .select_row_style(Some(app.theme.row_selection()));
+        .select_row_style(Some(if app.form_focused {
+            SystemStyle(&app.theme).inactive()
+        } else {
+            SystemStyle(&app.theme).active()
+        }));
     StatefulWidget::render(table, inner, buf, &mut app.table);
 }
 
 /// Build the coloured rows for this frame. The origin hint carries the theme's
 /// accent colour so a shadowed value reads at a glance (PROP-041 §3
 /// `#tree-shows-origin-hint`).
-fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
+fn build_rows(app: &PrefsApp, width: u16) -> Vec<Row<'static>> {
     app.rows
         .iter()
         .map(|r| {
@@ -221,13 +170,16 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
                 .unwrap_or(&r.label);
             let prefix = bare.strip_suffix(&r.display_name).unwrap_or("");
             let name = super::settings::localized_page_name(&r.id, &r.display_name, app.lang);
-            let row = Row::new([
-                Cell::from(format!("{prefix}{name}")),
-                Cell::from(hint).style(Some(app.theme.accent())),
-            ]);
+            let style = SystemStyle(&app.theme);
+            let text = truncate_tail(&format!("{prefix}{name}"), width as usize, app.theme.tier());
+            let mut line = Line::raw(text);
+            if !hint.is_empty() && line.width() + 2 + hint.len() <= width as usize {
+                line.spans
+                    .push(Span::styled(format!("  {hint}"), style.muted()));
+            }
+            let row = Row::new([Cell::from(line)]);
             if r.is_group {
-                use crate::commands::tree::tui::theme::Role;
-                row.style(Some(app.theme.accent().bg(app.theme.color(Role::Base))))
+                row.style(Some(style.heading()))
             } else {
                 row
             }
@@ -238,16 +190,8 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
 /// The open page's pane (PROP-041 §4 `#edit-form`). When a page is open, a
 /// themed titled panel frames the per-type edit form (built in
 /// [`PrefsApp::open_selected`]); when none, a hint nudges the user to open one.
-fn render_open_page(
-    area: Rect,
-    buf: &mut Buffer,
-    app: &mut PrefsApp,
-    hits: &mut HitMap,
-    label: &dyn Fn(&str, &str) -> String,
-) {
-    let block = pane_block(app, app.form_focused, &open_title(app));
-    let inner = block.inner(area);
-    Widget::render(block, area, buf);
+fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
+    let inner = Panel::paint(area, &open_title(app), app.form_focused, &app.theme, buf);
     if inner.width == 0 || inner.height == 0 {
         return;
     }
@@ -258,7 +202,11 @@ fn render_open_page(
             "Настройте сочетания клавиш в таблице «Сочетания клавиш» рабочего пространства.",
         );
         Widget::render(
-            Paragraph::new(summary).wrap(Wrap { trim: true }),
+            Paragraph::new(format!(
+                "{summary}\n\n{}",
+                app.lang.tr("Saves immediately", "Сохраняется сразу")
+            ))
+            .wrap(Wrap { trim: true }),
             inner,
             buf,
         );
@@ -269,8 +217,8 @@ fn render_open_page(
         return;
     }
     match app.form.as_mut() {
-        Some(form) => super::form::render::render_live(
-            inner, buf, form, &app.prefs, &app.theme, app.lang, hits, label,
+        Some(form) => super::form::render::render_with_hits(
+            inner, buf, form, &app.prefs, &app.theme, app.lang, hits,
         ),
         None => {
             let body = app.lang.tr(
@@ -310,121 +258,94 @@ fn open_title(app: &PrefsApp) -> String {
 /// navigation keys (`↑↓` move, `←→`/Space fold, `Esc` back) are appended as
 /// direct-hint entries because they are navigation, not catalogue actions
 /// (mirroring the `vibe tree` footer, which mixes keymap actions + direct nav).
-fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp, save: &str, focus: &str) {
-    if area.width == 0 {
-        return;
-    }
-    buf.set_style(area, app.theme.status_bar());
-    let hint = if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
-        app.lang.tr(
-            " ↑↓ Select · Enter Edit · Tab Press keys · F5 Reset · Esc Back",
-            " ↑↓ Выбор · Enter Правка · Tab Нажать · F5 Сброс · Esc Назад",
-        )
-    } else {
-        app.lang.tr(
-            " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
-            " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
-        )
-    };
-    let hint = if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
-        hint.to_owned()
-    } else {
-        hint.replace("Ctrl+S", save).replace("Tab", focus)
-    };
-    let hint = footer_separators(&app.theme, &hint);
-    Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
-}
-
-pub(super) fn footer_separators<'a>(
-    theme: &crate::commands::tree::tui::theme::Theme,
-    hint: &'a str,
-) -> std::borrow::Cow<'a, str> {
-    if theme.tier().uses_ascii_frames() {
-        hint.replace('·', "|")
-            .replace("↑↓", "Up/Dn")
-            .replace("←/→", "<-/->")
-            .into()
-    } else {
-        hint.into()
+pub(super) fn hint<'a>(key: &'a str, label: &'a str, priority: u8) -> HintEntry<'a> {
+    HintEntry {
+        key,
+        label,
+        priority,
+        is_help: key == "?",
     }
 }
-
-fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, hits: &mut HitMap) {
-    let title = app
-        .lang
-        .tr(" Unsaved changes ", " Несохранённые изменения ");
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(title, app.theme.title()),
-        area.width.min(42),
-        area.height.min(7),
-        &app.theme,
-    );
-    let options = [
-        app.lang.tr("Save & exit", "Сохранить и выйти"),
-        app.lang.tr("Discard & exit", "Выйти без сохранения"),
-        app.lang.tr("Cancel", "Отмена"),
-    ];
-    for (i, option) in options.iter().enumerate() {
-        if i >= inner.height as usize {
-            break;
+fn render_footer(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &PrefsApp,
+    hits: &mut HitMap,
+    keys: &dyn Fn(&str, &str) -> String,
+) {
+    let l = app.lang;
+    let shortcuts = app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS);
+    let save = keys("apply", "Ctrl+S");
+    let reset = keys("reset", "r");
+    let focus = keys("focus", "Tab");
+    let mut entries = Vec::new();
+    let mut actions = Vec::new();
+    if shortcuts {
+        entries.push(hint("Enter", l.tr("Edit", "Правка"), 0));
+        entries.push(hint("Tab", l.tr("Press keys", "Клавиши"), 3));
+        entries.push(hint("F5", l.tr("Reset", "Сброс"), 1));
+    } else {
+        if let Some(form) = &app.form {
+            actions.push((entries.len(), 0));
+            entries.push(hint(&save, l.tr("Save", "Сохранить"), 0));
+            if !form.focused_field().is_some_and(|f| f.control.is_text()) {
+                actions.push((entries.len(), 4));
+                entries.push(hint(&reset, l.tr("Reset", "Сброс"), 1));
+            }
         }
-        let style = if i == choice {
-            app.theme.accent()
-        } else {
-            app.theme.text()
-        };
-        let label_width = Line::raw(*option).width() as u16 + 3;
-        if label_width <= inner.width {
+        entries.push(hint(&focus, l.tr("Switch pane", "Панель"), 3));
+        entries.push(hint("←/→", l.tr("Change", "Изменить"), 5));
+    }
+    let movement = if app.theme.tier().uses_ascii_frames() {
+        "Up/Dn"
+    } else {
+        "↑↓"
+    };
+    entries.push(hint(movement, l.tr("Move", "Выбор"), 4));
+    entries.push(hint("Esc", l.tr("Back", "Назад"), 2));
+    if !shortcuts {
+        entries.push(hint("q", l.tr("Quit", "Выход"), 6));
+    }
+    entries.push(hint("?", l.tr("Help", "Справка"), 0));
+    for h in HintBar::paint(area, &entries, false, &app.theme, buf) {
+        if let Some(&(_, action)) = actions.iter().find(|(i, _)| *i == h.original_index) {
             hits.push(
-                Rect::new(inner.x, inner.y + i as u16, label_width, 1),
-                HitTarget::UnsavedSettings(i),
+                Rect::new(h.x, area.y, h.width, 1),
+                HitTarget::SettingsAction(action),
             );
         }
-        let g = app.theme.glyphs();
-        let marker = if i == choice { g.flag_on } else { g.flag_off };
-        buf.set_stringn(
-            inner.x,
-            inner.y + i as u16,
-            format!(" {marker} {option}"),
-            inner.width as usize,
-            style,
-        );
     }
 }
-
-pub(super) fn footer_hint(
-    theme: &crate::commands::tree::tui::theme::Theme,
-    lang: crate::commands::tg_i18n::UiLang,
-    width: u16,
-    keys: &dyn Fn(&str, &str) -> String,
-) -> (String, String) {
-    let live = |text: &str| {
-        footer_separators(theme, text)
-            .replace("Tab", &keys("focus", "Tab"))
-            .replace("Ctrl+S", &keys("apply", "Ctrl+S"))
-            .replace(" r ", &format!(" {} ", keys("reset", "r")))
+fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, hits: &mut HitMap) {
+    let l = app.lang;
+    // Preserve the cyclic keyboard order and stable dispatch IDs, starting at Cancel.
+    let options = [
+        (2, l.tr("Cancel", "Отмена")),
+        (0, l.tr("Save & exit", "Сохранить и выйти")),
+        (1, l.tr("Discard & exit", "Выйти без сохранения")),
+    ];
+    let spec = ModalSpec {
+        kind: ModalKind::List,
+        title: l.tr("Unsaved changes", "Несохранённые изменения"),
+        blocks: vec![ModalBlock::ListRows(
+            options
+                .iter()
+                .map(|&(id, label)| ListRow {
+                    label,
+                    active: choice == id,
+                })
+                .collect(),
+        )],
+        buttons: vec![],
+        focused_button: 0,
+        max_width: 50,
+        max_height: 10,
+        hint_entries: vec![
+            hint("Enter", l.tr("Choose", "Выбрать"), 0),
+            hint("Esc", l.tr("Cancel", "Отмена"), 1),
+        ],
     };
-    let save = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
-    let full = lang.tr(
-        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
-        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
-    );
-    let medium = lang.tr(
-        " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change",
-        " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить",
-    );
-    for hint in [full, medium] {
-        if Line::raw(live(hint)).width() <= usize::from(width) {
-            return (live(hint), live(save));
-        }
+    for (i, rect) in Modal::paint(area, &spec, &app.theme, buf).items {
+        hits.push(rect, HitTarget::UnsavedSettings(options[i].0));
     }
-    (
-        live(lang.tr(
-            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Edit",
-            " ↑↓ выбор · Ctrl+S сохр. · r сброс · ←/→ изм.",
-        )),
-        live(lang.tr("Ctrl+S Save", "Ctrl+S сохр.")),
-    )
 }

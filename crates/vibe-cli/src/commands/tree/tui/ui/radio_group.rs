@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! [`RadioGroup`] — a group of mutually-exclusive options, exactly one selected
 //! (PROP-037 §2.7 `#radio-group`).
 //!
@@ -24,6 +25,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#radio-group");
 
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use specmark::spec;
@@ -151,7 +153,7 @@ impl RadioGroup {
                 theme.glyphs().flag_off
             };
             let glyph_style = if is_selected {
-                theme.accent()
+                SystemStyle(theme).heading()
             } else {
                 theme.dim()
             };

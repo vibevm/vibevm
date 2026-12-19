@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::{
     settings::parse_palette,
@@ -63,7 +64,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
                 );
             }
             if screen == Screen::Settings {
-                assert_eq!(buf[(99, 25)].bg, expected.color(Role::Surface0));
+                assert_eq!(buf[(99, 25)].bg, expected.color(Role::Base));
                 let lines: Vec<String> = (0..area.height)
                     .map(|y| (0..area.width).map(|x| buf[(x, y)].symbol()).collect())
                     .collect();
@@ -85,7 +86,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
                         .unwrap();
                     let sample = Theme::new(parse_palette(Some(sample_name)), Tier::T3);
                     let x = l.chars().position(|c| c == '█').unwrap() as u16;
-                    for (n, role) in [Role::Base, Role::Surface0, Role::Accent, Role::Text]
+                    for (n, role) in [Role::Base, Role::Surface0, Role::Foam, Role::Text]
                         .into_iter()
                         .enumerate()
                     {

@@ -270,4 +270,54 @@ pub(super) fn draw_shortcuts(
         area.height.saturating_sub(2),
     );
     app.help.page.draw(pane, buf, &app.theme, app.lang);
+    // The shared table reserves its penultimate row for its standalone hints.
+    // Settings owns the actions; keep only the persistence notice here.
+    if !app.help.page.editing() && pane.width >= 12 && pane.height >= 8 {
+        let y = pane.bottom() - 2;
+        let width = usize::from(pane.width - 2);
+        let notice = app.lang.tr("Saves immediately", "Сохраняется сразу");
+        buf.set_stringn(
+            pane.x + 1,
+            y,
+            format!("{notice:width$}"),
+            width,
+            app.theme.dim(),
+        );
+    }
+}
+
+#[test]
+fn embedded_shortcuts_keep_notice_without_duplicate_actions() -> Result<()> {
+    use crate::commands::{tg_i18n::UiLang, tree::tui::ui::hit_map::HitMap};
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let root = tempfile::tempdir()?;
+    let mut app = WorkspaceApp::new(Screen::Settings, None, root.path().into(), None, true);
+    activate(&mut app)?;
+    for lang in [UiLang::En, UiLang::Ru] {
+        app.lang = lang;
+        let settings = app.settings.as_mut().unwrap();
+        settings.lang = lang;
+        assert!(settings.select_search_target(tui::settings::PAGE_KEYBOARD_SHORTCUTS, None));
+        let area = Rect::new(0, 0, 64, 24);
+        let mut buf = Buffer::empty(area);
+        tui::render::draw_with_hits(area, &mut buf, settings, &mut HitMap::default());
+        draw_shortcuts(area, &mut buf, &mut app);
+        let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert!(
+            text.contains(lang.tr("Saves immediately", "Сохраняется сразу")),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches(lang.tr("Enter: Edit", "Enter: Правка"))
+                .count(),
+            1,
+            "{text}"
+        );
+        assert!(
+            !text.contains(lang.tr("Enter Edit", "Enter Правка")),
+            "{text}"
+        );
+        assert!(text.ends_with(lang.tr("?: Help", "?: Справка")));
+    }
+    Ok(())
 }

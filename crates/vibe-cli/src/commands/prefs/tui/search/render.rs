@@ -1,29 +1,20 @@
-//! Draw the Search Everywhere window (PROP-041 §7 `#settings-search`): a
-//! rounded, titled panel with a query line, the hybrid "All" + per-category tab
-//! strip (pills), the grouped results list (a coloured per-provider badge heads
-//! each group in the All tab, one normalised row per hit), and a key hint.
-//! Drawn last so it sits on top of the form/tree. All colour + glyphs come from
-//! the shared [`crate::commands::tree::tui::theme::Theme`].
-//!
-//! Mirrors `tree::tui::search::render::draw` (the same `ui::Window` + query +
-//! tabs + results + footer recipe), adjusted for the two `vibe.prefs` providers.
+#![deny(unsafe_code)]
+//! Search Everywhere: keep the query and category visible while the result list scrolls.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#settings-search");
 
-use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Constraint, Layout, Rect};
-use ratatui_core::style::{Color, Modifier, Style};
-use ratatui_core::text::{Line, Span};
-use ratatui_core::widgets::Widget;
-
+use super::super::render::hint;
+use super::SearchState;
+use crate::commands::tree::tui::{
+    theme::Theme,
+    ui::system::{
+        modal::{ListRow, Modal, ModalBlock, ModalKind, ModalSpec},
+        wrap::truncate_head,
+    },
+};
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use vibe_actions::search::SearchRow;
 
-use crate::commands::tree::tui::theme::{Role, Theme};
-use crate::commands::tree::tui::ui::Window;
-
-use super::SearchState;
-
-/// Draw the window centered over `area`.
 pub(crate) fn draw(
     area: Rect,
     buf: &mut Buffer,
@@ -31,228 +22,108 @@ pub(crate) fn draw(
     theme: &Theme,
     lang: crate::commands::tg_i18n::UiLang,
 ) {
-    if area.width < 40 || area.height < 10 {
-        return;
-    }
-    let w = (area.width * 7 / 10).clamp(40, area.width.saturating_sub(4));
-    let h = (area.height * 7 / 10).clamp(10, area.height.saturating_sub(2));
-
-    // The centered titled frame is the shared `Window` (PROP-037 §2.3); the
-    // query/tabs/results/footer fill the returned inner rect.
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Search settings ", " Поиск настроек "),
-            theme.title(),
-        ),
-        w,
-        h,
-        theme,
+    let query = format!(
+        "> {}_",
+        truncate_head(
+            &state.query,
+            usize::from(area.width.saturating_sub(12)),
+            theme.tier()
+        )
     );
-
-    // One column of horizontal padding inside the border.
-    let pad = Rect::new(
-        inner.x + 1,
-        inner.y,
-        inner.width.saturating_sub(2),
-        inner.height,
-    );
-    let [query, tabs, rule, results, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(pad);
-
-    draw_query(query, buf, state, theme);
-    draw_tabs(tabs, buf, state, theme, lang);
-    // A subtle rule between the tab strip and the results.
-    buf.set_string(
-        rule.x,
-        rule.y,
-        "\u{2500}".repeat(rule.width as usize),
-        theme.border(),
-    );
-    draw_results(results, buf, state, theme, lang);
-    draw_footer(footer, buf, theme, lang);
-}
-
-/// The query line: an accent prompt glyph, the typed text, and a block cursor.
-fn draw_query(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme) {
-    let line = Line::from(vec![
-        Span::styled("\u{276f} ", theme.accent()),
-        Span::styled(state.query.clone(), theme.text()),
-        Span::styled("\u{2588}", theme.accent()),
-    ]);
-    Widget::render(line, area, buf);
-}
-
-/// The tab strip: the active tab a filled accent pill, the rest dim.
-fn draw_tabs(
-    area: Rect,
-    buf: &mut Buffer,
-    state: &SearchState,
-    theme: &Theme,
-    lang: crate::commands::tg_i18n::UiLang,
-) {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (i, tab) in state.tabs.iter().enumerate() {
-        let active = i == state.tab_idx;
-        let label = format!(" {} ", chrome_title(&tab.title, lang));
-        let style = if active {
-            theme.selection()
-        } else {
-            theme.dim()
-        };
-        spans.push(Span::styled(label, style));
-        spans.push(Span::raw(" "));
-    }
-    Widget::render(Line::from(spans), area, buf);
-}
-
-/// The per-provider badge colour (the coloured group heads in the All tab).
-fn provider_color(provider: &str, theme: &Theme) -> Color {
-    match provider {
-        "settings" => theme.color(Role::Accent),
-        "actions" => theme.color(Role::Gold),
-        _ => theme.color(Role::Foam),
-    }
-}
-
-/// The grouped results list with a scroll window that keeps the selection in
-/// view.
-fn draw_results(
-    area: Rect,
-    buf: &mut Buffer,
-    state: &SearchState,
-    theme: &Theme,
-    lang: crate::commands::tg_i18n::UiLang,
-) {
-    if area.height == 0 || state.rows.is_empty() {
-        return;
-    }
-    let height = area.height as usize;
-    let start = if state.selected_row >= height {
-        state.selected_row - height + 1
-    } else {
-        0
-    };
-
-    for (offset, row) in state.rows.iter().skip(start).take(height).enumerate() {
-        let y = area.y + offset as u16;
-        let rect = Rect::new(area.x, y, area.width, 1);
-        let idx = start + offset;
-        match row {
-            SearchRow::Header {
-                provider,
-                title,
-                count,
-            } => {
-                // A coloured pill badge + a dim count.
-                let badge = Style::new()
-                    .fg(theme.color(Role::Base))
-                    .bg(provider_color(provider, theme))
-                    .add_modifier(Modifier::BOLD);
-                let line = Line::from(vec![
-                    Span::styled(
-                        format!(" {} ", chrome_title(title, lang).to_uppercase()),
-                        badge,
-                    ),
-                    Span::styled(format!("  {count}"), theme.dim()),
-                ]);
-                Widget::render(line, rect, buf);
+    let tabs = state
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let title = chrome_title(&t.title, lang);
+            if i == state.tab_idx {
+                format!("[{title}]")
+            } else {
+                title.to_owned()
             }
-            SearchRow::Hit(hit) => {
-                draw_hit(rect, buf, state, hit, idx == state.selected_row, theme)
+        })
+        .collect::<Vec<_>>()
+        .join("  ");
+    let labels: Vec<_> = state
+        .rows
+        .iter()
+        .map(|row| match row {
+            SearchRow::Header { title, count, .. } => {
+                format!("{}  {count}", chrome_title(title, lang).to_uppercase())
             }
-        }
-    }
-}
-
-/// One result row: the primary (with matched ranges bolded in the accent) on
-/// the left, the secondary (keybinding / migration target / "why disabled"
-/// reason) right-aligned.
-fn draw_hit(
-    rect: Rect,
-    buf: &mut Buffer,
-    state: &SearchState,
-    hit: &vibe_actions::search::Hit,
-    selected: bool,
-    theme: &Theme,
-) {
-    let base = if selected {
-        theme.selection()
-    } else if !hit.enabled {
-        theme.dim()
-    } else {
-        theme.text()
+            SearchRow::Hit(h) => format!(
+                "  {}  {}",
+                h.primary,
+                h.secondary.as_deref().unwrap_or_default()
+            ),
+        })
+        .collect();
+    let mut blocks = vec![ModalBlock::Heading(&query), ModalBlock::Note(&tabs)];
+    let room = area.height.saturating_sub(12).max(1) as usize;
+    let start = (state.selected_row + 1).saturating_sub(room);
+    blocks.push(ModalBlock::ListRows(
+        labels
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(room)
+            .map(|(i, label)| ListRow {
+                label,
+                active: i == state.selected_row,
+            })
+            .collect(),
+    ));
+    let spec = ModalSpec {
+        kind: ModalKind::List,
+        title: lang.tr("Search settings", "Поиск настроек"),
+        blocks,
+        buttons: vec![],
+        focused_button: 0,
+        max_width: 100,
+        max_height: area.height,
+        hint_entries: vec![
+            hint("Enter", lang.tr("Open", "Открыть"), 0),
+            hint("Tab", lang.tr("Category", "Категория"), 2),
+            hint("↑/↓", lang.tr("Select", "Выбор"), 3),
+            hint("Esc", lang.tr("Close", "Закрыть"), 1),
+        ],
     };
-    buf.set_style(rect, base);
-    let indent = if matches!(state.tabs.get(state.tab_idx), Some(t) if t.is_all) {
-        "  "
-    } else {
-        ""
+    let layout = Modal::paint(area, &spec, theme, buf);
+    // Match ranges are byte offsets. Style only the visible cells, retaining
+    // the modal cursor and the system truncation marker on narrow screens.
+    use crate::commands::tree::tui::ui::system::{style::SystemStyle, wrap::display};
+    use ratatui_core::{
+        style::{Modifier, Style},
+        text::Line,
     };
-    buf.set_stringn(
-        rect.x,
-        rect.y,
-        format!("{indent}{}", hit.primary),
-        rect.width as usize,
-        base,
-    );
-    // Bold the matched byte ranges into `primary` in the accent (PROP-039 §10.3);
-    // on the selection bar keep the bar's fg so it stays legible.
-    let hi = if selected {
-        base.add_modifier(Modifier::BOLD)
-    } else {
-        theme.accent().add_modifier(Modifier::BOLD)
-    };
-    let indent_w = indent.chars().count();
-    for &(bs, be) in &hit.match_ranges {
-        let (Some(slice), Some(before)) = (hit.primary.get(bs..be), hit.primary.get(..bs)) else {
+    for (index, rect) in layout.items {
+        let row = start + index;
+        let SearchRow::Hit(hit) = &state.rows[row] else {
             continue;
         };
-        let col = indent_w + before.chars().count();
-        if (col as u16) < rect.width {
-            buf.set_stringn(rect.x + col as u16, rect.y, slice, slice.len(), hi);
+        let selected = row == state.selected_row;
+        if !selected && !hit.enabled {
+            buf.set_style(rect, SystemStyle(theme).muted());
+        }
+        let x = rect.x + u16::from(selected && SystemStyle(theme).mono());
+        for &(from, to) in &hit.match_ranges {
+            let (Some(prefix), Some(matched)) =
+                (hit.primary.get(..from), hit.primary.get(from..to))
+            else {
+                continue;
+            };
+            let offset = Line::raw(display(prefix, theme.tier())).width() + 2;
+            let width = Line::raw(display(matched, theme.tier())).width();
+            let left = x.saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
+            let len = usize::from(rect.right().saturating_sub(left)).min(width);
+            if len > 0 {
+                buf.set_style(
+                    Rect::new(left, rect.y, len as u16, 1),
+                    Style::default().add_modifier(Modifier::BOLD),
+                );
+            }
         }
     }
-    if let Some(secondary) = &hit.secondary {
-        let sw = secondary.chars().count() as u16;
-        if sw + 2 < rect.width {
-            let sstyle = if selected { base } else { theme.dim() };
-            buf.set_stringn(
-                rect.x + rect.width - sw - 1,
-                rect.y,
-                secondary,
-                sw as usize,
-                sstyle,
-            );
-        }
-    }
-}
-
-/// The key hint.
-fn draw_footer(
-    area: Rect,
-    buf: &mut Buffer,
-    theme: &Theme,
-    lang: crate::commands::tg_i18n::UiLang,
-) {
-    let line = Line::from(vec![
-        Span::styled("\u{2191}/\u{2193}", theme.key()),
-        Span::styled(lang.tr(" select   ", " выбор   "), theme.key_desc()),
-        Span::styled("Tab", theme.key()),
-        Span::styled(lang.tr(" category   ", " категория   "), theme.key_desc()),
-        Span::styled("Enter", theme.key()),
-        Span::styled(lang.tr(" open   ", " открыть   "), theme.key_desc()),
-        Span::styled("Esc", theme.key()),
-        Span::styled(lang.tr(" close", " закрыть"), theme.key_desc()),
-    ]);
-    Widget::render(line, area, buf);
 }
 
 fn chrome_title(title: &str, lang: crate::commands::tg_i18n::UiLang) -> &str {

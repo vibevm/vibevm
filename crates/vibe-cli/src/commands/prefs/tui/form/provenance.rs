@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The provenance view for the focused field (PROP-041 §5 `#provenance-view`,
 //! `#provenance-edit`). Renders an inline block under the focused field showing
 //! the resolved value, each layer's contribution (`default / L1 / L2 / L3 / CLI
@@ -13,6 +14,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#provenance");
 
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::text::{Line, Span};
@@ -193,7 +195,7 @@ fn layer_line_spans(
         theme.dim()
     };
     let label_style = if is_winner {
-        theme.accent()
+        SystemStyle(theme).heading()
     } else {
         theme.dim()
     };
@@ -206,7 +208,10 @@ fn layer_line_spans(
         Span::styled(value.to_owned(), value_style),
     ];
     if is_winner {
-        spans.push(Span::styled("  \u{2190} winner".to_owned(), theme.accent()));
+        spans.push(Span::styled(
+            "  \u{2190} winner".to_owned(),
+            SystemStyle(theme).heading(),
+        ));
     }
     Line::from(spans)
 }

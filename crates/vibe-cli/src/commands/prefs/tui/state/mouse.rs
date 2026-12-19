@@ -26,6 +26,14 @@ impl PrefsApp {
             3 if self.appearance_target().is_some() => {
                 KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)
             }
+            4 if self
+                .form
+                .as_ref()
+                .and_then(|f| f.focused_field())
+                .is_some_and(|f| !f.control.is_text()) =>
+            {
+                KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)
+            }
             _ => return None,
         };
         self.form_focused = true;

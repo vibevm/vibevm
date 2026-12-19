@@ -6,8 +6,7 @@
 //! control, with the focused field marked by the theme's fold glyph. A field in
 //! error renders an inline warning line under its control (§6); the focused
 //! field renders its provenance block under the control when the view is open
-//! (§5). The write-layer selector and the Apply/Reset/move keymap hint frame the
-//! form.
+//! (§5). The form owns the write layer and dirty status; the parent owns shortcuts.
 //!
 //! Every colour + glyph comes from [`Theme`] — no hardcoded literal, so a
 //! restyle touches only the theme. The text-field cursor is composed by building
@@ -18,6 +17,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#edit-form");
 
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::text::{Line, Span};
@@ -34,7 +34,7 @@ use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 
 /// Draw the form into `area` (the page pane's inner rect). No-op if `area`
 /// cannot hold a single row. Fields are laid out top-to-bottom with a y cursor;
-/// the write-layer selector + the keymap hint are pinned to the bottom when
+/// the write-layer selector + the dirty status are pinned to the bottom when
 /// there is room. `prefs` is read-only — the provenance view (§5) reads
 /// `inspect` through it; the surface owns no preference logic (§1
 /// `#surface-not-engine`).
@@ -71,18 +71,6 @@ pub(crate) fn render_with_hits(
     lang: UiLang,
     hits: &mut HitMap,
 ) {
-    render_live(area, buf, form, prefs, theme, lang, hits, &|_, k| k.into());
-}
-pub(crate) fn render_live(
-    area: Rect,
-    buf: &mut Buffer,
-    form: &Form,
-    prefs: &ResolvedPrefs,
-    theme: &Theme,
-    lang: UiLang,
-    hits: &mut HitMap,
-    keys: &dyn Fn(&str, &str) -> String,
-) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -91,7 +79,7 @@ pub(crate) fn render_live(
     let footer_height = area
         .height
         .saturating_sub(if page.is_some() { 2 } else { 0 })
-        .min(3);
+        .min(2);
     let content = area.height - footer_height;
     let pinned = page.map_or(0, |p| p.pinned_rows(content));
     let body_height = content - pinned;
@@ -167,7 +155,13 @@ pub(crate) fn render_live(
         }
         if offset > 0 && indicators {
             let text = lang.tr("▲ more", "▲ выше");
-            buf.set_stringn(area.x, area.y, text, area.width as usize, theme.accent());
+            buf.set_stringn(
+                area.x,
+                area.y,
+                text,
+                area.width as usize,
+                SystemStyle(theme).heading(),
+            );
         }
         if actual_end > offset + visible && indicators {
             let text = lang.tr("▼ more", "▼ ниже");
@@ -176,7 +170,7 @@ pub(crate) fn render_live(
                 area.y + body_height - 1,
                 text,
                 area.width as usize,
-                theme.accent(),
+                SystemStyle(theme).heading(),
             );
         }
     }
@@ -190,7 +184,7 @@ pub(crate) fn render_live(
         );
     }
     let y = area.y + content;
-    render_footer(area, y, form, theme, lang, buf, keys);
+    render_footer(area, y, form, theme, lang, buf);
     if y < area.bottom() {
         let width = Line::raw(format!(
             "{}{} ({})",
@@ -201,16 +195,6 @@ pub(crate) fn render_live(
         .width()
         .min(usize::from(area.width)) as u16;
         hits.push(Rect::new(area.x, y, width, 1), HitTarget::SettingsAction(1));
-    }
-    if y.saturating_add(2) < area.bottom() {
-        let prefix =
-            super::super::render::footer_separators(theme, lang.tr(" ↑↓ move · ", " ↑↓ выбор · "));
-        let (_, label) = super::super::render::footer_hint(theme, lang, area.width, keys);
-        let x = area.x + Line::raw(prefix).width().min(usize::from(area.width)) as u16;
-        let width = Line::raw(label).width() as u16;
-        if x.saturating_add(width) <= area.right() {
-            hits.push(Rect::new(x, y + 2, width, 1), HitTarget::SettingsAction(0));
-        }
     }
 }
 
@@ -235,7 +219,21 @@ fn render_body(
     {
         terminal_keys_description(lang)
     } else {
-        &form.description
+        match form.fields.first().map(|f| f.key.as_str()) {
+            Some("vibe.tree.palette") => lang.tr(
+                "The colour palette (rose-pine, ...).",
+                "Цветовая палитра (rose-pine, ...).",
+            ),
+            Some("vibe.tree.syntax-theme") => lang.tr(
+                "Source editor syntax theme.",
+                "Тема подсветки исходного кода.",
+            ),
+            Some("vibe.tree.tier") => lang.tr(
+                "Colour depth: 0 mono to 3 Truecolor.",
+                "Цвет: от 0 (моно) до 3 (Truecolor).",
+            ),
+            _ => &form.description,
+        }
     };
     if !description.is_empty() {
         for line in description.lines() {
@@ -256,11 +254,18 @@ fn render_body(
             focus_start = y as usize;
         }
         let label = short_label(&field.key, lang);
-        let badge = field.applies_label();
+        let badge = match field.applies_label() {
+            "live" => lang.tr("live", "сразу"),
+            other => other,
+        };
 
         // Label row: `▸ short_label  [applies]`.
         let marker = if focused { glyphs.fold_collapsed } else { " " };
-        let marker_style = if focused { theme.accent() } else { theme.dim() };
+        let marker_style = if focused {
+            SystemStyle(theme).heading()
+        } else {
+            theme.dim()
+        };
         let label_style = if focused { theme.title() } else { theme.text() };
         let line = Line::from(vec![
             Span::styled(marker, marker_style),
@@ -405,7 +410,11 @@ fn render_control(
                 area,
                 y,
                 &format!("  {label}"),
-                if *b { theme.accent() } else { theme.dim() },
+                if *b {
+                    SystemStyle(theme).heading()
+                } else {
+                    theme.dim()
+                },
                 buf,
             )
         }
@@ -417,8 +426,8 @@ fn render_control(
                 }
                 let selected = option == sel.selected_option();
                 let style = if selected {
-                    theme
-                        .accent()
+                    SystemStyle(theme)
+                        .heading()
                         .add_modifier(ratatui_core::style::Modifier::BOLD)
                 } else {
                     theme.dim()
@@ -470,24 +479,15 @@ fn render_control(
     }
 }
 
-/// The write-layer selector + the keymap hint (PROP-041 §4 `#write-layer-choice`,
-/// §8 `#commands-are-actions`'s footer convention).
-fn render_footer(
-    area: Rect,
-    y: u16,
-    form: &Form,
-    theme: &Theme,
-    lang: UiLang,
-    buf: &mut Buffer,
-    keys: &dyn Fn(&str, &str) -> String,
-) {
+/// The write-layer selector and unsaved status.
+fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, buf: &mut Buffer) {
     if y >= area.y + area.height {
         return;
     }
     let layer_desc = layer_descriptor(form.write_layer, lang);
     let line = Line::from(vec![
         Span::styled(lang.tr(" Write layer: ", " Слой записи: "), theme.dim()),
-        Span::styled(form.write_layer.label(), theme.accent()),
+        Span::styled(form.write_layer.label(), SystemStyle(theme).heading()),
         Span::styled(format!(" ({layer_desc})"), theme.dim()),
     ]);
     let next = write_line_obj(area, y, line, buf);
@@ -501,11 +501,7 @@ fn render_footer(
         } else {
             ""
         };
-        write_line(area, next, status, theme.accent(), buf);
-    }
-    if next.saturating_add(1) < area.y + area.height {
-        let (hint, _) = super::super::render::footer_hint(theme, lang, area.width, keys);
-        write_line(area, next + 1, &hint, theme.key_desc(), buf);
+        write_line(area, next, status, SystemStyle(theme).warning(), buf);
     }
 }
 
@@ -525,6 +521,7 @@ fn short_label(path: &str, lang: UiLang) -> &str {
         KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
     };
     match path {
+        "vibe.tree.palette" => return lang.tr("palette", "палитра"),
         KEYBOARD_LAYOUTS => return lang.tr("Keyboard layouts", "Раскладки клавиатуры"),
         KEYBOARD_CUSTOM_SHIFT_DIGITS => {
             return lang.tr("Custom Shift+digit symbols", "Свои символы Shift+цифр");

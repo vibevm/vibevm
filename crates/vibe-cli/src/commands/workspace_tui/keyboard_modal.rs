@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Keyboard discovery and passive terminal diagnostics, outside the shell dispatcher.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -11,13 +12,11 @@ use crate::commands::tree::tui::{
         },
         ui_prefs::*,
     },
-    theme::Tier,
-    ui::{
-        Window, active_selection,
-        modal_frame::{ModalAir, popup_size},
+    ui::system::{
+        hint_bar::HintEntry,
+        modal::{ListRow, Modal, ModalBlock, ModalKind, ModalSpec},
     },
 };
-use ratatui_core::style::Modifier;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as M};
 
 pub(super) enum KeyboardModal {
@@ -40,108 +39,97 @@ impl KeyboardModal {
         Self::KeyProbe(TerminalKeyProbe::new())
     }
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        let mut selected = None;
-        let lines = match self {
-            Self::KeyProbe(probe) => probe.report_entries(lang),
+        let hint = |key, label| HintEntry {
+            key,
+            label,
+            priority: 1,
+            is_help: false,
+        };
+        let mut hints = vec![hint("Esc", lang.tr("Close", "Закрыть"))];
+        let mut blocks = Vec::new();
+        let report;
+        let confirmation;
+        let presets;
+        let title = match self {
+            Self::KeyProbe(probe) => {
+                report = probe
+                    .report_entries(lang)
+                    .into_iter()
+                    .map(|(line, received)| if received { format!("+ {line}") } else { line })
+                    .collect::<Vec<_>>();
+                blocks.push(ModalBlock::ListRows(
+                    report
+                        .iter()
+                        .map(|label| ListRow {
+                            label,
+                            active: false,
+                        })
+                        .collect(),
+                ));
+                lang.tr("Terminal Key Probe", "Проба клавиш терминала")
+            }
             Self::Assistant(ui) => {
-                let mut lines = vec![
-                    lang.tr("Keyboard Layout Assistant", "Помощник раскладки")
-                        .into(),
-                ];
                 if let Some((id, custom)) = &ui.choice {
-                    lines.push(format!(
-                        "{}: {} {}",
+                    confirmation = format!(
+                        "{}: {id} {}",
                         lang.tr("Confirm", "Подтвердите"),
-                        id,
                         custom
                             .map(|c| c.into_iter().collect::<String>())
                             .unwrap_or_default()
-                    ));
-                    lines.push(
-                        lang.tr(
-                            "Enter: save to personal settings · Esc: cancel",
-                            "Enter: сохранить в личные настройки · Esc: отмена",
-                        )
-                        .into(),
                     );
+                    blocks.push(ModalBlock::Paragraph(&confirmation));
+                    hints = vec![
+                        hint("Esc", lang.tr("Cancel", "Отмена")),
+                        hint(
+                            "Enter",
+                            lang.tr("Save to personal settings", "Сохранить в личные настройки"),
+                        ),
+                    ];
                 } else if let Some(probe) = &ui.probe {
-                    lines.push(probe.prompt_text(lang).into());
+                    blocks.push(ModalBlock::Paragraph(probe.prompt_text(lang)));
                 } else {
-                    selected = Some(ui.selected + lines.len());
-                    lines.extend(BUILTIN_LAYOUTS.iter().enumerate().map(|(i, v)| {
-                        format!(
-                            "{} {}",
-                            if theme.tier() == Tier::T0 && i == ui.selected {
-                                ">"
-                            } else {
-                                " "
-                            },
-                            lang.tr(v.label_en, v.label_ru)
-                        )
-                    }));
-                    lines.push(
-                        lang.tr(
-                            "Up/Down: preset · Enter: choose · a: detect layout",
-                            "Вверх/вниз: раскладка · Enter: выбрать · a: определить",
-                        )
-                        .into(),
-                    );
+                    // Leave a space between the system cursor and each preset.
+                    presets = BUILTIN_LAYOUTS
+                        .iter()
+                        .map(|v| format!(" {}", lang.tr(v.label_en, v.label_ru)))
+                        .collect::<Vec<_>>();
+                    blocks.push(ModalBlock::ListRows(
+                        presets
+                            .iter()
+                            .enumerate()
+                            .map(|(i, label)| ListRow {
+                                label,
+                                active: i == ui.selected,
+                            })
+                            .collect(),
+                    ));
+                    hints.extend([
+                        hint("Enter", lang.tr("Choose", "Выбрать")),
+                        hint("a", lang.tr("Detect", "Определить")),
+                        hint("↑/↓", lang.tr("Preset", "Раскладка")),
+                    ]);
                 }
                 if let Some(error) = &ui.error {
-                    lines.push(error.clone());
+                    blocks.push(ModalBlock::Warning(error));
                 }
-                lines.into_iter().map(|line| (line, false)).collect()
+                lang.tr("Keyboard Layout Assistant", "Помощник раскладки")
             }
         };
-        let cols = lines
-            .iter()
-            .map(|(s, _)| ratatui_core::text::Line::raw(s.as_str()).width())
-            .max()
-            .unwrap_or(0)
-            .min(70) as u16;
-        let count = lines.len() as u16;
-        let (width, height) = popup_size(area, cols, count, 0, 36, 76, 6, area.height.max(6));
-        let inner = Window::centered(
+        Modal::paint(
             area,
-            buf,
-            match self {
-                Self::KeyProbe(_) => lang.tr(
-                    "Terminal Key Probe · Esc: close",
-                    "Проба клавиш терминала · Esc: закрыть",
-                ),
-                Self::Assistant(_) => lang.tr(
-                    "Keyboard Layout Assistant · Esc: close",
-                    "Помощник раскладки · Esc: закрыть",
-                ),
+            &ModalSpec {
+                kind: ModalKind::List,
+                title,
+                blocks,
+                buttons: vec![],
+                focused_button: 0,
+                max_width: 76,
+                max_height: area.height,
+                hint_entries: hints,
             },
-            width,
-            height,
             theme,
+            buf,
         );
-        let inner = ModalAir::for_inner(inner, count, 0, cols).content_rect(inner);
-        for (i, (line, received)) in lines.iter().take(inner.height as usize).enumerate() {
-            let style = if Some(i) == selected && theme.tier() != Tier::T0 {
-                let style = active_selection(theme);
-                buf.set_style(
-                    Rect::new(inner.x, inner.y + i as u16, inner.width, 1),
-                    style,
-                );
-                style
-            } else if *received {
-                theme.success().add_modifier(Modifier::BOLD)
-            } else if matches!(self, Self::KeyProbe(_)) && (i == 0 || i + 1 == lines.len()) {
-                theme.dim()
-            } else {
-                theme.text()
-            };
-            buf.set_stringn(
-                inner.x,
-                inner.y + i as u16,
-                line,
-                inner.width as usize,
-                style,
-            );
-        }
     }
 }
 pub(super) fn handle(event: &Event, hint: Option<PhysicalKeyHint>, app: &mut WorkspaceApp) -> bool {
@@ -241,7 +229,10 @@ fn save(app: &mut WorkspaceApp, id: &str, custom: Option<[char; 3]>) -> Result<(
         settings.close_page();
     }
     if shadowed {
-        app.worktree_notice("Keyboard preference saved; a higher settings layer overrides it");
+        app.worktree_notice(app.lang.tr(
+            "Keyboard preference saved; a higher settings layer overrides it",
+            "Настройка клавиатуры сохранена, но её переопределяет более приоритетный слой настроек",
+        ));
     }
     Ok(())
 }

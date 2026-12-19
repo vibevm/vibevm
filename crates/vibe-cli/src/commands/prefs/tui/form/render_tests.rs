@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::prefs::tui::form::control::{FieldControl, Selection, TextKind};
 use crate::commands::prefs::tui::form::{FormField, LayerPaths};
@@ -133,7 +134,7 @@ fn render_form_draws_text_field_value() {
 }
 
 #[test]
-fn render_form_shows_write_layer_and_hints_at_the_bottom() {
+fn render_form_shows_write_layer_without_duplicate_hints() {
     let theme = Theme::default();
     let form = Form::for_test(
         "the palette",
@@ -151,7 +152,7 @@ fn render_form_shows_write_layer_and_hints_at_the_bottom() {
         rendered.contains("user-project"),
         "layer descriptor present"
     );
-    assert!(rendered.contains("move"), "keymap hint present");
+    assert!(!rendered.contains("Ctrl+S") && !rendered.contains("move"));
 }
 
 #[test]

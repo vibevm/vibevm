@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 
 use super::{Form, control::FieldControl};
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
@@ -114,7 +115,11 @@ impl Page {
             }
         };
         let enabled = self.target(theme).is_some();
-        let style = if enabled { theme.accent() } else { theme.dim() };
+        let style = if enabled {
+            SystemStyle(theme).heading()
+        } else {
+            theme.dim()
+        };
         let label = format!("[m] {}", lang.tr(action.name.0, action.name.1));
         let y = area.bottom() - 1;
         let (end, _) = buf.set_stringn(area.x, y, label, area.width as usize, style);
@@ -145,7 +150,10 @@ pub(super) fn swatches(
                 lang.tr("dark", "тёмная")
             };
             spans.push(Span::styled(format!("{} ({tag}) ", name.label()), style));
-            for role in [Role::Base, Role::Surface0, Role::Accent, Role::Text] {
+            if theme.tier().uses_ascii_frames() {
+                return Some(spans);
+            }
+            for role in [Role::Base, Role::Surface0, Role::Foam, Role::Text] {
                 let color = project_color(sample.role(role), role, theme.tier(), sample.is_light());
                 spans.push(Span::styled("██", theme.text().fg(color)));
             }
@@ -159,6 +167,9 @@ pub(super) fn swatches(
                 theme.tier(),
             );
             spans.push(Span::styled(format!("{} ", syntax.label(lang)), style));
+            if theme.tier().uses_ascii_frames() {
+                return Some(spans);
+            }
             for token in [Keyword, Type, Function, String, Number, Attribute] {
                 spans.push(Span::styled(
                     "██",
@@ -313,7 +324,7 @@ mod tests {
                 UiLang::Ru,
                 &mut hits,
             );
-            let action_y = area.bottom() - 4;
+            let action_y = area.bottom() - 3;
             let y = (area.y..action_y - 6)
                 .find(|&y| buf[(area.x + 2, y)].symbol() == theme.glyphs().flag_on)
                 .unwrap();

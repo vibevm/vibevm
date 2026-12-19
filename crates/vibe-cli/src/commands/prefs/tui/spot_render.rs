@@ -1,6 +1,9 @@
+#![deny(unsafe_code)]
 //! Pure, bilingual Spot inventory rendering; all data is loaded before drawing.
 use super::spot_pages::{SpotInventoryView, visible};
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
+use crate::commands::tree::tui::ui::system::panel::Panel;
+use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Role, Theme},
@@ -12,7 +15,7 @@ use ratatui_core::{
     text::{Line, Span},
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, borders::BorderType, paragraph::Paragraph};
+use ratatui_widgets::paragraph::Paragraph;
 
 pub(super) fn human_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
@@ -82,7 +85,7 @@ pub(crate) fn render_with_hits(
                             } else {
                                 ""
                             },
-                            theme.accent(),
+                            SystemStyle(theme).heading(),
                         ),
                     ]),
                     Line::styled(visible(&a.display_name), theme.text()),
@@ -131,7 +134,10 @@ pub(crate) fn render_with_hits(
                             },
                         ),
                         Span::styled(visible(&r.name), theme.title()),
-                        Span::styled(format!("  [{}]", visible(r.mode)), theme.accent()),
+                        Span::styled(
+                            format!("  [{}]", visible(r.mode)),
+                            SystemStyle(theme).heading(),
+                        ),
                     ]),
                     Line::styled(
                         format!(
@@ -170,7 +176,7 @@ pub(crate) fn render_with_hits(
                             || format!("  [{}]", lang.tr("No cached META", "Нет META в кэше")),
                             |n| format!("  [META #{n}]"),
                         ),
-                        theme.accent(),
+                        SystemStyle(theme).heading(),
                     ),
                     Span::styled(
                         format!(
@@ -277,16 +283,14 @@ pub(crate) fn render_with_hits(
                 "[Enter] Открыть браузер репозиториев ([4])",
             )
         };
-        let mut button =
-            Paragraph::new(label).style(theme.selection().add_modifier(Modifier::BOLD));
-        if action_height >= 3 {
-            button = button.block(
-                Block::bordered()
-                    .border_type(BorderType::Rounded)
-                    .border_style(theme.accent()),
-            );
-        }
-        button.render(action, buf);
+        let inner = if action_height >= 3 {
+            Panel::paint(action, "", false, theme, buf)
+        } else {
+            action
+        };
+        Paragraph::new(label)
+            .style(theme.text().add_modifier(Modifier::BOLD))
+            .render(inner, buf);
         hits.push(action, HitTarget::SettingsAction(2));
     }
 }
@@ -296,14 +300,16 @@ fn card(lines: Vec<Line<'_>>, y: &mut u16, area: Rect, buf: &mut Buffer, theme: 
     if y.saturating_add(height) > area.bottom() || area.width < 3 {
         return false;
     }
+    let inner = Panel::paint(
+        Rect::new(area.x, *y, area.width, height),
+        "",
+        false,
+        theme,
+        buf,
+    );
     Paragraph::new(lines)
         .style(theme.panel())
-        .block(
-            Block::bordered()
-                .border_type(BorderType::Rounded)
-                .border_style(theme.border()),
-        )
-        .render(Rect::new(area.x, *y, area.width, height), buf);
+        .render(inner, buf);
     *y = y.saturating_add(height);
     true
 }

@@ -1,7 +1,8 @@
+#![deny(unsafe_code)]
 //! The "check all layers" action (PROP-041 §6 `#lint-all`) — a flat list of
 //! every schema violation across L1/L2/L3, opened as a modal over the surface.
 //! Runs [`schema::validate`] on each loaded layer file, tags each diagnostic
-//! with its layer, and renders a `ui::Window` modal with a selectable list.
+//! with its layer, and renders a shared modal with a selectable list.
 //! Selecting an entry and pressing `Enter` jumps to the owning page focused on
 //! that field (`#lint-all`'s jump-to-field); `Esc` closes the modal.
 //!
@@ -13,15 +14,16 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#lint-all");
 
+use super::render::hint;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use ratatui_core::text::{Line, Span};
-use ratatui_core::widgets::Widget;
 use vibe_settings::loader::{Layer, load_layer};
 use vibe_settings::schema::{DiagnosticKind, Schema, validate};
 
 use crate::commands::tree::tui::theme::Theme;
-use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::ui::system::modal::{
+    ListRow, Modal, ModalBlock, ModalKind, ModalSpec,
+};
 
 use super::form::LayerPaths;
 
@@ -107,7 +109,7 @@ impl LintState {
 // ── render ──────────────────────────────────────────────────────────────────
 
 /// Render the lint modal over the whole screen (PROP-041 §6 `#lint-all`). A
-/// `ui::Window` centered popup lists every violation as `[L2] path — message`,
+/// shared centered popup lists every violation as `[L2] path — message`,
 /// with the selected row highlighted in the accent style. A clean tree shows a
 /// "no warnings" line. The footer hint cites the navigation keys.
 #[cfg(test)]
@@ -128,100 +130,64 @@ pub(crate) fn render_lint_localized(
     theme: &Theme,
     lang: crate::commands::tg_i18n::UiLang,
 ) {
-    let height = modal_height(state, area);
-    let width = modal_width(area);
-    let title = Line::styled(
+    let title = format!(
+        "{}: {}",
         lang.tr(
-            " Check all layers \u{2014} {} warning(s) ",
-            " Проверка всех слоёв \u{2014} предупреждений: {} ",
-        )
-        .replace("{}", &state.entries.len().to_string()),
-        theme.title(),
+            "Check all layers - warnings",
+            "Проверка всех слоёв - предупреждений"
+        ),
+        state.entries.len()
     );
-    let inner = Window::centered(area, buf, title, width, height, theme);
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
-
-    // Frame the list inside the window with a subtle inner block (no border —
-    // the window already drew one) so the selection highlight reads against the
-    // panel ground.
-    buf.set_style(inner, theme.panel());
-
-    if state.is_empty() {
-        let body = lang.tr(
-            " No warnings \u{2014} every layer is clean. ",
-            " Предупреждений нет \u{2014} все слои чисты. ",
-        );
-        let line = Line::styled(body, theme.dim());
-        Widget::render(line, inner, buf);
-        return;
-    }
-
-    // Reserve the bottom row for the footer hint.
-    let footer_h: u16 = 1;
-    let body_h = inner.height.saturating_sub(footer_h.min(inner.height));
-    let body = Rect {
-        height: body_h.max(1),
-        ..inner
-    };
-    let mut y = body.y;
-    let max_rows = body_h as usize;
-    // Scroll window: keep the selection visible.
-    let first = visible_start(state.selected, max_rows);
-    for (i, entry) in state.entries.iter().enumerate().skip(first).take(max_rows) {
-        if y >= body.y + body.height {
-            break;
-        }
-        let is_sel = i == state.selected;
-        let glyph = kind_glyph(entry.kind);
-        let row = Rect {
-            x: inner.x,
-            y,
-            width: inner.width,
-            height: 1,
-        };
-        let line = Line::from(vec![
-            Span::styled(
-                format!(" {} ", entry.layer.label()),
-                if is_sel {
-                    theme.title()
-                } else {
-                    theme.accent()
-                },
-            ),
-            Span::styled(glyph, theme.warning()),
-            Span::styled(
-                format!(" {}", entry.path),
-                if is_sel { theme.text() } else { theme.dim() },
-            ),
-            Span::styled(
-                format!("  {}", truncate_for(&entry.message, inner.width)),
-                if is_sel { theme.text() } else { theme.dim() },
-            ),
+    let labels: Vec<_> = state
+        .entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{} {} {}  {}",
+                e.layer.label(),
+                kind_glyph(e.kind),
+                e.path,
+                e.message
+            )
+        })
+        .collect();
+    let mut hints = vec![hint("Esc", lang.tr("Close", "Закрыть"), 0)];
+    let body = if state.is_empty() {
+        ModalBlock::Note(lang.tr(
+            "No warnings — every layer is clean.",
+            "Предупреждений нет — все слои чисты.",
+        ))
+    } else {
+        hints.extend([
+            hint("Enter", lang.tr("Jump", "Перейти"), 1),
+            hint("↑/↓", lang.tr("move", "Выбор"), 2),
         ]);
-        if is_sel {
-            buf.set_style(row, theme.row_selection());
-        }
-        Widget::render(line, row, buf);
-        y = y.saturating_add(1);
-    }
-
-    // Footer hint.
-    let footer_y = inner.y + inner.height.saturating_sub(footer_h.min(inner.height));
-    if footer_y < inner.y + inner.height {
-        let hint = lang.tr(
-            " \u{2191}\u{2193} move   Enter jump   Esc close ",
-            " \u{2191}\u{2193} выбор   Enter перейти   Esc закрыть ",
-        );
-        buf.set_stringn(
-            inner.x,
-            footer_y,
-            hint,
-            inner.width as usize,
-            theme.key_desc(),
-        );
-    }
+        ModalBlock::ListRows(
+            labels
+                .iter()
+                .enumerate()
+                .map(|(i, label)| ListRow {
+                    label,
+                    active: i == state.selected,
+                })
+                .collect(),
+        )
+    };
+    Modal::paint(
+        area,
+        &ModalSpec {
+            kind: ModalKind::List,
+            title: &title,
+            blocks: vec![body],
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 96,
+            max_height: area.height,
+            hint_entries: hints,
+        },
+        theme,
+        buf,
+    );
 }
 
 /// The glyph for a diagnostic kind (the inline marker, in the warning style).
@@ -233,57 +199,6 @@ fn kind_glyph(kind: DiagnosticKind) -> &'static str {
         // completeness so the lint list can carry it if a future pass adds it.
         DiagnosticKind::WrongScope => "?",
     }
-}
-
-/// Truncate a message to fit within `max_width` cells (leaving room for the
-/// layer tag + path that precede it on the same line). Returns a `…`-suffixed
-/// prefix when truncated.
-fn truncate_for(message: &str, max_width: u16) -> String {
-    // Reserve ~20 cells for the `[L2] ! path ` prefix; the message gets the rest.
-    let reserve: u16 = 20;
-    let avail = max_width.saturating_sub(reserve) as usize;
-    if message.len() <= avail {
-        return message.to_owned();
-    }
-    let mut end = avail;
-    while end > 0 && !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    if end == 0 {
-        return String::new();
-    }
-    format!("{}\u{2026}", &message[..end])
-}
-
-/// The first visible row index given the selection + the viewport height.
-fn visible_start(selected: usize, max_rows: usize) -> usize {
-    if max_rows == 0 {
-        return 0;
-    }
-    if selected >= max_rows {
-        selected - max_rows + 1
-    } else {
-        0
-    }
-}
-
-/// The modal's outer height: the entries + a header allowance + a footer hint,
-/// clamped to a reasonable share of the screen.
-fn modal_height(state: &LintState, area: Rect) -> u16 {
-    let rows = state.entries.len() as u16;
-    // header line is in the title; body = rows; +2 for borders; +1 footer; +1
-    // blank when empty.
-    let needed = rows.saturating_add(3).max(5);
-    // Cap at ~70% of the screen height so the underlying surface stays partly
-    // visible (the window is a modal, not a full-screen takeover).
-    let cap = area.height.saturating_mul(7).saturating_div(10).max(5);
-    needed.min(cap)
-}
-
-/// The modal's outer width: ~70% of the screen, capped to a readable max.
-fn modal_width(area: Rect) -> u16 {
-    let cap = area.width.saturating_mul(7).saturating_div(10).max(40);
-    cap.min(80)
 }
 
 #[cfg(test)]

@@ -58,36 +58,14 @@ fn terminal_keys_localized_form_fits_settings_pane() {
                 ] {
                     assert!(text.contains(expected), "missing {expected}:\n{text}");
                 }
-                let hint = if width == 80 {
-                    lang.tr(
-                        "↑↓ move · Ctrl+S Save · r Reset · ←/→ Change",
-                        "↑↓ выбор · Ctrl+S сохр. · r сброс · ←/→ изм.",
-                    )
-                } else {
-                    lang.tr("↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit","↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить")
-                };
-                let sep = if tier == Tier::T0 { "|" } else { "·" };
-                let hint = if tier == Tier::T0 {
-                    match (lang, width) {
-                        (UiLang::En, _) => "Up/Dn move | Ctrl+S Save | r Reset | <-/-> Change",
-                        (UiLang::Ru, 80) => "Up/Dn выбор | Ctrl+S сохр. | r сброс | <-/-> изм.",
-                        _ => "Up/Dn выбор | Ctrl+S Сохранить | r Сброс | <-/-> Изменить",
-                    }
-                } else {
-                    hint
-                };
+                let y = height - 1;
+                let row = text.lines().last().unwrap();
+                assert_eq!(text.matches("Ctrl+S").count(), 1, "{text}");
                 assert!(
-                    text.lines()
-                        .last()
-                        .unwrap()
-                        .contains(&format!(" {sep} Ctrl+S"))
-                );
-                let y = height - 3;
-                let row = text.lines().nth(y as usize).unwrap();
-                assert!(
-                    row.trim_end_matches(['│', '|', ' ']).ends_with(hint),
+                    row.contains(lang.tr("Ctrl+S: Save", "Ctrl+S: Сохранить")),
                     "{text}"
                 );
+                assert!(row.ends_with(lang.tr("?: Help", "?: Справка")));
                 let x = row[..row.find("Ctrl+S").unwrap()].chars().count() as u16;
                 assert_eq!(hits.hit(x, y), Some(HitTarget::SettingsAction(0)));
                 if let Some(dir) = std::env::var_os("VIBE_TERMINAL_KEYS_CAPTURES") {
@@ -121,7 +99,7 @@ fn keyboard_pages_use_ascii_frames_in_t0() {
                 let mut buf = Buffer::empty(area);
                 draw_with_hits(area, &mut buf, &mut app, &mut HitMap::default());
                 let text: String = buf.content().iter().map(|cell| cell.symbol()).collect();
-                assert!(text.contains(lang.tr("Pages", "Страницы")) && text.contains("Up/Dn"));
+                assert!(text.contains(lang.tr("Pages", "Страницы")));
                 assert_eq!(buf[(0, 1)].symbol(), "+");
                 assert_eq!(buf[(width - 1, 1)].symbol(), "+");
                 assert!(
@@ -132,5 +110,41 @@ fn keyboard_pages_use_ascii_frames_in_t0() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn compact_appearance_has_one_clickable_footer_and_ascii_swatches() {
+    let schema = build_schema();
+    let prefs = resolve(
+        LayeredRaw::default(),
+        &schema,
+        toml::Table::new(),
+        toml::Table::new(),
+    );
+    let mut app = PrefsApp::new(prefs, schema, PrefsCtx::new(true));
+    app.lang = UiLang::Ru;
+    app.rebuild();
+    assert!(app.select_search_target("vibe.prefs.appearance.palette", None));
+    app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    let area = Rect::new(0, 0, 64, 24);
+    let mut buf = Buffer::empty(area);
+    let mut hits = HitMap::default();
+    draw_with_hits(area, &mut buf, &mut app, &mut hits);
+    let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+    assert_eq!(text.matches("Ctrl+S").count(), 1, "{text}");
+    assert!(!text.contains(['…', '█']), "{text}");
+    assert!(
+        text.contains("Цветовая палитра") && text.contains("палитра  [сразу]"),
+        "{text}"
+    );
+    let footer: String = (0..64).map(|x| buf[(x, 23)].symbol()).collect();
+    assert!(footer.ends_with("?: Справка"));
+    for (label, id) in [("Ctrl+S: Сохранить", 0), ("r: Сброс", 4)] {
+        let x = footer[..footer.find(label).unwrap()].chars().count() as u16;
+        for col in x..x + label.chars().count() as u16 {
+            assert_eq!(hits.hit(col, 23), Some(HitTarget::SettingsAction(id)));
+        }
+        assert!(app.mouse_action_key(id).is_some());
     }
 }
