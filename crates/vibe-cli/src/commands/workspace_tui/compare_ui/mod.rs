@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-#![allow(dead_code, unused_imports)] // Standalone until mounted by the workspace screens.
+mod stack;
 use super::{Theme, UiLang};
 use crate::commands::tree::tui::{
     keymap_bridge,
@@ -19,6 +19,7 @@ use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
 use ratatui_crossterm::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+pub(crate) use stack::Comparison;
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -32,9 +33,21 @@ mod dir_diff_render;
 mod rev_picker;
 #[cfg(test)]
 mod tests;
-pub(crate) use dir_diff::{DirDiffAction, DirDiffModal, DirDiffSource, DirFilter};
+pub(crate) use dir_diff::{DirDiffAction, DirDiffModal, DirDiffSource};
 pub(crate) use rev_picker::{RevPickerAction, RevPickerModal, RevPickerMode};
 
+pub(super) fn current(app: &super::WorkspaceApp) -> Option<&Comparison> {
+    use super::Screen;
+    if app.file_edit_open() {
+        return None;
+    }
+    match app.active {
+        Screen::Files => Some(&app.files.comparison),
+        Screen::Branches => Some(&app.branches.comparison),
+        Screen::Log => Some(&app.log.comparison),
+        _ => None,
+    }
+}
 type Job<T> = Option<Receiver<Result<T, String>>>;
 fn spawn<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Job<T> {
     let (tx, rx) = mpsc::channel();

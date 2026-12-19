@@ -17,11 +17,14 @@ impl WorkspaceApp {
         {
             return Control::Continue;
         }
+        self.files.comparison.inspection_only = self.is_selector() || self.worktree_job_running();
         let action = self.files.handle(event, &mut self.dir_cache);
         self.dispatch_file_action(Origin::Files, action)
     }
     pub(super) fn embedded_input(&mut self, event: &Event) -> Control<AppEvent> {
         let old = self.embedded_files.active_root().to_owned();
+        self.embedded_files.comparison.inspection_only =
+            self.is_selector() || self.worktree_job_running();
         let action = self.embedded_files.handle(event, &mut self.dir_cache);
         let new = self.embedded_files.active_root().to_owned();
         if old != new {

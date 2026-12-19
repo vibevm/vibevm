@@ -375,6 +375,10 @@ impl FileManagerWidget {
             find.draw(area, buf, theme, &mut self.hits, lang);
         }
         self.draw_overlay(area, buf, theme);
+        if self.comparison.active() {
+            self.hits.clear();
+            self.comparison.draw(area, buf, theme, lang);
+        }
     }
 }
 

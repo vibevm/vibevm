@@ -143,7 +143,7 @@ impl FileManagerWidget {
                     "DiffPair" => self.open_diff_for_selected_pair(),
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),
-                    "Compare" => self.run_compare(viewer::viewer_diff::CompareMode::Quick),
+                    "Compare" => self.compare_folders(viewer::viewer_diff::CompareMode::Quick),
                     "Refresh" => self.refresh(),
                     "QuickView" | "Info" => self.preview = Some(if r == 3 { 'q' } else { 'i' }),
                     "Hidden" => return Some(MenuDispatch::Key(K::Char('.'), M::NONE)),

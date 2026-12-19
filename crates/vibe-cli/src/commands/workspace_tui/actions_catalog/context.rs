@@ -12,6 +12,7 @@ use crate::commands::{
 
 pub struct WorkspaceActionCtx {
     pub diff_active: bool,
+    pub compare_active: bool,
     pub screen: Screen,
     pub editor_zen: bool,
     pub in_source_editor: bool,
@@ -32,11 +33,14 @@ impl WorkspaceActionCtx {
         let source = matches!(app.file_edit.as_ref().map(|f| &f.editor), Some(Source(_)));
         Self {
             screen: app.active,
-            diff_active: app.active == Screen::Commit
-                && !app.file_edit_open()
-                && !app.commit.captures()
-                && app.commit.shelf_preview_open().is_none()
-                && app.commit.focus() == super::super::commit::CommitFocus::Diff,
+            compare_active: super::super::compare_ui::current(app).is_some_and(|c| c.listing()),
+            diff_active: super::super::compare_ui::current(app).is_some_and(|c| c.diff())
+                || (app.active == Screen::Files && !app.file_edit_open() && app.files.pair_open())
+                || app.active == Screen::Commit
+                    && !app.file_edit_open()
+                    && !app.commit.captures()
+                    && app.commit.shelf_preview_open().is_none()
+                    && app.commit.focus() == super::super::commit::CommitFocus::Diff,
             editor_zen: app.editor_zen(),
             in_source_editor: source,
             in_markdown_editor: !source && app.file_edit_open(),
@@ -100,6 +104,16 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
             "Not available in selector mode",
             "Недоступно в режиме выбора",
         );
+    }
+    if scope == SCOPE_FILES_COMPARE.id {
+        return if c.compare_active {
+            Enablement::enabled()
+        } else {
+            disabled(
+                "Open directory comparison first",
+                "Сначала откройте сравнение каталогов",
+            )
+        };
     }
     if scope == SCOPE_DIFF.id {
         return if c.diff_active {

@@ -28,6 +28,7 @@ impl FileManagerWidget {
         defaults: &Keymap,
         effective: &Keymap,
     ) {
+        self.comparison.set_keymap(defaults, effective);
         self.viewer_keys =
             super::super::log::live_keys::LiveKeys::new("vibe.files.viewer", defaults, effective);
         self.keymaps = Some((project(defaults), project(effective)));

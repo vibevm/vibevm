@@ -10,6 +10,7 @@ impl LogScreenState {
         defaults: &Keymap,
         effective: &Keymap,
     ) {
+        self.comparison.set_keymap(defaults, effective);
         self.keys = LiveKeys::new(GROUP, defaults, effective);
     }
     pub(super) fn shortcut(&self, name: &str, fallback: &str) -> String {

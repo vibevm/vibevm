@@ -282,6 +282,28 @@ fn handle_input(
     {
         return Ok(Control::Changed);
     }
+    if let Event::Mouse(m) = event
+        && !app.file_edit_open()
+        && !app.help.open
+        && !app.navigation_open()
+        && !app.jobs_open()
+        && !app.cache_open()
+        && !app.composer_open()
+        && app.project_picker.is_none()
+        && app.keyboard_modal.is_none()
+    {
+        let comparison = match app.active {
+            Screen::Branches => Some(&mut app.branches.comparison),
+            Screen::Log => Some(&mut app.log.comparison),
+            _ => None,
+        };
+        if let Some(c) = comparison
+            && c.active()
+        {
+            c.mouse(*m);
+            return Ok(Control::Changed);
+        }
+    }
     if let Some(result) = super::mouse::handle(event, app) {
         return result;
     }
@@ -439,7 +461,9 @@ fn handle_input(
             app.open_cache();
             return Ok(Control::Changed);
         }
-        if !captures && action == Some("shortcuts") {
+        if (!captures || super::compare_ui::current(app).is_some_and(|c| c.commands()))
+            && action == Some("shortcuts")
+        {
             super::help_modal::open(app);
             return Ok(Control::Changed);
         }

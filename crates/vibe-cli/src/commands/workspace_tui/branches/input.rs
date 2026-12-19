@@ -25,6 +25,12 @@ impl BranchesState {
         if key.kind != KeyEventKind::Press {
             return Handled;
         }
+        if self.comparison.active() {
+            return self
+                .comparison
+                .key(key)
+                .map_or(Handled, |(p, n)| BranchActionOutcome::Edit(p, n));
+        }
         if selector_mode
             && self.overlay.as_ref().is_some_and(|o| {
                 matches!(
@@ -75,6 +81,16 @@ impl BranchesState {
                     )
                     .into(),
             );
+        }
+        if key.code == K::Char('=') && key.modifiers.is_empty() && !selector_mode {
+            if let Some(name) = self.selected_node().map(|n| n.name.clone())
+                && let Some(root) = vibe_wt::RepoContext::discover(&self.repo_root)
+                    .ok()
+                    .and_then(|r| r.worktree_root)
+            {
+                self.comparison.revision(root, name.clone(), name, None);
+            }
+            return Handled;
         }
         let page = self.page_step();
         if (self.dual.focus == 1 || key.code == K::Esc)

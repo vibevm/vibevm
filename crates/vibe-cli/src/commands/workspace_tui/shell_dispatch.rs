@@ -34,7 +34,8 @@ pub(super) fn draw_active_screen(
         }
         Screen::Log => {
             app.log.set_ctrl_shift_k(app.ctrl_shift_k_confirmed);
-            app.log.draw(content, buf, theme, app.lang)
+            app.log.draw(content, buf, theme, app.lang);
+            app.log.comparison.draw(content, buf, theme, app.lang);
         }
         Screen::Projects | Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
@@ -49,6 +50,7 @@ pub(super) fn draw_active_screen(
                 app.chrome_height(),
                 app.is_selector(),
             );
+            app.branches.comparison.draw(content, buf, theme, app.lang);
         }
         Screen::Worktrees => app.draw_worktrees(content, buf),
         Screen::Files => app.files.draw(
@@ -113,6 +115,9 @@ pub(super) fn handle_active_screen_event(
         let selector = app.is_selector();
         match app.log.handle(event, selector, app.lang) {
             super::log::LogAction::Handled => {}
+            super::log::LogAction::Edit(p, n) => {
+                return Ok(app.open_editor(super::files_bridge::Origin::Files, p, n));
+            }
             super::log::LogAction::OpenInFiles(path) => {
                 let left = path.parent().unwrap_or(&path).to_owned();
                 app.navigate(

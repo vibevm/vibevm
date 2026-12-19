@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -188,6 +189,13 @@ impl LogScreenState {
     }
     pub(super) fn action(&mut self, code: K, m: M, selector: bool, l: UiLang) -> LogAction {
         match (code, m) {
+            (K::Char('='), M::NONE) if !selector => {
+                if let (Some(root), Some(row)) = (self.root.clone(), self.commits.get(self.cursor))
+                {
+                    self.comparison
+                        .revision(root, row.oid.clone(), row.short_oid.clone(), None);
+                }
+            }
             (K::Char('K' | 'k'), mods) if mods == (M::CONTROL | M::SHIFT) => {
                 self.history(modals::History::Push, selector)
             }
@@ -298,6 +306,19 @@ impl LogScreenState {
         LogAction::Handled
     }
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, l: UiLang) -> LogAction {
+        if self.comparison.active() {
+            match event {
+                Event::Mouse(m) => self.comparison.mouse(*m),
+                Event::Key(k) if k.kind == KeyEventKind::Press => {
+                    return self
+                        .comparison
+                        .key(*k)
+                        .map_or(LogAction::Handled, |(p, n)| LogAction::Edit(p, n));
+                }
+                _ => {}
+            }
+            return LogAction::Handled;
+        }
         if let Event::Key(key) = event
             && key.kind == KeyEventKind::Press
         {

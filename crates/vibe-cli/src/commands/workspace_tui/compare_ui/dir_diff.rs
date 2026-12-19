@@ -109,6 +109,7 @@ pub(super) enum Problem {
 }
 pub struct DirDiffModal {
     pub(super) source: DirDiffSource,
+    pub(super) inspection_only: bool,
     pub(super) rows: Vec<DirDiffEntry>,
     pub(super) visible: Vec<usize>,
     pub(super) counts: [usize; 5],
@@ -131,6 +132,7 @@ impl DirDiffModal {
     pub fn start(source: DirDiffSource) -> Self {
         let mut modal = Self {
             source,
+            inspection_only: false,
             rows: vec![],
             visible: vec![],
             counts: [0; 5],
@@ -157,6 +159,7 @@ impl DirDiffModal {
     pub fn busy(&self) -> bool {
         self.loading.is_some() || self.copying.is_some()
     }
+    #[cfg(test)]
     pub fn receipts(&self) -> &[RevertReceipt] {
         &self.report.receipts
     }
@@ -199,8 +202,9 @@ impl DirDiffModal {
         self.cursor = self.cursor.min(self.visible.len().saturating_sub(1));
     }
     fn copy(&mut self, direction: SyncDirection) {
-        if direction == SyncDirection::RightToLeft
-            && matches!(self.source, DirDiffSource::RevisionVsWorktree { .. })
+        if self.inspection_only
+            || direction == SyncDirection::RightToLeft
+                && matches!(self.source, DirDiffSource::RevisionVsWorktree { .. })
         {
             self.problem = Some(Problem::ReadOnly);
             return;

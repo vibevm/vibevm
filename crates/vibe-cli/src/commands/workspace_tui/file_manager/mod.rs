@@ -2,6 +2,8 @@
 //! File browsing state, independent of the enclosing terminal and shell.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod compare_nodes;
+#[cfg(test)]
+mod comparison_tests;
 mod dialog;
 mod history_ux;
 mod hotlist;
@@ -59,6 +61,7 @@ struct Transfer {
 }
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    pub(crate) comparison: super::compare_ui::Comparison,
     viewer_keys: super::log::live_keys::LiveKeys,
     keymaps: Option<(vibe_actions::Keymap, vibe_actions::Keymap)>,
     lang: UiLang,
@@ -119,6 +122,7 @@ impl FileManagerWidget {
     }
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            comparison: Default::default(),
             viewer_keys: Default::default(),
             keymaps: None,
             lang: UiLang::En,
@@ -173,7 +177,8 @@ impl FileManagerWidget {
         self
     }
     pub(crate) fn is_busy(&self) -> bool {
-        self.shell.is_some()
+        self.comparison.busy()
+            || self.shell.is_some()
             || self.sizing.is_some()
             || self.op.is_some()
             || self.compare.is_some()
@@ -189,6 +194,7 @@ impl FileManagerWidget {
         self.focus = 0;
         self.cmdline_active = false;
         self.cmdline = Prompt::new(String::new());
+        self.comparison.reset();
         self.modal = Modal::None;
         self.hits.clear();
         self.last_click = None;
@@ -215,7 +221,8 @@ impl FileManagerWidget {
         matches!(e,ratatui_crossterm::crossterm::event::Event::Mouse(m) if self.hits.hit(m.column,m.row).is_some())
     }
     pub fn captures(&self) -> bool {
-        self.cmdline_active
+        self.comparison.active()
+            || self.cmdline_active
             || self.delete_progress.is_some()
             || self.transfer.is_some()
             || !matches!(self.modal, Modal::None)
@@ -358,7 +365,7 @@ impl FileManagerWidget {
         {
             return true;
         }
-        let mut changed = false;
+        let mut changed = self.comparison.poll();
         if let Modal::Viewer(v) = &mut self.modal {
             changed = v.poll_scan();
         }

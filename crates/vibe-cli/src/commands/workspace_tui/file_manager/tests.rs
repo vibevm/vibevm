@@ -78,10 +78,8 @@ fn mc_wire_a_viewer_keybar_wheel_compare_diff_and_dirsize() -> Result<()> {
     for key in ['z', 'd'] {
         press(&mut w, K::Char('x'), M::CONTROL);
         press(&mut w, K::Char(key), M::NONE);
-        assert!(w.panes[0].marks.contains(&a) && w.panes[1].marks.contains(&b));
-        for p in &mut w.panes {
-            p.marks.clear();
-        }
+        assert!(w.comparison.listing());
+        press(&mut w, K::Esc, M::NONE);
     }
     press(&mut w, K::End, M::NONE);
     press(&mut w, K::Char('d'), M::NONE);

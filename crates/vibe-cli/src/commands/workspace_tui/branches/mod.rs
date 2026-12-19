@@ -87,6 +87,7 @@ pub(crate) struct BranchPlaceItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BranchActionOutcome {
     Handled,
+    Edit(PathBuf, Option<usize>),
     OpenLiveFiles(PathBuf),
     OpenInFilesTab(PathBuf),
     JumpToPlace {
@@ -141,6 +142,7 @@ pub(crate) enum BranchOverlay {
     History(usize),
 }
 pub(crate) struct BranchesState {
+    pub(crate) comparison: super::compare_ui::Comparison,
     lang: std::cell::Cell<UiLang>,
     keys: super::log::live_keys::LiveKeys,
     pub(crate) dual: slot_engine::DualSlotState,
@@ -165,6 +167,7 @@ pub(crate) struct BranchesState {
 impl BranchesState {
     pub(crate) fn new(repo_root: PathBuf) -> Self {
         Self {
+            comparison: Default::default(),
             lang: std::cell::Cell::new(UiLang::En),
             keys: Default::default(),
             dual: slot_engine::DualSlotState::for_branches(PathBuf::new(), String::new()),
@@ -295,7 +298,7 @@ impl BranchesState {
             .map(|_| self.dual.active_root_anchor())
     }
     pub(crate) fn captures(&self) -> bool {
-        self.overlay.is_some()
+        self.comparison.active() || self.overlay.is_some()
     }
     fn active_slot_mut(&mut self) -> &mut slot_engine::SlotState {
         if self.dual.focus == 0 {
@@ -365,6 +368,7 @@ impl super::WorkspaceApp {
         use BranchActionOutcome::*;
         match self.branches.handle_key(key, self.is_selector()) {
             Handled => {}
+            Edit(p, n) => return self.open_editor(super::files_bridge::Origin::Files, p, n),
             OpenLiveFiles(path) | OpenInFilesTab(path) => {
                 self.navigate(
                     Screen::Files,

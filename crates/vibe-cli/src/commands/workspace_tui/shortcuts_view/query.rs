@@ -48,7 +48,12 @@ impl ShortcutsView {
         let diff = ctx
             .get::<WorkspaceActionCtx>()
             .is_some_and(|c| c.diff_active);
-        let active = if diff {
+        let active = if ctx
+            .get::<WorkspaceActionCtx>()
+            .is_some_and(|c| c.compare_active)
+        {
+            "files.compare"
+        } else if diff {
             "diff"
         } else {
             scope_for_screen(screen, editor)

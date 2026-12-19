@@ -11,8 +11,26 @@ use ratatui_crossterm::crossterm::event::{
 use viewer::viewer_diff::{CompareMode, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
+        if self.comparison.active() {
+            match event {
+                Event::Mouse(m) => self.comparison.mouse(*m),
+                Event::Key(k) if k.kind == KeyEventKind::Press => {
+                    return self
+                        .comparison
+                        .key(*k)
+                        .map(|(p, line)| A::EditFile(p, line));
+                }
+                _ => {}
+            }
+            return None;
+        }
         let translated;
         let event = if let Event::Key(k) = event
+            && matches!(self.modal, Modal::Diff(_))
+        {
+            translated = Event::Key(self.comparison.pair_key(*k)?);
+            &translated
+        } else if let Event::Key(k) = event
             && matches!(&self.modal, Modal::Viewer(v) if !v.prompting())
         {
             translated = Event::Key(self.viewer_keys.event(*k, |_| true)?);
@@ -225,9 +243,9 @@ impl FileManagerWidget {
                     match k.code {
                         K::Char(c @ ('c' | 's' | 'l')) => self.attributes(c),
                         K::Char('!') => self.open_panelize(),
-                        K::Char('d') => self.run_compare(CompareMode::Quick),
-                        K::Char('z') => self.run_compare(CompareMode::SizeOnly),
-                        K::Char('D') => self.run_compare(CompareMode::ThoroughSha256),
+                        K::Char('d') => self.compare_folders(CompareMode::Quick),
+                        K::Char('z') => self.compare_folders(CompareMode::SizeOnly),
+                        K::Char('D') => self.compare_folders(CompareMode::ThoroughSha256),
                         _ => {}
                     }
                 }
@@ -340,6 +358,7 @@ impl FileManagerWidget {
             (M::CONTROL, K::Char('x')) => self.modal = Modal::Chord,
             (_, K::Enter) if k.modifiers.contains(M::ALT) => self.append_name(),
             (_, K::Char(':')) => self.cmdline_active = true,
+            (M::ALT, K::Char(c @ ('b' | 'r'))) => self.pick_revision(c == 'b'),
             (M::ALT, K::Char('t')) => {
                 p.view = match p.view {
                     Full => Brief,

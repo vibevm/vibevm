@@ -15,6 +15,9 @@ mod tests;
 #[derive(Clone)]
 pub enum DiffSideSpec {
     File(PathBuf),
+    Empty {
+        label: String,
+    },
     Revision {
         worktree_root: PathBuf,
         rev: String,
@@ -26,17 +29,25 @@ impl DiffSideSpec {
     fn label(&self) -> String {
         match self {
             Self::File(p) => sanitize(&p.to_string_lossy()),
-            Self::Revision { label, .. } => sanitize(label),
+            Self::Empty { label } | Self::Revision { label, .. } => sanitize(label),
         }
     }
     fn path(&self) -> &Path {
         match self {
             Self::File(p) => p,
+            Self::Empty { label } => Path::new(label),
             Self::Revision { rel_path, .. } => Path::new(rel_path),
         }
     }
     fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
         match self {
+            Self::Empty { .. } => Some(git::RevisionBlob {
+                bytes: vec![],
+                truncated: false,
+                total_bytes: 0,
+                is_binary: false,
+                is_protected_secret: false,
+            }),
             Self::File(p) => {
                 let (root, name) = parts(p)?;
                 git::read_worktree_file_bounded(root, name, limit)?

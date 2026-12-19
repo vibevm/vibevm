@@ -50,6 +50,7 @@ use worker::{Job, LogWorker, RemoteReply, Reply, Request};
 
 pub(crate) enum LogAction {
     Handled,
+    Edit(PathBuf, Option<usize>),
     OpenCommit,
     OpenInFiles(PathBuf),
 }
@@ -78,6 +79,7 @@ impl Default for Lanes {
 }
 #[derive(Default)]
 pub(crate) struct LogScreenState {
+    pub(crate) comparison: super::compare_ui::Comparison,
     keys: super::log::live_keys::LiveKeys,
     root: Option<PathBuf>,
     worker: Option<LogWorker>,
@@ -147,7 +149,7 @@ impl LogScreenState {
         self.open_commit = false;
     }
     pub(crate) fn captures(&self) -> bool {
-        self.overlay.is_some()
+        self.comparison.active() || self.overlay.is_some()
     }
     pub(crate) fn worktree_root(&self) -> Option<&Path> {
         self.root.as_deref()
@@ -322,7 +324,7 @@ impl LogScreenState {
         }
         let old = self.now_epoch_secs;
         self.update_clock();
-        let mut changed = old / 60 != self.now_epoch_secs / 60;
+        let mut changed = self.comparison.poll() || old / 60 != self.now_epoch_secs / 60;
         for _ in 0..8 {
             let Some((generation, r)) = self.worker.as_ref().and_then(|w| w.rx.try_recv().ok())
             else {

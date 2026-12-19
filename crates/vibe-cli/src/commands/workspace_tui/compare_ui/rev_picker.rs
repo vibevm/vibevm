@@ -108,6 +108,14 @@ impl RevPickerModal {
         }
         RevPickerAction::Continue
     }
+    pub fn handle_mouse(&mut self, m: MouseEvent) {
+        let code = match m.kind {
+            MouseEventKind::ScrollUp => KeyCode::Up,
+            MouseEventKind::ScrollDown => KeyCode::Down,
+            _ => return,
+        };
+        self.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
     pub fn handle_key(&mut self, k: KeyEvent) -> RevPickerAction {
         use RevPickerAction::*;
         if k.kind == KeyEventKind::Release {

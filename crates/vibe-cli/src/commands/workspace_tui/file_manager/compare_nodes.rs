@@ -13,6 +13,82 @@ impl FileManagerWidget {
         }
         self.run_compare(mode);
     }
+    pub(super) fn compare_folders(&mut self, mode: CompareMode) {
+        use vibe_wt::git_client::compare::DirCompareMethod as Method;
+        if self.mode != FileManagerMode::DualPane {
+            return;
+        }
+        let method = match mode {
+            CompareMode::Quick => Method::Quick,
+            CompareMode::SizeOnly => Method::SizeOnly,
+            CompareMode::ThoroughSha256 => Method::ThoroughSha256,
+        };
+        self.comparison
+            .dirs(super::super::compare_ui::DirDiffSource::Dirs {
+                left_root: self.root(0).into(),
+                right_root: self.root(1).into(),
+                left_label: self.root(0).display().to_string(),
+                right_label: self.root(1).display().to_string(),
+                method,
+            });
+    }
+    pub(super) fn pick_revision(&mut self, branch: bool) {
+        use super::super::compare_ui::RevPickerMode;
+        let p = &self.panes[self.focus];
+        let Some(root) = vibe_wt::RepoContext::discover(&p.root)
+            .ok()
+            .and_then(|r| r.worktree_root)
+        else {
+            self.status = self
+                .lang
+                .tr("Not in a Git worktree", "Вне рабочего дерева Git")
+                .into();
+            return;
+        };
+        let (path, file) = match p.selected() {
+            Some((path, dir)) if !p.up() => (path, !dir),
+            _ => (&p.root, false),
+        };
+        let Some(relative) = std::fs::symlink_metadata(path)
+            .ok()
+            .filter(|m| {
+                !vibe_reflink::is_symlink_or_junction(m)
+                    && if file { m.is_file() } else { m.is_dir() }
+            })
+            .and_then(|_| path.canonicalize().ok())
+            .and_then(|path| {
+                path.strip_prefix(&root).ok()?.to_str().map(|s| {
+                    if cfg!(windows) {
+                        s.replace('\\', "/")
+                    } else {
+                        s.to_owned()
+                    }
+                })
+            })
+        else {
+            self.status = self
+                .lang
+                .tr(
+                    "Select a file or folder in this worktree",
+                    "Выберите файл или каталог в рабочем дереве",
+                )
+                .into();
+            return;
+        };
+        self.comparison.pick(
+            root,
+            relative,
+            file,
+            if branch {
+                RevPickerMode::Branch
+            } else {
+                RevPickerMode::Revision
+            },
+        );
+    }
+    pub(crate) fn pair_open(&self) -> bool {
+        matches!(self.modal, Modal::Diff(_)) || self.comparison.diff()
+    }
     pub(super) fn run_compare(&mut self, mode: CompareMode) {
         let label = match mode {
             CompareMode::Quick => "Quick",

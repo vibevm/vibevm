@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -78,6 +79,9 @@ impl BranchesState {
     }
 
     pub(crate) fn poll(&mut self) -> bool {
+        if self.comparison.poll() {
+            return true;
+        }
         let Some(rx) = &self.pending_rx else {
             return false;
         };
