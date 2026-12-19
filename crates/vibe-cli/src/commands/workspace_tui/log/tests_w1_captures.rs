@@ -358,10 +358,52 @@ fn undo_commit_names_the_action_and_distinct_alternative() {
             "Undo the last commit on main?",
             "Отменить последний коммит в main?"
         )));
+        assert!(
+            view.contains(lang.tr(
+                "Commit 0a8c383 \"Keep invalid stops out of results\"",
+                "Коммит 0a8c383 «Keep invalid stops out of results»"
+            )),
+            "{view}"
+        );
+        assert!(!view.contains("committed"));
+        if matches!(lang, UiLang::Ru) {
+            assert!(!view.contains(" on "));
+        }
         assert!(view.contains(lang.tr("[ Keep ]", "[ Оставить ]")));
         assert!(view.contains(lang.tr("[ Undo commit ]", "[ Отменить коммит ]")));
         assert!(!view.contains(lang.tr("[ Cancel ]", "[ Отмена ]")));
     }
+}
+
+#[test]
+fn undo_localizes_journal_operations_and_hides_unknown_records() {
+    let mut s = atlas();
+    for (raw, expected) in [
+        ("committed abcde12", "Коммит abcde12"),
+        ("amended 0a8c383 on main", "Изменён коммит 0a8c383"),
+        ("created tag v1 at abcde12", "Создан тег v1 (abcde12)"),
+        ("deleted tag v1 (abcde12)", "Удалён тег v1 (abcde12)"),
+        ("reset of main (back to abcde12)", "Сброс ветки: main"),
+        ("reword of abcde12", "Изменено сообщение коммита"),
+        ("revert of abcde12 on main", "Обращение изменений"),
+        ("drop of 2 commits on main", "Удаление коммитов"),
+        ("squash of 2 commits on main", "Объединение коммитов"),
+        (
+            "interactive rebase of main (back to abcde12)",
+            "Интерактивное перебазирование",
+        ),
+        ("merged topic into main", "Слияние веток"),
+        ("renamed branch a to b", "Переименование ветки"),
+        ("stash drop", "Удалена запись из тайника"),
+        ("internal_op foo on bar", "Последняя операция"),
+    ] {
+        s.overlay = Some(Overlay::UndoConfirm("id".into(), raw.into(), false));
+        let view = tests_screen::snapshot(&s, 100, 24, UiLang::Ru, Tier::T3);
+        assert!(view.contains(expected), "{raw}: {view}");
+        assert!(!view.contains(raw.split_once(' ').unwrap().0), "{view}");
+    }
+    let view = tests_screen::snapshot(&s, 100, 24, UiLang::En, Tier::T3);
+    assert!(view.contains("Latest operation") && !view.contains("internal_op"));
 }
 
 #[test]

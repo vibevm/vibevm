@@ -23,6 +23,148 @@ fn button(label: &str) -> ModalButton<'_> {
         destructive: false,
     }
 }
+// Journal prose is a storage format, not UI copy. Only interpolate recognized
+// operands; never pass an unfamiliar record through to the confirmation.
+fn undo_copy(raw: &str, l: UiLang, state: &LogScreenState) -> (&'static str, String, String) {
+    let words = raw.split_whitespace().collect::<Vec<_>>();
+    let words = words.as_slice();
+    if let ["committed", oid] | ["committed", oid, "on", _] = words
+        && oid.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let mut matches = state.commits.iter().filter(|c| c.oid.starts_with(oid));
+        let mut text = format!("{} {oid}", l.tr("Commit", "Коммит"));
+        if let Some(row) = matches.next()
+            && matches.next().is_none()
+            && !row.subject.trim().is_empty()
+        {
+            text.push_str(l.tr(" \"", " «"));
+            text.push_str(&row.subject);
+            text.push_str(l.tr("\"", "»"));
+        }
+        let question = match words.last().filter(|_| words.len() == 4) {
+            Some(branch) => format!(
+                "{} {branch}?",
+                l.tr("Undo the last commit on", "Отменить последний коммит в")
+            ),
+            None => l
+                .tr("Undo the last commit?", "Отменить последний коммит?")
+                .into(),
+        };
+        return (l.tr("Undo commit", "Отменить коммит"), question, text);
+    }
+    let text = operation_text(words, l);
+    (
+        l.tr("Undo operation", "Отменить операцию"),
+        l.tr("Undo this operation?", "Отменить эту операцию?")
+            .into(),
+        text,
+    )
+}
+
+fn operation_text(words: &[&str], l: UiLang) -> String {
+    let one = |en, ru, value: &str| format!("{} {}", l.tr(en, ru), value.trim_matches('`'));
+    let pair = |en, ru, a: &str, b: &str| format!("{} → {}", one(en, ru, a), b.trim_matches('`'));
+    match words {
+        ["amended", oid] | ["amended", oid, "on", _] => {
+            one("Amended commit", "Изменён коммит", oid)
+        }
+        ["created", "tag", tag, "at", oid] => {
+            format!("{} ({oid})", one("Created tag", "Создан тег", tag))
+        }
+        ["deleted", "tag", tag, oid] => format!("{} {oid}", one("Deleted tag", "Удалён тег", tag)),
+        ["reword", "of", oid] => one(
+            "Changed message for commit",
+            "Изменено сообщение коммита",
+            oid,
+        ),
+        ["reset", "of", branch, "(back", "to", oid]
+        | ["interactive", "rebase", "of", branch, "(back", "to", oid] => {
+            let op = if words[0] == "reset" {
+                l.tr("Branch reset", "Сброс ветки")
+            } else {
+                l.tr("Interactive rebase", "Интерактивное перебазирование")
+            };
+            format!(
+                "{op}: {branch} ({} {})",
+                l.tr("restore", "вернуть"),
+                oid.trim_end_matches(')')
+            )
+        }
+        [
+            verb @ ("revert" | "cherry-pick" | "drop" | "squash"),
+            "of",
+            target,
+            "on" | "onto",
+            branch,
+        ]
+        | [
+            verb @ ("revert" | "cherry-pick" | "drop" | "squash"),
+            "of",
+            target,
+            "commits",
+            "on" | "onto",
+            branch,
+        ] => {
+            let op = match *verb {
+                "revert" => l.tr("Revert", "Обращение изменений"),
+                "cherry-pick" => l.tr("Cherry-pick", "Перенос изменений"),
+                "drop" => l.tr("Commit removal", "Удаление коммитов"),
+                _ => l.tr("Commit squash", "Объединение коммитов"),
+            };
+            let target = if words.len() == 6 {
+                one("commits:", "коммитов:", target)
+            } else {
+                one("commit", "коммит", target)
+            };
+            format!("{op} ({branch}): {target}")
+        }
+        ["revert"] => l.tr("Commit revert", "Обращение изменений коммита").into(),
+        ["cherry-pick"] => l.tr("Cherry-pick", "Перенос изменений").into(),
+        ["rebase", b] => one("Rebased branch", "Перебазирована ветка", b),
+        ["squash", b] => one("Squashed commits on", "Объединены коммиты в ветке", b),
+        ["merged", a, "into", b] => pair("Branch merge:", "Слияние веток:", a, b),
+        ["created", "branch", b] => one("Created branch", "Создана ветка", b),
+        ["deleted", "branch", b] => one("Deleted branch", "Удалена ветка", b),
+        ["renamed", "branch", a, "to", b] => pair("Renamed branch:", "Переименование ветки:", a, b),
+        ["set", "merge", "target", "of", a, "to", b] => {
+            pair("Merge target:", "Цель слияния:", a, b)
+        }
+        ["adopted", "branch", a, "parent", b] => pair(
+            "Branch and parent:",
+            "Ветка и родитель:",
+            a.trim_end_matches(','),
+            b,
+        ),
+        ["advanced", b] => one("Advanced branch", "Продвинута ветка", b),
+        ["swapped", a, "and", b] => format!(
+            "{} ↔ {}",
+            one("Swapped branches:", "Обмен ветками:", a),
+            b.trim_matches('`')
+        ),
+        ["switched", "place", id, "to", name] => pair(
+            "Switched workspace:",
+            "Переключение рабочего места:",
+            id,
+            name,
+        ),
+        ["copied", a, "onto", b, ..] => pair("Copied subtree:", "Копирование поддерева:", a, b),
+        ["moved", a, "onto", b, ..] => pair("Moved subtree:", "Перемещение поддерева:", a, b),
+        ["pull", _, "of", a, "into", b, ..] => {
+            pair("Pulled changes:", "Получение изменений:", a, b)
+        }
+        ["published", a, "to", b] => pair("Published branch:", "Публикация ветки:", a, b),
+        ["relocated", ..] => l.tr("Moved worktree", "Перемещено рабочее дерево").into(),
+        ["removed", ..] => l.tr("Removed worktree", "Удалено рабочее дерево").into(),
+        ["rolled", "back", ..] => l
+            .tr("Rolled back file changes", "Отменены изменения файлов")
+            .into(),
+        ["stash", "drop"] => l
+            .tr("Deleted stash entry", "Удалена запись из тайника")
+            .into(),
+        _ => l.tr("Latest operation", "Последняя операция").into(),
+    }
+}
+
 impl Overlay {
     pub(super) fn draw(
         &self,
@@ -56,21 +198,8 @@ impl Overlay {
         match self {
             UndoConfirm(_, summary, y) => {
                 spec.buttons[0] = button(l.tr("Keep", "Оставить"));
-                // Git journal summaries are `committed <oid> on <branch>`.
-                // Do not describe a tag or other journal entry as a commit.
-                if let Some(commit) = summary.strip_prefix("committed ") {
-                    spec.title = l.tr("Undo commit", "Отменить коммит");
-                    if let Some((_, branch)) = commit.split_once(" on ") {
-                        question = format!(
-                            "{} {branch}?",
-                            l.tr("Undo the last commit on", "Отменить последний коммит в")
-                        );
-                        spec.blocks.push(Heading(&question));
-                    }
-                } else {
-                    spec.title = l.tr("Undo operation", "Отменить операцию");
-                }
-                spec.blocks.push(Paragraph(summary));
+                (spec.title, question, msg) = undo_copy(summary, l, state);
+                spec.blocks = vec![Heading(&question), Paragraph(&msg)];
                 action = spec.title;
                 yes = *y;
             }
