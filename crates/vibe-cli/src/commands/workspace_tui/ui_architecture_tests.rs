@@ -11,7 +11,22 @@ use syn::{
 
 type Counts = BTreeMap<&'static str, usize>;
 
+// Delete entries as their renderers migrate; remove the table in Wave 5.
+const RAW_DIFF_MIGRATION_PENDING: &[&str] = &[
+    "commit/diff_render.rs",
+    "commit/cache.rs", // Wave 1
+    "file_manager/viewer_diff.rs",
+    "changes/render.rs",    // Wave 2
+    "commit/shelf_view.rs", // Wave 3
+    "log/worker.rs",        // Wave 4
+];
 fn owned(path: &str, rule: &str) -> bool {
+    if rule == "RAW_DIFF" {
+        return path.starts_with("src/commands/tree/tui/ui/diff/")
+            || path
+                .strip_prefix("src/commands/workspace_tui/")
+                .is_some_and(|p| RAW_DIFF_MIGRATION_PENDING.contains(&p));
+    }
     if rule == "MC_KEYBAR" {
         return path == "src/commands/tree/tui/ui/system/hint_bar.rs"
             || path.starts_with("src/commands/tree/tui/ui/markdown_editor/")
@@ -168,6 +183,10 @@ impl Guard {
         let leaf = parts.next().unwrap();
         let parent = parts.next().unwrap_or_default();
         let rule = match (parent, leaf) {
+            ("DiffLineKind", _) | (_, "DiffLineKind" | "preview_lines") => "RAW_DIFF",
+            // Legacy callers may open an existing viewer, never implement another.
+            ("DiffViewer", method) if method != "open" => "RAW_DIFF",
+            (_, "DiffViewer") if constructor => "RAW_DIFF",
             _ if matches!(
                 full.as_str(),
                 "ratatui_widgets::clear::Clear"
@@ -196,10 +215,24 @@ impl Guard {
 
     // syn leaves macro arguments opaque. Follow nested token groups, treating
     // literal tokens (including strings containing Rust snippets) as atomic.
+    fn diff_literal(&mut self, text: &str) {
+        if ["@@ -", "diff --git ", "--unified="]
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
+            || text == "--patch"
+        {
+            self.hit("RAW_DIFF");
+        }
+    }
     fn tokens(&mut self, mut cursor: Cursor<'_>) {
         while !cursor.eof() {
             if let Some((inner, _, _, rest)) = cursor.any_group() {
                 self.tokens(inner);
+                cursor = rest;
+            } else if let Some((lit, rest)) = cursor.literal() {
+                if let Ok(s) = syn::parse_str::<syn::LitStr>(&lit.to_string()) {
+                    self.diff_literal(&s.value());
+                }
                 cursor = rest;
             } else if let Some((id, rest)) = cursor.ident() {
                 let mut path = id.to_string();
@@ -241,6 +274,17 @@ impl<'ast> Visit<'ast> for Guard {
         if skip(item) {
             return;
         }
+        // Imports and consumers of the legacy viewer (including latency labels)
+        // are not themselves raw renderer definitions.
+        match item {
+            Item::Struct(t) if t.ident == "DiffViewer" || t.ident == "DiffLineKind" => {
+                self.hit("RAW_DIFF")
+            }
+            Item::Enum(t) if t.ident == "DiffViewer" || t.ident == "DiffLineKind" => {
+                self.hit("RAW_DIFF")
+            }
+            _ => {}
+        }
         if let Item::Mod(m) = item
             && let Some((_, items)) = &m.content
         {
@@ -276,6 +320,14 @@ impl<'ast> Visit<'ast> for Guard {
         self.tokens(TokenBuffer::new2(mac.tokens.clone()).begin());
     }
 
+    fn visit_ident(&mut self, id: &syn::Ident) {
+        if id == "preview_lines" {
+            self.hit("RAW_DIFF");
+        }
+    }
+    fn visit_lit_str(&mut self, s: &syn::LitStr) {
+        self.diff_literal(&s.value());
+    }
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         if call.method == "accent" {
             self.hit("RAW_ACCENT");
@@ -468,4 +520,25 @@ fn rejects_mc_bar_outside_parity_screens() {
     let source = "use ui::McKeyBar as Bar; fn draw(){Bar::paint();}";
     assert!(scan("src/commands/workspace_tui/log/render.rs", source).contains_key("MC_KEYBAR"));
     assert!(scan("src/commands/workspace_tui/worktrees/render.rs", source).is_empty());
+}
+
+#[test]
+fn no_raw_diff_outside_component() {
+    for code in [
+        "struct DiffViewer;",
+        "fn draw(){ DiffViewer::new(); }",
+        "fn draw(){ DiffLineKind::Added; }",
+        "enum DiffLineKind { Add }",
+        "fn preview_lines(){}",
+        r#"fn draw(){s.starts_with("@@ -");}"#,
+        r#"fn draw(){s.strip_prefix("diff --git ");}"#,
+        r#"fn git(){cmd.arg("--patch");}"#,
+        r#"fn git(){format!("--unified={n}");}"#,
+    ] {
+        for p in ["workspace_tui/new.rs", "tree/tui/ui/diff_fake/mod.rs"] {
+            let path = format!("src/commands/{p}");
+            assert!(check_ui(&path, &scan(&path, code)).is_err(), "{code}");
+        }
+        assert!(scan("src/commands/tree/tui/ui/diff/model.rs", code).is_empty());
+    }
 }
