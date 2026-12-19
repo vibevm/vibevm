@@ -120,8 +120,18 @@ fn overlay(name: &str, s: &LogScreenState, l: UiLang) -> Option<Overlay> {
             false,
         ),
         "m1-menu-f2" => Overlay::Menu(modals_menu::initial(s, l)),
-        "m1-form-create-tag" => {
-            Overlay::CreateTag(top.oid.clone(), top.subject.clone(), Default::default(), 0)
+        "m1-form-create-tag" | "m1-form-create-tag-empty" => {
+            let tag = if name.ends_with("empty") {
+                ""
+            } else {
+                "v1.0.0"
+            };
+            Overlay::CreateTag(
+                top.oid.clone(),
+                top.subject.clone(),
+                [tag.into(), String::new()],
+                0,
+            )
         }
         "m1-list-rebase" => Overlay::RebaseEditor(rebase_modal::RebaseEditorModal::new(
             s.commits[5].oid.clone(),
@@ -252,6 +262,7 @@ fn wave_one_frames() {
         "m1-confirm-undo",
         "m1-danger-reset",
         "m1-form-create-tag",
+        "m1-form-create-tag-empty",
         "m1-list-rebase",
         "m1-menu-f2",
         "m1-message-refusal",
@@ -305,5 +316,38 @@ fn reset_keeps_cancel_and_mode_on_narrow_russian_frames() {
             "{bar}"
         );
         assert!(!view.contains("30604c3 ?"));
+    }
+}
+
+#[test]
+fn tag_form_styles_follow_input_not_placeholder() {
+    let mut s = atlas();
+    let t = Theme::default();
+    for lang in [UiLang::En, UiLang::Ru] {
+        for (name, enabled) in [
+            ("m1-form-create-tag", true),
+            ("m1-form-create-tag-empty", false),
+        ] {
+            s.overlay = overlay(name, &s, lang);
+            let mut b = Buffer::empty(Rect::new(0, 0, 80, 22));
+            s.draw(b.area, &mut b, &t, lang);
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            let style = |label: &str| {
+                let (before, _) = text.split_once(label).unwrap();
+                b.content[before.chars().count()].style()
+            };
+            let cancel = style(lang.tr("[ Cancel ]", "[ Отмена ]"));
+            let create = style(lang.tr("[ Create ]", "[ Создать ]"));
+            assert_eq!(cancel.fg, t.button_default().fg);
+            if enabled {
+                assert_eq!(create, cancel);
+            } else {
+                assert_eq!(create.fg, t.button_disabled().fg);
+            }
+            assert_eq!(
+                text.contains(lang.tr("Enter a tag name to create", "Введите имя тега")),
+                !enabled
+            );
+        }
     }
 }

@@ -161,6 +161,10 @@ impl Overlay {
                     ]),
                     Note(&at),
                 ];
+                if !enabled {
+                    spec.blocks
+                        .push(Note(l.tr("Enter a tag name to create", "Введите имя тега")));
+                }
             }
             Jump(q) => {
                 spec.kind = Form;
