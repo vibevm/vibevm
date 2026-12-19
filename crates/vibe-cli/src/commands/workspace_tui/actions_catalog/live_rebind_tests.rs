@@ -103,7 +103,7 @@ screen_tests! {
  branches,Branches,"vibe.branches/menu","F2","F2: actions";
  repos,Repos,"vibe.repos/filter","/","/: Filter";
  network,Network,"vibe.network/filter","/","/: Filter";
- tree,Tree,"vibe.tree/sort","F2","F2 sort";
+ tree,Tree,"vibe.tree/sort","F2","F2: Sort";
 }
 #[test]
 fn contributions() {
@@ -168,7 +168,7 @@ fn settings() {
     load(&mut app, &[("vibe.prefs/focus", "F12")]);
     let text = draw(&mut app);
     assert!(
-        text.contains("F12 Switch") && !text.contains("Tab Switch"),
+        text.contains("F12: Switch pane") && !text.contains("Tab: Switch pane"),
         "{text}"
     );
     let focus = |a: &WorkspaceApp| a.settings.as_ref().unwrap().form_focused;

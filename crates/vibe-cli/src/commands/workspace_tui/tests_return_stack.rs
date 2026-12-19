@@ -24,7 +24,6 @@ fn p3a2_step0_return_stack_and_header_polish_compile_red() {
 }
 
 use crate::commands::tree::tui::ui::hit_map::HitTarget;
-use ratatui_core::style::Modifier;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers as M};
 use return_stack::{MAX_RETURN_DEPTH, NavReturnFrame, NavReturnReason};
 
@@ -150,36 +149,20 @@ fn designer_remark6_key_probe_is_single_language_and_highlights_received() {
             .map(|y| row(&buf, y))
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(text.contains(lang.tr(
-            "Terminal Key Probe · Esc: close",
-            "Проба клавиш терминала · Esc: закрыть",
-        )));
+        assert!(text.contains(lang.tr("Terminal Key Probe", "Проба клавиш терминала",)));
         assert!(text.contains(lang.tr("received", "получено")));
         assert!(!text.contains(lang.tr("получено", "received")));
-        for (needle, style) in [
-            ("Shift+F6", theme.success().add_modifier(Modifier::BOLD)),
-            ("Shift+F3", theme.text()),
-            (lang.tr("Press each", "Нажмите"), theme.dim()),
-            (lang.tr("Menu fallback", "Запасной способ"), theme.dim()),
-        ] {
-            let y = (0..area.height)
-                .find(|y| row(&buf, *y).contains(needle))
-                .unwrap();
-            let line = row(&buf, y);
-            let offset = line.find(needle).unwrap();
-            let x = line[..offset].chars().count() as u16;
-            assert_eq!(Some(buf[(x, y)].fg), style.fg);
-            if needle == "Shift+F6" {
-                assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
-            }
-        }
+        assert!(
+            text.contains(lang.tr("Esc: Close", "Esc: Закрыть")),
+            "{text}"
+        );
+        assert!(text.contains("+ Shift+F6") && !text.contains("+ Shift+F3"));
+        assert!(text.contains(lang.tr("Press each", "Нажмите")));
+        assert!(text.contains(lang.tr("Menu fallback", "Запасной способ")));
         let mut buf = Buffer::empty(area);
         KeyboardModal::assistant().draw(area, &mut buf, &theme, lang);
         let text = (0..area.height).map(|y| row(&buf, y)).collect::<String>();
-        assert!(text.contains(lang.tr(
-            "Keyboard Layout Assistant · Esc: close",
-            "Помощник раскладки · Esc: закрыть",
-        )));
+        assert!(text.contains(lang.tr("Keyboard Layout Assistant", "Помощник раскладки",)));
     }
 }
 

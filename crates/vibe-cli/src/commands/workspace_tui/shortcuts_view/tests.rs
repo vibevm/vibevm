@@ -264,7 +264,7 @@ fn settings_page_edits_without_running() {
     );
     let text = snapshot_headless(&mut app, 80, 24, &[]).unwrap();
     assert_action_width(&text);
-    assert!(text.contains("Enter Edit ·"));
+    assert!(text.contains("Enter: Edit"));
     select(&mut app.help.page, "core", "screen.files");
     send(&mut app, key(K::Enter));
     assert_eq!(app.active, Screen::Settings);

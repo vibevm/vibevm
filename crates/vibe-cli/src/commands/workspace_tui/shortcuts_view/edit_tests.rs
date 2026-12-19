@@ -423,7 +423,7 @@ fn shortcuts_footer_tracks_capture() {
                 if capturing {
                     assert_eq!(footer, lang.tr(" Esc Cancel", " Esc Отмена"));
                 } else {
-                    assert!(footer.contains(lang.tr("Enter Edit", "Enter Правка")));
+                    assert!(footer.contains(lang.tr("Enter: Edit", "Enter: Правка")));
                     assert!(footer.contains(if tier == Tier::T0 { " | " } else { " · " }));
                 }
             }

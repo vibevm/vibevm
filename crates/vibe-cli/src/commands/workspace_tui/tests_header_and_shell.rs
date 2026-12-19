@@ -187,17 +187,13 @@ fn serde_contribute_backward_compat_and_stub_screens() -> Result<()> {
     for screen in Screen::ORDER.into_iter().filter(|s| s.is_stub()) {
         let mut a = app(screen);
         let snap = snapshot_headless(&mut a, 160, 20, &[])?;
-        assert!(
-            snap.lines()
-                .nth(a.chrome_height() as usize)
-                .unwrap()
-                .contains(screen.stub_description(UiLang::En).unwrap())
-        );
-        assert!(
-            snap.lines()
-                .skip(a.chrome_height() as usize + 1)
-                .all(|s| s.trim().is_empty())
-        );
+        let rows: Vec<_> = snap
+            .lines()
+            .skip(a.chrome_height() as usize)
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+        assert_eq!(rows.len(), 1, "{snap}");
+        assert_eq!(rows[0].trim(), screen.stub_description(UiLang::En).unwrap());
     }
     Ok(())
 }

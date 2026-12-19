@@ -149,7 +149,10 @@ fn every_viewport_width_is_safe_for_wide_text_and_code_boxes() {
 fn headings_and_source_fences_use_semantic_styles() {
     let theme = Theme::default();
     let heading = render_markdown("# Title", 40, &theme);
-    assert_eq!(heading[0].spans[0].style, theme.title());
+    assert_eq!(
+        heading[0].spans[0].style,
+        super::super::system::style::SystemStyle(&theme).heading()
+    );
     let fence = highlight_source("```rust", false, &theme);
     assert_eq!(fence.spans[0].style, theme.code());
     let fenced = highlight_source("**not bold**", true, &theme);
