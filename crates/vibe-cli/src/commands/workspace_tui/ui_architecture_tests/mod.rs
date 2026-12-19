@@ -9,9 +9,14 @@ use syn::{
     visit::{self, Visit},
 };
 
+mod editor_chrome;
+
 type Counts = BTreeMap<&'static str, usize>;
 
 fn owned(path: &str, rule: &str) -> bool {
+    if rule == "RAW_SHEET_FRAME" {
+        return !editor_chrome::sheet_renderer(path);
+    }
     if rule == "RAW_DIFF" {
         return path.starts_with("src/commands/tree/tui/ui/diff/");
     }
@@ -129,6 +134,9 @@ struct Guard {
 
 impl Guard {
     fn method(&mut self, id: &syn::Ident) {
+        if id == "draw_frame" {
+            self.hit("RAW_SHEET_FRAME");
+        }
         if id == "accent" {
             self.hit("RAW_ACCENT");
         }
@@ -174,6 +182,9 @@ impl Guard {
         let mut parts = full.rsplit("::");
         let leaf = parts.next().unwrap();
         let parent = parts.next().unwrap_or_default();
+        if matches!((parent, leaf), ("Block", "bordered") | (_, "draw_frame")) {
+            self.hit("RAW_SHEET_FRAME");
+        }
         let rule = match (parent, leaf) {
             ("DiffLineKind", _) | (_, "DiffLineKind" | "preview_lines") => "RAW_DIFF",
             ("DiffViewer", _) => "RAW_DIFF",
@@ -353,11 +364,18 @@ impl<'ast> Visit<'ast> for Guard {
         }
     }
     fn visit_lit_char(&mut self, c: &syn::LitChar) {
+        if editor_chrome::corner(c.value()) {
+            self.hit("RAW_SHEET_FRAME");
+        }
         self.signs[0] |= c.value() == '+';
         self.signs[1] |= c.value() == '-';
     }
     fn visit_lit_str(&mut self, s: &syn::LitStr) {
-        self.diff_literal(&s.value());
+        let value = s.value();
+        if value.chars().any(editor_chrome::corner) {
+            self.hit("RAW_SHEET_FRAME");
+        }
+        self.diff_literal(&value);
     }
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.method(&call.method);

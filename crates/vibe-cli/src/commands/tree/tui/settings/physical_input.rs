@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Physical digit normalization and a passive terminal delivery checklist.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -123,7 +124,7 @@ pub fn resolve_shift_digit_layer1(hint: Option<PhysicalKeyHint>) -> Option<u8> {
         .filter(|d| hint.shifted && (1..=3).contains(d))
 }
 
-pub const PROBE_CHORDS: [&str; 15] = [
+pub const PROBE_CHORDS: [&str; 43] = [
     "Shift+1",
     "Shift+2",
     "Shift+3",
@@ -139,12 +140,68 @@ pub const PROBE_CHORDS: [&str; 15] = [
     "Shift+F7",
     "Alt+Up",
     "Alt+Down",
+    "Alt+Z",
+    "Alt+U",
+    "Alt+8",
+    "Alt+X",
+    "Alt+4",
+    "Alt+5",
+    "Alt+6",
+    "Alt+,",
+    "Alt+.",
+    "Alt+[",
+    "Alt+]",
+    "Ctrl+-",
+    "Ctrl+=",
+    "Ctrl+L",
+    "Shift+F5",
+    "Shift+F9",
+    "Shift+Enter",
+    "Alt+Shift+Up",
+    "Alt+Shift+Down",
+    "Alt+Shift+Left",
+    "Alt+Shift+Right",
+    "Alt+F",
+    "Alt+H",
+    "Alt+N",
+    "Alt+L",
+    "Alt+W",
+    "Alt+J",
+    "Alt+K",
 ];
 
-#[derive(Debug, Default)]
+// The settings checklist and the shortcut warning must recognize the same strokes.
+pub(crate) fn probe_index(mut key: vibe_actions::Key) -> Option<usize> {
+    use vibe_actions::{Key, KeyCode as K, KeyModifiers as M};
+    static KEYS: std::sync::LazyLock<[Key; PROBE_CHORDS.len()]> = std::sync::LazyLock::new(|| {
+        PROBE_CHORDS.map(|name| Key::parse(name).expect("valid terminal probe chord"))
+    });
+    if let K::Char(c) = key.code {
+        match (c, key.mods) {
+            ('!', M::SHIFT) => return Some(0),
+            ('@', M::SHIFT) => return Some(1),
+            ('#', M::SHIFT) => return Some(2),
+            ('<' | '>', mods) if mods == M::ALT.with_shift() => key.mods = M::ALT,
+            _ if key.mods.contains(M::SHIFT) => key.code = K::Char(c.to_ascii_uppercase()),
+            _ if key.mods != M::NONE => key.code = K::Char(c.to_ascii_lowercase()),
+            _ => {}
+        }
+    }
+    KEYS.iter().position(|k| *k == key)
+}
+
+#[derive(Debug)]
 pub struct TerminalKeyProbe {
     pub observations: Vec<(KeyEvent, Option<PhysicalKeyHint>)>,
-    delivered: [bool; 15],
+    delivered: [bool; PROBE_CHORDS.len()],
+}
+impl Default for TerminalKeyProbe {
+    fn default() -> Self {
+        Self {
+            observations: Vec::new(),
+            delivered: [false; PROBE_CHORDS.len()],
+        }
+    }
 }
 impl TerminalKeyProbe {
     pub fn new() -> Self {
@@ -156,35 +213,29 @@ impl TerminalKeyProbe {
         if event.kind == KeyEventKind::Release {
             return;
         }
-        let shift = KeyModifiers::SHIFT;
-        let alt = KeyModifiers::ALT;
-        let ctrl = KeyModifiers::CONTROL;
+        if event
+            .modifiers
+            .intersects(KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META)
+        {
+            return;
+        }
         let index = if !event
             .modifiers
-            .intersects(ctrl | alt | KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META)
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
             && let Some(d) = resolve_shift_digit_layer1(hint)
         {
             Some(usize::from(d - 1))
+        } else if let KeyCode::Char(c @ ('!' | '@' | '#')) = event.code
+            && event.modifiers.is_empty()
+        {
+            ['!', '@', '#'].iter().position(|v| *v == c)
         } else {
-            match (event.code, event.modifiers) {
-                (KeyCode::Char(c @ '1'..='3'), m) if m == shift => Some(c as usize - '1' as usize),
-                (KeyCode::Char(c @ ('!' | '@' | '#')), m) if m == shift || m.is_empty() => {
-                    ['!', '@', '#'].iter().position(|v| *v == c)
-                }
-                (KeyCode::F(3), m) if m == shift => Some(3),
-                (KeyCode::F(6), m) if m == shift => Some(4),
-                (KeyCode::F(8), m) if m == shift => Some(5),
-                (KeyCode::Delete, m) if m == shift => Some(6),
-                (KeyCode::Char('>'), m) if m == alt || m == alt | shift => Some(7),
-                (KeyCode::Char('<'), m) if m == alt || m == alt | shift => Some(8),
-                (KeyCode::Char('\\'), m) if m == ctrl => Some(9),
-                (KeyCode::Enter, m) if m == ctrl => Some(10),
-                (KeyCode::Char('k' | 'K'), m) if m == ctrl | shift => Some(11),
-                (KeyCode::F(7), m) if m == shift => Some(12),
-                (KeyCode::Up, m) if m == alt => Some(13),
-                (KeyCode::Down, m) if m == alt => Some(14),
-                _ => None,
-            }
+            use ratatui_crossterm::crossterm::event::Event;
+            crate::commands::tree::tui::keymap_bridge::event_to_key(&Event::Key(KeyEvent::new(
+                event.code,
+                event.modifiers,
+            )))
+            .and_then(probe_index)
         };
         if let Some(i) = index {
             self.delivered[i] = true;

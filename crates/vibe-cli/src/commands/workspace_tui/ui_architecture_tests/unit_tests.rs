@@ -72,3 +72,30 @@ fn raw_diff_has_only_one_owner() {
     let unrelated = r#"fn sign(){text("+");} fn status(){theme.success();}"#;
     assert!(scan("screen.rs", unrelated).is_empty());
 }
+
+#[test]
+fn no_raw_sheet_frame() {
+    for path in [
+        "editor_chrome/synthetic.rs",
+        "markdown_editor/page.rs",
+        "markdown_editor/body_page.rs",
+        "editor/widget_page.rs",
+        "source_editor_page.rs",
+    ] {
+        let path = format!("src/commands/tree/tui/ui/{path}");
+        for body in [
+            r#"let _ = "╔";"#,
+            "let _ = '┘';",
+            r#"format!("┌──┐");"#,
+            "use ui::Block as B; B::bordered();",
+            "draw_frame();",
+            "sheet.draw_frame();",
+        ] {
+            let counts = scan(&path, &format!("fn draw() {{ {body} }}"));
+            assert!(counts.contains_key("RAW_SHEET_FRAME"), "{path}: {body}");
+        }
+    }
+    for path in ["markdown_editor/split.rs", "markdown_editor/body_frames.rs"] {
+        assert!(!scan(path, "fn draw() { draw_frame(); }").contains_key("RAW_SHEET_FRAME"));
+    }
+}

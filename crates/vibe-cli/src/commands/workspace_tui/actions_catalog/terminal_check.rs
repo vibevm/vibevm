@@ -1,5 +1,5 @@
-//! Terminal delivery advice for a single proposed shortcut stroke.
 #![deny(unsafe_code)]
+//! Terminal delivery advice for a single proposed shortcut stroke.
 use super::UiLang;
 use crate::commands::tree::tui::settings::physical_input::{PROBE_CHORDS, TerminalKeyProbe};
 use vibe_actions::{Key, KeyCode as K, KeyModifiers as M};
@@ -46,25 +46,7 @@ impl TerminalDeliverability {
 // Match the checklist's event aliases without treating plain punctuation
 // (e.g. a literal '!') as a request to bind a physical Shift+digit.
 fn probe_name(key: Key) -> Option<&'static str> {
-    let index = match (key.code, key.mods) {
-        (K::Char('1' | '!'), M::SHIFT) => 0,
-        (K::Char('2' | '@'), M::SHIFT) => 1,
-        (K::Char('3' | '#'), M::SHIFT) => 2,
-        (K::F(3), M::SHIFT) => 3,
-        (K::F(6), M::SHIFT) => 4,
-        (K::F(8), M::SHIFT) => 5,
-        (K::Delete, M::SHIFT) => 6,
-        (K::Char('>'), m) if m == M::ALT || m == M::ALT.with_shift() => 7,
-        (K::Char('<'), m) if m == M::ALT || m == M::ALT.with_shift() => 8,
-        (K::Char('\\'), M::CTRL) => 9,
-        (K::Enter, M::CTRL) => 10,
-        (K::Char('k' | 'K'), m) if m == M::CTRL.with_shift() => 11,
-        (K::F(7), M::SHIFT) => 12,
-        (K::Up, M::ALT) => 13,
-        (K::Down, M::ALT) => 14,
-        _ => return None,
-    };
-    Some(PROBE_CHORDS[index])
+    crate::commands::tree::tui::settings::physical_input::probe_index(key).map(|i| PROBE_CHORDS[i])
 }
 
 pub(in crate::commands::workspace_tui) fn check_terminal_deliverability(
@@ -103,7 +85,7 @@ pub(in crate::commands::workspace_tui) fn check_terminal_deliverability(
             "The terminal may drop Shift when Ctrl is held.",
             "При нажатом Ctrl терминал может не передать Shift.",
         ),
-        (K::Enter, M::SHIFT) | (K::Tab | K::Backspace | K::Space | K::Char(' '), M::CTRL) => (
+        (K::Tab | K::Backspace | K::Space | K::Char(' '), M::CTRL) => (
             "The terminal may not send the modifier.",
             "Терминал может не передать клавишу-модификатор.",
         ),
@@ -149,7 +131,7 @@ mod tests {
 
     #[test]
     fn ordinary_keys_need_no_probe() {
-        for name in ["Ctrl+K", "Alt+W", "F2", "F5", "Shift+F5", "q", "!"] {
+        for name in ["Ctrl+K", "Alt+Y", "F2", "F5", "Shift+F4", "q", "!"] {
             let result = check_terminal_deliverability(stroke(name), None);
             assert_eq!(result, Deliverable, "{name}");
             for lang in [UiLang::En, UiLang::Ru] {
@@ -177,6 +159,34 @@ mod tests {
             (Code::F(7), Mods::SHIFT),
             (Code::Up, Mods::ALT),
             (Code::Down, Mods::ALT),
+            (Code::Char('z'), Mods::ALT),
+            (Code::Char('u'), Mods::ALT),
+            (Code::Char('8'), Mods::ALT),
+            (Code::Char('x'), Mods::ALT),
+            (Code::Char('4'), Mods::ALT),
+            (Code::Char('5'), Mods::ALT),
+            (Code::Char('6'), Mods::ALT),
+            (Code::Char(','), Mods::ALT),
+            (Code::Char('.'), Mods::ALT),
+            (Code::Char('['), Mods::ALT),
+            (Code::Char(']'), Mods::ALT),
+            (Code::Char('-'), Mods::CONTROL),
+            (Code::Char('='), Mods::CONTROL),
+            (Code::Char('l'), Mods::CONTROL),
+            (Code::F(5), Mods::SHIFT),
+            (Code::F(9), Mods::SHIFT),
+            (Code::Enter, Mods::SHIFT),
+            (Code::Up, Mods::ALT | Mods::SHIFT),
+            (Code::Down, Mods::ALT | Mods::SHIFT),
+            (Code::Left, Mods::ALT | Mods::SHIFT),
+            (Code::Right, Mods::ALT | Mods::SHIFT),
+            (Code::Char('f'), Mods::ALT),
+            (Code::Char('h'), Mods::ALT),
+            (Code::Char('n'), Mods::ALT),
+            (Code::Char('l'), Mods::ALT),
+            (Code::Char('w'), Mods::ALT),
+            (Code::Char('j'), Mods::ALT),
+            (Code::Char('k'), Mods::ALT),
         ];
         assert_eq!(events.len(), PROBE_CHORDS.len());
         for (name, (code, mods)) in PROBE_CHORDS.into_iter().zip(events) {
@@ -210,7 +220,6 @@ mod tests {
         }
         for name in [
             "Ctrl+Shift+Z",
-            "Shift+Enter",
             "Ctrl+Tab",
             "Ctrl+Backspace",
             "Ctrl+Space",
