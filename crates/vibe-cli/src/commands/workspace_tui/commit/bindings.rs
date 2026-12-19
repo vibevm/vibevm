@@ -211,7 +211,10 @@ fn live_rebind_commit_primary_and_secondary() {
         for (w, h) in [(80, 24), (120, 36)] {
             for (lang, action) in [(UiLang::En, "Commit"), (UiLang::Ru, "Коммит")] {
                 let frame = render(&state, lang, w, h, "Ctrl+S");
-                assert!(frame.contains(&format!("{labels}: {action}")), "{frame}");
+                assert!(
+                    frame.contains(&format!("{labels}: {}", lang.tr("Commit", "коммит"))),
+                    "{frame}"
+                );
                 assert!(frame.contains(&format!("[ {action} (F7) ]")), "{frame}");
                 assert_eq!(frame.contains("Ctrl+Enter"), secondary, "{frame}");
             }

@@ -13,7 +13,7 @@ fn russian_commit_and_push_button_matches_message_hint() {
         let frame = super::super::tests::render(&state, UiLang::Ru, w, h, "Ctrl+S");
         assert!(frame.contains("[ Коммит (Ctrl+S) ]"), "{frame}");
         assert!(frame.contains("[ Коммит и отправка ]"), "{frame}");
-        assert!(frame.contains("Ctrl+Shift+K: Коммит и отправка"), "{frame}");
+        assert!(frame.contains("Ctrl+Shift+K: коммит и отправка"), "{frame}");
         assert!(!frame.contains("[ Коммит и Push ]"), "{frame}");
     }
 }

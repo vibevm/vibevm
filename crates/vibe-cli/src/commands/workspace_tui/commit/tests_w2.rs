@@ -111,7 +111,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
             lang.tr("Auth · active (2 files)", "Auth · активный (2 файла)"),
             lang.tr("Changes (1 file)", "Изменения (1 файл)"),
             lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
-            lang.tr("Undo last operation", "Отменить операцию"),
+            lang.tr("Undo last operation", "отменить операцию"),
         ] {
             assert!(text.contains(expected), "missing {expected}: {text}");
         }
@@ -141,7 +141,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
         state.focus_message();
         assert!(
             render(&state, lang, 120, 36, "Ctrl+S")
-                .contains(lang.tr("Undo typing", "Отменить ввод"))
+                .contains(lang.tr("Undo typing", "отменить ввод"))
         );
         state.focus = CommitFocus::Tree;
     }

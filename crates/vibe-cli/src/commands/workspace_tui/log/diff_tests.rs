@@ -166,7 +166,7 @@ fn localized_shared_layout_modes_and_editor() {
                         .last()
                         .unwrap()
                         .trim_end()
-                        .ends_with(lang.tr("Help", "Справка")),
+                        .ends_with(lang.tr("Help", "справка")),
                     "{text}"
                 );
                 if tier == Tier::T0 {

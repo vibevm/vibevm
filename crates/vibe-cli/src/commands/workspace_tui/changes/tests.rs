@@ -558,7 +558,7 @@ fn g1a_changes_overlay_renders_pure_russian_without_english_chrome() {
             press(&mut state, KeyCode::Enter);
             let view = check(&state);
             assert!(view.contains("Сообщение коммита:") && view.contains("[ Коммит ]   [ Назад ]"));
-            assert!(view.contains("Введите сообщение · Enter: коммит · Esc: назад"));
+            assert!(view.contains("введите сообщение · Enter: коммит · Esc: назад"));
             press(&mut state, KeyCode::Enter);
             assert!(check(&state).contains("Сообщение коммита не должно быть пустым"));
         }

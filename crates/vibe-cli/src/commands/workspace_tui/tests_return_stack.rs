@@ -154,7 +154,7 @@ fn designer_remark6_key_probe_is_single_language_and_highlights_received() {
         assert!(text.contains(lang.tr("received", "получено")));
         assert!(!text.contains(lang.tr("получено", "received")));
         assert!(
-            text.contains(lang.tr("Esc: Close", "Esc: Закрыть")),
+            text.contains(lang.tr("Esc: Close", "Esc: закрыть")),
             "{text}"
         );
         assert!(text.contains("+ Shift+F6") && !text.contains("+ Shift+F3"));

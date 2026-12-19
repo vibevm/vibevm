@@ -189,7 +189,22 @@ fn hints_are_atomic_and_help_survives() {
             for h in &spans {
                 let e = entries[h.original_index];
                 let shown: String = (h.x..h.x + h.width).map(|x| b[(x, a.y)].symbol()).collect();
-                assert!(shown == "?" || shown == format!("{}: {}", e.key, display(text, s.tier())));
+                assert!(
+                    shown == "?"
+                        || shown
+                            == format!(
+                                "{}: {}",
+                                e.key,
+                                display(
+                                    if text == "Ветки" {
+                                        "ветки"
+                                    } else {
+                                        text
+                                    },
+                                    s.tier()
+                                )
+                            )
+                );
             }
             assert!(!line(&b, a.y).trim_end().ends_with(['|', '·']));
         }

@@ -52,11 +52,15 @@ impl KeyboardModal {
         let presets;
         let title = match self {
             Self::KeyProbe(probe) => {
-                report = probe
+                let mut lines = probe
                     .report_entries(lang)
                     .into_iter()
                     .map(|(line, received)| if received { format!("+ {line}") } else { line })
                     .collect::<Vec<_>>();
+                let fallback = lines.pop().unwrap();
+                lines.insert(1, fallback);
+                lines[2..].sort_by_key(|line| !line.starts_with("+ "));
+                report = lines;
                 blocks.push(ModalBlock::ListRows(
                     report
                         .iter()

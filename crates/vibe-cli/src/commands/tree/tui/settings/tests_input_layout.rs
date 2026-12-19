@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Wave 2A physical input, keyboard layout assistant, and settings witnesses.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -205,7 +206,10 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
     let assert_status = |probe: &TerminalKeyProbe, en: &str, ru: &str| {
         for (lang, expected, absent) in [(UiLang::En, en, ru), (UiLang::Ru, ru, en)] {
             let lines = probe.report_lines_for(lang);
-            assert_eq!(lines.iter().filter(|s| s.contains(expected)).count(), 15);
+            assert_eq!(
+                lines.iter().filter(|s| s.contains(expected)).count(),
+                PROBE_CHORDS.len()
+            );
             assert!(!lines.iter().any(|s| s.contains(absent)));
             assert!(lines.last().unwrap().contains("F2/F9"));
         }
@@ -247,6 +251,28 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
         probe.record(KeyEvent::new(code, mods), None);
     }
     assert_eq!(probe.observations.len(), 15);
+    for chord in &PROBE_CHORDS[15..] {
+        let (mods, key) = chord.rsplit_once('+').unwrap();
+        let m = match mods {
+            "Alt" => KeyModifiers::ALT,
+            "Ctrl" => KeyModifiers::CONTROL,
+            "Shift" => KeyModifiers::SHIFT,
+            "Alt+Shift" => KeyModifiers::ALT | KeyModifiers::SHIFT,
+            _ => panic!("{chord}"),
+        };
+        let k = match key {
+            "Enter" => KeyCode::Enter,
+            "Up" => KeyCode::Up,
+            "Down" => KeyCode::Down,
+            "Left" => KeyCode::Left,
+            "Right" => KeyCode::Right,
+            "F5" => KeyCode::F(5),
+            "F9" => KeyCode::F(9),
+            _ => KeyCode::Char(key.chars().next().unwrap().to_ascii_lowercase()),
+        };
+        probe.record(KeyEvent::new(k, m), None);
+    }
+    assert_eq!(probe.observations.len(), PROBE_CHORDS.len());
     assert_eq!(probe.preferred_commit_submit_key(), "Ctrl+Enter");
     for chord in PROBE_CHORDS {
         assert!(probe.received(chord), "{chord}");
