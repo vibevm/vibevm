@@ -439,7 +439,7 @@ fn ctrl_n_creates_in_browse_and_selector_while_f1_stays_search_everywhere_and_ke
     assert!(
         snapshot_headless(&mut help, 160, 30, &[])
             .unwrap()
-            .contains("^N/n: New")
+            .contains("F7: New")
     );
     Ok(())
 }

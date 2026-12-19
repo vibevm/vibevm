@@ -20,20 +20,19 @@ fn whole_hints_all_views() {
                     a.worktrees.columns_mode = columns;
                     let b = draw(&mut a, width, height);
                     let bottom: String = (0..width).map(|x| b[(x, height - 1)].symbol()).collect();
-                    assert!(
-                        bottom.contains("?: ") && bottom.contains("F2: "),
-                        "{bottom}"
-                    );
-                    for item in bottom
-                        .trim()
-                        .split(if tier == Tier::T0 { " | " } else { " · " })
-                    {
-                        let (key, label) = item.split_once(": ").unwrap();
+                    let hits = &a.worktrees.layout.key_hits;
+                    assert_eq!(hits.len(), 10, "{bottom}");
+                    for (i, (r, n)) in hits.iter().enumerate() {
+                        assert_eq!(*n, i as u8 + 1);
+                        assert_eq!(r.y, height - 1);
+                        let text: String = (r.x..r.right()).map(|x| b[(x, r.y)].symbol()).collect();
                         assert!(
-                            !key.is_empty() && !label.is_empty() && !label.contains(":"),
-                            "{bottom}"
+                            text.contains(&n.to_string())
+                                && text.chars().skip(1).any(char::is_alphabetic),
+                            "{text}"
                         );
                     }
+                    assert!(bottom.ends_with(lang.tr("Quit", "Выход")), "{bottom}");
                 }
             }
         }
@@ -137,7 +136,7 @@ fn embedded_files_share_the_owner_hint_row() {
             a.set_embedded_focus(focused);
             let b = draw(&mut a, 120, 36);
             let frame: String = b.content.iter().map(|c| c.symbol()).collect();
-            assert_eq!(frame.matches("?: Справка").count(), 1, "{frame}");
+            assert_eq!(frame.matches("F10: Выход").count(), 1, "{frame}");
             let last: String = (0..120).map(|x| b[(x, 35)].symbol()).collect();
             assert!(
                 last.contains(if focused {

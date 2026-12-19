@@ -28,7 +28,7 @@ impl HintBar {
     /// catalog order, then numeric F keys, with help at the right edge.
     pub fn plan(width: u16, entries: &[HintEntry<'_>], tier: Tier) -> Vec<PlannedHint> {
         let mut order: Vec<_> = entries.iter().enumerate().collect();
-        order.sort_by_key(|(_, e)| (!(e.is_help || e.key == "?"), e.priority));
+        order.sort_by_key(|(_, e)| (e.key != "?", !e.is_help, e.priority));
         let mut out = Vec::new();
         let mut room = usize::from(width);
         for (i, e) in order {
@@ -54,11 +54,11 @@ impl HintBar {
         out.sort_by_key(|h| {
             let e = &entries[h.original_index];
             let number = e.key.strip_prefix("F").and_then(|n| n.parse::<u16>().ok());
-            (e.is_help || e.key == "?", number, h.original_index)
+            (e.key == "?", e.is_help, number, h.original_index)
         });
         let mut x = 0u16;
         for h in &mut out {
-            h.x = if entries[h.original_index].is_help || entries[h.original_index].key == "?" {
+            h.x = if entries[h.original_index].key == "?" {
                 width - h.width
             } else {
                 x
