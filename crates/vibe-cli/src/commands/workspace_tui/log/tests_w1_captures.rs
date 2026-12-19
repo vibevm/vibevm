@@ -112,11 +112,7 @@ fn overlay(name: &str, s: &LogScreenState, l: UiLang) -> Option<Overlay> {
     Some(match name {
         "m1-confirm-undo" => Overlay::UndoConfirm(
             "undo".into(),
-            l.tr(
-                "Undo the last commit on main?",
-                "Отменить последний коммит в main?",
-            )
-            .into(),
+            format!("committed {} on main", short(&top.oid)),
             false,
         ),
         "m1-menu-f2" => Overlay::Menu(modals_menu::initial(s, l)),
@@ -349,5 +345,21 @@ fn tag_form_styles_follow_input_not_placeholder() {
                 !enabled
             );
         }
+    }
+}
+
+#[test]
+fn undo_commit_names_the_action_and_distinct_alternative() {
+    let mut s = atlas();
+    for lang in [UiLang::En, UiLang::Ru] {
+        s.overlay = overlay("m1-confirm-undo", &s, lang);
+        let view = tests_screen::snapshot(&s, 80, 22, lang, Tier::T3);
+        assert!(view.contains(lang.tr(
+            "Undo the last commit on main?",
+            "Отменить последний коммит в main?"
+        )));
+        assert!(view.contains(lang.tr("[ Keep ]", "[ Оставить ]")));
+        assert!(view.contains(lang.tr("[ Undo commit ]", "[ Отменить коммит ]")));
+        assert!(!view.contains(lang.tr("[ Cancel ]", "[ Отмена ]")));
     }
 }

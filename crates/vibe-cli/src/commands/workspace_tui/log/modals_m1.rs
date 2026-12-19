@@ -55,9 +55,23 @@ impl Overlay {
         let mut yes = false;
         match self {
             UndoConfirm(_, summary, y) => {
-                spec.title = l.tr("Undo operation", "Отмена операции");
+                spec.buttons[0] = button(l.tr("Keep", "Оставить"));
+                // Git journal summaries are `committed <oid> on <branch>`.
+                // Do not describe a tag or other journal entry as a commit.
+                if let Some(commit) = summary.strip_prefix("committed ") {
+                    spec.title = l.tr("Undo commit", "Отменить коммит");
+                    if let Some((_, branch)) = commit.split_once(" on ") {
+                        question = format!(
+                            "{} {branch}?",
+                            l.tr("Undo the last commit on", "Отменить последний коммит в")
+                        );
+                        spec.blocks.push(Heading(&question));
+                    }
+                } else {
+                    spec.title = l.tr("Undo operation", "Отменить операцию");
+                }
                 spec.blocks.push(Paragraph(summary));
-                action = l.tr("Undo", "Отменить");
+                action = spec.title;
                 yes = *y;
             }
             DeleteTag(name, oid, y) => {

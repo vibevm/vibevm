@@ -19,6 +19,8 @@ pub(crate) enum ModalKind {
     Menu,
     Message,
 }
+/// M1 confirmations name the action with a verb and object. The dismiss
+/// label describes the alternative without repeating the action verb.
 pub(crate) struct ModalButton<'a> {
     pub label: &'a str,
     pub destructive: bool,
