@@ -22,10 +22,18 @@ mod page_lines;
 mod page_tests;
 pub use config::MarkdownEditorConfig;
 
+mod context_ops;
 mod editing;
+mod list_ops;
+mod table_ops;
+mod word_ops;
+pub(crate) use context_ops::MarkdownRequest;
 mod menu;
 mod search;
+mod section_ops;
 mod selection;
+#[cfg(test)]
+mod word_ops_tests;
 type Pos = (usize, usize);
 mod history;
 mod limit;
@@ -118,6 +126,8 @@ pub struct MarkdownEditor {
     page: page::Page,
     desired_visual_x: Option<usize>,
     selection_anchor: Option<Pos>,
+    clicks: mouse::Clicks,
+    host_request: Option<MarkdownRequest>,
     clipboard: String,
     osc52_outbox: Option<String>,
     pub(crate) file_session: bool,
@@ -176,6 +186,8 @@ impl MarkdownEditor {
             page: Default::default(),
             desired_visual_x: None,
             selection_anchor: None,
+            clicks: Default::default(),
+            host_request: None,
             clipboard: String::new(),
             osc52_outbox: None,
             file_session: false,
@@ -352,7 +364,7 @@ impl MarkdownEditor {
         self.clamp_cursor();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if alt && !ctrl {
+        if alt && !ctrl && !key.modifiers.contains(KeyModifiers::SHIFT) {
             match key.code {
                 KeyCode::Left => return EditorOutcome::NavigateBack,
                 KeyCode::Right => return EditorOutcome::NavigateForward,
@@ -363,7 +375,7 @@ impl MarkdownEditor {
         if let Some(outcome) = self.overlay_key(key) {
             return outcome;
         }
-        if self.search_key(key) || self.page_key(key) || self.width_key(key) {
+        if self.search_key(key) || self.word_key(key) || self.page_key(key) || self.width_key(key) {
             return EditorOutcome::Keep;
         }
         if matches!(key.code, KeyCode::Esc | KeyCode::F(10))
@@ -466,7 +478,6 @@ impl MarkdownEditor {
                 KeyCode::Char('c') => Some('c'),
                 KeyCode::Char('q') => Some('q'),
                 KeyCode::Char('g') => Some('g'),
-                KeyCode::Char('1' | '2' | '3') => Some('h'),
                 _ => None,
             }
         } else {
@@ -502,15 +513,6 @@ impl MarkdownEditor {
             (Some('d'), _) => self.wrap_word("~~", "strike"),
             (Some('o'), _) => self.wrap_word("||", "spoiler"),
             (Some('c'), _) => self.wrap_word("`", "code"),
-            (Some('h'), KeyCode::Char(c)) if alt => {
-                let text = self.line_text(self.cursor_row);
-                let body = text.trim_start_matches(' ');
-                let padding = &text[..text.len() - body.len()];
-                let line = body.trim_start_matches('#').trim_start();
-                let prefix = format!("{} ", "#".repeat(c.to_digit(10).unwrap_or(1) as usize));
-                self.replace_line(&format!("{padding}{prefix}{line}"));
-                self.cursor_col = padding.len() + prefix.len();
-            }
             (Some('h'), _) => self.cycle_heading(),
             (Some('q'), _) => self.cycle_quote(),
             (Some('k'), _) => self.insert_link(),

@@ -214,6 +214,8 @@ impl Clone for MarkdownEditor {
             page: self.page.clone(),
             desired_visual_x: self.desired_visual_x,
             selection_anchor: self.selection_anchor,
+            clicks: Default::default(),
+            host_request: None,
             clipboard: self.clipboard.clone(),
             osc52_outbox: self.osc52_outbox.clone(),
             file_session: self.file_session,

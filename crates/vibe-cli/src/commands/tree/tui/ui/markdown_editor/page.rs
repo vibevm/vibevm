@@ -332,6 +332,65 @@ impl MarkdownEditor {
     }
 }
 impl EditorShellContribution for &MarkdownEditor {
+    fn context_tab(&self, _: CaretContext) -> Option<(ContextTabKind, RibbonTabSpec)> {
+        self.context_ribbon()
+    }
+    fn outline(&self) -> Vec<OutlineNode> {
+        self.section_tree()
+    }
+    fn ruler_markers(&self, _: CaretContext) -> Vec<RulerMarker> {
+        use unicode_width::UnicodeWidthStr;
+        let mut result = Vec::new();
+        let mut add = |kind, col: usize, action| {
+            result.push(RulerMarker {
+                kind,
+                column: col.min(u16::MAX as usize) as u16,
+                action,
+            })
+        };
+        let line = self.line_text(self.cursor_row);
+        if self.fences.block(self.cursor_row).is_none() {
+            if self.in_table() {
+                for pipe in super::table_ops::pipes(&line) {
+                    add(
+                        RulerMarkerKind::TableColumn,
+                        line[..pipe].width(),
+                        Some("vibe.markdown.editor/table.format"),
+                    );
+                }
+            } else if let Some((n, _)) = super::editing::marker(&line)
+                && !line.trim_start().starts_with('>')
+            {
+                add(
+                    RulerMarkerKind::ListBullet,
+                    line.len() - line.trim_start().len(),
+                    Some("vibe.markdown.editor/indent"),
+                );
+                add(
+                    RulerMarkerKind::ListText,
+                    n,
+                    Some("vibe.markdown.editor/indent"),
+                );
+            }
+        }
+        let mut previous = None;
+        let mut guide = 0;
+        for row in 0..self.line_count().min(512) {
+            let line = self.line_text(row);
+            if !self.prose_line(row) || line.contains("://") {
+                previous = None;
+                continue;
+            }
+            if let Some(width) = previous {
+                guide = guide.max(width);
+            }
+            previous = Some(line.trim_end().width());
+        }
+        if guide > 0 {
+            add(RulerMarkerKind::ManualWrap, guide, None);
+        }
+        result
+    }
     fn wrap_policy(&self) -> WrapPolicy {
         WrapPolicy::Prose
     }
@@ -343,14 +402,27 @@ impl EditorShellContribution for &MarkdownEditor {
         })
     }
     fn status_segments(&self) -> Vec<StatusSegment> {
-        vec![StatusSegment {
+        let mut segments = vec![StatusSegment {
             label: self
                 .lang
                 .editor_location(self.cursor_row + 1, self.cursor_col + 1),
             compact: None,
             order: StatusDropOrder::Position,
             action: Some("goto"),
-        }]
+        }];
+        if let Some((n, total)) = self.current_heading_index() {
+            segments.push(StatusSegment {
+                label: format!(
+                    "{} {n} {} {total}",
+                    self.lang.tr("Heading", "Заголовок"),
+                    self.lang.tr("of", "из")
+                ),
+                compact: Some(format!("{n}/{total}")),
+                order: StatusDropOrder::Section,
+                action: None,
+            });
+        }
+        segments
     }
     fn keybar_slots(&self) -> Vec<KeybarSlot> {
         let l = self.lang;
@@ -358,6 +430,7 @@ impl EditorShellContribution for &MarkdownEditor {
             (3, "view", l.tr("Mode", "Режим")),
             (4, "split", l.tr("Split", "Рядом")),
             (7, "find", l.tr("Find", "Поиск")),
+            (9, "menu", l.tr("Menu", "Меню")),
         ]
         .into_iter()
         .map(|(number, action, label)| KeybarSlot {

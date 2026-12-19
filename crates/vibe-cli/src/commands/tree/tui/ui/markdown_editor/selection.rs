@@ -42,12 +42,15 @@ impl MarkdownEditor {
             .rope()
             .slice(self.offset(range.start)..self.offset(range.end))
             .to_string();
-        self.osc52_outbox = (self.clipboard.len() <= 49146)
-            .then(|| format!("\x1b]52;c;{}\x07", STANDARD.encode(&self.clipboard)));
+        self.publish_clipboard();
         if command == Some('x') {
             self.splice_text("");
         }
         true
+    }
+    pub(super) fn publish_clipboard(&mut self) {
+        self.osc52_outbox = (self.clipboard.len() <= 49146)
+            .then(|| format!("\x1b]52;c;{}\x07", STANDARD.encode(&self.clipboard)));
     }
     pub fn handle_paste(&mut self, raw: &str) -> EditorOutcome {
         if self.mode != PreviewMode::Reading && !self.search.open {
@@ -59,7 +62,19 @@ impl MarkdownEditor {
             text.retain(|c| c == '\n' || !c.is_control());
             text.truncate(text.floor_char_boundary(256 * 1024));
             if !text.is_empty() {
+                let range = self.edit_range();
+                let label = (!range.is_empty()
+                    && ["https://", "http://"].iter().any(|prefix| {
+                        text.strip_prefix(prefix)
+                            .is_some_and(|host| !host.is_empty())
+                    })
+                    && !text.contains(char::is_whitespace))
+                .then(|| self.doc.rope().slice(range.clone()).to_string());
                 self.splice_text(&text);
+                if let Some(label) = label {
+                    self.selection_anchor = Some(self.doc.line_col(range.start));
+                    self.splice_text(&format!("[{label}]({text})"));
+                }
             }
         }
         EditorOutcome::Keep

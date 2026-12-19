@@ -7,8 +7,17 @@ use ratatui_crossterm::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
+use std::time::{Duration, Instant};
+#[derive(Default)]
+pub(super) struct Clicks {
+    last: Option<(Instant, u16, u16)>,
+    count: u8,
+}
 impl MarkdownEditor {
     pub fn handle_mouse(&mut self, event: MouseEvent) -> EditorOutcome {
+        self.handle_mouse_at(event, Instant::now())
+    }
+    pub(super) fn handle_mouse_at(&mut self, event: MouseEvent, now: Instant) -> EditorOutcome {
         let point = (event.column, event.row).into();
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Drag(MouseButton::Left) => {
@@ -31,7 +40,43 @@ impl MarkdownEditor {
                     self.begin_move(drag || event.modifiers.contains(KeyModifiers::SHIFT));
                     (self.cursor_row, self.cursor_col) = hit;
                     self.clamp_cursor();
-                    self.mouse_scrolled = self.is_page_mode();
+                    if !drag && event.modifiers.is_empty() {
+                        let clicks = &mut self.clicks;
+                        clicks.count = if clicks.last.is_some_and(|(t, x, y)| {
+                            (x, y) == (event.column, event.row)
+                                && now.saturating_duration_since(t) <= Duration::from_millis(450)
+                        }) {
+                            clicks.count % 3 + 1
+                        } else {
+                            1
+                        };
+                        clicks.last = Some((now, event.column, event.row));
+                        match clicks.count {
+                            2 => {
+                                let w = self.word_range();
+                                self.selection_anchor = Some((hit.0, w.start));
+                                self.cursor_col = w.end;
+                            }
+                            3 => {
+                                let rows = self.paragraph();
+                                self.selection_anchor = Some((rows.start, 0));
+                                self.cursor_row = rows.end - 1;
+                                self.cursor_col = self.line_text(self.cursor_row).chars().count();
+                            }
+                            _ => {
+                                let line = self.line_text(hit.0);
+                                let pad = line.len() - line.trim_start().len();
+                                if (pad..pad + 5).contains(&hit.1)
+                                    && line.trim_start().starts_with("- [")
+                                {
+                                    self.execute_action("task.toggle");
+                                }
+                            }
+                        }
+                    } else {
+                        self.clicks = Default::default();
+                    }
+                    self.mouse_scrolled = true;
                     self.page.scroll.mouse_click();
                 }
             }

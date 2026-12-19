@@ -363,6 +363,7 @@ impl MarkdownEditor {
             let slots = actions.map(|(id, n, long, short)| {
                 let key = match map {
                     None => format!("F{n}"),
+                    Some(_) if id == "menu" => "F9".into(),
                     Some(map) if id == "close" => {
                         let addr =
                             vibe_actions::ActionAddr::new("vibe.markdown.editor", id).unwrap();

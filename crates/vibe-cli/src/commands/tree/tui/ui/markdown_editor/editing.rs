@@ -7,7 +7,7 @@ pub(super) fn byte_at(text: &str, col: usize) -> usize {
 }
 
 /// The prefix and its next-line continuation, retaining indentation.
-fn marker(line: &str) -> Option<(usize, String)> {
+pub(super) fn marker(line: &str) -> Option<(usize, String)> {
     let body = line.trim_start_matches(' ');
     let indent = line.len() - body.len();
     let padding = &line[..indent];
@@ -68,6 +68,9 @@ impl MarkdownEditor {
         let mut line = self.doc.rope().slice(start..range.start).to_string();
         let split = line.len();
         line.push_str(&self.doc.rope().slice(range.end..end).to_string());
+        if self.numbered_enter(row, &line, split) {
+            return;
+        }
         let continuation = marker(&line);
         if let Some((prefix, _)) = &continuation
             && line[*prefix..].trim().is_empty()
