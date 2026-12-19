@@ -17,6 +17,8 @@ pub(crate) struct ScreenFrameLayout {
 }
 pub(crate) struct ScreenFrame;
 impl ScreenFrame {
+    /// M5: `area` excludes the two shell rows. At 24 total rows or fewer
+    /// reclaim the context spacer for data instead of shrinking the panels.
     pub fn plan(area: Rect) -> ScreenFrameLayout {
         let hints = Rect {
             y: area.bottom().saturating_sub(area.height.min(1)),
@@ -27,7 +29,7 @@ impl ScreenFrame {
             height: u16::from(area.height >= 2),
             ..area
         };
-        let air_row = (area.height >= 16).then(|| Rect {
+        let air_row = (area.height > 22).then(|| Rect {
             y: context.bottom(),
             height: 1,
             ..area
@@ -103,5 +105,14 @@ fn detail(text: &str, room: usize, tier: Tier) -> String {
             separator(tier),
             wrap::truncate_tail(text, room - 3, tier)
         )
+    }
+}
+
+#[test]
+fn air_row_uses_height_below_shell() {
+    for (height, air) in [(22, false), (23, true), (34, true)] {
+        let f = ScreenFrame::plan(Rect::new(0, 2, 80, height));
+        assert_eq!(f.air_row.is_some(), air);
+        assert_eq!(f.body.height, height - 2 - u16::from(air));
     }
 }
