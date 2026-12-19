@@ -6,6 +6,30 @@ impl CommitScreenState {
             return lang.tr("Loading…", "Загрузка…").into();
         };
         let ascii = theme.tier() == Tier::T0;
+        if self.focus == CommitFocus::Diff
+            && let Some(n) = &self.narrow_notice
+        {
+            let status = if ascii {
+                n.replace(['«', '»'], "\"").replace('—', "-")
+            } else {
+                n.clone()
+            };
+            let base = format!(
+                "{} : {}",
+                clean_text(s.context_place_label()),
+                clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
+            );
+            let left = (width as usize).saturating_sub(Line::raw(&status).width());
+            let label = if Line::raw(&base).width() < left {
+                base.as_str()
+            } else {
+                ""
+            };
+            return format!(
+                "{label}{}{status}",
+                " ".repeat(left - Line::raw(label).width())
+            );
+        }
         if let Some(rebase) = self.interactive() {
             let place = if s.place_id.is_empty() {
                 s.context_place_label()

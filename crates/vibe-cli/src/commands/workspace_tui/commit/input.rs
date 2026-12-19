@@ -111,6 +111,7 @@ impl CommitScreenState {
             self.toggle_amend(selector, lang);
             return CommitAction::Handled;
         }
+        self.narrow_notice = None;
         if self.overlay.is_none()
             && self.focus == CommitFocus::Diff
             && self.preview.is_none()

@@ -86,11 +86,30 @@ impl CommitScreenState {
     }
     pub(super) fn diff_hint(&self, l: UiLang) -> String {
         let zoom = if self.zoom {
-            l.tr("restore", "свернуть")
+            l.tr("normal view", "обычный вид")
         } else {
-            l.tr("zoom", "развернуть")
+            l.tr("full screen", "во весь экран")
         };
         [
+            ("vibe.commit.diff", "zoom", "f", zoom),
+            (
+                "vibe.diff",
+                "revert.hunk",
+                "u",
+                l.tr("revert hunk", "откатить кусок"),
+            ),
+            (
+                "vibe.diff",
+                "revert.file",
+                "F8",
+                l.tr("⚠ revert file", "⚠ откатить файл"),
+            ),
+            (
+                "vibe.diff",
+                "revert.lines",
+                "Shift+U",
+                l.tr("revert lines", "откатить строки"),
+            ),
             (
                 "vibe.commit.diff",
                 "stage.toggle",
@@ -98,14 +117,6 @@ impl CommitScreenState {
                 l.tr("select", "выбор"),
             ),
             ("vibe.diff", "mode.toggle", "v", l.tr("view", "вид")),
-            ("vibe.commit.diff", "zoom", "f", zoom),
-            ("vibe.diff", "revert.hunk", "u", l.tr("revert", "откат")),
-            (
-                "vibe.diff",
-                "revert.file",
-                "F8",
-                l.tr("⚠ Rollback", "⚠ Откат"),
-            ),
         ]
         .into_iter()
         .filter_map(|(group, id, key, label)| {

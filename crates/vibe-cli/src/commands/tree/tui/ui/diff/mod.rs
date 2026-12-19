@@ -271,21 +271,27 @@ impl DiffViewState {
             BlankLines => None,
         }
     }
-    pub fn toggle_mode(&mut self, outer: u16, supports_zoom: bool, lang: UiLang) -> Option<String> {
-        if self.area.width < 80 {
+    pub fn toggle_mode(
+        &mut self,
+        _outer: u16,
+        supports_zoom: bool,
+        lang: UiLang,
+    ) -> Option<String> {
+        let inner = self.area.width;
+        if inner < 80 {
             let hint = if supports_zoom {
-                lang.tr(" — f: Zoom diff", " — f: Развернуть сравнение")
+                lang.tr(". f — full screen", ". f — во весь экран")
             } else {
                 ""
             };
-            return Some(format!(
-                "{}{hint}",
-                lang.tr(
-                    "Side-by-side needs >= 84 cols (pane has {outer})",
-                    "Вид «рядом» требует >= 84 колонок (доступно {outer})"
-                )
-                .replace("{outer}", &outer.to_string())
-            ));
+            return Some(match lang {
+                UiLang::Ru => {
+                    format!("Вид «рядом» не помещается: нужно 80 колонок, здесь {inner}{hint}")
+                }
+                UiLang::En => {
+                    format!("Side-by-side does not fit: needs 80 cols, have {inner}{hint}")
+                }
+            });
         }
         self.prefs.view_mode = if self.layout.split() {
             DiffViewMode::Unified

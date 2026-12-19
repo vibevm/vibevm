@@ -125,6 +125,7 @@ pub(crate) struct CommitScreenState {
     diff_scroll: u16,
     pub(super) diff_prefs: dv::DiffPrefs,
     zoom: bool,
+    narrow_notice: Option<String>,
     show_anyway: bool,
     range_anchor: Option<usize>,
     last_revert_receipt: Option<vibe_wt::git_client::RevertReceipt>,

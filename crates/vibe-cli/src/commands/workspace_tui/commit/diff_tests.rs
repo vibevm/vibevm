@@ -86,10 +86,10 @@ fn zoom_and_refusal_use_inner_width() {
     let (_dir, mut s, _) = fixture();
     let _ = render(&s, UiLang::En, 120, 36, "Ctrl+S");
     key(&mut s, K::Char('v'), M::NONE);
-    assert!(s.notice.as_deref().unwrap().contains("f:"));
+    assert!(s.narrow_notice.as_deref().unwrap().contains("f —"));
     key(&mut s, K::Char('f'), M::NONE);
     let _ = render(&s, UiLang::En, 120, 36, "Ctrl+S");
-    assert!(render(&s, UiLang::Ru, 120, 36, "Ctrl+S").contains("f: свернуть"));
+    assert!(render(&s, UiLang::Ru, 120, 36, "Ctrl+S").contains("f: обычный вид"));
     assert_eq!(s.diff_width.get(), 120);
     assert_eq!(
         s.diff.as_ref().unwrap().view.borrow().layout,
@@ -136,3 +136,19 @@ fn reversible_hunk_and_instant_undo() {
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(s.last_revert_receipt.is_none());
 }
+#[test]
+fn narrow_status_keeps_hints() {
+    let (_dir, mut s, _) = fixture();
+    let _ = render(&s, UiLang::En, 80, 24, "Ctrl+S");
+    key(&mut s, K::Char('v'), M::NONE);
+    let text = render(&s, UiLang::En, 80, 24, "Ctrl+S");
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .ends_with("Side-by-side does not fit: needs 80 cols, have 44. f — full screen"),
+        "{text}"
+    );
+    assert!(text.lines().last().unwrap().contains("f: full screen"));
+}
+

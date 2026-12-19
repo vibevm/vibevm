@@ -56,8 +56,8 @@ impl CommitScreenState {
         let mut reload = false;
         match (key.code, key.modifiers) {
             (K::Char('v'), M::NONE) => {
-                self.notice = v.toggle_mode(self.diff_width.get(), true, lang);
-                if self.notice.is_none() {
+                self.narrow_notice = v.toggle_mode(self.diff_width.get(), true, lang);
+                if self.narrow_notice.is_none() {
                     pref = Some((DIFF_VIEW_MODE, v.prefs.view_mode.label().into()));
                 }
             }

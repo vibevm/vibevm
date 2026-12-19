@@ -62,9 +62,9 @@ fn layout_boundaries_and_notice() {
     v.set_viewport(Rect::new(2, 2, 71, 7));
     assert_eq!(
         v.toggle_mode(75, false, UiLang::En).as_deref(),
-        Some("Side-by-side needs >= 84 cols (pane has 75)")
+        Some("Side-by-side does not fit: needs 80 cols, have 71")
     );
-    assert!(v.toggle_mode(75, true, UiLang::Ru).unwrap().contains("f:"));
+    assert!(v.toggle_mode(75, true, UiLang::Ru).unwrap().contains("f —"));
     v.set_viewport(Rect::new(0, 0, 80, 7));
     assert!(v.toggle_mode(84, false, UiLang::En).is_none());
     assert_eq!(v.layout, Unified);
@@ -204,4 +204,62 @@ fn only_visible_lines_are_cached() {
     for w in 0..120 {
         paint(&mut v, w, 3, Tier::T0);
     }
+}
+
+#[test]
+fn route_clips_and_pans_in_lockstep() {
+    for (width, height, mode) in [
+        (120, 36, DiffViewMode::SideBySide),
+        (80, 24, DiffViewMode::Unified),
+    ] {
+        let old = format!("{}Policy::Legacy", " ".repeat(65));
+        let mut v = DiffViewState::new(
+            DiffDocument::compare(
+                &old,
+                &old.replace("Legacy", "Strict"),
+                WhitespaceMode::None,
+                false,
+            ),
+            DiffPrefs {
+                view_mode: mode,
+                ..Default::default()
+            },
+            Some(Path::new("route.rs")),
+        );
+        for (tier, edge, sign) in [(Tier::T3, "…", "»"), (Tier::T0, ">", ">")] {
+            let b = paint(&mut v, width, height, tier);
+            let text = line(&b, 1) + &line(&b, 2);
+            assert_eq!(
+                text.matches(sign).count(),
+                if tier == Tier::T0 { 4 } else { 2 }
+            );
+            assert_eq!(
+                text.matches(edge).count(),
+                if tier == Tier::T0 { 4 } else { 2 }
+            );
+        }
+        for _ in 0..8 {
+            v.pan_right();
+        }
+        let b = paint(&mut v, width, height, Tier::T3);
+        let text = line(&b, 1) + &line(&b, 2);
+        assert!(
+            text.contains("Policy::Legacy") && text.contains("Policy::Strict"),
+            "{text}"
+        );
+        for _ in 0..11 {
+            v.pan_right();
+        }
+        let b = paint(&mut v, width, height, Tier::T3);
+        assert_eq!((line(&b, 1) + &line(&b, 2)).matches("«").count(), 2);
+        v.pan_left();
+        assert_eq!(v.pan, 72);
+    }
+}
+#[test]
+fn clipped_mono_words_keep_openers() {
+    let mut v = view("let x = legacy_policy;", "let x = strict_policy;");
+    let b = paint(&mut v, 22, 4, Tier::T0);
+    assert!(line(&b, 1).ends_with("[-legac>"));
+    assert!(line(&b, 2).ends_with("{+stric>"));
 }
