@@ -319,16 +319,16 @@ fn embedded_shortcuts_keep_notice_without_duplicate_actions() -> Result<()> {
             "{text}"
         );
         assert_eq!(
-            text.matches(lang.tr("Enter: Edit", "Enter: Правка"))
+            text.matches(lang.tr("Enter: Edit", "Enter: правка"))
                 .count(),
             1,
             "{text}"
         );
         assert!(
-            !text.contains(lang.tr("Enter Edit", "Enter Правка")),
+            !text.contains(lang.tr("Enter Edit", "Enter правка")),
             "{text}"
         );
-        assert!(text.ends_with(lang.tr("?: Help", "?: Справка")));
+        assert!(text.ends_with(lang.tr("?: Help", "?: справка")));
     }
     Ok(())
 }

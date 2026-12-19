@@ -393,7 +393,7 @@ fn tier_separators_and_localized_details() {
                         .map(|x| buf[(x, buf.area.bottom() - 1)].symbol())
                         .collect();
                     assert!(
-                        footer.contains(lang.tr("Enter: Run", "Enter: Выполнить")),
+                        footer.contains(lang.tr("Enter: Run", "Enter: выполнить")),
                         "{footer}"
                     );
                     assert!(!footer.contains(wrong));

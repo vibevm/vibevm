@@ -62,10 +62,10 @@ fn terminal_keys_localized_form_fits_settings_pane() {
                 let row = text.lines().last().unwrap();
                 assert_eq!(text.matches("Ctrl+S").count(), 1, "{text}");
                 assert!(
-                    row.contains(lang.tr("Ctrl+S: Save", "Ctrl+S: Сохранить")),
+                    row.contains(lang.tr("Ctrl+S: Save", "Ctrl+S: сохранить")),
                     "{text}"
                 );
-                assert!(row.ends_with(lang.tr("?: Help", "?: Справка")));
+                assert!(row.ends_with(lang.tr("?: Help", "?: справка")));
                 let x = row[..row.find("Ctrl+S").unwrap()].chars().count() as u16;
                 assert_eq!(hits.hit(x, y), Some(HitTarget::SettingsAction(0)));
                 if let Some(dir) = std::env::var_os("VIBE_TERMINAL_KEYS_CAPTURES") {
@@ -139,8 +139,8 @@ fn compact_appearance_has_one_clickable_footer_and_ascii_swatches() {
         "{text}"
     );
     let footer: String = (0..64).map(|x| buf[(x, 23)].symbol()).collect();
-    assert!(footer.ends_with("?: Справка"));
-    for (label, id) in [("Ctrl+S: Сохранить", 0), ("r: Сброс", 4)] {
+    assert!(footer.ends_with("?: справка"));
+    for (label, id) in [("Ctrl+S: сохранить", 0), ("r: сброс", 4)] {
         let x = footer[..footer.find(label).unwrap()].chars().count() as u16;
         for col in x..x + label.chars().count() as u16 {
             assert_eq!(hits.hit(col, 23), Some(HitTarget::SettingsAction(id)));

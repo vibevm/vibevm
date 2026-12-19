@@ -63,7 +63,7 @@ fn responsive_panes_signs_and_edges() {
                         );
                     }
                     assert!(
-                        line(&b, b.area.height - 1).ends_with(lang.tr("?: Help", "?: Справка"))
+                        line(&b, b.area.height - 1).ends_with(lang.tr("?: Help", "?: справка"))
                     );
                     if tier == Tier::T0 && w == 120 {
                         let code = line(&b, y);

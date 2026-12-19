@@ -311,7 +311,7 @@ fn mono_network_preserves_russian_and_reserves_help() {
                 !text.contains("кеш") && !text.contains("Keyring") && !text.contains("Write-PIN")
             );
             assert!(
-                rows.last().unwrap().trim_end().ends_with("?: Справка"),
+                rows.last().unwrap().trim_end().ends_with("?: справка"),
                 "{text}"
             );
             assert!(text.matches("C: ").count() <= 1 && text.matches("PID:").count() <= 1);

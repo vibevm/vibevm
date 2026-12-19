@@ -33,7 +33,7 @@ pub(super) fn footer(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang, 
     use crate::commands::tree::tui::ui::system::hint_bar::HintBar;
     let mut hints = super::render::hint_entries(text);
     hints.extend(super::render::hint_entries(
-        lang.tr("?: Help", "?: Справка"),
+        lang.tr("?: Help", "?: справка"),
     ));
     HintBar::paint(
         Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1),

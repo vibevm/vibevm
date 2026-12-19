@@ -14,6 +14,19 @@ pub(crate) struct PlannedHint {
     pub original_index: usize,
     pub text: String,
 }
+fn hint_label(label: &str) -> std::borrow::Cow<'_, str> {
+    let mut chars = label.chars();
+    if let Some(first @ ('А'..='Я' | 'Ё')) = chars.next() {
+        let rest = chars.as_str();
+        if chars.next().is_none_or(|c| {
+            matches!(c, 'а'..='я' | 'ё') || c.is_ascii_punctuation() || matches!(c, '…' | '—' | '–')
+        }) {
+            return format!("{}{rest}", first.to_lowercase()).into();
+        }
+    }
+    label.into()
+}
+
 pub(crate) struct HintBar;
 impl HintBar {
     /// M6 advertises only available actions. Filter before planning so other
@@ -36,7 +49,7 @@ impl HintBar {
             if key.is_empty() {
                 continue;
             }
-            let mut text = format!("{key}: {}", display(e.label, tier));
+            let mut text = format!("{key}: {}", display(&hint_label(e.label), tier));
             if (e.is_help || e.key == "?") && text.width() > room {
                 text = key.into_owned()
             }
@@ -218,4 +231,30 @@ fn right_aligned_help_has_no_dangling_separator() {
             ""
         )
     );
+}
+
+#[test]
+fn russian_hint_initials_preserve_acronyms_and_english() {
+    for (label, expected) in [
+        ("Сохранить файл", "сохранить файл"),
+        ("Ёлка", "ёлка"),
+        ("Я", "я"),
+        ("Я…", "я…"),
+        ("М6", "М6"),
+        ("США", "США"),
+        ("Git", "Git"),
+        ("UTF-8", "UTF-8"),
+        ("Help", "Help"),
+    ] {
+        let entry = HintEntry {
+            key: "k",
+            label,
+            priority: 0,
+            is_help: false,
+        };
+        assert_eq!(
+            HintBar::plan(80, &[entry], Tier::T3)[0].text,
+            format!("k: {expected}")
+        );
+    }
 }

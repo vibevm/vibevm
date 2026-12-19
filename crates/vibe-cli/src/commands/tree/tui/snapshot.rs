@@ -298,7 +298,7 @@ mod tests {
                         .last()
                         .unwrap()
                         .trim_end()
-                        .ends_with("?: Справка"),
+                        .ends_with("?: справка"),
                     "{text}"
                 );
             }

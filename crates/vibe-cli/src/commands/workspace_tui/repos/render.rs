@@ -442,19 +442,19 @@ mod tests {
                     let text: String = buf.content.iter().map(|c| c.symbol()).collect();
                     let last: String = (0..width).map(|x| buf[(x, 25)].symbol()).collect();
                     let sep = if tier == Tier::T0 { " | " } else { " · " };
-                    let help = lang.tr("?: Help", "?: Справка");
+                    let help = lang.tr("?: Help", "?: справка");
                     let actions = last.strip_suffix(help).expect("right-aligned help");
                     assert!(actions.ends_with("   "), "{last}");
                     for entry in actions.trim_end().split(sep) {
                         assert!(
                             [
-                                lang.tr("Enter: Card", "Enter: Карточка"),
-                                lang.tr("s: Share", "s: Ссылка"),
-                                lang.tr("a/F2: Actions", "a/F2: Действия"),
-                                lang.tr("p: Publish", "p: Публикация"),
-                                lang.tr("I: Install", "I: Установка"),
-                                lang.tr("/: Filter", "/: Фильтр"),
-                                lang.tr("F1: Search", "F1: Поиск"),
+                                lang.tr("Enter: Card", "Enter: карточка"),
+                                lang.tr("s: Share", "s: ссылка"),
+                                lang.tr("a/F2: Actions", "a/F2: действия"),
+                                lang.tr("p: Publish", "p: публикация"),
+                                lang.tr("I: Install", "I: установка"),
+                                lang.tr("/: Filter", "/: фильтр"),
+                                lang.tr("F1: Search", "F1: поиск"),
                             ]
                             .contains(&entry),
                             "{entry}"

@@ -38,11 +38,11 @@ fn narrow_64x24_distinguishes_feature_clock_and_feature_maps() {
                 );
             }
             let bar = text.lines().last().unwrap().trim();
-            for entry in ["F3: Файлы", "F6: Место", "F2: Действия", "?: Справка"]
+            for entry in ["F3: файлы", "F6: место", "F2: действия", "?: справка"]
             {
                 assert!(bar.contains(entry), "{bar}");
             }
-            assert!(bar.ends_with("?: Справка"));
+            assert!(bar.ends_with("?: справка"));
             if tier == Tier::T0 {
                 assert!(
                     text.chars().all(|c| c.is_ascii()
@@ -74,7 +74,7 @@ fn empty_form_gives_reason_and_omits_submit_hint() {
         name.push_str("topic");
     }
     let text = screen(&s, 64, Tier::T0, UiLang::Ru);
-    assert!(text.contains("Enter: Создать ветку"), "{text}");
+    assert!(text.contains("Enter: создать ветку"), "{text}");
 }
 
 #[test]

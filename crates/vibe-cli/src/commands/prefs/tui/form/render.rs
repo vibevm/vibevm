@@ -200,6 +200,8 @@ fn render_body(
     // Page description (dim, one row — wrapped/truncated to the pane width).
     let description = super::labels::page_description(form, lang);
     if !description.is_empty() {
+        let description =
+            crate::commands::tree::tui::ui::system::wrap::display(description, theme.tier());
         for line in description.lines() {
             y = write_line(body, y, line, theme.dim(), buf);
         }
@@ -405,9 +407,15 @@ fn render_control(
                 let g = theme.glyphs();
                 let marker = if selected { g.flag_on } else { g.flag_off };
                 let mut spans = vec![Span::styled(format!("  {marker} "), style)];
-                if let Some(samples) =
+                if let Some(mut samples) =
                     super::appearance::swatches(&field.key, option, style, theme, lang)
                 {
+                    if lang == UiLang::Ru && field.key == "vibe.tree.palette" {
+                        let label = option_label(&field.key, option, lang);
+                        if let Some(name) = samples.first_mut() {
+                            name.content = name.content.replacen(option, label, 1).into();
+                        }
+                    }
                     spans.extend(samples);
                 } else {
                     let label = option_label(&field.key, option, lang);
