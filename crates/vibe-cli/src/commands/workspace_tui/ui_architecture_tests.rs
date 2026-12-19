@@ -360,24 +360,24 @@ fn scan_file(path: &str, file: &syn::File) -> Counts {
     guard.hits
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    debt: Vec<Debt>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Debt {
-    path: String,
-    rule: String,
-    count: usize,
-    target_wave: u8,
+fn check_ui(path: &str, counts: &Counts) -> Result<(), String> {
+    if let Some((rule, count)) = counts.first_key_value() {
+        return Err(format!(
+            "{path}: {rule} ({count} occurrences); use shared UI primitives"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
 fn no_raw_ui() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let debt = root.join("src/commands/workspace_tui/ui_architecture_debt.toml");
+    assert!(
+        matches!(fs::symlink_metadata(&debt), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "{} must not exist",
+        debt.display()
+    );
     let mut paths = Vec::new();
     for dir in ["workspace_tui", "tree/tui", "prefs/tui"] {
         for entry in walkdir::WalkDir::new(root.join("src/commands").join(dir)) {
@@ -401,19 +401,6 @@ fn no_raw_ui() {
         }
     }
     paths.sort();
-    let manifest: Manifest = toml::from_str(include_str!("ui_architecture_debt.toml")).unwrap();
-    let mut expected = BTreeMap::new();
-    for d in manifest.debt {
-        assert!(d.count > 0 && (1..=4).contains(&d.target_wave));
-        if d.rule == "RAW_DIM" {
-            assert_eq!(d.target_wave, 1);
-        }
-        assert!(
-            expected.insert((d.path, d.rule), d.count).is_none(),
-            "duplicate debt"
-        );
-    }
-    let mut errors = Vec::new();
     let mut modules = BTreeMap::new();
     let mut observed = BTreeMap::new();
     for path in paths {
@@ -426,27 +413,13 @@ fn no_raw_ui() {
         if modules.get(&path) == Some(&true) {
             continue;
         }
-        for (rule, count) in counts {
-            let allowed = expected
-                .remove(&(path.clone(), rule.to_owned()))
-                .unwrap_or(0);
-            if count != allowed {
-                errors.push(format!("{path} {rule}: found {count}, expected {allowed}"));
-            }
-        }
+        check_ui(&path, &counts).unwrap_or_else(|error| panic!("{error}"));
     }
-    for ((path, rule), allowed) in expected {
-        errors.push(format!("{path} {rule}: stale debt ({allowed} → 0)"));
-    }
-    assert!(
-        errors.is_empty(),
-        "UI debt changed; migrate new uses and shrink stale entries:\n{}",
-        errors.join("\n")
-    );
 }
 
 #[test]
-fn catches_raw_ui() {
+fn rejects_raw_ui_outside_owned_paths() {
+    let path = "src/commands/workspace_tui/log/render.rs";
     for (body, rule, n) in [
         (
             "use ratatui_widgets::clear::Clear as C; C.render(area, buf);",
@@ -457,6 +430,7 @@ fn catches_raw_ui() {
         ("Block::bordered();", "RAW_BLOCK", 1),
         ("theme.accent(); Role::Accent;", "RAW_ACCENT", 2),
         ("Modifier::DIM;", "RAW_DIM", 1),
+        ("McKeyBar::paint();", "MC_KEYBAR", 1),
         (
             "use ui::{Window as W, KeyCap as K}; W::centered_with();",
             "RAW_WINDOW",
@@ -469,11 +443,10 @@ fn catches_raw_ui() {
             2,
         ),
     ] {
-        assert_eq!(
-            scan("screen.rs", &format!("fn draw() {{ {body} }}")),
-            Counts::from([(rule, n)]),
-            "{body}"
-        );
+        let counts = scan(path, &format!("fn draw() {{ {body} }}"));
+        assert_eq!(counts, Counts::from([(rule, n)]), "{body}");
+        let error = check_ui(path, &counts).unwrap_err();
+        assert!(error.contains(path) && error.contains(rule), "{error}");
     }
 }
 
