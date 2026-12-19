@@ -29,10 +29,7 @@ pub(crate) enum Reply {
     Shelved(vibe_wt::shelf::SelectiveShelfReport),
     Unshelved(vibe_wt::shelf::ShelfRestoreOutcome),
     StashResult(String),
-    Partial(
-        Result<Option<vibe_wt::git_client::RevertReceipt>, String>,
-        UiLang,
-    ),
+    Partial(Result<diff_data::PartialOutcome, String>, UiLang),
     Diff(String, bool, LoadedDiff),
     DiffAndHunks {
         rel_path: String,
@@ -141,6 +138,7 @@ impl CommitScreenState {
             return;
         }
         match confirmation.action {
+            DangerAction::Unbacked(change) => self.partial(Partial::Confirmed(change), lang),
             DangerAction::Abort => self.mutate(Mutation::Abort, selector, lang),
             DangerAction::DeleteShelf { shelf_id } => {
                 self.run_shelf_command(Command::RunDeleteShelf { shelf_id }, selector, lang)

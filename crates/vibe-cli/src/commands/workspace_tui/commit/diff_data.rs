@@ -116,30 +116,66 @@ pub(crate) enum Partial {
         selection: HunkSelection,
     },
     Undo(git::RevertReceipt),
+    Confirmed(Unbacked),
+}
+pub(crate) struct Unbacked {
+    pub path: String,
+    bytes: Arc<(Vec<u8>, Vec<u8>)>,
+    after: Vec<u8>,
+    pub lines: bool,
+}
+pub(crate) enum PartialOutcome {
+    Saved(git::RevertReceipt),
+    Restored,
+    Reverted,
+    Disabled(Unbacked),
 }
 impl Partial {
-    pub fn run(self, root: &Path, env: &WtEnv) -> Result<Option<git::RevertReceipt>, String> {
+    pub fn run(self, root: &Path, env: &WtEnv) -> Result<PartialOutcome, String> {
+        self.apply(root, env).map_err(|e| e.to_string())
+    }
+    fn apply(self, root: &Path, env: &WtEnv) -> WtResult<PartialOutcome> {
         match self {
-            Self::Undo(receipt) => git::undo_reversible_revert(root, env, &receipt).map(|_| None),
+            Self::Undo(receipt) => {
+                git::undo_reversible_revert(root, env, &receipt).map(|_| PartialOutcome::Restored)
+            }
+            Self::Confirmed(change) => {
+                vibe_wt::local_history::hooks::revert_hunk_or_lines_unbacked_confirmed(
+                    root,
+                    env,
+                    &change.path,
+                    &change.bytes.1,
+                    &change.after,
+                )?;
+                Ok(PartialOutcome::Reverted)
+            }
             Self::Revert {
                 path,
                 bytes,
                 hunks,
                 selection,
-            } => git::synthesize_partial_revert_bytes(&bytes.0, &bytes.1, &hunks, &selection)
-                .and_then(|after| {
-                    git::revert_hunk_or_lines_reversible(
-                        root,
-                        env,
-                        &path,
-                        &bytes.1,
-                        &after,
-                        "Revert selection",
-                    )
-                })
-                .map(Some),
+            } => {
+                let after =
+                    git::synthesize_partial_revert_bytes(&bytes.0, &bytes.1, &hunks, &selection)?;
+                if !vibe_wt::config::load_user_prefs(env)?.history.enabled {
+                    return Ok(PartialOutcome::Disabled(Unbacked {
+                        path,
+                        bytes,
+                        after,
+                        lines: selection.lines.is_some(),
+                    }));
+                }
+                git::revert_hunk_or_lines_reversible(
+                    root,
+                    env,
+                    &path,
+                    &bytes.1,
+                    &after,
+                    "Revert selection",
+                )
+                .map(PartialOutcome::Saved)
+            }
         }
-        .map_err(|e| e.to_string())
     }
 }
 impl CommitScreenState {
@@ -151,34 +187,38 @@ impl CommitScreenState {
         self.busy = true;
         self.enqueue(Command::Partial(action, env, lang));
     }
-    pub(super) fn accept_partial(
-        &mut self,
-        result: Result<Option<git::RevertReceipt>, String>,
-        lang: UiLang,
-    ) {
+    pub(super) fn accept_partial(&mut self, result: Result<PartialOutcome, String>, lang: UiLang) {
         match result {
-            Err(e) => {
-                self.overlay = Some(Overlay::RevertError(format!(
-                    "{}: {}",
-                    lang.tr("Why", "Причина"),
-                    revert_reason(&e, lang)
-                )))
+            Err(e) => self.overlay = Some(Overlay::RevertError(e)),
+            Ok(PartialOutcome::Disabled(change)) => {
+                self.danger(DangerAction::Unbacked(change), false, lang)
             }
-            Ok(receipt) => {
-                self.notice = Some(
-                    if receipt.is_some() {
+            Ok(outcome) => {
+                let (notice, receipt) = match outcome {
+                    PartialOutcome::Saved(receipt) => (
                         lang.tr(
                             "Reverted · Ctrl+Z: undo",
                             "Откат выполнен · Ctrl+Z: отменить",
-                        )
-                    } else {
+                        ),
+                        Some(receipt),
+                    ),
+                    PartialOutcome::Restored => (
                         lang.tr(
                             "Restored from Local History",
                             "Восстановлено из локальной истории",
-                        )
-                    }
-                    .into(),
-                );
+                        ),
+                        None,
+                    ),
+                    PartialOutcome::Reverted => (
+                        lang.tr(
+                            "Reverted without backup",
+                            "Откат выполнен без резервной копии",
+                        ),
+                        None,
+                    ),
+                    PartialOutcome::Disabled(_) => unreachable!(),
+                };
+                self.notice = Some(notice.into());
                 self.last_revert_receipt = receipt;
                 if let Some(path) = &self.diff_path {
                     self.selection.clear_hunks(path);
@@ -255,57 +295,57 @@ impl CommitScreenState {
 
 // The domain error can contain nested diagnostic wrappers and spec references.
 // Keep those out of the interactive recovery dialog.
-fn revert_reason(error: &str, l: UiLang) -> String {
-    let cause = error
-        .split("; supply a valid value")
-        .next()
-        .unwrap_or_default()
-        .split("spec://")
-        .next()
-        .unwrap_or_default()
-        .rsplit("`: ")
-        .next()
-        .unwrap_or_default()
-        .trim_matches([' ', '(']);
-    let lower = cause.to_ascii_lowercase();
+pub(super) struct Recovery {
+    pub reason: String,
+    pub fix: &'static str,
+}
+pub(super) fn recovery(error: &str, l: UiLang) -> Recovery {
+    let lower = error.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-    if has(&["disabled"]) {
-        l.tr(
-            "Local History is disabled in settings.",
-            "Локальная история отключена в настройках.",
+    let (reason, fix) = if has(&["refresh the diff", "file changed", "drift"]) {
+        (
+            l.tr(
+                "The file changed after the diff was loaded.",
+                "Файл изменился после загрузки сравнения.",
+            ),
+            l.tr(
+                "Fix: Refresh the diff (Ctrl+R).",
+                "Решение: обновите сравнение (Ctrl+R).",
+            ),
         )
-    } else if has(&["excluded", "too large", "ineligible"]) {
-        l.tr(
-            "This file is excluded from Local History.",
-            "Файл исключён из локальной истории.",
+    } else if has(&["excluded", "too large", "ineligible", "history.max_"]) {
+        (
+            l.tr(
+                "Local History excludes this file.",
+                "Файл исключён из локальной истории.",
+            ),
+            l.tr(
+                "Fix: Check Local History exclusions and size limits.",
+                "Решение: проверьте исключения и ограничения размера в локальной истории.",
+            ),
         )
-    } else if has(&["file changed since diff"]) {
-        l.tr(
-            "The file changed after the diff was loaded.",
-            "Файл изменился после загрузки сравнения.",
-        )
-    } else if has(&[
-        "permission denied",
-        "read-only",
-        "write",
-        "i/o",
-        "no space",
-        "os error",
-    ]) {
-        l.tr(
-            "Cannot write to Local History storage.",
-            "Не удалось записать данные в хранилище локальной истории.",
-        )
-    } else if cause.is_empty()
-        || cause.contains("invalid `")
-        || cause.contains("supply a valid value")
-    {
-        l.tr(
-            "Could not verify the saved revision.",
-            "Не удалось проверить сохранённую версию.",
+    } else if has(&["local history disabled"]) {
+        (
+            l.tr("Local History is disabled.", "Локальная история выключена."),
+            l.tr(
+                "Fix: Set [history] enabled = true.",
+                "Решение: укажите [history] enabled = true.",
+            ),
         )
     } else {
-        return clean_text(cause).chars().take(140).collect();
+        (
+            l.tr(
+                "Cannot save or verify the Local History revision.",
+                "Не удалось сохранить или проверить версию в локальной истории.",
+            ),
+            l.tr(
+                "Fix: Check write permissions and disk space.",
+                "Решение: проверьте права на запись и свободное место на диске.",
+            ),
+        )
+    };
+    Recovery {
+        reason: format!("{}: {reason}", l.tr("Why", "Причина")),
+        fix,
     }
-    .into()
 }

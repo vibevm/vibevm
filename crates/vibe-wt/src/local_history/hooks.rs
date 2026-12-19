@@ -184,15 +184,13 @@ pub fn revert_hunk_or_lines_reversible(
     after_bytes: &[u8],
     label: &str,
 ) -> WtResult<RevertReceipt> {
-    let rel = revert_path(rel_path)?;
-    let parent = Directory::parent(worktree_root, rel).ok_or_else(|| {
-        invalid("Revert cancelled: missing or symlinked directory; refresh the diff")
-    })?;
-    let path = parent
-        .path
-        .join(rel.file_name().ok_or_else(|| invalid("missing filename"))?);
-    let permissions = check_current(&path, expected_before_bytes)?;
-    if after_bytes.len() as u64
+    let saved = replace_checked(
+        worktree_root,
+        rel_path,
+        expected_before_bytes,
+        after_bytes,
+        || {
+            if after_bytes.len() as u64
         > crate::config::load_user_prefs(env).map_err(|e| invalid(format!("Revert cancelled: cannot load Local History settings: {e}; check the user configuration")))?
             .history
             .max_delete_binary_bytes
@@ -201,14 +199,62 @@ pub fn revert_hunk_or_lines_reversible(
             "Revert cancelled: undo would exceed Local History limits; increase history.max_delete_binary_bytes",
         ));
     }
-    let saved = capture_before_reversible_revert(
+            capture_before_reversible_revert(
+                worktree_root,
+                env,
+                rel_path,
+                expected_before_bytes,
+                label,
+                &crate::ops_journal::next_op_id(),
+            )
+        },
+    )?;
+    Ok(RevertReceipt {
+        revision_id: saved.revision_id,
+        rel_path: saved.rel_path,
+        worktree_key: saved.worktree_key,
+    })
+}
+
+/// Only for an explicitly confirmed, irreversible selection. A failed backup
+/// or a settings change must never silently become consent to skip capture.
+pub fn revert_hunk_or_lines_unbacked_confirmed(
+    worktree_root: &Path,
+    env: &WtEnv,
+    rel_path: &str,
+    expected_before_bytes: &[u8],
+    after_bytes: &[u8],
+) -> WtResult<()> {
+    replace_checked(
         worktree_root,
-        env,
         rel_path,
         expected_before_bytes,
-        label,
-        &crate::ops_journal::next_op_id(),
-    )?;
+        after_bytes,
+        || {
+            if crate::config::load_user_prefs(env)?.history.enabled {
+                return Err(invalid("Local History settings changed; refresh the diff"));
+            }
+            Ok(())
+        },
+    )
+}
+
+fn replace_checked<T>(
+    worktree_root: &Path,
+    rel_path: &str,
+    expected_before_bytes: &[u8],
+    after_bytes: &[u8],
+    before_write: impl FnOnce() -> WtResult<T>,
+) -> WtResult<T> {
+    let rel = revert_path(rel_path)?;
+    let parent = Directory::parent(worktree_root, rel).ok_or_else(|| {
+        invalid("Revert cancelled: missing or symlinked directory; refresh the diff")
+    })?;
+    let path = parent
+        .path
+        .join(rel.file_name().ok_or_else(|| invalid("missing filename"))?);
+    let permissions = check_current(&path, expected_before_bytes)?;
+    let saved = before_write()?;
     let io = |e| WtError::io(&path, e);
     let mut tmp = tempfile::NamedTempFile::new_in(&parent.path).map_err(io)?;
     tmp.write_all(after_bytes).map_err(io)?;
@@ -222,11 +268,7 @@ pub fn revert_hunk_or_lines_reversible(
         ));
     }
     tmp.persist(&path).map_err(|e| io(e.error))?;
-    Ok(RevertReceipt {
-        revision_id: saved.revision_id,
-        rel_path: saved.rel_path,
-        worktree_key: saved.worktree_key,
-    })
+    Ok(saved)
 }
 
 /// Restore the exact captured revision in its original worktree.

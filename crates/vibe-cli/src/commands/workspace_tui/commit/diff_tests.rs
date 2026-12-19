@@ -107,15 +107,45 @@ fn disabled_history_refuses_unconfirmed_revert() {
     key(&mut s, K::Char(']'), M::NONE);
     key(&mut s, K::Char('u'), M::NONE);
     drain(&mut s, &rx);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(matches!(&s.overlay,Some(Overlay::DangerConfirm(c)) if !c.confirm_focused));
+    let text = render(&s, UiLang::Ru, 120, 36, "Ctrl+S");
+    assert!(
+        text.contains("Отменить откат будет нельзя: локальная история выключена"),
+        "{text}"
+    );
+    key(&mut s, K::Enter, M::NONE);
+    assert!(s.overlay.is_none());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    key(&mut s, K::Char('u'), M::NONE);
+    drain(&mut s, &rx);
+    key(&mut s, K::Right, M::NONE);
+    key(&mut s, K::Enter, M::NONE);
+    drain(&mut s, &rx);
+    assert_eq!(fs::read_to_string(path).unwrap(), OLD.replace("10", "30"));
+    assert!(s.last_revert_receipt.is_none());
+}
+#[test]
+fn failed_store_refuses_revert() {
+    let (_dir, mut s, rx) = fixture();
+    let root = s.root.as_ref().unwrap();
+    let path = root.join(FILE);
+    fs::create_dir_all(root.join(".git/vwt")).unwrap();
+    fs::write(root.join(".git/vwt/history"), "blocked").unwrap();
+    let before = fs::read(&path).unwrap();
+    key(&mut s, K::Char(']'), M::NONE);
+    key(&mut s, K::Char('u'), M::NONE);
+    drain(&mut s, &rx);
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(matches!(s.overlay, Some(Overlay::RevertError(_))));
-    let text = render(&s, UiLang::En, 120, 36, "Ctrl+S");
-    assert!(!text.contains("spec://") && !text.contains("supply a valid value"));
+    let text = render(&s, UiLang::Ru, 120, 36, "Ctrl+S");
+    assert!(!text.contains("spec://"));
     for label in [
-        "What:",
-        "Why:",
-        "Fix:",
-        "Local History is disabled in settings.",
+        "Откат отменён",
+        "права на запись",
+        "место на диске",
+        "[ Закрыть ]",
+        "Enter, Esc: закрыть",
     ] {
         assert!(text.contains(label), "{text}");
     }
@@ -136,6 +166,7 @@ fn reversible_hunk_and_instant_undo() {
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(s.last_revert_receipt.is_none());
 }
+
 #[test]
 fn narrow_status_keeps_hints() {
     let (_dir, mut s, _) = fixture();
@@ -152,3 +183,25 @@ fn narrow_status_keeps_hints() {
     assert!(text.lines().last().unwrap().contains("f: full screen"));
 }
 
+#[test]
+fn disabled_confirmation_rechecks_file_and_preferences() {
+    for drift in [true, false] {
+        let (_dir, mut s, rx) = fixture();
+        disable(&mut s);
+        let path = s.root.as_ref().unwrap().join(FILE);
+        key(&mut s, K::Char(']'), M::NONE);
+        key(&mut s, K::Char('u'), M::NONE);
+        drain(&mut s, &rx);
+        if drift {
+            fs::write(&path, "edited meanwhile").unwrap();
+        } else {
+            s.history_env = Some(vibe_wt::WtEnv::empty());
+        }
+        let before = fs::read(&path).unwrap();
+        key(&mut s, K::Right, M::NONE);
+        key(&mut s, K::Enter, M::NONE);
+        drain(&mut s, &rx);
+        assert!(matches!(s.overlay, Some(Overlay::RevertError(_))));
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
+}

@@ -89,6 +89,7 @@ pub(super) struct Confirmation {
 }
 pub(super) type ConfirmAction = DangerAction;
 pub(super) enum DangerAction {
+    Unbacked(diff_data::Unbacked),
     Abort,
     DeleteShelf {
         shelf_id: String,
@@ -184,6 +185,10 @@ impl CommitScreenState {
     #[rustfmt::skip] // Keep bilingual presentation expressions together.
     fn danger_text(&self, c: &Confirmation, l: UiLang) -> (&'static str, &'static str, String) {
         let (action, button, text) = match &c.action {
+            DangerAction::Unbacked(change)=>{
+                let action=if change.lines {l.tr("Revert lines","Откатить строки")}else{l.tr("Revert hunk","Откатить кусок")};
+                (action,action,vec![format!("{action}: {}?",clean_text(&change.path)),l.tr("This revert cannot be undone: Local History is disabled","Отменить откат будет нельзя: локальная история выключена").into(),l.tr("Enable it in Settings → Local History","Включить: Настройки → Локальная история").into()])
+            }
             DangerAction::Abort => (self.abort_label(l), self.abort_label(l), self.abort_lines(l)),
             DangerAction::DeleteShelf { shelf_id } => {
                 let action = l.tr("Delete shelf", "Удалить полку");

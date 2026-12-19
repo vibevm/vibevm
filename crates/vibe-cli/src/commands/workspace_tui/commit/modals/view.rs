@@ -48,6 +48,7 @@ impl CommitScreenState {
             }
             _ => {}
         }
+        let recovery;
         let title;
         let body;
         let labels: Vec<String>;
@@ -59,9 +60,7 @@ impl CommitScreenState {
             focused_button: 0,
             max_width: 104,
             max_height: u16::MAX,
-            hint_entries: hint_entries(
-                l.tr("Enter: close · Esc: close", "Enter: закрыть · Esc: закрыть"),
-            ),
+            hint_entries: hint_entries(l.tr("Enter, Esc: close", "Enter, Esc: закрыть")),
         };
         let cancel = button(l.tr("Cancel", "Отмена"), false, true);
         let mut scroll = 0;
@@ -85,13 +84,14 @@ impl CommitScreenState {
                     "←/→: выбор · Enter: подтвердить · Esc: отмена",
                 ));
             }
-            Overlay::RevertError(reason) => {
+            Overlay::RevertError(error) => {
+                recovery = diff_data::recovery(error, l);
                 spec.title = l.tr("Revert cancelled", "Откат отменён");
                 spec.blocks = vec![
- BlockContent::Paragraph(l.tr("What: File unchanged.","Что: файл не изменён.")),
- BlockContent::Warning(reason),
- BlockContent::Paragraph(l.tr("Fix: Check Local History settings and write access, then refresh (Ctrl+R).","Решение: проверьте настройки истории и права записи, затем обновите сравнение (Ctrl+R).")),
- ];
+                    BlockContent::Paragraph(l.tr("What: File unchanged.", "Что: файл не изменён.")),
+                    BlockContent::Warning(&recovery.reason),
+                    BlockContent::Paragraph(recovery.fix),
+                ];
             }
             Overlay::HookOutput {
                 title: name,
