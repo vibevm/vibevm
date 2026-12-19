@@ -332,6 +332,21 @@ fn tag_form_styles_follow_input_not_placeholder() {
                 let (before, _) = text.split_once(label).unwrap();
                 b.content[before.chars().count()].style()
             };
+            let bar: String = b
+                .content
+                .iter()
+                .rev()
+                .take(80)
+                .rev()
+                .map(|c| c.symbol())
+                .collect();
+            assert_eq!(
+                bar.contains(lang.tr("Enter: create", "Enter: создать")),
+                enabled,
+                "{bar}"
+            );
+            assert!(bar.contains(lang.tr("Tab: field", "Tab: поле")));
+            assert!(bar.contains(lang.tr("Esc: cancel", "Esc: отмена")));
             let cancel = style(lang.tr("[ Cancel ]", "[ Отмена ]"));
             let create = style(lang.tr("[ Create ]", "[ Создать ]"));
             assert_eq!(cancel.fg, t.button_default().fg);

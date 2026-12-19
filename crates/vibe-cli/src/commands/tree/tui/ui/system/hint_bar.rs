@@ -16,6 +16,14 @@ pub(crate) struct PlannedHint {
 }
 pub(crate) struct HintBar;
 impl HintBar {
+    /// M6 advertises only available actions. Filter before planning so other
+    /// hints can use the space. The caller identifies the live submit key.
+    pub fn gate_submit(entries: &mut Vec<HintEntry<'_>>, key: &str, enabled: bool) {
+        if !enabled {
+            entries.retain(|entry| entry.key != key);
+        }
+    }
+
     /// Lower priority numbers go first. Reserve help but display it last.
     pub fn plan(width: u16, entries: &[HintEntry<'_>], tier: Tier) -> Vec<PlannedHint> {
         let mut order: Vec<_> = entries.iter().enumerate().collect();

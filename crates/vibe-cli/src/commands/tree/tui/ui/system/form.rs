@@ -11,6 +11,9 @@ pub(crate) struct FormField<'a> {
     pub enabled: bool,
 }
 
+/// M10: keep a disabled submit button visible and explain why in the form.
+/// Use the same enabled flag with M6 `HintBar::gate_submit` so the footer
+/// advertises submission only when the form can actually be submitted.
 pub(crate) struct Form;
 impl Form {
     pub(super) fn natural(fields: &[FormField<'_>], tier: Tier) -> usize {

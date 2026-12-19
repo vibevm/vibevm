@@ -149,9 +149,12 @@ fn n_tail_empty_filter_create_tag_menu_separators_loading() {
         &view(&s),
         &[
             &format!("At: {} tip", short(&s.commits[0].oid)),
-            "Enter: create · Tab: field · Esc: cancel",
+            "Tab: field · Esc: cancel",
         ],
     );
+    assert!(!view(&s).contains("Enter: create"));
+    key(&mut s, K::Char('v'));
+    assert!(view(&s).contains("Enter: create · Tab: field · Esc: cancel"));
     key(&mut s, K::Esc);
     key(&mut s, K::F(2));
     let menu = view(&s);

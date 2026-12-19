@@ -332,6 +332,11 @@ impl Overlay {
                     l.tr("Subject", "Тема"),
                     true,
                 )]));
+                if !enabled {
+                    spec.blocks.push(Note(
+                        l.tr("Enter a commit message", "Введите сообщение коммита"),
+                    ));
+                }
             }
             Filter(v, f, i) => {
                 spec.kind = Form;
@@ -430,6 +435,7 @@ impl Overlay {
                 } else {
                     usize::from(yes)
                 };
+                system::hint_bar::HintBar::gate_submit(&mut spec.hint_entries, "Enter", enabled);
                 spec.buttons.push(ModalButton {
                     label: action,
                     enabled,

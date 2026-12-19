@@ -148,6 +148,31 @@ fn panel_air_and_cursor() {
     });
 }
 #[test]
+fn submit_hint_tracks_form_availability_without_hiding_navigation() {
+    for (create, field, cancel) in [("create", "field", "cancel"), ("создать", "поле", "отмена")]
+    {
+        for enabled in [false, true] {
+            let mut entries = [("Enter", create), ("Tab", field), ("Esc", cancel)]
+                .into_iter()
+                .map(|(key, label)| HintEntry {
+                    key,
+                    label,
+                    priority: 0,
+                    is_help: false,
+                })
+                .collect();
+            HintBar::gate_submit(&mut entries, "Enter", enabled);
+            let mut buf = Buffer::empty(Rect::new(0, 0, 80, 1));
+            HintBar::paint(buf.area, &entries, true, &Theme::default(), &mut buf);
+            let bar = line(&buf, 0);
+            assert_eq!(bar.contains(&format!("Enter: {create}")), enabled);
+            assert!(bar.contains(&format!("Tab: {field}")));
+            assert!(bar.contains(&format!("Esc: {cancel}")));
+        }
+    }
+}
+
+#[test]
 fn hints_are_atomic_and_help_survives() {
     matrix(|a, t, text| {
         let mut b = Buffer::empty(a);
