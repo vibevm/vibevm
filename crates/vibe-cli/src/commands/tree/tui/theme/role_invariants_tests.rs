@@ -3,6 +3,9 @@
 use super::syntax_contrast::contrast_ratio as wcag_contrast;
 use super::*;
 
+#[path = "sheet_roles_tests.rs"]
+mod sheet_roles_tests;
+
 type Lab = [f64; 3];
 
 // sRGB → XYZ, normalized to D65, then CIELAB.

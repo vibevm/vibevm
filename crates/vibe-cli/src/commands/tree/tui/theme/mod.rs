@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! The single source of colour, style, and glyphs for the TUI (PROP-037 §2.2 —
 //! "the CSS"). A restyle touches only this module; no component hard-codes a
 //! [`Color`]. Colour flows through a data-driven [`Palette`] of semantic
@@ -16,8 +18,6 @@
 //! remains the fallback for tests and the no-settings path.
 //!
 //! [`Color`]: ratatui_core::style::Color
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#theme");
 
@@ -55,6 +55,7 @@ pub mod palettes;
 #[cfg(test)]
 mod role_invariants_tests;
 mod roles;
+mod sheet_roles;
 pub mod syntax;
 mod syntax_contrast;
 mod syntax_themes;
