@@ -125,6 +125,14 @@ impl FileManagerWidget {
         let lang = self.lang;
         let cancel = lang.tr("Cancel", "Отмена");
         match &self.modal {
+            super::Modal::Menu(8, row, _) => {
+                use super::super::slot_engine::actions::{ActionContext, draw_action_menu};
+                let title = crate::commands::tree::tui::ui::system::wrap::display(
+                    lang.tr("Actions · Files", "Действия · Файлы"),
+                    t.tier(),
+                );
+                draw_action_menu(area, b, t, lang, &title, ActionContext::default(), *row);
+            }
             super::Modal::Menu(tab, row, paths) => {
                 let title = menu::TITLES[*tab];
                 let title = if matches!(lang, UiLang::Ru) {
