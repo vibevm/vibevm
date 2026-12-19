@@ -6,7 +6,7 @@ mod safety;
 mod tests;
 
 use ratatui_core::{buffer::Buffer, layout::Rect};
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde_json::Value;
 
 use super::super::tg_i18n::UiLang;
@@ -219,19 +219,26 @@ impl ResultView {
             .iter()
             .map(|(key, value)| format!("{key}  {value}"))
             .collect::<Vec<_>>();
-        blocks.push(ModalBlock::ListRows(
-            labels
-                .iter()
-                .map(|label| ListRow {
-                    label,
-                    active: false,
-                })
-                .collect(),
-        ));
-        let mut hint_entries = vec![
-            hint("Enter/Esc", lang.tr("Close", "Закрыть")),
-            hint("↑/↓", lang.tr("Scroll", "Прокрутка")),
-        ];
+        if self.failed {
+            for (_, value) in &self.rows {
+                blocks.push(ModalBlock::Paragraph(value));
+            }
+        } else {
+            blocks.push(ModalBlock::ListRows(
+                labels
+                    .iter()
+                    .map(|label| ListRow {
+                        label,
+                        active: false,
+                    })
+                    .collect(),
+            ));
+        }
+        let close = lang.tr("close", "закрыть");
+        let mut hint_entries = vec![hint("Enter", close), hint("Esc", close)];
+        if !self.failed {
+            hint_entries.push(hint("↑/↓", lang.tr("Scroll", "Прокрутка")));
+        }
         if self.gc.is_some() {
             hint_entries.insert(
                 0,
@@ -249,7 +256,7 @@ impl ResultView {
             },
             title: &self.title,
             blocks,
-            buttons: vec![],
+            buttons: vec![button(lang.tr("Close", "Закрыть"))],
             focused_button: 0,
             max_width: 96,
             max_height: 26,
@@ -257,6 +264,9 @@ impl ResultView {
         };
         let layout = Modal::paint_scrolled(area, &spec, self.scroll, theme, buf);
         hits.push(layout.body, HitTarget::Pane(14));
+        for rect in layout.buttons {
+            hits.push(rect, HitTarget::Key(KeyCode::Enter, KeyModifiers::NONE));
+        }
         for (index, rect) in layout.items {
             hits.push(rect, HitTarget::Row { pane: 14, index });
         }
