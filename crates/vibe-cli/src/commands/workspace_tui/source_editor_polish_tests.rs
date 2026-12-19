@@ -94,6 +94,7 @@ fn source_editor_unified_keys_surface_fill_chrome_and_f9_menu_scrim() {
             prefer_external: false,
             column_width: 78,
             zen_focus_dim: false,
+            page: Default::default(),
         },
         false,
     );

@@ -1,5 +1,5 @@
+#![deny(unsafe_code)]
 //! The vibe-settings bridge for the `vibe tree` TUI (PROP-037 §9, PROP-040).
-//!
 //! Owns the one place the TUI touches the settings system: the `vibe.tree.*`
 //! schema (palette, tier, mode, sort, shape, static-first), the launch-time
 //! [`load`](TreeSettings::load), the [`theme`](TreeSettings::theme) + UI-state
@@ -545,6 +545,7 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
         .with_default(toml::Value::Integer(78)),
     )?;
     ui_prefs::register(&mut schema)?;
+    page_prefs::register(&mut schema)?;
     Ok(schema)
 }
 
@@ -587,6 +588,7 @@ fn repo_dot_vibe() -> PathBuf {
 #[cfg(test)]
 mod tests;
 
+pub(crate) mod page_prefs;
 mod store;
 pub mod ui_prefs;
 

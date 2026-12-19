@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Coordinated, bounded storage for non-secret TUI preferences.
 //!
 //! Reads are side-effect free. Callers own their schema and must sanitize all
@@ -54,6 +55,9 @@ impl TuiStoreLayout {
     }
     pub(crate) fn root(&self) -> PathBuf {
         self.settings_dir.join("tui")
+    }
+    pub(crate) fn editor_docs_file(&self) -> PathBuf {
+        self.root().join("editor").join("docs.toml")
     }
     pub(crate) fn files_dir(&self) -> PathBuf {
         self.root().join("files")

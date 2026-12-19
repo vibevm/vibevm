@@ -103,6 +103,7 @@ pub struct EditorPrefs {
     pub prefer_external: bool,
     pub column_width: u16,
     pub zen_focus_dim: bool,
+    pub(crate) page: super::page_prefs::PagePrefs,
 }
 
 #[cfg_attr(not(test), allow(dead_code, reason = "Editor integration point"))]
@@ -124,6 +125,7 @@ pub fn read_editor_prefs(prefs: &ResolvedPrefs) -> EditorPrefs {
             .clamp(40, 160) as u16,
         zen_focus_dim: flag(ZEN_FOCUS_DIM).unwrap_or(false),
         prefer_external: flag(EDITOR_PREFER_EXTERNAL).unwrap_or(false),
+        page: super::page_prefs::read_page_prefs(prefs),
     }
 }
 

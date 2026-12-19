@@ -51,6 +51,7 @@ fn f4_opens_source_editor_persists_minimap_toggle_nav_stack_and_history_sink() {
         prefer_external: false,
         column_width: 78,
         zen_focus_dim: false,
+        page: Default::default(),
     });
 
     // Binary file is refused by built-in source editor with clear notice.
@@ -129,6 +130,7 @@ fn source_editor_f9_menu_find_goto_and_render_t3_t0() {
             prefer_external: false,
             column_width: 78,
             zen_focus_dim: false,
+            page: Default::default(),
         },
         false,
     );
@@ -188,6 +190,7 @@ impl Default for EditorPrefs {
             prefer_external: false,
             column_width: 78,
             zen_focus_dim: false,
+            page: Default::default(),
         }
     }
 }
