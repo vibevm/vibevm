@@ -70,7 +70,10 @@ fn history_danger_inserts_blank_rows_between_blocks_at_120x36_and_collapses_at_8
     let mut wide_buf = Buffer::empty(wide);
     super::log::draw_sample_history_danger(wide, &mut wide_buf, &t3, UiLang::En);
     let rows = buf_rows(&wide_buf, wide);
-    let top = rows.iter().position(|r| r.contains("DANGER ZONE")).unwrap();
+    let top = rows
+        .iter()
+        .position(|r| r.contains("⚠ Reset branch"))
+        .unwrap();
     let bot = rows
         .iter()
         .rposition(|r| r.contains("╰") && r.contains("╯"))

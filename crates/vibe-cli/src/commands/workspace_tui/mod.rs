@@ -576,14 +576,11 @@ fn snapshot_headless(
     }
     Ok(out)
 }
-
 #[cfg(test)]
 mod settings_screen_tests;
-
 #[cfg(test)]
 #[path = "shell_tests.rs"]
 mod tests;
-
 #[cfg(test)]
 mod tests_header_and_shell;
 #[cfg(test)]
