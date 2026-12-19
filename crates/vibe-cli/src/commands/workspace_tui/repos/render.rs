@@ -240,7 +240,12 @@ fn draw_packages(
         Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inner);
     if summary.height > 0 {
         Paragraph::new(Line::from(vec![
-            Span::styled(safe(&repo.name), theme.title()),
+            Span::styled(
+                safe(&repo.name),
+                theme
+                    .text()
+                    .add_modifier(ratatui_core::style::Modifier::BOLD),
+            ),
             Span::styled(
                 format!("  [{}]", scope(repo.kind.badge(), lang)),
                 theme.ref_badge(),

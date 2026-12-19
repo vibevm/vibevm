@@ -200,7 +200,9 @@ fn tree_row(
         NetworkNode::Provider(TransportKind::Telegram) => {
             spans.push(Span::styled(
                 format!("{} Telegram ", fold(state.provider_collapsed)),
-                theme.title(),
+                theme
+                    .text()
+                    .add_modifier(ratatui_core::style::Modifier::BOLD),
             ));
             spans.push(Span::styled(
                 format!(" [{}]", state.snapshot.accounts.len()),
@@ -214,7 +216,9 @@ fn tree_row(
                     fold(state.torrent_collapsed),
                     state.snapshot.torrent.entries.len()
                 ),
-                theme.title(),
+                theme
+                    .text()
+                    .add_modifier(ratatui_core::style::Modifier::BOLD),
             ));
         }
         NetworkNode::TorrentItem(i) => {

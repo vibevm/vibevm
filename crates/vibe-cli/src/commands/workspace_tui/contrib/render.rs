@@ -95,7 +95,9 @@ pub(super) fn draw_with_hits(
             if selected && state.pane == Pane::Areas {
                 theme.row_selection()
             } else {
-                theme.title()
+                theme
+                    .text()
+                    .add_modifier(ratatui_core::style::Modifier::BOLD)
             },
         ));
         if open {
@@ -249,7 +251,9 @@ pub(super) fn draw_with_hits(
             staged,
             all
         ),
-        theme.title(),
+        theme
+            .text()
+            .add_modifier(ratatui_core::style::Modifier::BOLD),
     ));
     lines.push(Line::styled(
         format!(
@@ -403,13 +407,17 @@ pub(super) fn draw_with_hits(
         buf,
         theme,
     );
-    let status = format!(
-        "{} {}{}  {}",
-        state.shortcut("filter", "/"),
-        safe(&state.filter),
-        if state.searching { "|" } else { "" },
+    let status = if state.searching || !state.filter.is_empty() {
+        format!(
+            "{} {}{}  {}",
+            state.shortcut("filter", "/"),
+            safe(&state.filter),
+            if state.searching { "|" } else { "" },
+            safe(&state.status)
+        )
+    } else {
         safe(&state.status)
-    );
+    };
     if !footer.is_empty() {
         buf.set_stringn(
             footer.x,
