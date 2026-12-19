@@ -74,7 +74,7 @@ fn every_default_has_metadata_and_round_trips() {
                 BindingPolicy::Protected
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
-            "files" | "commit" | "commit.tree_diff" | "commit.diff" | "commit.shelf"
+            "files" | "commit" | "commit.tree_diff" | "diff" | "commit.diff" | "commit.shelf"
             | "commit.resolver" | "log" | "log.branches" | "log.reset" | "log.rebase"
             | "branches" | "branches.snapshot" | "worktrees" | "repos" | "repos.menu"
             | "repos.packages" | "contributions" | "network" | "network.account"
@@ -381,3 +381,20 @@ fn split_shortcuts_have_no_shadow_notes() {
 }
 
 mod literals;
+
+#[test]
+fn shared_diff_defaults_have_no_scope_conflicts() {
+    let b = WorkspaceActionBundle::build();
+    for addr in &b.order {
+        if !matches!(addr.group(), "vibe.diff" | "vibe.commit.diff") {
+            continue;
+        }
+        let scope = b.registry.get(addr).unwrap().scope();
+        for binding in b.keymap.bindings_for(addr) {
+            let conflicts = b
+                .keymap
+                .conflicts_for(&b.registry, scope, &binding.chord, Some(addr));
+            assert!(conflicts.is_empty(), "{addr}: {conflicts:?}");
+        }
+    }
+}

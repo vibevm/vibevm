@@ -11,6 +11,7 @@ macro_rules! scopes {
 scopes! {
     SCOPE_EVERYWHERE, global, "everywhere", "Everywhere", "Везде";
     SCOPE_PICKER, global, "everywhere.project", "Project screens", "Экраны проектов";
+    SCOPE_DIFF, screen, "diff", "Diff viewer", "Просмотр различий";
     SCOPE_FILES, screen, "files", "Files", "Файлы";
     SCOPE_COMMIT, screen, "commit", "Commit", "Коммит";
     SCOPE_LOG, screen, "log", "Git Log", "История Git";

@@ -136,6 +136,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit";
         "secrets", "Reveal secrets", "Показать секреты", "r", Safe;
     }
+    // Legacy navigation routes remain live until Commit adopts the shared viewer.
     rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit.diff";
         "up", "Move up", "Вверх", "Up", Safe;
         "down", "Move down", "Вниз", "Down", Safe;

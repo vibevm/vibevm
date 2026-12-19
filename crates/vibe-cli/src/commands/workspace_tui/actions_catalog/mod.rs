@@ -37,6 +37,7 @@ macro_rules! rows {
  };
 }
 mod dialogs;
+mod diff;
 mod files;
 mod git;
 mod global;
@@ -55,6 +56,7 @@ impl WorkspaceActionBundle {
         source::register(&mut b);
         files::register(&mut b);
         git::register(&mut b);
+        diff::register(&mut b);
         packages::register(&mut b);
         dialogs::register(&mut b);
         b
@@ -81,6 +83,7 @@ impl WorkspaceActionBundle {
                 "files"
                     | "commit"
                     | "commit.tree_diff"
+                    | "diff"
                     | "commit.diff"
                     | "commit.shelf"
                     | "commit.resolver"

@@ -45,7 +45,14 @@ impl ShortcutsView {
                 None
             }
         });
-        let active = scope_for_screen(screen, editor);
+        let diff = ctx
+            .get::<WorkspaceActionCtx>()
+            .is_some_and(|c| c.diff_active);
+        let active = if diff {
+            "diff"
+        } else {
+            scope_for_screen(screen, editor)
+        };
         let mut view = Self {
             screen: Some(screen),
             host,
@@ -80,6 +87,7 @@ impl ShortcutsView {
             // A dialog's key can mean something entirely different on its parent screen.
             let needs_pane = current
                 && scope_id != active
+                && !(diff && scope_id == "commit.diff")
                 && !matches!(scope_id, "settings.keyboard" | "commit.tree_diff");
             let disabled =
                 needs_pane || (!state.enabled && !switch) || (current && bindings.is_empty());
