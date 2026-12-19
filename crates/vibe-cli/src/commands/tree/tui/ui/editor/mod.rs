@@ -48,6 +48,7 @@ pub(crate) mod undo;
 #[allow(dead_code)]
 pub(crate) mod wrap;
 
+mod clicks;
 #[allow(dead_code)]
 pub(crate) mod render;
 #[allow(dead_code)]

@@ -85,6 +85,7 @@ impl TextEditorWidget {
         self.doc.line_col_to_char(l, c)
     }
     pub(crate) fn mouse_scroll(&mut self, line: usize) {
+        self.clicks = Default::default();
         self.page.scroll.mouse_click();
         self.scroll_top = line;
         self.scroll_subrow = 0;

@@ -99,7 +99,10 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     let start = b.order.len();
     for (stroke, cmd) in EditorMap::default_editor().bindings() {
-        if matches!(cmd, EditorCommand::ToggleWrap) {
+        if matches!(
+            cmd,
+            EditorCommand::ToggleWrap | EditorCommand::ToggleSpecialChars
+        ) {
             continue;
         }
         let (id, en, ru) = command(cmd).expect("named editor command");

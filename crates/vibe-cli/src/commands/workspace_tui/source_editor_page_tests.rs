@@ -53,6 +53,49 @@ fn key(ed: &mut SourceEditor, code: K, m: M) {
 const CODE: &str = "fn main() {\n    let x = 1;\n}\n";
 
 #[test]
+fn ribbon_actions_share_keyboard_effects_and_restore_gutter() {
+    use super::{SourceEditorOutcome::*, SourceOverlay};
+    let mut ed = editor(CODE);
+    let (before, theme) = render(&mut ed, 120, 36, Tier::T3);
+    assert!(ed.execute_action("vibe.editor/toggle.line.numbers"));
+    let (hidden, _) = render(&mut ed, 120, 36, Tier::T3);
+    assert_eq!(ed.widget.gutter_width(&theme), 0);
+    let (x, y) = find(&hidden, "fn main").unwrap();
+    assert_eq!(x, ed.last_body_rect.x);
+    assert!(!row(&hidden, y).contains('1'));
+    assert_eq!(hidden[(x - 1, y)].bg, theme.page().bg.unwrap());
+    assert!(ed.execute_action("toggle.line.numbers"));
+    let (restored, _) = render(&mut ed, 120, 36, Tier::T3);
+    assert_eq!(row(&before, y), row(&restored, y));
+    let marks = ed.widget.page().special;
+    assert!(ed.execute_action("vibe.editor.shell/toggle.marks"));
+    assert_ne!(marks, ed.widget.page().special);
+    assert!(ed.execute_action("vibe.editor/toggle.marks"));
+    assert_eq!(marks, ed.widget.page().special);
+    assert!(!ed.execute_action("vibe.editor.shell/delete.line"));
+    assert!(ed.execute_action("vibe.editor/duplicate.line"));
+    assert!(ed.is_dirty());
+    assert!(ed.execute_action("vibe.editor/undo"));
+    assert!(ed.execute_action("vibe.editor/select.all"));
+    assert_eq!(ed.widget.selected_raw_text(), CODE);
+    assert!(ed.execute_action("vibe.editor/syntax.language"));
+    assert!(matches!(
+        ed.overlay,
+        Some(SourceOverlay::LanguagePicker { .. })
+    ));
+    key(&mut ed, K::Esc, M::NONE);
+    for (name, expected) in [
+        ("back", NavigateBack),
+        ("forward", NavigateForward),
+        ("last.edit.location", NavigateLastEdit),
+    ] {
+        assert!(ed.execute_action(&format!("vibe.editor/{name}")));
+        assert_eq!(ed.take_navigation_request(), Some(expected));
+        assert_eq!(ed.take_navigation_request(), None);
+    }
+}
+
+#[test]
 fn code_sheet_lies_on_canvas_with_gutter_in_place_of_left_air() {
     // (width, canvas per side): text keeps 100 columns, then shrinks to 60,
     // then the canvas goes.

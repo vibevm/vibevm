@@ -35,6 +35,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     }
     for (group, old, target) in [
         ("vibe.editor", "toggle.wrap", "toggle.wrap"),
+        ("vibe.editor", "toggle.marks", "toggle.marks"),
         ("vibe.markdown.editor", "width", "toggle.fit"),
         ("vibe.markdown.editor", "narrow", "width.narrow"),
         ("vibe.markdown.editor", "wide", "width.widen"),

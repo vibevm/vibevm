@@ -53,12 +53,14 @@ pub(crate) struct TextEditorWidget {
     undo_targets: VecDeque<EditDelta>,
     redo_targets: Vec<EditDelta>,
     tracked_version: u64,
+    pub(super) clicks: super::clicks::Clicks,
 }
 
 impl TextEditorWidget {
     pub(crate) fn new(doc: TextDocument) -> Self {
         Self {
             tracked_version: doc.version(),
+            clicks: Default::default(),
             edit_policy: if doc.roundtrip_lossy() {
                 EditPolicy::ReadOnly
             } else {
@@ -197,29 +199,6 @@ impl TextEditorWidget {
         self.select(Selection::point(idx));
         self.scroll_top = pos.scroll_top;
     }
-    pub(crate) fn click_at(
-        &mut self,
-        area: Rect,
-        x: u16,
-        y: u16,
-        extend: bool,
-        theme: &Theme,
-    ) -> bool {
-        let Some(pos) = self.hit_test(area, x, y, theme) else {
-            return false;
-        };
-        self.page.goal = None;
-        self.page.scroll.mouse_click();
-        let head = self.doc.line_col_to_char(pos.line, pos.col);
-        let anchor = if extend {
-            self.selections.primary().anchor
-        } else {
-            head
-        };
-        self.preferred_col = None;
-        self.select(Selection { anchor, head });
-        true
-    }
     pub(crate) fn drag_to(&mut self, area: Rect, x: u16, y: u16, theme: &Theme) -> bool {
         self.click_at(area, x, y, true, theme)
     }
@@ -290,6 +269,7 @@ impl TextEditorWidget {
 
     pub(crate) fn execute(&mut self, cmd: EditorCommand) -> EditorAction {
         use EditorCommand::*;
+        self.clicks = Default::default();
         self.page.scroll.key();
         if !matches!(
             cmd,

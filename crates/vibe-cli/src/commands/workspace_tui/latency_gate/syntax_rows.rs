@@ -64,25 +64,25 @@ pub(super) struct CascadeSmokeReport {
 }
 
 #[derive(Default)]
-struct Sample {
+pub(super) struct Sample {
     immediate: Duration,
     total: Duration,
     dirty: usize,
     bytes: usize,
     repaint: usize,
-    parses: u64,
+    pub(super) parses: u64,
     valid: bool,
 }
 
-struct Session {
-    editor: SourceEditor,
+pub(super) struct Session {
+    pub(super) editor: SourceEditor,
     terminal: MeasuredTerminal,
-    theme: Theme,
+    pub(super) theme: Theme,
     keywords: Vec<(u16, Color)>,
 }
 
 impl Session {
-    fn new(
+    pub(super) fn new(
         text: &str,
         ext: &str,
         (cols, rows): (u16, u16),
@@ -121,7 +121,7 @@ impl Session {
         }
     }
 
-    fn draw(&mut self, capture: bool) -> FrameMetrics {
+    pub(super) fn draw(&mut self, capture: bool) -> FrameMetrics {
         let frame = measure_draw(&mut self.terminal, |area, buf| {
             self.editor.render(area, buf, &self.theme);
             if capture {
@@ -145,12 +145,12 @@ impl Session {
         frame
     }
 
-    fn key(&mut self, code: K) {
+    pub(super) fn key(&mut self, code: K) {
         self.editor
             .handle_key(KeyEvent::new(code, KeyModifiers::NONE));
     }
 
-    fn finish(&mut self, start: Instant, capture: bool) -> Sample {
+    pub(super) fn finish(&mut self, start: Instant, capture: bool) -> Sample {
         let frame = self.draw(capture);
         let mut sample = Sample {
             immediate: start.elapsed(),

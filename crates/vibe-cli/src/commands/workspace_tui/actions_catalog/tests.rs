@@ -55,7 +55,7 @@ fn every_editor_default_resolves_to_its_command() {
             addr.group(),
             if matches!(
                 cmd,
-                crate::commands::tree::tui::ui::editor::command::EditorCommand::ToggleWrap
+                crate::commands::tree::tui::ui::editor::command::EditorCommand::ToggleWrap | crate::commands::tree::tui::ui::editor::command::EditorCommand::ToggleSpecialChars
             ) {
                 "vibe.editor.shell"
             } else {

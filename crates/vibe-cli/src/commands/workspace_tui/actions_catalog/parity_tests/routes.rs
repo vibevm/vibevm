@@ -529,8 +529,9 @@ fn exact_routes_in_both_directions() {
     }
     let mut editor = BTreeMap::new();
     for (stroke, cmd) in tree::ui::editor::keymap::Keymap::default_editor().bindings() {
-        // The entire shared wrap binding list is checked in supplemental.
-        if matches!(cmd, tree::ui::editor::command::EditorCommand::ToggleWrap) {
+        // Shared wrap and marks bindings are checked in supplemental.
+        use tree::ui::editor::command::EditorCommand::{ToggleSpecialChars, ToggleWrap};
+        if matches!(cmd, ToggleWrap | ToggleSpecialChars) {
             continue;
         }
         let addr = ActionAddr::new("vibe.editor", source::command(cmd).unwrap().0).unwrap();

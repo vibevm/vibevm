@@ -83,7 +83,7 @@ impl EditorShellContribution for SourceEditor {
                     "toggle.line.numbers",
                     'L',
                     'Д',
-                    Some(self.widget.display_state().0[0]),
+                    Some(self.show_line_numbers),
                 )],
             },
             RibbonGroupSpec {
@@ -189,7 +189,7 @@ impl SourceEditor {
             );
         }
         let p = self.widget.page().prefs;
-        let [_, right, top, bottom] = p.padding();
+        let [left, right, top, bottom] = p.padding();
         let air = height_plan::plan(
             h,
             p.shell.ribbon,
@@ -202,7 +202,8 @@ impl SourceEditor {
         let plan = sheet::plan(
             body,
             sheet::SheetSpec {
-                code: true,
+                code: self.show_line_numbers,
+                pad_left: left,
                 gutter: self.widget.gutter_width(theme),
                 right_slot: slot,
                 text_width: p.code_width,
@@ -227,7 +228,12 @@ impl SourceEditor {
         }
         self.widget.set_sheet(Some(plan.pad_right));
         (
-            Rect::new(plan.page.x, plan.text.y, plan.page.width, plan.text.height),
+            Rect::new(
+                plan.page.x + plan.pad_left,
+                plan.text.y,
+                plan.page.width - plan.pad_left,
+                plan.text.height,
+            ),
             plan.right_slot,
         )
     }

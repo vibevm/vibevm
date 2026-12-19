@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::{io::Read, ops::Range, path::Path};
 use syntax::{LanguageRegistry, SyntaxSession};
 
+#[path = "source_editor_actions.rs"]
+mod actions;
 #[path = "source_editor_chrome.rs"]
 mod chrome;
 
@@ -66,6 +68,8 @@ pub(super) struct SourceEditor {
     capabilities: MinimapCapabilities,
     last_match: Option<usize>,
     pending_nav_checkpoint: Option<EditorPosition>,
+    pending_navigation: Option<SourceEditorOutcome>,
+    show_line_numbers: bool,
     pub(super) viewport_restored: bool,
     key_hits: Vec<(Rect, KeyEvent)>,
     pub(super) last_body_rect: Rect,
@@ -143,6 +147,8 @@ impl SourceEditor {
             capabilities: Default::default(),
             last_match: None,
             pending_nav_checkpoint: None,
+            pending_navigation: None,
+            show_line_numbers: true,
             viewport_restored: false,
             key_hits: Vec::new(),
             last_body_rect: Rect::default(),
@@ -294,6 +300,10 @@ impl SourceEditor {
                 };
             }
             Some("toggle.minimap") if self.zen => return Keep,
+            Some(name @ ("toggle.line.numbers" | "syntax.language")) => {
+                self.execute_action(name);
+                return Keep;
+            }
             Some("menu") => {
                 self.overlay = Some(SourceOverlay::Menu { selected: 0 });
                 return Keep;
@@ -318,6 +328,9 @@ impl SourceEditor {
                 modifiers: key.modifiers,
             })
         };
+        self.finish_command(version, action)
+    }
+    fn finish_command(&mut self, version: u64, action: EditorAction) -> SourceEditorOutcome {
         if self.document().version() != version {
             self.reveal_cursor();
             self.syntax_edited();

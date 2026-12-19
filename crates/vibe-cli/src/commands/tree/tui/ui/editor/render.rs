@@ -264,6 +264,8 @@ fn paint_row(
     theme: &Theme,
     marks: Option<&LineMarks>,
 ) {
+    // Only file sheets provide line marks, even when marks are off.
+    let page = marks.map(|_| theme.page());
     let mut column = usize::from(row.indent);
     let left = usize::from(left);
     for cell in &row.cells {
@@ -279,7 +281,7 @@ fn paint_row(
         let selected_cell = !selected.is_empty()
             && selected.start < cell.raw_char_end
             && cell.raw_char_start < selected.end;
-        let style = if selected_cell {
+        let mut style = if selected_cell {
             cell.style.patch(theme.selection())
         } else {
             cell.style
@@ -291,11 +293,34 @@ fn paint_row(
             } else {
                 &cell.grapheme
             };
+        let marker = marks.and_then(|m| m.cell(cell));
+        if let Some(base) = page
+            && !selected_cell
+        {
+            // Preserve explicit search/diagnostic fills, never reset the sheet
+            // to the terminal background for plain syntax runs.
+            if style.bg.is_none() || style.bg == Some(ratatui_core::style::Color::Reset) {
+                style.bg = base.bg;
+            }
+            // Crossterm sends BOTH colours on every fg transition. A blank
+            // with no visible ink can continue the preceding colour run.
+            if symbol == " "
+                && marker.is_none()
+                && style.add_modifier.is_empty()
+                && style.bg == base.bg
+            {
+                style.fg = if x > area.x {
+                    Some(buf[(x - 1, area.y)].fg)
+                } else {
+                    base.fg
+                };
+            }
+        }
         buf[(x, area.y)].set_symbol(symbol).set_style(style);
         for dx in 1..cell.width {
             buf[(x + dx, area.y)].set_symbol(" ").set_style(style);
         }
-        if let Some((glyph, mark)) = marks.and_then(|m| m.cell(cell)) {
+        if let Some((glyph, mark)) = marker {
             for (i, c) in glyph.text.chars().take(cell.width.into()).enumerate() {
                 let target = &mut buf[(x + i as u16, area.y)];
                 target.set_char(c);

@@ -121,3 +121,6 @@ pub(super) fn run(failures: &mut Vec<String>) {
 #[cfg(test)]
 #[path = "w5_md_gate_tests.rs"]
 mod w5_md_gate_tests;
+
+#[path = "scroll_fills.rs"]
+mod scroll_fills;
