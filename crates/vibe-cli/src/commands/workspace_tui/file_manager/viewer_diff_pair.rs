@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::ui::{diff::*, system::panel::Panel};
+use crate::commands::tree::tui::{theme::Tier, ui::system::wrap};
 use ratatui_crossterm::crossterm::event::{KeyModifiers as M, MouseButton, MouseEvent};
 use std::{
     cell::{Cell, RefCell},
@@ -349,14 +350,15 @@ impl PairViewer {
             } else {
                 l.tr("Read only", "Только чтение")
             };
+            let context = if t.tier() == Tier::T0 { "+/-" } else { "±" };
             let status = format!(
-                "v: {mode} · w: {words} · W: {spaces} · ± {} · {actions}",
+                "v: {mode} · w: {words} · W: {spaces} · {context} {} · {actions}",
                 v.prefs.context_lines
             );
             b.set_stringn(
                 inner.x,
                 inner.y,
-                self.notice.as_ref().unwrap_or(&status),
+                &wrap::display(self.notice.as_ref().unwrap_or(&status), t.tier()),
                 inner.width as usize,
                 t.text(),
             );
@@ -374,7 +376,14 @@ impl PairViewer {
                 ("2", l.tr("Folds", "Складки")),
                 ("6", l.tr("Prev", "Назад")),
                 ("7", l.tr("Next", "Далее")),
-                ("8", l.tr("Revert file", "Откат файла")),
+                (
+                    "8",
+                    if t.tier() == Tier::T0 {
+                        l.tr("! Revert file", "! Откат файла")
+                    } else {
+                        l.tr("⚠ Revert file", "⚠ Откат файла")
+                    },
+                ),
                 ("10", l.tr("Close", "Закрыть")),
             ],
         );

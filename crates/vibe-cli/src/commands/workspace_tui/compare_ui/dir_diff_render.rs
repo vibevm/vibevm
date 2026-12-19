@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
+use crate::commands::tree::tui::ui::system::wrap;
 use dir_diff::Problem;
 use unicode_width::UnicodeWidthStr;
 
@@ -43,8 +44,9 @@ impl DirDiffModal {
         text(
             line(a, 0),
             &format!(
-                "{} -> {}",
+                "{} {} {}",
                 truncate_tail(left, side, t.tier()),
+                wrap::display("→", t.tier()),
                 truncate_tail(right, side, t.tier())
             ),
             s.heading(),
@@ -75,13 +77,14 @@ impl DirDiffModal {
             bar.x += w;
             bar.width -= w;
         }
-        let status = format!(
-            "{}: {}  / {}{}",
-            l.tr("Marked", "Отмечено"),
-            self.marks.len(),
-            self.query,
-            if self.editing { "_" } else { "" }
-        );
+        let mut status = format!("{}: {}", l.tr("Marked", "Отмечено"), self.marks.len());
+        if self.editing || !self.query.is_empty() {
+            status.push_str("  /");
+            status.push_str(&self.query);
+            if self.editing {
+                status.push('_');
+            }
+        }
         text(
             line(a, 2),
             &status,
@@ -223,7 +226,7 @@ impl DirDiffModal {
                     .map(|binding| vibe_actions::format_chord(&binding.chord))
             })
             .collect();
-        let hints = if self.editing {
+        let mut hints = if self.editing {
             vec![
                 hint("Enter", l.tr("Keep", "Принять"), 0),
                 hint("Esc", l.tr("Clear", "Очистить"), 1),
@@ -236,6 +239,12 @@ impl DirDiffModal {
                 .filter_map(|(i, ((_, label), key))| Some(hint(key.as_deref()?, label, i as u8)))
                 .collect()
         };
+        hints.push(HintEntry {
+            key: "?",
+            label: l.tr("Help", "Справка"),
+            priority: 255,
+            is_help: true,
+        });
         HintBar::paint(line(a, a.height.saturating_sub(1)), &hints, true, t, b);
         if let Some(problem) = &self.problem {
             let (what, why, fix) = match problem {
