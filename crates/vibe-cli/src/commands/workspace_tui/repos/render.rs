@@ -438,8 +438,9 @@ mod tests {
                     let last: String = (0..width).map(|x| buf[(x, 25)].symbol()).collect();
                     let sep = if tier == Tier::T0 { " | " } else { " · " };
                     let help = lang.tr("?: Help", "?: Справка");
-                    assert!(last.trim_end().ends_with(help), "{last}");
-                    for entry in last.trim_end().split(sep) {
+                    let actions = last.strip_suffix(help).expect("right-aligned help");
+                    assert!(actions.ends_with("   "), "{last}");
+                    for entry in actions.trim_end().split(sep) {
                         assert!(
                             [
                                 lang.tr("Enter: Card", "Enter: Карточка"),
@@ -449,7 +450,6 @@ mod tests {
                                 lang.tr("I: Install", "I: Установка"),
                                 lang.tr("/: Filter", "/: Фильтр"),
                                 lang.tr("F1: Search", "F1: Поиск"),
-                                help
                             ]
                             .contains(&entry),
                             "{entry}"
