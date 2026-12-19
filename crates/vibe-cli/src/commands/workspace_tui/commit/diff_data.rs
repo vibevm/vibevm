@@ -1,0 +1,252 @@
+#![deny(unsafe_code)]
+use super::*;
+use std::cell::RefCell;
+use vibe_wt::{WtEnv, WtResult, git_client as git};
+
+pub(crate) struct LoadedDiff {
+    pub rel_path: String,
+    pub is_secret_masked: bool,
+    pub view: RefCell<dv::DiffViewState>,
+    pub whitespace: dv::WhitespaceMode,
+    pub show: bool,
+    pub bytes: Arc<(Vec<u8>, Vec<u8>)>,
+}
+
+pub(super) fn load(
+    root: &Path,
+    rel_path: String,
+    old: Option<String>,
+    reveal: bool,
+    prefs: dv::DiffPrefs,
+    show: bool,
+    preview: bool,
+) -> WtResult<Reply> {
+    vibe_wt::git::audit::without_preview_writes(|| {
+        let protected =
+            |p: &str| vibe_wt::ops_trash::is_protected_secret_or_config_path(Path::new(p));
+        let masked = !reveal && (protected(&rel_path) || old.as_deref().is_some_and(protected));
+        let mut bytes = Default::default();
+        let mut raw_hunks = vec![];
+        let source = if masked {
+            dv::DiffLimitState::Empty(String::new())
+        } else {
+            let repo = vibe_wt::RepoContext::discover(root)?;
+            let snapshot = git::inspect_repo_snapshot(root)?;
+            let head = snapshot.head_oid.as_ref().map(|_| "HEAD");
+            let entry = snapshot
+                .changes
+                .entries
+                .iter()
+                .find(|e| e.rel_path == rel_path);
+            let limit = if show {
+                git::RAW_HUNK_HARD_BYTES
+            } else {
+                git::RAW_HUNK_SOFT_BYTES
+            };
+            if entry.is_some_and(|e| e.is_symlink || e.is_submodule) {
+                dv::DiffLimitState::Binary
+            } else {
+                match git::inspect_raw_hunks_bounded(
+                    &repo,
+                    root,
+                    head,
+                    old.as_deref(),
+                    &rel_path,
+                    limit,
+                ) {
+                    Err(e) if e.to_string().contains("raw diff exceeds") => {
+                        dv::DiffLimitState::TooLarge {
+                            bytes: limit + 1,
+                            lines: 0,
+                            hard_capped: show,
+                        }
+                    }
+                    Err(e) => return Err(e),
+                    Ok((a, b, h)) => {
+                        let source = match (std::str::from_utf8(&a), std::str::from_utf8(&b)) {
+                            (Ok(x), Ok(y)) if !x.contains('\0') && !y.contains('\0') => {
+                                dv::DiffDocument::compare(x, y, prefs.whitespace, show)
+                            }
+                            _ => dv::DiffLimitState::Binary,
+                        };
+                        if matches!(source, dv::DiffLimitState::Ready(_))
+                            && head.is_some()
+                            && entry.is_some_and(|e| e.kind != ChangeKind::Untracked)
+                        {
+                            bytes = (a, b);
+                            raw_hunks = h;
+                        }
+                        source
+                    }
+                }
+            }
+        };
+        let view = RefCell::new(dv::DiffViewState::new(
+            source,
+            prefs,
+            Some(Path::new(&rel_path)),
+        ));
+        let diff = LoadedDiff {
+            rel_path: rel_path.clone(),
+            is_secret_masked: masked,
+            view,
+            whitespace: prefs.whitespace,
+            show,
+            bytes: Arc::new(bytes),
+        };
+        Ok(if preview {
+            Reply::Diff(rel_path, reveal, diff)
+        } else {
+            Reply::DiffAndHunks {
+                rel_path,
+                reveal_secrets: reveal,
+                diff,
+                raw_hunks,
+            }
+        })
+    })
+}
+
+pub(crate) enum Partial {
+    Revert {
+        path: String,
+        bytes: Arc<(Vec<u8>, Vec<u8>)>,
+        hunks: Vec<RawHunk>,
+        selection: HunkSelection,
+    },
+    Undo(git::RevertReceipt),
+}
+impl Partial {
+    pub fn run(self, root: &Path, env: &WtEnv) -> Result<Option<git::RevertReceipt>, String> {
+        match self {
+            Self::Undo(receipt) => git::undo_reversible_revert(root, env, &receipt).map(|_| None),
+            Self::Revert {
+                path,
+                bytes,
+                hunks,
+                selection,
+            } => git::synthesize_partial_revert_bytes(&bytes.0, &bytes.1, &hunks, &selection)
+                .and_then(|after| {
+                    git::revert_hunk_or_lines_reversible(
+                        root,
+                        env,
+                        &path,
+                        &bytes.1,
+                        &after,
+                        "Revert selection",
+                    )
+                })
+                .map(Some),
+        }
+        .map_err(|e| e.to_string())
+    }
+}
+impl CommitScreenState {
+    pub(super) fn partial(&mut self, action: Partial, lang: UiLang) {
+        let env = WtEnv::from_process();
+        #[cfg(test)]
+        let env = self.history_env.clone().unwrap_or(env);
+        self.busy = true;
+        self.enqueue(Command::Partial(action, env, lang));
+    }
+    pub(super) fn accept_partial(
+        &mut self,
+        result: Result<Option<git::RevertReceipt>, String>,
+        lang: UiLang,
+    ) {
+        match result {
+            Err(e) => {
+                self.overlay = Some(Overlay::RevertError(format!(
+                    "{}: {}",
+                    lang.tr("Why", "Причина"),
+                    clean_text(&e)
+                )))
+            }
+            Ok(receipt) => {
+                self.notice = Some(
+                    if receipt.is_some() {
+                        lang.tr(
+                            "Reverted · Ctrl+Z: undo",
+                            "Откат выполнен · Ctrl+Z: отменить",
+                        )
+                    } else {
+                        lang.tr(
+                            "Restored from Local History",
+                            "Восстановлено из локальной истории",
+                        )
+                    }
+                    .into(),
+                );
+                self.last_revert_receipt = receipt;
+                if let Some(path) = &self.diff_path {
+                    self.selection.clear_hunks(path);
+                }
+                if let Some(root) = self.root.clone() {
+                    self.activate(root);
+                }
+            }
+        }
+    }
+    // Join by source coordinates, not by hunk ordinal: Git and Myers can split differently.
+    pub(super) fn refresh_overlay(&self) {
+        let Some((path, hunks)) = self.selectable_hunks() else {
+            return;
+        };
+        let mut view = self.diff.as_ref().unwrap().view.borrow_mut();
+        let Some(doc) = view.document() else { return };
+        let mut overlay = dv::SelectionOverlay::default();
+        let mut coords = BTreeMap::new();
+        for h in hunks {
+            for (i, line) in h.lines.iter().enumerate() {
+                let key = (line.old_line, line.new_line);
+                coords.insert(key, h.hunk_index);
+                overlay.lines.insert(
+                    key,
+                    dv::LineCheckbox(self.line_selected(path, h.hunk_index, i)),
+                );
+            }
+        }
+        for (i, block) in doc.changes.iter().enumerate() {
+            let mut ids = BTreeSet::new();
+            for p in &doc.pairs[block.pairs.clone()] {
+                let (a, b) = doc.coordinates(*p);
+                for k in [(a, None), (None, b)] {
+                    if let Some(id) = coords.get(&k) {
+                        ids.insert(*id);
+                    }
+                }
+            }
+            if ids.is_empty() {
+                continue;
+            }
+            let expanded = ids
+                .iter()
+                .any(|id| self.expanded_hunks.contains(&(path.into(), *id)));
+            let mut all = true;
+            let mut any = false;
+            for id in &ids {
+                for l in &hunks[*id].lines {
+                    let on = overlay.lines[&(l.old_line, l.new_line)].0;
+                    all &= on;
+                    any |= on;
+                }
+            }
+            let state = if all {
+                dv::CheckState::All
+            } else if any {
+                dv::CheckState::Partial
+            } else {
+                dv::CheckState::None
+            };
+            overlay.hunks.insert(
+                i,
+                dv::HunkCheckbox {
+                    state,
+                    expanded,
+                    hunk_indices: ids.into_iter().collect(),
+                },
+            );
+        }
+        view.attach_selection_overlay(overlay);
+    }
+}

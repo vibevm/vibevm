@@ -39,6 +39,7 @@ impl Command {
                 | Self::RunPull(..)
                 | Self::RunCommitExt { .. }
                 | Self::RunUndo { .. }
+                | Self::Partial(..)
                 | Self::RunRollback { .. }
                 | Self::Mutate { .. }
                 | Self::SaveConflict { .. }
@@ -52,69 +53,6 @@ impl Command {
     }
 }
 impl CommitScreenState {
-    pub(super) fn progress_label(&self, l: UiLang) -> &'static str {
-        if self.can_abort() {
-            l.tr("Continue rebase", "Продолжить перебазирование")
-        } else {
-            l.tr("Recover rebase", "Восстановить перебазирование")
-        }
-    }
-    pub(super) fn abort_label(&self, l: UiLang) -> &'static str {
-        if self.interactive().is_some() {
-            return l.tr("Abort rebase", "Прервать перебазирование");
-        }
-        use vibe_wt::git_client::ConflictOpKind::*;
-        match self
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.repo.conflicts.in_progress)
-        {
-            Some(Merge) => l.tr("Abort merge", "Прервать слияние"),
-            Some(Rebase) => l.tr("Abort rebase", "Прервать перебазирование"),
-            Some(CherryPick) => l.tr("Abort cherry-pick", "Прервать перенос коммита"),
-            Some(Revert) => l.tr("Abort revert", "Прервать обратный коммит"),
-            None => l.tr("No operation in progress", "Нет активной операции"),
-        }
-    }
-    pub(super) fn conflict_banner(&self, l: UiLang, ascii: bool) -> Option<String> {
-        use vibe_wt::git_client::ConflictOpKind::*;
-        let c = &self.snapshot.as_ref()?.repo.conflicts;
-        if c.in_progress.is_none() && c.entries.is_empty() {
-            return None;
-        }
-        let name = match c.in_progress {
-            Some(Merge) => l.tr("Merge in progress", "Слияние"),
-            Some(Rebase) => l.tr("Rebase in progress", "Перебазирование"),
-            Some(CherryPick) => l.tr("Cherry-pick in progress", "Перенос коммита"),
-            Some(Revert) => l.tr("Revert in progress", "Обратный коммит"),
-            None => l.tr("Unmerged files", "Неслитые файлы"),
-        };
-        if let Some(Overlay::ConflictResolver(modal)) = &self.overlay {
-            let arrow = if ascii { "<-" } else { "←" };
-            return Some(format!(
-                "{name} · {} {arrow} {}",
-                clean_text(&modal.ours_label),
-                clean_text(&modal.theirs_label)
-            ));
-        }
-        let n = c.entries.len();
-        let noun = if l == UiLang::En {
-            if n == 1 { "conflict" } else { "conflicts" }
-        } else if n % 10 == 1 && n % 100 != 11 {
-            "конфликт"
-        } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
-            "конфликта"
-        } else {
-            "конфликтов"
-        };
-        Some(format!(
-            "{name} · {n} {noun} · {}",
-            l.tr(
-                "Enter: resolve · F2: continue / abort",
-                "Enter: разрешить · F2: продолжить / прервать"
-            )
-        ))
-    }
     pub(crate) fn conflict_resolver_open(&self) -> bool {
         matches!(self.overlay, Some(Overlay::ConflictResolver(_)))
     }
@@ -539,7 +477,7 @@ impl CommitScreenState {
                 ),
                 theme.text(),
             ));
-            diff_render::preview_lines(&mut lines, &file.diff_text, theme, lang);
+            preview_lines(&mut lines, &file.diff_text, theme, lang);
         }
         Paragraph::new(lines)
             .scroll((self.diff_scroll, 0))
@@ -588,4 +526,72 @@ fn stash_files(diff: &str) -> Vec<vibe_wt::shelf::ShelfPreviewFile> {
         }
     }
     files
+}
+// Legacy shelf previews are full replacements without @@ ranges.
+pub(super) fn preview_lines(out: &mut Vec<Line<'static>>, diff: &str, t: &Theme, l: UiLang) {
+    let (mut old, mut new) = (1usize, 1usize);
+    let mut started = false;
+    for line in diff.lines() {
+        if let Some(header) = line.strip_prefix("@@ -") {
+            let start = |s: &str| s.split(',').next()?.parse::<usize>().ok();
+            let mut fields = header.split_whitespace();
+            if let (Some(a), Some(b)) = (
+                fields.next().and_then(start),
+                fields.next().and_then(|s| start(s.strip_prefix('+')?)),
+            ) {
+                old = a;
+                new = b;
+            }
+            started = true;
+            out.push(Line::styled(clean_text(line), t.dim()));
+            continue;
+        }
+        if !started {
+            if line.starts_with("--- ")
+                || line.starts_with("index ")
+                || line.starts_with("diff --git ")
+            {
+                continue;
+            }
+            if line.starts_with("+++ ") {
+                started = true;
+                continue;
+            }
+        }
+        let (prefix, style) = match line {
+            "[protected]" => {
+                out.push(Line::styled(
+                    l.tr("Secret masked", "Секрет скрыт"),
+                    t.warning(),
+                ));
+                continue;
+            }
+            "[binary]" => {
+                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
+                continue;
+            }
+            _ if line.starts_with("Binary files ") => {
+                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
+                continue;
+            }
+            _ if line.starts_with('-') => (format!("{old:>4}     "), t.danger()),
+            _ if line.starts_with('+') => (format!("     {new:>4}"), t.success()),
+            _ if line.starts_with(' ') => (format!("{old:>4} {new:>4}"), t.text()),
+            _ => {
+                out.push(Line::styled(clean_text(line), t.dim()));
+                continue;
+            }
+        };
+        started = true;
+        if !line.starts_with('+') {
+            old = old.saturating_add(1);
+        }
+        if !line.starts_with('-') {
+            new = new.saturating_add(1);
+        }
+        out.push(Line::styled(
+            format!("{prefix} {}", clean_text(line)),
+            style,
+        ));
+    }
 }

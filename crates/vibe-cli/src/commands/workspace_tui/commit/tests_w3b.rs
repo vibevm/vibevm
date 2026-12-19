@@ -420,6 +420,7 @@ fn g3b_selective_shelve_unshelve_and_git_stash_preview_drop_with_backup_and_zero
     drain(&mut s, &rx);
     assert_eq!(s.raw_hunks["a.txt"].len(), 2);
     s.focus = CommitFocus::Diff;
+    key(&mut s, K::Char(']'), M::NONE);
     key(&mut s, K::Char(' '), M::NONE);
     selector_key(&mut s, K::Char('s'), M::ALT);
     assert!(s.notice.as_deref().unwrap().contains("inspection only") && rx.try_recv().is_err());

@@ -39,24 +39,6 @@ pub(super) struct Row {
     pub category: u8,
 }
 impl CommitScreenState {
-    pub(super) fn line_selected(&self, path: &str, hunk: usize, line: usize) -> bool {
-        self.selection
-            .hunk_selections()
-            .get(path)
-            .filter(|s| !s.is_empty())
-            .map_or_else(
-                || self.selection.is_selected(path),
-                |ss| {
-                    ss.iter().any(|s| {
-                        s.hunk_index == hunk
-                            && s.lines.as_ref().is_none_or(|rs| {
-                                rs.iter().any(|r| r.start <= line && line <= r.end)
-                            })
-                    })
-                },
-            )
-    }
-
     pub(super) fn historical_row(&self) -> bool {
         self.rows()
             .get(self.cursor)
@@ -151,9 +133,9 @@ impl CommitScreenState {
         }
         let narrow = area.width < 64;
         let rows = std::cell::LazyCell::new(|| self.rows());
-        if narrow {
+        if narrow || self.zoom && self.focus == CommitFocus::Diff {
             if self.focus == CommitFocus::Diff {
-                self.draw_preview_or_diff(areas[2], buf, theme, lang, true);
+                self.draw_preview_or_diff(areas[2], buf, theme, lang, narrow);
             } else {
                 self.draw_left(areas[2], buf, theme, lang, submit_key, true, &rows);
             }
@@ -177,6 +159,14 @@ impl CommitScreenState {
         };
         if self.overlay.is_some() {
             self.draw_overlay(areas[2].union(areas[3]), buf, theme, lang);
+            return;
+        }
+        if self.focus == CommitFocus::Diff
+            && let Some(n) = &self.notice
+        {
+            Paragraph::new(clean_text(n))
+                .style(theme.text())
+                .render(areas[3], buf);
             return;
         }
         let hint = match category {

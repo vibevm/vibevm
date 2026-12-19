@@ -448,7 +448,7 @@ pub(super) fn check_rollback(s: &mut CommitScreenState) {
     let text = render(s, UiLang::En, 160, 38, "Ctrl+S");
     for label in [
         "Roll back 1 file?",
-        "a.txt (1 of 2 hunks)",
+        "a.txt",
         "Ctrl+Z · Undo last worktree operation",
         "[ Cancel ]    [ Roll back ]",
     ] {

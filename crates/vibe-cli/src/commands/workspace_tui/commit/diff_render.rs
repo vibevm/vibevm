@@ -3,16 +3,8 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
-use super::render::{cells, clean_text};
-use super::{CommitDiffMode, CommitFocus, CommitScreenState, DiffItem, RawLineKind};
-use crate::commands::tree::tui::ui::system::{
-    panel::Panel,
-    wrap::{display, truncate_tail},
-};
-use crate::commands::{
-    tg_i18n::UiLang,
-    tree::tui::theme::{Theme, Tier},
-};
+use super::*;
+use crate::commands::tree::tui::ui::system::{empty::EmptyState, panel::Panel};
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint as C, Direction, Layout, Rect},
@@ -20,7 +12,6 @@ use ratatui_core::{
     widgets::Widget,
 };
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
-use vibe_wt::git_client::{DiffLine, DiffLineKind};
 impl CommitScreenState {
     pub(super) fn draw_diff(
         &self,
@@ -32,12 +23,6 @@ impl CommitScreenState {
     ) {
         self.diff_width.set(area.width);
         let mut title = vec![Span::raw(lang.tr("Diff", "Различия"))];
-        if self.diff_mode == CommitDiffMode::SideBySide && area.width < 72 {
-            title.push(Span::styled(
-                lang.tr(" · Unified (narrow <72)", " · Одна колонка (узко <72)"),
-                theme.dim(),
-            ));
-        }
         if let Some(diff) = &self.diff {
             title.push(Span::raw(format!(" · {}", clean_text(&diff.rel_path))));
         }
@@ -76,336 +61,42 @@ impl CommitScreenState {
                 .style(theme.warning())
                 .render(areas[0], buf);
         }
-        let (lines, _) = self.diff_rows(area.width, theme, lang);
-        use crate::commands::tree::tui::ui::system::{
-            cursor::{CursorState, paint_row_bg},
-            style::SystemStyle,
-        };
-        let cursor = self
-            .selectable_hunks()
-            .map(|_| self.raw_cursor_row(area.width));
-        let content = areas[1];
-        for (y, (i, line)) in lines
-            .into_iter()
-            .enumerate()
-            .skip(self.diff_scroll as usize)
-            .take(content.height as usize)
-            .enumerate()
-        {
-            let mut r = Rect::new(content.x, content.y + y as u16, content.width, 1);
-            let mut style = line.style;
-            if cursor == Some(i) {
-                let active = self.focus == CommitFocus::Diff && self.overlay.is_none();
-                r = paint_row_bg(
-                    r,
-                    if active {
-                        CursorState::Active
-                    } else {
-                        CursorState::Inactive
-                    },
+        let mut area = areas[1];
+        if !area.is_empty() {
+            let label = crate::commands::tree::tui::ui::system::wrap::display(
+                lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
+                theme.tier(),
+            );
+            buf.set_stringn(area.x, area.y, label, area.width as usize, theme.dim());
+            area.y += 1;
+            area.height -= 1;
+        }
+        if let Some(diff) = &self.diff {
+            if diff.is_secret_masked {
+                return EmptyState::paint(
+                    area,
+                    lang.tr("Secret masked", "Секрет скрыт"),
+                    Some(lang.tr("r: reveal", "r: показать")),
                     theme,
                     buf,
                 );
-                style = if active {
-                    SystemStyle(theme).active()
-                } else {
-                    SystemStyle(theme).inactive()
-                };
             }
-            let text = line.to_string();
-            if i == 0 || text.contains("@@") || cursor == Some(i) || text.contains(" · r:") {
-                Paragraph::new(truncate_tail(
-                    &display(&text, theme.tier()),
-                    r.width as usize,
-                    theme.tier(),
-                ))
-                .style(style)
-                .render(r, buf);
-            } else {
-                line.render(r, buf);
-            }
-        }
-    }
-    pub(super) fn diff_rows(
-        &self,
-        width: u16,
-        theme: &Theme,
-        lang: UiLang,
-    ) -> (Vec<Line<'static>>, Vec<u16>) {
-        let Some(diff) = &self.diff else {
-            return (
-                vec![Line::raw(lang.tr("Select a file", "Выберите файл"))],
-                vec![],
+            diff.view.borrow_mut().draw(
+                area,
+                self.focus == CommitFocus::Diff && self.overlay.is_none(),
+                lang,
+                theme,
+                buf,
             );
-        };
-        if self.selectable_hunks().is_some() {
-            return self.raw_rows(width, theme, lang);
+        } else if self.diff_path.is_some() {
+            EmptyState::paint(area, lang.tr("Loading…", "Загрузка…"), None, theme, buf);
         }
-        let mut rows = vec![Line::styled(
-            lang.tr(
-                if theme.tier() == Tier::T0 {
-                    "HEAD -> working files"
-                } else {
-                    "HEAD → working files"
-                },
-                if theme.tier() == Tier::T0 {
-                    "HEAD -> рабочие файлы"
-                } else {
-                    "HEAD → рабочие файлы"
-                },
-            ),
-            theme.dim(),
-        )];
-        let mut jumps = vec![];
-        if diff.is_secret_masked {
-            rows.push(Line::raw(
-                lang.tr("Secret masked · r: reveal", "Секрет скрыт · r: показать"),
-            ));
-        }
-        if diff.is_binary {
-            rows.push(Line::raw(lang.tr("Binary file", "Двоичный файл")));
-        }
-        let side = self.diff_mode == CommitDiffMode::SideBySide && width >= 72;
-        if !diff.is_secret_masked {
-            for hunk in &diff.hunks {
-                if hunk.header.starts_with("@@") {
-                    jumps.push(rows.len() as u16);
-                    rows.push(Line::styled(clean_text(&hunk.header), theme.dim()));
-                }
-                let lines: Vec<_> = hunk.lines.iter().filter(|l| !metadata(l)).collect();
-                let mut i = 0;
-                while i < lines.len() {
-                    let line = lines[i];
-                    if line.kind == DiffLineKind::Header && line.text.starts_with("@@") {
-                        jumps.push(rows.len() as u16);
-                    }
-                    if side && matches!(line.kind, DiffLineKind::Removed | DiffLineKind::Added) {
-                        let start = i;
-                        while i < lines.len() && lines[i].kind == DiffLineKind::Removed {
-                            i += 1;
-                        }
-                        let split = i;
-                        while i < lines.len() && lines[i].kind == DiffLineKind::Added {
-                            i += 1;
-                        }
-                        for n in 0..(split - start).max(i - split) {
-                            rows.push(pair(
-                                lines[start..split].get(n).copied(),
-                                lines[split..i].get(n).copied(),
-                                width,
-                                theme,
-                            ));
-                        }
-                    } else {
-                        rows.push(if side && line.kind == DiffLineKind::Context {
-                            pair(Some(line), Some(line), width, theme)
-                        } else {
-                            Line::styled(
-                                format!(
-                                    "{:>4} {:>4} {}",
-                                    number(line.old_line),
-                                    number(line.new_line),
-                                    clean_text(&line.text)
-                                ),
-                                style(line.kind, theme),
-                            )
-                        });
-                        i += 1;
-                    }
-                }
-            }
-        }
-        if diff.truncated {
-            rows.push(Line::styled(
-                lang.tr("Diff truncated", "Различия сокращены"),
-                theme.dim(),
-            ));
-        }
-        (rows, jumps)
-    }
-    pub(super) fn raw_projection(&self, width: u16) -> Vec<Vec<DiffItem>> {
-        let mut rows = vec![];
-        let Some((_, hunks)) = self.selectable_hunks() else {
-            return rows;
-        };
-        for h in hunks {
-            rows.push(vec![DiffItem::HunkHeader {
-                hunk_index: h.hunk_index,
-            }]);
-            let item = |i| DiffItem::RawLine {
-                hunk_index: h.hunk_index,
-                raw_line_index: i,
-            };
-            if self.diff_mode == CommitDiffMode::SideBySide && width >= 72 {
-                let old: Vec<_> = h
-                    .lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.kind == RawLineKind::Removed)
-                    .map(|(i, _)| i)
-                    .collect();
-                let new: Vec<_> = h
-                    .lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.kind == RawLineKind::Added)
-                    .map(|(i, _)| i)
-                    .collect();
-                for n in 0..old.len().max(new.len()) {
-                    rows.push(
-                        old.get(n)
-                            .into_iter()
-                            .chain(new.get(n))
-                            .map(|i| item(*i))
-                            .collect(),
-                    );
-                }
-            } else {
-                rows.extend(
-                    h.lines
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, l)| l.kind != RawLineKind::Context)
-                        .map(|(i, _)| vec![item(i)]),
-                );
-            }
-        }
-        rows
-    }
-    pub(super) fn raw_cursor_row(&self, width: u16) -> usize {
-        self.diff_items()
-            .get(self.diff_cursor)
-            .and_then(|item| {
-                self.raw_projection(width)
-                    .iter()
-                    .position(|row| row.contains(item))
-            })
-            .unwrap_or(0)
-            + 1
     }
 }
-fn metadata(line: &DiffLine) -> bool {
-    line.kind == DiffLineKind::Header
-        && ["diff --git ", "index ", "--- ", "+++ "]
-            .iter()
-            .any(|p| line.text.starts_with(p))
-}
-pub(super) fn number(n: Option<usize>) -> String {
-    n.map(|n| n.to_string()).unwrap_or_default()
-}
-pub(super) fn style(kind: DiffLineKind, theme: &Theme) -> ratatui_core::style::Style {
-    match kind {
-        DiffLineKind::Added => theme.success(),
-        DiffLineKind::Removed => theme.danger(),
-        _ => theme.text(),
-    }
-}
-pub(super) fn pair(
-    old: Option<&DiffLine>,
-    new: Option<&DiffLine>,
-    width: u16,
-    theme: &Theme,
-) -> Line<'static> {
-    let left_width = width.saturating_sub(5) / 2;
-    let right_width = width.saturating_sub(5 + left_width);
-    let column = |line: Option<&DiffLine>, old: bool, width: u16| {
-        let text = line
-            .map(|l| {
-                format!(
-                    "{:>4} {}",
-                    number(if old { l.old_line } else { l.new_line }),
-                    clean_text(&l.text)
-                )
-            })
-            .unwrap_or_default();
-        let text = cells(&text, width);
-        let pad = width as usize - Line::raw(&text).width();
-        Span::styled(
-            format!("{text}{}", " ".repeat(pad)),
-            line.map_or(theme.text(), |l| style(l.kind, theme)),
-        )
-    };
-    Line::from(vec![
-        column(old, true, left_width),
-        Span::styled(
-            if theme.tier() == Tier::T0 {
-                " | "
-            } else {
-                " │ "
-            },
-            theme.dim(),
-        ),
-        column(new, false, right_width),
-    ])
-}
-
 #[cfg(test)]
 mod polish_tests {
-    use super::super::tests::{fixture, git, render};
-    use super::super::{Command, Overlay, Reply, execute};
+    use super::tests::render;
     use super::*;
-    use std::{fs, path::Path};
-
-    #[test]
-    fn collapsed_hunks_show_content_and_cursor_tracks_visual_rows() {
-        let dir = fixture();
-        let root: &Path = dir.path();
-        fs::write(root.join("a.txt"), "one\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
-        git(root, &["add", "a.txt"]);
-        git(root, &["commit", "-qm", "base"]);
-        fs::write(root.join("a.txt"), "one\nTWO\nthree\nfour\nFIVE\nsix\n").unwrap();
-        let mut state = CommitScreenState::default();
-        state.load_sync_for_test(root);
-        let Reply::DiffAndHunks {
-            diff, raw_hunks, ..
-        } = execute(
-            root,
-            Command::LoadDiffAndHunks {
-                rel_path: "a.txt".into(),
-                old_path: None,
-                reveal_secrets: false,
-            },
-        )
-        .unwrap()
-        else {
-            panic!()
-        };
-        state.diff = Some(diff);
-        state.diff_path = Some("a.txt".into());
-        state.raw_hunks.insert("a.txt".into(), raw_hunks);
-        for (mode, expected) in [
-            (CommitDiffMode::Unified, 4),
-            (CommitDiffMode::SideBySide, 3),
-        ] {
-            state.diff_mode = mode;
-            state.expanded_hunks.clear();
-            state.diff_cursor = 1;
-            let (rows, jumps) = state.diff_rows(100, &Theme::default(), UiLang::En);
-            let text = rows
-                .iter()
-                .map(|l| l.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            assert!(
-                text.contains("-two") && text.contains("+TWO") && text.contains("+FIVE"),
-                "{text}"
-            );
-            assert!(!text.contains("[ ] -two") && !text.contains("[ ] +TWO"));
-            assert_eq!(jumps[1] as usize, expected);
-            assert_eq!(state.raw_cursor_row(100), expected);
-            state.expanded_hunks.insert(("a.txt".into(), 1));
-            state.diff_cursor = 2;
-            assert_eq!(state.raw_cursor_row(100), expected + 1);
-            let text = state
-                .diff_rows(100, &Theme::default(), UiLang::En)
-                .0
-                .iter()
-                .map(|l| l.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            assert!(text.contains("[ ] -five"), "{text}");
-        }
-    }
 
     #[test]
     fn hook_modal_is_localized_and_preserves_multiline_output_without_wrapper() {
@@ -439,74 +130,5 @@ mod polish_tests {
                     .any(|l| l.contains("LINE2_LINT_TOKEN") && !l.contains("LINE1_FAIL"))
             );
         }
-    }
-}
-
-// Legacy shelf previews are full replacements without @@ ranges.
-pub(super) fn preview_lines(out: &mut Vec<Line<'static>>, diff: &str, t: &Theme, l: UiLang) {
-    let (mut old, mut new) = (1usize, 1usize);
-    let mut started = false;
-    for line in diff.lines() {
-        if let Some(header) = line.strip_prefix("@@ -") {
-            let start = |s: &str| s.split(',').next()?.parse::<usize>().ok();
-            let mut fields = header.split_whitespace();
-            if let (Some(a), Some(b)) = (
-                fields.next().and_then(start),
-                fields.next().and_then(|s| start(s.strip_prefix('+')?)),
-            ) {
-                old = a;
-                new = b;
-            }
-            started = true;
-            out.push(Line::styled(clean_text(line), t.dim()));
-            continue;
-        }
-        if !started {
-            if line.starts_with("--- ")
-                || line.starts_with("index ")
-                || line.starts_with("diff --git ")
-            {
-                continue;
-            }
-            if line.starts_with("+++ ") {
-                started = true;
-                continue;
-            }
-        }
-        let (prefix, style) = match line {
-            "[protected]" => {
-                out.push(Line::styled(
-                    l.tr("Secret masked", "Секрет скрыт"),
-                    t.warning(),
-                ));
-                continue;
-            }
-            "[binary]" => {
-                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
-                continue;
-            }
-            _ if line.starts_with("Binary files ") => {
-                out.push(Line::styled(l.tr("Binary file", "Двоичный файл"), t.dim()));
-                continue;
-            }
-            _ if line.starts_with('-') => (format!("{old:>4}     "), t.danger()),
-            _ if line.starts_with('+') => (format!("     {new:>4}"), t.success()),
-            _ if line.starts_with(' ') => (format!("{old:>4} {new:>4}"), t.text()),
-            _ => {
-                out.push(Line::styled(clean_text(line), t.dim()));
-                continue;
-            }
-        };
-        started = true;
-        if !line.starts_with('+') {
-            old = old.saturating_add(1);
-        }
-        if !line.starts_with('-') {
-            new = new.saturating_add(1);
-        }
-        out.push(Line::styled(
-            format!("{prefix} {}", clean_text(line)),
-            style,
-        ));
     }
 }

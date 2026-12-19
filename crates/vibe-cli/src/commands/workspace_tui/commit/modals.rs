@@ -306,6 +306,11 @@ impl CommitScreenState {
             Overlay::PushPreview(_) | Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => {
                 unreachable!()
             }
+            Overlay::RevertError(_) => {
+                if key.code == K::Enter {
+                    return;
+                }
+            }
             Overlay::HookOutput { scroll, output, .. } => match key.code {
                 K::Enter => return,
                 K::Up => *scroll = scroll.saturating_sub(1),

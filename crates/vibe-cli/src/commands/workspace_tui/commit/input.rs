@@ -8,6 +8,7 @@ use ratatui_crossterm::crossterm::event::{
 };
 pub(crate) enum CommitAction {
     Handled,
+    Edit(PathBuf, Option<usize>),
     OpenInFiles(PathBuf),
 }
 impl CommitScreenState {
@@ -112,10 +113,10 @@ impl CommitScreenState {
         }
         if self.overlay.is_none()
             && self.focus == CommitFocus::Diff
-            && key.modifiers == M::NONE
-            && self.diff_key(key.code)
+            && self.preview.is_none()
+            && let Some(action) = self.diff_key(*key, selector, lang)
         {
-            return CommitAction::Handled;
+            return action;
         }
         if self.overlay.is_some() {
             self.overlay_key(*key, selector, lang);
@@ -129,8 +130,6 @@ impl CommitScreenState {
             (K::F(8), M::NONE) if self.focus != CommitFocus::Message => {
                 self.request_rollback(selector, lang);
             }
-            (K::F(7), M::SHIFT) if self.focus == CommitFocus::Diff => self.jump_hunk(false),
-            (K::F(7), M::NONE) if self.focus == CommitFocus::Diff => self.jump_hunk(true),
             (K::Char('K' | 'k'), mods)
                 if self.focus != CommitFocus::Message && mods == (M::CONTROL | M::SHIFT) =>
             {
@@ -161,6 +160,7 @@ impl CommitScreenState {
                     CommitFocus::Buttons,
                 ];
                 let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+                self.zoom = false;
                 self.focus = order[(i + if key.code == K::BackTab { 3 } else { 1 }) % 4];
             }
             (K::Esc, M::NONE) => self.focus = CommitFocus::Tree,
@@ -175,20 +175,6 @@ impl CommitScreenState {
             _ if self.focus == CommitFocus::Message => self.message.key(*key),
             (K::Down, M::ALT) | (K::Char('J'), M::SHIFT) => self.jump_file(true),
             (K::Up, M::ALT) | (K::Char('K'), M::SHIFT) => self.jump_file(false),
-            (K::Char('v'), M::NONE)
-                if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
-            {
-                self.diff_mode = match self.diff_mode {
-                    CommitDiffMode::Unified => CommitDiffMode::SideBySide,
-                    CommitDiffMode::SideBySide => CommitDiffMode::Unified,
-                };
-                self.diff_scroll = 0;
-            }
-            (K::Char(']' | '['), M::NONE)
-                if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
-            {
-                self.jump_hunk(key.code == K::Char(']'))
-            }
             (K::Char('g'), M::NONE)
                 if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) =>
             {
@@ -201,16 +187,6 @@ impl CommitScreenState {
                 self.request_diff(false);
             }
             (K::Char('r'), M::NONE) if self.focus == CommitFocus::Diff => self.request_diff(true),
-            (K::Up | K::PageUp, M::NONE) if self.focus == CommitFocus::Diff => {
-                self.diff_scroll =
-                    self.diff_scroll
-                        .saturating_sub(if key.code == K::Up { 1 } else { 10 })
-            }
-            (K::Down | K::PageDown, M::NONE) if self.focus == CommitFocus::Diff => {
-                self.diff_scroll =
-                    self.diff_scroll
-                        .saturating_add(if key.code == K::Down { 1 } else { 10 })
-            }
             (K::Left | K::Right, M::NONE) if self.focus == CommitFocus::Buttons => {
                 self.commit_button ^= 1
             }
@@ -226,22 +202,7 @@ impl CommitScreenState {
         }
         CommitAction::Handled
     }
-    fn jump_hunk(&mut self, next: bool) {
-        let (_, jumps) = self.diff_rows(
-            self.diff_width.get(),
-            &crate::commands::tree::tui::theme::Theme::default(),
-            UiLang::En,
-        );
-        let found = if next {
-            jumps.iter().find(|r| **r > self.diff_scroll)
-        } else {
-            jumps.iter().rev().find(|r| **r < self.diff_scroll)
-        };
-        if let Some(row) = found {
-            self.diff_scroll = *row;
-        }
-    }
-    fn jump_file(&mut self, next: bool) {
+    pub(super) fn jump_file(&mut self, next: bool) {
         if !matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) {
             return;
         }
@@ -251,9 +212,11 @@ impl CommitScreenState {
             .as_ref()
             .and_then(|p| paths.iter().position(|v| v == p));
         let index = if next {
-            at.map_or(0, |i| (i + 1).min(paths.len().saturating_sub(1)))
+            at.map_or(0, |i| (i + 1) % paths.len().max(1))
         } else {
-            at.unwrap_or(paths.len()).saturating_sub(1)
+            at.filter(|i| *i > 0)
+                .unwrap_or(paths.len())
+                .saturating_sub(1)
         };
         if let Some(path) = paths.get(index) {
             self.collapsed.clear();

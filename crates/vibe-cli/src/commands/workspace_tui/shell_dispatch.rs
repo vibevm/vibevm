@@ -131,6 +131,19 @@ pub(super) fn handle_active_screen_event(
         let selector = app.is_selector();
         match app.commit.handle(event, selector, app.lang) {
             super::commit::CommitAction::Handled => {}
+            super::commit::CommitAction::Edit(path, line) => {
+                app.install_editor(
+                    super::files_bridge::Origin::Files,
+                    path.clone(),
+                    line.map(|n| super::EditorPosition {
+                        line: n.saturating_sub(1),
+                        scroll_top: n.saturating_sub(1),
+                        ..Default::default()
+                    }),
+                    super::markdown(&path),
+                    true,
+                );
+            }
             super::commit::CommitAction::OpenInFiles(path) => {
                 let left = path.parent().unwrap_or(&path).to_owned();
                 app.navigate(

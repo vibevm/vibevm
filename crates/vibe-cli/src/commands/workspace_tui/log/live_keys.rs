@@ -15,7 +15,8 @@ impl LiveKeys {
         let project = |map: &Keymap| {
             let mut out = Keymap::new();
             for b in map.bindings().iter().filter(|b| {
-                b.addr.group() == group
+                (group == "vibe.commit" && b.addr.group() == "vibe.diff")
+                    || b.addr.group() == group
                     || b.addr
                         .group()
                         .strip_prefix(group)

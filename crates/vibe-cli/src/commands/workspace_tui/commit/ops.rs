@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Worker transport and request-bound interactive operations.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -28,11 +29,15 @@ pub(crate) enum Reply {
     Shelved(vibe_wt::shelf::SelectiveShelfReport),
     Unshelved(vibe_wt::shelf::ShelfRestoreOutcome),
     StashResult(String),
-    Diff(String, bool, DiffView),
+    Partial(
+        Result<Option<vibe_wt::git_client::RevertReceipt>, String>,
+        UiLang,
+    ),
+    Diff(String, bool, LoadedDiff),
     DiffAndHunks {
         rel_path: String,
         reveal_secrets: bool,
-        diff: DiffView,
+        diff: LoadedDiff,
         raw_hunks: Vec<RawHunk>,
     },
     AmendPreview {
@@ -245,13 +250,15 @@ impl CommitScreenState {
                 diff,
                 raw_hunks,
             }) if self.diff_path.as_ref() == Some(&rel_path)
-                && reveal_secrets == self.reveal_secrets =>
+                && reveal_secrets == self.reveal_secrets
+                && diff.whitespace == self.diff_prefs.whitespace
+                && diff.show == self.show_anyway =>
             {
                 self.raw_hunks.insert(rel_path, raw_hunks);
                 self.diff = Some(diff);
-                self.diff_cursor = 0;
-                self.diff_scroll = 0;
+                self.refresh_overlay();
             }
+            Ok(Reply::Partial(result, lang)) => self.accept_partial(result, lang),
             Ok(Reply::AmendPreview { req_id, preview })
                 if self.amend && req_id == self.amend_req_id =>
             {
@@ -406,7 +413,7 @@ impl CommitScreenState {
     }
     pub(super) fn selectable_hunks(&self) -> Option<(&str, &[RawHunk])> {
         let diff = self.diff.as_ref()?;
-        if diff.is_binary || diff.is_secret_masked {
+        if diff.is_secret_masked || diff.view.borrow().document().is_none() {
             return None;
         }
         let path = self.diff_path.as_deref()?;
@@ -414,30 +421,6 @@ impl CommitScreenState {
             .get(path)
             .filter(|h| !h.is_empty())
             .map(|h| (path, h.as_slice()))
-    }
-    pub(super) fn diff_items(&self) -> Vec<DiffItem> {
-        let mut items = vec![];
-        if let Some((path, hunks)) = self.selectable_hunks() {
-            for h in hunks {
-                items.push(DiffItem::HunkHeader {
-                    hunk_index: h.hunk_index,
-                });
-                if self.expanded_hunks.contains(&(path.into(), h.hunk_index)) {
-                    for (i, _l) in h
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, l)| l.kind != RawLineKind::Context)
-                    {
-                        items.push(DiffItem::RawLine {
-                            hunk_index: h.hunk_index,
-                            raw_line_index: i,
-                        });
-                    }
-                }
-            }
-        }
-        items
     }
     pub(super) fn toggle_diff_item(&mut self, item: DiffItem) {
         let Some((path, hunks)) = self.selectable_hunks() else {
@@ -508,50 +491,6 @@ impl CommitScreenState {
                 },
             );
         }
-    }
-    pub(super) fn diff_key(&mut self, code: ratatui_crossterm::crossterm::event::KeyCode) -> bool {
-        use ratatui_crossterm::crossterm::event::KeyCode as K;
-        let items = self.diff_items();
-        let Some(item) = items.get(self.diff_cursor).copied() else {
-            return false;
-        };
-        match code {
-            K::Up | K::PageUp => {
-                self.diff_cursor =
-                    self.diff_cursor
-                        .saturating_sub(if code == K::Up { 1 } else { 10 })
-            }
-            K::Down | K::PageDown => {
-                self.diff_cursor =
-                    (self.diff_cursor + if code == K::Down { 1 } else { 10 }).min(items.len() - 1)
-            }
-            K::Char(' ') => self.toggle_diff_item(item),
-            K::Right | K::Enter | K::Left => {
-                let hunk_index = match item {
-                    DiffItem::HunkHeader { hunk_index } | DiffItem::RawLine { hunk_index, .. } => {
-                        hunk_index
-                    }
-                };
-                let key = (self.diff_path.clone().unwrap_or_default(), hunk_index);
-                if code == K::Left {
-                    self.expanded_hunks.remove(&key);
-                    self.diff_cursor = self
-                        .diff_items()
-                        .iter()
-                        .position(|i| *i == DiffItem::HunkHeader { hunk_index })
-                        .unwrap_or(0);
-                } else if matches!(item, DiffItem::HunkHeader { .. }) {
-                    self.expanded_hunks.insert(key);
-                }
-            }
-            _ => return false,
-        }
-        self.track_diff_cursor();
-        true
-    }
-    pub(super) fn track_diff_cursor(&mut self) {
-        let row = self.raw_cursor_row(self.diff_width.get());
-        self.diff_scroll = row.saturating_sub(3).min(u16::MAX as usize) as u16;
     }
 }
 impl CommitScreenState {

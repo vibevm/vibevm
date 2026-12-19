@@ -21,7 +21,13 @@ mod tests_w5a_tail;
 mod tests_w6b_remote;
 use modals::*;
 mod cache;
+mod diff_actions;
+mod diff_data;
 mod diff_render;
+#[cfg(test)]
+mod diff_tests;
+use crate::commands::tree::tui::ui::diff as dv;
+use diff_data::{LoadedDiff, Partial};
 mod input;
 mod message_buf;
 mod render;
@@ -52,9 +58,9 @@ use std::{
     },
 };
 use vibe_wt::git_client::{
-    AmendPreview, ChangeKind, CheckState, DEFAULT_CHANGELIST_ID, DiffView, HunkSelection,
-    LineRange, PlaceChangelists, RawHunk, RawLineKind, RemoteAheadBehind, RepoSnapshot,
-    SelectionSet, SelectiveCommitExtReport, SelectiveCommitOptions,
+    AmendPreview, ChangeKind, CheckState, DEFAULT_CHANGELIST_ID, HunkSelection, LineRange,
+    PlaceChangelists, RawHunk, RawLineKind, RemoteAheadBehind, RepoSnapshot, SelectionSet,
+    SelectiveCommitExtReport, SelectiveCommitOptions,
 };
 use vibe_wt::shelf::ShelfManifest;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -72,13 +78,8 @@ pub(crate) enum CommitGrouping {
     Flat,
     Module,
 }
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommitDiffMode {
-    #[default]
-    Unified,
-    SideBySide,
-}
 enum Overlay {
+    RevertError(String),
     PushPreview(remote_modal::CommitPushModal),
     ConflictResolver(conflict_resolver::ConflictResolverModal),
     RenameShelf {
@@ -118,14 +119,20 @@ pub(crate) struct CommitScreenState {
     overlay: Option<Overlay>,
     modal_layout:
         std::cell::RefCell<Option<crate::commands::tree::tui::ui::system::modal::ModalLayout>>,
-    diff: Option<DiffView>,
+    diff: Option<LoadedDiff>,
     diff_path: Option<String>,
     reveal_secrets: bool,
     diff_scroll: u16,
-    diff_mode: CommitDiffMode,
+    pub(super) diff_prefs: dv::DiffPrefs,
+    zoom: bool,
+    show_anyway: bool,
+    range_anchor: Option<usize>,
+    last_revert_receipt: Option<vibe_wt::git_client::RevertReceipt>,
+    #[cfg(test)]
+    history_env: Option<vibe_wt::WtEnv>,
     raw_hunks: BTreeMap<String, Vec<RawHunk>>,
     expanded_hunks: BTreeSet<(String, usize)>,
-    diff_cursor: usize,
+
     amend: bool,
     amend_preview: Option<AmendPreview>,
     amend_req_id: u64,
@@ -161,7 +168,11 @@ impl CommitScreenState {
             return;
         }
         let known_paths = self.all_paths();
-        let mut selection = self.selection.clone();
+        let mut selection = if self.focus == CommitFocus::Diff {
+            SelectionSet::default()
+        } else {
+            self.selection.clone()
+        };
         if selection.resolve_selected_paths(&known_paths).is_empty() {
             selection.clear_all();
             if matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) {
@@ -202,9 +213,7 @@ impl CommitScreenState {
             self.activate(root);
         }
     }
-    pub(crate) fn diff_mode(&self) -> CommitDiffMode {
-        self.diff_mode
-    }
+
     fn history(&self) -> Vec<String> {
         let mut messages = self.session_messages.clone();
         if let Some(s) = &self.snapshot {
@@ -236,6 +245,8 @@ impl CommitScreenState {
             self.amend_preview = None;
             self.snapshot = None;
             self.message = Default::default();
+            self.last_revert_receipt = None;
+            self.zoom = false;
             self.selection.clear_all();
             self.filter.clear();
             self.collapsed = ["untracked".into(), "shelves".into()].into();
@@ -259,7 +270,8 @@ impl CommitScreenState {
         self.diff = None;
         self.raw_hunks.clear();
         self.expanded_hunks.clear();
-        self.diff_cursor = 0;
+        self.range_anchor = None;
+        self.show_anyway = false;
         self.diff_path = None;
         self.reveal_secrets = false;
         self.cancel.store(true, Ordering::Release);
@@ -326,26 +338,32 @@ impl CommitScreenState {
         self.diff_path = path.clone();
         self.diff = None;
         self.diff_scroll = 0;
-        self.diff_cursor = 0;
+        self.range_anchor = None;
+        self.show_anyway = false;
         self.reveal_secrets = reveal;
         if let Some(rel_path) = path {
-            let old_path = self
-                .snapshot
-                .as_ref()
-                .and_then(|s| {
-                    s.repo
-                        .changes
-                        .entries
-                        .iter()
-                        .find(|e| e.rel_path == rel_path)
-                })
-                .and_then(|e| e.old_path.clone());
-            self.enqueue(Command::LoadDiffAndHunks {
-                rel_path,
-                old_path,
-                reveal_secrets: reveal,
-            });
+            self.load_diff(rel_path);
         }
+    }
+    fn load_diff(&mut self, rel_path: String) {
+        let old_path = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| {
+                s.repo
+                    .changes
+                    .entries
+                    .iter()
+                    .find(|e| e.rel_path == rel_path)
+            })
+            .and_then(|e| e.old_path.clone());
+        self.enqueue(Command::LoadDiffAndHunks {
+            rel_path,
+            old_path,
+            reveal_secrets: self.reveal_secrets,
+            prefs: self.diff_prefs,
+            show: self.show_anyway,
+        });
     }
     fn mutate(&mut self, operation: Mutation, selector: bool, lang: UiLang) {
         if self.refuse_mutation(selector, lang) {

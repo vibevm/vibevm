@@ -366,6 +366,7 @@ impl WorkspaceApp {
             last_draw_skipped_background: false,
             fatal: None,
         };
+        app.commit.diff_prefs = super::tree::tui::settings::ui_prefs::read_diff_prefs(&prefs);
         app.set_history_sink(app.history_sink.clone());
         if let Err(e) = search_providers::prepare_settings(&mut app) {
             app.worktree_notice(&format!("Settings search unavailable: {e}"));

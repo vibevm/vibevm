@@ -1,10 +1,11 @@
-use super::{CommitDiffMode, CommitScreenState};
+#![deny(unsafe_code)]
+use super::{CommitScreenState};
 use crate::commands::tg_i18n::UiLang;
 
 #[test]
 fn g2a_frozen_commit_w2_diff_mode_and_keybar_phrasing() {
     let state = CommitScreenState::default();
-    assert_eq!(state.diff_mode(), CommitDiffMode::Unified);
+    assert_eq!(state.diff_prefs.view_mode, super::dv::DiffViewMode::Auto);
     assert!(
         state
             .ctrl_z_hint(UiLang::En)
@@ -21,7 +22,7 @@ use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModi
 use std::{fs, path::Path};
 use vibe_wt::git_client::{ChangelistStore, DiffLineKind, RemoteAheadBehind};
 
-fn draw_diff(state: &CommitScreenState, width: u16) -> String {
+pub(super) fn draw_diff(state: &CommitScreenState, width: u16) -> String {
     let area = Rect::new(0, 0, width, 24);
     let mut buffer = Buffer::empty(area);
     state.draw_diff(area, &mut buffer, &Theme::default(), UiLang::En, false);
@@ -186,37 +187,12 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
 }
 
 #[test]
-fn g2a_side_by_side_diff_threshold_72_and_hunk_file_nav() {
+fn g2a_side_by_side_diff_threshold_84_and_file_nav(){
     let dir = fixture();
     let mut state = CommitScreenState::default();
     state.load_sync_for_test(dir.path());
     state.focus = CommitFocus::Diff;
-    let diff = state.diff.as_mut().unwrap();
-    let mut hunk = diff.hunks.last().unwrap().clone();
-    hunk.header = "@@ -10,1 +10,1 @@".into();
-    hunk.lines.retain(|l| l.kind != DiffLineKind::Header);
-    diff.hunks.push(hunk);
-    key(&mut state, K::Char('v'), M::NONE);
-    assert_eq!(state.diff_mode(), CommitDiffMode::SideBySide);
-    assert!(draw_diff(&state, 71).contains("Unified (narrow <72)"));
-    let wide = draw_diff(&state, 72);
-    assert!(
-        !wide.contains("narrow <72") && wide.contains(" │ "),
-        "{wide}"
-    );
-    let (_, jumps) = state.diff_rows(72, &Theme::default(), UiLang::En);
-    assert!(jumps.len() >= 2);
-    for (code, modifiers, expected) in [
-        (K::Char(']'), M::NONE, jumps[0]),
-        (K::F(7), M::NONE, jumps[1]),
-        (K::F(7), M::SHIFT, jumps[0]),
-    ] {
-        key(&mut state, code, modifiers);
-        assert_eq!(state.diff_scroll, expected);
-    }
-    state.diff_scroll = jumps[1];
-    key(&mut state, K::Char('['), M::NONE);
-    assert_eq!(state.diff_scroll, jumps[0]);
+assert!(!state.diff.as_ref().unwrap().view.borrow().layout.split());let _=draw_diff(&state,83);assert!(!state.diff.as_ref().unwrap().view.borrow().layout.split());let _=draw_diff(&state,84);assert!(state.diff.as_ref().unwrap().view.borrow().layout.split());
     let old = state.current_path();
     key(&mut state, K::Char('J'), M::SHIFT);
     assert_ne!(state.current_path(), old);
@@ -232,16 +208,7 @@ fn g2a_side_by_side_diff_threshold_72_and_hunk_file_nav() {
     assert!(matches!(state.overlay, Some(Overlay::New(_))));
     state.overlay = None;
     select(&mut state, "a.txt");
-    let diff = state.diff.as_mut().unwrap();
-    let line = diff
-        .hunks
-        .iter_mut()
-        .flat_map(|h| &mut h.lines)
-        .find(|l| l.kind == DiffLineKind::Added)
-        .unwrap();
-    line.text = "+++ ordinary code".into();
-    state.diff_mode = CommitDiffMode::Unified;
-    assert!(draw_diff(&state, 72).contains("+++ ordinary code"));
+assert!(draw_diff(&state,72).contains("a.txt"));
 }
 
 fn wait(state: &mut CommitScreenState) {

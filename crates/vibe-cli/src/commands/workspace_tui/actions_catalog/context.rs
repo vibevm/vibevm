@@ -34,6 +34,8 @@ impl WorkspaceActionCtx {
             screen: app.active,
             diff_active: app.active == Screen::Commit
                 && !app.file_edit_open()
+                && !app.commit.captures()
+                && app.commit.shelf_preview_open().is_none()
                 && app.commit.focus() == super::super::commit::CommitFocus::Diff,
             editor_zen: app.editor_zen(),
             in_source_editor: source,

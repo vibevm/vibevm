@@ -58,7 +58,7 @@ impl CommitScreenState {
                     shelf
                 }
             }
-            "vibe.commit.diff" => diff,
+            "vibe.commit.diff" | "vibe.diff" => diff && self.preview.is_none(),
             GROUP => match a.name() {
                 "commit" | "history" | "menu" | "back" | "message" | "next" | "prev" | "amend"
                 | "refresh" => true,

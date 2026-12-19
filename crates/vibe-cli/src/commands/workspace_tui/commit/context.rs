@@ -77,3 +77,89 @@ impl CommitScreenState {
         }
     }
 }
+
+impl CommitScreenState {
+    pub(super) fn progress_label(&self, l: UiLang) -> &'static str {
+        if self.can_abort() {
+            l.tr("Continue rebase", "Продолжить перебазирование")
+        } else {
+            l.tr("Recover rebase", "Восстановить перебазирование")
+        }
+    }
+    pub(super) fn abort_label(&self, l: UiLang) -> &'static str {
+        if self.interactive().is_some() {
+            return l.tr("Abort rebase", "Прервать перебазирование");
+        }
+        use vibe_wt::git_client::ConflictOpKind::*;
+        match self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.repo.conflicts.in_progress)
+        {
+            Some(Merge) => l.tr("Abort merge", "Прервать слияние"),
+            Some(Rebase) => l.tr("Abort rebase", "Прервать перебазирование"),
+            Some(CherryPick) => l.tr("Abort cherry-pick", "Прервать перенос коммита"),
+            Some(Revert) => l.tr("Abort revert", "Прервать обратный коммит"),
+            None => l.tr("No operation in progress", "Нет активной операции"),
+        }
+    }
+    pub(super) fn conflict_banner(&self, l: UiLang, ascii: bool) -> Option<String> {
+        use vibe_wt::git_client::ConflictOpKind::*;
+        let c = &self.snapshot.as_ref()?.repo.conflicts;
+        if c.in_progress.is_none() && c.entries.is_empty() {
+            return None;
+        }
+        let name = match c.in_progress {
+            Some(Merge) => l.tr("Merge in progress", "Слияние"),
+            Some(Rebase) => l.tr("Rebase in progress", "Перебазирование"),
+            Some(CherryPick) => l.tr("Cherry-pick in progress", "Перенос коммита"),
+            Some(Revert) => l.tr("Revert in progress", "Обратный коммит"),
+            None => l.tr("Unmerged files", "Неслитые файлы"),
+        };
+        if let Some(Overlay::ConflictResolver(modal)) = &self.overlay {
+            let arrow = if ascii { "<-" } else { "←" };
+            return Some(format!(
+                "{name} · {} {arrow} {}",
+                clean_text(&modal.ours_label),
+                clean_text(&modal.theirs_label)
+            ));
+        }
+        let n = c.entries.len();
+        let noun = if l == UiLang::En {
+            if n == 1 { "conflict" } else { "conflicts" }
+        } else if n % 10 == 1 && n % 100 != 11 {
+            "конфликт"
+        } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+            "конфликта"
+        } else {
+            "конфликтов"
+        };
+        Some(format!(
+            "{name} · {n} {noun} · {}",
+            l.tr(
+                "Enter: resolve · F2: continue / abort",
+                "Enter: разрешить · F2: продолжить / прервать"
+            )
+        ))
+    }
+}
+
+impl CommitScreenState {
+    pub(super) fn line_selected(&self, path: &str, hunk: usize, line: usize) -> bool {
+        self.selection
+            .hunk_selections()
+            .get(path)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || self.selection.is_selected(path),
+                |ss| {
+                    ss.iter().any(|s| {
+                        s.hunk_index == hunk
+                            && s.lines.as_ref().is_none_or(|rs| {
+                                rs.iter().any(|r| r.start <= line && line <= r.end)
+                            })
+                    })
+                },
+            )
+    }
+}

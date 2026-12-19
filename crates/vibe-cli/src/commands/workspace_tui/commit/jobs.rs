@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Background repository inspections and mutations for Commit.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -64,7 +65,14 @@ pub(crate) enum Command {
         rel_path: String,
         reveal_secrets: bool,
     },
+    Partial(
+        super::Partial,
+        vibe_wt::WtEnv,
+        crate::commands::tg_i18n::UiLang,
+    ),
     LoadDiffAndHunks {
+        prefs: super::dv::DiffPrefs,
+        show: bool,
         rel_path: String,
         old_path: Option<String>,
         reveal_secrets: bool,
@@ -373,57 +381,35 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
         Command::RunRollback {
             selection,
             known_paths,
-        } => rollback_selected_changes(
+        } => rollback_selected_changes_with_env(
             root,
             &selection,
             &known_paths,
             &SelectiveRollbackOptions { dry_run: false },
+            &vibe_wt::WtEnv::from_process(),
         )
         .map(Reply::RolledBack),
         Command::LoadSnapshot => load(root).map(|s| Reply::Snapshot(Box::new(s))),
         Command::LoadDiff {
             rel_path,
             reveal_secrets,
-        } => vibe_wt::git::audit::without_preview_writes(|| {
-            let repo = RepoContext::discover(root)?;
-            let diff = build_head_to_worktree_diff_view(&repo, root, &rel_path, reveal_secrets)?;
-            Ok(Reply::Diff(rel_path, reveal_secrets, diff))
-        }),
+        } => super::diff_data::load(
+            root,
+            rel_path,
+            None,
+            reveal_secrets,
+            Default::default(),
+            false,
+            true,
+        ),
         Command::LoadDiffAndHunks {
             rel_path,
             old_path,
             reveal_secrets,
-        } => vibe_wt::git::audit::without_preview_writes(|| {
-            let repo = RepoContext::discover(root)?;
-            let mut diff =
-                build_head_to_worktree_diff_view(&repo, root, &rel_path, reveal_secrets)?;
-            let snapshot = inspect_repo_snapshot(root)?;
-            let eligible = snapshot.head_oid.is_some()
-                && snapshot.changes.entries.iter().any(|e| {
-                    e.rel_path == rel_path
-                        && e.kind != ChangeKind::Untracked
-                        && !e.is_symlink
-                        && !e.is_submodule
-                });
-            let raw_hunks = if eligible && !diff.is_secret_masked && !diff.is_binary {
-                let (base, wt, hunks) =
-                    inspect_raw_hunks(&repo, root, Some("HEAD"), old_path.as_deref(), &rel_path)?;
-                if base.contains(&0) || wt.contains(&0) {
-                    diff.is_binary = true;
-                    Vec::new()
-                } else {
-                    hunks
-                }
-            } else {
-                Vec::new()
-            };
-            Ok(Reply::DiffAndHunks {
-                rel_path,
-                reveal_secrets,
-                diff,
-                raw_hunks,
-            })
-        }),
+            prefs,
+            show,
+        } => super::diff_data::load(root, rel_path, old_path, reveal_secrets, prefs, show, false),
+        Command::Partial(action, env, lang) => Ok(Reply::Partial(action.run(root, &env), lang)),
         Command::LoadAmendPreview { req_id } => vibe_wt::git::audit::without_preview_writes(|| {
             let repo = RepoContext::discover(root)?;
             Ok(Reply::AmendPreview {
