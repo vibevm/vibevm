@@ -315,3 +315,27 @@ impl CommitScreenState {
         self.overlay_key(KeyEvent::new(key, M::NONE), selector, l);
     }
 }
+
+#[test]
+fn shelve_title_keeps_focus_off_both_buttons() {
+    let mut state = CommitScreenState::default();
+    state.overlay = Some(Overlay::ShelveTitle(String::new()));
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 120, 36);
+    let mut buf = Buffer::empty(area);
+    state.draw_overlay(area, &mut buf, &theme, UiLang::Ru);
+    let layout = state.modal_layout.borrow();
+    let buttons = &layout.as_ref().unwrap().buttons;
+    assert_eq!(buttons.len(), 2);
+    for (rect, label) in buttons.iter().zip(["[ Отмена ]", "[ Отложить изменения ]"])
+    {
+        let mut text = String::new();
+        for x in rect.x..rect.right() {
+            let cell = &buf[(x, rect.y)];
+            assert_ne!(Some(cell.bg), theme.button_focused().bg);
+            assert_eq!(Some(cell.fg), theme.button_default().fg);
+            text.push_str(cell.symbol());
+        }
+        assert_eq!(text, label);
+    }
+}

@@ -36,6 +36,14 @@ pub(crate) struct ModalSpec<'a> {
     pub max_height: u16,
     pub hint_entries: Vec<HintEntry<'a>>,
 }
+impl ModalSpec<'_> {
+    fn button_has_focus(&self, index: usize) -> bool {
+        self.focused_button == index && !self.blocks.iter().any(|block| {
+            matches!(block, ModalBlock::Fields(fields) if fields.iter().any(|f| f.focused))
+        })
+    }
+}
+
 pub(crate) struct MenuItem<'a> {
     pub group: Option<&'a str>,
     pub label: &'a str,
@@ -118,7 +126,7 @@ impl Modal {
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                let mark = if s.mono() && b.enabled && spec.focused_button == i {
+                let mark = if s.mono() && b.enabled && spec.button_has_focus(i) {
                     "> "
                 } else {
                     ""
@@ -320,7 +328,7 @@ impl Modal {
                 label,
                 style: if !b.enabled {
                     theme.button_disabled()
-                } else if spec.focused_button == i {
+                } else if spec.button_has_focus(i) {
                     s.button_focused()
                 } else if b.destructive {
                     theme.button_danger(false)
