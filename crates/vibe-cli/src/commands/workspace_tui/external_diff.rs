@@ -22,7 +22,6 @@ use vibe_settings::{
 };
 
 #[derive(Clone, Debug)]
-#[allow(dead_code, reason = "Constructed by diff viewer routes")]
 pub(crate) enum ExternalDiffSide {
     TempBytes {
         suggested_name: String,
@@ -88,11 +87,10 @@ impl ExternalDiffRequest {
         } else {
             user_command()?
         };
-        self.execute(
-            sink,
-            cmd.as_deref(),
-            io::stdin().is_terminal() && io::stdout().is_terminal(),
-        )
+        let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+        #[cfg(test)]
+        let terminal = terminal || self.command_override.is_some();
+        self.execute(sink, cmd.as_deref(), terminal)
     }
 
     fn execute(
@@ -259,7 +257,6 @@ impl Drop for Session {
 }
 
 impl ExternalDiffError {
-    #[allow(dead_code, reason = "Shared by diff viewer error overlays")]
     pub(crate) fn to_message_modal(&self, l: UiLang) -> ModalSpec<'static> {
         let configure = l.tr(
             "Set vibe.diff.external-tool in user settings (~/.vibe/settings.toml).",
@@ -346,6 +343,97 @@ impl ExternalDiffError {
                 priority: 0,
                 is_help: false,
             }],
+        }
+    }
+}
+
+use super::{
+    AppEvent, Control, ForegroundRequest, Screen, WorkspaceApp,
+    file_manager::{DiffSideSpec, PairViewer},
+};
+use crate::commands::tree::tui::ui::diff::HARD_DIFF_MAX_BYTES;
+
+impl ExternalDiffSide {
+    fn from_spec(spec: DiffSideSpec) -> Result<Self, Error> {
+        let suggested_name = match &spec {
+            DiffSideSpec::File(path) => return Ok(Self::WorktreeFile(path.clone())),
+            DiffSideSpec::Empty { label } => label,
+            DiffSideSpec::Revision { rel_path, .. } => rel_path,
+        };
+        let blob = spec
+            .read(HARD_DIFF_MAX_BYTES)
+            .map_err(|_| Error::PrepareFailed)?;
+        if blob.truncated {
+            return Err(Error::PrepareFailed);
+        }
+        Ok(Self::TempBytes {
+            suggested_name: suggested_name.clone(),
+            bytes: blob.bytes,
+        })
+    }
+}
+impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn diff_focused(&self) -> bool {
+        !self.file_edit_open()
+            && match self.active {
+                Screen::Commit => {
+                    !self.commit.captures()
+                        && self.commit.focus() == super::super::commit::CommitFocus::Diff
+                }
+                Screen::Files => self.files.pair_open(),
+                Screen::Branches => self.branches.comparison.diff(),
+                Screen::Log => self.log.comparison.diff() || self.log.diff_open(),
+                _ => false,
+            }
+    }
+    fn active_pair(&mut self) -> Option<&mut PairViewer> {
+        match self.active {
+            Screen::Files => self.files.pair_mut(),
+            Screen::Branches => self.branches.comparison.pair_mut(),
+            Screen::Log => self.log.comparison.pair_mut(),
+            _ => None,
+        }
+    }
+    fn external_sides(&mut self) -> Option<Result<[ExternalDiffSide; 2], Error>> {
+        if self.active == Screen::Commit {
+            return self.commit.external_sides().map(Ok);
+        }
+        let specs = if let Some(pair) = self.active_pair() {
+            pair.external_spec()?
+        } else if self.active == Screen::Log {
+            self.log.active_diff_external_spec()?
+        } else {
+            return None;
+        };
+        let [left, right] = specs.map(ExternalDiffSide::from_spec);
+        Some(left.and_then(|l| right.map(|r| [l, r])))
+    }
+    pub(in crate::commands::workspace_tui) fn open_external_diff(&mut self) -> Control<AppEvent> {
+        if self.is_selector() {
+            return self.inspection_only();
+        }
+        match self.external_sides() {
+            Some(Ok([left, right])) => {
+                self.request_foreground(ForegroundRequest::ExternalDiff(ExternalDiffRequest {
+                    left,
+                    right,
+                    command_override: None,
+                }))
+            }
+            Some(Err(e)) => {
+                self.external_error = Some(e);
+                Control::Changed
+            }
+            None => Control::Continue,
+        }
+    }
+    pub(super) fn reload_external_diff(&mut self) {
+        if let Some(pair) = self.active_pair() {
+            pair.reload();
+        } else if self.active == Screen::Log {
+            self.log.reload_diff();
+        } else if self.active == Screen::Commit {
+            self.commit.reload_diff();
         }
     }
 }

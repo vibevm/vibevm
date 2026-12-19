@@ -86,6 +86,13 @@ impl FileManagerWidget {
             },
         );
     }
+    pub(crate) fn pair_mut(&mut self) -> Option<&mut PairViewer> {
+        if let Modal::Diff(pair) = &mut self.modal {
+            Some(pair)
+        } else {
+            self.comparison.pair_mut()
+        }
+    }
     pub(crate) fn pair_open(&self) -> bool {
         matches!(self.modal, Modal::Diff(_)) || self.comparison.diff()
     }

@@ -260,3 +260,132 @@ fn captured_hunk_line_and_whole_file() {
         );
     }
 }
+
+use crate::commands::workspace_tui::{
+    ForegroundRequest, Screen, WorkspaceApp, foreground::external_diff::ExternalDiffError, shell,
+};
+
+fn send(app: &mut WorkspaceApp, code: K, mods: M) {
+    let _ = shell::handle(&event(code, mods), app).unwrap();
+}
+fn external(app: &mut WorkspaceApp, command: &str) {
+    send(app, K::Char('d'), M::ALT);
+    let Some(ForegroundRequest::ExternalDiff(mut request)) = app.foreground.take() else {
+        panic!("No request on {:?}", app.active)
+    };
+    request.command_override = Some(command.into());
+    ForegroundRequest::ExternalDiff(request).run(app).unwrap();
+}
+#[test]
+fn external_diff_hosts_and_editor_return() {
+    let tmp = repo();
+    let p = tmp.path();
+    let path = p.join("src/a");
+    fs::write(&path, "one\ntwo\nthree\n").unwrap();
+    commit(p);
+    let mut app = WorkspaceApp::new(Screen::Worktrees, None, p.into(), None, true);
+    app.lang = En;
+    let left = p.join(".git/left");
+    fs::write(&left, "one\ntwo\nthree\n").unwrap();
+    for screen in [Screen::Log, Screen::Commit, Screen::Files, Screen::Branches] {
+        app.active = screen;
+        fs::write(&path, "one\ntwo\nbefore\n").unwrap();
+        match screen {
+            Screen::Log => {
+                app.log = working(p);
+                send(&mut app, K::Char('?'), M::NONE);
+                assert!(app.help.open);
+                send(&mut app, K::Esc, M::NONE);
+                send(&mut app, K::Home, M::NONE);
+                for _ in 0..6 {
+                    if active(&app.log).view.borrow().current_right_line() == Some(3) {
+                        break;
+                    }
+                    send(&mut app, K::Down, M::NONE);
+                }
+                app.editor_prefs.prefer_external = false;
+                send(&mut app, K::Char('e'), M::NONE);
+                assert_eq!(app.active_editor_path(), Some(path.clone()));
+                assert_eq!(app.return_stack.peek().unwrap().screen, Screen::Log);
+                let crate::commands::workspace_tui::Source(e) =
+                    &app.file_edit.as_ref().unwrap().editor
+                else {
+                    panic!()
+                };
+                assert_eq!(e.position().line, 2);
+                send(&mut app, K::Esc, M::NONE);
+                assert!(!app.file_edit_open());
+                assert_eq!(app.active, Screen::Log);
+                ready(&mut app.log);
+            }
+            Screen::Commit => {
+                app.commit.load_sync_for_test(p);
+                send(&mut app, K::Tab, M::NONE);
+            }
+            _ => {
+                let c = if screen == Screen::Files {
+                    &mut app.files.comparison
+                } else {
+                    &mut app.branches.comparison
+                };
+                c.open(
+                    DiffSideSpec::File(left.clone()),
+                    DiffSideSpec::File(path.clone()),
+                );
+                c.pair_mut().unwrap().wait_ready();
+            }
+        }
+        for k in [K::Esc, K::Enter] {
+            external(&mut app, "");
+            assert_eq!(app.external_error, Some(ExternalDiffError::NotConfigured));
+            let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+            shell::draw(b.area, &mut b, &mut app);
+            let text = b.content.iter().map(|c| c.symbol()).collect::<String>();
+            assert!(
+                text.contains("[ Close ]") && text.contains("Enter, Esc: close"),
+                "{text}"
+            );
+            send(&mut app, k, M::NONE);
+            assert!(app.external_error.is_none() && app.diff_focused());
+        }
+        #[cfg(unix)]
+        {
+            use crate::commands::tree::tui::ui::editor::{HistoryEvent, HistorySink};
+            #[derive(Default)]
+            struct Events(std::sync::Mutex<Vec<HistoryEvent>>);
+            impl HistorySink for Events {
+                fn record(&self, event: HistoryEvent) {
+                    self.0.lock().unwrap().push(event);
+                }
+            }
+            let sink = Arc::new(Events::default());
+            app.set_history_sink(sink.clone());
+            external(
+                &mut app,
+                r#"/bin/sh -c 'printf after > "$2"' stub {left} {right}"#,
+            );
+            assert_eq!(app.external_error, None);
+            assert_eq!(fs::read(&path).unwrap(), b"after");
+            assert!(
+                matches!(sink.0.lock().unwrap().as_slice(), [HistoryEvent::Opened {..}, HistoryEvent::PreExternalOp {op_id:Some(id),..}, HistoryEvent::ExternalChange {..}, HistoryEvent::OpOutcome {op_id, committed:true,..}] if id == op_id)
+            );
+            match screen {
+                Screen::Log => ready(&mut app.log),
+                Screen::Commit => {
+                    let start = std::time::Instant::now();
+                    while app.commit.external_sides().is_none() {
+                        app.commit.poll();
+                        assert!(start.elapsed().as_secs() < 10);
+                        std::thread::yield_now();
+                    }
+                }
+                Screen::Files => app.files.pair_mut().unwrap().wait_ready(),
+                _ => app.branches.comparison.pair_mut().unwrap().wait_ready(),
+            }
+            let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+            shell::draw(b.area, &mut b, &mut app);
+            let text = b.content.iter().map(|c| c.symbol()).collect::<String>();
+            assert!(text.contains("after"), "{screen:?}: {text}");
+        }
+    }
+}

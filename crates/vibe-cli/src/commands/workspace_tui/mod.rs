@@ -140,6 +140,7 @@ pub(crate) struct WorkspaceApp {
     help: help_modal::Help,
     shift: shortcut::DoubleShiftDetector,
     pub quit: bool,
+    external_error: Option<foreground::external_diff::ExternalDiffError>,
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
     editor_prefs: EditorPrefs,
@@ -343,6 +344,7 @@ impl WorkspaceApp {
             help: Default::default(),
             shift: Default::default(),
             quit: false,
+            external_error: None,
             foreground: None,
             file_edit: None,
             editor_prefs: read_editor_prefs(&prefs),
@@ -586,14 +588,12 @@ mod tests;
 #[cfg(test)]
 mod tests_header_and_shell;
 #[cfg(test)]
-mod ui_architecture_tests;
-
-#[cfg(test)]
 mod tests_return_stack;
 #[cfg(test)]
-#[path = "w6_premerge_tests.rs"]
-mod w6_premerge_tests;
-
+mod ui_architecture_tests;
 #[cfg(test)]
 #[path = "w1c_syntax_session_tests.rs"]
 mod w1c_syntax_session_tests;
+#[cfg(test)]
+#[path = "w6_premerge_tests.rs"]
+mod w6_premerge_tests;

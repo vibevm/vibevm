@@ -390,6 +390,10 @@ impl WorkspaceApp {
         let embedded = matches!(s.origin, Origin::Embedded);
         self.editor_nav.push(s.location());
         self.file_edit = None;
+        if self.active == Screen::Log && self.return_to_previous_frame() {
+            self.log.reload_diff();
+            return;
+        }
         self.active = if embedded {
             Screen::Worktrees
         } else {

@@ -34,13 +34,7 @@ impl WorkspaceActionCtx {
         Self {
             screen: app.active,
             compare_active: super::super::compare_ui::current(app).is_some_and(|c| c.listing()),
-            diff_active: super::super::compare_ui::current(app).is_some_and(|c| c.diff())
-                || (app.active == Screen::Files && !app.file_edit_open() && app.files.pair_open())
-                || app.active == Screen::Commit
-                    && !app.file_edit_open()
-                    && !app.commit.captures()
-                    && app.commit.shelf_preview_open().is_none()
-                    && app.commit.focus() == super::super::commit::CommitFocus::Diff,
+            diff_active: app.diff_focused(),
             editor_zen: app.editor_zen(),
             in_source_editor: source,
             in_markdown_editor: !source && app.file_edit_open(),

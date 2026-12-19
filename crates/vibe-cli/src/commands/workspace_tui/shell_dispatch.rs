@@ -116,7 +116,13 @@ pub(super) fn handle_active_screen_event(
         match app.log.handle(event, selector, app.lang) {
             super::log::LogAction::Handled => {}
             super::log::LogAction::Edit(p, n) => {
-                return Ok(app.open_editor(super::files_bridge::Origin::Files, p, n));
+                let result = app.open_editor(super::files_bridge::Origin::Files, p, n);
+                if app.file_edit_open() {
+                    app.push_return_frame(app.capture_current_return_frame(
+                        super::return_stack::NavReturnReason::OpenInFiles,
+                    ));
+                }
+                return Ok(result);
             }
             super::log::LogAction::OpenInFiles(path) => {
                 let left = path.parent().unwrap_or(&path).to_owned();

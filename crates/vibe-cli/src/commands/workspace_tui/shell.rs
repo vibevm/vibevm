@@ -125,6 +125,15 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             .push(toast.pill(area), tui::ui::hit_map::HitTarget::DismissToast);
         toast.render(toast.pill(area), buf, &app.theme);
     }
+    if let Some(error) = &app.external_error {
+        app.mouse.hits.block(area);
+        tui::ui::system::modal::Modal::paint(
+            area,
+            &error.to_message_modal(app.lang),
+            &app.theme,
+            buf,
+        );
+    }
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
@@ -174,6 +183,13 @@ fn handle_input(
     hint: Option<PhysicalKeyHint>,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
+    if app.external_error.is_some() && !matches!(event, Event::Resize(..)) {
+        if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && matches!(k.code, KeyCode::Esc | KeyCode::Enter))
+        {
+            app.external_error = None;
+        }
+        return Ok(Control::Changed);
+    }
     if super::keyboard_modal::handle(event, hint, app) {
         return Ok(Control::Changed);
     }
@@ -423,6 +439,18 @@ fn handle_input(
             || (key.kind != KeyEventKind::Press && key.code == KeyCode::Enter)
         {
             return Ok(Control::Continue);
+        }
+        if key.kind == KeyEventKind::Press && app.diff_focused() {
+            if app
+                .local_action(event, "diff")
+                .is_some_and(|a| a.name() == "external")
+            {
+                return Ok(app.open_external_diff());
+            }
+            if action == Some("shortcuts") {
+                super::help_modal::open(app);
+                return Ok(Control::Changed);
+            }
         }
         if !captures && key.kind == KeyEventKind::Press {
             let plain_q = key.modifiers.is_empty() && key.code == KeyCode::Char('q');

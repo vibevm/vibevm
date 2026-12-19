@@ -8,7 +8,6 @@ use std::process::Command;
 pub(super) mod external_diff;
 
 pub(super) enum ForegroundRequest {
-    #[allow(dead_code, reason = "Constructed by diff viewer routes")]
     ExternalDiff(external_diff::ExternalDiffRequest),
     Login(tg::actions::PendingAction),
     #[allow(
@@ -21,7 +20,7 @@ pub(super) enum ForegroundRequest {
     Agent(PathBuf),
 }
 impl ForegroundRequest {
-    pub fn run(self, app: &WorkspaceApp) -> Result<()> {
+    pub fn run(self, app: &mut WorkspaceApp) -> Result<()> {
         let line = if let Self::EditorAt(_, n) = &self {
             Some(*n)
         } else {
@@ -29,7 +28,16 @@ impl ForegroundRequest {
         };
         let sink = app.history_sink.as_ref();
         match self {
-            Self::ExternalDiff(request) => request.run(sink).map(|_| ()).map_err(Into::into),
+            Self::ExternalDiff(request) => {
+                match request.run(sink) {
+                    Ok(external_diff::ExternalDiffOutcome::Completed {
+                        reloaded_right: Some(_),
+                    }) => app.reload_external_diff(),
+                    Ok(_) => {}
+                    Err(err) => app.external_error = Some(err),
+                }
+                Ok(())
+            }
             Self::Login(action) => {
                 tg::executor::execute(&action, &app.root, app.offline).map(|_| ())
             }

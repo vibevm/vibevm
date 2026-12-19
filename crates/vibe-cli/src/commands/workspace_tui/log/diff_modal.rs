@@ -86,7 +86,14 @@ impl LogScreenState {
         diff.spawn(move || Manifest::read(root, kind).map(Reply::Manifest));
         self.diff = Some(Box::new(diff));
     }
-    #[allow(dead_code)]
+    pub(crate) fn diff_open(&self) -> bool {
+        self.diff.as_ref().is_some_and(|d| d.prompt.is_none())
+    }
+    pub(crate) fn reload_diff(&mut self) {
+        if let Some(d) = &mut self.diff {
+            d.reload();
+        }
+    }
     pub(crate) fn active_diff_external_spec(&self) -> Option<[DiffSideSpec; 2]> {
         let diff = self.diff.as_ref()?;
         if diff.prompt.is_some() || diff.rx.is_some() {
@@ -344,6 +351,12 @@ impl LogDiff {
             "F7: далее · v: вид · w: слова · F10: закрыть",
         ));
         if self.writable {
+            hints.push(HintEntry {
+                key: "u",
+                label: l.tr("revert hunk", "откатить кусок"),
+                priority: 1,
+                is_help: false,
+            });
             hints.push(HintEntry {
                 key: "F8",
                 label: if t.tier() == Tier::T0 {

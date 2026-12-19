@@ -37,6 +37,9 @@ impl Comparison {
     pub fn active(&self) -> bool {
         self.picker.is_some() || self.directory.is_some() || self.pair.is_some()
     }
+    pub(crate) fn pair_mut(&mut self) -> Option<&mut PairViewer> {
+        self.pair.as_deref_mut()
+    }
     pub fn diff(&self) -> bool {
         self.pair.is_some()
     }

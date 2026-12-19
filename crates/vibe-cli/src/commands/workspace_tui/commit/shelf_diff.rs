@@ -117,6 +117,55 @@ impl Preview {
     }
 }
 impl CommitScreenState {
+    pub(crate) fn external_sides(
+        &self,
+    ) -> Option<[super::super::foreground::external_diff::ExternalDiffSide; 2]> {
+        use super::super::foreground::external_diff::ExternalDiffSide::*;
+        if self.busy || self.captures() || self.focus != CommitFocus::Diff {
+            return None;
+        }
+        if let Some(p) = &self.preview {
+            // A shelf preview contains patch excerpts, not a writable checkout.
+            let f = p.files.get(p.index)?;
+            let view = f.view.borrow();
+            let doc = view.document()?;
+            return Some([&doc.old, &doc.new].map(|lines| {
+                TempBytes {
+                    suggested_name: f.file.rel_path.clone(),
+                    bytes: lines
+                        .iter()
+                        .flat_map(|line| line.text.bytes().chain([b'\n']))
+                        .collect(),
+                }
+            }));
+        }
+        let d = self.diff.as_ref()?;
+        d.view.borrow().document()?;
+        let entry = self
+            .snapshot
+            .as_ref()?
+            .repo
+            .changes
+            .entries
+            .iter()
+            .find(|e| e.rel_path == d.rel_path)?;
+        let temp = |bytes| TempBytes {
+            suggested_name: d.rel_path.clone(),
+            bytes,
+        };
+        let right = if entry.staged && !entry.unstaged {
+            temp(d.bytes.1.clone())
+        } else {
+            WorktreeFile(self.root.as_ref()?.join(&d.rel_path))
+        };
+        Some([temp(d.bytes.0.clone()), right])
+    }
+    pub(crate) fn reload_diff(&mut self) {
+        if let Some(path) = self.diff_path.clone() {
+            self.diff = None;
+            self.load_diff(path);
+        }
+    }
     pub(super) fn preview_focused(&self) -> bool {
         self.preview.is_some() && self.focus == CommitFocus::Diff && self.overlay.is_none()
     }

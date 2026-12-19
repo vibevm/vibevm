@@ -40,7 +40,7 @@ impl DiffSideSpec {
             Self::Revision { rel_path, .. } => Path::new(rel_path),
         }
     }
-    fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
+    pub(crate) fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
         match self {
             Self::Empty { .. } => Some(git::RevisionBlob {
                 bytes: vec![],
@@ -144,7 +144,10 @@ impl PairViewer {
         this.reload();
         this
     }
-    fn reload(&mut self) {
+    pub(crate) fn external_spec(&self) -> Option<[DiffSideSpec; 2]> {
+        (self.prompt.is_none() && !self.busy()).then(|| self.pair.clone())
+    }
+    pub(crate) fn reload(&mut self) {
         let prefs = self.view.get_mut().prefs;
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);

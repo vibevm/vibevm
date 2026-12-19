@@ -273,7 +273,7 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            34,
+            35,
             "tree, editor, diff, worktree and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
@@ -320,9 +320,10 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            32,
+            33,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
+        assert!(paths.contains(&"vibe.diff.external-tool"));
         let palette = keys
             .iter()
             .find(|k| k.path == "vibe.tree.palette")
