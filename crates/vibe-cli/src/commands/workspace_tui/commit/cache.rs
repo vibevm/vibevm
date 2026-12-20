@@ -3,6 +3,36 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 use super::*;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum DiffPair {
+    HeadIndex,
+    IndexDisk,
+    #[default]
+    HeadDisk,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DiffKey {
+    pub pair: DiffPair,
+    pub mode: CommitMode,
+    pub store_revision: u64,
+    pub row: String,
+    pub generation: u64,
+}
+impl CommitScreenState {
+    pub(super) fn current_diff_key(&self) -> Option<DiffKey> {
+        let s = self.snapshot.as_ref()?;
+        let rows = self.rows();
+        let row = rows.get(self.cursor)?;
+        row.path.as_ref()?;
+        Some(DiffKey {
+            pair: row.pair,
+            mode: s.mode,
+            store_revision: s.lists.revision,
+            row: row.key.clone(),
+            generation: self.generation,
+        })
+    }
+}
 use std::hash::{DefaultHasher, Hash, Hasher};
 #[derive(Default)]
 pub(super) struct CommitRenderCache {
@@ -17,6 +47,9 @@ impl CommitScreenState {
             return h.finish();
         };
         (
+            s.mode as u8,
+            s.lists.revision,
+            self.generation,
             &self.filter,
             self.grouping as u8,
             &self.collapsed,
@@ -115,6 +148,7 @@ impl CommitScreenState {
         } = execute(
             root,
             Command::LoadDiffAndHunks {
+                key: None,
                 prefs: Default::default(),
                 show: false,
                 rel_path: path.clone(),

@@ -30,7 +30,14 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             &repo.worktree_root,
             false,
         )?;
-        project_lists(&mut lists)?;
+        let mode = super::super::staging::mode(&context.git_common_dir)?;
+        if mode == super::super::CommitMode::Changelists {
+            project_lists(&mut lists)?;
+        } else {
+            for list in &mut lists.lists {
+                list.paths = list.owned_paths().into_iter().collect();
+            }
+        }
         let conflicts = conflict_paths(&repo);
         let live: BTreeSet<_> = repo
             .changes
@@ -186,6 +193,7 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                 })
         });
         Ok(Snapshot {
+            mode,
             rebase_step_subject,
             interactive_rebase,
             stashes,

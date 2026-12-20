@@ -116,6 +116,10 @@ impl CommitScreenState {
         let Some(ref key) = translated else {
             return CommitAction::Handled;
         };
+        if key.code == K::Char('i') && key.modifiers == M::ALT && self.overlay.is_none() {
+            self.dispatch_index(Command::ModeCounts, selector, lang);
+            return CommitAction::Handled;
+        }
         if key.code == K::Char('m') && key.modifiers == M::ALT {
             self.toggle_amend(selector, lang);
             return CommitAction::Handled;
@@ -215,6 +219,28 @@ impl CommitScreenState {
         if !matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff) {
             return;
         }
+        if self.staging() {
+            let rows = self.rows();
+            let files: Vec<_> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.path.is_some() && r.pair != DiffPair::HeadDisk)
+                .map(|(i, _)| i)
+                .collect();
+            if let Some(i) = if next {
+                files.iter().find(|i| **i > self.cursor).or(files.first())
+            } else {
+                files
+                    .iter()
+                    .rev()
+                    .find(|i| **i < self.cursor)
+                    .or(files.last())
+            } {
+                self.cursor = *i;
+                self.request_diff(false);
+            }
+            return;
+        }
         let paths = self.all_paths();
         let current = self.current_path();
         let at = current
@@ -241,6 +267,12 @@ impl CommitScreenState {
         }
     }
     pub(super) fn menu_indices(&self) -> Vec<usize> {
+        if self.staging() {
+            return [7, 18, 19, 20, 21, 5, 6]
+                .into_iter()
+                .filter(|i| (*i != 5 || self.conflict_active()) && (*i != 6 || self.can_abort()))
+                .collect();
+        }
         if let Some(indices) = self.shelf_menu_indices() {
             return indices;
         }
@@ -278,6 +310,40 @@ impl CommitScreenState {
             return Some(lang.tr("Loading last commit…", "Загрузка последнего коммита…"));
         }
         if !self.amend
+            && self.staging()
+            && !self
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .repo
+                .changes
+                .entries
+                .iter()
+                .any(|e| e.staged && !e.is_dir)
+        {
+            return Some(lang.tr(
+                "Index is empty — press Space to stage",
+                "Индекс пуст — добавьте правки клавишей Space",
+            ));
+        }
+        if !self.amend
+            && !self.staging()
+            && self.snapshot.as_ref().is_some_and(|s| {
+                s.lists
+                    .lists
+                    .iter()
+                    .any(|list| list.id == s.lists.active_id && list.paths.is_empty())
+                    && !s.repo.changes.entries.is_empty()
+            })
+            && self
+                .selection
+                .resolve_selected_paths(&self.all_paths())
+                .is_empty()
+        {
+            return Some(lang.tr("Active changelist is empty", "Активный список пуст"));
+        }
+        if !self.amend
+            && !self.staging()
             && self
                 .selection
                 .resolve_selected_paths(&self.all_paths())
@@ -300,6 +366,21 @@ impl CommitScreenState {
         let rows = self.rows();
         let row = rows.get(self.cursor);
         match key.code {
+            K::Enter if row.is_some_and(|r| r.category == 0 && r.path.is_some()) => {
+                self.focus = CommitFocus::Diff
+            }
+            K::Char(' ') | K::Insert if self.staging() => {
+                if let Some(r) = row {
+                    self.stage_row(r, selector, lang);
+                }
+                return CommitAction::Handled;
+            }
+            K::Char('a' | 'n') if self.staging() => {
+                self.stage_all(key.code == K::Char('n'), selector, lang);
+                return CommitAction::Handled;
+            }
+            K::Char('n') => self.selection.clear_all(),
+            K::F(6 | 7) | K::Delete if self.staging() => return CommitAction::Handled,
             K::Delete if row.is_some_and(|r| r.category == 6) => {
                 self.shelf_menu(13, selector, lang);
                 return CommitAction::Handled;
@@ -339,7 +420,7 @@ impl CommitScreenState {
                     }
                 }
             }
-            K::Char('a' | 'n') => {
+            K::Char('a') => {
                 if let Some(s) = &self.snapshot {
                     if let Some(list) = s.lists.lists.iter().find(|l| l.id == s.lists.active_id) {
                         for p in &list.paths {

@@ -1,5 +1,5 @@
-//! Reviewed push destination, controls and remote worker dispatch.
 #![deny(unsafe_code)]
+//! Reviewed push destination, controls and remote worker dispatch.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -505,13 +505,20 @@ pub(super) fn button_lines(
         s.notice.as_deref().or(disabled)
     }
     .unwrap_or_default();
-    lines.push(Line::raw(
-        display(
-            &clean_text(&s.fitted_notice(reason, l, width)),
-            theme.tier(),
-        )
-        .into_owned(),
-    ));
+    let reason = display(
+        &clean_text(&s.fitted_notice(reason, l, width)),
+        theme.tier(),
+    )
+    .into_owned();
+    if s.staging() && disabled.is_some() && s.notice.is_none() {
+        lines.extend(
+            crate::commands::tree::tui::ui::system::wrap::wrap_text(&reason, cols)
+                .into_iter()
+                .map(Line::raw),
+        );
+    } else {
+        lines.push(Line::raw(reason));
+    }
     lines
 }
 

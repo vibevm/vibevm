@@ -93,6 +93,8 @@ pub(super) struct Confirmation {
 }
 pub(super) type ConfirmAction = DangerAction;
 pub(super) enum DangerAction {
+    Stage(staging::StageRequest),
+    Switch(staging::Counts),
     Unbacked(diff_data::Unbacked),
     Abort,
     DeleteShelf {
@@ -189,6 +191,8 @@ impl CommitScreenState {
     #[rustfmt::skip] // Keep bilingual presentation expressions together.
     fn danger_text(&self, c: &Confirmation, l: UiLang) -> (&'static str, &'static str, String) {
         let (action, button, text) = match &c.action {
+            DangerAction::Stage(r)=>r.text(l),
+            DangerAction::Switch(c)=>c.text(l),
             DangerAction::Unbacked(change)=>{
                 let action=if change.lines {l.tr("Revert lines","Откатить строки")}else{l.tr("Revert hunk","Откатить кусок")};
                 (action,action,vec![format!("{action}: {}?",clean_text(&change.path)),l.tr("This revert cannot be undone: Local History is disabled","Отменить откат будет нельзя: локальная история выключена").into(),l.tr("Enable it in Settings → Local History","Включить: Настройки → Локальная история").into()])
@@ -315,6 +319,12 @@ impl CommitScreenState {
             Overlay::PushPreview(_) | Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => {
                 unreachable!()
             }
+            Overlay::IndexRefusal(_, offset) => match key.code {
+                K::Enter => return,
+                K::Up => *offset = offset.saturating_sub(1),
+                K::Down => *offset = offset.saturating_add(1),
+                _ => {}
+            },
             Overlay::RevertError(_) => {
                 if key.code == K::Enter {
                     return;

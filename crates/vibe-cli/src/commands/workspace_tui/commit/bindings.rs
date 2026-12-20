@@ -49,6 +49,7 @@ impl CommitScreenState {
         };
         let shelf = matches!(category, Some(6 | 10));
         let fold = matches!(category, Some(5 | 9));
+        let staging = self.staging();
         self.keys.event(k, |a| match a.group() {
             RESOLVER => false,
             SHELF => {
@@ -58,14 +59,23 @@ impl CommitScreenState {
                     shelf
                 }
             }
-            "vibe.commit.diff" | "vibe.diff" => diff && self.preview.is_none(),
+            "vibe.commit.diff" | "vibe.diff" => {
+                diff && self.preview.is_none()
+                    && match a.name() {
+                        "stage" => staging,
+                        "mark" | "stage.toggle" => !staging,
+                        _ => true,
+                    }
+            }
             GROUP => match a.name() {
                 "commit" | "history" | "menu" | "back" | "message" | "next" | "prev" | "amend"
                 | "refresh" => true,
                 "push" | "shelve" | "rollback" | "undo" => !message,
                 "file.next" | "file.prev" => diff || tree,
                 "secrets" => diff,
-                "check" => tree && !fold,
+                "stage" => tree && !fold && staging,
+                "check" | "mark" => tree && !fold && !staging,
+                "mode" | "mode.switch" => true,
                 "resolve" => tree && !shelf,
                 _ => tree,
             },
@@ -90,6 +100,16 @@ impl CommitScreenState {
         } else {
             l.tr("full screen", "во весь экран")
         };
+        if self.staging() {
+            let stage = self.keys.label("vibe.commit.diff", "stage", "Space");
+            let f = self.keys.label("vibe.commit.diff", "zoom", "f");
+            return format!(
+                "{stage}: {} · s: {} · {f}: {zoom} · Esc: {}",
+                l.tr("stage/unstage", "в индекс/из индекса"),
+                l.tr("lines", "строки"),
+                l.tr("back", "назад")
+            );
+        }
         [
             ("vibe.commit.diff", "zoom", "f", zoom),
             (
@@ -140,7 +160,9 @@ impl CommitScreenState {
                     "Ctrl+Shift+K" => self.shortcut("push", token),
                     "Ctrl+Z" if self.focus != CommitFocus::Message => self.shortcut("undo", token),
                     "F8" => self.shortcut("rollback", token),
-                    "Space" | "Пробел" => self.shortcut("check", token),
+                    "Space" | "Пробел" => {
+                        self.shortcut(if self.staging() { "stage" } else { "check" }, token)
+                    }
                     "Ctrl+K" => self.shortcut("message", token),
                     "g" => self.shortcut("group", token),
                     "F2" => self.shortcut("menu", token),

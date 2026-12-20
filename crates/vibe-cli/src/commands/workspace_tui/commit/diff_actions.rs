@@ -65,6 +65,14 @@ impl CommitScreenState {
             }
             _ => {}
         }
+        if self
+            .diff_key
+            .as_ref()
+            .is_some_and(|k| k.pair == DiffPair::HeadIndex)
+            && matches!(key.code, K::Char('e' | 'u' | 'U') | K::F(8))
+        {
+            return done;
+        }
         let readonly = self.preview.is_some();
         let v = if let Some(p) = &mut self.preview {
             p.view_mut()?
@@ -160,7 +168,9 @@ impl CommitScreenState {
                     v.down();
                 }
                 let to = v.cursor;
-                self.select_rows(from, to);
+                if !self.staging() {
+                    self.select_rows(from, to);
+                }
                 return done;
             }
             (K::Char('s' | ' ' | 'u'), M::NONE) | (K::Char('U'), M::NONE | M::SHIFT) => {
@@ -263,6 +273,10 @@ impl CommitScreenState {
             }
         };
         match key {
+            K::Char(' ') if self.staging() => {
+                self.stage_items(items, selector, lang);
+                return;
+            }
             K::Char(' ') => {
                 for item in items {
                     self.toggle_diff_item(item);

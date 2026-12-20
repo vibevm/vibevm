@@ -50,6 +50,7 @@ pub(super) fn fixture() -> tempfile::TempDir {
     fs::write(root.join("src/auth.rs"), "modified\n").unwrap();
     fs::write(root.join("new.txt"), "new\n").unwrap();
     fs::write(root.join(".env.local"), "TOKEN=never-show-this\n").unwrap();
+    vibe_wt::config::save_git_settings(&root.join(".git"), Some(CommitMode::Changelists)).unwrap();
     dir
 }
 pub(super) fn render(
@@ -487,7 +488,10 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
     for lang in [UiLang::En, UiLang::Ru] {
         let text = render(&state, lang, 160, 36, "Ctrl+S");
         assert!(
-            text.contains(lang.tr("wt1 : feat/auth · into main", "wt1 : feat/auth · в main")),
+            text.contains(lang.tr(
+                "wt1 : feat/auth · mode: changelists · into main",
+                "wt1 : feat/auth · режим: списки · в main"
+            )),
             "{text}"
         );
         assert!(!text.contains("refs/heads/") && !text.contains("feat/auth : feat/auth"));

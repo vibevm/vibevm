@@ -103,6 +103,8 @@ pub(super) fn repo() -> tempfile::TempDir {
     ] {
         git(root, &["config", name, value]);
     }
+    vibe_wt::config::save_git_settings(&dir.path().join(".git"), Some(CommitMode::Changelists))
+        .unwrap();
     dir
 }
 pub(super) fn harness(root: &Path) -> (CommitScreenState, Receiver<Job>) {

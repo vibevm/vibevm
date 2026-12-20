@@ -11,6 +11,8 @@ pub(crate) struct Job {
     pub(crate) command: Command,
 }
 pub(crate) enum Reply {
+    ModeCounts(staging::Counts),
+    Refusal(String),
     PushPreview(vibe_wt::git_client::PushPreview, Vec<(String, String)>),
     RemoteFailed(String),
     RemoteDone(String),
@@ -49,6 +51,7 @@ pub(crate) enum Reply {
     Undone(vibe_wt::UndoReport),
     RolledBack(vibe_wt::git_client::SelectiveRollbackReport),
     Mutated,
+    Staged,
 }
 pub(crate) struct Response {
     pub(crate) generation: u64,
@@ -75,8 +78,7 @@ impl CommitWorker {
                     if !mutation && job.cancel.load(Ordering::Acquire) {
                         continue;
                     }
-                    let result =
-                        execute(&job.worktree_root, job.command).map_err(|e| e.to_string());
+                    let result = staging::response(execute(&job.worktree_root, job.command));
                     if !mutation && job.cancel.load(Ordering::Acquire) {
                         continue;
                     }
@@ -99,6 +101,7 @@ impl CommitWorker {
     }
 }
 pub(crate) struct Snapshot {
+    pub mode: CommitMode,
     pub(super) rebase_step_subject: Option<String>,
     pub interactive_rebase: Option<vibe_wt::replay_core::InteractiveRebaseState>,
     pub(crate) repo: RepoSnapshot,
@@ -138,6 +141,10 @@ impl CommitScreenState {
             return;
         }
         match confirmation.action {
+            DangerAction::Stage(r) => self.dispatch_index(Command::Stage(r), selector, lang),
+            DangerAction::Switch(c) => {
+                self.dispatch_index(Command::SwitchMode(c.target), selector, lang)
+            }
             DangerAction::Unbacked(change) => self.partial(Partial::Confirmed(change), lang),
             DangerAction::Abort => self.mutate(Mutation::Abort, selector, lang),
             DangerAction::DeleteShelf { shelf_id } => {
@@ -181,6 +188,7 @@ impl CommitScreenState {
             self.remote_active = false;
             self.inspecting_push = false;
             self.busy = false;
+            self.busy_since = None;
         }
         let result = match reply.result {
             Ok(result) => match self.accept_shelf_reply(result) {
@@ -190,6 +198,11 @@ impl CommitScreenState {
             Err(e) => Err(e),
         };
         match result {
+            Ok(Reply::ModeCounts(c)) => self.danger(DangerAction::Switch(c), false, UiLang::En),
+            Ok(Reply::Refusal(text)) => {
+                self.push_after_commit = false;
+                self.overlay = Some(Overlay::IndexRefusal(text, 0));
+            }
             Ok(Reply::PushPreview(p, ahead)) => {
                 self.overlay = Some(Overlay::PushPreview(
                     remote_modal::CommitPushModal::with_remote_ahead(p, ahead),
@@ -232,13 +245,40 @@ impl CommitScreenState {
                 });
             }
             Ok(Reply::Snapshot(snapshot)) => {
+                if self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.mode != snapshot.mode)
+                {
+                    self.selection.clear_all();
+                    self.cursor = 0;
+                    self.focus = CommitFocus::Tree;
+                }
+                let previous = self.restore_row.take();
                 self.snapshot = Some(*snapshot);
+                let rows = self.rows();
+                if let Some((path, pair)) = previous {
+                    let same = |r: &Row| r.path.as_ref() == Some(&path);
+                    if let Some(i) = rows
+                        .iter()
+                        .position(|r| same(r) && r.pair == pair)
+                        .or_else(|| rows.iter().position(same))
+                    {
+                        self.cursor = i;
+                    } else {
+                        self.focus = CommitFocus::Tree;
+                        self.zoom = false;
+                    }
+                }
+                self.cursor = self.cursor.min(rows.len().saturating_sub(1));
                 self.raw_hunks.clear();
                 self.expanded_hunks.clear();
                 self.request_diff(false);
             }
             Ok(Reply::Diff(path, reveal, diff))
-                if self.diff_path.as_ref() == Some(&path) && reveal == self.reveal_secrets =>
+                if diff.key == self.diff_key
+                    && self.diff_path.as_ref() == Some(&path)
+                    && reveal == self.reveal_secrets =>
             {
                 self.diff = Some(diff)
             }
@@ -247,7 +287,8 @@ impl CommitScreenState {
                 reveal_secrets,
                 diff,
                 raw_hunks,
-            }) if self.diff_path.as_ref() == Some(&rel_path)
+            }) if diff.key == self.diff_key
+                && self.diff_path.as_ref() == Some(&rel_path)
                 && reveal_secrets == self.reveal_secrets
                 && diff.whitespace == self.diff_prefs.whitespace
                 && diff.show == self.show_anyway =>
@@ -256,7 +297,8 @@ impl CommitScreenState {
                 // A contextual preview may already be visible. Reuse its viewport,
                 // folds and syntax cache when the worker inspected identical bytes.
                 if !self.diff.as_ref().is_some_and(|current| {
-                    current.rel_path == diff.rel_path
+                    current.key == diff.key
+                        && current.rel_path == diff.rel_path
                         && current.whitespace == diff.whitespace
                         && current.show == diff.show
                         && current.bytes == diff.bytes
@@ -324,6 +366,16 @@ impl CommitScreenState {
                 }
             }
             Ok(Reply::RolledBack(report)) => self.accept_rollback(report),
+            Ok(Reply::Staged) => {
+                let previous = self
+                    .rows()
+                    .get(self.cursor)
+                    .and_then(|r| Some((r.path.clone()?, r.pair)));
+                if let Some(root) = self.root.clone() {
+                    self.activate(root);
+                    self.restore_row = previous;
+                }
+            }
             Ok(Reply::Mutated) => {
                 if let Some(root) = self.root.clone() {
                     self.activate(root);
@@ -370,7 +422,11 @@ impl CommitScreenState {
             self.notice = Some(reason.into());
             return;
         }
-        let selection = self.selection.clone();
+        let selection = if self.staging() {
+            SelectionSet::default()
+        } else {
+            self.selection.clone()
+        };
         let known_paths = self.all_paths();
         let message = self.message.text();
         let expected = self.amend_preview.clone().filter(|_| self.amend);
@@ -414,92 +470,12 @@ impl CommitScreenState {
         self.submitted_message = Some(message);
         self.busy = true;
         self.enqueue(Command::RunCommitExt {
+            exact: self.staging(),
             selection,
             known_paths,
             opts,
             expected_amend,
         });
-    }
-    pub(super) fn selectable_hunks(&self) -> Option<(&str, &[RawHunk])> {
-        let diff = self.diff.as_ref()?;
-        if diff.is_secret_masked || diff.view.borrow().document().is_none() {
-            return None;
-        }
-        let path = self.diff_path.as_deref()?;
-        self.raw_hunks
-            .get(path)
-            .filter(|h| !h.is_empty())
-            .map(|h| (path, h.as_slice()))
-    }
-    pub(super) fn toggle_diff_item(&mut self, item: DiffItem) {
-        let Some((path, hunks)) = self.selectable_hunks() else {
-            return;
-        };
-        let path = path.to_owned();
-        let mut selected: BTreeMap<usize, BTreeSet<usize>> = hunks
-            .iter()
-            .map(|h| {
-                (
-                    h.hunk_index,
-                    h.lines
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, l)| {
-                            l.kind != RawLineKind::Context
-                                && self.line_selected(&path, h.hunk_index, *i)
-                        })
-                        .map(|(i, _)| i)
-                        .collect(),
-                )
-            })
-            .collect();
-        match item {
-            DiffItem::HunkHeader { hunk_index } => {
-                let Some(h) = hunks.iter().find(|h| h.hunk_index == hunk_index) else {
-                    return;
-                };
-                let all: BTreeSet<_> = h
-                    .lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.kind != RawLineKind::Context)
-                    .map(|(i, _)| i)
-                    .collect();
-                let current = selected.entry(hunk_index).or_default();
-                if *current == all {
-                    current.clear();
-                } else {
-                    *current = all;
-                }
-            }
-            DiffItem::RawLine {
-                hunk_index,
-                raw_line_index,
-            } => {
-                let current = selected.entry(hunk_index).or_default();
-                if !current.remove(&raw_line_index) {
-                    current.insert(raw_line_index);
-                }
-            }
-        }
-        self.selection.clear_hunks(&path);
-        if self.selection.is_selected(&path) {
-            self.selection.toggle_path(&path, false, &self.all_paths());
-        }
-        for (hunk_index, lines) in selected.into_iter().filter(|(_, ls)| !ls.is_empty()) {
-            self.selection.select_hunk(
-                &path,
-                HunkSelection {
-                    hunk_index,
-                    lines: Some(
-                        lines
-                            .into_iter()
-                            .map(|i| LineRange { start: i, end: i })
-                            .collect(),
-                    ),
-                },
-            );
-        }
     }
 }
 impl CommitScreenState {

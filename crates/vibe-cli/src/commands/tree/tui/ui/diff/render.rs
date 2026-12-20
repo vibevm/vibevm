@@ -81,9 +81,17 @@ impl DiffViewState {
             let (label, style) = match row {
                 DiffRow::HunkHeader(h) => {
                     let c = &self.document().unwrap().changes[h];
+                    let stage = match self.selection_overlay().and_then(|o| o.stage.get(&h)) {
+                        Some(CheckState::All) => lang.tr("staged ", "в индексе "),
+                        Some(CheckState::None) => lang.tr("unstaged ", "вне индекса "),
+                        Some(CheckState::Partial) => {
+                            lang.tr("partially staged ", "частично в индексе ")
+                        }
+                        None => "",
+                    };
                     (
                         format!(
-                            "{check}@@ -{},{} +{},{} @@",
+                            "{check}{stage}@@ -{},{} +{},{} @@",
                             c.start_old, c.old_count, c.start_new, c.new_count
                         ),
                         pal.header(),

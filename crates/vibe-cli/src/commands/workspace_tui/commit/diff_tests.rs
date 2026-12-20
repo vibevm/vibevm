@@ -30,6 +30,7 @@ fn fixture() -> (tempfile::TempDir, CommitScreenState, Receiver<Job>) {
         OLD.replace("Legacy", "Strict").replace("10", "30"),
     )
     .unwrap();
+    vibe_wt::config::save_git_settings(&root.join(".git"), Some(CommitMode::Changelists)).unwrap();
     let (mut s, rx) = harness(&root);
     select(&mut s, FILE, None);
     s.focus = CommitFocus::Diff;

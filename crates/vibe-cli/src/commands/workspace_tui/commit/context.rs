@@ -5,6 +5,13 @@ impl CommitScreenState {
         let Some(s) = &self.snapshot else {
             return lang.tr("Loading…", "Загрузка…").into();
         };
+        if self.busy
+            && self
+                .busy_since
+                .is_some_and(|t| t.elapsed().as_millis() >= 150)
+        {
+            return lang.tr("Updating index…", "Обновление индекса…").into();
+        }
         let ascii = theme.tier() == Tier::T0;
         if self.focus == CommitFocus::Diff
             && let Some(n) = &self.narrow_notice
@@ -55,7 +62,19 @@ impl CommitScreenState {
             clean_text(s.context_place_label()),
             clean_text(s.repo.branch.as_deref().unwrap_or("HEAD"))
         );
-        let (mut full, mut short) = (base.clone(), base);
+        let mode = if self.staging() {
+            lang.tr("staging", "индекс")
+        } else {
+            lang.tr("changelists", "списки")
+        };
+        let prefix = if width <= 64 {
+            ""
+        } else {
+            lang.tr("mode: ", "режим: ")
+        };
+        let separator = if ascii { "|" } else { "·" };
+        let mut full = format!("{base} {separator} {prefix}{mode}");
+        let mut short = format!("{base} {separator} {mode}");
         if let Some(target) = &s.merge_target {
             let target = clean_text(target.strip_prefix("refs/heads/").unwrap_or(target));
             full += &format!(" · {} {target}", lang.tr("into", "в"));
@@ -137,7 +156,9 @@ impl CommitScreenState {
         use vibe_wt::git_client::ConflictOpKind::*;
         let c = &self.snapshot.as_ref()?.repo.conflicts;
         if c.in_progress.is_none() && c.entries.is_empty() {
-            return None;
+            let repo = &self.snapshot.as_ref()?.repo;
+            return (repo.branch.is_none() && repo.head_oid.is_some())
+                .then(|| l.tr("Detached HEAD", "Отсоединённый HEAD").into());
         }
         let name = match c.in_progress {
             Some(Merge) => l.tr("Merge in progress", "Слияние"),

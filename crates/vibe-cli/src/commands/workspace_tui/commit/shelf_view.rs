@@ -23,7 +23,10 @@ impl Command {
     pub(super) fn is_mutation(&self) -> bool {
         matches!(
             self,
-            Self::InspectPush
+            Self::ModeCounts
+                | Self::Stage(..)
+                | Self::SwitchMode(..)
+                | Self::InspectPush
                 | Self::RunPush(..)
                 | Self::RunFetch(_)
                 | Self::RunPull(..)
@@ -77,6 +80,7 @@ impl CommitScreenState {
     pub(super) fn shelf_rows(&self, rows: &mut Vec<Row>) {
         let Some(s) = &self.snapshot else { return };
         let row = |key: String, label: String, depth, paths, category| Row {
+            pair: DiffPair::HeadDisk,
             key,
             label,
             depth,
@@ -199,12 +203,18 @@ impl CommitScreenState {
         false
     }
     pub(super) fn run_shelf_command(&mut self, command: Command, selector: bool, lang: UiLang) {
+        if self.staging() && !matches!(command, Command::SaveConflict { .. }) {
+            return;
+        }
         if !self.refuse_mutation(selector, lang) {
             self.busy = true;
             self.enqueue(command);
         }
     }
     pub(super) fn request_shelve(&mut self, selector: bool, lang: UiLang) {
+        if self.staging() {
+            return;
+        }
         if !self.refuse_mutation(selector, lang) {
             self.overlay = Some(Overlay::ShelveTitle(String::new()));
         }

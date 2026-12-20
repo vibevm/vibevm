@@ -31,6 +31,7 @@ use ratatui_widgets::paragraph::Paragraph;
 use vibe_wt::git_client::ChangeKind;
 /// Shared immutable tree projection; draw resolves selection and status separately.
 pub(super) struct Row {
+    pub pair: super::DiffPair,
     pub key: String,
     pub label: String,
     pub depth: usize,
@@ -132,7 +133,7 @@ impl CommitScreenState {
             self.draw_overlay(areas[2].union(areas[3]), buf, theme, lang);
             return;
         }
-        let narrow = area.width < 64;
+        let narrow = area.width <= 64;
         let rows = std::cell::LazyCell::new(|| self.rows());
         if narrow || self.zoom && self.focus == CommitFocus::Diff {
             if self.focus == CommitFocus::Diff {
@@ -171,6 +172,15 @@ impl CommitScreenState {
             return;
         }
         let hint = match category {
+            Some(5 | 6 | 9 | 10) if self.staging() => {
+                lang.tr("Shelf: read only", "Полка: только просмотр").into()
+            }
+            Some(0 | 2..=4) if self.staging() => lang
+                .tr(
+                    "Space: stage/unstage · Enter: diff · Alt+I: mode",
+                    "Пробел: в индекс/из индекса · Enter: дифф · Alt+I: режим",
+                )
+                .into(),
             Some(8) => lang
                 .tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
                 .into(),

@@ -24,6 +24,12 @@ mod tests_w5a_tail;
 mod tests_w6b_remote;
 use modals::*;
 mod cache;
+mod pairs;
+mod selection;
+mod staging;
+use cache::{DiffKey, DiffPair};
+use vibe_wt::config::CommitMode;
+use vibe_wt::git_client::StageSelection;
 mod diff_actions;
 mod diff_data;
 mod diff_render;
@@ -36,6 +42,8 @@ mod message_buf;
 mod render;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_w1_staging;
 #[cfg(test)]
 mod tests_w2b;
 #[cfg(test)]
@@ -82,6 +90,7 @@ pub(crate) enum CommitGrouping {
     Module,
 }
 enum Overlay {
+    IndexRefusal(String, usize),
     RevertError(String),
     PushPreview(remote_modal::CommitPushModal),
     ConflictResolver(conflict_resolver::ConflictResolverModal),
@@ -124,6 +133,10 @@ pub(crate) struct CommitScreenState {
         std::cell::RefCell<Option<crate::commands::tree::tui::ui::system::modal::ModalLayout>>,
     diff: Option<LoadedDiff>,
     diff_path: Option<String>,
+    diff_key: Option<DiffKey>,
+    restore_row: Option<(String, DiffPair)>,
+    busy_since: Option<std::time::Instant>,
+    busy_visible: bool,
     reveal_secrets: bool,
     pub(super) diff_prefs: dv::DiffPrefs,
     zoom: bool,
@@ -167,6 +180,16 @@ impl CommitScreenState {
         self.ctrl_shift_k = confirmed;
     }
     fn request_rollback(&mut self, selector: bool, lang: UiLang) {
+        if self.staging() {
+            self.notice = Some(
+                lang.tr(
+                    "Switch to changelists to roll back files",
+                    "Для отката файлов переключитесь на списки",
+                )
+                .into(),
+            );
+            return;
+        }
         if self.refuse_mutation(selector, lang) {
             return;
         }
@@ -257,6 +280,8 @@ impl CommitScreenState {
             self.overlay = None;
             self.focus = CommitFocus::Tree;
         }
+        self.restore_row = None;
+        self.diff_key = None;
         self.requested = None;
         self.preview = None;
         if matches!(
@@ -289,6 +314,14 @@ impl CommitScreenState {
             .as_ref()
             .and_then(|w| w.rx.try_lock().ok()?.try_recv().ok());
         let Some(reply) = reply else {
+            if !self.busy_visible
+                && self
+                    .busy_since
+                    .is_some_and(|t| t.elapsed().as_millis() >= 150)
+            {
+                self.busy_visible = true;
+                return true;
+            }
             return false;
         };
         if reply.generation != self.generation {
@@ -335,9 +368,15 @@ impl CommitScreenState {
             return;
         }
         let path = self.current_path();
-        if !reveal && path == self.diff_path {
+        let key = self.current_diff_key();
+        if !reveal && path == self.diff_path && self.diff_key == key {
             return;
         }
+        if self.staging() {
+            self.raw_hunks.clear();
+            self.expanded_hunks.clear();
+        }
+        self.diff_key = key;
         self.diff_path = path.clone();
         self.diff = None;
         self.range_anchor = None;
@@ -360,6 +399,7 @@ impl CommitScreenState {
             })
             .and_then(|e| e.old_path.clone());
         self.enqueue(Command::LoadDiffAndHunks {
+            key: self.diff_key.clone(),
             rel_path,
             old_path,
             reveal_secrets: self.reveal_secrets,

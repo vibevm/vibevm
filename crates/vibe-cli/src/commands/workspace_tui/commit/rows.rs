@@ -30,26 +30,40 @@ impl CommitScreenState {
                 );
             }
         }
-        for list in &s.lists.lists {
-            self.group_rows(
-                &mut rows,
-                &format!("list:{}", list.id),
-                &list.name,
-                Some(&list.id),
-                list.paths.clone(),
-                if list.id == DEFAULT_CHANGELIST_ID {
-                    2
-                } else {
-                    3
-                },
-            );
+        if self.staging() {
+            for (key, category) in [("staged", 2), ("unstaged", 3)] {
+                let paths = s.stage_paths(category == 2, false);
+                if !paths.is_empty() {
+                    self.group_rows(&mut rows, key, "", None, paths, category);
+                }
+            }
+        } else {
+            for list in &s.lists.lists {
+                self.group_rows(
+                    &mut rows,
+                    &format!("list:{}", list.id),
+                    &list.name,
+                    Some(&list.id),
+                    list.paths.clone(),
+                    if list.id == DEFAULT_CHANGELIST_ID {
+                        2
+                    } else {
+                        3
+                    },
+                );
+            }
         }
+        let conflicts = conflict_paths(&s.repo);
         let paths = s
             .repo
             .changes
             .entries
             .iter()
-            .filter(|e| e.kind == ChangeKind::Untracked && !e.is_dir)
+            .filter(|e| {
+                e.kind == ChangeKind::Untracked
+                    && !e.is_dir
+                    && !conflicts.contains(e.rel_path.as_str())
+            })
             .map(|e| e.rel_path.clone())
             .collect::<Vec<_>>();
         if !paths.is_empty() {
@@ -69,13 +83,19 @@ impl CommitScreenState {
         mut paths: Vec<String>,
         category: u8,
     ) {
+        let pair = match (self.staging(), category) {
+            (true, 2) => DiffPair::HeadIndex,
+            (true, 3 | 4) => DiffPair::IndexDisk,
+            _ => DiffPair::HeadDisk,
+        };
         let filter = self.filter.to_lowercase();
         paths.retain(|p| p.to_lowercase().contains(&filter));
-        if matches!(category, 2 | 4) && paths.is_empty() {
+        if (matches!(category, 2 | 4) || self.staging() && category == 3) && paths.is_empty() {
             return;
         }
         paths.sort_by(|a, b| a.split('/').cmp(b.split('/')));
         rows.push(Row {
+            pair,
             key: key.into(),
             label: label.into(),
             depth: 0,
@@ -114,6 +134,7 @@ impl CommitScreenState {
                 let folder_key = format!("{key}/{folder}");
                 if let Some(paths) = folders.remove(&folder) {
                     rows.push(Row {
+                        pair,
                         key: folder_key.clone(),
                         label: parts[n - 1].into(),
                         depth: n,
@@ -141,6 +162,7 @@ impl CommitScreenState {
                     path.clone()
                 };
                 rows.push(Row {
+                    pair,
                     key: format!("{key}/{path}"),
                     label,
                     depth: depth + 1,

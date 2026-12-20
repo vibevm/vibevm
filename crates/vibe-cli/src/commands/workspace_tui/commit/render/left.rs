@@ -70,17 +70,24 @@ impl CommitScreenState {
             .take(inner.height.saturating_sub(1) as usize)
             .enumerate()
         {
-            let states: Vec<_> = row
-                .paths
-                .iter()
-                .map(|p| {
-                    self.raw_hunks.get(p).map_or_else(
-                        || self.selection.state_for(p, false),
-                        |h| self.selection.state_for_raw_hunks(p, h),
-                    )
-                })
-                .collect();
-            let check = if row.category == 7 {
+            let states: Vec<_> = if self.staging() {
+                vec![]
+            } else {
+                row.paths
+                    .iter()
+                    .map(|p| {
+                        self.raw_hunks.get(p).map_or_else(
+                            || self.selection.state_for(p, false),
+                            |h| self.selection.state_for_raw_hunks(p, h),
+                        )
+                    })
+                    .collect()
+            };
+            let check = if row.pair == super::super::DiffPair::HeadIndex {
+                "[x]"
+            } else if row.pair == super::super::DiffPair::IndexDisk {
+                "[ ]"
+            } else if row.category == 7 {
                 "[x]"
             } else if matches!(row.category, 1 | 5 | 6 | 8..=11) {
                 "   "
@@ -93,6 +100,9 @@ impl CommitScreenState {
             };
             let label = match row.category {
                 1 => lang.tr("Conflicts", "Конфликты"),
+                2 if self.staging() => lang.tr("Staged", "В индексе"),
+                3 if self.staging() => lang.tr("Unstaged", "Вне индекса"),
+                4 if self.staging() => lang.tr("Untracked", "Неотслеживаемые"),
                 2 => lang.tr("Changes", "Изменения"),
                 4 => lang.tr("Unversioned files", "Неотслеживаемые"),
                 5 => lang.tr("Shelf", "Полка"),
@@ -185,7 +195,7 @@ impl CommitScreenState {
             {
                 suffix.push_str(lang.tr(" · both modified", " · изменён с обеих сторон"));
             }
-            if row.category != 8 && entry.is_some_and(|e| e.staged_outside_vwt) {
+            if !self.staging() && row.category != 8 && entry.is_some_and(|e| e.staged_outside_vwt) {
                 suffix = lang.tr(" · partly staged", " · часть в индексе").into();
                 if Line::raw(format!("{prefix}{name}{suffix}")).width() > inner.width as usize {
                     suffix = lang.tr(" [P]", " [И]").into();

@@ -77,6 +77,7 @@ pub struct HunkCheckbox {
 pub struct LineCheckbox(pub bool);
 #[derive(Debug, Default, Clone)]
 pub struct SelectionOverlay {
+    pub stage: BTreeMap<usize, CheckState>,
     pub hunks: BTreeMap<usize, HunkCheckbox>,
     pub lines: BTreeMap<Coordinates, LineCheckbox>,
 }

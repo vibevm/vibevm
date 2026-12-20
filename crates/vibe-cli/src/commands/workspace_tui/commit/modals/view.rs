@@ -84,6 +84,12 @@ impl CommitScreenState {
                     "←/→: выбор · Enter: подтвердить · Esc: отмена",
                 ));
             }
+            Overlay::IndexRefusal(error, offset) => {
+                spec.title = l.tr("Index unchanged", "Индекс не изменён");
+                spec.blocks = vec![BlockContent::Warning(error)];
+                spec.buttons = vec![button(l.tr("OK", "Понятно"), false, true)];
+                scroll = *offset;
+            }
             Overlay::RevertError(error) => {
                 recovery = diff_data::recovery(error, l);
                 spec.title = l.tr("Revert cancelled", "Откат отменён");

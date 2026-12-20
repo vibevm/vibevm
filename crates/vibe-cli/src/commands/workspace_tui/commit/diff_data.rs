@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use vibe_wt::{WtEnv, WtResult, git_client as git};
 
 pub(crate) struct LoadedDiff {
+    pub key: Option<DiffKey>,
+    pub partial: BTreeSet<usize>,
     pub rel_path: String,
     pub is_secret_masked: bool,
     pub view: RefCell<dv::DiffViewState>,
@@ -14,6 +16,7 @@ pub(crate) struct LoadedDiff {
 
 pub(super) fn load(
     root: &Path,
+    key: Option<DiffKey>,
     rel_path: String,
     old: Option<String>,
     reveal: bool,
@@ -25,6 +28,8 @@ pub(super) fn load(
         let protected =
             |p: &str| vibe_wt::ops_trash::is_protected_secret_or_config_path(Path::new(p));
         let masked = !reveal && (protected(&rel_path) || old.as_deref().is_some_and(protected));
+        let pair = key.as_ref().map_or(DiffPair::HeadDisk, |k| k.pair);
+        let mut partial = BTreeSet::new();
         let mut bytes = Default::default();
         let mut raw_hunks = vec![];
         let source = if masked {
@@ -32,7 +37,7 @@ pub(super) fn load(
         } else {
             let repo = vibe_wt::RepoContext::discover(root)?;
             let snapshot = git::inspect_repo_snapshot(root)?;
-            let head = snapshot.head_oid.as_ref().map(|_| "HEAD");
+            let head = snapshot.head_oid.as_deref();
             let entry = snapshot
                 .changes
                 .entries
@@ -46,14 +51,7 @@ pub(super) fn load(
             if entry.is_some_and(|e| e.is_symlink || e.is_submodule) {
                 dv::DiffLimitState::Binary
             } else {
-                match git::inspect_raw_hunks_bounded(
-                    &repo,
-                    root,
-                    head,
-                    old.as_deref(),
-                    &rel_path,
-                    limit,
-                ) {
+                match pairs::read(pair, &repo, root, head, old.as_deref(), &rel_path, limit) {
                     Err(e) if e.to_string().contains("raw diff exceeds") => {
                         dv::DiffLimitState::TooLarge {
                             bytes: limit + 1,
@@ -63,6 +61,20 @@ pub(super) fn load(
                     }
                     Err(e) => return Err(e),
                     Ok((a, b, h)) => {
+                        if pair != DiffPair::HeadDisk
+                            && entry.is_some_and(|e| e.staged && e.unstaged)
+                        {
+                            partial = pairs::overlaps(
+                                pair,
+                                &repo,
+                                root,
+                                head,
+                                old.as_deref(),
+                                &rel_path,
+                                limit,
+                                &h,
+                            )?;
+                        }
                         let source = match (std::str::from_utf8(&a), std::str::from_utf8(&b)) {
                             (Ok(x), Ok(y)) if !x.contains('\0') && !y.contains('\0') => {
                                 dv::DiffDocument::compare(x, y, prefs.whitespace, show)
@@ -71,8 +83,9 @@ pub(super) fn load(
                         };
                         if matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
-                            if head.is_some()
-                                && entry.is_some_and(|e| e.kind != ChangeKind::Untracked)
+                            if pair != DiffPair::HeadDisk
+                                || head.is_some()
+                                    && entry.is_some_and(|e| e.kind != ChangeKind::Untracked)
                             {
                                 raw_hunks = h;
                             }
@@ -88,6 +101,8 @@ pub(super) fn load(
             Some(Path::new(&rel_path)),
         ));
         let diff = LoadedDiff {
+            key,
+            partial,
             rel_path: rel_path.clone(),
             is_secret_masked: masked,
             view,
@@ -237,6 +252,10 @@ impl CommitScreenState {
         let mut view = self.diff.as_ref().unwrap().view.borrow_mut();
         let Some(doc) = view.document() else { return };
         let mut overlay = dv::SelectionOverlay::default();
+        let staged = self
+            .diff_key
+            .as_ref()
+            .is_some_and(|k| k.pair == DiffPair::HeadIndex);
         let mut coords = BTreeMap::new();
         for h in hunks {
             for (i, line) in h.lines.iter().enumerate() {
@@ -244,7 +263,11 @@ impl CommitScreenState {
                 coords.insert(key, h.hunk_index);
                 overlay.lines.insert(
                     key,
-                    dv::LineCheckbox(self.line_selected(path, h.hunk_index, i)),
+                    dv::LineCheckbox(if self.staging() {
+                        staged
+                    } else {
+                        self.line_selected(path, h.hunk_index, i)
+                    }),
                 );
             }
         }
@@ -280,6 +303,17 @@ impl CommitScreenState {
             } else {
                 dv::CheckState::None
             };
+            if self.staging() {
+                let partial = &self.diff.as_ref().unwrap().partial;
+                overlay.stage.insert(
+                    i,
+                    if ids.iter().any(|idx| partial.contains(idx)) {
+                        dv::CheckState::Partial
+                    } else {
+                        state
+                    },
+                );
+            }
             overlay.hunks.insert(
                 i,
                 dv::HunkCheckbox {

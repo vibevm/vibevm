@@ -38,13 +38,13 @@ impl CommitScreenState {
             theme,
             buf,
         );
-        let mm = self.snapshot.as_ref().is_some_and(|s| {
-            s.repo
-                .changes
-                .entries
-                .iter()
-                .any(|e| Some(&e.rel_path) == self.diff_path.as_ref() && e.staged_outside_vwt)
-        });
+        let mm =
+            !self.staging()
+                && self.snapshot.as_ref().is_some_and(|s| {
+                    s.repo.changes.entries.iter().any(|e| {
+                        Some(&e.rel_path) == self.diff_path.as_ref() && e.staged_outside_vwt
+                    })
+                });
         let warning = lang.tr("Partly staged outside vwt. Unrelated staged edits are preserved; conflicting edits block the commit.", "Часть изменений проиндексирована вне vwt. Коммит сохранит другие правки в индексе и остановится при конфликте.");
         let warning_height = if mm {
             (Line::raw(warning).width() as u16 / inner.width.max(1) + 2).min(inner.height)
@@ -64,7 +64,13 @@ impl CommitScreenState {
         let mut area = areas[1];
         if !area.is_empty() {
             let label = crate::commands::tree::tui::ui::system::wrap::display(
-                lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
+                match self.diff_key.as_ref().map(|k| k.pair) {
+                    Some(DiffPair::HeadIndex) => lang.tr("HEAD → index", "HEAD → индекс"),
+                    Some(DiffPair::IndexDisk) => {
+                        lang.tr("index → working files", "индекс → рабочие файлы")
+                    }
+                    _ => lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
+                },
                 theme.tier(),
             );
             buf.set_stringn(area.x, area.y, label, area.width as usize, theme.dim());

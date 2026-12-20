@@ -25,6 +25,9 @@ pub(crate) enum Command {
     RunFetch(Arc<AtomicBool>),
     RunPull(PullMode, Arc<AtomicBool>),
     LoadSnapshot,
+    ModeCounts,
+    Stage(super::staging::StageRequest),
+    SwitchMode(super::CommitMode),
     LoadThreeWay {
         rel_path: String,
     },
@@ -73,6 +76,7 @@ pub(crate) enum Command {
         crate::commands::tg_i18n::UiLang,
     ),
     LoadDiffAndHunks {
+        key: Option<super::DiffKey>,
         prefs: super::dv::DiffPrefs,
         show: bool,
         rel_path: String,
@@ -83,6 +87,7 @@ pub(crate) enum Command {
         req_id: u64,
     },
     RunCommitExt {
+        exact: bool,
         selection: SelectionSet,
         known_paths: Vec<String>,
         opts: SelectiveCommitOptions,
@@ -130,7 +135,7 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
     use vibe_wt::shelf::*;
     if matches!(
         &command,
-        Command::RunCommitExt { .. }
+        Command::RunCommitExt { exact: false, .. }
             | Command::RunRollback { .. }
             | Command::Mutate { .. }
             | Command::RunShelveSelected { .. }
@@ -226,12 +231,24 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             &vibe_wt::WtEnv::from_process(),
         )
         .map(Reply::RolledBack),
+        Command::ModeCounts => super::staging::Counts::load(root).map(Reply::ModeCounts),
+        Command::Stage(request) => request.run(root),
+        Command::SwitchMode(mode) => {
+            let repo = RepoContext::discover(root)?;
+            if mode == super::CommitMode::Changelists {
+                let mut view = load(root)?.lists;
+                project_lists(&mut view)?;
+            }
+            vibe_wt::config::save_git_settings(&repo.git_common_dir, Some(mode))?;
+            Ok(Reply::Mutated)
+        }
         Command::LoadSnapshot => load(root).map(|s| Reply::Snapshot(Box::new(s))),
         Command::LoadDiff {
             rel_path,
             reveal_secrets,
         } => super::diff_data::load(
             root,
+            None,
             rel_path,
             None,
             reveal_secrets,
@@ -240,12 +257,22 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             true,
         ),
         Command::LoadDiffAndHunks {
+            key,
             rel_path,
             old_path,
             reveal_secrets,
             prefs,
             show,
-        } => super::diff_data::load(root, rel_path, old_path, reveal_secrets, prefs, show, false),
+        } => super::diff_data::load(
+            root,
+            key,
+            rel_path,
+            old_path,
+            reveal_secrets,
+            prefs,
+            show,
+            false,
+        ),
         Command::Partial(action, env, lang) => Ok(Reply::Partial(action.run(root, &env), lang)),
         Command::LoadAmendPreview { req_id } => vibe_wt::git::audit::without_preview_writes(|| {
             let repo = RepoContext::discover(root)?;
@@ -255,6 +282,7 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             })
         }),
         Command::RunCommitExt {
+            exact,
             selection,
             known_paths,
             opts,
@@ -275,8 +303,16 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
                     });
                 }
             }
-            commit_selected_changes_ext(root, &selection, &known_paths, &opts)
-                .map(Reply::CommittedExt)
+            commit(
+                root,
+                &selection,
+                &known_paths,
+                &CommitOptions {
+                    selective: opts,
+                    commit_exact_index: exact,
+                },
+            )
+            .map(Reply::CommittedExt)
         }
         Command::PreviewUndo { req_id } => vibe_wt::git::audit::without_preview_writes(|| {
             vibe_wt::run_undo(
