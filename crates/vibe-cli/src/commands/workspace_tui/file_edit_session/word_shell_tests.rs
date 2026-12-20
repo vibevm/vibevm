@@ -488,3 +488,14 @@ fn wide_ambiguous_chrome_uses_single_cell_glyphs() {
         }
     }
 }
+
+#[test]
+fn code_ruler_lock_precedes_collapsed_overview() {
+    let (_dir, mut app) = document(false, &"fn test() {}\n".repeat(80));
+    app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut b = Buffer::empty(area);
+    shell::draw(area, &mut b, &mut app);
+    assert_eq!(b[(78, 2)].symbol(), "◆");
+    assert_eq!(b[(79, 3)].symbol(), "┃");
+}

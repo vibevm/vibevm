@@ -283,6 +283,8 @@ pub(crate) fn plan_with_panels(
         let left = result.blame.map_or(inner.x, |b| inner.x + b.width + 1);
         if result.text.x.saturating_sub(left) >= gutter {
             let x = result.text.x - gutter;
+            // Restoring the numbered gutter also restores the code ruler geometry.
+            result.code = true;
             result.gutter = Rect::new(x, result.text.y, gutter, result.text.height);
             result.pad_left = 0;
             result.page.width = result.page.right() - x;
