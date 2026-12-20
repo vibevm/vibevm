@@ -10,7 +10,7 @@ use crate::commands::tree::tui::{
             ruler::{self, RulerAction},
             sheet::SheetSpec,
             shell::{Frame, ShellModal},
-            stats_modal::{DocumentStats, StatsModal},
+            stats_modal::StatsModal,
         },
         markdown_editor::MarkdownRequest,
     },
@@ -64,10 +64,10 @@ impl SessionEditor {
             },
         )
     }
-    fn stats_text(&self) -> String {
+    fn stats_rope(&self) -> &ropey::Rope {
         match self {
-            Markdown(e) => e.value(),
-            Source(e) => e.document().rope().to_string(),
+            Markdown(e) => e.shell_rope(),
+            Source(e) => e.document().rope(),
         }
     }
     fn selected(&self) -> Option<String> {
@@ -81,6 +81,20 @@ impl SessionEditor {
     }
 }
 impl FileEditSession {
+    fn stats(&mut self) -> DocumentStats {
+        let rev = self.editor.revision();
+        let mut stats = match self.cached_stats {
+            Some((v, stats)) if v == rev => stats,
+            _ => {
+                let stats = DocumentStats::from_chunks(self.editor.stats_rope().chunks());
+                self.cached_stats = Some((rev, stats));
+                stats
+            }
+        };
+        stats.selected_words = self.editor.selected().map(|s| s.unicode_words().count());
+        stats
+    }
+
     pub(in super::super) fn apply_prefs(&mut self, p: EditorPrefs, t: &Theme) {
         match &mut self.editor {
             Markdown(e) => e.apply_defaults(&p.page, p.column_width),
@@ -142,16 +156,9 @@ impl FileEditSession {
                 )
             }
         };
-        let rev = match &self.editor {
-            Markdown(e) => e.revision(),
-            Source(e) => e.revision(),
-        };
-        if self.words.is_none_or(|(v, _)| v != rev) {
-            let text = self.editor.stats_text();
-            self.words = Some((rev, DocumentStats::compute(&text, None).words));
-        }
-        let words = self.words.unwrap().1;
-        let selected_words = self.editor.selected().map(|s| s.unicode_words().count());
+        let stats = self.stats();
+        let words = stats.words;
+        let selected_words = stats.selected_words;
         let label = |id: &str, n| {
             let (group, id) = if n == 9 {
                 ("vibe.editor.shell", "ribbon.menu")
@@ -325,14 +332,16 @@ impl WorkspaceApp {
                         };
                     }
                     "file.stats" | "file.info" => {
-                        let text = s.editor.stats_text();
-                        let stats = DocumentStats::compute(&text, s.editor.selected().as_deref());
+                        let stats = s.stats();
                         s.shell.active_modal = Some(if id == "file.stats" {
                             ShellModal::Stats(StatsModal(stats))
                         } else {
                             ShellModal::FileInfo(
                                 stats,
-                                s.snapshot.map_or(text.len() as u64, |x| x.0),
+                                s.snapshot.map_or_else(
+                                    || s.editor.stats_rope().len_bytes() as u64,
+                                    |x| x.0,
+                                ),
                             )
                         })
                     }

@@ -11,6 +11,12 @@ pub(super) fn heading(text: &str) -> Option<usize> {
         && (body.len() == n || body[n..].starts_with([' ', '\t'])))
     .then_some(n)
 }
+pub(super) struct Outline {
+    sections: Vec<Section>,
+    nodes: std::cell::OnceCell<Vec<OutlineNode>>,
+    pub(super) blanks: Vec<Range<usize>>,
+    pub(super) tables: Vec<Range<usize>>,
+}
 struct Section {
     level: usize,
     lines: Range<usize>,
@@ -32,15 +38,45 @@ fn tree(items: &mut &[Section], parent: usize) -> Vec<OutlineNode> {
     nodes
 }
 impl MarkdownEditor {
-    fn sections(&self) -> Vec<Section> {
+    pub(super) fn document_outline(&self) -> &Outline {
+        self.cached_outline.get_or_init(|| self.build_outline())
+    }
+    fn build_outline(&self) -> Outline {
+        let mut blanks: Vec<Range<usize>> = Vec::new();
+        let mut tables = Vec::new();
+        let mut pipe_start = None;
         let mut sections: Vec<Section> = Vec::new();
         let mut open: Vec<usize> = Vec::new();
-        for row in 0..self.line_count() {
+        for (row, slice) in self.doc.rope().lines().enumerate() {
             if self.fences.block(row).is_some() {
+                pipe_start = None;
                 continue;
             }
-            let line = self.line_text(row);
-            let Some(level) = heading(&line) else {
+            let text = std::borrow::Cow::from(slice);
+            let line = text.trim_end_matches(['\r', '\n']);
+            if line.trim_matches([' ', '\t']).is_empty() {
+                if let Some(run) = blanks.last_mut()
+                    && run.end == row
+                {
+                    run.end += 1;
+                } else {
+                    blanks.push(row..row + 1);
+                }
+            }
+            if line.contains('|') && !super::table_ops::pipes(line).is_empty() {
+                let start = *pipe_start.get_or_insert(row);
+                if row == start + 1 && super::table_ops::table_header(&self.line_text(start), line)
+                {
+                    tables.push(start..row + 1);
+                } else if let Some(table) = tables.last_mut()
+                    && table.start == start
+                {
+                    table.end = row + 1;
+                }
+            } else {
+                pipe_start = None;
+            }
+            let Some(level) = heading(line) else {
                 continue;
             };
             while let Some(&i) = open.last()
@@ -63,18 +99,27 @@ impl MarkdownEditor {
                 title: title.to_owned(),
             });
         }
-        sections
+        Outline {
+            sections,
+            nodes: Default::default(),
+            tables,
+            blanks,
+        }
     }
     pub(super) fn section_tree(&self) -> Vec<OutlineNode> {
-        tree(&mut self.sections().as_slice(), 0)
+        let outline = self.document_outline();
+        outline
+            .nodes
+            .get_or_init(|| tree(&mut outline.sections.as_slice(), 0))
+            .clone()
     }
     pub(crate) fn current_heading_index(&self) -> Option<(usize, usize)> {
-        let sections = self.sections();
+        let sections = &self.document_outline().sections;
         let n = sections.partition_point(|h| h.lines.start <= self.cursor_row);
         (n != 0).then_some((n, sections.len()))
     }
     pub(super) fn section_action(&mut self, id: &str) -> bool {
-        let sections = self.sections();
+        let sections = &self.document_outline().sections;
         let Some(i) = sections
             .iter()
             .rposition(|h| h.lines.start <= self.cursor_row)

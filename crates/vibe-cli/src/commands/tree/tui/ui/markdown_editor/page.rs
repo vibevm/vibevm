@@ -155,6 +155,9 @@ impl MarkdownEditor {
             prose,
         )
     }
+    pub(crate) fn shell_rope(&self) -> &ropey::Rope {
+        self.doc.rope()
+    }
     pub(crate) fn shell_selection(&self) -> Option<String> {
         self.selection()
             .map(|_| self.doc.rope().slice(self.edit_range()).to_string())
@@ -439,21 +442,23 @@ impl EditorShellContribution for &MarkdownEditor {
                 );
             }
         }
-        let mut previous = None;
-        let mut guide = 0;
-        for row in 0..self.line_count().min(512) {
-            let line = self.line_text(row);
-            if !self.prose_line(row) || line.contains("://") {
-                previous = None;
-                continue;
+        if let Some(guide) = *self.cached_manual_wrap_col.get_or_init(|| {
+            let mut previous = None;
+            let mut guide = 0;
+            for row in 0..self.line_count().min(200) {
+                let line = self.line_text(row);
+                if !self.prose_line(row) || line.contains("://") {
+                    previous = None;
+                    continue;
+                }
+                if let Some(width) = previous {
+                    guide = guide.max(width);
+                }
+                previous = Some(line.trim_end().width());
             }
-            if let Some(width) = previous {
-                guide = guide.max(width);
-            }
-            previous = Some(line.trim_end().width());
-        }
-        if guide > 0 {
-            add(RulerMarkerKind::ManualWrap, guide, None);
+            (guide > 0).then_some(guide.min(u16::MAX as usize) as u16)
+        }) {
+            add(RulerMarkerKind::ManualWrap, usize::from(guide), None);
         }
         result
     }

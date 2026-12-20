@@ -8,6 +8,7 @@ use crate::commands::tree::tui::settings::ui_prefs::{EDITOR_MINIMAP_VISIBLE, set
 use crate::commands::tree::tui::ui::{
     MarkdownEditor, MarkdownEditorConfig,
     editor::{EditorPosition, EncodeError, EncodingInfo, Eol, NavLocation, encoding},
+    editor_chrome::stats_modal::DocumentStats,
 };
 pub(super) mod history;
 mod markdown_keys;
@@ -39,7 +40,7 @@ pub(super) struct FileEditSession {
     buttons: [Rect; 3],
     zen: Option<zen::EditorZenState>,
     shell: EditorShell,
-    words: Option<(u64, usize)>,
+    cached_stats: Option<(u64, DocumentStats)>,
     #[cfg(test)]
     test_paths: Option<crate::commands::prefs::LayerPaths>,
 }
@@ -115,7 +116,7 @@ impl FileEditSession {
             md_trailing_eol,
             zen: None,
             shell,
-            words: None,
+            cached_stats: None,
             #[cfg(test)]
             test_paths: None,
             prompt: None,

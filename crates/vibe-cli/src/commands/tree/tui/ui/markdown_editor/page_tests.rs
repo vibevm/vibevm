@@ -314,3 +314,30 @@ fn fences_have_fill_or_low_tier_edges() {
         }
     }
 }
+
+#[test]
+fn collapsed_blank_navigation_and_revision_caches() {
+    use super::super::editor_chrome::contribution::EditorShellContribution;
+    let mut e = editor(&format!("# First{}## Last", "\n".repeat(10_000)));
+    e.mode = Live;
+    e.set_viewport(80, 24);
+    assert_eq!(e.current_heading_index(), Some((1, 2)));
+    e.page_contribution().ruler_markers(Default::default());
+    let rev = e.revision();
+    e.page_vertical(true, 1);
+    if e.cursor_row == 1 {
+        e.page_vertical(true, 1);
+    }
+    assert_eq!(e.cursor_row, 10_000);
+    assert_eq!(e.current_heading_index(), Some((2, 2)));
+    assert_eq!(e.revision(), rev);
+    assert!(e.cached_manual_wrap_col.get().is_some());
+    e.apply_doc_edit(0..1, "a");
+    assert!(e.cached_outline.get().is_none());
+    assert!(e.cached_manual_wrap_col.get().is_none());
+    assert_eq!(e.document_outline().blanks.len(), 1);
+    assert_eq!(e.section_tree().len(), 1);
+    assert_eq!(e.section_tree()[0].label, "Last");
+    e.undo();
+    assert_eq!(e.section_tree()[0].label, "First");
+}

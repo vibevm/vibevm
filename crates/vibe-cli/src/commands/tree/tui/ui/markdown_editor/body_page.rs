@@ -140,46 +140,59 @@ impl MarkdownEditor {
             self.mode
         };
         let width = usize::from(self.viewport_width.cells.max(1));
-        let mut radius = steps + 3;
-        loop {
-            let start = self.cursor_row.saturating_sub(radius);
-            let end = (self.cursor_row + radius + 1).min(self.line_count());
-            let rows = self.page_rows(mode, width, &t, start..end);
-            let Some((x, y)) = caret(&rows, self.cursor_row, self.cursor_col) else {
-                return;
-            };
-            let goal = *self.desired_visual_x.get_or_insert(x);
-            let mut dest = if down {
-                (y + steps).min(rows.len() - 1)
-            } else {
-                y.saturating_sub(steps)
-            };
-            while rows[dest].virtual_gap
-                && (if down {
-                    dest + 1 < rows.len()
-                } else {
-                    dest > 0
-                })
-            {
-                if down {
-                    dest += 1;
-                } else {
-                    dest -= 1;
+        // Request a fixed number of logical neighbours, even across a
+        // collapsed run containing thousands of blank source lines.
+        let radius = steps + 3;
+        let mut range = self.cursor_row.saturating_sub(radius)
+            ..(self.cursor_row + radius + 1).min(self.line_count());
+        if mode == PreviewMode::Live {
+            let runs = &self.document_outline().blanks;
+            let i = runs.partition_point(|r| r.end <= self.cursor_row);
+            for run in runs[i..].iter().take(radius) {
+                if run.start >= range.end {
+                    break;
                 }
+                range.end =
+                    (range.end + run.end - run.start.max(self.cursor_row)).min(self.line_count());
             }
-            if (down && dest + 1 == rows.len() && end < self.line_count())
-                || (!down && dest == 0 && start > 0)
-            {
-                radius *= 2;
-                continue;
+            let j = runs.partition_point(|r| r.start <= self.cursor_row);
+            for run in runs[..j].iter().rev().take(radius) {
+                if run.end <= range.start {
+                    break;
+                }
+                range.start = range
+                    .start
+                    .saturating_sub(run.end.min(self.cursor_row) - run.start);
             }
-            if dest != y && !rows[dest].virtual_gap {
-                let row = &rows[dest];
-                self.cursor_row = row.source;
-                self.cursor_col = row.column(goal);
-                self.clamp_cursor();
-            }
+        }
+        let rows = self.page_rows(mode, width, &t, range);
+        let Some((x, y)) = caret(&rows, self.cursor_row, self.cursor_col) else {
             return;
+        };
+        let goal = *self.desired_visual_x.get_or_insert(x);
+        let mut dest = if down {
+            (y + steps).min(rows.len() - 1)
+        } else {
+            y.saturating_sub(steps)
+        };
+        while rows[dest].virtual_gap
+            && (if down {
+                dest + 1 < rows.len()
+            } else {
+                dest > 0
+            })
+        {
+            if down {
+                dest += 1;
+            } else {
+                dest -= 1;
+            }
+        }
+        if dest != y && !rows[dest].virtual_gap {
+            let row = &rows[dest];
+            self.cursor_row = row.source;
+            self.cursor_col = row.column(goal);
+            self.clamp_cursor();
         }
     }
     pub(super) fn page_pane(

@@ -36,6 +36,10 @@ fn separator(row: &[String]) -> bool {
             !s.is_empty() && s.bytes().all(|c| c == b'-')
         })
 }
+pub(super) fn table_header(header: &str, divider: &str) -> bool {
+    let divider = cells(divider);
+    separator(&divider) && cells(header).len() == divider.len()
+}
 struct Table {
     rows: Range<usize>,
     data: Vec<Vec<String>>,
@@ -110,7 +114,9 @@ impl MarkdownEditor {
         })
     }
     pub(super) fn in_table(&self) -> bool {
-        self.table().is_some()
+        let ranges = &self.document_outline().tables;
+        let i = ranges.partition_point(|r| r.end <= self.cursor_row);
+        ranges.get(i).is_some_and(|r| r.contains(&self.cursor_row))
     }
     pub(crate) fn insert_table(&mut self, rows: usize, cols: usize) -> bool {
         if self.mode == PreviewMode::Reading

@@ -20,16 +20,20 @@ pub(crate) struct DocumentStats {
 impl DocumentStats {
     /// A paragraph is a run of nonblank lines. Count visible graphemes, not
     /// CR/LF delimiters, so a change of EOL convention leaves both counts intact.
+    #[cfg(test)]
     pub fn compute(text: &str, selection: Option<&str>) -> Self {
-        let words = text.unicode_words().count();
-        let mut stats = Self {
-            words,
-            selected_words: selection.map(|s| s.unicode_words().count()),
-            reading_minutes: words.div_ceil(200),
-            ..Self::default()
-        };
+        let mut stats = Self::from_chunks([text]);
+        stats.selected_words = selection.map(|s| s.unicode_words().count());
+        stats
+    }
+
+    // A rope boundary may split a grapheme, word or CRLF. Carry only the
+    // unfinished line between chunks and segment complete lines together.
+    pub(crate) fn from_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut stats = Self::default();
         let mut in_paragraph = false;
-        for line in text.lines() {
+        let mut count = |line: &str| {
+            stats.words += line.unicode_words().count();
             stats.lines += 1;
             let nonblank = !line.trim().is_empty();
             stats.paragraphs += usize::from(nonblank && !in_paragraph);
@@ -38,7 +42,21 @@ impl DocumentStats {
                 stats.chars_with_spaces += 1;
                 stats.chars_without_spaces += usize::from(!ch.trim().is_empty());
             }
+        };
+        let mut pending = String::new();
+        for chunk in chunks {
+            for part in chunk.split_inclusive('\n') {
+                pending.push_str(part);
+                if let Some(line) = pending.strip_suffix('\n') {
+                    count(line.strip_suffix('\r').unwrap_or(line));
+                    pending.clear();
+                }
+            }
         }
+        if !pending.is_empty() {
+            count(&pending);
+        }
+        stats.reading_minutes = stats.words.div_ceil(200);
         stats
     }
 }
@@ -142,4 +160,20 @@ fn paint(
         hint_entries: vec![],
     };
     Modal::paint(area, &spec, theme, buf)
+}
+
+#[test]
+fn chunk_boundaries_do_not_split_words_graphemes_or_crlf() {
+    let text = "cafe\u{301} Привет\r\n\r\nlast word\n";
+    let expected = DocumentStats::compute(text, None);
+    assert_eq!(
+        (expected.words, expected.lines, expected.paragraphs),
+        (4, 3, 2)
+    );
+    for (i, _) in text.char_indices() {
+        assert_eq!(
+            DocumentStats::from_chunks([&text[..i], &text[i..]]),
+            expected
+        );
+    }
 }

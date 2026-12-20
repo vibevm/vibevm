@@ -316,25 +316,43 @@ impl MarkdownEditor {
             width,
         };
         let mut state = self.fences.fence_before(range.start);
-        let lines: Vec<_> = range
-            .clone()
-            .map(|n| {
-                let s = self.line_text(n);
-                let next = next_fence(state, &s);
-                let k = kind(&s, state.is_some() || next.is_some());
-                state = next;
-                (s, k)
-            })
-            .collect();
+        let mut lines = Vec::new();
+        let mut n = range.start;
+        let runs = if mode == PreviewMode::Live {
+            self.document_outline().blanks.as_slice()
+        } else {
+            &[]
+        };
+        let mut run = runs.partition_point(|r| r.end <= n);
+        while n < range.end {
+            let mut end = n + 1;
+            if let Some(blank) = runs.get(run)
+                && blank.start <= n
+            {
+                end = blank.end.min(range.end);
+                run += 1;
+            }
+            let source = if (n..end).contains(&self.cursor_row) {
+                self.cursor_row
+            } else {
+                n
+            };
+            let s = self.line_text(source);
+            let next = next_fence(state, &s);
+            let k = kind(&s, state.is_some() || next.is_some());
+            state = next;
+            lines.push((s, k, source));
+            n = end;
+        }
         let mut out = Vec::new();
         let spacing = self.page.prefs.spacing() > 0;
         let mut i = 0;
         let mut prev = Kind::Blank;
         let mut chain = Kind::Blank;
         while i < lines.len() {
-            let (s, k) = &lines[i];
+            let (s, k, n) = &lines[i];
             let k = *k;
-            let n = range.start + i;
+            let n = *n;
             let next = lines.get(i + 1).map_or(Kind::Blank, |l| l.1);
             if mode != PreviewMode::Source {
                 if k == Kind::Blank {
@@ -342,26 +360,18 @@ impl MarkdownEditor {
                     while end < lines.len() && lines[end].1 == Kind::Blank {
                         end += 1;
                     }
-                    let focused = mode == PreviewMode::Live
-                        && (n..range.start + end).contains(&self.cursor_row);
+                    let focused = mode == PreviewMode::Live && n == self.cursor_row;
                     if spacing
                         || focused
                         || (i == 0 && end == lines.len())
-                        || lines[i..end].iter().any(|(s, _)| !s.is_empty())
+                        || lines[i..end].iter().any(|(s, _, _)| !s.is_empty())
                     {
                         let source = if focused { self.cursor_row } else { n };
                         let mut line = Logical {
                             source,
                             ..Default::default()
                         };
-                        projector.append(
-                            &mut line,
-                            source,
-                            &lines[source - range.start].0,
-                            k,
-                            Kind::Blank,
-                            false,
-                        );
+                        projector.append(&mut line, source, s, k, Kind::Blank, false);
                         out.push(line);
                     }
                     i = end;
