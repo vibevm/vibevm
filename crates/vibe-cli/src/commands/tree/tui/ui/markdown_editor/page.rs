@@ -246,6 +246,16 @@ impl MarkdownEditor {
         }
         let p = &mut self.page;
         match (key.code, key.modifiers) {
+            (KeyCode::Left | KeyCode::Right, KeyModifiers::NONE)
+                if self.mode == PreviewMode::Reading =>
+            {
+                p.left = if key.code == KeyCode::Left {
+                    p.left.saturating_sub(4)
+                } else {
+                    p.left.saturating_add(4)
+                };
+                return true;
+            }
             (KeyCode::Char('z' | 'Z'), KeyModifiers::ALT)
             | (KeyCode::F(5), KeyModifiers::SHIFT) => {
                 p.prefs.soft_wrap = !p.prefs.soft_wrap;
@@ -337,8 +347,8 @@ impl MarkdownEditor {
         };
         if self.mode == PreviewMode::Split {
             let [a, b] = self.split_pages(body, prose);
-            self.page_pane(a, PreviewMode::Source, buf, t);
-            self.page_pane(b, PreviewMode::Reading, buf, t);
+            self.page_pane(a, PreviewMode::Source, buf, t, None);
+            self.page_pane(b, PreviewMode::Reading, buf, t, Some(body.right()));
         } else {
             let mut s = sheet::plan(body, prose);
             if self.mode == PreviewMode::Source {
@@ -354,7 +364,7 @@ impl MarkdownEditor {
                     s = sheet::plan(body, source);
                 }
             }
-            self.page_pane(s, self.mode, buf, t);
+            self.page_pane(s, self.mode, buf, t, Some(body.right()));
         }
         if search > 0 {
             let editable = self.mode != PreviewMode::Reading;

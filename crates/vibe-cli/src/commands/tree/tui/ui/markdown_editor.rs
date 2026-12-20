@@ -9,6 +9,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyMo
 use std::path::PathBuf;
 use vibe_registry::spot::markdown::TelegramReport;
 
+mod active;
 mod body;
 mod body_page;
 mod config;
@@ -48,6 +49,21 @@ mod visual_layout;
 mod w2_md_caveats_b_tests;
 mod width;
 pub use width::EditorWidthMode;
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct MarkdownActiveFlags {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub spoiler: bool,
+    pub code: bool,
+    pub bullet_list: bool,
+    pub numbered_list: bool,
+    pub task_list: bool,
+    pub quote: bool,
+    pub heading_level: u8,
+}
 
 /// Live, Split and Source are editable; Reading is a distraction-free preview.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -334,7 +350,7 @@ impl MarkdownEditor {
         self.preview_scroll = self.cursor_row;
     }
 
-    pub fn is_dirty(&self) -> bool {
+    pub(crate) fn is_dirty(&self) -> bool {
         self.dirty
     }
 

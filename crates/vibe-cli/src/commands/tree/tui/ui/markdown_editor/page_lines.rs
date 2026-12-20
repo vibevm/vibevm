@@ -1,4 +1,6 @@
 #![deny(unsafe_code)]
+#[path = "page_grid.rs"]
+mod grid;
 use super::super::editor_chrome::{
     glyphs::ChromeGlyphs,
     marks::{self, HardBreakKind, Mark},
@@ -19,6 +21,7 @@ enum Kind {
     Code,
     Rule,
     Table,
+    Cell,
 }
 fn kind(text: &str, code: bool) -> Kind {
     let s = text.trim_start_matches([' ', '\t']);
@@ -89,6 +92,8 @@ pub(super) struct Logical {
     pub last: usize,
     pub virtual_gap: bool,
     pub code: bool,
+    pub grid: bool,
+    pub label: Option<String>,
     pub prefix: String,
     pub units: Vec<Unit>,
     pub breaks: String,
@@ -147,8 +152,13 @@ impl Projector<'_> {
         let t = self.t;
         let source = self.mode == PreviewMode::Source;
         let reading = self.mode == PreviewMode::Reading;
-        let focused = !reading && number == e.cursor_row;
-        let level = e.page.prefs.special;
+        let cell = k == Kind::Cell;
+        let focused = !reading && !cell && number == e.cursor_row;
+        let level = if k == Kind::Blank && !source {
+            SpecialChars::Off
+        } else {
+            e.page.prefs.special
+        };
         let hard = marks::is_exact_markdown_hard_break(text, joins(k, next));
         let trailing = text.trim_end_matches(' ').chars().count();
         line.end = text.chars().count();
@@ -184,7 +194,7 @@ impl Projector<'_> {
         let input = &text[skip..];
         let cursor = focused.then(|| tokens::byte_at(input, e.cursor_col.saturating_sub(skip)));
         let code = k == Kind::Code;
-        let mut projection = if code {
+        let projection = if code {
             let mut p = tokens::Projection::new(input);
             p.literal(input, 0, input.len(), t.code());
             p
@@ -193,16 +203,8 @@ impl Projector<'_> {
             let reveal = input.chars().any(|ch| {
                 marks::is_bidi_control(ch) || matches!(Mark::of(ch), Some(Mark::Control(_)))
             });
-            tokens::project(input, cursor, source || reveal, t)
+            tokens::project(input, cursor, source || reveal || line.grid, t)
         };
-        if code && !source && !focused {
-            let fence = e.fences.fence_before(number);
-            if next_fence(fence, text) != fence {
-                let label = text.trim_start().trim_start_matches(['`', '~']).trim();
-                projection = tokens::Projection::new(label);
-                projection.literal(label, 0, label.len(), t.code());
-            }
-        }
         let mut runs = e
             .fence_syntax
             .runs_for_line(number)
@@ -244,7 +246,7 @@ impl Projector<'_> {
                 {
                     let mut ink = match m {
                         Mark::Bidi => t.bidi_warning_style(),
-                        Mark::TrailingSpace => t.trailing_space_style(),
+                        Mark::TrailingSpace if !reading && !e.zen => t.trailing_space_style(),
                         _ => t.page_mark(),
                     };
                     if glyph.reversed {
@@ -283,7 +285,9 @@ impl Projector<'_> {
         } else {
             Mark::ParagraphEnd
         };
-        if !(reading && hard.is_none() && joins(k, next))
+        if !cell
+            && !text.trim().is_empty()
+            && !(reading && hard.is_none() && joins(k, next))
             && end.visible(level, source)
             && let Some(glyph) = end.glyph(self.g)
         {
@@ -327,6 +331,12 @@ impl MarkdownEditor {
             mode,
             width,
         };
+        let tables = if mode == PreviewMode::Source {
+            &[][..]
+        } else {
+            self.document_outline().tables.as_slice()
+        };
+        let mut table = tables.partition_point(|r| r.end <= range.start);
         let mut state = self.fences.fence_before(range.start);
         let mut lines = Vec::new();
         let mut n = range.start;
@@ -351,7 +361,14 @@ impl MarkdownEditor {
             };
             let s = self.line_text(source);
             let next = next_fence(state, &s);
-            let k = kind(&s, state.is_some() || next.is_some());
+            while tables.get(table).is_some_and(|r| r.end <= source) {
+                table += 1;
+            }
+            let k = if tables.get(table).is_some_and(|r| r.contains(&source)) {
+                Kind::Table
+            } else {
+                kind(&s, state.is_some() || next.is_some())
+            };
             state = next;
             lines.push((s, k, source));
             n = end;
@@ -397,6 +414,47 @@ impl MarkdownEditor {
                         virtual_gap: true,
                         ..Default::default()
                     });
+                }
+            }
+            if k == Kind::Table
+                && let Some(table) = tables
+                    .get(tables.partition_point(|r| r.end <= n))
+                    .filter(|r| r.contains(&n))
+            {
+                let stop = i + (table.end - n).min(lines.len() - i);
+                projector.grid(&mut out, table, &lines[i..stop]);
+                i = stop;
+                prev = k;
+                chain = k;
+                continue;
+            }
+            if k == Kind::Code
+                && mode != PreviewMode::Source
+                && (mode == PreviewMode::Reading || n != self.cursor_row)
+            {
+                let fence = self.fences.fence_before(n);
+                if next_fence(fence, s) != fence
+                    && !s.chars().any(|c| {
+                        marks::is_bidi_control(c) || matches!(Mark::of(c), Some(Mark::Control(_)))
+                    })
+                {
+                    let label = s
+                        .trim_start()
+                        .trim_start_matches(['`', '~'])
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or_default();
+                    out.push(Logical {
+                        source: n,
+                        last: n,
+                        code: true,
+                        label: fence.is_none().then(|| label.to_string()),
+                        ..Default::default()
+                    });
+                    prev = k;
+                    chain = k;
+                    i += 1;
+                    continue;
                 }
             }
             let continuing = mode == PreviewMode::Reading

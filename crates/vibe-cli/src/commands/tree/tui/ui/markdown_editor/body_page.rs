@@ -21,6 +21,7 @@ struct Row {
     first: bool,
     virtual_gap: bool,
     code: bool,
+    grid: bool,
     ink: Vec<Ink>,
     cols: Vec<usize>,
     end: usize,
@@ -50,6 +51,7 @@ fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Them
             first: i == 0,
             virtual_gap: line.virtual_gap,
             code: line.code,
+            grid: line.grid,
             end: line.end,
             ..Default::default()
         };
@@ -121,11 +123,33 @@ impl MarkdownEditor {
         width: usize,
         t: &Theme,
         range: std::ops::Range<usize>,
+        navigating: bool,
     ) -> Vec<Row> {
         let mut rows = Vec::new();
-        for line in self.page_lines(mode, width, t, range) {
-            let wrap = self.page.prefs.soft_wrap || (mode == PreviewMode::Reading && !line.code);
+        let mut pending: Option<String> = None;
+        for mut line in self.page_lines(mode, width, t, range) {
+            let wrap = !line.grid
+                && (self.page.prefs.soft_wrap || (mode == PreviewMode::Reading && !line.code));
+            // Vertical movement must still be able to reveal an opening fence.
+            let label = if navigating { None } else { line.label.take() };
+            let first = rows.len();
             append(&mut rows, line, width, wrap, t);
+            if let Some(tag) = pending.take() {
+                let size = UnicodeWidthStr::width(tag.as_str());
+                let fits = size == 0
+                    || (rows.len() == first + 1 && rows[first].cols.len() + 2 + size <= width);
+                if fits {
+                    rows.remove(first - 1);
+                }
+                if size > 0 {
+                    rows[first - 1].ink.push(Ink {
+                        x: width.saturating_sub(size),
+                        text: tag,
+                        style: t.page_mark(),
+                    });
+                }
+            }
+            pending = label;
         }
         rows
     }
@@ -165,7 +189,7 @@ impl MarkdownEditor {
                     .saturating_sub(run.end.min(self.cursor_row) - run.start);
             }
         }
-        let rows = self.page_rows(mode, width, &t, range);
+        let rows = self.page_rows(mode, width, &t, range, true);
         let Some((x, y)) = caret(&rows, self.cursor_row, self.cursor_col) else {
             return;
         };
@@ -201,6 +225,7 @@ impl MarkdownEditor {
         mode: PreviewMode,
         buf: &mut Buffer,
         t: &Theme,
+        right: Option<u16>,
     ) {
         let area = plan.text;
         buf.set_style(plan.page, t.page());
@@ -235,7 +260,7 @@ impl MarkdownEditor {
             0..total
         };
         self.last_layout_lines += range.len();
-        let rows = self.page_rows(mode, w, t, range);
+        let rows = self.page_rows(mode, w, t, range, false);
         if rows.is_empty() {
             return;
         }
@@ -267,7 +292,7 @@ impl MarkdownEditor {
         if let Some((x, y)) = cursor {
             start = self.page.scroll.follow(start, y, h, rows.len(), off);
             if !self.page.scroll.suppress_scroll_until_key {
-                self.page.left = if p.soft_wrap {
+                self.page.left = if p.soft_wrap && !rows[y].grid {
                     0
                 } else {
                     scroll::follow_x(self.page.left, x, w, usize::from(p.scroll_off_h))
@@ -288,11 +313,23 @@ impl MarkdownEditor {
         } else if !follow {
             self.preview_scroll = saved;
         }
+        if reading && self.mode != PreviewMode::Split {
+            let max_left = rows
+                .iter()
+                .filter(|r| r.grid || r.code)
+                .map(|r| r.cols.len().saturating_sub(w))
+                .max()
+                .unwrap_or(0);
+            self.page.left = self.page.left.min(max_left);
+        }
         let g = ChromeGlyphs::for_config(t.tier(), p.shell.icons, false);
         let selection = self.selection();
         for (dy, r) in rows.iter().skip(start).take(h).enumerate() {
             let y = area.y + dy as u16;
-            let left = if reading && (!r.code || self.mode == PreviewMode::Split) {
+            let left = if !r.grid
+                && (reading && (!r.code || self.mode == PreviewMode::Split)
+                    || p.soft_wrap && !reading)
+            {
                 0
             } else {
                 self.page.left
@@ -358,13 +395,32 @@ impl MarkdownEditor {
                     }
                 }
             }
-            if !p.soft_wrap && (!reading || r.code) {
+            if r.grid || !p.soft_wrap && (!reading || r.code) {
                 if left > 0 && area.x > plan.page.x {
                     buf.set_stringn(area.x - 1, y, g.overflow_left, 1, t.page_mark());
                 }
                 if r.cols.len() > left + w && area.right() < plan.page.right() {
                     buf.set_stringn(area.right(), y, g.overflow_right, 1, t.page_mark());
                 }
+            }
+        }
+        if let Some(right) = right
+            && right > area.right()
+            && (rows.len() > h || bounded)
+        {
+            let x = plan.page.right().min(right - 1);
+            let (count, pos) = if bounded {
+                (total, saved)
+            } else {
+                (rows.len(), start)
+            };
+            let size = (h * h / count).max(1);
+            let offset = (h - size) * pos.min(count - h) / (count - h);
+            let glyph = if g.mono { "#" } else { "┃" };
+            let mut style = t.page_mark();
+            style.bg = t.canvas().bg;
+            for i in offset..offset + size {
+                buf.set_stringn(x, area.y + i as u16, glyph, 1, style);
             }
         }
         if let Some((x, y)) = cursor

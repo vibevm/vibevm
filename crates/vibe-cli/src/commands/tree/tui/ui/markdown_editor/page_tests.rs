@@ -210,7 +210,7 @@ fn marks_and_warning_layers() {
     assert!(row(&b, 2).contains("b\\↵"));
     assert_ne!(Some(b[(7, 1)].bg), t.trailing_space_style().bg);
     for y in [3, 4, 5, 8] {
-        assert_eq!(Some(b[(7, y)].bg), t.trailing_space_style().bg);
+        assert_ne!(Some(b[(7, y)].bg), t.trailing_space_style().bg);
     }
     assert_eq!(Some(b[(7, 7)].fg), t.bidi_warning_style().fg);
     assert!(row(&b, 7).contains("f⇄g¦¬"));
@@ -305,12 +305,12 @@ fn fences_have_fill_or_low_tier_edges() {
             Tier::T3 | Tier::T2 => {
                 assert!(!text.contains(['╭', '╮', '╰', '╯']));
                 assert_eq!(
-                    Some(b[(50, 4)].bg),
+                    Some(b[(50, 3)].bg),
                     Theme::new(PaletteName::Midnight, tier).code().bg
                 );
             }
             Tier::T1 => assert!(text.contains('╭')),
-            Tier::T0 => assert!(row(&b, 4).contains('|')),
+            Tier::T0 => assert!(row(&b, 3).contains('+') && row(&b, 3).contains("rs")),
         }
     }
 }
@@ -432,3 +432,6 @@ fn live_compact_enter_cleanup_preserves_typed_content() {
         }
     }
 }
+
+#[path = "sheet_tests.rs"]
+mod sheet_tests;

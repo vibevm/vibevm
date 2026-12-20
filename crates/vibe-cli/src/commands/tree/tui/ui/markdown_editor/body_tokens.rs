@@ -71,10 +71,15 @@ pub(in super::super) fn project(
     let ascii = theme.tier().uses_ascii_frames();
     let prefix = if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
         style = match hashes {
-            1 => SystemStyle(theme)
+            1 | 2 => SystemStyle(theme)
                 .heading()
-                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-            2 => SystemStyle(theme).heading(),
+                .add_modifier(Modifier::BOLD)
+                .remove_modifier(Modifier::UNDERLINED),
+            3 => theme
+                .text()
+                .fg(theme.editor_text_fg())
+                .add_modifier(Modifier::BOLD)
+                .remove_modifier(Modifier::UNDERLINED),
             _ => SystemStyle(theme).subtle().add_modifier(Modifier::BOLD),
         };
         Some((hashes + 1, ""))
@@ -124,6 +129,25 @@ pub(in super::super) fn project(
         0,
     );
     out
+}
+
+pub(in super::super) fn inline_pair(rest: &str) -> Option<(&str, usize)> {
+    let delimiter = if rest.starts_with('`') {
+        let n = rest.bytes().take_while(|c| *c == b'`').count();
+        &rest[..n]
+    } else {
+        ["**", "__", "~~", "||", "*", "_"]
+            .into_iter()
+            .find(|d| rest.starts_with(d))
+            .unwrap_or("")
+    };
+    if !delimiter.is_empty()
+        && let Some(n) = rest[delimiter.len()..].find(delimiter).filter(|n| *n > 0)
+    {
+        Some((delimiter, n))
+    } else {
+        None
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -197,18 +221,7 @@ fn inline(
             at = stop;
             continue;
         }
-        let delimiter = if rest.starts_with('`') {
-            let n = rest.bytes().take_while(|c| *c == b'`').count();
-            &rest[..n]
-        } else {
-            ["**", "__", "~~", "||", "*", "_"]
-                .into_iter()
-                .find(|d| rest.starts_with(d))
-                .unwrap_or("")
-        };
-        if !delimiter.is_empty()
-            && let Some(n) = rest[delimiter.len()..].find(delimiter).filter(|n| *n > 0)
-        {
+        if let Some((delimiter, n)) = inline_pair(rest) {
             let inside = at + delimiter.len();
             let close = inside + n;
             let stop = close + delimiter.len();
