@@ -367,7 +367,31 @@ pub(super) fn partial(
             "partial selection requires a regular text file",
         ));
     }
-    let attr = command(p, None, &["check-attr", "-z", "filter", "--", &e.rel_path])?;
+    check_filter(p, &e.rel_path)?;
+    let (a, raw, _) = inspect_raw_hunks(repo, p, old, e.old_path.as_deref(), &e.rel_path)?;
+    let tmp = tempfile::tempdir().map_err(|e| WtError::io(p, e))?;
+    let idx = tmp.path().join("canonical");
+    let output = super::commit_op::input(
+        p,
+        &idx,
+        &["hash-object", "-w", "--path", &e.rel_path, "--stdin"],
+        &raw,
+    )?;
+    if !output.status.success() {
+        return Err(commit_error(String::from_utf8_lossy(&output.stderr)));
+    }
+    let oid = super::commit_op::text(output.stdout)?;
+    let b = command(p, None, &["cat-file", "blob", &oid])?;
+    let hunks = canonical_hunks(repo, p, &a, &b)?;
+    if a.contains(&0) || b.contains(&0) {
+        return Err(commit_error("partial selection refuses binary content"));
+    }
+    synthesize_partial_bytes(&a, &b, &hunks, hs)
+}
+
+pub(super) fn check_filter(p: &Path, path: &str) -> WtResult<()> {
+    use super::commit_op::{command, commit_error};
+    let attr = command(p, None, &["check-attr", "-z", "filter", "--", path])?;
     let driver = attr
         .split(|b| *b == 0)
         .nth(2)
@@ -392,9 +416,5 @@ pub(super) fn partial(
             }
         }
     }
-    let (a, b, hunks) = inspect_raw_hunks(repo, p, old, e.old_path.as_deref(), &e.rel_path)?;
-    if a.contains(&0) || b.contains(&0) {
-        return Err(commit_error("partial selection refuses binary content"));
-    }
-    synthesize_partial_bytes(&a, &b, &hunks, hs)
+    Ok(())
 }

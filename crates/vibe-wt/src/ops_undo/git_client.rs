@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -81,6 +82,17 @@ pub(super) fn undo_git_client(
     if repo.git_checked(worktree_path, &["rev-parse", "HEAD^{commit}"])? != *after_oid {
         return Err(err("HEAD drifted after the recorded commit"));
     }
+    let restore = crate::git_client::undo_index::Restore::prepare(
+        &repo.git_common_dir,
+        worktree_path,
+        &e.op_id,
+        after_oid,
+        before_oid.as_deref(),
+        branch.as_deref(),
+        dry,
+    )?;
+    let store = family::FamilyStore::new(&repo.git_common_dir);
+    let doc = store.read()?;
     if dry {
         return Ok(());
     }
@@ -93,41 +105,41 @@ pub(super) fn undo_git_client(
         }
         repo.git_checked(worktree_path, &["update-ref", "-d", reference, after_oid])?;
     }
-    let store = family::FamilyStore::new(&repo.git_common_dir);
-    let doc = store.read()?;
-    if doc
-        .places
-        .values()
-        .any(|p| Path::new(&p.path) == worktree_path)
-    {
-        if let Err(error) = store.change(|doc| {
-            for place in doc
-                .places
-                .values_mut()
-                .filter(|p| Path::new(&p.path) == worktree_path)
-            {
-                place.head_cursor = Some(family::HeadCursor {
-                    head_oid: before_oid.clone(),
-                    attached_branch: branch
-                        .as_deref()
-                        .map(|b| family::display_branch_name(b).to_owned()),
-                    reflog_tip_entry: None,
-                });
+    let publish = (|| {
+        if doc
+            .places
+            .values()
+            .any(|p| Path::new(&p.path) == worktree_path)
+        {
+            publish(
+                &repo.git_common_dir,
+                worktree_path,
+                before_oid.as_deref().unwrap_or_default(),
+                branch.as_deref(),
+            )?;
+        }
+        restore.publish(worktree_path)
+    })();
+    if let Err(error) = publish {
+        let zero = "0".repeat(after_oid.len());
+        repo.git_checked(
+            worktree_path,
+            &[
+                "update-ref",
+                reference,
+                after_oid,
+                before_oid.as_deref().unwrap_or(&zero),
+            ],
+        )?;
+        store.change(|d| {
+            for (id, place) in &doc.places {
+                if Path::new(&place.path) == worktree_path {
+                    d.places.insert(id.clone(), place.clone());
+                }
             }
             Ok(())
-        }) {
-            let zero = "0".repeat(after_oid.len());
-            repo.git_checked(
-                worktree_path,
-                &[
-                    "update-ref",
-                    reference,
-                    after_oid,
-                    before_oid.as_deref().unwrap_or(&zero),
-                ],
-            )?;
-            return Err(error);
-        }
+        })?;
+        return Err(error);
     }
     Ok(())
 }

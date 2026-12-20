@@ -4,11 +4,7 @@ specmark::scope!(
 );
 use super::*;
 use crate::{git::audit::without_preview_writes, ops_journal::*};
-use std::{
-    fs,
-    io::Write,
-    process::{Command, Stdio},
-};
+use std::fs;
 
 /// Commit policy; hooks run by default.
 /// ```
@@ -54,6 +50,7 @@ pub struct SelectiveCommitExtReport {
     pub amended: bool,
     pub dry_run: bool,
     pub hook_output: String,
+    pub index_merge: Option<IndexMergeReport>,
 }
 /// Local evidence that controls amend permission; no remote fetch is performed.
 /// ```
@@ -87,9 +84,16 @@ pub(super) fn commit_error(reason: impl ToString) -> WtError {
     }
 }
 pub(super) fn command(p: &Path, index: Option<&Path>, args: &[&str]) -> WtResult<Vec<u8>> {
-    let env = index
+    let mut env = index
         .map(|i| vec![("GIT_INDEX_FILE", i.as_os_str())])
         .unwrap_or_default();
+    let preview = odb();
+    if let Some((dir, alt)) = &preview {
+        env.extend([
+            ("GIT_OBJECT_DIRECTORY", dir.as_os_str()),
+            ("GIT_ALTERNATE_OBJECT_DIRECTORIES", alt.as_os_str()),
+        ]);
+    }
     let mut full = vec!["--no-optional-locks", "--literal-pathspecs"];
     full.extend_from_slice(args);
     let out = crate::run_git(p, &full, &env, None)?;
@@ -102,52 +106,7 @@ pub(super) fn command(p: &Path, index: Option<&Path>, args: &[&str]) -> WtResult
 pub(super) fn text(b: Vec<u8>) -> WtResult<String> {
     Ok(String::from_utf8(b).map_err(commit_error)?.trim().into())
 }
-// The writer runs alongside wait_with_output's concurrent stdout/stderr drains.
-pub(super) fn input(
-    p: &Path,
-    index: &Path,
-    args: &[&str],
-    bytes: &[u8],
-) -> WtResult<std::process::Output> {
-    let mut cmd = Command::new("git");
-    for var in crate::git::INHERITED_GIT_PATH_VARS {
-        cmd.env_remove(var);
-    }
-    cmd.current_dir(p)
-        .env("GIT_INDEX_FILE", index)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .arg("--literal-pathspecs");
-    for (key, fallback) in [("user.name", "vwt"), ("user.email", "vwt@localhost")] {
-        let out = crate::run_git(p, &["config", "--get", key], &[], None)?;
-        if out.status_code == Some(1) {
-            cmd.args(["-c", &format!("{key}={fallback}")]);
-        } else if !out.success {
-            return Err(commit_error(String::from_utf8_lossy(&out.stderr)));
-        }
-    }
-    let mut child = cmd
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| WtError::io(p, e))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| commit_error("missing stdin"))?;
-    std::thread::scope(|s| {
-        let writer = s.spawn(move || stdin.write_all(bytes));
-        let output = child.wait_with_output().map_err(|e| WtError::io(p, e))?;
-        let written = writer
-            .join()
-            .map_err(|_| commit_error("stdin writer panicked"))?;
-        if output.status.success() {
-            written.map_err(|e| WtError::io(p, e))?;
-        }
-        Ok(output)
-    })
-}
+pub(super) use commit_support::input;
 /// Commit selected raw changes with an isolated hook-visible index.
 /// ```
 /// let _ = vibe_wt::git_client::commit_selected_changes_ext;
@@ -178,11 +137,53 @@ pub fn commit_selected_changes_ext_with_failpoint(
     opts: &SelectiveCommitOptions,
     fp: CommitExtFailpoint,
 ) -> WtResult<SelectiveCommitExtReport> {
+    execute(worktree_root, selection, known_paths, opts, false, fp)
+}
+#[derive(Clone, Debug)]
+pub struct CommitOptions {
+    pub selective: SelectiveCommitOptions,
+    pub commit_exact_index: bool,
+}
+impl CommitOptions {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            selective: SelectiveCommitOptions::new(message),
+            commit_exact_index: true,
+        }
+    }
+}
+pub type CommitReport = SelectiveCommitExtReport;
+pub fn commit(
+    root: &Path,
+    selection: &SelectionSet,
+    known_paths: &[String],
+    opts: &CommitOptions,
+) -> WtResult<CommitReport> {
+    execute(
+        root,
+        selection,
+        known_paths,
+        &opts.selective,
+        opts.commit_exact_index,
+        CommitExtFailpoint::None,
+    )
+}
+fn execute(
+    worktree_root: &Path,
+    selection: &SelectionSet,
+    known_paths: &[String],
+    opts: &SelectiveCommitOptions,
+    exact: bool,
+    fp: CommitExtFailpoint,
+) -> WtResult<CommitReport> {
     if opts.message.trim().is_empty() {
         return Err(commit_error("empty commit message"));
     }
     let paths = selection.resolve_selected_paths(known_paths);
-    if paths.is_empty() && !opts.amend {
+    if exact && !paths.is_empty() {
+        return Err(commit_error("exact index cannot include selectors"));
+    }
+    if paths.is_empty() && !opts.amend && !exact {
         return Err(commit_error("no selected leaf paths"));
     }
     let repo = without_preview_writes(|| RepoContext::discover(worktree_root))?;
@@ -197,12 +198,33 @@ pub fn commit_selected_changes_ext_with_failpoint(
             "wait for worktree release",
         )?)
     };
+    let _gate = (!opts.dry_run)
+        .then(|| crate::ops_promote::journal::lease(common))
+        .transpose()?;
+    let _lists = (!opts.dry_run)
+        .then(|| changelist_io::acquire(&common.join("vwt")))
+        .transpose()?;
+    let mut guard = staging_op::IndexGuard::acquire(&p, opts.dry_run)?;
+    let temp = tempfile::tempdir().map_err(|e| WtError::io(&p, e))?;
+    let _preview = opts
+        .dry_run
+        .then(|| PreviewObjects::enter(common, temp.path()))
+        .transpose()?;
+    let branch =
+        without_preview_writes(|| optional_git(&repo, &p, &["symbolic-ref", "-q", "HEAD"]))?;
     let inspect = || {
         if opts.dry_run {
             crate::lease::ensure_unleased_strict_readonly(common, &p, "wait for worktree release")?;
         }
         let old = optional_git(&repo, &p, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        let admin = crate::ops_remove::gates::resolve_worktree_git_dir(&repo, &p)?;
+        if let Some(op) = crate::ops_remove::gates::git_operation_in_progress(&admin) {
+            return Err(commit_error(format!("finish {op} before committing")));
+        }
         let children = preflight(&repo, &p, opts)?;
+        if paths.is_empty() {
+            return Ok((old, children, vec![]));
+        }
         let tree = ChangeTree::inspect(&repo, &p)?;
         let mut prepared = vec![];
         for path in &paths {
@@ -238,91 +260,150 @@ pub fn commit_selected_changes_ext_with_failpoint(
         amended: opts.amend,
         dry_run: opts.dry_run,
         hook_output: String::new(),
+        index_merge: None,
     };
+    let ci = temp.path().join("commit.index");
+    let next = temp.path().join("next");
+    guard.copy(&p, &next)?;
+    let old_tree = staging_op::tree(&p, &next)?;
+    let mut renames = vec![];
+    if exact {
+        guard.copy(&p, &ci)?;
+    } else {
+        command(
+            &p,
+            Some(&ci),
+            &["read-tree", old.as_deref().unwrap_or("--empty")],
+        )?;
+
+        for (e, bytes) in prepared {
+            if let Some(old_path) = e.old_path {
+                command(
+                    &p,
+                    Some(&ci),
+                    &["update-index", "--force-remove", "--", &old_path],
+                )?;
+                renames.push((old_path.clone(), e.rel_path.clone()));
+                report.committed_paths.push(old_path);
+            }
+            if let Some(bytes) = bytes {
+                let output = input(&p, &ci, &["hash-object", "-w", "--stdin"], &bytes)?;
+                if !output.status.success() {
+                    return Err(commit_error(String::from_utf8_lossy(&output.stderr)));
+                }
+                let oid = text(output.stdout)?;
+                let mode = e.old_mode.or(e.new_mode).unwrap_or(0o100644);
+                command(
+                    &p,
+                    Some(&ci),
+                    &[
+                        "update-index",
+                        "--add",
+                        "--cacheinfo",
+                        &format!("{mode:o},{oid},{}", e.rel_path),
+                    ],
+                )?;
+            } else if e.is_submodule && e.kind != ChangeKind::Deleted {
+                let oid = text(command(
+                    &safe_path(&p, &e.rel_path)?,
+                    None,
+                    &["rev-parse", "HEAD^{commit}"],
+                )?)?;
+                command(
+                    &p,
+                    Some(&ci),
+                    &[
+                        "update-index",
+                        "--add",
+                        "--cacheinfo",
+                        &format!("160000,{oid},{}", e.rel_path),
+                    ],
+                )?;
+            } else if e.kind == ChangeKind::Deleted {
+                command(
+                    &p,
+                    Some(&ci),
+                    &["update-index", "--force-remove", "--", &e.rel_path],
+                )?;
+            } else {
+                command(&p, Some(&ci), &["add", "-A", "--", &e.rel_path])?;
+            }
+        }
+    }
+    let candidate = staging_op::tree(&p, &ci)?;
+    let base = if let Some(h) = &old {
+        text(command(&p, None, &["rev-parse", &format!("{h}^{{tree}}")])?)?
+    } else {
+        let empty = temp.path().join("empty");
+        command(&p, Some(&empty), &["read-tree", "--empty"])?;
+        staging_op::tree(&p, &empty)?
+    };
+    if base == candidate && !opts.amend {
+        return Err(commit_error("empty commit delta"));
+    }
+    if exact {
+        report.committed_paths = String::from_utf8(command(
+            &p,
+            None,
+            &[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                &base,
+                &candidate,
+            ],
+        )?)
+        .map_err(commit_error)?
+        .split_terminator(char::from(0))
+        .map(str::to_owned)
+        .collect();
+    }
+    // A staged pure rename is the base at its new name, not a second addition.
+    for (from, to) in renames {
+        if let Some(h) = &old {
+            let base_idx = temp.path().join("rename-base");
+            command(&p, Some(&base_idx), &["read-tree", h])?;
+            if staging_op::read_entry(&p, &next, &from)?.is_none()
+                && staging_op::read_entry(&p, &next, &to)?
+                    == staging_op::read_entry(&p, &base_idx, &from)?
+            {
+                staging_op::write_entry(&p, &next, &to, None)?;
+            }
+        }
+    }
+    let merge = index_merge::merge(&repo, old.as_deref(), &candidate, &next)?;
+    if !merge.conflicts.is_empty() {
+        return Err(WtError::IndexMergeConflict {
+            report: Box::new(merge),
+        });
+    }
+    report.index_merge = Some(merge);
+    guard.verify()?;
     if opts.dry_run {
         return Ok(report);
     }
-    let branch = optional_git(&repo, &p, &["symbolic-ref", "-q", "HEAD"])?;
-    let index = p.join(text(command(
+    let new = create_candidate(
         &p,
-        None,
-        &["rev-parse", "--git-path", "index"],
-    )?)?);
-    let lock_path = index.with_file_name("index.lock");
-    let mut lock_file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&lock_path)
-        .map_err(|e| WtError::io(&lock_path, e))?;
-    let mut lock = CommitIndexLock {
-        path: lock_path.clone(),
-        owned: true,
-    };
-    let prior_index = match fs::read(&index) {
-        Ok(b) => Some(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(WtError::io(&index, e)),
-    };
-    let temp = tempfile::tempdir().map_err(|e| WtError::io(&p, e))?;
-    let ci = temp.path().join("commit.index");
-    command(
-        &p,
-        Some(&ci),
-        &["read-tree", old.as_deref().unwrap_or("--empty")],
+        &ci,
+        opts,
+        old.as_deref(),
+        &candidate,
+        &mut report.hook_output,
     )?;
-    let mut entries = paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
-    for (e, bytes) in prepared {
-        if let Some(old_path) = e.old_path {
-            command(
-                &p,
-                Some(&ci),
-                &["update-index", "--force-remove", "--", &old_path],
-            )?;
-            entries.push(old_path);
-        }
-        if let Some(bytes) = bytes {
-            let output = input(&p, &ci, &["hash-object", "-w", "--stdin"], &bytes)?;
-            if !output.status.success() {
-                return Err(commit_error(String::from_utf8_lossy(&output.stderr)));
-            }
-            let oid = text(output.stdout)?;
-            let mode = e.new_mode.or(e.old_mode).unwrap_or(0o100644);
-            command(
-                &p,
-                Some(&ci),
-                &[
-                    "update-index",
-                    "--add",
-                    "--cacheinfo",
-                    &format!("{mode:o},{oid},{}", e.rel_path),
-                ],
-            )?;
-        } else if e.is_submodule && e.kind != ChangeKind::Deleted {
-            let oid = text(command(
-                &safe_path(&p, &e.rel_path)?,
-                None,
-                &["rev-parse", "HEAD^{commit}"],
-            )?)?;
-            command(
-                &p,
-                Some(&ci),
-                &[
-                    "update-index",
-                    "--add",
-                    "--cacheinfo",
-                    &format!("160000,{oid},{}", e.rel_path),
-                ],
-            )?;
-        } else if e.kind == ChangeKind::Deleted {
-            command(
-                &p,
-                Some(&ci),
-                &["update-index", "--force-remove", "--", &e.rel_path],
-            )?;
-        } else {
-            command(&p, Some(&ci), &["add", "-A", "--", &e.rel_path])?;
-        }
+    let prior_index = guard.prior.clone();
+    let bytes = if staging_op::tree(&p, &next)? == old_tree && prior_index.is_some() {
+        prior_index.clone().unwrap_or_default()
+    } else {
+        fs::read(&next).map_err(|e| WtError::io(&next, e))?
+    };
+    guard.prepare(&bytes)?;
+    if prior_index.as_ref() == Some(&bytes)
+        && let Some(time) = guard.modified()?
+    {
+        guard.set_modified(time)?;
     }
+    let prepared_index = Some(bytes);
     let _reservation = writers::InFlightBackupScope::enter(common)?;
     if opts.amend {
         report.backup_ref = Some(backup_refs::create_unified_backup_ref_at_common(
@@ -334,65 +415,45 @@ pub fn commit_selected_changes_ext_with_failpoint(
     }
     let op_id = next_op_id();
     let prior_family = CommitFamilySnapshot::capture(common, &p, &children)?;
-    let mut args = vec!["commit", "-F", "-"];
-    if opts.amend {
-        args.extend(["--amend", "--allow-empty"]);
+    guard.verify()?;
+    if branch != optional_git(&repo, &p, &["symbolic-ref", "-q", "HEAD"])? {
+        return Err(commit_error("HEAD attachment drift"));
     }
-    if !opts.run_hooks {
-        args.push("--no-verify");
+    let snapshot = undo_index::save(
+        &repo,
+        &p,
+        &op_id,
+        &next,
+        &old_tree,
+        &guard,
+        &new,
+        old.as_deref(),
+        branch.as_deref(),
+    )?;
+    let reference = branch.as_deref().unwrap_or("HEAD");
+    let zero = "0".repeat(new.len());
+    if let Err(e) = command(
+        &p,
+        None,
+        &[
+            "update-ref",
+            "-m",
+            &format!(
+                "commit: {}",
+                opts.message.lines().next().unwrap_or_default()
+            ),
+            reference,
+            &new,
+            old.as_deref().unwrap_or(&zero),
+        ],
+    ) {
+        snapshot.retire(&p);
+        return Err(e);
     }
-    let output = input(&p, &ci, &args, opts.message.as_bytes());
-    let outcome = match output {
-        Ok(out) => {
-            report.hook_output = format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            if out.status.success() {
-                Ok(())
-            } else {
-                Err(commit_error(format!(
-                    "commit hook failed:\n{}",
-                    report.hook_output
-                )))
-            }
-        }
-        Err(e) => Err(e),
-    };
-    let observed = optional_git(&repo, &p, &["rev-parse", "--verify", "HEAD^{commit}"])?;
-    if observed == old {
-        if let Some(b) = &report.backup_ref {
-            command(&p, None, &["update-ref", "-d", b])?;
-        }
-        return Err(outcome
-            .err()
-            .unwrap_or_else(|| commit_error("commit did not advance HEAD")));
-    }
-    let new = observed.ok_or_else(|| commit_error("HEAD disappeared during commit"))?;
-    let next = temp.path().join("next_real.index");
-    let mut prepared_index = None;
     let publish = (|| {
-        outcome?;
         if fp == CommitExtFailpoint::AfterHeadBeforeFamily {
             return Err(commit_error("injected after HEAD"));
         }
-        if let Some(bytes) = &prior_index {
-            fs::write(&next, bytes).map_err(|e| WtError::io(&next, e))?;
-        } else {
-            command(&p, Some(&next), &["read-tree", "--empty"])?;
-        }
-        let mut reset = vec!["reset", "--mixed", &new, "--"];
-        reset.extend(entries.iter().map(String::as_str));
-        if !entries.is_empty() {
-            command(&p, Some(&next), &reset)?;
-        }
-        let bytes = fs::read(&next).map_err(|e| WtError::io(&next, e))?;
-        prepared_index = Some(bytes.clone());
-        lock_file
-            .write_all(&bytes)
-            .and_then(|_| lock_file.sync_all())
-            .map_err(|e| WtError::io(&lock_path, e))?;
         prior_family.publish(common, &new, branch.as_deref())?;
         if fp == CommitExtFailpoint::AfterFamilyBeforeJournal {
             return Err(commit_error("injected after family"));
@@ -425,11 +486,11 @@ pub fn commit_selected_changes_ext_with_failpoint(
         ) {
             return Err(commit_error("injected final rename failure"));
         }
-        fs::rename(&lock_path, &index).map_err(|e| WtError::io(&index, e))?;
-        lock.owned = false;
+        guard.publish(true)?;
         Ok(())
     })();
     if let Err(error) = publish {
+        snapshot.retire(&p);
         return Err(compensate_commit(
             &repo,
             &p,
@@ -445,6 +506,29 @@ pub fn commit_selected_changes_ext_with_failpoint(
             fp,
             error,
         ));
+    }
+    if opts.run_hooks {
+        let _ = input(
+            &p,
+            &ci,
+            &["hook", "run", "--ignore-missing", "post-commit"],
+            &[],
+        );
+        if opts.amend {
+            let _ = input(
+                &p,
+                &ci,
+                &[
+                    "hook",
+                    "run",
+                    "--ignore-missing",
+                    "post-rewrite",
+                    "--",
+                    "amend",
+                ],
+                format!("{} {new}\n", old.as_deref().unwrap_or_default()).as_bytes(),
+            );
+        }
     }
     report.commit_oid = Some(new);
     report.op_id = Some(op_id);

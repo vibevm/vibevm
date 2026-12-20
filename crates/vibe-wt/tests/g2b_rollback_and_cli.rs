@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -245,6 +246,11 @@ fn g2b_recovery_boundaries_preserve_inverse_and_retire_compensated_journal() {
         assert_eq!(fs::read(p.join("b")).unwrap(), b"work b");
         assert_eq!(git(p, &["ls-files", "--stage"]), index);
         if !recovery {
+            let refused = run(p, &["undo"]);
+            assert!(!refused.status.success());
+            assert!(String::from_utf8_lossy(&refused.stderr).contains("index drifted"));
+            assert_eq!(git(p, &["ls-files", "--stage"]), index);
+            git(p, &["reset", "HEAD", "--", "b"]);
             cli(p, &["undo"]);
             assert_eq!(git(p, &["rev-parse", "HEAD"]), head);
         }

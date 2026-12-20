@@ -32,6 +32,10 @@ pub type WtResult<T> = Result<T, WtError>;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtError {
+    #[error("index merge conflict: {report}")]
+    IndexMergeConflict {
+        report: Box<crate::git_client::IndexMergeReport>,
+    },
     #[error("Git index is locked at {path}; wait for the other Git operation to finish")]
     GitIndexLocked { path: PathBuf },
     /// A cooperating process holds the permanent worktree lock.
@@ -353,6 +357,7 @@ impl WtError {
     pub fn error_code(&self) -> &'static str {
         match self {
             Self::GitIndexLocked { .. } => "git-index-locked",
+            Self::IndexMergeConflict { .. } => "index-merge-conflict",
             _ => "wt-error",
         }
     }

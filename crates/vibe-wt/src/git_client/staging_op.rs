@@ -103,6 +103,23 @@ impl IndexGuard {
         }
         Ok(())
     }
+    pub(super) fn modified(&self) -> WtResult<Option<std::time::SystemTime>> {
+        if self.prior.is_none() {
+            return Ok(None);
+        }
+        fs::metadata(&self.index)
+            .and_then(|m| m.modified())
+            .map(Some)
+            .map_err(|e| WtError::io(&self.index, e))
+    }
+    // Restoring raw bytes without the original mtime defeats Git racy-clean checks.
+    pub(super) fn set_modified(&self, time: std::time::SystemTime) -> WtResult<()> {
+        self.file
+            .as_ref()
+            .ok_or_else(|| bad("read-only index"))?
+            .set_modified(time)
+            .map_err(|e| WtError::io(&self.lock, e))
+    }
     pub(super) fn prepare(&mut self, b: &[u8]) -> WtResult<()> {
         let f = self.file.as_mut().ok_or_else(|| bad("read-only index"))?;
         f.write_all(b)
@@ -207,6 +224,7 @@ fn change(path: &Path, selections: &[StageSelection], reverse: bool) -> WtResult
         p,
         "wait for worktree release",
     )?;
+    let _gate = crate::ops_promote::journal::lease(&repo.git_common_dir)?;
     let mut guard = IndexGuard::acquire(p, false)?;
     let tmp = tempfile::tempdir().map_err(|e| WtError::io(p, e))?;
     let idx = &tmp.path().join("next");
@@ -230,6 +248,9 @@ fn change(path: &Path, selections: &[StageSelection], reverse: bool) -> WtResult
         }
         let current = read_entry(p, idx, name)?;
         if !reverse {
+            if !s.hunks.is_empty() || !s.lines.is_empty() {
+                patch_synth::check_filter(p, name)?;
+            }
             let leaf = safe_path(p, name)?;
             if leaf.symlink_metadata().is_ok_and(|m| m.is_dir())
                 && current.as_ref().is_none_or(|e| e.mode != "160000")

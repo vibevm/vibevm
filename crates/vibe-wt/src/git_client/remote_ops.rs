@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -427,6 +428,7 @@ pub fn push_remote(path: &Path, o: &PushRemoteOptions) -> WtResult<PushReport> {
                     "{e}; result uncertain, reconcile with vwt fetch before retrying; retained {backup}"
                 )));
             }
+            record_tip(c, head)?;
             if o.set_upstream || preview.needs_upstream {
                 for (key, value) in [("remote", name), ("merge", &dest)] {
                     r.git_checked(p, &["config", &format!("branch.{b}.{key}"), value])?;
@@ -449,4 +451,23 @@ pub fn push_remote(path: &Path, o: &PushRemoteOptions) -> WtResult<PushReport> {
             preview,
         })
     })
+}
+
+pub(super) fn pushed_tips(c: &Path) -> WtResult<Vec<String>> {
+    let tips: Vec<String> =
+        crate::ops_promote::journal::load(&c.join("vwt/pushed-tips.json"))?.unwrap_or_default();
+    if tips.iter().any(|tip| !valid_oid(tip)) {
+        return Err(invalid("invalid pushed tip"));
+    }
+    Ok(tips)
+}
+fn record_tip(c: &Path, head: &str) -> WtResult<()> {
+    use crate::ops_promote::journal;
+    let _lock = journal::lock(&c.join("vwt/pushed-tips.lock"))?;
+    let mut tips = pushed_tips(c)?;
+    if !tips.iter().any(|t| t == head) {
+        tips.push(head.into());
+        journal::json(&c.join("vwt/pushed-tips.json"), &tips)?;
+    }
+    Ok(())
 }

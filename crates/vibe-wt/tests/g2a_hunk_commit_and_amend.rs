@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -428,6 +429,7 @@ fn g2a_amend_pushed_and_child_guards_merge_root_late_compensation_and_vwt_undo()
     assert_eq!(fs::read(p.join("f")).unwrap(), b"base");
     let (sel, paths) = whole(&["f"]);
     put(p, "f", b"valid operation");
+    let index = fs::read(common.join("index")).unwrap();
     let valid = commit_selected_changes_ext(p, &sel, &paths, &SelectiveCommitOptions::new("valid"))
         .unwrap();
     let accepted = text(p, &["rev-parse", "HEAD"]);
@@ -448,7 +450,6 @@ fn g2a_amend_pushed_and_child_guards_merge_root_late_compensation_and_vwt_undo()
         assert_eq!(restored.places, family.places);
         assert_eq!(restored.branches, family.branches);
     }
-    let index = fs::read(common.join("index")).unwrap();
     undo(p);
     assert_eq!(
         text(p, &["rev-parse", "HEAD"]),
@@ -577,9 +578,8 @@ fn g2a_unborn_commit_compensation_and_soft_undo_preserve_index_absence() {
         assert!(list_entries(&p.join(".git")).unwrap().is_empty());
     }
     commit_selected_changes_ext(p, &s, &paths, &SelectiveCommitOptions::new("first")).unwrap();
-    let idx = fs::read(p.join(".git/index")).unwrap();
     undo(p);
     assert!(inspect_repo_snapshot(p).unwrap().head_oid.is_none());
-    assert_eq!(fs::read(p.join(".git/index")).unwrap(), idx);
+    assert!(!p.join(".git/index").exists());
     assert_eq!(fs::read(p.join("new")).unwrap(), b"new");
 }

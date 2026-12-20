@@ -140,6 +140,11 @@ pub fn format_user_error(err: &WtError) -> String {
 pub(super) fn explain<T>(err: &WtError, message: fn(&str, &str, &str) -> T) -> T {
     use WtError::*;
     match err {
+        IndexMergeConflict { report } => message(
+            "cannot preserve staged changes",
+            &report.to_string(),
+            "unstage conflicting changes or adjust selection",
+        ),
         GitIndexLocked { path } => message(
             "cannot modify Git index",
             &format!("{} is busy", path.display()),
