@@ -99,7 +99,7 @@ fn ribbon_actions_share_keyboard_effects_and_restore_gutter() {
 fn code_sheet_lies_on_canvas_with_gutter_in_place_of_left_air() {
     // (width, canvas per side): text keeps 100 columns, then shrinks to 60,
     // then the canvas goes.
-    for (w, h, canvas) in [(120, 36, 7), (80, 24, 2), (64, 24, 0)] {
+    for (w, h, canvas) in [(120, 36, 6), (80, 24, 1), (64, 24, 0)] {
         for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
             let mut ed = editor(CODE);
             let (buf, theme) = render(&mut ed, w, h, tier);
@@ -109,9 +109,9 @@ fn code_sheet_lies_on_canvas_with_gutter_in_place_of_left_air() {
             // Title row 0, air on row 1, first line on row 2.
             let (x, y) = find(&buf, "fn main").unwrap();
             assert_eq!(y, 2, "{w}x{h} {tier:?}: air above the first line");
-            let gutter = " 1 ".len() as u16;
+            let gutter = 5;
             assert_eq!(x, canvas + gutter, "{w}x{h} {tier:?}: gutter replaces air");
-            assert_eq!(buf[(canvas + 1, 2)].symbol(), "1");
+            assert_eq!(buf[(canvas + 3, 2)].symbol(), "1");
             assert_eq!(ed.last_body_rect.bottom(), h - 3);
             if tier == Tier::T1 || tier == Tier::T0 {
                 for y in 1..h - 2 {
@@ -175,7 +175,7 @@ fn soft_wrap_toggles_and_unwrapped_lines_scroll_horizontally() {
         let (buf, _) = render(&mut ed, 80, 24, tier);
         assert!(find(&buf, "// end").is_some(), "the view follows the caret");
         assert!(ed.widget().scroll_left() > 0);
-        assert_eq!(buf[(4, 2)].symbol(), less, "{}", row(&buf, 2));
+        assert_eq!(buf[(5, 2)].symbol(), less, "{}", row(&buf, 2));
         key(&mut ed, K::Char('z'), M::ALT);
         assert_eq!(ed.widget().wrap_mode(), WrapMode::Word, "two-state toggle");
     }

@@ -23,7 +23,8 @@ impl EditorShellContribution for Editor {
             vec![StatusSegment {
                 label: "Чтение Живой Исходник Рядом".into(),
                 compact: Some("Живой".into()),
-                order: DropAt::Modes,
+                id: "modes",
+                drop_rank: rank::MODES,
                 action: None,
             }]
         } else {
@@ -31,13 +32,15 @@ impl EditorShellContribution for Editor {
                 StatusSegment {
                     label: "Rust".into(),
                     compact: None,
-                    order: DropAt::Never,
+                    id: status_id::LANGUAGE,
+                    drop_rank: rank::NEVER,
                     action: Some("language"),
                 },
                 StatusSegment {
                     label: "пробелы: 4".into(),
                     compact: None,
-                    order: DropAt::Encoding,
+                    id: "indent",
+                    drop_rank: rank::ENCODING,
                     action: None,
                 },
             ]
@@ -170,10 +173,10 @@ fn telegram_and_clamped_width() {
     s.telegram = Some((870, 1024, 2));
     s.effective_width = 52;
     let row = render(180, &s, true).0;
-    assert!(row.contains("UTF-16: 870 / 1024 · не для Telegram: 2"));
+    assert!(row.contains("UTF-16: 870 / 1024"));
     assert!(row.ends_with("ширина 78 · текст 52"));
     let row = render(64, &s, true).0;
-    for label in ["3:12", "Слов: 98", "UTF-16", "870", "1024", "замок открыт"] {
+    for label in ["3:12", "98", "870/1024", "!2", "флажки 1"] {
         assert!(row.contains(label), "{row}");
     }
 }
@@ -404,5 +407,70 @@ fn proportional_thumb_and_code_metadata() {
                 && !row.contains("Слов"),
             "{row}"
         );
+    }
+}
+
+#[test]
+fn all_segments_at_64() {
+    use super::super::contribution::{OutlineKind, OutlineNode};
+    struct All;
+    impl EditorShellContribution for All {
+        fn wrap_policy(&self) -> super::super::contribution::WrapPolicy {
+            super::super::contribution::WrapPolicy::Prose
+        }
+        fn status_segments(&self) -> Vec<StatusSegment> {
+            use status_id::*;
+            [
+                (PATH, rank::PATH, "root / document / heading", None),
+                (LANGUAGE, rank::NEVER, "Rust", Some("Rust")),
+                (PROBLEMS, rank::NEVER, "X 3 · ! 1", Some("X3 !1")),
+                (REVIEW, rank::NEVER, "Правки 1 из 10", Some("Правки")),
+                (BLAME_CARET, rank::BLAME_CARET, "20.12.26 Editor", None),
+                (SPELL, rank::SPELL, "Spelling", None),
+                ("modes", rank::MODES, "Живой Исходник", Some("Живой")),
+            ]
+            .into_iter()
+            .map(|(id, drop_rank, label, c)| StatusSegment {
+                id,
+                drop_rank,
+                label: label.into(),
+                compact: c.map(String::from),
+                action: None,
+            })
+            .collect()
+        }
+        fn outline(&self) -> Vec<OutlineNode> {
+            vec![OutlineNode {
+                label: "Here".into(),
+                key: "here".into(),
+                kind: OutlineKind::Heading(1),
+                lines: 0..4,
+                bytes: 0..12,
+                children: vec![],
+            }]
+        }
+    }
+    let mut s = state();
+    s.telegram = Some((870, 1024, 3));
+    s.selected_words = Some(45);
+    s.no_wrap = true;
+    s.show_all = true;
+    for width in [64, 240] {
+        let area = Rect::new(0, 0, width, 1);
+        let mut buf = Buffer::empty(area);
+        let hits = draw_status_bar(area, &s, &All, &theme(Tier::T3), &mut buf);
+        let row = text(&buf);
+        assert_eq!(row.matches("!").count(), 1);
+        if width == 64 {
+            assert_eq!(
+                row.trim(),
+                "3:12 45/98 870/1024 Rust X3 !1 Правки флажки 3 ▾"
+            );
+            assert!(hits.hits.iter().any(|(_, t)| *t == Target::FlagsMenu));
+        } else {
+            assert!(row.contains("Заголовок 1 из 1"));
+            assert!(row.contains("UTF-16: 870 / 1024"));
+            assert!(!row.contains("не для Telegram"));
+        }
     }
 }

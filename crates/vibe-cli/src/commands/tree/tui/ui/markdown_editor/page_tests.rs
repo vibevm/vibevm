@@ -91,7 +91,7 @@ fn fit_and_zen_preserve_padding_and_source_origin() {
         assert_eq!(b[(4, 3)].symbol(), "h");
         press(&mut e, K::F(3), M::NONE);
         let b = draw(&mut e, w, 24, Tier::T3);
-        assert_eq!(b[(4, 3)].symbol(), "h");
+        assert_eq!(b[(5, 3)].symbol(), "h");
         assert_eq!(b[(0, 3)].symbol(), " ");
         e.zen_view(true, Live, 0, 0);
         let b = draw(&mut e, w, 24, Tier::T3);

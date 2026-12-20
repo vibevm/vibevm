@@ -28,8 +28,9 @@ use ratatui_crossterm::crossterm::event::{
 use std::time::Instant;
 use vibe_actions::ActionAddr;
 mod input;
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShellFocus {
+    Panel(super::panels::PanelSide),
     Editor,
     Ribbon,
     Ruler,
@@ -55,6 +56,11 @@ pub(crate) enum FileEditAction {
     Pref(&'static str, toml::Value),
 }
 pub(crate) struct EditorShell {
+    pub panels: super::panels::PanelHost,
+    pub docks: super::panels::Docks,
+    pub problems: super::problems::ProblemBus,
+    flag_labels: Vec<String>,
+    problem_row: bool,
     pub ribbon: RibbonState,
     pub ruler: RulerState,
     pub active_modal: Option<ShellModal>,
@@ -99,6 +105,14 @@ impl EditorShell {
         bundle: &WorkspaceActionBundle,
     ) -> Self {
         Self {
+            panels: super::panels::PanelHost {
+                providers: editor.panels(),
+                ..Default::default()
+            },
+            docks: Default::default(),
+            problems: Default::default(),
+            flag_labels: vec![],
+            problem_row: false,
             ribbon: RibbonState::new(
                 lang,
                 prefs.shell.ribbon,
@@ -138,16 +152,25 @@ impl EditorShell {
         self.prefs = p;
         self.spec = spec;
     }
+    pub fn sync_problems(&mut self, editor: &dyn EditorShellContribution, caret: CaretContext) {
+        self.problems.clear_source("telegram");
+        editor.feed_problems(&mut self.problems);
+        self.problem_row = self
+            .problems
+            .transient_banner(caret.line, caret.byte_column)
+            .is_some();
+    }
     pub fn body(&self, area: Rect, zen: bool, search: bool) -> (Rect, HeightPlan) {
         let s = self.prefs.shell;
-        let mut p = height_plan::plan(
+        let mut p = height_plan::plan_with_panel(
             area.height,
             s.ribbon,
             s.ruler,
             self.spec.pad_top,
             self.spec.pad_bottom,
             search,
-            false,
+            !zen && self.problem_row,
+            !zen && self.panels.requested().bottom > 0,
         );
         if zen {
             p.tabs = false;
@@ -161,7 +184,8 @@ impl EditorShell {
             + p.commands
             + u16::from(p.labels)
             + u16::from(p.ruler == RulerMode::Full);
-        let bottom = u16::from(p.keybar) + u16::from(p.status);
+        let bottom =
+            u16::from(p.keybar) + u16::from(p.status) + u16::from(p.problem_row) + p.bottom_panel;
         (
             Rect::new(area.x, area.y + top, area.width, area.height - top - bottom),
             p,
@@ -177,7 +201,45 @@ impl EditorShell {
             caret,
             ..
         } = f;
+        self.panels.providers = editor.panels();
+        self.docks = if f.zen {
+            Default::default()
+        } else {
+            self.panels.resolve(area.width, plan.bottom_panel)
+        };
+
+        let banner = self
+            .problems
+            .transient_banner(caret.line, caret.byte_column);
+        if plan.problem_row
+            && let Some(entry) = banner
+        {
+            let y = area.bottom()
+                - 1
+                - u16::from(plan.keybar)
+                - u16::from(plan.status)
+                - plan.bottom_panel;
+            buf.set_stringn(
+                area.x,
+                y,
+                format!("{:<width$}", entry.message, width = area.width as usize),
+                area.width as usize,
+                theme.warning(),
+            );
+        }
         let p = self.prefs;
+        self.flag_labels = [
+            (
+                p.special == SpecialChars::All,
+                lang.tr("all marks", "все знаки"),
+            ),
+            (!p.soft_wrap, lang.tr("no wrap", "без переноса")),
+            (!p.size_lock, lang.tr("unlocked", "замок открыт")),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, label)| label.to_owned())
+        .collect();
         let s = p.shell;
         let g = ChromeGlyphs::for_config(
             theme.tier(),
@@ -188,13 +250,20 @@ impl EditorShell {
         self.ribbon.catalog.sync(f.map);
         self.ruler.refresh_markers(editor, caret);
         let sheet = f.split_sheet.map(|[left, _]| left).unwrap_or_else(|| {
-            sheet::plan(
+            let mut spec = self.spec;
+            if !editor.prose() {
+                spec.pad_left = if body.width <= 68 { 2 } else { 4 };
+                spec.pad_right = 2;
+            }
+            sheet::plan_with_panels(
                 body,
                 SheetSpec {
                     pad_top: plan.top,
                     pad_bottom: plan.bottom,
-                    ..self.spec
+                    ..spec
                 },
+                editor.left_lanes(),
+                &Default::default(),
             )
         });
         self.last_ruler_hits = match f.split_sheet {
@@ -231,7 +300,7 @@ impl EditorShell {
                     heading: f.heading,
                     words: f.words,
                     selected_words: f.selected_words,
-                    telegram: None,
+                    telegram: editor.telegram_meter(),
                     encoding: f.encoding,
                     eol: f.eol,
                     show_all: p.special == SpecialChars::All,

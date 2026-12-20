@@ -12,6 +12,13 @@ use crate::commands::{
 use std::path::Path;
 
 impl EditorShellContribution for SourceEditor {
+    fn left_lanes(&self) -> LaneSet {
+        if self.show_line_numbers && !self.zen {
+            LaneSet::numbered(self.document().len_lines())
+        } else {
+            LaneSet::default()
+        }
+    }
     fn prose(&self) -> bool {
         false
     }
@@ -53,7 +60,16 @@ impl EditorShellContribution for SourceEditor {
         .map(|(i, label)| StatusSegment {
             label,
             compact: None,
-            order: StatusDropOrder::Encoding,
+            id: if i == 0 {
+                status_id::LANGUAGE
+            } else {
+                "indent"
+            },
+            drop_rank: if i == 0 {
+                drop_rank::NEVER
+            } else {
+                drop_rank::ENCODING
+            },
             action: (i == 0).then_some("syntax.language"),
         })
         .collect()
@@ -81,7 +97,7 @@ impl SourceEditor {
     pub(in super::super) fn shell_slots(&self, theme: &Theme) -> (bool, u16, u16) {
         (
             self.show_line_numbers && !self.zen,
-            self.widget.gutter_width(theme),
+            sheet::gutter_width(self.left_lanes()),
             if self.zen {
                 0
             } else {
@@ -147,12 +163,11 @@ impl SourceEditor {
             self.overlay.is_some(),
             false,
         );
-        let plan = sheet::plan(
+        let plan = sheet::plan_with_panels(
             body,
             sheet::SheetSpec {
                 code: self.show_line_numbers && !self.zen,
                 pad_left: if body.width <= 68 { 2 } else { 4 },
-                gutter: self.widget.gutter_width(theme),
                 right_slot: slot,
                 text_width: p.code_width,
                 sheet_left_offset: p.sheet_left_offset,
@@ -163,6 +178,8 @@ impl SourceEditor {
                 pad_bottom: self.widget.page().air.map_or(air.bottom, |a| a.1),
                 ..Default::default()
             },
+            self.left_lanes(),
+            &Default::default(),
         );
         // The layout reserves the slot for hit testing, but paper ends before it.
         let paper_right = plan.page.right().saturating_sub(plan.right_slot.width);
@@ -178,11 +195,18 @@ impl SourceEditor {
             }
         }
         self.widget.set_sheet(Some(plan.pad_right), self.zen);
+        // The text core draws unpadded numbers. Keep the extra shell cells
+        // on the outside of its pane so the text and hit test origins agree.
+        let inset = plan.pad_left
+            + plan
+                .gutter
+                .width
+                .saturating_sub(self.widget.gutter_width(theme));
         (
             Rect::new(
-                plan.page.x + plan.pad_left,
+                plan.page.x + inset,
                 plan.text.y,
-                plan.page.width - plan.pad_left,
+                plan.page.width - inset,
                 plan.text.height,
             ),
             plan.right_slot,

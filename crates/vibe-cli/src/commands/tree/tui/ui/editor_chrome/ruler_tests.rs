@@ -309,7 +309,13 @@ fn split_canvas_and_ruler_ink() {
         }
         for p in [left, right] {
             assert!(hits.contains(&(p.page.x, 2, LeftEdge)));
-            assert_eq!(buf[(p.page.right(), 2)].symbol(), g.locked);
+            assert_eq!(buf[(right.page.right(), 2)].symbol(), g.locked);
+            assert_eq!(
+                (0..201)
+                    .filter(|&x| buf[(x, 2)].symbol() == g.locked)
+                    .count(),
+                1
+            );
             assert_eq!(
                 Some(buf[(p.text.x, 2)].fg),
                 theme.chrome_muted_on(theme.page()).fg

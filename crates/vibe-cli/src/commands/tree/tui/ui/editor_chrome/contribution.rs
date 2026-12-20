@@ -44,20 +44,30 @@ pub(crate) enum ContextTabKind {
     Link,
     Other(&'static str),
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum StatusDropOrder {
-    Width,
-    Encoding,
-    Modes,
-    Section,
-    Position,
-    Never,
+pub(crate) mod status_id {
+    pub const PATH: &str = "path";
+    pub const LANGUAGE: &str = "language";
+    pub const PROBLEMS: &str = "problems";
+    pub const REVIEW: &str = "review";
+    pub const BLAME_CARET: &str = "blame.caret";
+    pub const SPELL: &str = "spell";
+}
+pub(crate) mod drop_rank {
+    pub const WIDTH: u8 = 1;
+    pub const ENCODING: u8 = 2;
+    pub const BLAME_CARET: u8 = 3;
+    pub const SPELL: u8 = 4;
+    pub const MODES: u8 = 5;
+    pub const PATH: u8 = 6;
+    pub const POSITION: u8 = 7;
+    pub const NEVER: u8 = 255;
 }
 #[derive(Clone, Debug)]
 pub(crate) struct StatusSegment {
     pub label: String,
     pub compact: Option<String>,
-    pub order: StatusDropOrder,
+    pub id: &'static str,
+    pub drop_rank: u8,
     pub action: Option<&'static str>,
 }
 #[derive(Clone, Debug)]
@@ -67,7 +77,18 @@ pub(crate) struct KeybarSlot {
     pub label: String,
 }
 #[derive(Clone, Debug)]
+pub(crate) enum OutlineKind {
+    Heading(u8),
+    Element,
+    Property,
+    Symbol,
+    Other(&'static str),
+}
+#[derive(Clone, Debug)]
 pub(crate) struct OutlineNode {
+    pub kind: OutlineKind,
+    pub key: String,
+    pub bytes: Range<usize>,
     pub label: String,
     pub lines: Range<usize>,
     pub children: Vec<OutlineNode>,
@@ -104,7 +125,15 @@ pub(crate) struct CaretContext {
     pub selection: bool,
 }
 #[derive(Clone, Debug)]
+pub(crate) enum AnnotationSource {
+    Commit,
+    LocalHistory { label: String },
+    External,
+    Unsaved,
+}
+#[derive(Clone, Debug)]
 pub(crate) struct LineAnnotation {
+    pub source: AnnotationSource,
     pub date: String,
     pub author: String,
     pub age: u8,
@@ -123,30 +152,37 @@ pub(crate) enum MarkupVisibility {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum GutterLane {
-    Blame,
-    Checkbox,
-    GitMark,
-    Diagnostic,
+    Sign,
     LineNumber,
+    Checkbox,
+    Change,
     Fold,
-    WrapCont,
 }
-/// Back to front; selection overrides nonprinting mark inversion on T0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum PaintLayer {
-    Canvas,
-    Page,
-    Annotation,
-    CurrentLine,
-    Text,
-    Marks,
-    Diagnostics,
-    Search,
-    Selection,
-    Caret,
-    Overlay,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LaneSet {
+    pub sign: bool,
+    /// Zero disables numbers.
+    pub line_number_digits: u16,
+    pub checkbox: bool,
+    pub change: bool,
+    pub fold: bool,
+    pub margin_comment: bool,
 }
-
+impl LaneSet {
+    pub fn numbered(lines: usize) -> Self {
+        Self {
+            line_number_digits: (lines.max(1).ilog10() as u16 + 1).max(3),
+            ..Self::default()
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MarkupLevel {
+    pub id: &'static str,
+    pub label_en: &'static str,
+    pub label_ru: &'static str,
+    pub visibility: MarkupVisibility,
+}
 pub(crate) trait EditorShellContribution {
     fn tabs(&self) -> Vec<RibbonTabSpec> {
         Vec::new()
@@ -169,9 +205,8 @@ pub(crate) trait EditorShellContribution {
     fn keybar_slots(&self) -> Vec<KeybarSlot> {
         Vec::new()
     }
-    /// Width inside the page, replacing prose padding.
-    fn left_slot(&self) -> u16 {
-        0
+    fn left_lanes(&self) -> LaneSet {
+        LaneSet::default()
     }
     fn right_slot(&self) -> u16 {
         0
@@ -192,19 +227,46 @@ pub(crate) trait EditorShellContribution {
     fn annotations(&self) -> Option<&dyn AnnotationProvider> {
         None
     }
-    fn left_dock_width(&self) -> u16 {
-        0
+    fn panels(&self) -> Vec<super::panels::PanelProvider> {
+        Vec::new()
     }
-    fn right_canvas_width(&self) -> u16 {
-        0
+    fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {
+        (
+            vec![MarkupLevel {
+                id: "all",
+                label_en: "All",
+                label_ru: "Всё",
+                visibility: MarkupVisibility::All,
+            }],
+            0,
+        )
     }
-    fn bottom_slot_height(&self) -> u16 {
-        0
+    fn code_block_groups(&self, _region_lang: &str) -> Vec<RibbonGroupSpec> {
+        Vec::new()
     }
-    fn markup_visibility(&self) -> Option<MarkupVisibility> {
+    fn declare_language(&mut self, _region_start_line: usize, _lang: &str) -> bool {
+        false
+    }
+    fn telegram_meter(&self) -> Option<(usize, usize, usize)> {
         None
     }
+    fn feed_problems(&self, _bus: &mut super::problems::ProblemBus) {}
     fn focus_region(&self, _caret: CaretContext) -> Option<Range<usize>> {
         None
     }
+}
+
+pub(crate) fn heading_at(nodes: &[OutlineNode], line: usize) -> Option<(usize, usize)> {
+    let mut stack: Vec<_> = nodes.iter().rev().collect();
+    let (mut current, mut count) = (0, 0);
+    while let Some(node) = stack.pop() {
+        if matches!(node.kind, OutlineKind::Heading(_)) {
+            count += 1;
+            if node.lines.contains(&line) {
+                current = count;
+            }
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    (current > 0).then_some((current, count))
 }

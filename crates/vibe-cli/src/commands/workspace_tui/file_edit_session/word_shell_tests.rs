@@ -281,12 +281,7 @@ fn live_table_reading_and_split_rulers() {
             "{}",
             rows[34]
         );
-        assert_eq!(
-            rows[4].matches('◆').count(),
-            if mode == PreviewMode::Reading { 1 } else { 2 },
-            "{}",
-            rows[4]
-        );
+        assert_eq!(rows[4].matches('◆').count(), 1, "{}", rows[4]);
     }
 }
 #[test]

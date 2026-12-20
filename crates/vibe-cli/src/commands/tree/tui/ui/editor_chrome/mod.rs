@@ -25,6 +25,8 @@ pub(crate) mod contribution;
 pub(crate) mod keybar;
 pub(crate) mod margins_modal;
 pub(crate) mod marks;
+pub(crate) mod panels;
+pub(crate) mod problems;
 pub(crate) mod ruler;
 pub(crate) mod scroll;
 pub(crate) mod sheet;

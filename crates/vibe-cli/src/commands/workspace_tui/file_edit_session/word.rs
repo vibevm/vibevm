@@ -170,6 +170,20 @@ impl FileEditSession {
         let zen = self.zen.is_some();
         let (p, spec) = self.editor.geometry(t);
         self.shell.refresh(p, spec);
+        let caret = match &self.editor {
+            Markdown(e) => e.position(),
+            Source(e) => e.position(),
+        };
+        self.editor.contribute(|c| {
+            self.shell.sync_problems(
+                c,
+                CaretContext {
+                    line: caret.line,
+                    byte_column: caret.col,
+                    selection: false,
+                },
+            )
+        });
         let (body, plan) = self.shell.body(area, zen, self.editor.inner());
         let air = (plan.top, plan.bottom);
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {

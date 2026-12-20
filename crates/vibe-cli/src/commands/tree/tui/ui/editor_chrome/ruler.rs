@@ -411,7 +411,7 @@ pub(crate) fn paint_split(
     g: ChromeGlyphs,
     theme: &Theme,
 ) -> Vec<(u16, u16, Handle)> {
-    let mut hits = paint(buf, left, mode, state, g, theme);
+    let mut hits = paint_band(buf, left, mode, state, g, theme, false);
     if left.area.right() < right.area.x
         && let Some(&(_, y, _)) = hits.first()
     {
@@ -430,8 +430,19 @@ pub(crate) fn paint(
     plan: SheetPlan,
     mode: RulerMode,
     state: &RulerState,
+    g: ChromeGlyphs,
+    theme: &Theme,
+) -> Vec<(u16, u16, Handle)> {
+    paint_band(buf, plan, mode, state, g, theme, true)
+}
+fn paint_band(
+    buf: &mut Buffer,
+    plan: SheetPlan,
+    mode: RulerMode,
+    state: &RulerState,
     mut g: ChromeGlyphs,
     theme: &Theme,
+    show_lock: bool,
 ) -> Vec<(u16, u16, Handle)> {
     let mut hits = vec![];
     let full = mode == RulerMode::Full && buf.area.height >= 26;
@@ -565,9 +576,9 @@ pub(crate) fn paint(
     }
     let lock = if state.locked { g.locked } else { g.unlocked };
     let len = lock.chars().count() as u16;
-    if plan.area.right().saturating_sub(p.right()) >= len {
+    if show_lock && plan.area.right().saturating_sub(p.right()) >= len {
         put(p.right(), lock, theme.editor_text_on(theme.canvas()), None);
-    } else if p.width > 1 {
+    } else if show_lock && p.width > 1 {
         let room = p.right().saturating_sub(t.right()).saturating_sub(1);
         let compact = if state.locked { "=" } else { "_" };
         let (label, width) = if len > 1 && room < len {

@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::{
-    contribution::{EditorShellContribution, StatusDropOrder as DropAt, StatusSegment},
+    contribution::{EditorShellContribution, StatusSegment, drop_rank as rank, status_id},
     glyphs::ChromeGlyphs,
     marks::{Mark, describe_char_for_status},
 };
@@ -20,6 +20,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StatusClickTarget {
+    FlagsMenu,
     GotoLine,
     Stats,
     CycleMode,
@@ -113,6 +114,9 @@ impl Run {
             active,
         } in self.0
         {
+            if text.width() > usize::from(area.right() - x) {
+                break;
+            }
             let (end, _) = buf.set_stringn(
                 x,
                 area.y,
@@ -199,21 +203,64 @@ impl StatusBar<'_> {
             .then(|| describe_char_for_status(ch, self.lang))
     }
 
+    fn compact(&self, segments: &[StatusSegment], prose: bool) -> Run {
+        let mut out = Run::default();
+        out.add(
+            format!("{}:{}", self.line, self.column),
+            Some(Target::GotoLine),
+        );
+        if prose {
+            out.segment(
+                " ",
+                self.selected_words
+                    .map_or_else(|| self.words.to_string(), |n| format!("{n}/{}", self.words)),
+                Some(Target::Stats),
+            );
+        }
+        if let Some((units, limit, _)) = self.telegram {
+            out.segment(" ", format!("{units}/{limit}"), None);
+        }
+        for s in segments.iter().filter(|s| s.drop_rank == rank::NEVER) {
+            out.segment(
+                " ",
+                s.compact.as_ref().unwrap_or(&s.label),
+                s.action.map(Target::CustomAction),
+            );
+        }
+        let n = [self.show_all, self.no_wrap, self.unlocked]
+            .into_iter()
+            .filter(|v| *v)
+            .count();
+        if n > 0 {
+            out.segment(
+                " ",
+                format!(
+                    "{} {n} {}",
+                    self.lang.tr("flags", "флажки"),
+                    self.glyphs.list
+                ),
+                Some(Target::FlagsMenu),
+            );
+        }
+        out
+    }
     fn left(
         &self,
-        stage: Option<DropAt>,
+        stage: Option<u8>,
         tight: bool,
         available: usize,
-        source: Option<&[StatusSegment]>,
+        prose: bool,
+        segments: &[StatusSegment],
+        heading: Option<(usize, usize)>,
     ) -> Run {
         let mut out = Run::default();
         let l = self.lang;
         let quiet = self.mode == StatusBarMode::Quiet;
         let sep = if tight { " " } else { self.separator() };
-        if source.is_none()
+        if prose
             && !quiet
-            && stage < Some(DropAt::Section)
-            && let Some((n, m)) = self.heading
+            && stage < Some(rank::PATH)
+            && let Some((n, m)) = heading
             && m > 0
         {
             out.add(
@@ -225,7 +272,7 @@ impl StatusBar<'_> {
                 None,
             );
         }
-        let position = if quiet || stage >= Some(DropAt::Position) {
+        let position = if quiet || stage >= Some(rank::POSITION) {
             format!("{}:{}", self.line, self.column)
         } else {
             format!(
@@ -237,7 +284,7 @@ impl StatusBar<'_> {
             )
         };
         out.segment(sep, position, Some(Target::GotoLine));
-        if source.is_none() {
+        if prose {
             let selected = self
                 .selected_words
                 .map(|n| format!("{n} {} ", l.tr("of", "из")))
@@ -249,19 +296,19 @@ impl StatusBar<'_> {
             );
         }
         if !quiet {
-            if let Some((units, limit, count)) = self.telegram {
-                let meter = if tight {
-                    format!("UTF-16:{units}/{limit} !{count}")
-                } else {
-                    format!(
-                        "UTF-16: {units} / {limit}{sep}{}: {count}",
-                        l.tr("not for Telegram", "не для Telegram")
-                    )
-                };
-                out.segment(sep, meter, None);
+            if let Some((units, limit, _)) = self.telegram {
+                out.segment(
+                    sep,
+                    if tight {
+                        format!("UTF-16:{units}/{limit}")
+                    } else {
+                        format!("UTF-16: {units} / {limit}")
+                    },
+                    None,
+                );
             }
-            if stage < Some(DropAt::Encoding) {
-                if let Some(language) = source.and_then(|items| items.first()) {
+            if stage < Some(rank::ENCODING) {
+                if let Some(language) = segments.iter().find(|s| s.id == status_id::LANGUAGE) {
                     out.segment(
                         sep,
                         &language.label,
@@ -269,14 +316,12 @@ impl StatusBar<'_> {
                     );
                 }
                 out.segment(sep, format!("{}{sep}{}", self.encoding, self.eol), None);
-                if let Some(items) = source {
-                    for s in items.iter().skip(1) {
-                        out.segment(
-                            sep,
-                            s.label.to_lowercase(),
-                            s.action.map(Target::CustomAction),
-                        );
-                    }
+                if let Some(indent) = segments.iter().find(|s| s.id == "indent") {
+                    out.segment(
+                        sep,
+                        indent.label.to_lowercase(),
+                        indent.action.map(Target::CustomAction),
+                    );
                 }
             }
         }
@@ -321,16 +366,19 @@ impl StatusBar<'_> {
 
     /// A Modes segment contains space-separated choices and the active label
     /// in compact. Other segments use their registry action and compact text.
-    fn right(&self, stage: Option<DropAt>, segments: &[StatusSegment], short: bool) -> Run {
+    fn right(&self, stage: Option<u8>, segments: &[StatusSegment], short: bool) -> Run {
         let mut out = Run::default();
         let quiet = self.mode == StatusBarMode::Quiet;
         let g = self.glyphs;
         for s in segments {
-            if matches!(s.order, DropAt::Position | DropAt::Section) {
+            if !quiet
+                && stage < Some(rank::ENCODING)
+                && matches!(s.id, status_id::LANGUAGE | "indent")
+            {
                 continue;
             }
-            let compact = quiet || stage >= Some(s.order);
-            if s.order == DropAt::Modes {
+            let compact = quiet || stage >= Some(s.drop_rank);
+            if s.id == "modes" {
                 if compact {
                     if let Some(active) = &s.compact {
                         let label = if g.mono {
@@ -358,7 +406,7 @@ impl StatusBar<'_> {
                 let label = if compact {
                     s.compact
                         .as_ref()
-                        .or_else(|| (s.order == DropAt::Never).then_some(&s.label))
+                        .or_else(|| (s.drop_rank == rank::NEVER).then_some(&s.label))
                 } else {
                     Some(&s.label)
                 };
@@ -372,7 +420,7 @@ impl StatusBar<'_> {
             if !short
                 && (self.effective_width < self.width
                     || segments.iter().any(|s| {
-                        s.order == DropAt::Modes
+                        s.id == "modes"
                             && s.compact.as_deref() == Some(self.lang.tr("Split", "Рядом"))
                     }))
             {
@@ -460,38 +508,65 @@ pub(crate) fn draw_status_bar(
         buf.set_stringn(area.x, area.y, message, available, ink);
         return plan;
     }
-    let segments = contribution.status_segments();
-    let source = (!contribution.prose()).then_some(segments.as_slice());
-    for stage in [
-        None,
-        Some(DropAt::Width),
-        Some(DropAt::Encoding),
-        Some(DropAt::Modes),
-        Some(DropAt::Section),
-        Some(DropAt::Position),
-    ] {
-        let right_segments = if state.mode == StatusBarMode::Word
-            && source.is_some()
-            && stage < Some(DropAt::Encoding)
-        {
-            &[][..]
-        } else {
-            &segments
-        };
-        let mut right = state.right(stage, right_segments, false);
+    let mut segments = contribution.status_segments();
+    if let Some((_, _, count)) = state.telegram
+        && count > 0
+        && !segments.iter().any(|s| s.id == status_id::PROBLEMS)
+    {
+        segments.push(StatusSegment {
+            id: status_id::PROBLEMS,
+            label: format!("! {count}"),
+            compact: Some(format!("!{count}")),
+            drop_rank: rank::NEVER,
+            action: None,
+        });
+    }
+    let outline = contribution.outline();
+    let heading = if outline.is_empty() {
+        state.heading
+    } else {
+        super::contribution::heading_at(&outline, state.line.saturating_sub(1))
+    };
+    let mut ranks: Vec<_> = (rank::WIDTH..=rank::POSITION).collect();
+    ranks.extend(
+        segments
+            .iter()
+            .map(|s| s.drop_rank)
+            .filter(|r| *r != rank::NEVER),
+    );
+    ranks.sort_unstable();
+    ranks.dedup();
+    for stage in std::iter::once(None).chain(ranks.iter().copied().map(Some)) {
+        let mut right = state.right(stage, &segments, false);
         let gap = usize::from(!right.0.is_empty());
-        let mut left = state.left(stage, false, available, source);
+        let left_run = |tight| {
+            state.left(
+                stage,
+                tight,
+                available,
+                contribution.prose(),
+                &segments,
+                heading,
+            )
+        };
+        let mut left = left_run(false);
         if left.width() + gap + right.width() > available {
-            if state.mode != StatusBarMode::Quiet && stage != Some(DropAt::Position) {
+            if stage != ranks.last().copied() {
                 continue;
             }
-            left = state.left(stage, true, available, source);
+            left = left_run(true);
             if left.width() + gap + right.width() > available {
-                right = state.right(stage, right_segments, true);
+                right = state.right(stage, &segments, true);
+            }
+            if left.width() + gap + right.width() > available {
+                if left.width() > available || segments.iter().any(|s| s.drop_rank == rank::NEVER) {
+                    left = state.compact(&segments, contribution.prose());
+                }
+                right = Run::default();
             }
         }
-        if left.width() + gap + right.width() <= available {
-            let width = right.width() as u16;
+        let width = right.width() as u16;
+        if width > 0 {
             right.paint(
                 Rect::new(area.right() - width, area.y, width, 1),
                 ink,

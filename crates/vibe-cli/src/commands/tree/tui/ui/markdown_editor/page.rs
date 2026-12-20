@@ -147,7 +147,7 @@ impl MarkdownEditor {
         (self.mode == PreviewMode::Split).then(|| self.split_pages(body, prose))
     }
     fn split_pages(&self, body: Rect, prose: SheetSpec) -> [sheet::SheetPlan; 2] {
-        let gutter = (self.line_count().to_string().len() as u16 + 2).max(4);
+        let gutter = sheet::gutter_width(LaneSet::numbered(self.line_count()));
         sheet::split(
             body,
             body.width >= 120,
@@ -316,7 +316,7 @@ impl MarkdownEditor {
         let footer = if self.zen || self.page.air.is_some() {
             0
         } else {
-            u16::from(plan.keybar) + u16::from(plan.status) + u16::from(plan.telegram)
+            u16::from(plan.keybar) + u16::from(plan.status) + u16::from(plan.problem_row)
         };
         let search = u16::from(plan.search);
         for pos in area.positions() {
@@ -343,31 +343,17 @@ impl MarkdownEditor {
             sheet_right_offset: p.sheet_right_offset,
             ..Default::default()
         };
-        let gutter = (self.line_count().to_string().len() as u16 + 2).max(4);
-        let source = SheetSpec {
-            code: true,
-            gutter,
-            ..prose
-        };
         if self.mode == PreviewMode::Split {
             let [a, b] = self.split_pages(body, prose);
             self.page_pane(a, PreviewMode::Source, buf, t, None);
             self.page_pane(b, PreviewMode::Reading, buf, t, Some(body.right()));
         } else {
-            let mut s = sheet::plan(body, prose);
-            if self.mode == PreviewMode::Source {
-                if s.text.x.saturating_sub(body.x) >= gutter {
-                    s.gutter = Rect::new(s.text.x - gutter, s.text.y, gutter, s.text.height);
-                    s.page = Rect::new(
-                        s.gutter.x,
-                        s.page.y,
-                        s.page.right() - s.gutter.x,
-                        s.page.height,
-                    );
-                } else {
-                    s = sheet::plan(body, source);
-                }
-            }
+            let s = sheet::plan_with_panels(
+                body,
+                prose,
+                self.page_contribution().left_lanes(),
+                &Default::default(),
+            );
             self.page_pane(s, self.mode, buf, t, Some(body.right()));
         }
         if search > 0 {
@@ -479,34 +465,56 @@ impl EditorShellContribution for &MarkdownEditor {
     fn wrap_policy(&self) -> WrapPolicy {
         WrapPolicy::Prose
     }
-    fn markup_visibility(&self) -> Option<MarkupVisibility> {
-        Some(match self.mode {
-            PreviewMode::Live => MarkupVisibility::AtCaret,
-            PreviewMode::Reading => MarkupVisibility::Hidden,
-            _ => MarkupVisibility::All,
-        })
+    fn left_lanes(&self) -> LaneSet {
+        if matches!(self.mode, PreviewMode::Source | PreviewMode::Split) {
+            LaneSet::numbered(self.line_count())
+        } else {
+            LaneSet::default()
+        }
+    }
+    fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {
+        use MarkupVisibility::*;
+        (
+            vec![
+                MarkupLevel {
+                    id: "reading",
+                    label_en: "Reading",
+                    label_ru: "Чтение",
+                    visibility: Hidden,
+                },
+                MarkupLevel {
+                    id: "live",
+                    label_en: "Live",
+                    label_ru: "Живой",
+                    visibility: AtCaret,
+                },
+                MarkupLevel {
+                    id: "source",
+                    label_en: "Source",
+                    label_ru: "Исходник",
+                    visibility: All,
+                },
+            ],
+            match self.mode {
+                PreviewMode::Reading => 0,
+                PreviewMode::Live => 1,
+                _ => 2,
+            },
+        )
+    }
+    fn feed_problems(&self, bus: &mut super::super::editor_chrome::problems::ProblemBus) {
+        bus.clear_source("telegram");
+        if let Some(report) = self.diagnostics().filter(|_| self.telegram_mode()) {
+            bus.telegram(report, self.lang);
+        }
+    }
+    fn telegram_meter(&self) -> Option<(usize, usize, usize)> {
+        self.diagnostics()
+            .filter(|_| self.telegram_mode())
+            .map(|r| (r.rendered_utf16, r.limit_utf16, r.issues.len()))
     }
     fn status_segments(&self) -> Vec<StatusSegment> {
-        let mut segments = vec![StatusSegment {
-            label: self
-                .lang
-                .editor_location(self.cursor_row + 1, self.cursor_col + 1),
-            compact: None,
-            order: StatusDropOrder::Position,
-            action: Some("goto"),
-        }];
-        if let Some((n, total)) = self.current_heading_index() {
-            segments.push(StatusSegment {
-                label: format!(
-                    "{} {n} {} {total}",
-                    self.lang.tr("Heading", "Заголовок"),
-                    self.lang.tr("of", "из")
-                ),
-                compact: Some(format!("{n}/{total}")),
-                order: StatusDropOrder::Section,
-                action: None,
-            });
-        }
+        let mut segments = Vec::new();
         let labels = [
             self.lang.tr("Read", "Чтение"),
             self.lang.tr("Live", "Живой"),
@@ -522,7 +530,8 @@ impl EditorShellContribution for &MarkdownEditor {
         segments.push(StatusSegment {
             label: labels.join(" "),
             compact: Some(labels[active].into()),
-            order: StatusDropOrder::Modes,
+            id: "modes",
+            drop_rank: drop_rank::MODES,
             action: None,
         });
         segments

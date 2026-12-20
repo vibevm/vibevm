@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::super::editor_chrome::contribution::OutlineNode;
+use super::super::editor_chrome::contribution::{OutlineKind, OutlineNode};
 use super::{MarkdownEditor, list_ops::renumber};
 use std::ops::Range;
 
@@ -20,6 +20,7 @@ pub(super) struct Outline {
 struct Section {
     level: usize,
     lines: Range<usize>,
+    bytes: Range<usize>,
     title: String,
 }
 fn tree(items: &mut &[Section], parent: usize) -> Vec<OutlineNode> {
@@ -30,6 +31,14 @@ fn tree(items: &mut &[Section], parent: usize) -> Vec<OutlineNode> {
         }
         *items = rest;
         nodes.push(OutlineNode {
+            kind: OutlineKind::Heading(h.level as u8),
+            key: h
+                .title
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join("-")
+                .to_lowercase(),
+            bytes: h.bytes.clone(),
             label: h.title.clone(),
             lines: h.lines.clone(),
             children: tree(items, h.level),
@@ -83,6 +92,7 @@ impl MarkdownEditor {
                 && sections[i].level >= level
             {
                 sections[i].lines.end = row;
+                sections[i].bytes.end = self.doc.rope().line_to_byte(row);
                 open.pop();
             }
             open.push(sections.len());
@@ -96,6 +106,7 @@ impl MarkdownEditor {
             sections.push(Section {
                 level,
                 lines: row..self.line_count(),
+                bytes: self.doc.rope().line_to_byte(row)..self.doc.rope().len_bytes(),
                 title: title.to_owned(),
             });
         }

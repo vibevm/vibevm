@@ -12,12 +12,11 @@ pub(crate) struct HeightPlan {
     pub labels: bool,
     pub ruler: RulerMode,
     pub search: bool,
-    pub telegram: bool,
+    pub problem_row: bool,
+    pub bottom_panel: u16,
     pub text: u16,
 }
 
-/// Reserve in priority order. A row outside the budget is equivalent to
-/// shedding that row in reverse order, without allocating a row list.
 pub(crate) fn plan(
     h: u16,
     ribbon: RibbonMode,
@@ -25,12 +24,35 @@ pub(crate) fn plan(
     top: u16,
     bottom: u16,
     search_open: bool,
-    telegram_hint: bool,
+    problem_row: bool,
+) -> HeightPlan {
+    plan_with_panel(
+        h,
+        ribbon,
+        ruler,
+        top,
+        bottom,
+        search_open,
+        problem_row,
+        false,
+    )
+}
+/// Reserve in priority order. A row outside the budget is equivalent to
+/// shedding that row in reverse order, without allocating a row list.
+pub(crate) fn plan_with_panel(
+    h: u16,
+    ribbon: RibbonMode,
+    ruler: RulerMode,
+    top: u16,
+    bottom: u16,
+    search_open: bool,
+    problem_row: bool,
+    bottom_panel_pinned: bool,
 ) -> HeightPlan {
     let keybar = h >= 4;
     let search = search_open && h > 0;
-    let telegram = telegram_hint && h >= 10;
-    let mut text = h - u16::from(keybar) - u16::from(search) - u16::from(telegram);
+    let problem_row = problem_row && h >= 10;
+    let mut text = h - u16::from(keybar) - u16::from(search) - u16::from(problem_row);
     let mut take = |enabled: bool| {
         let yes = enabled && text > 3;
         text -= u16::from(yes);
@@ -67,7 +89,14 @@ pub(crate) fn plan(
     };
     commands += u16::from(take(h >= 32 && ribbon == RibbonMode::Full));
     let labels = take(h >= 34 && ribbon == RibbonMode::Full);
+    let bottom_panel = if bottom_panel_pinned {
+        text.saturating_sub(12).min(8)
+    } else {
+        0
+    };
+    text -= bottom_panel;
     HeightPlan {
+        bottom_panel,
         keybar,
         status,
         tabs,
@@ -77,11 +106,34 @@ pub(crate) fn plan(
         labels,
         ruler,
         search,
-        telegram,
+        problem_row,
         text,
     }
 }
 
+pub(crate) fn can_pin_bottom_panel(
+    h: u16,
+    ribbon: RibbonMode,
+    ruler: RulerMode,
+    top: u16,
+    bottom: u16,
+    search_open: bool,
+    problem_row: bool,
+) -> bool {
+    h >= 30
+        && plan_with_panel(
+            h,
+            ribbon,
+            ruler,
+            top,
+            bottom,
+            search_open,
+            problem_row,
+            false,
+        )
+        .text
+            >= 20
+}
 #[test]
 fn exact_rows_and_monotonicity() {
     use RibbonMode::*;
@@ -92,17 +144,28 @@ fn exact_rows_and_monotonicity() {
         (Hidden, RulerMode::Off, 20, 32),
     ] {
         for (h, n) in [(24, a), (36, b)] {
-            assert_eq!(plan(h, mode, ruler, 1, 1, false, false).text, n);
+            assert_eq!(
+                plan_with_panel(h, mode, ruler, 1, 1, false, false, false).text,
+                n
+            );
         }
         for t in 0..=4 {
             for bot in 0..=4 {
                 for search in [false, true] {
                     for tg in [false, true] {
-                        let mut last = 0;
-                        for h in 4..=60 {
-                            let p = plan(h, mode, ruler, t, bot, search, tg);
-                            assert!(p.text >= last && (h < 6 || p.text >= 3), "{p:?}");
-                            last = p.text;
+                        for pinned in [false, true] {
+                            let mut last = 0;
+                            for h in 4..=60 {
+                                let p = plan_with_panel(h, mode, ruler, t, bot, search, tg, pinned);
+                                assert!(p.bottom_panel == 0 || p.text >= 12);
+                                if pinned
+                                    && can_pin_bottom_panel(h, mode, ruler, t, bot, search, tg)
+                                {
+                                    assert_eq!(p.bottom_panel, 8);
+                                }
+                                assert!(p.text >= last && (h < 6 || p.text >= 3), "{p:?}");
+                                last = p.text;
+                            }
                         }
                     }
                 }

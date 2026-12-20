@@ -74,7 +74,7 @@ impl EditorShell {
         self.ribbon.focus = RibbonFocus::Inactive;
         self.focus = next;
         match next {
-            Editor => {}
+            Editor | Panel(_) => {}
             Ribbon => self.ribbon.focus = RibbonFocus::TabStrip,
             Ruler => {
                 self.ruler
@@ -95,11 +95,7 @@ impl EditorShell {
         {
             if k.code == K::F(6) {
                 let reverse = k.modifiers.contains(M::SHIFT);
-                self.focus(match (self.focus, reverse) {
-                    (Editor, false) | (Ruler, true) => Ribbon,
-                    (Ribbon, false) | (Editor, true) => Ruler,
-                    _ => Editor,
-                });
+                self.focus(self.docks.next_focus(self.focus, reverse));
                 return A::Keep;
             }
             if k.modifiers == M::CONTROL
@@ -186,6 +182,10 @@ impl EditorShell {
             };
         }
         match self.last_status_hits.hit_test(x, y) {
+            Some(Target::FlagsMenu) => {
+                self.set_notice(self.flag_labels.join(" · "));
+                A::Keep
+            }
             Some(Target::GotoLine) => A::Command("goto"),
             Some(Target::Stats) => A::Command("file.stats"),
             Some(Target::CycleMode) => A::Key(3),
