@@ -1,10 +1,14 @@
-//! All operations run off the UI thread; publication is never an implicit merge.
 #![deny(unsafe_code)]
+//! All operations run off the UI thread; publication is never an implicit merge.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{UiLang, history_ux, native, ops_guard as guard};
 use crate::commands::tree::tui::ui::editor::{
     HistoryEvent, HistoryOpKind as Op, HistorySink, NoopHistorySink,
 };
+use crate::commands::{
+    tree::tui::ui::editor_chrome::doc_store::DocStore, workspace_tui::tui_store::TuiStoreLayout,
+};
+
 use anyhow::{Context, Result, ensure};
 use std::{
     ffi::OsString,
@@ -57,7 +61,20 @@ fn delete_without_history_capture(p: &Path, roots: &[PathBuf]) -> Result<()> {
     }
     Ok(())
 }
+
+fn docs_layout() -> Option<TuiStoreLayout> {
+    #[cfg(test)]
+    {
+        None
+    }
+    #[cfg(not(test))]
+    {
+        TuiStoreLayout::discover()
+    }
+}
+
 fn relocate(
+    layout: Option<&TuiStoreLayout>,
     sink: &dyn HistorySink,
     op: Op,
     src: &Path,
@@ -88,6 +105,15 @@ fn relocate(
         op_id,
         committed: result.is_ok(),
     });
+    if result.is_ok()
+        && let Some(layout) = layout
+        && dst.is_file()
+    {
+        let mut docs = DocStore::load(layout);
+        if matches!(docs.rename_path(src, dst), Ok(true)) {
+            let _ = docs.save(layout);
+        }
+    }
     result
 }
 impl FsOp {
@@ -112,6 +138,16 @@ impl FsOp {
         sink: &dyn HistorySink,
         lang: UiLang,
         progress: Option<&super::DeleteProgress>,
+    ) -> Result<String> {
+        self.run_with_layout(roots, sink, lang, progress, docs_layout().as_ref())
+    }
+    fn run_with_layout(
+        self,
+        roots: &[PathBuf],
+        sink: &dyn HistorySink,
+        lang: UiLang,
+        progress: Option<&super::DeleteProgress>,
+        layout: Option<&TuiStoreLayout>,
     ) -> Result<String> {
         match self {
             Self::ExtractArchive(browser, dest_dir) => {
@@ -166,7 +202,9 @@ impl FsOp {
                     "Destination exists: {}",
                     dst.display()
                 );
-                relocate(sink, Op::Rename, &p, &dst, || native::publish(&p, &dst))?;
+                relocate(layout, sink, Op::Rename, &p, &dst, || {
+                    native::publish(&p, &dst)
+                })?;
                 Ok("Renamed".into())
             }
             Self::Move(paths, dir) => {
@@ -458,7 +496,7 @@ impl TransferPlan {
                 Ok(())
             };
             if moving {
-                relocate(sink, Op::Move, &s, &d, transfer)?;
+                relocate(docs_layout().as_ref(), sink, Op::Move, &s, &d, transfer)?;
             } else {
                 transfer()?;
             }

@@ -24,7 +24,17 @@ pub(crate) struct DocStore {
 
 fn key(path: &Path) -> io::Result<String> {
     let path = match path.canonicalize() {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => std::path::absolute(path)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // After a rename the leaf is gone, but its parent may still be a symlink.
+            let absolute = std::path::absolute(path)?;
+            match (absolute.parent(), absolute.file_name()) {
+                (Some(parent), Some(name)) => parent
+                    .canonicalize()
+                    .map(|p| p.join(name))
+                    .unwrap_or(absolute),
+                _ => absolute,
+            }
+        }
         result => result?,
     };
     Ok(format!(
@@ -87,6 +97,18 @@ impl DocStore {
         self.trim();
         Ok(())
     }
+    pub fn rename_path(&mut self, old: &Path, new: &Path) -> io::Result<bool> {
+        let old_key = key(old)?;
+        if !self.docs.contains_key(&old_key) {
+            return Ok(false);
+        }
+        let new_key = key(new)?;
+        let now = self.tick();
+        let mut entry = self.docs.remove(&old_key).expect("entry checked above");
+        entry.last_used = now;
+        self.docs.insert(new_key, entry);
+        Ok(true)
+    }
     pub fn reset(&mut self, path: &Path) -> io::Result<()> {
         self.docs.remove(&key(path)?);
         Ok(())
@@ -126,5 +148,35 @@ fn private_roundtrip_reset_and_lru() -> io::Result<()> {
     store.reset(&path)?;
     store.save(&layout)?;
     assert!(DocStore::load(&layout).get(&path)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn rename_after_file_left_its_original_directory() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let parent = dir.path().join("source");
+    std::fs::create_dir(&parent)?;
+    #[cfg(unix)]
+    let parent = {
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(parent, &alias)?;
+        alias
+    };
+    let old = parent.join("before.md");
+    let new = dir.path().join("after.md");
+    std::fs::write(&old, "")?;
+    let mut store = DocStore::default();
+    store.set(
+        &old,
+        DocOverrides {
+            soft_wrap: Some(false),
+            ..Default::default()
+        },
+    )?;
+    std::fs::rename(&old, &new)?;
+    assert!(store.rename_path(&old, &new)?);
+    assert!(!store.rename_path(&old, &new)?);
+    assert_eq!(store.docs[&key(&new)?].last_used, 2);
+    assert_eq!(store.get(&new)?.unwrap().soft_wrap, Some(false));
     Ok(())
 }
