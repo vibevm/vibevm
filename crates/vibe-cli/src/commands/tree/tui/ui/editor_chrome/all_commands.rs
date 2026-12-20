@@ -30,6 +30,22 @@ impl Entry {
     pub fn label(&self, lang: UiLang) -> &str {
         tr(lang, &self.en, &self.ru)
     }
+    pub fn description(&self, lang: UiLang) -> &str {
+        match self.addr.name() {
+            "bold" => tr(
+                lang,
+                "Bold: wrap selection in **text**",
+                "Жирный: **текст** вокруг выделения",
+            ),
+            "italic" => tr(
+                lang,
+                "Italic: wrap selection in *text*",
+                "Курсив: *текст* вокруг выделения",
+            ),
+            "margins.dialog" => tr(lang, "Custom margins…", "Настраиваемые поля…"),
+            _ => self.label(lang),
+        }
+    }
     pub fn hint(&self, lang: UiLang, path: &str, mac: bool) -> String {
         let shortcut = self
             .shortcut
@@ -57,6 +73,13 @@ pub(super) struct Catalog {
 }
 impl Catalog {
     pub fn new(bundle: &WorkspaceActionBundle, prose: bool) -> Self {
+        let defaults;
+        let bundle = if bundle.order.is_empty() {
+            defaults = WorkspaceActionBundle::build();
+            &defaults
+        } else {
+            bundle
+        };
         let editor = if prose {
             SCOPE_MARKDOWN_EDITOR.id
         } else {
@@ -92,6 +115,33 @@ impl Catalog {
         }
         Self { entries, index }
     }
+    pub fn include_tabs(&mut self, tabs: &[RibbonTabSpec]) {
+        for item in tabs
+            .iter()
+            .flat_map(|tab| tab.items())
+            .flat_map(|c| std::iter::once(c.clone()).chain(submenu(c.action)))
+        {
+            if self.index.contains_key(item.action) {
+                continue;
+            }
+            let Ok(addr) = ActionAddr::parse(item.action) else {
+                continue;
+            };
+            let label = |lang| {
+                super::ribbon_tabs::short_label(lang, addr.name())
+                    .map_or_else(|| addr.name().to_owned(), str::to_owned)
+            };
+            let (en, ru) = (label(UiLang::En), label(UiLang::Ru));
+            self.index.insert(item.action.into(), self.entries.len());
+            self.entries.push(Entry {
+                search: format!("{en} {ru} {addr}").to_lowercase(),
+                addr,
+                en,
+                ru,
+                shortcut: String::new(),
+            });
+        }
+    }
     pub fn sync(&mut self, map: &vibe_actions::Keymap) {
         for e in &mut self.entries {
             e.shortcut = map.primary_label(&e.addr).unwrap_or_default();
@@ -107,17 +157,32 @@ pub(crate) struct AllCommandsModal {
     selected: usize,
     matching: Vec<usize>,
     lang: Option<UiLang>,
+    descriptions: Vec<[String; 2]>,
     hints: Vec<[String; 2]>,
 }
 impl AllCommandsModal {
     pub fn selected_status_hint(&self, lang: UiLang) -> String {
         self.matching
             .get(self.selected)
-            .map(|&i| self.hints[i][usize::from(matches!(lang, UiLang::Ru))].clone())
+            .map(|&i| {
+                let locale = usize::from(matches!(lang, UiLang::Ru));
+                let description = &self.descriptions[i][locale];
+                let hint = &self.hints[i][locale];
+                if hint.is_empty() {
+                    description.clone()
+                } else {
+                    format!("{description} · {hint}")
+                }
+            })
             .unwrap_or_default()
     }
     pub(super) fn open(&mut self, catalog: &Catalog, tabs: &[RibbonTabSpec], lang: UiLang) {
         self.lang = Some(lang);
+        self.descriptions = catalog
+            .entries
+            .iter()
+            .map(|e| [UiLang::En, UiLang::Ru].map(|l| e.description(l).to_owned()))
+            .collect();
         self.hints = vec![Default::default(); catalog.entries.len()];
         for (locale, lang) in [UiLang::En, UiLang::Ru].into_iter().enumerate() {
             let mut paths = HashMap::new();
@@ -126,6 +191,9 @@ impl AllCommandsModal {
                 for item in tab.items() {
                     let path = format!("F9 {} {}", key.letter(lang), item.keytip.letter(lang));
                     for child in submenu(item.action) {
+                        if child.action == item.action {
+                            continue;
+                        }
                         paths.insert(
                             child.action,
                             format!("{path} {}", child.keytip.letter(lang)),
@@ -154,8 +222,14 @@ impl AllCommandsModal {
             .map(|(i, _)| i)
             .collect();
         let lang = self.lang.unwrap_or(UiLang::En);
-        self.matching
-            .sort_by_cached_key(|&i| catalog.entries[i].label(lang).to_lowercase());
+        self.matching.sort_by_cached_key(|&i| {
+            let entry = &catalog.entries[i];
+            let complete = !entry.shortcut.is_empty() && self.hints[i][0].contains("F9 ");
+            (
+                query.is_empty() && !complete,
+                entry.label(lang).to_lowercase(),
+            )
+        });
         self.selected = 0;
     }
     pub(super) fn entry<'a>(&self, catalog: &'a Catalog) -> Option<&'a Entry> {

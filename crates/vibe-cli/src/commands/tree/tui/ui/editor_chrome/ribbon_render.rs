@@ -11,7 +11,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         settings::page_prefs::KeyTipsMode,
-        theme::{SyntaxToken, Theme},
+        theme::{Role, Theme, Tier},
         ui::system::wrap::truncate_tail,
     },
 };
@@ -115,7 +115,7 @@ impl Paint<'_, '_> {
             y,
             if s.focused() { "Esc" } else { "F9" },
             3,
-            if s.focused() {
+            if s.focused() || t.tier() == Tier::T1 {
                 t.key_label_style()
             } else {
                 t.key_label_muted_style()
@@ -160,7 +160,8 @@ impl Paint<'_, '_> {
             .iter()
             .map(|tab| 4 + tab.label.width())
             .collect::<Vec<_>>();
-        let mut total = widths.iter().sum::<usize>();
+        let mut total = widths.iter().sum::<usize>()
+            + usize::from(s.tabs.iter().any(|t| t.physical() == Some('J')));
         let reserve = v.filename.width().min(12) + 1;
         if total + all_w + reserve > room {
             all_w = g.all_commands.width() + 2;
@@ -189,6 +190,17 @@ impl Paint<'_, '_> {
             None,
         );
         for (i, (tab, w)) in s.tabs.iter().zip(widths).enumerate() {
+            if tab.physical() == Some('J') {
+                self.put(
+                    x,
+                    y,
+                    g.divider,
+                    1,
+                    t.page_mark().patch(t.ribbon_band()),
+                    None,
+                );
+                x += 1;
+            }
             if x + w as u16 > right {
                 break;
             }
@@ -222,7 +234,7 @@ impl Paint<'_, '_> {
                     y,
                     &key.letter(v.lang).to_string(),
                     1,
-                    if s.focused() {
+                    if s.focused() || t.tier() == Tier::T1 {
                         t.key_label_style()
                     } else {
                         t.key_label_muted_style()
@@ -249,85 +261,108 @@ impl Paint<'_, '_> {
         let tab = s.tab();
         let tips = matches!(s.focus, TabBody { .. })
             || (s.focus == Inactive && v.tips == KeyTipsMode::Always);
-        let mut start = 0;
-        let mut groups = Vec::new();
-        for group in &tab.groups {
-            let mut cells = Vec::new();
-            let mut ends = [0u16; 2];
-            let first = group
-                .commands
-                .first()
-                .map_or("", |c| c.action.rsplit('/').next().unwrap_or_default());
-            let split = match first {
-                "paste" if group.commands.len() == 5 => 2,
-                "bold" => 4,
-                "last.edit.location" => 1,
-                "find" if tab.physical() == Some('H') => 1,
-                _ => group.commands.len().div_ceil(2),
-            };
-            for (j, c) in group.commands.iter().enumerate() {
-                let gallery = c.kind == RibbonItemKind::Gallery && rows == 2 && a.width >= 105;
-                let children = if gallery { submenu(c.action) } else { vec![] };
-                for k in 0..if gallery { 6 } else { 1 } {
-                    let row = if first == "find" && tab.physical() == Some('H') && j == 2 {
-                        0
-                    } else if gallery {
-                        usize::from(k >= 3)
-                    } else {
-                        usize::from(rows == 2 && j >= split)
-                    };
-                    let child = children.get(k);
-                    let pressed = s.toggles.pressed(child.unwrap_or(c));
-                    let mut text = if gallery {
-                        if k == 5 {
-                            if g.mono { "..." } else { "…" }.into()
-                        } else {
-                            style_name(v.lang, k)
-                        }
-                    } else {
-                        caption(v, s, c)
-                    };
-                    if pressed && g.mono && k != 5 {
-                        text = format!("[{text}]");
+        let measure = |compact: bool| {
+            let mut start = 0;
+            let mut groups = Vec::new();
+            for group in &tab.groups {
+                let mut cells = Vec::new();
+                let mut ends = [0u16; 2];
+                let first = group
+                    .commands
+                    .first()
+                    .map_or("", |c| c.action.rsplit('/').next().unwrap_or_default());
+                let split = match first {
+                    "paste" if group.commands.len() == 5 => 2,
+                    "bold" => 4,
+                    "last.edit.location" | "goto.open" => 1,
+                    "table.row.above" => 2,
+                    "list.bullet" => 4,
+                    "find" if tab.physical() == Some('H') => 1,
+                    _ => group.commands.len().div_ceil(2),
+                };
+                let editing = first == "find" && tab.physical() == Some('H');
+                for pos in 0..group.commands.len() {
+                    let j = if editing { [0, 2, 1][pos] } else { pos };
+                    let c = &group.commands[j];
+                    // Move optional variants to All Commands before losing a core group.
+                    if compact
+                        && rows == 1
+                        && matches!(
+                            c.action.rsplit('/').next(),
+                            Some("underline" | "spoiler" | "task.toggle")
+                        )
+                    {
+                        continue;
                     }
-                    let width = text.width() as u16
-                        + if rows == 2
-                            && (105..=124).contains(&a.width)
-                            && tab.physical() == Some('H')
-                        {
-                            2
+                    let gallery = c.kind == RibbonItemKind::Gallery && rows == 2 && a.width >= 105;
+                    let children = if gallery { submenu(c.action) } else { vec![] };
+                    for k in 0..if gallery { 6 } else { 1 } {
+                        let row = if first == "find" && tab.physical() == Some('H') && j == 2 {
+                            0
+                        } else if gallery {
+                            usize::from(k >= 3)
                         } else {
-                            3
+                            usize::from(rows == 2 && j >= split)
                         };
-                    cells.push((
-                        start + j,
-                        c,
-                        text,
-                        ends[row],
-                        row as u16,
-                        width,
-                        gallery.then_some(k),
-                        pressed,
-                    ));
-                    ends[row] += width;
+                        let child = children.get(k);
+                        let pressed =
+                            c.disabled_reason.is_none() && s.toggles.pressed(child.unwrap_or(c));
+                        let mut text = if gallery {
+                            if k == 5 {
+                                g.list.into()
+                            } else {
+                                style_name(v.lang, k)
+                            }
+                        } else {
+                            let name = c.action.rsplit('/').next().unwrap_or_default();
+                            match name {
+                                "clear.formatting" if compact => {
+                                    if g.mono { "x" } else { "⊘" }.into()
+                                }
+                                "insert.hr" if compact => if g.mono { "--" } else { "──" }.into(),
+                                "quote" if compact => ">".into(),
+                                "styles.gallery" if compact => g.list.into(),
+                                _ => caption(v, s, c),
+                            }
+                        };
+                        if pressed && g.mono && k != 5 {
+                            text = format!("[{text}]");
+                        }
+                        let width = text.width() as u16 + if gallery && k < 5 { 1 } else { 2 };
+                        cells.push((
+                            start + j,
+                            c,
+                            text,
+                            ends[row],
+                            row as u16,
+                            gallery.then_some(k),
+                            pressed,
+                        ));
+                        ends[row] += width;
+                    }
                 }
+                let width = (ends[0].max(ends[1]) + 1).max(if labels {
+                    group.label.width() as u16 + 2
+                } else {
+                    0
+                });
+                let priority = match (tab.physical(), first) {
+                    (Some('H' | 'K'), "paste") => 3,
+                    (Some('H'), "find") | (Some('K'), "last.edit.location") => 2,
+                    (_, "styles.gallery") => 1,
+                    _ => 0,
+                };
+                groups.push((priority, width, group, cells));
+                start += group.commands.len();
             }
-            let width = ends[0].max(ends[1]).max(if labels {
-                group.label.width() as u16
-            } else {
-                0
-            });
-            let priority = match (tab.physical(), first) {
-                (Some('H' | 'K'), "paste") => 3,
-                (Some('H'), "find") | (Some('K'), "last.edit.location") => 2,
-                (_, "styles.gallery") => 1,
-                _ => 0,
-            };
-            groups.push((priority, width, group, cells));
-            start += group.commands.len();
+            groups
+        };
+        let mut groups = measure(false);
+        if groups.iter().map(|g| g.1 + 1).sum::<u16>() > a.width && tab.physical() == Some('H') {
+            groups = measure(true);
         }
         let overflow = g.overflow.width() as u16;
-        let mut budget = a.width.saturating_sub(1);
+        let mut budget = a.width;
         let more = groups.iter().map(|g| g.1 + 1).sum::<u16>() > budget;
         if more {
             budget = budget.saturating_sub(overflow);
@@ -348,14 +383,17 @@ impl Paint<'_, '_> {
             if w <= budget {
                 show[i] = true;
                 budget -= w;
+            } else if tab.physical() == Some('H') {
+                break;
             }
         }
-        let mut x = a.x + 1;
+        let mut x = a.x;
         for (i, (_, width, group, cells)) in groups.into_iter().enumerate() {
             if !show[i] {
                 continue;
             }
-            for (idx, c, text, dx, dy, cell, style_idx, pressed) in cells {
+            let mut trailing = Vec::new();
+            for (idx, c, text, dx, dy, style_idx, pressed) in cells {
                 let col = x + dx;
                 let row = y + dy;
                 let mut style = if c.disabled_reason.is_some() {
@@ -365,17 +403,10 @@ impl Paint<'_, '_> {
                 } else {
                     body
                 };
-                if let Some(k @ 1..=4) = style_idx {
-                    style = style
-                        .patch(t.syntax_style(
-                            [
-                                SyntaxToken::Heading,
-                                SyntaxToken::Keyword,
-                                SyntaxToken::Type,
-                                SyntaxToken::Function,
-                            ][k - 1],
-                        ))
-                        .add_modifier(Modifier::BOLD);
+                if let Some(k @ 0..=4) = style_idx
+                    && c.disabled_reason.is_none()
+                {
+                    style = gallery_style(t, style, k);
                 }
                 if s.focus == (TabBody { item_idx: idx }) && style_idx.is_none_or(|k| k == 5) {
                     style = style.patch(t.ribbon_focused_style());
@@ -384,24 +415,23 @@ impl Paint<'_, '_> {
                     Some(k @ 0..=4) => Hit::Style(k),
                     _ => Hit::Item(idx),
                 };
-                self.put(col, row, "", cell, style, Some(hit));
+                let has_tip = style_idx.is_none_or(|k| k == 5);
+                let left = col + u16::from(has_tip);
+                let len = text.width() as u16;
+                self.put(left, row, "", len + 1, style, Some(hit));
+                if pressed && !g.mono {
+                    trailing.push((left + len + 1, row, style));
+                }
                 let effect = match c.action.rsplit('/').next() {
                     Some("bold") => Modifier::BOLD,
                     Some("italic") => Modifier::ITALIC,
                     Some("strike") if !g.mono => Modifier::CROSSED_OUT,
                     _ => Modifier::empty(),
                 };
-                self.put(
-                    col + 2,
-                    row,
-                    &text,
-                    cell - 2,
-                    style.add_modifier(effect),
-                    None,
-                );
-                if tips && style_idx.is_none_or(|k| k == 5) {
+                self.put(left + 1, row, &text, len, style.add_modifier(effect), None);
+                if tips && has_tip {
                     self.put(
-                        col,
+                        left,
                         row,
                         &c.keytip.letter(v.lang).to_string(),
                         1,
@@ -413,9 +443,9 @@ impl Paint<'_, '_> {
                         None,
                     );
                 }
-                if matches!(style_idx, Some(1 | 2 | 4)) && !g.mono {
-                    self.put(col, row, "·", 1, t.ribbon_group_label_style(), None);
-                }
+            }
+            for (x, y, style) in trailing {
+                self.put(x, y, " ", 1, style, None);
             }
             if labels {
                 self.put(
@@ -451,14 +481,6 @@ impl Paint<'_, '_> {
         let width = 28.min(a.width);
         let x = if mode { a.right() - width } else { a.x };
         let y = a.y + offset.min(a.height.saturating_sub(count as u16));
-        let tokens = [
-            SyntaxToken::Heading,
-            SyntaxToken::Keyword,
-            SyntaxToken::Type,
-            SyntaxToken::Function,
-            SyntaxToken::Constant,
-            SyntaxToken::String,
-        ];
         for i in 0..count {
             let (key, label) = if mode {
                 let (en, ru) = [
@@ -487,9 +509,11 @@ impl Paint<'_, '_> {
                             tr(v.lang, "Normal 4/4/1/1", "Обычные 4/4/1/1"),
                             tr(v.lang, "Narrow 2/2/1/1", "Узкие 2/2/1/1"),
                             tr(v.lang, "Wide 8/8/1/1", "Широкие 8/8/1/1"),
-                            tr(v.lang, "Compact", "Компактный вид"),
                         ][i]
                             .into(),
+                        "action://vibe.editor.shell/margins.dialog" => {
+                            tr(v.lang, "Custom margins…", "Настраиваемые поля…").into()
+                        }
                         _ => s
                             .catalog
                             .get(c.action)
@@ -500,17 +524,18 @@ impl Paint<'_, '_> {
                 (c.keytip.letter(v.lang).to_string(), label)
             };
             let mut style = t.editor_text_on(t.ribbon_body());
-            if gallery && i > 0 {
-                style = style
-                    .patch(t.syntax_style(tokens[i - 1]))
-                    .add_modifier(Modifier::BOLD)
-            }
             let mut label = label;
             if gallery && s.toggles.pressed(&children[i]) {
                 style = style.patch(t.ribbon_toggled_style());
+                if gallery {
+                    style = gallery_style(t, style, i);
+                }
                 if v.glyphs.mono {
                     label = format!("[{label}]");
                 }
+            }
+            if gallery {
+                style = gallery_style(t, style, i);
             }
             if v.glyphs.mono {
                 label = super::glyphs::ascii_chrome(&label);
@@ -529,4 +554,17 @@ impl Paint<'_, '_> {
             self.put(x, y + i as u16, &key, 1, t.key_label_style(), None);
         }
     }
+}
+
+fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
+    let style = style.remove_modifier(Modifier::UNDERLINED);
+    if k == 0 {
+        return style.fg(t.editor_text_fg()).remove_modifier(Modifier::BOLD);
+    }
+    let fg = match k {
+        1 | 2 => t.color(Role::Accent),
+        3 => t.editor_text_fg(),
+        _ => t.color(Role::Subtext),
+    };
+    style.fg(fg).add_modifier(Modifier::BOLD)
 }

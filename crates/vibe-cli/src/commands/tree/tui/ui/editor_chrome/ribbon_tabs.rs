@@ -213,7 +213,7 @@ pub(super) fn submenu(action: &str) -> Vec<Command> {
             commands!("editor.shell";'1':"width.focus",'2':"width.focus",'3':"width.focus",'4':"width.focus")
         }
         "action://vibe.editor.shell/margins.menu" => {
-            commands!("editor.shell";'1':"margins.menu",'2':"margins.menu",'3':"margins.menu",'4':"margins.menu")
+            commands!("editor.shell";'1':"margins.menu",'2':"margins.menu",'3':"margins.menu",'4':"margins.dialog")
         }
         "action://vibe.editor.shell/markup.more" => {
             commands!("editor.shell";'+':"markup.more",'-':"markup.less")
@@ -253,7 +253,7 @@ pub(crate) fn ribbon_tabs(
             ),
             group(
                 t("Margins", "Поля"),
-                commands!("editor.shell";'M':"margins.menu",'C':"margins.dialog"),
+                commands!("editor.shell";'M':"margins.menu"),
             ),
             group(
                 t("Spacing", "Интервал"),
@@ -380,7 +380,7 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         "toggle.wrap" => ("Word wrap", "Перенос по словам"),
         "toggle.marks" => ("Marks", "Знаки"),
         "ribbon.mode" => ("Ribbon", "Лента"),
-        "insert.hr" => ("Line", "Линия"),
+        "insert.hr" => ("Rule", "Линия"),
         "width.focus" => ("Width", "Ширина"),
         "margins.menu" => ("Margins", "Поля"),
         "markup.more" => ("Markup", "Разметка"),
@@ -434,14 +434,14 @@ pub(super) fn caption(
             if g.mono {
                 "-v"
             } else {
-                "•"
+                "•▾"
             }
         }
         "list.numbered" => {
             if g.mono {
                 "1.v"
             } else {
-                "№"
+                "№▾"
             }
         }
         "list.task" => {
@@ -460,10 +460,7 @@ pub(super) fn caption(
         }
         "insert.hr" => {
             let hr = if g.mono { "--" } else { "──" };
-            if s.tab().physical() == Some('N') {
-                return format!("{hr} {label}");
-            }
-            hr
+            return format!("{hr} {label}");
         }
         "indent" => g.indent,
         "outdent" => g.outdent,

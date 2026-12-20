@@ -17,6 +17,7 @@ fn t0_ascii_chrome_on_every_tab_and_visible_font_at_64() {
             &bundle,
         );
         s.toggles = RibbonToggleState {
+            in_code_injection: false,
             is_dirty: true,
             size_locked: true,
             pressed_actions: vec![

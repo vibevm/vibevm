@@ -388,7 +388,7 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
         if w == 120 {
             let text = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
             assert!(text(3).contains("Буфер обмена"), "{}", text(3));
-            assert!(!text(2).contains('▾'), "{}", text(2));
+            assert!(text(2).contains('▾'), "{}", text(2));
         }
         let before = snapshot(&buf, &s);
         press(&mut s, F(9));
@@ -405,7 +405,7 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
         view.draw(&mut s, &mut buf);
         assert_eq!(before, snapshot(&buf, &s));
         let body = row(&buf, 1) + &row(&buf, 2);
-        assert!(body.contains("1 Ж") && body.contains("4 З"), "{body}");
+        assert!(body.contains("1Ж 2К 4З"), "{body}");
         if w == 120 {
             assert!(row(&buf, 0).contains("⋯ Все команды"));
             for word in [
@@ -448,7 +448,7 @@ fn body_tips_effects_and_context_groups() {
         }
         let row = |b: &Buffer, y| (0..120).map(|x| b[(x, y)].symbol()).collect::<String>();
         let body = row(&buf, 1) + &row(&buf, 2);
-        assert!(body.contains("1 Ж") && body.contains("4 З"), "{body}");
+        assert!(body.contains("1Ж 2К 4З"), "{body}");
         if tier == Tier::T0 {
             let hint = s.status_hint(Ru, false, true).unwrap();
             assert!(hint.contains("Зачёркнутый"));
@@ -470,7 +470,7 @@ fn body_tips_effects_and_context_groups() {
                 .find(|(_, hit)| *hit == RibbonHit::Item(idx))
                 .unwrap()
                 .0;
-            assert!(buf[(r.x + 2, r.y)].modifier.contains(effect));
+            assert!(buf[(r.x + 1, r.y)].modifier.contains(effect));
         }
         for (prose, headers, buttons) in [
             (
@@ -521,3 +521,6 @@ fn body_tips_effects_and_context_groups() {
 }
 #[path = "ribbon_ascii_tests.rs"]
 mod ascii;
+
+#[path = "ribbon_layout_tests.rs"]
+mod layout_tests;

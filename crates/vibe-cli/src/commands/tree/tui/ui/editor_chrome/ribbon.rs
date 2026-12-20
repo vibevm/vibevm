@@ -67,6 +67,7 @@ pub(super) const COLLAPSE: usize = usize::MAX;
 pub(crate) struct RibbonToggleState {
     /// Action names (e.g. mode.live, bold, one) or complete action addresses.
     pub pressed_actions: Vec<String>,
+    pub in_code_injection: bool,
     pub size_locked: bool,
     pub active_lang: String,
     pub text_width: u16,
@@ -75,6 +76,9 @@ pub(crate) struct RibbonToggleState {
 }
 impl RibbonToggleState {
     pub(super) fn pressed(&self, c: &Command) -> bool {
+        if c.disabled_reason.is_some() {
+            return false;
+        }
         let name = c.action.rsplit('/').next().unwrap_or_default();
         if name == "toggle.lock" {
             return !self.size_locked;
@@ -113,15 +117,20 @@ impl RibbonState {
         caret: CaretContext,
         bundle: &WorkspaceActionBundle,
     ) -> Self {
+        let tabs = ribbon_tabs(lang, editor, caret);
+        let mut catalog = Catalog::new(bundle, editor.prose());
+        catalog.include_tabs(&tabs);
+        let mut all = AllCommandsModal::default();
+        all.open(&catalog, &tabs, lang);
         Self {
             focus: Inactive,
             active_tab: 1,
             mode,
             lang,
             toggles: Default::default(),
-            tabs: ribbon_tabs(lang, editor, caret),
-            catalog: Catalog::new(bundle, editor.prose()),
-            all: AllCommandsModal::default(),
+            tabs,
+            catalog,
+            all,
             hits: vec![],
             rows: 1,
             expanded: if mode == RibbonMode::Compact {
@@ -141,6 +150,8 @@ impl RibbonState {
         self.lang = lang;
         let key = self.tab().physical();
         self.tabs = ribbon_tabs(lang, editor, caret);
+        self.catalog.include_tabs(&self.tabs);
+        self.apply_availability();
         self.active_tab = self
             .tabs
             .iter()
@@ -273,6 +284,9 @@ impl RibbonState {
                 }
             }
             RibbonHit::Style(i) => {
+                if self.toggles.in_code_injection {
+                    return self.choose(RibbonHit::Item(self.gallery()));
+                }
                 self.focus = StyleGallery { idx: i };
                 return self.choose(RibbonHit::Sub(i));
             }
@@ -285,9 +299,9 @@ impl RibbonState {
                         Some("action://vibe.editor.shell/width.focus") => Some(
                             RibbonEvent::SetWidthPreset([Some(66), Some(78), Some(100), None][i]),
                         ),
-                        Some("action://vibe.editor.shell/margins.menu") => Some(
-                            RibbonEvent::SetMarginPreset([Normal, Narrow, Wide, Compact][i]),
-                        ),
+                        Some("action://vibe.editor.shell/margins.menu") if i < 3 => {
+                            Some(RibbonEvent::SetMarginPreset([Normal, Narrow, Wide][i]))
+                        }
                         _ => None,
                     };
                     if let Some(event) = event {
@@ -492,83 +506,9 @@ impl RibbonState {
             back,
         )]
     }
-    pub fn status_hint(&self, lang: UiLang, macos_option_no: bool, mono: bool) -> Option<String> {
-        let tab = if matches!(self.focus, FileMenu { .. }) {
-            &self.tabs[0]
-        } else {
-            self.tab()
-        };
-        let sep = if mono { "|" } else { "·" };
-        let mut path = format!("F9 {}", tab.keytip?.letter(lang));
-        let children = self.children();
-        let item = match self.focus {
-            Inactive => return None,
-            TabStrip => {
-                return Some(format!(
-                    "{} {} {}: {path} {} Enter: {} {} Esc: {}",
-                    tab.label,
-                    sep,
-                    tr(lang, "path", "путь"),
-                    sep,
-                    tr(lang, "open", "открыть"),
-                    sep,
-                    tr(lang, "editor", "в текст")
-                ));
-            }
-            AllCommands => {
-                let text = self.all.selected_status_hint(lang);
-                return Some(if mono {
-                    super::glyphs::ascii_chrome(&text)
-                } else {
-                    text
-                });
-            }
-            FileMenu { idx } | TabBody { item_idx: idx } => tab.items().nth(idx)?,
-            Dropdown {
-                item_idx: COLLAPSE, ..
-            } => return Some(tr(lang, "Ribbon mode", "Режим ленты").into()),
-            Dropdown { item_idx, sub_idx } => {
-                path.push_str(&format!(
-                    " {}",
-                    tab.items().nth(item_idx)?.keytip.letter(lang)
-                ));
-                children.get(sub_idx)?
-            }
-            StyleGallery { idx } => {
-                path.push_str(&format!(
-                    " {}",
-                    tab.items().nth(self.gallery())?.keytip.letter(lang)
-                ));
-                children.get(idx)?
-            }
-        };
-        if item.disabled_reason.is_some() {
-            return item.disabled_reason.clone();
-        }
-        let entry = self.catalog.get(item.action)?;
-        path.push_str(&format!(" {}", item.keytip.letter(lang)));
-        let label = super::ribbon_tabs::short_label(lang, entry.addr.name())
-            .unwrap_or_else(|| entry.label(lang));
-        let mut text = format!("{label} · {}", entry.hint(lang, &path, macos_option_no));
-        if matches!(self.focus, TabBody { .. }) {
-            let arrows = if mono {
-                tr(lang, "Arrows", "Стрелки")
-            } else {
-                "←→↑↓"
-            };
-            text.push_str(&format!(
-                " · {arrows} Tab: {} · Esc: {}",
-                tr(lang, "navigate", "по ленте"),
-                tr(lang, "tabs", "к вкладкам")
-            ));
-        }
-        Some(if mono {
-            super::glyphs::ascii_chrome(&text)
-        } else {
-            text
-        })
-    }
 }
+#[path = "ribbon_hints.rs"]
+mod hints;
 
 #[test]
 fn layout_presets_emit_typed_events() {
