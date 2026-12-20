@@ -8,9 +8,12 @@ use ratatui_crossterm::crossterm::event::{
     KeyEvent, KeyModifiers as M, MouseButton::Left, MouseEvent, MouseEventKind as Mouse,
 };
 fn fixture(md: bool) -> (tempfile::TempDir, WorkspaceApp) {
+    document(md, "hello world")
+}
+fn document(md: bool, text: &str) -> (tempfile::TempDir, WorkspaceApp) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(if md { "notes.md" } else { "code.rs" });
-    fs::write(&path, "hello world").unwrap();
+    let path = dir.path().join(if md { "guide.md" } else { "code.rs" });
+    fs::write(&path, text).unwrap();
     let mut app = WorkspaceApp::new(Screen::Files, None, dir.path().into(), None, true);
     app.lang = UiLang::En;
     app.layout = Some(tui_store::TuiStoreLayout::from_settings_dir(
@@ -68,7 +71,7 @@ fn shared_sheet_presets_and_clickable_exit() {
                 rows[34].contains("Line 1"),
                 s.status_bar == StatusBarMode::Word
             );
-            assert!(rows[34].contains("Words: 2"), "{}", rows[34]);
+            assert_eq!(rows[34].contains("Words: 2"), md, "{}", rows[34]);
             assert_eq!(rows[35].matches("Close").count(), 1);
             assert!(rows.iter().any(|r| r.contains("hello world")));
             assert!(!rows.join("").contains(['╔', '╗', '╚', '╝', '┌', '┐']));
@@ -211,10 +214,112 @@ fn size_lock_survives_l1_reload_and_fresh_session() {
     fresh.editor_prefs = prefs;
     assert!(fresh.install_editor(
         Origin::Files,
-        dir.path().join("notes.md"),
+        dir.path().join("guide.md"),
         None,
         true,
         false
     ));
     assert!(!chrome(&fresh).prefs.size_lock);
+}
+
+use crate::commands::tree::tui::{
+    theme::{PaletteName, Tier},
+    ui::PreviewMode,
+};
+#[test]
+fn dirty_filename_moves_to_status_without_tabs() {
+    for (tier, mark) in [(Tier::T3, "guide.md ●"), (Tier::T0, "guide.md *")] {
+        let (_dir, mut app) = fixture(true);
+        app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        send(&mut app, K::Char('x'), M::NONE);
+        let rows = draw(&mut app, 36);
+        assert!(rows[0].contains(mark), "{}", rows[0]);
+        for h in [11, 36] {
+            if h == 36 {
+                let mut prefs = app.editor_prefs;
+                prefs.page.shell.ribbon = RibbonMode::Hidden;
+                app.apply_editor_prefs(prefs);
+            }
+            let rows = draw(&mut app, h);
+            if tier == Tier::T0 {
+                assert!(rows[usize::from(h) - 2].is_ascii());
+            }
+            assert!(
+                rows[usize::from(h) - 2].trim_start().starts_with(mark),
+                "{rows:?}"
+            );
+        }
+    }
+}
+#[test]
+fn live_table_reading_and_split_rulers() {
+    let (_dir, mut app) = document(
+        true,
+        "# Test\n\n| x | abc |\n| --- | --- |\n| hello | b |\n",
+    );
+    app.lang = UiLang::Ru;
+    app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let rows = draw(&mut app, 36);
+    let edges = ['┌', '│', '├', '└'].map(|c| {
+        rows[5..34]
+            .iter()
+            .find_map(|r| r.chars().position(|v| v == c))
+    });
+    assert!(
+        edges[0].is_some() && edges.iter().all(|v| *v == edges[0]),
+        "{rows:?}"
+    );
+    for mode in [PreviewMode::Reading, PreviewMode::Split] {
+        let Markdown(e) = &mut app.file_edit.as_mut().unwrap().editor else {
+            unreachable!()
+        };
+        e.set_mode(mode);
+        let rows = draw(&mut app, 36);
+        assert_eq!(
+            rows[34].contains("только чтение"),
+            mode == PreviewMode::Reading,
+            "{}",
+            rows[34]
+        );
+        assert_eq!(
+            rows[4].matches('◆').count(),
+            if mode == PreviewMode::Reading { 1 } else { 2 },
+            "{}",
+            rows[4]
+        );
+    }
+}
+#[test]
+fn live_language_lock_and_stable_keytips() {
+    for md in [true, false] {
+        let (_dir, mut app) = fixture(md);
+        app.lang = UiLang::Ru;
+        app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let rows = draw(&mut app, 36);
+        if !md {
+            assert!(
+                !rows[34].contains("Слов") && rows[34].contains("пробелы: 4"),
+                "{}",
+                rows[34]
+            );
+            assert!(rows.join("").contains("Rust ▾"), "{rows:?}");
+        }
+        let dividers = |rows: &[String]| {
+            rows[1]
+                .chars()
+                .enumerate()
+                .filter_map(|(i, c)| (c == '│').then_some(i))
+                .collect::<Vec<_>>()
+        };
+        let before = dividers(&rows);
+        send(&mut app, K::F(9), M::NONE);
+        assert!(!before.is_empty(), "{}", rows[1]);
+        assert_eq!(before, dividers(&draw(&mut app, 36)));
+        send(&mut app, K::Char('l'), M::NONE);
+        let rows = draw(&mut app, 36);
+        assert!(
+            rows[..4].join("").contains("◆ Замок") && rows[4].contains('◆'),
+            "{rows:?}"
+        );
+    }
 }

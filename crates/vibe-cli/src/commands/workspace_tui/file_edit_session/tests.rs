@@ -5,9 +5,12 @@ use file_manager::FileManagerAction as A;
 use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
 #[test]
 fn polish_01_file_edit_frameless_split_keeps_filename_and_word_status() -> Result<()> {
-    for name in [
-        "README.md",
-        "very_long_filename_exceeding_split_column_width_limit_here.md",
+    for (name, visible) in [
+        ("README.md", "README.md"),
+        (
+            "very_long_filename_exceeding_split_column_width_limit_here.md",
+            "very_long_filename_exceeding_s…",
+        ),
     ] {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().to_owned();
@@ -30,7 +33,7 @@ fn polish_01_file_edit_frameless_split_keeps_filename_and_word_status() -> Resul
         let mut b = Buffer::empty(area);
         a.draw_edit(area, &mut b);
         let row = |y| (0..100).map(|x| b[(x, y)].symbol()).collect::<String>();
-        assert!(row(0).contains(name), "{}", row(0));
+        assert!(row(0).contains(visible), "{}", row(0));
         assert!((1..14).all(|y| !row(y).contains(['╔', '╗', '╦', '╚', '╝', '┌', '┐'])));
         assert_eq!(
             (1..14)
@@ -206,15 +209,12 @@ fn source_editor_and_markdown_editor_match_zen_location() -> Result<()> {
                 let y = if zen { 23 } else { 22 };
                 let row = (0..64).map(|x| buf[(x, y)].symbol()).collect::<String>();
                 assert!(
-                    row.contains(if zen {
-                        lang.tr("Ln 3, Col 1", "Стр. 3, Кол. 1")
-                    } else {
-                        lang.tr("Line 3, Col 1", "Строка 3, столбец 1")
-                    }) || (!zen && row.starts_with("3:1 ")),
+                    row.contains(lang.tr("Line 3, Col 1", "Строка 3, столбец 1"))
+                        || (!zen && row.starts_with("3:1 ")),
                     "{row}"
                 );
                 if !zen {
-                    assert!(row.contains(lang.tr("Words: 12", "Слов: 12")), "{row}");
+                    assert_eq!(row.contains(lang.tr("Words: 12", "Слов: 12")), md, "{row}");
                 }
             }
         }

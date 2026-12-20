@@ -381,7 +381,7 @@ fn status_prefix_survives_notices_and_truncation() {
     s.chrome_hint = None;
     s.show_all = true;
     let row = render(180, &s, true).0;
-    assert!(row.starts_with("guide.md * · только чтение") && row.contains("$ знаки"));
+    assert!(row.starts_with("guide.md * | только чтение") && row.contains("$ знаки"));
     s.lang = UiLang::En;
     let row = render(180, &s, true).0;
     assert!(row.contains("read-only") && row.contains("$ marks"));

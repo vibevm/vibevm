@@ -68,7 +68,7 @@ impl RibbonToggleState {
     pub(super) fn pressed(&self, c: &Command) -> bool {
         let name = c.action.rsplit('/').next().unwrap_or_default();
         if name == "toggle.lock" {
-            return self.size_locked;
+            return !self.size_locked;
         }
         c.pressed
             || self

@@ -139,8 +139,12 @@ impl MarkdownEditor {
     pub(crate) fn page_prefs(&self) -> PagePrefs {
         self.page.prefs
     }
-    pub(crate) fn split_sheet(&self, body: Rect, prose: SheetSpec) -> Option<sheet::SheetPlan> {
-        (self.mode == PreviewMode::Split).then(|| self.split_pages(body, prose)[0])
+    pub(crate) fn split_sheet(
+        &self,
+        body: Rect,
+        prose: SheetSpec,
+    ) -> Option<[sheet::SheetPlan; 2]> {
+        (self.mode == PreviewMode::Split).then(|| self.split_pages(body, prose))
     }
     fn split_pages(&self, body: Rect, prose: SheetSpec) -> [sheet::SheetPlan; 2] {
         let gutter = (self.line_count().to_string().len() as u16 + 2).max(4);

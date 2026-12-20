@@ -138,6 +138,9 @@ impl Run {
 }
 
 impl StatusBar<'_> {
+    fn separator(&self) -> &'static str {
+        if self.glyphs.mono { " | " } else { " · " }
+    }
     // Reserve the dirty indicator and reading flag even during notices.
     fn prefix(&self, available: usize) -> String {
         use unicode_segmentation::UnicodeSegmentation;
@@ -175,7 +178,7 @@ impl StatusBar<'_> {
         if self.read_only {
             if !prefix.is_empty() {
                 prefix.push_str(if prefix.width() + 3 + flag.width() <= available {
-                    " · "
+                    self.separator()
                 } else {
                     " "
                 });
@@ -183,7 +186,7 @@ impl StatusBar<'_> {
             prefix.push_str(flag);
         }
         if !prefix.is_empty() && prefix.width() + 3 <= available {
-            prefix.push_str(" · ");
+            prefix.push_str(self.separator());
         }
         prefix
     }
@@ -206,13 +209,7 @@ impl StatusBar<'_> {
         let mut out = Run::default();
         let l = self.lang;
         let quiet = self.mode == StatusBarMode::Quiet;
-        let sep = if tight {
-            " "
-        } else if self.glyphs.mono {
-            " | "
-        } else {
-            " · "
-        };
+        let sep = if tight { " " } else { self.separator() };
         if source.is_none()
             && !quiet
             && stage < Some(DropAt::Section)
@@ -380,7 +377,8 @@ impl StatusBar<'_> {
                     }))
             {
                 width.push_str(&format!(
-                    " · {} {}",
+                    "{}{} {}",
+                    self.separator(),
                     self.lang.tr("text", "текст"),
                     self.effective_width
                 ));

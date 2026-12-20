@@ -5,7 +5,7 @@ use super::{
     height_plan::{self, HeightPlan},
     keybar,
     margins_modal::MarginsModal,
-    ribbon::{RibbonEvent, RibbonFocus, RibbonState},
+    ribbon::{RibbonEvent, RibbonFocus, RibbonState, RibbonToggleState},
     ribbon_render::RibbonView,
     ruler::{self, DocLayoutDelta, Handle, RulerAction, RulerState},
     sheet::{self, SheetSpec},
@@ -70,7 +70,9 @@ pub(crate) struct EditorShell {
 pub(crate) struct Frame<'a> {
     pub area: Rect,
     pub body: Rect,
-    pub split_sheet: Option<sheet::SheetPlan>,
+    pub split_sheet: Option<[sheet::SheetPlan; 2]>,
+    pub toggles: RibbonToggleState,
+    pub read_only: bool,
     pub plan: HeightPlan,
     pub lang: UiLang,
     pub theme: &'a Theme,
@@ -183,10 +185,9 @@ impl EditorShell {
             s.ambiguous_width == AmbiguousWidth::Wide,
         );
         let mac = s.macos_option_as_alt == MacosOptionAsAlt::No;
-        self.ribbon.refresh(lang, editor, caret);
         self.ribbon.catalog.sync(f.map);
         self.ruler.refresh_markers(editor, caret);
-        let sheet = f.split_sheet.unwrap_or_else(|| {
+        let sheet = f.split_sheet.map(|[left, _]| left).unwrap_or_else(|| {
             sheet::plan(
                 body,
                 SheetSpec {
@@ -196,7 +197,19 @@ impl EditorShell {
                 },
             )
         });
-        self.last_ruler_hits = ruler::paint(buf, sheet, plan.ruler, &self.ruler, g, theme);
+        self.last_ruler_hits = match f.split_sheet {
+            Some([left, right]) => {
+                ruler::paint_split(buf, left, right, plan.ruler, &self.ruler, g, theme)
+            }
+            None => ruler::paint(buf, sheet, plan.ruler, &self.ruler, g, theme),
+        };
+        let width = self.spec.text_width;
+        self.ribbon.toggles = RibbonToggleState {
+            text_width: width,
+            clamped_width: (sheet.text.width < width).then_some(sheet.text.width),
+            ..f.toggles
+        };
+        self.ribbon.refresh(lang, editor, caret);
         let row = |i| Rect::new(area.x, area.bottom() - i, area.width, 1);
         self.last_status_hits = if plan.status {
             let hint = self
@@ -206,10 +219,10 @@ impl EditorShell {
             status_bar::draw_status_bar(
                 row(1 + u16::from(plan.keybar)),
                 &StatusBar {
-                    read_only: false,
-                    file_name: None,
-                    dirty: false,
-                    ribbon_hidden: false,
+                    read_only: f.read_only,
+                    file_name: Some(f.filename.into()),
+                    dirty: self.ribbon.toggles.is_dirty,
+                    ribbon_hidden: !plan.tabs,
                     mode: s.status_bar,
                     lang,
                     glyphs: g,
