@@ -500,3 +500,76 @@ cargo build -p vibe-cli --features vibe-doc-shell/embedded-shell
 On a release binary built from source there is a third way: `vibe doc shell install` downloads the shell that release was built with, verifies it against the pin, and stores it under `~/.vibe/opt/vibevm/doc-shell/<sha256>/`. It **asks first, every time**, and nothing in `vibe doc` ever reaches the network without that answer — which is the whole promise of the local mode.
 
 Node is not needed to build or run the product. The site package `org.vibevm.doc/web` (Qwik 2.0) is built on the server and by `cargo xtask embed-doc-shell`; its Node and pnpm pins, the floor and the MSYS path caveat are in [§2.6](#26-node-and-pnpm-for-the-site).
+
+---
+
+## 9. Linux workstation tuning for parallel Rust builds
+
+Running 3–4 concurrent `cargo` / `cargo nextest` invocations across separate Git worktrees on a multi-core Linux desktop (for example, 32 threads / 96 GiB RAM) can easily multiply concurrency beyond the hardware: `4 × 32` `rustc` processes, multiple `ld.mold` linkers each spawning 32 threads, and `4 × 32` test processes with child `git` / `vibe` spawns. The result is severe CPU/IO thrashing (`load average > 200`, high IO PSI) and `systemd-oomd` killing the shared desktop/IDE cgroup when swap pressure spikes.
+
+The controls below eliminate desktop freezes and IDE crashes while keeping full throughput when the machine is otherwise idle.
+
+### 9.1 Cap linker threads in `~/.cargo/config.toml`
+
+`mold` defaults to one thread per logical CPU. When several worktrees link at once, capping each linker to 8 threads cuts peak RSS and thread contention sharply with negligible effect on single-build link time:
+
+```toml
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "link-arg=-fuse-ld=mold", "-C", "link-arg=-Wl,--thread-count=8"]
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.test]
+debug = "line-tables-only"
+```
+
+### 9.2 Isolate heavy builds in a low-priority `systemd` scope with a slot semaphore
+
+Wrap `cargo` and `cargo nextest` in a user-level script on `PATH` (for example `~/.local/bin/vibe-build-slot`) that combines four lightweight guards:
+
+1. **Per-slot concurrency caps:** `CARGO_BUILD_JOBS=8` and `NEXTEST_TEST_THREADS=8` (so 3–4 concurrent worktrees saturate 24–32 threads cleanly instead of fighting over 128+, eliminating timing flakes).
+2. **`flock` slot semaphore (`VIBE_BUILD_SLOTS=3`):** caps simultaneous heavy builds across all worktrees and automatically takes all slots exclusively (`--exclusive`) whenever `--release` / `-r` (ThinLTO) is present.
+3. **Interactive priority protection:** `nice -n 15 ionice -c 2 -n 7` yields CPU and NVMe queues immediately to the desktop compositor, browser, and IDE while still using 100% of idle resources.
+4. **Separate cgroup memory ceiling:** `systemd-run --user --scope -p MemoryHigh=56G -p MemoryMax=68G -p CPUWeight=20 -p IOWeight=20` (scale `MemoryHigh` / `MemoryMax` to ~60% / ~75% of host RAM). If `systemd-oomd` ever intervenes, it terminates only the offending build scope — never the IDE or desktop session.
+
+```sh
+# Ordinary debug build or test run (uses 1 of 3 slots, 8 jobs / 8 test threads)
+vibe-build-slot cargo nextest run -p vibe-cli --bin vibe --no-fail-fast
+
+# Release / ThinLTO run (automatically acquires all slots exclusively)
+vibe-build-slot cargo nextest run --release -p vibe-cli --bin vibe -E 'test(w1_editor_word_scroll_fills_gate)'
+```
+
+> **Avoid duplicate test compilation across worktrees.** Instead of compiling `cargo nextest run -p vibe-cli --tests` simultaneously in two worktrees for `hash:1/2` and `hash:2/2`, prefer a single `vibe-build-slot env CARGO_BUILD_JOBS=12 NEXTEST_TEST_THREADS=12 cargo nextest run -p vibe-cli --tests --no-fail-fast` (or build once with `cargo nextest archive` and replay the archive).
+
+### 9.3 Kernel swap behavior (optional, requires `sudo`)
+
+Linux defaults to `vm.swappiness=60`, which eagerly swaps out idle desktop/IDE pages to disk during large `rustc` page-cache bursts. Lowering swappiness to `10` keeps interactive applications resident in RAM:
+
+```sh
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-dev-workstation.conf
+sudo sysctl --system
+```
+
+On machines with a disk-backed swapfile, enabling `zram` (`systemd-zram-generator`) as a higher-priority compressed swap tier further reduces IO stalls during short memory spikes.
+
+### 9.4 Diagnosing overload quickly
+
+Check live pressure and process totals in one command:
+
+```sh
+uptime && free -h && cat /proc/pressure/memory /proc/pressure/io && \
+  ps -eo comm,rss | awk '$1 ~ /^(rustc|cargo|cargo-nextest|ld\.mold|lld)$/ {c[$1]++; r[$1]+=$2} END {for (k in c) printf "%-15s count=%3d rss=%.2f GiB\n", k, c[k], r[k]/1048576}'
+```
+
+Healthy parallel runs stay near `load average <= nproc`, `io` `full avg10 < 2%`, and `memory` `some avg60 < 1%`.
