@@ -90,8 +90,13 @@ impl CommitScreenState {
                     .collect::<Vec<_>>()
                     .join(", ");
                 label = format!(
-                    "{}: {lines} · {label}",
-                    clean_text(list.display_name(lang == UiLang::Ru))
+                    "{}: {lines} {} {label}",
+                    clean_text(list.display_name(lang == UiLang::Ru)),
+                    if theme.tier().uses_ascii_frames() {
+                        "|"
+                    } else {
+                        "·"
+                    }
                 );
             }
             let slot = self
