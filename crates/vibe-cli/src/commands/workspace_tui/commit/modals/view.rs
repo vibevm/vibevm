@@ -68,16 +68,25 @@ impl CommitScreenState {
             Overlay::ConflictResolver(_) | Overlay::PushPreview(_) => unreachable!(),
             Overlay::DangerConfirm(c) => {
                 let (action, verb, text) = self.danger_text(c, l);
-                title = format!("{} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"));
+                let switch = matches!(c.action, DangerAction::Switch(_));
+                title = if switch {
+                    action.to_string()
+                } else {
+                    format!("{} · {action}", l.tr("DANGER ZONE", "ОПАСНАЯ ЗОНА"))
+                };
                 body = if theme.tier().uses_ascii_frames() {
                     text.replace(['“', '”'], "\"")
                 } else {
                     text
                 };
-                spec.kind = ModalKind::Danger;
+                spec.kind = if switch {
+                    ModalKind::Confirm
+                } else {
+                    ModalKind::Danger
+                };
                 spec.title = &title;
                 spec.blocks = vec![BlockContent::Paragraph(&body)];
-                spec.buttons = vec![cancel, button(verb, true, true)];
+                spec.buttons = vec![cancel, button(verb, !switch, true)];
                 spec.focused_button = c.confirm_focused as usize;
                 spec.hint_entries = hint_entries(l.tr(
                     "Left/Right: choose · Enter: confirm · Esc: cancel",
@@ -86,7 +95,17 @@ impl CommitScreenState {
             }
             Overlay::IndexRefusal(error, offset) => {
                 spec.title = l.tr("Index unchanged", "Индекс не изменён");
-                spec.blocks = vec![BlockContent::Warning(error)];
+                body = if matches!(l, UiLang::Ru) && !error.starts_with("index.lock:") {
+                    let paths = error
+                        .lines()
+                        .map(|line| line.rsplit_once(": ").map_or(line, |(path, _)| path))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    format!("Пересечение правок:\n{paths}\nСнимите с индекса или измените отбор.")
+                } else {
+                    error.clone()
+                };
+                spec.blocks = vec![BlockContent::Warning(&body)];
                 spec.buttons = vec![button(l.tr("OK", "Понятно"), false, true)];
                 scroll = *offset;
             }

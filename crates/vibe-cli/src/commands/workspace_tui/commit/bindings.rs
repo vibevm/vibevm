@@ -97,13 +97,20 @@ impl CommitScreenState {
         format!("{label}  {key}")
     }
     pub(super) fn diff_hint(&self, l: UiLang) -> String {
+        let localized = |key: String| {
+            if key == "Space" {
+                l.tr("Space", "Пробел").to_owned()
+            } else {
+                key
+            }
+        };
         let zoom = if self.zoom {
             l.tr("normal view", "обычный вид")
         } else {
             l.tr("full screen", "во весь экран")
         };
         if self.staging() {
-            let stage = self.keys.label("vibe.commit.diff", "stage", "Space");
+            let stage = localized(self.keys.label("vibe.commit.diff", "stage", "Space"));
             let f = self.keys.label("vibe.commit.diff", "zoom", "f");
             return format!(
                 "{stage}: {} · s: {} · {f}: {zoom} · Esc: {}",
@@ -137,7 +144,7 @@ impl CommitScreenState {
         ]
         .into_iter()
         .filter_map(|(group, id, key, label)| {
-            let key = self.keys.label(group, id, key);
+            let key = localized(self.keys.label(group, id, key));
             (key != "—").then(|| format!("{key}: {label}"))
         })
         .collect::<Vec<_>>()
