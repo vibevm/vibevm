@@ -42,13 +42,13 @@ impl RibbonState {
             }
         }
     }
-    pub fn status_hint(&self, lang: UiLang, macos_option_no: bool, mono: bool) -> Option<String> {
+    pub fn status_hint(&self, lang: UiLang, macos_option_no: bool, ascii: bool) -> Option<String> {
         let tab = if matches!(self.focus, FileMenu { .. }) {
             &self.tabs[0]
         } else {
             self.tab()
         };
-        let sep = super::super::glyphs::ChromeGlyphs::hint_separator(mono);
+        let sep = super::super::glyphs::ChromeGlyphs::hint_separator(ascii);
         let mut path = format!("F9 {}", tab.keytip?.letter(lang));
         let children = self.children();
         let item = match self.focus {
@@ -138,7 +138,7 @@ impl RibbonState {
                 tr(lang, "back", "назад")
             );
         }
-        Some(if mono {
+        Some(if ascii {
             super::super::glyphs::ascii_chrome(&text)
         } else {
             text

@@ -417,14 +417,14 @@ pub(super) fn caption(
         "strike" => t("S", "З"),
         "underline" => t("U", "Ч"),
         "spoiler" => {
-            if g.mono {
+            if g.ascii() {
                 "||"
             } else {
                 "‖"
             }
         }
         "code" => {
-            if g.mono {
+            if g.ascii() {
                 "`"
             } else {
                 "‹›"
@@ -433,14 +433,14 @@ pub(super) fn caption(
         "list.bullet" => return format!("{}{}", g.ribbon_icon("•", "-"), g.list),
         "list.numbered" => return format!("{}{}", g.ribbon_icon("№", "1."), g.list),
         "list.task" => {
-            if g.mono {
+            if g.ascii() {
                 "[]"
             } else {
                 g.unchecked
             }
         }
         "task.toggle" => {
-            if g.mono {
+            if g.ascii() {
                 "[x]"
             } else {
                 g.checked
@@ -456,7 +456,7 @@ pub(super) fn caption(
         "redo" if !g.redo.is_empty() => g.redo,
         "toggle.marks" if view => return format!("{} {label} {}", g.paragraph, g.list),
         "toggle.marks" => g.paragraph,
-        "toggle.wrap" if !g.mono => return format!("↪ {label}"),
+        "toggle.wrap" if !g.ascii() => return format!("↪ {label}"),
         "find" if !g.find.is_empty() => return format!("{} {label}", g.find),
         "goto" if c.keytip.physical == 'G' => g.list,
         "toggle.lock" => {
@@ -492,7 +492,7 @@ pub(super) fn caption(
         _ if matches!(c.kind, Gallery | Menu) => return format!("{label} {}", g.list),
         _ => label,
     };
-    if g.mono {
+    if g.ascii() {
         super::glyphs::ascii_chrome(text)
     } else {
         text.into()
@@ -500,14 +500,10 @@ pub(super) fn caption(
 }
 
 impl super::glyphs::ChromeGlyphs {
-    pub(super) fn hint_separator(mono: bool) -> &'static str {
-        if mono { "|" } else { "·" }
+    pub(super) fn hint_separator(ascii: bool) -> &'static str {
+        if ascii { "|" } else { "·" }
     }
     pub(super) fn ribbon_icon(self, full: &'static str, ascii: &'static str) -> &'static str {
-        if self.mono || self.list == "v" {
-            ascii
-        } else {
-            full
-        }
+        if self.ascii() { ascii } else { full }
     }
 }

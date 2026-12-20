@@ -301,7 +301,7 @@ impl EditorShell {
             let hint = self
                 .ruler
                 .frame_hint(lang, sheet)
-                .or_else(|| self.ribbon.status_hint(lang, mac, g.mono));
+                .or_else(|| self.ribbon.status_hint(lang, mac, g.ascii()));
             status_bar::draw_status_bar(
                 row(1 + u16::from(plan.keybar)),
                 &StatusBar {

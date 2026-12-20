@@ -1,5 +1,11 @@
 #![deny(unsafe_code)]
-use super::*;
+use super::{
+    ribbon::{COLLAPSE, RibbonFocus::*, RibbonHit as Hit, RibbonState},
+    ribbon_render::{Paint, gallery_style},
+    ribbon_tabs::tr,
+};
+use crate::commands::tree::tui::theme::Tier;
+use ratatui_core::style::Modifier;
 
 fn current(s: &RibbonState, action: &str, i: usize) -> bool {
     let pressed = |key: &str| s.toggles.pressed_actions.iter().any(|a| a == key);
@@ -111,8 +117,8 @@ impl Paint<'_, '_> {
             if gallery {
                 style = gallery_style(t, style, i);
             }
-            if v.glyphs.mono {
-                label = super::super::glyphs::ascii_chrome(&label);
+            if v.glyphs.ascii() {
+                label = super::glyphs::ascii_chrome(&label);
             }
             if idx == i {
                 style = style.patch(t.ribbon_focused_style())

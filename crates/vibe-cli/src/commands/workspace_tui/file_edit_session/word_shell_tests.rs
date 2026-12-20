@@ -459,3 +459,32 @@ fn clamped_ruler_and_fenced_code_follow_the_active_editor() {
 }
 
 mod search;
+
+#[test]
+fn wide_ambiguous_chrome_uses_single_cell_glyphs() {
+    use unicode_width::UnicodeWidthStr;
+    for md in [true, false] {
+        let (_dir, mut app) = document(md, &"plain text\n".repeat(150));
+        let mut prefs = app.editor_prefs;
+        prefs.page.shell.ambiguous_width = AmbiguousWidth::Wide;
+        app.apply_editor_prefs(prefs);
+        let area = Rect::new(0, 0, 120, 36);
+        for key in [None, Some(K::F(9)), Some(K::Char('l')), Some(K::Down)] {
+            if let Some(k) = key {
+                send(&mut app, k, M::NONE);
+            }
+            let mut b = Buffer::empty(area);
+            shell::draw(area, &mut b, &mut app);
+            let (body, _) = chrome(&app).body(area, false, false);
+            assert!(body.y >= 5);
+            for y in 0..area.height - 1 {
+                for x in 0..area.width {
+                    if y < body.y || y >= body.bottom() || x == area.width - 1 {
+                        let sym = b[(x, y)].symbol();
+                        assert!(sym.width_cjk() <= 1, "md={md} {key:?} ({x},{y}) {sym:?}");
+                    }
+                }
+            }
+        }
+    }
+}

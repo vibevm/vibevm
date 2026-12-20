@@ -2,7 +2,7 @@
 use super::*;
 use crate::commands::tree::tui::ui::editor_chrome::ribbon::RibbonToggleState;
 impl SessionEditor {
-    pub(super) fn toggles(&self, p: PagePrefs, spec: SheetSpec) -> RibbonToggleState {
+    pub(super) fn toggles(&self, p: PagePrefs, spec: SheetSpec, zen: bool) -> RibbonToggleState {
         let layout = ruler::DocLayoutDelta::from_spec(spec);
         let mut state = RibbonToggleState {
             in_code_injection: matches!(self, Markdown(md) if md.active_injection_lang().is_some()),
@@ -15,6 +15,17 @@ impl SessionEditor {
                 state.pressed_actions.push(name.into());
             }
         };
+        press(
+            match p.padding() {
+                [4, 4, 1, 1] => "margins.normal",
+                [2, 2, 1, 1] => "margins.narrow",
+                [8, 8, 1, 1] => "margins.wide",
+                _ => "margins.custom",
+            },
+            true,
+        );
+        press("toggle.fit", spec.fit_to_window);
+        press("toggle.zen", zen);
         press("toggle.wrap", p.soft_wrap);
         press("toggle.marks", p.special != SpecialChars::Off);
         press(

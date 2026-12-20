@@ -4,7 +4,7 @@ use super::{
     contribution::RibbonItemKind,
     glyphs::ChromeGlyphs,
     height_plan::HeightPlan,
-    ribbon::{COLLAPSE, RibbonFocus::*, RibbonHit as Hit, RibbonState},
+    ribbon::{RibbonFocus::*, RibbonHit as Hit, RibbonState},
     ribbon_tabs::{caption, style_name, submenu, tr},
 };
 use crate::commands::{
@@ -32,13 +32,13 @@ pub(crate) struct RibbonView<'a> {
     pub tips: KeyTipsMode,
     pub macos_option_no: bool,
 }
-struct Paint<'a, 'b> {
-    view: &'a RibbonView<'b>,
+pub(super) struct Paint<'a, 'b> {
+    pub(super) view: &'a RibbonView<'b>,
     buf: &'a mut Buffer,
-    hits: Vec<(Rect, Hit)>,
+    pub(super) hits: Vec<(Rect, Hit)>,
 }
 impl RibbonState {
-    fn focused_item(&self) -> Option<usize> {
+    pub(super) fn focused_item(&self) -> Option<usize> {
         match self.focus {
             TabBody { item_idx } | Dropdown { item_idx, .. } => Some(item_idx),
             StyleGallery { .. } => Some(self.gallery()),
@@ -91,7 +91,15 @@ impl RibbonView<'_> {
     }
 }
 impl Paint<'_, '_> {
-    fn put(&mut self, x: u16, y: u16, text: &str, width: u16, style: Style, hit: Option<Hit>) {
+    pub(super) fn put(
+        &mut self,
+        x: u16,
+        y: u16,
+        text: &str,
+        width: u16,
+        style: Style,
+        hit: Option<Hit>,
+    ) {
         let area = self.view.area;
         let w = width.min(area.right().saturating_sub(x));
         if w == 0 || y >= area.bottom() {
@@ -183,7 +191,7 @@ impl Paint<'_, '_> {
         } else {
             v.filename
         };
-        let name = truncate_tail(name, name_w, t.tier());
+        let name = truncate_tail(name, name_w, if g.ascii() { Tier::T0 } else { t.tier() });
         self.put(
             right.saturating_sub(name.width() as u16).max(a.x),
             y,
@@ -269,8 +277,9 @@ impl Paint<'_, '_> {
             || (s.focus == Inactive && v.tips == KeyTipsMode::Always);
         let focused = s.focused_item();
         // Reserve the keytip cell, but drop the extra leading gutter when icons are wider.
-        let gutter =
-            u16::from(!(tab.physical() == Some('H') && (g.mono || g.undo.is_empty() || rows == 1)));
+        let gutter = u16::from(
+            !(tab.physical() == Some('H') && (g.ascii() || g.undo.is_empty() || rows == 1)),
+        );
         let measure = |compact: bool| {
             let mut start = 0;
             let mut groups = Vec::new();
@@ -521,7 +530,7 @@ impl Paint<'_, '_> {
     }
 }
 
-fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
+pub(super) fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
     let style = style.remove_modifier(Modifier::UNDERLINED);
     if k == 0 {
         return style.fg(t.editor_text_fg()).remove_modifier(Modifier::BOLD);
@@ -530,6 +539,3 @@ fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
         .remove_modifier(Modifier::BOLD)
         .patch(Theme::heading_style(t, k as u8))
 }
-
-#[path = "ribbon_popup.rs"]
-mod popup;

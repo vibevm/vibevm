@@ -248,7 +248,7 @@ impl FileEditSession {
             area,
             body,
             split_sheet,
-            toggles: self.editor.toggles(p, spec),
+            toggles: self.editor.toggles(p, spec, zen),
             read_only: matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
             plan,
             lang,

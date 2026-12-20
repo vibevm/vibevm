@@ -17,6 +17,7 @@ pub(crate) mod glyphs;
 pub(crate) mod height_plan;
 pub(crate) mod injection;
 pub(crate) mod ribbon;
+mod ribbon_popup;
 pub(crate) mod ribbon_render;
 pub(crate) mod ribbon_tabs;
 #[cfg(test)]
