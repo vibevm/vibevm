@@ -341,3 +341,94 @@ fn collapsed_blank_navigation_and_revision_caches() {
     e.undo();
     assert_eq!(e.section_tree()[0].label, "First");
 }
+
+#[test]
+fn live_gap_typing_preserves_both_boundaries() {
+    for n in [1, 3] {
+        let original = format!("one{}two", "\n".repeat(n + 1));
+        let mut e = editor(&original);
+        e.mode = Live;
+        e.page.prefs.paragraph_spacing = 1;
+        e.cursor_row = 1;
+        for c in "юx".chars() {
+            press(&mut e, K::Char(c), M::NONE);
+        }
+        assert!(e.value().starts_with("one\n\nюx\n\n"));
+        assert!(e.value().ends_with("\n\ntwo"));
+        e.undo();
+        e.undo();
+        assert_eq!(e.value(), original);
+    }
+}
+#[test]
+fn live_gap_join_is_one_edit_and_source_is_raw() {
+    let original = "one\n\n\n\ntwo";
+    for key in [K::Backspace, K::Delete] {
+        let mut e = editor(original);
+        e.mode = Live;
+        e.cursor_row = 1;
+        press(&mut e, key, M::NONE);
+        assert_eq!(e.value(), "one two");
+        e.undo();
+        assert_eq!(e.value(), original);
+        assert!(!e.is_dirty());
+        e.mode = Source;
+        press(&mut e, key, M::NONE);
+        assert_eq!(e.value(), "one\n\n\ntwo");
+    }
+}
+#[test]
+fn live_gap_at_structural_block_only_moves() {
+    for block in [
+        "# Title",
+        "- item",
+        "> quoted",
+        "```\ncode\n```",
+        "| a | b |\n|---|---|\n| 1 | 2 |",
+    ] {
+        for key in [K::Backspace, K::Delete] {
+            let text = format!("{block}\n\n\nnext");
+            let mut e = editor(&text);
+            e.mode = Live;
+            let first = block.lines().count();
+            e.cursor_row = first;
+            let rev = e.revision();
+            press(&mut e, key, M::NONE);
+            assert_eq!(e.value(), text);
+            assert_eq!(e.revision(), rev);
+            assert_eq!(
+                (e.cursor_row, e.cursor_col),
+                if key == K::Delete {
+                    (first + 2, 0)
+                } else {
+                    (first - 1, block.lines().last().unwrap().len())
+                }
+            );
+        }
+    }
+}
+#[test]
+fn live_compact_enter_cleanup_preserves_typed_content() {
+    for compact in [false, true] {
+        for key in [K::Up, K::Down] {
+            let mut e = editor("one\ntwo");
+            e.mode = Live;
+            e.set_viewport(80, 24);
+            e.page.prefs.compact = compact;
+            e.page.prefs.paragraph_spacing = u16::from(compact);
+            e.cursor_col = 3;
+            press(&mut e, K::Enter, M::NONE);
+            assert_eq!(e.value(), "one\n\ntwo");
+            press(&mut e, key, M::NONE);
+            assert_eq!(e.value(), "one\ntwo");
+            assert!(!e.is_dirty());
+            assert_eq!(e.cursor_row, usize::from(key == K::Down));
+            e.cursor_row = 0;
+            e.cursor_col = 3;
+            press(&mut e, K::Enter, M::NONE);
+            press(&mut e, K::Char('x'), M::NONE);
+            press(&mut e, K::Up, M::NONE);
+            assert!(e.value().contains("x"));
+        }
+    }
+}

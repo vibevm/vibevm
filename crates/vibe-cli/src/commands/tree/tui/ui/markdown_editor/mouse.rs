@@ -39,7 +39,9 @@ impl MarkdownEditor {
                     let hit = (*row, *col);
                     self.begin_move(drag || event.modifiers.contains(KeyModifiers::SHIFT));
                     (self.cursor_row, self.cursor_col) = hit;
+                    self.leave_transient();
                     self.clamp_cursor();
+                    let hit = (self.cursor_row, self.cursor_col);
                     if !drag && event.modifiers.is_empty() {
                         let clicks = &mut self.clicks;
                         clicks.count = if clicks.last.is_some_and(|(t, x, y)| {

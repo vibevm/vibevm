@@ -97,6 +97,7 @@ pub struct MarkdownEditor {
     metrics: DocumentMetrics,
     image_index: images::ImageIndex,
     last_layout_lines: usize,
+    transient_row: Option<usize>,
     cursor_row: usize,
     cursor_col: usize,
     scroll_row: usize,
@@ -159,6 +160,7 @@ impl MarkdownEditor {
             image_index,
             metrics,
             last_layout_lines: 0,
+            transient_row: None,
             cursor_row: 0,
             cursor_col: 0,
             scroll_row: 0,
@@ -251,6 +253,7 @@ impl MarkdownEditor {
     }
 
     pub fn mark_saved(&mut self) {
+        self.transient_row = None;
         self.saved = self.doc.rope().clone();
         self.doc.mark_saved();
         self.metrics.mark_saved(&self.doc);
@@ -322,6 +325,7 @@ impl MarkdownEditor {
     pub fn set_cursor_line(&mut self, one_based_line: usize) {
         self.begin_move(false);
         self.cursor_row = one_based_line.clamp(1, self.line_count()) - 1;
+        self.leave_transient();
         self.cursor_col = 0;
         self.mouse_scrolled = false;
         self.page.resume();

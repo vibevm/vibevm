@@ -69,6 +69,7 @@ impl MarkdownEditor {
     }
 
     fn finish_delta(&mut self, delta: EditDelta, old_words: usize) {
+        self.transient_row = None;
         self.fences.update_delta(self.doc.rope(), delta);
         self.sync_fence_syntax(Some(delta));
         self.metrics.apply_delta(&self.doc, delta, old_words);
@@ -95,6 +96,7 @@ impl MarkdownEditor {
     }
 
     fn replay(&mut self, redo: bool) {
+        self.transient_row = None;
         // Rope clones share nodes. The delta tells us which old lines to count.
         let old = self.doc.rope().clone();
         let change = if redo {
@@ -188,6 +190,7 @@ impl Clone for MarkdownEditor {
             fence_syntax: super::fence_syntax::FenceSyntax::new(self.doc.rope(), &self.fences),
             image_index: self.image_index.clone(),
             last_layout_lines: self.last_layout_lines,
+            transient_row: self.transient_row,
             cursor_row: self.cursor_row,
             cursor_col: self.cursor_col,
             scroll_row: self.scroll_row,

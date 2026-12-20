@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::MarkdownEditor;
+use super::{MarkdownEditor, PreviewMode};
 use ratatui_crossterm::crossterm::event::KeyCode;
 
 pub(super) fn byte_at(text: &str, col: usize) -> usize {
@@ -39,9 +39,97 @@ impl MarkdownEditor {
     }
 
     pub(super) fn insert(&mut self, text: &str) {
-        let start = self.offset((self.cursor_row, self.cursor_col));
-        self.apply_doc_edit(start..start, text);
-        self.cursor_col += text.chars().count();
+        self.splice_text(text);
+    }
+
+    // Only the Live page projects a run into one editable row. The outline
+    // excludes fenced code; edge blanks have no pair of blocks to join.
+    fn live_gap(&self) -> Option<std::ops::Range<usize>> {
+        if !self.is_page_mode()
+            || self.mode != PreviewMode::Live
+            || self.selection().is_some()
+            || !self.line_text(self.cursor_row).trim().is_empty()
+        {
+            return None;
+        }
+        let runs = &self.document_outline().blanks;
+        let run = runs.get(runs.partition_point(|r| r.end <= self.cursor_row))?;
+        (run.contains(&self.cursor_row) && run.start > 0 && run.end < self.line_count())
+            .then(|| run.clone())
+    }
+
+    pub(super) fn type_in_gap(&mut self, text: &str) -> bool {
+        if text.trim().is_empty() {
+            return false;
+        }
+        let Some(run) = self.live_gap() else {
+            return false;
+        };
+        let at = self.offset((self.cursor_row, self.cursor_col));
+        let before = if self.cursor_row == run.start {
+            "\n"
+        } else {
+            ""
+        };
+        let after = if self.cursor_row + 1 == run.end {
+            "\n"
+        } else {
+            ""
+        };
+        self.apply_doc_edit(at..at, &format!("{before}{text}{after}"));
+        (self.cursor_row, self.cursor_col) =
+            self.doc.line_col(at + before.len() + text.chars().count());
+        true
+    }
+
+    fn remove_gap(&mut self, forward: bool) -> bool {
+        let Some(run) = self.live_gap() else {
+            return false;
+        };
+        let prev = run.start - 1;
+        let next = run.end;
+        let start = self.offset((prev, usize::MAX));
+        let end = self.doc.line_to_char(next);
+        let mut dest = if forward { end } else { start };
+        if self.plain_paragraph(prev) && self.plain_paragraph(next) {
+            let separator = if self.line_text(prev).ends_with(char::is_whitespace)
+                || self.line_text(next).starts_with(char::is_whitespace)
+            {
+                ""
+            } else {
+                " "
+            };
+            self.apply_doc_edit(start..end, separator);
+            dest = start;
+        }
+        (self.cursor_row, self.cursor_col) = self.doc.line_col(dest);
+        true
+    }
+
+    // The marker survives only until the next edit, replay or save, so the
+    // latest undo entry is exactly the Enter that opened this empty row.
+    pub(super) fn leave_transient(&mut self) {
+        let Some(row) = self.transient_row else {
+            return;
+        };
+        if row == self.cursor_row {
+            return;
+        }
+        let dest = (
+            self.cursor_row - usize::from(self.cursor_row > row),
+            self.cursor_col,
+        );
+        let anchor = self.selection_anchor.map(|(r, c)| {
+            if r == row {
+                (row - 1, self.line_text(row - 1).chars().count())
+            } else {
+                (r - usize::from(r > row), c)
+            }
+        });
+        self.undo();
+        (self.cursor_row, self.cursor_col) = dest;
+        self.selection_anchor = anchor;
+        self.clamp_cursor();
     }
 
     pub(super) fn replace_line(&mut self, text: &str) {
@@ -84,10 +172,23 @@ impl MarkdownEditor {
         let prefix = continuation
             .filter(|(length, _)| split >= *length)
             .map_or_else(String::new, |(_, next)| next);
+        let transient = self.is_page_mode()
+            && self.mode == PreviewMode::Live
+            && self.page.prefs.spacing() == 0
+            && range.is_empty()
+            && range.start == end
+            && prefix.is_empty()
+            && self.fences.block(row).is_none();
         self.splice_text(&format!("\n{prefix}"));
+        if transient {
+            self.transient_row = Some(self.cursor_row);
+        }
     }
 
     pub(super) fn backspace(&mut self) {
+        if self.remove_gap(false) {
+            return;
+        }
         let at = self.offset((self.cursor_row, self.cursor_col));
         if at > 0 {
             self.apply_doc_edit(at - 1..at, "");
@@ -96,6 +197,9 @@ impl MarkdownEditor {
     }
 
     pub(super) fn delete(&mut self) {
+        if self.remove_gap(true) {
+            return;
+        }
         let at = self.offset((self.cursor_row, self.cursor_col));
         if at < self.doc.len_chars() {
             self.apply_doc_edit(at..at + 1, "");

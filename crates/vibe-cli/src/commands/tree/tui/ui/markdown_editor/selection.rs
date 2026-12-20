@@ -80,6 +80,10 @@ impl MarkdownEditor {
         EditorOutcome::Keep
     }
     pub(super) fn splice_text(&mut self, text: &str) {
+        if self.type_in_gap(text) {
+            self.ensure_visible();
+            return;
+        }
         let range = self.edit_range();
         let end = range.start + text.chars().count();
         self.apply_doc_edit(range, text);

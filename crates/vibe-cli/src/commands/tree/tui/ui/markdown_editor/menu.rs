@@ -268,6 +268,7 @@ impl MarkdownEditor {
     }
 
     pub(super) fn ensure_visible(&mut self) {
+        self.leave_transient();
         if self.is_page_mode() || self.mode != PreviewMode::Source {
             return;
         }

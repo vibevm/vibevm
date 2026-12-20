@@ -300,6 +300,18 @@ impl Projector<'_> {
     }
 }
 impl MarkdownEditor {
+    pub(super) fn plain_paragraph(&self, row: usize) -> bool {
+        let line = self.line_text(row);
+        kind(&line, self.fences.block(row).is_some()) == Kind::Text
+            && !line.starts_with('\t')
+            && !line.starts_with("    ")
+            && super::section_ops::heading(&line).is_none()
+            && !self
+                .document_outline()
+                .tables
+                .iter()
+                .any(|t| t.contains(&row))
+    }
     pub(super) fn page_lines(
         &self,
         mode: PreviewMode,
