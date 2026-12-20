@@ -193,7 +193,7 @@ fn all_commands_filter_and_dispatch_without_alt() {
         press(&mut s, Char(c));
     }
     let hint = s.status_hint(Ru, true, false).unwrap();
-    assert!(hint.contains("F9 F9"));
+    assert!(!hint.contains("путь:") && hint.contains("↑"), "{hint}");
     assert_eq!(
         press(&mut s, Enter),
         RibbonEvent::Invoke(ActionAddr::new("vibe.markdown.editor", "section.move.up").unwrap())
@@ -208,7 +208,7 @@ fn alt_paths_disabled_and_shortcut_hints() {
     press(&mut s, Tab);
     let hint = s.status_hint(Ru, false, false).unwrap();
     assert!(hint.contains("Ctrl+B · путь: F9 Р 1"), "{hint}");
-    assert!(s.status_hint(Ru, true, false).unwrap().ends_with("Ctrl+B"));
+    assert!(s.status_hint(Ru, true, false).unwrap().contains("Ctrl+B"));
     assert_eq!(
         press(&mut s, Char('а')),
         RibbonEvent::Invoke(ActionAddr::new("vibe.markdown.editor", "find").unwrap())
@@ -334,13 +334,12 @@ fn headless_tiers_and_overlay() {
                     if tier <= Tier::T1 {
                         assert!(buf.content.iter().all(|c| c.bg == Color::Reset))
                     }
-                    assert!(s.hits.iter().any(|(_, h)| matches!(h, RibbonHit::Item(0))));
+                    assert!(s.hits.iter().any(|(_, h)| matches!(h, RibbonHit::Item(_))));
                 }
             }
         }
     }
 }
-
 #[test]
 fn natural_columns_keep_whole_groups_and_separate_tips() {
     let theme = Theme::new(PaletteName::RosePine, Tier::T3);
@@ -360,29 +359,57 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
             tips: KeyTipsMode::Tabs,
             macos_option_no: false,
         };
-        if w == 120 {
-            press(&mut s, F(9));
-        }
+        s.toggles.is_dirty = true;
+        let snapshot = |buf: &Buffer, s: &RibbonState| {
+            let dividers = buf
+                .content
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.symbol() == "│")
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            let buttons = s
+                .hits
+                .iter()
+                .copied()
+                .filter(|(r, _)| r.y > 0)
+                .collect::<Vec<_>>();
+            (dividers, buttons)
+        };
         view.draw(&mut s, &mut buf);
-        let row = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
-        assert!(row(0).contains("guide.md  ⋯"));
-        let body = row(1) + &row(2);
-        for word in ["Вставить", "Копировать", "Вырезать"] {
-            assert!(body.contains(word), "{body}");
-        }
-        assert!(!body.contains('…'));
+        let before = snapshot(&buf, &s);
+        press(&mut s, F(9));
+        view.draw(&mut s, &mut buf);
+        assert_eq!(before, snapshot(&buf, &s));
+        assert_eq!(
+            s.status_hint(Ru, false, false).unwrap(),
+            "Главная · путь: F9 Р · Enter: открыть · Esc: в текст"
+        );
+        let row = |b: &Buffer, y| (0..w).map(|x| b[(x, y)].symbol()).collect::<String>();
+        assert!(row(&buf, 0).contains("guide.md ●  ▾"));
+        assert!(!row(&buf, 1).contains("1 Ж"));
+        press(&mut s, Enter);
+        view.draw(&mut s, &mut buf);
+        assert_eq!(before, snapshot(&buf, &s));
+        let body = row(&buf, 1) + &row(&buf, 2);
+        assert!(body.contains("1 Ж") && body.contains("4 З"), "{body}");
         if w == 120 {
-            for word in ["М Вставить", "1 Ж", "4 З", "Заменить", "Стили ▾"]
-            {
+            assert!(row(&buf, 0).contains("⋯ Все команды"));
+            for word in [
+                "Обычный",
+                "Заголовок 1",
+                "Заголовок 2",
+                "Заголовок 3",
+                "Заголовок 4",
+            ] {
                 assert!(body.contains(word), "{body}");
             }
         } else {
-            assert!(row(1).ends_with('»'));
+            assert!(!body.contains("Копировать"));
             assert_eq!(s.hit(w - 1, 1), Some(RibbonHit::All));
         }
     }
 }
-
 #[test]
 fn body_tips_effects_and_context_groups() {
     use ratatui_core::style::Modifier;
@@ -419,8 +446,8 @@ fn body_tips_effects_and_context_groups() {
         let body = row(&buf, 1) + &row(&buf, 2);
         assert!(body.contains("1 Ж") && body.contains("4 З"), "{body}");
         if tier == Tier::T0 {
-            assert!(body.contains("Зачёрк."));
-            assert!(s.status_hint(Ru, false, true).unwrap().contains("Зачёрк."));
+            let hint = s.status_hint(Ru, false, true).unwrap();
+            assert!(hint.contains("Зачёркнутый"));
             continue;
         }
         for (name, effect) in [
@@ -451,16 +478,16 @@ fn body_tips_effects_and_context_groups() {
                     "Столбец слева",
                     "Столбец справа",
                     "Удалить ▾",
-                    "Левый",
-                    "Центр",
-                    "Правый",
-                    "Выровнять",
+                    "По левому краю",
+                    "По центру",
+                    "По правому краю",
+                    "Выровнять пробелами",
                 ],
             ),
             (
                 false,
                 vec!["Строки", "Переход"],
-                vec!["Строку вверх ↑", "Строку вниз ↓", "К правке"],
+                vec!["Строку вверх", "Строку вниз", "Последняя правка"],
             ),
         ] {
             s = RibbonState::new(
@@ -484,6 +511,87 @@ fn body_tips_effects_and_context_groups() {
             }
             for label in buttons {
                 assert!(body.contains(label), "{label}: {body}");
+            }
+        }
+    }
+}
+#[test]
+fn t0_ascii_chrome_on_every_tab_and_visible_font_at_64() {
+    let theme = Theme::new(PaletteName::RosePine, Tier::T0);
+    let glyphs = ChromeGlyphs::for_config(Tier::T0, IconSet::Full, false);
+    let bundle = WorkspaceActionBundle::build();
+    for (prose, line) in [(true, 1), (true, 2), (true, 3), (false, 0)] {
+        let mut s = RibbonState::new(
+            Ru,
+            Full,
+            &Editor(Ru, prose, true),
+            CaretContext {
+                line,
+                ..Default::default()
+            },
+            &bundle,
+        );
+        s.toggles = RibbonToggleState {
+            is_dirty: true,
+            size_locked: true,
+            pressed_actions: vec![
+                "style.normal".into(),
+                "mode.live".into(),
+                "toggle.marks".into(),
+            ],
+            active_lang: "Rust".into(),
+            text_width: 78,
+            clamped_width: Some(68),
+        };
+        for w in [64, 120, 240] {
+            let h = if w == 64 { 24 } else { 36 };
+            let p = plan(h, Full, RulerMode::Off, 0, 0, false, false);
+            let area = Rect::new(0, 0, w, h);
+            let mut buf = Buffer::empty(area);
+            let view = RibbonView {
+                area,
+                plan: &p,
+                theme: &theme,
+                glyphs: &glyphs,
+                lang: Ru,
+                filename: "guide.md",
+                tips: KeyTipsMode::OnEntry,
+                macos_option_no: false,
+            };
+            for i in 0..s.tabs.len() {
+                s.active_tab = i;
+                view.draw(&mut s, &mut buf);
+                let body = buf
+                    .content
+                    .iter()
+                    .skip(w as usize)
+                    .map(|c| c.symbol())
+                    .collect::<String>();
+                for cell in &buf.content {
+                    assert!(
+                        cell.symbol()
+                            .chars()
+                            .all(|c| matches!(c,' '..='~'|'А'..='я'|'ё'|'Ё')),
+                        "{}: {body}",
+                        cell.symbol()
+                    );
+                }
+                match (s.tab().physical(), w) {
+                    (Some('H'), 64) => {
+                        for c in ["Ж", "К", "З"] {
+                            assert!(body.contains(c), "{body}");
+                        }
+                    }
+                    (Some('H'), 120) => {
+                        assert!(body.contains("[Обычный]") && body.contains("[$]"), "{body}")
+                    }
+                    (Some('K'), 120) => assert!(body.contains("Rust v")),
+                    (Some('L'), 240) => {
+                        assert!(body.contains("< 78 (68) >") && body.contains("[=]"))
+                    }
+                    (Some('W'), 240) if prose => assert!(body.contains("[Живой]")),
+                    _ => {}
+                }
             }
         }
     }

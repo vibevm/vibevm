@@ -26,7 +26,7 @@ pub(super) fn command(cmd: EditorCommand) -> Option<(&'static str, &'static str,
     Some(match cmd {
         Save => ("save", "Save", "Сохранить"),
         Undo => ("undo", "Undo", "Отменить"),
-        Redo => ("redo", "Redo", "Повторить"),
+        Redo => ("redo", "Redo", "Вернуть"),
         Copy => ("copy", "Copy", "Копировать"),
         Cut => ("cut", "Cut", "Вырезать"),
         Paste => ("paste", "Paste", "Вставить"),

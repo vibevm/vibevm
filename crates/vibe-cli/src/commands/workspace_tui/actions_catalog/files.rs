@@ -71,22 +71,22 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "last", "Last edit location", "Последняя правка", "Alt+E", Safe;
         "goto", "Go to line", "Перейти к строке", "Ctrl+G", Safe;
         "find", "Find text", "Найти текст", "F7,Ctrl+F", Safe;
-        "save", "Save Markdown", "Сохранить Markdown", "F2,Ctrl+S", Mutating;
+        "save", "Save", "Сохранить", "F2,Ctrl+S", Mutating;
         "view", "Cycle view", "Сменить режим", "F3,Ctrl+E", Safe;
         "split", "Toggle split preview", "Режим «Рядом»", "F4,Alt+P", Safe;
         "telegram", "Telegram mode", "Режим Telegram", "Alt+T", Safe;
         "replace", "Replace text", "Заменить текст", "Ctrl+R", Safe;
         "undo", "Undo", "Отменить", "Ctrl+Z", Safe;
-        "redo", "Redo", "Повторить", "Ctrl+Y,Ctrl+Shift+Z", Safe;
+        "redo", "Redo", "Вернуть", "Ctrl+Y,Ctrl+Shift+Z", Safe;
         "copy", "Copy", "Копировать", "Ctrl+C", Safe;
         "cut", "Cut", "Вырезать", "Ctrl+X", Safe;
         "paste", "Paste", "Вставить", "Ctrl+V", Safe;
         "duplicate", "Duplicate line", "Дублировать строку", "Ctrl+D", Safe;
         "bold", "Bold", "Полужирный", "Ctrl+B", Safe;
         "italic", "Italic", "Курсив", "Ctrl+I", Safe;
-        "underline", "Underline", "Подчеркнуть", "Ctrl+U", Safe;
+        "underline", "Underline", "Подчёркнутый", "Ctrl+U", Safe;
         "link", "Insert link", "Вставить ссылку", "Ctrl+K", Safe;
-        "strike", "Strike through", "Зачеркнуть", "Alt+S", Safe;
+        "strike", "Strike through", "Зачёркнутый", "Alt+S", Safe;
         "spoiler", "Spoiler", "Спойлер", "Alt+O,Ctrl+O", Safe;
         "code", "Inline code", "Встроенный код", "Alt+C", Safe;
         "quote", "Block quote", "Цитата", "Alt+Q,Ctrl+Q", Safe;
@@ -99,7 +99,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "four", "Heading level four", "Заголовок четвёртого уровня", "Alt+4", Safe;
         "five", "Heading level five", "Заголовок пятого уровня", "Alt+5", Safe;
         "six", "Heading level six", "Заголовок шестого уровня", "Alt+6", Safe;
-        "task.toggle", "Toggle task", "Изменить состояние задачи", "Alt+X", Safe;
+        "task.toggle", "Toggle task", "Отметить задачу", "Alt+X", Safe;
         "select.all", "Select all", "Выделить всё", "Ctrl+A", Safe;
         "insert.linebreak", "Insert line break", "Вставить разрыв строки", "Shift+Enter", Safe;
         "section.move.up", "Move section up", "Переместить раздел вверх", "Alt+Shift+Up", Safe;
@@ -140,7 +140,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "link.edit", "Edit link", "Изменить ссылку", "", Safe;
         "link.open", "Open link", "Открыть ссылку", "", Safe;
         "link.remove", "Remove link", "Удалить ссылку", "", Safe;
-        "paragraph.reflow", "Reflow paragraph", "Переразбить абзац", "", Safe;
+        "paragraph.reflow", "Reflow paragraph", "Переформатировать абзац", "", Safe;
         "heading", "Cycle heading", "Сменить уровень заголовка", "Ctrl+H", Safe;
         "close", "Close editor", "Закрыть редактор", "Esc,F10,Ctrl+W", Safe;
     }

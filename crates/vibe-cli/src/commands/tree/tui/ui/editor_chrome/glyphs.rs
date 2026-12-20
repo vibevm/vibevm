@@ -26,10 +26,21 @@ glyphs! {
  table_column:"┼","┼","+","+";manual_wrap:"╎","|","|","|";indent_level:"┊","|","|","|";
  divider:"│","│","|","|";slider:"━","─","-","-";thumb:"●","■","o","o";
  all_commands:"⋯","...","...","...";overflow:"»","»",">>",">>";
- split:"◩","","","";table:"⊞","","","";outdent:"⇤","","","";indent:"⇥","","","";
+ split:"◩","","","";table:"⊞","","","";outdent:"⇤","<|","<|","<|";indent:"⇥","|>","|>","|>";
  undo:"↶","","","";redo:"↷","","","";find:"⌕","","","";checked:"✓","■","x","x";unchecked:"☐","□","_","_";
  space:"·","·","∙","";nbsp:"°","°","◦","";tab:"→","→",">","";
  paragraph:"¶","¶","$","$";line_end:"↵","↵","↵","$";soft_hyphen:"¬","¬","¬","";
  zero_width:"¦","¦","¦","";bidi:"⇄","⇄","⇄","!";continuation:"↳","↳","↳","\\";
  overflow_left:"‹","‹","‹","<";overflow_right:"›","›","›",">";
+}
+
+pub(super) fn ascii_chrome(text: &str) -> String {
+    text.replace("—", "-")
+        .replace("…", "...")
+        .replace("·", "|")
+        .replace("←", "Left")
+        .replace("→", "Right")
+        .replace("↑", "Up")
+        .replace("↓", "Down")
+        .replace(['«', '»'], "\"")
 }

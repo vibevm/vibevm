@@ -3,12 +3,12 @@ use super::*;
 
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_EDITOR_SHELL,"vibe.editor.shell";
-        "toggle.wrap", "Toggle word wrap", "Перенос строк", "Alt+Z,Shift+F5", Safe;
+        "toggle.wrap", "Toggle word wrap", "Перенос по словам", "Alt+Z,Shift+F5", Safe;
         "toggle.fit", "Fit to window", "По ширине окна", "Alt+U", Safe;
-        "toggle.marks", "Formatting marks", "Знаки форматирования", "Alt+8,Shift+F8", Safe;
-        "toggle.lock", "Lock editing", "Блокировка редактирования", "Ctrl+L", Safe;
-        "width.narrow", "Narrow sheet", "Сузить лист", "Alt+,,Alt+[,Ctrl+-", Safe;
-        "width.widen", "Widen sheet", "Расширить лист", "Alt+.,Alt+],Ctrl+=,Ctrl++", Safe;
+        "toggle.marks", "Formatting marks", "Непечатаемые знаки", "Alt+8,Shift+F8", Safe;
+        "toggle.lock", "Size lock", "Замок размеров", "Ctrl+L", Safe;
+        "width.narrow", "Narrow sheet", "Текст уже", "Alt+,,Alt+[,Ctrl+-", Safe;
+        "width.widen", "Widen sheet", "Текст шире", "Alt+.,Alt+],Ctrl+=,Ctrl++", Safe;
         "ribbon.menu", "Open ribbon", "Открыть ленту", "F9,Ctrl+T", Safe;
         "all.commands", "All commands", "Все команды", "", Safe;
         "ribbon.pin", "Pin ribbon", "Закрепить ленту", "Shift+F9,Ctrl+F1", Safe;
@@ -23,13 +23,13 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "tab.context", "Context tab", "Контекстная вкладка", "Alt+J", Safe;
         "file.info", "File information", "Сведения о файле", "", Safe;
         "file.stats", "Statistics", "Статистика", "", Safe;
-        "open.appearance", "Appearance settings", "Настройки внешнего вида", "", Safe;
+        "open.appearance", "Appearance settings", "Оформление…", "", Safe;
         "width.focus", "Focus width", "Ширина для чтения", "", Safe;
         "layout.symmetric", "Symmetric layout", "Симметричный макет", "", Safe;
         "margins.menu", "Margins", "Поля", "", Safe;
         "margins.dialog", "Custom margins", "Настроить поля", "", Safe;
-        "spacing.menu", "Line spacing", "Межстрочный интервал", "", Safe;
-        "toggle.compact", "Compact layout", "Компактный макет", "", Safe;
+        "spacing.menu", "Block spacing", "Интервал между блоками", "", Safe;
+        "toggle.compact", "Compact layout", "Компактный вид", "", Safe;
         "layout.save.default", "Save layout as default", "Сохранить макет по умолчанию", "", Safe;
         "layout.reset.doc", "Reset document layout", "Сбросить макет документа", "", Safe;
     }

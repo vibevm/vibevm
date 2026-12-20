@@ -28,7 +28,6 @@ fn tip(physical: char) -> KeyTip {
 fn command(key: char, action: &'static str) -> Command {
     let kind = match action.rsplit('/').next().unwrap_or_default() {
         "styles.gallery" => Gallery,
-        "width.focus" => Stepper,
         "find" if action.contains("markdown") => SplitButton,
         "ruler.menu" | "margins.menu" | "spacing.menu" | "ribbon.mode" | "keytips.mode"
         | "insert.table" | "insert.symbol" | "table.delete" | "codeblock.language" => Menu,
@@ -69,7 +68,7 @@ fn tab(key: char, label: &str, groups: Vec<Group>) -> Tab {
 
 pub(crate) fn markdown_ribbon_tabs(lang: UiLang, telegram: bool, can_indent: bool) -> Vec<Tab> {
     let t = |en, ru| tr(lang, en, ru);
-    let mut font = commands!("markdown.editor"; '1':"bold",'2':"italic",'3':"underline",'4':"strike",'5':"spoiler",'K':"code",'E':"clear.formatting");
+    let mut font = commands!("markdown.editor"; '1':"bold",'2':"italic",'4':"strike",'K':"code",'E':"clear.formatting",'3':"underline",'5':"spoiler");
     font.retain(|c| telegram || !matches!(c.keytip.physical, '3' | '5'));
     let mut paragraph = commands!("markdown.editor"; 'U':"list.bullet",'N':"list.numbered",'T':"list.task",'M':"task.toggle",'A':"outdent",'I':"indent",'Q':"quote",'H':"insert.hr");
     if !can_indent {
@@ -313,38 +312,170 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         "table.col.left" => ("Col left", "Столбец слева"),
         "table.col.right" => ("Col right", "Столбец справа"),
         "table.delete" => ("Delete", "Удалить"),
-        "table.align.left" => ("Left", "Левый"),
-        "table.align.center" => ("Center", "Центр"),
-        "table.align.right" => ("Right", "Правый"),
-        "table.format" => ("Align", "Выровнять"),
-        "select.all" => ("All", "Всё"),
-        "duplicate.line" => ("Dup", "Дубль"),
-        "delete.line" => ("Del", "Удалить"),
-        "move.line.up" => ("Line up ↑", "Строку вверх ↑"),
-        "move.line.down" => ("Line down ↓", "Строку вниз ↓"),
-        "goto.line" => ("Go to", "Перейти"),
-        "last.edit.location" => ("Last edit", "К правке"),
-        "back" => ("Back", "← Назад"),
-        "forward" => ("Fwd", "→ Вперёд"),
         "syntax.language" => ("Lang", "Язык"),
         "insert.table" => ("Table", "Таблица"),
-        "image" => ("Image", "Рисунок"),
         "link" => ("Link", "Ссылка"),
         "insert.codeblock" => ("Code block", "Блок кода"),
-        "insert.html.comment" => ("Comment", "Комментарий"),
         "insert.symbol" => ("Symbol", "Символ"),
         "insert.date" => ("Date", "Дата"),
         "insert.linebreak" => ("Line break", "Разрыв строки"),
         "toggle.zen" => ("Zen", "Дзен"),
-        "keytips.mode" => ("KeyTips", "Подсказки"),
         "spacing.menu" => ("Spacing", "Интервал"),
-        "layout.save.default" => ("Save default", "По умолчанию"),
-        "layout.reset.doc" => ("Reset", "Сбросить"),
+        "table.align.left" => ("Align left", "По левому краю"),
+        "table.align.center" => ("Center", "По центру"),
+        "table.align.right" => ("Align right", "По правому краю"),
+        "table.format" => ("Align with spaces", "Выровнять пробелами"),
+        "select.all" => ("Select all", "Выделить всё"),
+        "duplicate.line" => ("Duplicate", "Дублировать"),
+        "delete.line" => ("Delete", "Удалить"),
+        "move.line.up" => ("Line up", "Строку вверх"),
+        "move.line.down" => ("Line down", "Строку вниз"),
+        "goto.line" => ("Go to line", "Перейти к строке"),
+        "last.edit.location" => ("Last edit", "Последняя правка"),
+        "back" => ("Back", "Назад"),
+        "forward" => ("Forward", "Вперёд"),
+        "image" => ("Image", "Изображение"),
+        "insert.html.comment" => ("HTML comment", "HTML-комментарий"),
+        "keytips.mode" => ("Key tips", "Подсказки клавиш"),
+        "layout.save.default" => ("Set as default", "Сделать по умолчанию"),
+        "layout.reset.doc" => ("Reset for document", "Сбросить для документа"),
+        "layout.symmetric" => ("Symmetric", "Симметрично"),
+        "margins.dialog" => ("Margins…", "Поля…"),
+        "toggle.lock" => ("Lock", "Замок"),
+        "toggle.compact" => ("Compact view", "Компактный вид"),
+        "mode.reading" => ("Reading", "Чтение"),
+        "mode.live" => ("Live", "Живой"),
+        "mode.source" => ("Source", "Исходник"),
+        "split" => ("Side by side", "Рядом"),
+        "toggle.wrap" => ("Word wrap", "Перенос по словам"),
+        "toggle.marks" => ("Marks", "Знаки"),
+        "ribbon.mode" => ("Ribbon", "Лента"),
+        "insert.hr" => ("Line", "Линия"),
+        "width.focus" => ("Text width", "Ширина текста"),
         _ => return None,
     };
     Some(tr(lang, en, ru))
 }
 
-pub(super) fn strike_label(lang: UiLang) -> &'static str {
-    tr(lang, "Strike", "Зачёрк.")
+pub(super) fn style_name(lang: UiLang, i: usize) -> String {
+    if i == 0 {
+        tr(lang, "Normal", "Обычный").into()
+    } else {
+        format!("{} {i}", tr(lang, "Heading", "Заголовок"))
+    }
+}
+pub(super) fn caption(
+    v: &super::ribbon_render::RibbonView<'_>,
+    s: &super::ribbon::RibbonState,
+    c: &Command,
+) -> String {
+    let g = v.glyphs;
+    let t = |en, ru| tr(v.lang, en, ru);
+    let Some(entry) = s.catalog.get(c.action) else {
+        return String::new();
+    };
+    let name = entry.addr.name();
+    let label = short_label(v.lang, name).unwrap_or_else(|| entry.label(v.lang));
+    let view = s.tab().physical() == Some('W');
+    let text = match name {
+        "bold" => t("B", "Ж"),
+        "italic" => t("I", "К"),
+        "strike" => t("S", "З"),
+        "underline" => t("U", "Ч"),
+        "spoiler" => {
+            if g.mono {
+                "||"
+            } else {
+                "‖"
+            }
+        }
+        "code" => {
+            if g.mono {
+                "`"
+            } else {
+                "‹›"
+            }
+        }
+        "list.bullet" => {
+            if g.mono {
+                "-v"
+            } else {
+                "•"
+            }
+        }
+        "list.numbered" => {
+            if g.mono {
+                "1.v"
+            } else {
+                "№"
+            }
+        }
+        "list.task" => {
+            if g.mono {
+                "[]"
+            } else {
+                g.unchecked
+            }
+        }
+        "task.toggle" => {
+            if g.mono {
+                "[x]"
+            } else {
+                g.checked
+            }
+        }
+        "insert.hr" => {
+            let hr = if g.mono { "--" } else { "──" };
+            if s.tab().physical() == Some('N') {
+                return format!("{hr} {label}");
+            }
+            hr
+        }
+        "indent" => g.indent,
+        "outdent" => g.outdent,
+        "undo" if !g.undo.is_empty() => g.undo,
+        "redo" if !g.redo.is_empty() => g.redo,
+        "toggle.marks" if view => return format!("{} {label} {}", g.paragraph, g.list),
+        "toggle.marks" => g.paragraph,
+        "toggle.wrap" if !g.mono => return format!("↪ {label}"),
+        "find" if !g.find.is_empty() => return format!("{} {label}", g.find),
+        "goto" if c.keytip.physical == 'G' => g.list,
+        "toggle.lock" => {
+            return format!(
+                "{} {label}",
+                if s.toggles.size_locked {
+                    g.locked
+                } else {
+                    g.unlocked
+                }
+            );
+        }
+        "width.focus" => {
+            let width = if s.toggles.text_width == 0 {
+                78
+            } else {
+                s.toggles.text_width
+            };
+            let clamp = s
+                .toggles
+                .clamped_width
+                .map_or_else(String::new, |w| format!(" ({w})"));
+            return format!("{label} {} {width}{clamp} {}", g.left, g.right);
+        }
+        "syntax.language" => {
+            let language = if s.toggles.active_lang.is_empty() {
+                t("Plain", "Текст")
+            } else {
+                &s.toggles.active_lang
+            };
+            return format!("{language} {}", g.list);
+        }
+        _ if matches!(c.kind, Gallery | Menu) => return format!("{label} {}", g.list),
+        _ => label,
+    };
+    if g.mono {
+        super::glyphs::ascii_chrome(text)
+    } else {
+        text.into()
+    }
 }

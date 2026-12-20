@@ -42,6 +42,7 @@ pub(crate) enum RibbonHit {
     Tab(usize),
     Item(usize),
     Sub(usize),
+    Style(usize),
     All,
     Collapse,
     Entry,
@@ -53,11 +54,36 @@ pub(super) const MODES: [RibbonMode; 4] = [
     RibbonMode::Hidden,
 ];
 pub(super) const COLLAPSE: usize = usize::MAX;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RibbonToggleState {
+    /// Action names (e.g. mode.live, bold, one) or complete action addresses.
+    pub pressed_actions: Vec<String>,
+    pub size_locked: bool,
+    pub active_lang: String,
+    pub text_width: u16,
+    pub clamped_width: Option<u16>,
+    pub is_dirty: bool,
+}
+impl RibbonToggleState {
+    pub(super) fn pressed(&self, c: &Command) -> bool {
+        let name = c.action.rsplit('/').next().unwrap_or_default();
+        if name == "toggle.lock" {
+            return self.size_locked;
+        }
+        c.pressed
+            || self
+                .pressed_actions
+                .iter()
+                .any(|a| a == name || a == c.action)
+    }
+}
 #[derive(Clone, Debug)]
 pub(crate) struct RibbonState {
     pub focus: RibbonFocus,
     pub active_tab: usize,
     pub mode: RibbonMode,
+    pub toggles: RibbonToggleState,
+    lang: UiLang,
     pub(super) tabs: Vec<Tab>,
     pub(super) catalog: Catalog,
     pub(super) all: AllCommandsModal,
@@ -82,6 +108,8 @@ impl RibbonState {
             focus: Inactive,
             active_tab: 1,
             mode,
+            lang,
+            toggles: Default::default(),
             tabs: ribbon_tabs(lang, editor, caret),
             catalog: Catalog::new(bundle, editor.prose()),
             all: AllCommandsModal::default(),
@@ -101,6 +129,7 @@ impl RibbonState {
         editor: &dyn EditorShellContribution,
         caret: CaretContext,
     ) {
+        self.lang = lang;
         let key = self.tab().physical();
         self.tabs = ribbon_tabs(lang, editor, caret);
         self.active_tab = self
@@ -131,8 +160,12 @@ impl RibbonState {
         if i == 0 {
             self.focus = FileMenu { idx: 0 }
         } else {
+            if self.active_tab != i {
+                self.hits.clear();
+            }
             self.active_tab = i;
-            self.focus = TabBody { item_idx: 0 }
+            let item_idx = self.visible_items().next().map_or(0, |(i, _)| i);
+            self.focus = TabBody { item_idx }
         }
     }
     pub(super) fn set_mode(&mut self, mode: RibbonMode) -> RibbonEvent {
@@ -196,7 +229,7 @@ impl RibbonState {
         match hit {
             RibbonHit::Entry => self.focus = TabStrip,
             RibbonHit::All => {
-                self.all.open(&self.catalog);
+                self.all.open(&self.catalog, &self.tabs, self.lang);
                 self.focus = AllCommands
             }
             RibbonHit::Tab(i) => self.select(i),
@@ -229,6 +262,10 @@ impl RibbonState {
                     }
                     action => return self.invoke(ActionAddr::parse(action).ok()),
                 }
+            }
+            RibbonHit::Style(i) => {
+                self.focus = StyleGallery { idx: i };
+                return self.choose(RibbonHit::Sub(i));
             }
             RibbonHit::Sub(i) => {
                 let addr = match self.focus {
@@ -323,6 +360,7 @@ impl RibbonState {
                 } else if enter || k.code == K::Down {
                     self.select(self.active_tab)
                 } else if arrow {
+                    self.hits.clear();
                     self.active_tab = step(self.active_tab, self.tabs.len(), back)
                 }
             }
@@ -384,36 +422,48 @@ impl RibbonState {
         }
         RibbonEvent::Consumed
     }
+    fn visible_items(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
+        self.hits.iter().filter_map(|&(r, h)| match h {
+            RibbonHit::Item(i) => Some((i, r)),
+            _ => None,
+        })
+    }
     fn navigate(&self, i: usize, key: K, back: bool) -> usize {
         let mut starts = vec![];
         let mut n = 0;
+        let visible: Vec<_> = self.visible_items().collect();
         for g in &self.tab().groups {
-            if !g.commands.is_empty() {
+            if !g.commands.is_empty()
+                && (visible.is_empty() || visible.iter().any(|&(j, _)| j == n))
+            {
                 starts.push(n);
-                n += g.commands.len()
             }
+            n += g.commands.len();
         }
-        if n == 0 {
-            return 0;
-        }
-        let group = starts.partition_point(|&s| s <= i).saturating_sub(1);
-        if matches!(key, K::Tab | K::BackTab) {
+        if matches!(key, K::Tab | K::BackTab) && !starts.is_empty() {
+            let group = starts.partition_point(|&j| j <= i).saturating_sub(1);
             return starts[step(group, starts.len(), back)];
         }
-        let row = |j| (j - starts[starts.partition_point(|&s| s <= j) - 1]) % self.rows;
-        if matches!(key, K::Down | K::Up) {
-            let j = if row(i) == 0 { i + 1 } else { i - 1 };
-            return if j < n && row(i) != row(j) && !starts.contains(&j.max(i)) {
-                j
-            } else {
-                i
-            };
+        let Some(&(_, r)) = visible.iter().find(|&&(j, _)| j == i) else {
+            return visible.first().map_or_else(|| step(i, n, back), |p| p.0);
+        };
+        if matches!(key, K::Up | K::Down) {
+            return visible
+                .iter()
+                .filter(|(_, p)| p.y != r.y)
+                .min_by_key(|(_, p)| p.x.abs_diff(r.x))
+                .map_or(i, |p| p.0);
         }
-        let mut j = step(i, n, back);
-        while row(i) != row(j) {
-            j = step(j, n, back)
-        }
-        j
+        let row: Vec<_> = visible
+            .iter()
+            .filter(|(_, p)| p.y == r.y)
+            .map(|p| p.0)
+            .collect();
+        row[step(
+            row.iter().position(|&j| j == i).unwrap_or(0),
+            row.len(),
+            back,
+        )]
     }
     pub fn status_hint(&self, lang: UiLang, macos_option_no: bool, mono: bool) -> Option<String> {
         let tab = if matches!(self.focus, FileMenu { .. }) {
@@ -421,18 +471,30 @@ impl RibbonState {
         } else {
             self.tab()
         };
+        let sep = if mono { "|" } else { "·" };
         let mut path = format!("F9 {}", tab.keytip?.letter(lang));
         let children = self.children();
         let item = match self.focus {
             Inactive => return None,
-            TabStrip => return Some(format!("{} · {path}", tab.label)),
-            AllCommands => {
-                let e = self.all.entry(&self.catalog)?;
+            TabStrip => {
                 return Some(format!(
-                    "{} · {}",
-                    e.label(lang),
-                    e.hint(lang, "F9 F9", macos_option_no)
+                    "{} {} {}: {path} {} Enter: {} {} Esc: {}",
+                    tab.label,
+                    sep,
+                    tr(lang, "path", "путь"),
+                    sep,
+                    tr(lang, "open", "открыть"),
+                    sep,
+                    tr(lang, "editor", "в текст")
                 ));
+            }
+            AllCommands => {
+                let text = self.all.selected_status_hint(lang);
+                return Some(if mono {
+                    super::glyphs::ascii_chrome(&text)
+                } else {
+                    text
+                });
             }
             FileMenu { idx } | TabBody { item_idx: idx } => tab.items().nth(idx)?,
             Dropdown {
@@ -458,20 +520,25 @@ impl RibbonState {
         }
         let entry = self.catalog.get(item.action)?;
         path.push_str(&format!(" {}", item.keytip.letter(lang)));
-        let label = if mono && entry.addr.name() == "strike" {
-            super::ribbon_tabs::strike_label(lang)
-        } else if entry.addr.name() == "bold" {
-            tr(
-                lang,
-                "Bold: toggle bold text",
-                "Жирный: переключить жирное начертание",
-            )
+        let label = super::ribbon_tabs::short_label(lang, entry.addr.name())
+            .unwrap_or_else(|| entry.label(lang));
+        let mut text = format!("{label} · {}", entry.hint(lang, &path, macos_option_no));
+        if matches!(self.focus, TabBody { .. }) {
+            let arrows = if mono {
+                tr(lang, "Arrows", "Стрелки")
+            } else {
+                "←→↑↓"
+            };
+            text.push_str(&format!(
+                " · {arrows} Tab: {} · Esc: {}",
+                tr(lang, "navigate", "по ленте"),
+                tr(lang, "tabs", "к вкладкам")
+            ));
+        }
+        Some(if mono {
+            super::glyphs::ascii_chrome(&text)
         } else {
-            entry.label(lang)
-        };
-        Some(format!(
-            "{label} · {}",
-            entry.hint(lang, &path, macos_option_no)
-        ))
+            text
+        })
     }
 }

@@ -194,4 +194,44 @@ impl Theme {
         self.editor_text_on(self.ribbon_body())
             .add_modifier(Modifier::REVERSED)
     }
+
+    /// A marker-coloured chip against Page, without terminal dimming.
+    pub(crate) fn key_label_muted_style(&self) -> Style {
+        if self.tier < Tier::T2 {
+            return self.ribbon_body();
+        }
+        let mut chip = Style::new();
+        chip.fg = self.page().bg;
+        chip.bg = self.page_mark().fg;
+        chip
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn muted_keytips_use_marker_contrast() {
+    use PaletteName::*;
+    for name in [
+        MisanthropicDark,
+        MisanthropicLight,
+        RosePine,
+        Mocha,
+        Macchiato,
+        Frappe,
+        Latte,
+        Midnight,
+    ] {
+        for tier in [Tier::T2, Tier::T3] {
+            let theme = Theme::new(name, tier);
+            let chip = theme.key_label_muted_style();
+            assert!(
+                !chip
+                    .add_modifier
+                    .intersects(Modifier::DIM | Modifier::REVERSED)
+            );
+            let fg = chip.fg.and_then(projected_rgb).unwrap();
+            let bg = chip.bg.and_then(projected_rgb).unwrap();
+            assert!(contrast(fg, bg) >= 3.0, "{name:?} {tier:?}");
+        }
+    }
 }

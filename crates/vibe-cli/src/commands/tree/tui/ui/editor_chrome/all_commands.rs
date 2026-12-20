@@ -31,14 +31,22 @@ impl Entry {
         tr(lang, &self.en, &self.ru)
     }
     pub fn hint(&self, lang: UiLang, path: &str, mac: bool) -> String {
-        let prefix = tr(lang, "path", "путь");
-        let path = format!("{prefix}: {path}");
-        if self.shortcut.is_empty() {
+        let shortcut = self
+            .shortcut
+            .replace("+Left", "+←")
+            .replace("+Right", "+→")
+            .replace("+Up", "+↑")
+            .replace("+Down", "+↓");
+        if path.is_empty() {
+            return shortcut;
+        }
+        let path = format!("{}: {path}", tr(lang, "path", "путь"));
+        if shortcut.is_empty() {
             path
         } else if mac {
-            format!("{path} · {}", self.shortcut)
+            format!("{path} · {shortcut}")
         } else {
-            format!("{} · {path}", self.shortcut)
+            format!("{shortcut} · {path}")
         }
     }
 }
@@ -98,9 +106,41 @@ pub(crate) struct AllCommandsModal {
     query: String,
     selected: usize,
     matching: Vec<usize>,
+    lang: Option<UiLang>,
+    hints: Vec<[String; 2]>,
 }
 impl AllCommandsModal {
-    pub(super) fn open(&mut self, catalog: &Catalog) {
+    pub fn selected_status_hint(&self, lang: UiLang) -> String {
+        self.matching
+            .get(self.selected)
+            .map(|&i| self.hints[i][usize::from(matches!(lang, UiLang::Ru))].clone())
+            .unwrap_or_default()
+    }
+    pub(super) fn open(&mut self, catalog: &Catalog, tabs: &[RibbonTabSpec], lang: UiLang) {
+        self.lang = Some(lang);
+        self.hints = vec![Default::default(); catalog.entries.len()];
+        for (locale, lang) in [UiLang::En, UiLang::Ru].into_iter().enumerate() {
+            let mut paths = HashMap::new();
+            for tab in tabs {
+                let Some(key) = tab.keytip else { continue };
+                for item in tab.items() {
+                    let path = format!("F9 {} {}", key.letter(lang), item.keytip.letter(lang));
+                    for child in submenu(item.action) {
+                        paths.insert(
+                            child.action,
+                            format!("{path} {}", child.keytip.letter(lang)),
+                        );
+                    }
+                    paths.entry(item.action).or_insert(path);
+                }
+            }
+            for (i, e) in catalog.entries.iter().enumerate() {
+                let path = paths
+                    .get(e.addr.to_string().as_str())
+                    .map_or("", String::as_str);
+                self.hints[i][locale] = e.hint(lang, path, false);
+            }
+        }
         self.query.clear();
         self.filter(catalog);
     }
@@ -113,6 +153,9 @@ impl AllCommandsModal {
             .filter(|(_, e)| query.split_whitespace().all(|word| e.search.contains(word)))
             .map(|(i, _)| i)
             .collect();
+        let lang = self.lang.unwrap_or(UiLang::En);
+        self.matching
+            .sort_by_cached_key(|&i| catalog.entries[i].label(lang).to_lowercase());
         self.selected = 0;
     }
     pub(super) fn entry<'a>(&self, catalog: &'a Catalog) -> Option<&'a Entry> {
@@ -148,42 +191,38 @@ impl AllCommandsModal {
     }
     pub(super) fn draw(&self, view: &MenuView<'_>, buf: &mut Buffer) -> Vec<(usize, Rect)> {
         let lang = view.lang;
-        let mut paths = HashMap::new();
-        for tab in view.tabs {
-            let Some(key) = tab.keytip else { continue };
-            for item in tab.items() {
-                let path = format!("F9 {} {}", key.letter(lang), item.keytip.letter(lang));
-                for child in submenu(item.action) {
-                    paths.insert(
-                        child.action,
-                        format!("{path} {}", child.keytip.letter(lang)),
-                    );
-                }
-                paths.entry(item.action).or_insert(path);
-            }
-        }
         let rows = self
             .matching
             .iter()
             .map(|&i| {
                 let e = &view.catalog.entries[i];
-                let uri = e.addr.to_string();
-                let path = paths.get(uri.as_str()).map_or("F9 F9", String::as_str);
-                let hint = e.hint(lang, path, view.mac);
-                let hint = if e.shortcut.is_empty() {
+                let hint = self.hints[i][usize::from(matches!(lang, UiLang::Ru))].clone();
+                let hint = if hint.is_empty() {
+                    String::from("—")
+                } else if e.shortcut.is_empty() {
                     format!("— · {hint}")
+                } else if !hint.contains(" · ") {
+                    format!("{hint} · —")
                 } else {
                     hint
                 };
                 (e.label(lang).to_owned(), hint)
             })
             .collect::<Vec<_>>();
+        let mono = view.mono();
         let title = format!(
-            "⋯ {}: {}",
-            tr(lang, "All commands", "Все команды"),
-            self.query
+            "{} {}",
+            if mono { "..." } else { "⋯" },
+            tr(lang, "All commands", "Все команды")
         );
-        view.draw(&title, &rows, self.selected, buf)
+        let search = format!(
+            "{}{}: {}{}",
+            if mono { "" } else { "⌕ " },
+            tr(lang, "Find command", "Найти команду"),
+            self.query,
+            if mono { "|" } else { "▏" }
+        );
+        view.draw(&title, Some(&search), &rows, self.selected, buf)
     }
 }
 pub(crate) struct FileMenuModal;
@@ -206,25 +245,42 @@ impl FileMenuModal {
                 (label.into(), item.keytip.letter(view.lang).to_string())
             })
             .collect::<Vec<_>>();
-        view.draw(&file.label, &rows, idx, buf)
+        view.draw(&file.label, None, &rows, idx, buf)
     }
 }
 pub(super) struct MenuView<'a> {
     pub area: Rect,
     pub theme: &'a Theme,
     pub lang: UiLang,
-    pub mac: bool,
+
     pub tabs: &'a [RibbonTabSpec],
     pub catalog: &'a Catalog,
 }
 impl MenuView<'_> {
+    fn mono(&self) -> bool {
+        self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0
+    }
     fn draw(
         &self,
+
         title: &str,
+        search: Option<&str>,
         rows: &[(String, String)],
         idx: usize,
         buf: &mut Buffer,
     ) -> Vec<(usize, Rect)> {
+        let mut rows = rows.to_vec();
+        if self.mono() {
+            for (label, key) in &mut rows {
+                *label = super::glyphs::ascii_chrome(label);
+                *key = super::glyphs::ascii_chrome(key);
+            }
+        }
+        let offset = usize::from(search.is_some());
+        if let Some(input) = search {
+            rows.insert(0, (input.to_owned(), String::new()));
+        }
+        let idx = idx + offset;
         let items = rows
             .iter()
             .enumerate()
@@ -246,14 +302,33 @@ impl MenuView<'_> {
             max_height: 26,
             hint_entries: vec![],
         };
-        let height = Modal::measure(self.area, &spec, self.theme).body.height;
-        Modal::paint_scrolled(
+        let body = Modal::measure(self.area, &spec, self.theme).body;
+        let height = body.height;
+        let mut hits = Modal::paint_scrolled(
             self.area,
             &spec,
             (idx + 1).saturating_sub(height.into()),
             self.theme,
             buf,
         )
-        .items
+        .items;
+        if let Some(search) = search
+            && !body.is_empty()
+        {
+            let style = self.theme.editor_text_on(self.theme.ribbon_body());
+            buf.set_stringn(
+                body.x,
+                body.y,
+                " ".repeat(body.width.into()),
+                body.width.into(),
+                style,
+            );
+            buf.set_stringn(body.x, body.y, search, body.width.into(), style);
+            hits.retain(|(i, r)| *i > 0 && r.y > body.y);
+            for (i, _) in &mut hits {
+                *i -= 1;
+            }
+        }
+        hits
     }
 }
