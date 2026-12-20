@@ -37,6 +37,15 @@ struct Paint<'a, 'b> {
     buf: &'a mut Buffer,
     hits: Vec<(Rect, Hit)>,
 }
+impl RibbonState {
+    fn focused_item(&self) -> Option<usize> {
+        match self.focus {
+            TabBody { item_idx } | Dropdown { item_idx, .. } => Some(item_idx),
+            StyleGallery { .. } => Some(self.gallery()),
+            _ => None,
+        }
+    }
+}
 impl RibbonView<'_> {
     /// Paint after the document. An overlay borrows cells, never rows from the planner.
     pub fn draw(&self, state: &mut RibbonState, buf: &mut Buffer) {
@@ -129,10 +138,8 @@ impl Paint<'_, '_> {
         let mut x = a.x + 4;
         let dirty = if !s.toggles.is_dirty {
             ""
-        } else if g.mono {
-            " *"
         } else {
-            " ●"
+            g.ribbon_icon(" ●", " *")
         };
         let right = a.right().saturating_sub(4 + dirty.width() as u16).max(a.x);
         self.put(right, y, dirty, dirty.width() as u16, band, None);
@@ -260,6 +267,10 @@ impl Paint<'_, '_> {
         let tab = s.tab();
         let tips = matches!(s.focus, TabBody { .. })
             || (s.focus == Inactive && v.tips == KeyTipsMode::Always);
+        let focused = s.focused_item();
+        // Reserve the keytip cell, but drop the extra leading gutter when icons are wider.
+        let gutter =
+            u16::from(!(tab.physical() == Some('H') && (g.mono || g.undo.is_empty() || rows == 1)));
         let measure = |compact: bool| {
             let mut start = 0;
             let mut groups = Vec::new();
@@ -285,6 +296,7 @@ impl Paint<'_, '_> {
                     let c = &group.commands[j];
                     // Move optional variants to All Commands before losing a core group.
                     if compact
+                        && focused != Some(start + j)
                         && rows == 1
                         && matches!(
                             c.action.rsplit('/').next(),
@@ -306,6 +318,10 @@ impl Paint<'_, '_> {
                         let child = children.get(k);
                         let pressed =
                             c.disabled_reason.is_none() && s.toggles.pressed(child.unwrap_or(c));
+                        let arrow = editing && j == 2;
+                        if arrow {
+                            ends[row] -= 1;
+                        }
                         let mut text = if gallery {
                             if k == 5 {
                                 g.list.into()
@@ -315,12 +331,18 @@ impl Paint<'_, '_> {
                         } else {
                             let name = c.action.rsplit('/').next().unwrap_or_default();
                             match name {
-                                "clear.formatting" if compact => {
-                                    if g.mono { "x" } else { "⊘" }.into()
-                                }
-                                "insert.hr" if compact => if g.mono { "--" } else { "──" }.into(),
+                                "clear.formatting" if compact => g.ribbon_icon("⊘", "x").into(),
+                                "insert.hr" if compact => g.ribbon_icon("──", "--").into(),
                                 "quote" if compact => ">".into(),
-                                "styles.gallery" if compact => g.list.into(),
+                                "undo" if compact && g.undo.is_empty() => "^Z".into(),
+                                "redo" if compact && g.redo.is_empty() => "^Y".into(),
+                                "duplicate.line" if compact => {
+                                    tr(v.lang, "Copy line", "Дубль").into()
+                                }
+                                "delete.line" if compact => tr(v.lang, "Delete", "Удалить").into(),
+                                "move.line.up" if compact => tr(v.lang, "Up", "Вверх").into(),
+                                "move.line.down" if compact => tr(v.lang, "Down", "Вниз").into(),
+                                "goto.line" if compact => tr(v.lang, "Go to", "К строке").into(),
                                 _ => caption(v, s, c),
                             }
                         };
@@ -340,7 +362,7 @@ impl Paint<'_, '_> {
                         ends[row] += width;
                     }
                 }
-                let width = (ends[0].max(ends[1]) + 1).max(if labels {
+                let width = (ends[0].max(ends[1]) + gutter).max(if labels {
                     group.label.width() as u16 + 2
                 } else {
                     0
@@ -348,18 +370,28 @@ impl Paint<'_, '_> {
                 let priority = match (tab.physical(), first) {
                     (Some('H' | 'K'), "paste") => 3,
                     (Some('H'), "find") | (Some('K'), "last.edit.location") => 2,
-                    (_, "styles.gallery") => 1,
+                    (Some('K'), "find") => 1,
+                    (Some('L'), "toggle.lock") => 0,
+                    (Some('L'), "spacing.menu") => 2,
+                    (Some('L'), "layout.save.default") => 3,
+                    (Some('L'), _) | (_, "styles.gallery") => 1,
                     _ => 0,
                 };
-                groups.push((priority, width, group, cells));
+                let active =
+                    focused.is_some_and(|i| (start..start + group.commands.len()).contains(&i));
+                groups.push((if active { 0 } else { priority + 1 }, width, group, cells));
                 start += group.commands.len();
             }
             groups
         };
-        let mut groups = measure(false);
-        if groups.iter().map(|g| g.1 + 1).sum::<u16>() > a.width && tab.physical() == Some('H') {
-            groups = measure(true);
-        }
+        let full = measure(false);
+        let compact = full.iter().map(|g| g.1 + 1).sum::<u16>() > a.width
+            && matches!(tab.physical(), Some('H' | 'K'));
+        let (mut groups, original) = if compact {
+            (measure(true), Some(full))
+        } else {
+            (full, None)
+        };
         let overflow = g.overflow.width() as u16;
         let mut budget = a.width;
         let more = groups.iter().map(|g| g.1 + 1).sum::<u16>() > budget;
@@ -382,8 +414,29 @@ impl Paint<'_, '_> {
             if w <= budget {
                 show[i] = true;
                 budget -= w;
-            } else if tab.physical() == Some('H') {
+            } else if groups[i].0 == 0 {
+                // A single oversized group: keep the focused command in the viewport.
+                let cells = &mut groups[i].3;
+                cells.retain(|c| Some(c.0) == focused && c.5.is_none_or(|k| k == 5));
+                for cell in cells {
+                    cell.3 = 0;
+                }
+                show[i] = true;
+                budget = 0;
+            } else if matches!(tab.physical(), Some('H' | 'K')) {
                 break;
+            }
+        }
+        // Spend leftover space on full captions before falling back to symbols.
+        if let Some(full) = original {
+            for i in (0..groups.len()).rev() {
+                if show[i]
+                    && full[i].1 <= groups[i].1 + budget
+                    && groups[i].1 + 1 <= a.width.saturating_sub(if more { overflow } else { 0 })
+                {
+                    budget = budget + groups[i].1 - full[i].1;
+                    groups[i] = full[i].clone();
+                }
             }
         }
         let mut x = a.x;
@@ -406,8 +459,11 @@ impl Paint<'_, '_> {
                     && c.disabled_reason.is_none()
                 {
                     style = gallery_style(t, style, k);
+                    if pressed && t.tier() == Tier::T1 {
+                        style = style.add_modifier(Modifier::REVERSED);
+                    }
                 }
-                if s.focus == (TabBody { item_idx: idx }) && style_idx.is_none_or(|k| k == 5) {
+                if focused == Some(idx) && style_idx.is_none_or(|k| k == 5) {
                     style = style.patch(t.ribbon_focused_style());
                 }
                 let hit = match style_idx {
@@ -415,10 +471,10 @@ impl Paint<'_, '_> {
                     _ => Hit::Item(idx),
                 };
                 let has_tip = style_idx.is_none_or(|k| k == 5);
-                let left = col + u16::from(has_tip);
+                let left = col + if has_tip { gutter } else { 0 };
                 let len = text.width() as u16;
                 self.put(left, row, "", len + 1, style, Some(hit));
-                if pressed && !g.mono {
+                if pressed && !g.mono && (gutter > 0 || !has_tip) {
                     trailing.push((left + len + 1, row, style));
                 }
                 let effect = match c.action.rsplit('/').next() {
@@ -463,96 +519,6 @@ impl Paint<'_, '_> {
             x += 1;
         }
     }
-    fn popup(&mut self, s: &RibbonState, idx: usize, offset: u16) {
-        let v = self.view;
-        let a = v.area;
-        let t = v.theme;
-        let mode = matches!(
-            s.focus,
-            Dropdown {
-                item_idx: COLLAPSE,
-                ..
-            }
-        );
-        let gallery = matches!(s.focus, StyleGallery { .. });
-        let children = s.children();
-        let count = if mode { 4 } else { children.len() };
-        let width = 28.min(a.width);
-        let x = if mode { a.right() - width } else { a.x };
-        let y = a.y + offset.min(a.height.saturating_sub(count as u16));
-        for i in 0..count {
-            let (key, label) = if mode {
-                let (en, ru) = [
-                    ("Full", "Полная"),
-                    ("Compact", "Компактная"),
-                    ("Tabs", "Вкладки"),
-                    ("Hidden", "Скрытая"),
-                ][i];
-                ((i + 1).to_string(), tr(v.lang, en, ru).to_owned())
-            } else {
-                let c = &children[i];
-                let label = if gallery && i > 0 {
-                    format!("{} {i}", tr(v.lang, "Heading", "Заголовок"))
-                } else if gallery {
-                    tr(v.lang, "Normal", "Обычный").into()
-                } else {
-                    match c.action {
-                        "action://vibe.editor.shell/width.focus" => [
-                            "66",
-                            "78",
-                            "100",
-                            tr(v.lang, "Fit to window", "По ширине окна"),
-                        ][i]
-                            .into(),
-                        "action://vibe.editor.shell/margins.menu" => [
-                            tr(v.lang, "Normal 4/4/1/1", "Обычные 4/4/1/1"),
-                            tr(v.lang, "Narrow 2/2/1/1", "Узкие 2/2/1/1"),
-                            tr(v.lang, "Wide 8/8/1/1", "Широкие 8/8/1/1"),
-                        ][i]
-                            .into(),
-                        "action://vibe.editor.shell/margins.dialog" => {
-                            tr(v.lang, "Custom margins…", "Настраиваемые поля…").into()
-                        }
-                        _ => s
-                            .catalog
-                            .get(c.action)
-                            .map(|e| e.label(v.lang).into())
-                            .unwrap_or_default(),
-                    }
-                };
-                (c.keytip.letter(v.lang).to_string(), label)
-            };
-            let mut style = t.editor_text_on(t.ribbon_body());
-            let mut label = label;
-            if gallery && s.toggles.pressed(&children[i]) {
-                style = style.patch(t.ribbon_toggled_style());
-                if gallery {
-                    style = gallery_style(t, style, i);
-                }
-                if v.glyphs.mono {
-                    label = format!("[{label}]");
-                }
-            }
-            if gallery {
-                style = gallery_style(t, style, i);
-            }
-            if v.glyphs.mono {
-                label = super::glyphs::ascii_chrome(&label);
-            }
-            if idx == i {
-                style = style.patch(t.ribbon_focused_style())
-            }
-            self.put(
-                x,
-                y + i as u16,
-                &format!("  {label}"),
-                width,
-                style,
-                Some(Hit::Sub(i)),
-            );
-            self.put(x, y + i as u16, &key, 1, t.key_label_style(), None);
-        }
-    }
 }
 
 fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
@@ -564,3 +530,6 @@ fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
         .remove_modifier(Modifier::BOLD)
         .patch(Theme::heading_style(t, k as u8))
 }
+
+#[path = "ribbon_popup.rs"]
+mod popup;

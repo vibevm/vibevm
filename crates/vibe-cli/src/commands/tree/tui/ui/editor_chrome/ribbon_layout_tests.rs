@@ -95,9 +95,9 @@ fn compact_priority_and_find_arrow() {
         if w == 80 {
             assert!(
                 text.contains(if tier == Tier::T0 {
-                    "Найти  v  Заменить"
+                    "Найти v  Заменить"
                 } else {
-                    "⌕ Найти  ▾  Заменить"
+                    "⌕ Найти ▾  Заменить"
                 }),
                 "{text}"
             );
@@ -188,7 +188,7 @@ fn disabled_commands_lock_hint_and_margins() {
     s.toggles.size_locked = true;
     s.refresh(Ru, &Editor(Ru, true, false), Default::default());
     for (key, reason, n) in [
-        ('H', "Внутри блока кода действуют правила кода", 8),
+        ('H', "Внутри блока кода разметка Markdown не действует", 16),
         (
             'L',
             "Размеры листа закреплены — Ctrl+L или Макет → Замок",
@@ -219,7 +219,7 @@ fn disabled_commands_lock_hint_and_margins() {
     s.focus = RibbonFocus::TabBody { item_idx };
     assert_eq!(
         s.status_hint(Ru, false, false).unwrap(),
-        "Замок размеров закрыт · Ctrl+L · путь: F9 Д Д · Enter: открыть · Esc: назад"
+        "Замок размеров: закрыт · Ctrl+L · путь: F9 Д Д · Enter: открыть · Esc: назад"
     );
     s.toggles.size_locked = false;
     s.refresh(Ru, &Editor(Ru, true, false), Default::default());
@@ -246,4 +246,222 @@ fn disabled_commands_lock_hint_and_margins() {
             ActionAddr::parse("action://vibe.editor.shell/margins.dialog").unwrap()
         )
     );
+}
+
+fn index(s: &RibbonState, action: &str) -> usize {
+    s.tab()
+        .items()
+        .position(|c| c.action.ends_with(action))
+        .unwrap()
+}
+fn rect(s: &RibbonState, hit: RibbonHit) -> Rect {
+    s.hits.iter().find(|(_, h)| *h == hit).unwrap().0
+}
+#[test]
+fn focused_ribbon_item_is_always_visible() {
+    let mut s = state();
+    tab(&mut s, 'L');
+    s.toggles.size_locked = true;
+    assert!(row(&paint(&mut s, 80, Tier::T3, Ru, KeyTipsMode::Tabs), 1).contains("◆ Замок"));
+    for prose in [true, false] {
+        s.refresh(Ru, &Editor(Ru, prose, false), Default::default());
+        for t in 1..s.tabs.len() {
+            s.active_tab = t;
+            for item_idx in 0..s.tab().items().count() {
+                s.focus = RibbonFocus::TabBody { item_idx };
+                for width in [64, 80] {
+                    let b = paint(&mut s, width, Tier::T3, Ru, KeyTipsMode::Tabs);
+                    assert!(
+                        s.hits
+                            .iter()
+                            .any(|(r, h)| *h == RibbonHit::Item(item_idx) && r.width > 1),
+                        "{item_idx}: {}",
+                        row(&b, 1)
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
+fn code_groups_match_across_languages() {
+    for lang in [Ru, En] {
+        let mut s = state();
+        s.refresh(lang, &Editor(lang, false, false), Default::default());
+        tab(&mut s, 'K');
+        s.toggles.active_lang = "Rust".into();
+        let b = paint(&mut s, 80, Tier::T3, lang, KeyTipsMode::Tabs);
+        let mut i = 0;
+        let names = s
+            .tab()
+            .groups
+            .iter()
+            .filter_map(|group| {
+                let visible = s.hits.iter().any(|(_, h)| *h == RibbonHit::Item(i));
+                i += group.commands.len();
+                visible.then(|| group.commands[0].action.rsplit('/').next().unwrap())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            ["duplicate.line", "find", "syntax.language"],
+            "{}",
+            row(&b, 1)
+        );
+        assert!(row(&b, 1).contains("Rust ▾"));
+    }
+}
+#[test]
+fn menus_follow_button_and_mark_current_value() {
+    for (tier, marker) in [(Tier::T3, "•"), (Tier::T0, "*")] {
+        let mut s = state();
+        tab(&mut s, 'L');
+        s.toggles.text_width = 78;
+        s.toggles.pressed_actions.push("margins.narrow".into());
+        for (action, value) in [("margins.menu", "Узкие"), ("width.focus", "78")] {
+            let item_idx = index(&s, action);
+            s.focus = RibbonFocus::Inactive;
+            let before = paint(&mut s, 120, tier, Ru, KeyTipsMode::Tabs);
+            let button = rect(&s, RibbonHit::Item(item_idx));
+            s.focus = RibbonFocus::Dropdown {
+                item_idx,
+                sub_idx: 0,
+            };
+            let b = paint(&mut s, 120, tier, Ru, KeyTipsMode::Tabs);
+            let menu = rect(&s, RibbonHit::Sub(1));
+            assert_eq!(menu.x, button.x);
+            assert!(row(&b, menu.y).contains(&format!("{marker} {value}")));
+            let pos = (button.x + 1, button.y);
+            assert_ne!(before[pos].style(), b[pos].style());
+        }
+    }
+}
+#[test]
+fn full_labels_and_compact_styles() {
+    for (tier, icons) in [(Tier::T0, IconSet::Full), (Tier::T3, IconSet::Simple)] {
+        let mut s = state();
+        s.toggles.pressed_actions = vec!["style.normal".into(), "toggle.marks".into()];
+        let p = plan(36, Full, RulerMode::Off, 0, 0, false, false);
+        let t = Theme::new(PaletteName::RosePine, tier);
+        let g = ChromeGlyphs::for_config(tier, icons, false);
+        let a = Rect::new(0, 0, 120, 36);
+        let mut b = Buffer::empty(a);
+        fixture(a, &p, &t, &g, Ru, KeyTipsMode::Tabs).draw(&mut s, &mut b);
+        let text = row(&b, 1) + &row(&b, 2);
+        for label in ["Очистить", "Цитата", "Линия"] {
+            assert!(text.contains(label), "{text}");
+        }
+    }
+    for (lang, title) in [(Ru, "Стили"), (En, "Styles")] {
+        let mut s = state();
+        s.refresh(lang, &Editor(lang, true, false), Default::default());
+        for (tier, arrow) in [(Tier::T3, "▾"), (Tier::T0, "v")] {
+            let text = row(&paint(&mut s, 64, tier, lang, KeyTipsMode::Tabs), 1);
+            assert!(text.contains(&format!("{title} {arrow}")), "{text}");
+        }
+    }
+}
+#[test]
+fn gallery_pressed_is_reversed_on_t1() {
+    let mut s = state();
+    s.toggles.pressed_actions.push("one".into());
+    let b = paint(&mut s, 120, Tier::T1, Ru, KeyTipsMode::Tabs);
+    for k in 0..5 {
+        let r = rect(&s, RibbonHit::Style(k));
+        assert_eq!(
+            b[(r.x + 1, r.y)].modifier.contains(Modifier::REVERSED),
+            k == 1
+        );
+    }
+}
+#[test]
+fn hints_describe_commands_and_live_state() {
+    let mut s = state();
+    for (key, action, expected) in [
+        ('H', "bold", "Жирный: **текст** вокруг выделения"),
+        (
+            'N',
+            "insert.table",
+            "Вставить таблицу: новая таблица Markdown",
+        ),
+        ('N', "link", "Ссылка: вставить или изменить ссылку"),
+        ('N', "insert.codeblock", "Блок кода: ограждённый блок кода"),
+    ] {
+        tab(&mut s, key);
+        s.focus = RibbonFocus::TabBody {
+            item_idx: index(&s, action),
+        };
+        let hint = s.status_hint(Ru, false, false).unwrap();
+        assert!(
+            hint.starts_with(expected) && hint.contains("путь: F9"),
+            "{hint}"
+        );
+    }
+    s.refresh(Ru, &Editor(Ru, false, false), Default::default());
+    tab(&mut s, 'W');
+    s.focus = RibbonFocus::TabBody {
+        item_idx: index(&s, "toggle.line.numbers"),
+    };
+    for (ru, en) in [("выключены", "off"), ("включены", "on")] {
+        assert!(
+            s.status_hint(Ru, false, false)
+                .unwrap()
+                .starts_with(&format!("Номера строк: {ru}"))
+        );
+        assert!(
+            s.status_hint(En, false, false)
+                .unwrap()
+                .starts_with(&format!("Line numbers: {en}"))
+        );
+        s.toggles.pressed_actions.push("toggle.line.numbers".into());
+    }
+}
+#[test]
+fn injection_preserves_clipboard_and_editing() {
+    let mut s = state();
+    s.toggles.in_code_injection = true;
+    s.refresh(En, &Editor(En, true, false), Default::default());
+    for key in ['H', 'N'] {
+        tab(&mut s, key);
+        for item_idx in 0..s.tab().items().count() {
+            let c = s.tab().items().nth(item_idx).unwrap();
+            let active = matches!(
+                c.action.rsplit('/').next().unwrap(),
+                "paste"
+                    | "cut"
+                    | "copy"
+                    | "undo"
+                    | "redo"
+                    | "find"
+                    | "replace"
+                    | "goto"
+                    | "toggle.marks"
+                    | "insert.symbol"
+                    | "insert.date"
+            );
+            assert_eq!(c.disabled_reason.is_none(), active, "{}", c.action);
+            if !active {
+                s.focus = RibbonFocus::TabBody { item_idx };
+                assert_eq!(
+                    s.status_hint(En, false, false).unwrap(),
+                    "Markdown formatting is disabled inside a code block"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn single_row_find_arrow_has_one_gap_at_custom_width() {
+    for (tier, arrow) in [(Tier::T0, "v"), (Tier::T3, "▾")] {
+        let mut s = state();
+        let p = plan(24, Full, RulerMode::Off, 0, 0, false, false);
+        let t = Theme::new(PaletteName::RosePine, tier);
+        let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        let a = Rect::new(0, 0, 120, 24);
+        let mut b = Buffer::empty(a);
+        fixture(a, &p, &t, &g, Ru, KeyTipsMode::Tabs).draw(&mut s, &mut b);
+        let text = row(&b, 1);
+        assert!(text.contains(&format!("Найти {arrow}  Заменить")), "{text}");
+    }
 }

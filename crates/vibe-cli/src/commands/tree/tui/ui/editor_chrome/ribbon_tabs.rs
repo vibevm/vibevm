@@ -430,20 +430,8 @@ pub(super) fn caption(
                 "‹›"
             }
         }
-        "list.bullet" => {
-            if g.mono {
-                "-v"
-            } else {
-                "•▾"
-            }
-        }
-        "list.numbered" => {
-            if g.mono {
-                "1.v"
-            } else {
-                "№▾"
-            }
-        }
+        "list.bullet" => return format!("{}{}", g.ribbon_icon("•", "-"), g.list),
+        "list.numbered" => return format!("{}{}", g.ribbon_icon("№", "1."), g.list),
         "list.task" => {
             if g.mono {
                 "[]"
@@ -459,7 +447,7 @@ pub(super) fn caption(
             }
         }
         "insert.hr" => {
-            let hr = if g.mono { "--" } else { "──" };
+            let hr = g.ribbon_icon("──", "--");
             return format!("{hr} {label}");
         }
         "indent" => g.indent,
@@ -508,5 +496,18 @@ pub(super) fn caption(
         super::glyphs::ascii_chrome(text)
     } else {
         text.into()
+    }
+}
+
+impl super::glyphs::ChromeGlyphs {
+    pub(super) fn hint_separator(mono: bool) -> &'static str {
+        if mono { "|" } else { "·" }
+    }
+    pub(super) fn ribbon_icon(self, full: &'static str, ascii: &'static str) -> &'static str {
+        if self.mono || self.list == "v" {
+            ascii
+        } else {
+            full
+        }
     }
 }

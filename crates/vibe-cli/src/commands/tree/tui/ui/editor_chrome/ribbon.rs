@@ -150,12 +150,12 @@ impl RibbonState {
         let key = self.tab().physical();
         self.tabs = ribbon_tabs(lang, editor, caret);
         self.catalog.include_tabs(&self.tabs);
-        self.apply_availability();
         self.active_tab = self
             .tabs
             .iter()
             .position(|t| t.physical() == key)
             .unwrap_or(1);
+        self.apply_availability();
         if matches!(self.focus, TabBody { item_idx } | Dropdown { item_idx, .. } if item_idx != COLLAPSE && item_idx >= self.tab().items().count())
         {
             self.focus = TabStrip;
@@ -220,7 +220,7 @@ impl RibbonState {
             };
         RibbonEvent::Consumed
     }
-    fn gallery(&self) -> usize {
+    pub(super) fn gallery(&self) -> usize {
         self.tab()
             .items()
             .position(|c| c.action.ends_with("/styles.gallery"))
