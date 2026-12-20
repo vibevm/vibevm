@@ -9,6 +9,9 @@ use ratatui_core::{
 };
 use unicode_width::UnicodeWidthStr;
 
+#[path = "page_scroll.rs"]
+mod table;
+pub(super) use table::TableScroll;
 struct Ink {
     x: usize,
     text: String,
@@ -21,6 +24,8 @@ struct Row {
     first: bool,
     virtual_gap: bool,
     code: bool,
+    inset: usize,
+    edge: Option<bool>,
     grid: bool,
     ink: Vec<Ink>,
     cols: Vec<usize>,
@@ -51,10 +56,14 @@ fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Them
             first: i == 0,
             virtual_gap: line.virtual_gap,
             code: line.code,
+            edge: line.edge,
             grid: line.grid,
             end: line.end,
             ..Default::default()
         };
+        if i == 0 && line.inset > 0 {
+            row.cols.resize(line.inset.min(width.saturating_sub(1)), 0);
+        }
         if i > 0 {
             row.add(
                 &line.prefix,
@@ -63,9 +72,21 @@ fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Them
                 line.prefix.width(),
             );
         }
+        row.inset = row.cols.len();
         let available = width.saturating_sub(row.cols.len()).max(1);
         let rest = &line.breaks[offset..];
-        let (bytes, hyphen) = if wrap {
+        let (bytes, hyphen) = if wrap && line.code {
+            use super::super::editor_chrome::{contribution::WrapPolicy, wrap_rules};
+            let next = wrap_rules::next_row(
+                rest,
+                width,
+                WrapPolicy::Code {
+                    continuation_indent: row.inset as u16,
+                },
+                i > 0,
+            );
+            (next.end, false)
+        } else if wrap {
             visual_layout::page_break(rest, available, i > 0)
         } else {
             (rest.len(), false)
@@ -87,7 +108,7 @@ fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Them
             } else {
                 text.width()
             };
-            if wrap && row.cols.len() + size > width && i > start && raw != " " {
+            if wrap && row.cols.len() + size > width && i > start && (line.code || raw != " ") {
                 break;
             }
             row.add(text, u.style, u.col, size);
@@ -114,7 +135,7 @@ fn caret(rows: &[Row], source: usize, col: usize) -> Option<(usize, usize)> {
                 .position(|r| !r.virtual_gap && r.source == source)
         })?;
     let row = &rows[y];
-    Some((row.cols.partition_point(|&c| c < col), y))
+    Some((row.cols.partition_point(|&c| c < col).max(row.inset), y))
 }
 impl MarkdownEditor {
     fn page_rows(
@@ -133,7 +154,35 @@ impl MarkdownEditor {
             // Vertical movement must still be able to reveal an opening fence.
             let label = if navigating { None } else { line.label.take() };
             let first = rows.len();
-            append(&mut rows, line, width, wrap, t);
+            let padded = line.code && mode != PreviewMode::Source && width > 2;
+            let frame = padded && matches!(t.tier(), Tier::T0 | Tier::T1);
+            let edge = line.edge;
+            append(
+                &mut rows,
+                line,
+                if padded { width - 2 } else { width },
+                wrap,
+                t,
+            );
+            if padded {
+                for row in &mut rows[first..] {
+                    row.inset += 1;
+                    row.cols.insert(0, row.cols.first().copied().unwrap_or(0));
+                    for run in &mut row.ink {
+                        run.x += 1;
+                    }
+                }
+            }
+            if frame && edge.is_some() {
+                if let Some(tag) = label.filter(|s| s.width() + 3 <= width) {
+                    rows[first].ink.push(Ink {
+                        x: width - 2 - tag.width(),
+                        text: tag,
+                        style: t.page_mark(),
+                    });
+                }
+                continue;
+            }
             if let Some(tag) = pending.take() {
                 let size = UnicodeWidthStr::width(tag.as_str());
                 let fits = size == 0
@@ -314,9 +363,10 @@ impl MarkdownEditor {
             self.preview_scroll = saved;
         }
         if reading && self.mode != PreviewMode::Split {
+            self.table_scroll.update(&rows, start, h, w);
             let max_left = rows
                 .iter()
-                .filter(|r| r.grid || r.code)
+                .filter(|r| r.code)
                 .map(|r| r.cols.len().saturating_sub(w))
                 .max()
                 .unwrap_or(0);
@@ -326,7 +376,9 @@ impl MarkdownEditor {
         let selection = self.selection();
         for (dy, r) in rows.iter().skip(start).take(h).enumerate() {
             let y = area.y + dy as u16;
-            let left = if !r.grid
+            let left = if reading && r.grid {
+                self.table_scroll.offset(start + dy)
+            } else if !r.grid
                 && (reading && (!r.code || self.mode == PreviewMode::Split)
                     || p.soft_wrap && !reading)
             {
@@ -336,19 +388,26 @@ impl MarkdownEditor {
             };
             if r.code && matches!(t.tier(), Tier::T2 | Tier::T3) {
                 buf.set_style(Rect::new(area.x, y, area.width, 1), t.code());
-            } else if r.code && !source && area.x > plan.page.x && area.right() < plan.page.right()
-            {
-                let top = dy + start == 0 || !rows[dy + start - 1].code;
-                let bottom = rows.get(dy + start + 1).is_none_or(|next| !next.code);
-                let (l, r) = match (g.mono, top, bottom) {
-                    (true, true, _) | (true, _, true) => ("+", "+"),
-                    (true, _, _) => ("|", "|"),
-                    (_, true, _) => ("╭", "╮"),
-                    (_, _, true) => ("╰", "╯"),
-                    _ => ("▏", "▕"),
+            } else if r.code && !source && w > 2 {
+                let ascii = t.tier() == Tier::T0;
+                let (l, right) = match (ascii, r.edge) {
+                    (true, Some(_)) => ("+", "+"),
+                    (true, None) => ("|", "|"),
+                    (_, Some(true)) => ("╭", "╮"),
+                    (_, Some(false)) => ("╰", "╯"),
+                    _ => ("│", "│"),
                 };
-                buf.set_stringn(area.x - 1, y, l, 1, t.dim());
-                buf.set_stringn(area.right(), y, r, 1, t.dim());
+                if r.edge.is_some() {
+                    buf.set_stringn(
+                        area.x + 1,
+                        y,
+                        if ascii { "-" } else { "─" }.repeat(w - 2),
+                        w - 2,
+                        t.dim(),
+                    );
+                }
+                buf.set_stringn(area.x, y, l, 1, t.dim());
+                buf.set_stringn(area.right() - 1, y, right, 1, t.dim());
             }
             if source && r.first && plan.gutter.width >= 3 {
                 let digits = usize::from(plan.gutter.width) - 2;
@@ -360,7 +419,10 @@ impl MarkdownEditor {
                     t.chrome_subtext_on(t.page()),
                 );
             }
-            if !r.first && Mark::Continuation.visible(p.special, source) && area.x > plan.page.x {
+            if !r.first
+                && Mark::Continuation.visible(p.special, source || r.code)
+                && area.x > plan.page.x
+            {
                 let glyph = if g.mono { g.continuation } else { "↪" };
                 buf.set_stringn(area.x - 1, y, glyph, 1, t.page_mark());
             }
@@ -396,11 +458,23 @@ impl MarkdownEditor {
                 }
             }
             if r.grid || !p.soft_wrap && (!reading || r.code) {
-                if left > 0 && area.x > plan.page.x {
-                    buf.set_stringn(area.x - 1, y, g.overflow_left, 1, t.page_mark());
+                if left > 0 && (r.grid || area.x > plan.page.x) {
+                    buf.set_stringn(
+                        area.x.saturating_sub(1).max(plan.page.x),
+                        y,
+                        g.overflow_left,
+                        1,
+                        t.page_mark(),
+                    );
                 }
-                if r.cols.len() > left + w && area.right() < plan.page.right() {
-                    buf.set_stringn(area.right(), y, g.overflow_right, 1, t.page_mark());
+                if r.cols.len() > left + w && (r.grid || area.right() < plan.page.right()) {
+                    buf.set_stringn(
+                        area.right().min(plan.page.right() - 1),
+                        y,
+                        g.overflow_right,
+                        1,
+                        t.page_mark(),
+                    );
                 }
             }
         }

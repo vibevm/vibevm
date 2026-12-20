@@ -84,8 +84,10 @@ impl MarkdownEditor {
         self.mouse_cells.clear();
         self.mouse_scrolled = false;
         self.revision = self.revision.wrapping_add(1);
-        // Both caches belong to this revision, not the caret or view mode.
+        // All caches belong to this revision, not the caret or view mode.
         self.cached_outline.take();
+        self.injection_cache.take();
+        self.properties.take();
         self.cached_manual_wrap_col.take();
         self.dirty = if self.doc.dirty() {
             self.metrics.is_dirty(&self.doc)
@@ -210,6 +212,9 @@ impl Clone for MarkdownEditor {
             images: self.images.clone(),
             revision: self.revision,
             cached_outline: Default::default(),
+            properties: Default::default(),
+            injection_cache: Default::default(),
+            table_scroll: Default::default(),
             cached_manual_wrap_col: Default::default(),
             refreshed_revision: self.refreshed_revision,
             undo: self.undo.clone(),

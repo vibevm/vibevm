@@ -13,6 +13,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Properties,
     Blank,
     Heading,
     Item,
@@ -72,7 +73,9 @@ fn separate(a: Kind, b: Kind) -> bool {
     !joins(a, b)
         && !matches!(
             (a, b),
-            (Kind::Item, Kind::Item)
+            (Kind::Properties, _)
+                | (_, Kind::Properties)
+                | (Kind::Item, Kind::Item)
                 | (Kind::Code, Kind::Code)
                 | (Kind::Table, Kind::Table)
                 | (Kind::Blank, _)
@@ -92,6 +95,8 @@ pub(super) struct Logical {
     pub last: usize,
     pub virtual_gap: bool,
     pub code: bool,
+    pub edge: Option<bool>,
+    pub inset: usize,
     pub grid: bool,
     pub label: Option<String>,
     pub prefix: String,
@@ -159,7 +164,11 @@ impl Projector<'_> {
         } else {
             e.page.prefs.special
         };
-        let hard = marks::is_exact_markdown_hard_break(text, joins(k, next));
+        let hard = if k == Kind::Code || k == Kind::Properties {
+            None
+        } else {
+            marks::is_exact_markdown_hard_break(text, joins(k, next))
+        };
         let trailing = text.trim_end_matches(' ').chars().count();
         line.end = text.chars().count();
         line.last = number;
@@ -189,14 +198,27 @@ impl Projector<'_> {
             }
         }
         if !continuing {
-            line.prefix = prefix;
+            line.prefix = if k == Kind::Code {
+                " ".repeat(super::injections::indent_cells(text).min(self.width.saturating_sub(4)))
+            } else {
+                prefix
+            };
         }
         let input = &text[skip..];
         let cursor = focused.then(|| tokens::byte_at(input, e.cursor_col.saturating_sub(skip)));
         let code = k == Kind::Code;
-        let projection = if code {
+        let projection = if code || k == Kind::Properties {
             let mut p = tokens::Projection::new(input);
-            p.literal(input, 0, input.len(), t.code());
+            p.literal(
+                input,
+                0,
+                input.len(),
+                if code {
+                    t.code()
+                } else {
+                    t.dim().add_modifier(Modifier::DIM)
+                },
+            );
             p
         } else {
             // Concealing a destination or spoiler must never conceal a directional override.
@@ -241,7 +263,7 @@ impl Projector<'_> {
                 {
                     line.push(" ", self.g.space, t.page_mark(), col);
                 } else if let Some(m) = mark
-                    && m.visible(level, source)
+                    && m.visible(level, source || code)
                     && let Some(glyph) = m.glyph(self.g)
                 {
                     let mut ink = match m {
@@ -280,12 +302,13 @@ impl Projector<'_> {
         }
         let end = if let Some(h) = hard {
             Mark::HardBreak(h)
-        } else if source || (k != Kind::Item && joins(k, next)) {
+        } else if source || code || (k != Kind::Item && joins(k, next)) {
             Mark::LineEnd
         } else {
             Mark::ParagraphEnd
         };
         if !cell
+            && !code
             && !text.trim().is_empty()
             && !(reading && hard.is_none() && joins(k, next))
             && end.visible(level, source)
@@ -306,7 +329,8 @@ impl Projector<'_> {
 impl MarkdownEditor {
     pub(super) fn plain_paragraph(&self, row: usize) -> bool {
         let line = self.line_text(row);
-        kind(&line, self.fences.block(row).is_some()) == Kind::Text
+        self.front_matter_end_line().is_none_or(|end| row > end)
+            && kind(&line, self.fences.block(row).is_some()) == Kind::Text
             && !line.starts_with('\t')
             && !line.starts_with("    ")
             && super::section_ops::heading(&line).is_none()
@@ -336,6 +360,10 @@ impl MarkdownEditor {
         } else {
             self.document_outline().tables.as_slice()
         };
+        let front = self.front_matter_end_line();
+        let folded = front.filter(|end| {
+            mode == PreviewMode::Reading || mode == PreviewMode::Live && self.cursor_row > *end
+        });
         let mut table = tables.partition_point(|r| r.end <= range.start);
         let mut state = self.fences.fence_before(range.start);
         let mut lines = Vec::new();
@@ -347,9 +375,22 @@ impl MarkdownEditor {
         };
         let mut run = runs.partition_point(|r| r.end <= n);
         while n < range.end {
+            if let Some(last) = folded
+                && n <= last
+            {
+                lines.push((self.properties_summary(g.mono), Kind::Properties, 0));
+                n = last + 1;
+                run = runs.partition_point(|r| r.end <= n);
+                continue;
+            }
+            while runs.get(run).is_some_and(|r| r.end <= n) {
+                run += 1;
+            }
             let mut end = n + 1;
             if let Some(blank) = runs.get(run)
                 && blank.start <= n
+                && state.is_none()
+                && front.is_none_or(|last| n > last)
             {
                 end = blank.end.min(range.end);
                 run += 1;
@@ -364,17 +405,37 @@ impl MarkdownEditor {
             while tables.get(table).is_some_and(|r| r.end <= source) {
                 table += 1;
             }
-            let k = if tables.get(table).is_some_and(|r| r.contains(&source)) {
+            let k = if front.is_some_and(|last| source <= last) {
+                Kind::Properties
+            } else if state.is_some() || next.is_some() {
+                Kind::Code
+            } else if tables.get(table).is_some_and(|r| r.contains(&source)) {
                 Kind::Table
             } else {
-                kind(&s, state.is_some() || next.is_some())
+                kind(&s, false)
             };
             state = next;
             lines.push((s, k, source));
             n = end;
         }
         let mut out = Vec::new();
-        let spacing = self.page.prefs.spacing() > 0;
+        let spacing = self.page.prefs.spacing();
+        let extra = |text: &str| {
+            u16::from(
+                self.viewport_height >= 24
+                    && self.page.prefs.heading_rhythm
+                        == crate::commands::tree::tui::settings::page_prefs::HeadingRhythm::ByLevel
+                    && !self.page.prefs.compact
+                    && (text.trim_start().starts_with("# ")
+                        || text.trim_start().starts_with("## ")),
+            )
+        };
+        let gap = |n| Logical {
+            source: n,
+            last: n,
+            virtual_gap: true,
+            ..Default::default()
+        };
         let mut i = 0;
         let mut prev = Kind::Blank;
         let mut chain = Kind::Blank;
@@ -384,13 +445,39 @@ impl MarkdownEditor {
             let n = *n;
             let next = lines.get(i + 1).map_or(Kind::Blank, |l| l.1);
             if mode != PreviewMode::Source {
+                if k == Kind::Properties
+                    && let Some(last) = folded
+                {
+                    let mut line = Logical {
+                        source: 0,
+                        last,
+                        ..Default::default()
+                    };
+                    let mut cells = 0;
+                    for c in s.graphemes(true) {
+                        cells += c.width();
+                        if cells > width {
+                            break;
+                        }
+                        line.push(c, c, t.dim(), 0);
+                    }
+                    out.push(line);
+                    i += 1;
+                    prev = k;
+                    chain = k;
+                    continue;
+                }
                 if k == Kind::Blank {
                     let mut end = i + 1;
                     while end < lines.len() && lines[end].1 == Kind::Blank {
                         end += 1;
                     }
                     let focused = mode == PreviewMode::Live && n == self.cursor_row;
-                    if spacing
+                    let count = spacing
+                        + lines
+                            .get(end)
+                            .map_or(0, |l| if l.1 == Kind::Heading { extra(&l.0) } else { 0 });
+                    if count > 0
                         || focused
                         || (i == 0 && end == lines.len())
                         || lines[i..end].iter().any(|(s, _, _)| !s.is_empty())
@@ -402,18 +489,14 @@ impl MarkdownEditor {
                         };
                         projector.append(&mut line, source, s, k, Kind::Blank, false);
                         out.push(line);
+                        out.extend((1..count).map(|_| gap(n)));
                     }
                     i = end;
                     prev = Kind::Blank;
                     continue;
                 }
-                if spacing && separate(prev, k) && !(chain == Kind::Item && k == Kind::Item) {
-                    out.push(Logical {
-                        source: n,
-                        last: n,
-                        virtual_gap: true,
-                        ..Default::default()
-                    });
+                if separate(prev, k) && !(chain == Kind::Item && k == Kind::Item) {
+                    out.extend((0..spacing + extra(s)).map(|_| gap(n)));
                 }
             }
             if k == Kind::Table
@@ -448,6 +531,7 @@ impl MarkdownEditor {
                         source: n,
                         last: n,
                         code: true,
+                        edge: Some(fence.is_none()),
                         label: fence.is_none().then(|| label.to_string()),
                         ..Default::default()
                     });
@@ -460,6 +544,11 @@ impl MarkdownEditor {
             let continuing = mode == PreviewMode::Reading
                 && joins(prev, k)
                 && marks::is_exact_markdown_hard_break(&lines[i - 1].0, true).is_none();
+            let indent = spacing == 0
+                && prev == Kind::Blank
+                && chain == Kind::Text
+                && k == Kind::Text
+                && mode != PreviewMode::Source;
             if !joins(prev, k) {
                 chain = k;
             }
@@ -467,6 +556,7 @@ impl MarkdownEditor {
                 out.push(Logical {
                     source: n,
                     code: k == Kind::Code,
+                    inset: if indent { 2 } else { 0 },
                     ..Default::default()
                 });
             }

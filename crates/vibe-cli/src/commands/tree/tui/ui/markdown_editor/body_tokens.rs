@@ -80,7 +80,13 @@ pub(in super::super) fn project(
                 .fg(theme.editor_text_fg())
                 .add_modifier(Modifier::BOLD)
                 .remove_modifier(Modifier::UNDERLINED),
-            _ => SystemStyle(theme).subtle().add_modifier(Modifier::BOLD),
+            4 => SystemStyle(theme)
+                .subtle()
+                .add_modifier(Modifier::DIM | Modifier::BOLD),
+            _ => SystemStyle(theme)
+                .subtle()
+                .add_modifier(Modifier::DIM)
+                .remove_modifier(Modifier::BOLD),
         };
         Some((hashes + 1, ""))
     } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {

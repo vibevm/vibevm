@@ -1,5 +1,5 @@
-//! Sparse transitions shared by Markdown decoration and image discovery.
 #![deny(unsafe_code)]
+//! Sparse transitions shared by Markdown decoration and image discovery.
 
 use super::super::editor::EditDelta;
 use ropey::Rope;
@@ -53,7 +53,12 @@ impl FenceStateIndex {
         after
     }
 
-    // Transitions alternate open and close; discard a trailing unclosed opener.
+    pub(super) fn spans(&self, total: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.entries
+            .chunks(2)
+            .map(move |entries| (entries[0].0, entries.get(1).map_or(total, |e| e.0)))
+    }
+    // Syntax parsing requires a closing delimiter; layout also covers open blocks.
     pub(super) fn closed(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.entries
             .chunks_exact(2)

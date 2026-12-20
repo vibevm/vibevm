@@ -16,7 +16,9 @@ mod config;
 mod decorations;
 mod fence_index;
 mod fence_syntax;
+mod front_matter;
 mod images;
+mod injections;
 mod page;
 mod page_lines;
 #[cfg(test)]
@@ -132,6 +134,9 @@ pub struct MarkdownEditor {
     diagnostics: Option<TelegramReport>,
     images: images::ImageCache,
     revision: u64,
+    properties: std::cell::OnceCell<Option<front_matter::Properties>>,
+    injection_cache: std::cell::OnceCell<injections::Cache>,
+    table_scroll: body_page::TableScroll,
     cached_outline: std::cell::OnceCell<section_ops::Outline>,
     cached_manual_wrap_col: std::cell::OnceCell<Option<u16>>,
     refreshed_revision: Option<u64>,
@@ -196,6 +201,9 @@ impl MarkdownEditor {
             images: images::ImageCache::default(),
             revision: 0,
             cached_outline: Default::default(),
+            properties: Default::default(),
+            injection_cache: Default::default(),
+            table_scroll: Default::default(),
             cached_manual_wrap_col: Default::default(),
             refreshed_revision: None,
             undo: Vec::new(),
@@ -286,6 +294,9 @@ impl MarkdownEditor {
     pub(crate) fn set_mode(&mut self, mode: PreviewMode) {
         if self.zen && mode == PreviewMode::Split {
             return;
+        }
+        if mode != PreviewMode::Reading {
+            self.table_scroll = Default::default();
         }
         self.mode = if self.reading_locked {
             PreviewMode::Reading
@@ -399,7 +410,12 @@ impl MarkdownEditor {
         if let Some(outcome) = self.overlay_key(key) {
             return outcome;
         }
-        if self.search_key(key) || self.word_key(key) || self.page_key(key) || self.width_key(key) {
+        if self.search_key(key)
+            || self.word_key(key)
+            || self.table_scroll_key(key)
+            || self.page_key(key)
+            || self.width_key(key)
+        {
             return EditorOutcome::Keep;
         }
         if matches!(key.code, KeyCode::Esc | KeyCode::F(10))

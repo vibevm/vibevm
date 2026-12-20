@@ -15,6 +15,7 @@ pub(crate) mod all_commands;
 pub(crate) mod doc_store;
 pub(crate) mod glyphs;
 pub(crate) mod height_plan;
+pub(crate) mod injection;
 pub(crate) mod ribbon;
 pub(crate) mod ribbon_render;
 pub(crate) mod ribbon_tabs;

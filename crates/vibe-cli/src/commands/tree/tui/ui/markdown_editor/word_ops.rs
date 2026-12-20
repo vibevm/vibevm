@@ -179,7 +179,8 @@ impl MarkdownEditor {
     }
     pub(super) fn prose_line(&self, row: usize) -> bool {
         let line = self.line_text(row);
-        !line.trim().is_empty()
+        self.front_matter_end_line().is_none_or(|end| row > end)
+            && !line.trim().is_empty()
             && self.fences.block(row).is_none()
             && marker(&line).is_none()
             && heading(&line).is_none()

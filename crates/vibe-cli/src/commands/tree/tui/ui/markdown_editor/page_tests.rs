@@ -435,3 +435,6 @@ fn live_compact_enter_cleanup_preserves_typed_content() {
 
 #[path = "sheet_tests.rs"]
 mod sheet_tests;
+
+#[path = "w6_synergy_tests.rs"]
+mod w6_synergy_tests;

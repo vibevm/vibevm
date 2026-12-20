@@ -64,6 +64,16 @@ impl DocumentStats {
 pub(crate) struct StatsModal(pub DocumentStats);
 impl StatsModal {
     pub fn draw(&self, area: Rect, lang: UiLang, theme: &Theme, buf: &mut Buffer) -> ModalLayout {
+        self.draw_with_code_lines(area, lang, theme, buf, None)
+    }
+    pub(crate) fn draw_with_code_lines(
+        &self,
+        area: Rect,
+        lang: UiLang,
+        theme: &Theme,
+        buf: &mut Buffer,
+        code_lines: Option<usize>,
+    ) -> ModalLayout {
         let s = self.0;
         let mut rows = vec![
             (lang.tr("Words", "Слов"), s.words.to_string()),
@@ -78,6 +88,12 @@ impl StatsModal {
             (lang.tr("Paragraphs", "Абзацев"), s.paragraphs.to_string()),
             (lang.tr("Lines", "Строк"), s.lines.to_string()),
         ];
+        if let Some(lines) = code_lines {
+            rows.push((
+                lang.tr("Code block lines", "Строк кода во врезках"),
+                lines.to_string(),
+            ));
+        }
         if let Some(selected) = s.selected_words {
             rows.push((
                 lang.tr("Selected words", "Слова в выделении"),
