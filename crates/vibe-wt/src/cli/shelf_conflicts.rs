@@ -259,7 +259,9 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             emit(&files, p, || {
                 for f in &files {
                     say(format!("{} ({})", f.rel_path, f.layer));
-                    say(&f.diff_text);
+                    for line in f.diff_text.split_terminator('\n') {
+                        say(line);
+                    }
                 }
             })
         }
@@ -281,7 +283,7 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             };
             let r = shelve_selected(&root, &selection, &known, &opts)?;
             if !dry_run {
-                crate::git_client::live::reconcile_after_write(&repo, &root)?;
+                refresh_lists(&repo, &root)?;
             }
             emit(&r, p, || {
                 say(format!(
@@ -311,6 +313,11 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             let shelf_id = resolve_shelf_selector(&repo.git_common_dir, &shelf_id)?;
             let store = ShelfStore::new(&repo.git_common_dir);
             let m = store.read_manifest(&shelf_id)?;
+            if let Some(name) = &changelist {
+                let tree = ChangeTree::inspect(&repo, root)?;
+                let live = live::Live::inspect(&repo, root, &tree)?;
+                resolve_list_checked(&live.view, name)?;
+            }
             let all = manifest_paths(&m);
             let selected: BTreeSet<_> = if paths.is_empty() {
                 all.clone()
@@ -332,7 +339,7 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
             )? {
                 ShelfRestoreOutcome::Applied { restored_paths } => {
                     if !dry_run {
-                        crate::git_client::live::reconcile_after_write(&repo, root)?;
+                        refresh_lists(&repo, root)?;
                     }
                     let fate = if dry_run {
                         if keep_shelf || selected != all {

@@ -5,7 +5,7 @@ specmark::scope!(
 );
 use super::{
     changelist_io::{check, options},
-    invalid, relative,
+    relative,
 };
 use crate::{WtError, WtResult};
 use serde::{Deserialize, Serialize};
@@ -16,12 +16,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn invalid(reason: impl ToString) -> WtError {
+    WtError::InvalidInput {
+        field: "changelist".into(),
+        reason: reason.to_string(),
+    }
+}
+
 /// Permanent fallback list.
 /// ```
 /// assert_eq!(vibe_wt::git_client::DEFAULT_CHANGELIST_ID, "default");
 /// ```
 pub const DEFAULT_CHANGELIST_ID: &str = "default";
 mod model;
+mod movement;
+pub use movement::{MoveOutcome, move_to_changelist};
+pub(crate) use movement::{inspect_lists, refresh_lists};
 mod reconcile;
 mod storage;
 use super::hunk_key::HunkKey;
@@ -87,44 +97,18 @@ impl ChangelistStore {
     /// let _ = vibe_wt::git_client::ChangelistStore::create;
     /// ```
     pub fn create(&self, place_id: &str, name: &str) -> WtResult<Changelist> {
-        self.change(|d| {
-            let p = d.places.entry(place_id.into()).or_default();
-            let name = name.trim();
-            valid_name(p, name, None)?;
-            let slug: String = name
-                .to_lowercase()
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                .collect();
-            let base = format!("cl-{}", slug.trim_matches('-'));
-            let mut id = base.clone();
-            let mut n = 2;
-            while p.lists.iter().any(|l| l.id == id) {
-                id = format!("{base}-{n}");
-                n += 1;
-            }
-            let l = Changelist {
-                id,
-                name: name.into(),
-                ..Default::default()
-            };
-            p.lists.push(l.clone());
-            Ok(l)
-        })
+        self.change(|d| d.places.entry(place_id.into()).or_default().create(name))
     }
     /// Rename a non-default list.
     /// ```
     /// let _ = vibe_wt::git_client::ChangelistStore::rename;
     /// ```
     pub fn rename(&self, place_id: &str, id: &str, new_name: &str) -> WtResult<()> {
-        if id == DEFAULT_CHANGELIST_ID {
-            return Err(invalid("cannot rename default"));
-        }
         self.change(|d| {
-            let p = d.places.entry(place_id.into()).or_default();
-            valid_name(p, new_name.trim(), Some(id))?;
-            list_mut(p, id)?.name = new_name.trim().into();
-            Ok(())
+            d.places
+                .entry(place_id.into())
+                .or_default()
+                .rename(id, new_name)
         })
     }
     /// Delete a list, preserving its paths in default.
@@ -132,27 +116,7 @@ impl ChangelistStore {
     /// let _ = vibe_wt::git_client::ChangelistStore::delete;
     /// ```
     pub fn delete(&self, place_id: &str, id: &str) -> WtResult<()> {
-        if id == DEFAULT_CHANGELIST_ID {
-            return Err(invalid("cannot delete default"));
-        }
-        self.change(|d| {
-            let p = d.places.entry(place_id.into()).or_default();
-            let i = p
-                .lists
-                .iter()
-                .position(|l| l.id == id)
-                .ok_or_else(|| invalid("unknown changelist"))?;
-            let removed = p.lists.remove(i);
-            let default = list_mut(p, DEFAULT_CHANGELIST_ID)?;
-            default.paths.extend(removed.paths);
-            default.hunks.extend(removed.hunks);
-            default.paths.sort();
-            default.paths.dedup();
-            if p.active_id == id {
-                p.active_id = DEFAULT_CHANGELIST_ID.into();
-            }
-            Ok(())
-        })
+        self.change(|d| d.places.entry(place_id.into()).or_default().delete(id))
     }
     /// Choose the list receiving newly dirty paths.
     /// ```
@@ -175,18 +139,10 @@ impl ChangelistStore {
             relative(p)?;
         }
         self.change(|d| {
-            let p = d.places.entry(place_id.into()).or_default();
-            list_mut(p, target_id)?;
-            for l in &mut p.lists {
-                l.paths.retain(|p| !paths.contains(p));
-                l.hunks
-                    .retain(|k| !paths.iter().any(|p| p.as_bytes() == k.path));
-            }
-            let target = list_mut(p, target_id)?;
-            target.paths.extend_from_slice(paths);
-            target.paths.sort();
-            target.paths.dedup();
-            Ok(())
+            d.places
+                .entry(place_id.into())
+                .or_default()
+                .move_paths(target_id, paths)
         })
     }
     /// Change only the selection, rejecting stale UI snapshots.
@@ -210,7 +166,7 @@ impl ChangelistStore {
                 .ok_or_else(|| invalid("place revision exhausted"))
         })
     }
-    pub(super) fn publish_projection(
+    pub(crate) fn publish_projection(
         &self,
         id: &str,
         root: &Path,
@@ -304,11 +260,12 @@ fn list_mut<'a>(p: &'a mut PlaceChangelists, id: &str) -> WtResult<&'a mut Chang
 fn valid_name(p: &PlaceChangelists, name: &str, exclude: Option<&str>) -> WtResult<()> {
     if name.is_empty()
         || is_reserved_default_name(name)
-        || p.lists
-            .iter()
-            .any(|l| Some(l.id.as_str()) != exclude && l.name.to_lowercase() == name.to_lowercase())
+        || p.lists.iter().any(|l| {
+            Some(l.id.as_str()) != exclude
+                && (l.name.trim().to_lowercase() == name.to_lowercase() || l.id == name)
+        })
     {
-        return Err(invalid("empty or duplicate changelist name"));
+        return Err(invalid("empty, reserved or duplicate changelist name"));
     }
     Ok(())
 }
@@ -322,4 +279,78 @@ pub(crate) fn restore_from_shelf_if_present(
         ChangelistStore::new(common_dir).restore_place_snapshot(place_id, &snap)?;
     }
     Ok(())
+}
+impl PlaceChangelists {
+    pub(crate) fn create(&mut self, name: &str) -> WtResult<Changelist> {
+        let p = self;
+        let name = name.trim();
+        valid_name(p, name, None)?;
+        let slug: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let base = format!("cl-{}", slug.trim_matches('-'));
+        let mut id = base.clone();
+        let mut n = 2;
+        while p
+            .lists
+            .iter()
+            .any(|l| l.id == id || l.name.to_lowercase() == id)
+        {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        let l = Changelist {
+            id,
+            name: name.into(),
+            ..Default::default()
+        };
+        p.lists.push(l.clone());
+        Ok(l)
+    }
+    pub(crate) fn rename(&mut self, id: &str, new_name: &str) -> WtResult<()> {
+        if id == DEFAULT_CHANGELIST_ID {
+            return Err(invalid("cannot rename default"));
+        }
+        let p = self;
+        valid_name(p, new_name.trim(), Some(id))?;
+        list_mut(p, id)?.name = new_name.trim().into();
+        Ok(())
+    }
+    pub(crate) fn delete(&mut self, id: &str) -> WtResult<()> {
+        if id == DEFAULT_CHANGELIST_ID {
+            return Err(invalid("cannot delete default"));
+        }
+        let p = self;
+        let i = p
+            .lists
+            .iter()
+            .position(|l| l.id == id)
+            .ok_or_else(|| invalid("unknown changelist"))?;
+        let removed = p.lists.remove(i);
+        let default = list_mut(p, DEFAULT_CHANGELIST_ID)?;
+        default.paths.extend(removed.paths);
+        default.hunks.extend(removed.hunks);
+        default.paths.sort();
+        default.paths.dedup();
+        if p.active_id == id {
+            p.active_id = DEFAULT_CHANGELIST_ID.into();
+        }
+        Ok(())
+    }
+    pub(crate) fn move_paths(&mut self, target_id: &str, paths: &[String]) -> WtResult<()> {
+        let p = self;
+        list_mut(p, target_id)?;
+        for l in &mut p.lists {
+            l.paths.retain(|p| !paths.contains(p));
+            l.hunks
+                .retain(|k| !paths.iter().any(|p| p.as_bytes() == k.path));
+        }
+        let target = list_mut(p, target_id)?;
+        target.paths.extend_from_slice(paths);
+        target.paths.sort();
+        target.paths.dedup();
+        Ok(())
+    }
 }

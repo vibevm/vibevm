@@ -41,6 +41,8 @@ impl SelectiveCommitOptions {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectiveCommitExtReport {
+    pub branch: Option<String>,
+    pub preserved_paths: Vec<String>,
     pub commit_oid: Option<String>,
     pub previous_head_oid: Option<String>,
     pub backup_ref: Option<String>,
@@ -251,6 +253,11 @@ fn execute(
     };
     let (old, children, prepared) = without_preview_writes(inspect)?;
     let mut report = SelectiveCommitExtReport {
+        branch: branch
+            .as_deref()
+            .map(crate::family::display_branch_name)
+            .map(str::to_owned),
+        preserved_paths: vec![],
         commit_oid: None,
         previous_head_oid: old.clone(),
         backup_ref: None,
@@ -378,6 +385,7 @@ fn execute(
             report: Box::new(merge),
         });
     }
+    report.preserved_paths = merge.preserved.clone();
     report.index_merge = Some(merge);
     guard.verify()?;
     if opts.dry_run {
@@ -519,16 +527,23 @@ fn execute(
         ));
     }
     if opts.run_hooks {
-        let _ = input(
-            &p,
-            &ci,
-            &["hook", "run", "--ignore-missing", "post-commit"],
-            &[],
-        );
+        let mut capture = |args: &[&str], data: &[u8]| {
+            if let Ok(out) = input(&p, &ci, args, data) {
+                for bytes in [out.stdout, out.stderr] {
+                    if !bytes.is_empty() {
+                        if !report.hook_output.is_empty() && !report.hook_output.ends_with('\n') {
+                            report.hook_output.push('\n');
+                        }
+                        report
+                            .hook_output
+                            .push_str(&String::from_utf8_lossy(&bytes));
+                    }
+                }
+            }
+        };
+        capture(&["hook", "run", "--ignore-missing", "post-commit"], &[]);
         if opts.amend {
-            let _ = input(
-                &p,
-                &ci,
+            capture(
                 &[
                     "hook",
                     "run",
@@ -540,6 +555,12 @@ fn execute(
                 format!("{} {new}\n", old.as_deref().unwrap_or_default()).as_bytes(),
             );
         }
+        report.hook_output = report
+            .hook_output
+            .split('\n')
+            .map(crate::display::safe_text)
+            .collect::<Vec<_>>()
+            .join("\n");
     }
     report.commit_oid = Some(new);
     report.op_id = Some(op_id);

@@ -189,37 +189,45 @@ impl ChangelistStore {
     }
     pub fn move_hunks(&self, place_id: &str, list_id: &str, hunks: &[HunkKey]) -> WtResult<()> {
         self.change(|d| {
-            let p = d.places.entry(place_id.into()).or_default();
-            list_mut(p, list_id)?;
-            let moved: HashSet<_> = hunks.iter().collect();
-            let paths: HashSet<_> = hunks.iter().map(|k| k.path.as_slice()).collect();
-            for l in &mut p.lists {
-                l.hunks.retain(|k| !moved.contains(k));
-                l.paths.retain(|path| {
-                    if !paths.contains(path.as_bytes()) {
-                        return true;
-                    }
-                    l.hunks.extend(
-                        p.anchors
-                            .iter()
-                            .filter(|a| a.key.path == path.as_bytes() && !moved.contains(&a.key))
-                            .map(|a| a.key.clone()),
-                    );
-                    false
-                });
-            }
-            let mut known: HashSet<_> = p.anchors.iter().map(|a| a.key.clone()).collect();
-            for key in hunks {
-                if known.insert(key.clone()) {
-                    p.anchors.push(anchor(key));
-                }
-            }
-            let target = list_mut(p, list_id)?;
-            let mut seen = HashSet::new();
-            target
-                .hunks
-                .extend(hunks.iter().filter(|k| seen.insert(*k)).cloned());
-            Ok(())
+            d.places
+                .entry(place_id.into())
+                .or_default()
+                .move_hunks(list_id, hunks)
         })
+    }
+}
+impl PlaceChangelists {
+    pub(super) fn move_hunks(&mut self, list_id: &str, hunks: &[HunkKey]) -> WtResult<()> {
+        let p = self;
+        list_mut(p, list_id)?;
+        let moved: HashSet<_> = hunks.iter().collect();
+        let paths: HashSet<_> = hunks.iter().map(|k| k.path.as_slice()).collect();
+        for l in &mut p.lists {
+            l.hunks.retain(|k| !moved.contains(k));
+            l.paths.retain(|path| {
+                if !paths.contains(path.as_bytes()) {
+                    return true;
+                }
+                l.hunks.extend(
+                    p.anchors
+                        .iter()
+                        .filter(|a| a.key.path == path.as_bytes() && !moved.contains(&a.key))
+                        .map(|a| a.key.clone()),
+                );
+                false
+            });
+        }
+        let mut known: HashSet<_> = p.anchors.iter().map(|a| a.key.clone()).collect();
+        for key in hunks {
+            if known.insert(key.clone()) {
+                p.anchors.push(anchor(key));
+            }
+        }
+        let target = list_mut(p, list_id)?;
+        let mut seen = HashSet::new();
+        target
+            .hunks
+            .extend(hunks.iter().filter(|k| seen.insert(*k)).cloned());
+        Ok(())
     }
 }

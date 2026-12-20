@@ -17,16 +17,31 @@ pub fn is_reserved_default_name(name: &str) -> bool {
     )
 }
 pub fn resolve_list_id<'a>(place: &'a PlaceChangelists, name: &str) -> Option<&'a str> {
-    if is_reserved_default_name(name) {
-        return Some(DEFAULT_CHANGELIST_ID);
-    }
-    let lower = name.trim().to_lowercase();
-    place
+    resolve_list_checked(place, name).ok().flatten()
+}
+
+pub(crate) fn resolve_list_checked<'a>(
+    place: &'a PlaceChangelists,
+    name: &str,
+) -> WtResult<Option<&'a str>> {
+    let name = name.trim();
+    let lower = name.to_lowercase();
+    let mut ids = place
         .lists
         .iter()
-        .find(|l| l.id == name)
-        .or_else(|| place.lists.iter().find(|l| l.name.to_lowercase() == lower))
-        .map(|l| l.id.as_str())
+        .filter(|l| {
+            l.id == name
+                || l.name.trim().to_lowercase() == lower
+                || (l.id == DEFAULT_CHANGELIST_ID && is_reserved_default_name(name))
+        })
+        .map(|l| l.id.as_str());
+    let first = ids.next();
+    if let (Some(a), Some(b)) = (first, ids.next()) {
+        return Err(invalid(format!(
+            "ambiguous changelist {name:?}: IDs {a:?} and {b:?}; use an unambiguous ID"
+        )));
+    }
+    Ok(first)
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -107,11 +122,13 @@ impl PlaceChangelists {
             if l.id.trim().is_empty()
                 || !ids.insert(l.id.as_str())
                 || l.name.trim().is_empty()
-                || !names.insert(l.name.trim().to_lowercase())
-                || (l.id != DEFAULT_CHANGELIST_ID
-                    && (is_reserved_default_name(&l.name) || is_reserved_default_name(&l.id)))
+                || (l.id != DEFAULT_CHANGELIST_ID && is_reserved_default_name(&l.id))
             {
                 return Err(invalid("invalid or duplicate changelist ID or name"));
+            }
+            // Old lists may have a reserved display name. Keep them addressable by ID.
+            if !is_reserved_default_name(&l.name) && !names.insert(l.name.trim().to_lowercase()) {
+                return Err(invalid("duplicate changelist name"));
             }
             for path in &l.paths {
                 relative(path)?;

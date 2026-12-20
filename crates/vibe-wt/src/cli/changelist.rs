@@ -6,7 +6,7 @@ specmark::scope!(
 use crate::{
     RepoContext, WtEnv, WtError, WtResult,
     display::{DisplayPolicy, count_noun, safe_text},
-    git_client::{live::Live, *},
+    git_client::*,
     resolve_worktree_selector,
 };
 use clap::{Args, Subcommand};
@@ -25,6 +25,8 @@ pub struct ChangelistArgs {
     /// Worktree selector; defaults to the current checkout.
     #[arg(long)]
     pub place: Option<String>,
+    #[arg(long, global = true)]
+    pub dry_run: bool,
     #[command(subcommand)]
     pub action: ChangelistSubcommand,
 }
@@ -71,7 +73,7 @@ pub(crate) fn run(
     args: ChangelistArgs,
     policy: DisplayPolicy,
 ) -> WtResult<()> {
-    if matches!(args.action, ChangelistSubcommand::List) {
+    if args.dry_run || matches!(args.action, ChangelistSubcommand::List) {
         crate::git::audit::without_preview_writes(|| execute(cwd, args, policy))
     } else {
         execute(cwd, args, policy)
@@ -85,11 +87,11 @@ fn name(list: &Changelist) -> &str {
     }
 }
 fn resolve(view: &PlaceChangelists, target: &str) -> WtResult<String> {
-    resolve_list_id(view, target)
+    resolve_list_checked(view, target)?
         .map(str::to_owned)
         .ok_or_else(|| invalid(format!("unknown changelist: {target}")))
 }
-fn normalize(paths: Vec<String>, dirty: &[String]) -> WtResult<Vec<String>> {
+fn normalize(paths: Vec<String>) -> WtResult<Vec<String>> {
     paths
         .into_iter()
         .map(|p| {
@@ -98,16 +100,13 @@ fn normalize(paths: Vec<String>, dirty: &[String]) -> WtResult<Vec<String>> {
                 || p.split('/')
                     .any(|s| s == ".." || s.eq_ignore_ascii_case(".git"))
             {
-                return Err(invalid("expected a safe relative tracked path"));
+                return Err(invalid("expected a safe relative path"));
             }
             let p = p
                 .split('/')
                 .filter(|s| !s.is_empty() && *s != ".")
                 .collect::<Vec<_>>()
                 .join("/");
-            if !dirty.contains(&p) {
-                return Err(invalid(format!("not a dirty tracked path: {p}")));
-            }
             Ok(p)
         })
         .collect()
@@ -130,52 +129,33 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         })
     })?;
     let tree = ChangeTree::inspect(&repo, &root)?;
-    let live = Live::inspect(&repo, &root, &tree)?;
-    let store = &live.store;
+    let (live, before) = inspect_lists(&repo, &root, &tree)?;
     let place_id = live.id.clone();
-    let mut view = live.view.clone();
-    if !matches!(args.action, ChangelistSubcommand::List) {
-        store.checkout_place(&place_id, &root, true)?;
-    }
+    let mut view = live.view;
     let (action, affected) = match args.action {
         ChangelistSubcommand::List => (None, None),
         ChangelistSubcommand::Create { name, activate } => {
-            let created = store.create(&place_id, &name)?;
+            let created = view.create(&name)?;
             if activate {
-                store.set_active_with_live(&place_id, &created.id, &live.paths, &live.keys)?;
+                view.active_id = created.id.clone();
             }
             (Some("create"), Some(created))
         }
         ChangelistSubcommand::Rename { target, new_name } => {
             let id = resolve(&view, &target)?;
-            store.rename(&place_id, &id, &new_name)?;
-            let list = store
-                .read_place(&place_id)?
-                .lists
-                .into_iter()
-                .find(|l| l.id == id);
+            view.rename(&id, &new_name)?;
+            let list = view.lists.iter().find(|l| l.id == id).cloned();
             (Some("rename"), list)
         }
         ChangelistSubcommand::Delete { target } => {
             let id = resolve(&view, &target)?;
-            if id == DEFAULT_CHANGELIST_ID {
-                return Err(invalid("cannot delete default"));
-            }
-            store.delete(&place_id, &id)?;
-            (
-                Some("delete"),
-                view.lists.iter().find(|l| l.id == id).cloned(),
-            )
+            let list = view.lists.iter().find(|l| l.id == id).cloned();
+            view.delete(&id)?;
+            (Some("delete"), list)
         }
         ChangelistSubcommand::Activate { target } => {
             let id = resolve(&view, &target)?;
-            store.set_active_checked(
-                &place_id,
-                &id,
-                Some(view.revision),
-                &live.paths,
-                &live.keys,
-            )?;
+            view.active_id = id.clone();
             (
                 Some("activate"),
                 view.lists.iter().find(|l| l.id == id).cloned(),
@@ -186,11 +166,7 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             paths,
             hunks,
         } => {
-            let id = resolve(&view, &target)?;
-            let paths = normalize(paths, &live.paths)?;
-            if paths.is_empty() && hunks.is_empty() {
-                return Err(invalid("provide paths or --hunks"));
-            }
+            let paths = normalize(paths)?;
             let mut keys = vec![];
             for spec in hunks {
                 let (path, h) = super::commit_rollback::parse(&spec)?;
@@ -204,23 +180,15 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
                     .ok_or_else(|| invalid("unknown HEAD-to-worktree hunk"))?;
                 keys.push(key.clone());
             }
-            live.persist(&root)?;
-            if !paths.is_empty() {
-                store.move_paths(&place_id, &id, &paths)?;
-            }
-            if !keys.is_empty() {
-                store.move_hunks(&place_id, &id, &keys)?;
-            }
-            let list = store
-                .read_place(&place_id)?
-                .lists
-                .into_iter()
-                .find(|l| l.id == id);
+            let (id, _) = view.move_selection(&tree, &target, None, &paths, &keys)?;
+            let list = view.lists.iter().find(|l| l.id == id).cloned();
             (Some("move"), list)
         }
     };
-    if action.is_some() {
-        view = live.persist(&root)?;
+    if action.is_some() && !args.dry_run {
+        view = live
+            .store
+            .publish_projection(&place_id, &root, &before, view)?;
     }
     if policy == DisplayPolicy::Quiet {
         return Ok(());
@@ -229,6 +197,7 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         let row = |l: &Changelist| json!({"id": l.id, "name": name(l), "active": l.id == view.active_id, "paths": l.owned_paths(),"hunks":l.hunks});
         let mut output = json!({"generation":view.revision,"notices":view.notices,"place_id": place_id, "branch": branch, "active_id": view.active_id, "lists": view.lists.iter().map(row).collect::<Vec<_>>()});
         if let Some(action) = action {
+            output["dry_run"] = json!(args.dry_run);
             output["action"] = json!(action);
             output["affected_list"] = affected.as_ref().map(row).unwrap_or_default();
         }
@@ -267,6 +236,9 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         }
         println!("{place_id} : {}", safe_text(&branch));
         if let (Some(action), Some(list)) = (action, affected) {
+            if args.dry_run {
+                print!("Dry run: ");
+            }
             let verb = match action {
                 "create" => "Created",
                 "rename" => "Renamed",

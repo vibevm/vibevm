@@ -143,7 +143,10 @@ fn select_inner(
         let mut whole_paths = if all { known.clone() } else { vec![] };
         let mut selection = SelectionSet::default();
         if list.is_some() || active {
-            let live = live::Live::inspect(&repo, &root, &tree)?;
+            let (live, _) = inspect_lists(&repo, &root, &tree)?;
+            if let Some(name) = list {
+                resolve_list_checked(&live.view, name)?;
+            }
             whole_paths.extend(live.selected(list, &mut selection)?);
         }
         whole_paths.extend_from_slice(paths);
@@ -213,37 +216,6 @@ pub(super) fn print_paths(paths: &[String], details: &std::collections::BTreeMap
         println!("  {}{suffix}", safe_text(path));
     }
 }
-fn print_hook_lines(output: &str) {
-    for line in output.lines() {
-        let trimmed = line.trim();
-        let header = line.starts_with('[')
-            && line.split_once("] ").is_some_and(|(h, _)| {
-                h.split_whitespace()
-                    .last()
-                    .is_some_and(|oid| oid.len() >= 7 && oid.bytes().all(|b| b.is_ascii_hexdigit()))
-            });
-        let stat = trimmed
-            .split_whitespace()
-            .next()
-            .is_some_and(|n| n.parse::<usize>().is_ok())
-            && (trimmed.contains(" file changed") || trimmed.contains(" files changed"));
-        let detail = [
-            " create mode ",
-            " delete mode ",
-            " rename ",
-            " copy ",
-            " mode change ",
-            " rewrite ",
-            " Date: ",
-            " Author: ",
-        ]
-        .iter()
-        .any(|prefix| line.starts_with(prefix));
-        if !header && !stat && !detail {
-            println!("{}", safe_text(line));
-        }
-    }
-}
 pub(crate) fn commit(
     cwd: &Path,
     env: &crate::WtEnv,
@@ -292,20 +264,7 @@ pub(crate) fn commit(
             .ok_or_else(|| bad("provide -m or -F"))?,
     };
     let subject = safe_text(message.lines().next().unwrap_or(""));
-    let (details, branch) = without_preview_writes(|| {
-        let details = selection_details(&repo, &root, &selection)?;
-        let out = repo.git(
-            &root,
-            &[
-                "--no-optional-locks",
-                "symbolic-ref",
-                "-q",
-                "--short",
-                "HEAD",
-            ],
-        )?;
-        Ok::<_, WtError>((details, out.success.then(|| out.stdout_trimmed())))
-    })?;
+    let details = without_preview_writes(|| selection_details(&repo, &root, &selection))?;
     let r = crate::git_client::commit(
         &root,
         &selection,
@@ -328,7 +287,7 @@ pub(crate) fn commit(
     if policy == DisplayPolicy::Json {
         println!(
             "{}",
-            serde_json::json!({"index_merge":r.index_merge,"commit_oid":r.commit_oid,"previous_head_oid":r.previous_head_oid,
+            serde_json::json!({"branch":r.branch,"preserved_paths":r.preserved_paths,"index_merge":r.index_merge,"commit_oid":r.commit_oid,"previous_head_oid":r.previous_head_oid,
             "backup_ref":r.backup_ref,"op_id":r.op_id,"committed_paths":r.committed_paths,
             "affected_children":r.affected_children,"amended":r.amended,"dry_run":r.dry_run,"hook_output":r.hook_output})
         );
@@ -358,7 +317,8 @@ pub(crate) fn commit(
         }
     } else {
         let oid = r.commit_oid.as_deref().unwrap_or("");
-        let branch = branch
+        let branch = r
+            .branch
             .map(|b| format!(" on {}", safe_text(&b)))
             .unwrap_or_default();
         let mut scope = if r.amended && r.committed_paths.is_empty() {
@@ -377,7 +337,18 @@ pub(crate) fn commit(
             &oid[..oid.len().min(7)],
         );
         print_paths(&r.committed_paths, &details);
-        print_hook_lines(&r.hook_output);
+        if !r.preserved_paths.is_empty() {
+            println!(
+                "Preserved in index: {}",
+                plural_files(r.preserved_paths.len())
+            );
+        }
+        if !r.hook_output.is_empty() {
+            println!("Hook output:");
+            for line in r.hook_output.lines() {
+                println!("{line}");
+            }
+        }
         println!("Undo: vwt undo");
     }
     Ok(())
@@ -399,7 +370,7 @@ pub(crate) fn rollback(cwd: &Path, c: RollbackArgs, policy: DisplayPolicy) -> Wt
         &SelectiveRollbackOptions { dry_run: c.dry_run },
     )?;
     if !r.dry_run {
-        live::reconcile_after_write(&repo, &root)?;
+        refresh_lists(&repo, &root)?;
     }
     if policy == DisplayPolicy::Quiet {
         return Ok(());
