@@ -272,6 +272,9 @@ impl CommitScreenState {
                         !labels.is_empty(),
                     ),
                 ];
+                if !history {
+                    spec.focused_button = spec.buttons.len();
+                }
                 spec.hint_entries = hint_entries(if history {
                     l.tr(
                         "Up/Down: select · Enter: insert · Esc: close",

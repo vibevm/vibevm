@@ -215,12 +215,14 @@ impl CommitScreenState {
                     legend = true;
                 }
             }
+            let mut compact_split = None;
             if let (Some(path), Some(id), Some(s)) = (&row.path, &row.list, &self.snapshot)
                 && let Some(edits) = s.files.get(path)
             {
                 let n = edits.iter().filter(|e| &e.owner == id).count();
                 let total = edits.len();
                 if n < total {
+                    compact_split = Some(format!(" ({n}/{total}){suffix}"));
                     suffix = format!(
                         " ({n} {} {total} {}){suffix}",
                         lang.tr("of", "из"),
@@ -243,9 +245,20 @@ impl CommitScreenState {
             );
             let width = row_area.width as usize;
             let base = format!("{prefix}{name}");
-            if !edited && !count.is_empty() && Line::raw(format!("{base}{suffix}")).width() > width
-            {
-                suffix = count;
+            if Line::raw(format!("{base}{suffix}")).width() > width {
+                if edited {
+                    let compact = lang.tr(" · inactive edit", " · неакт. правка");
+                    let reserve = Line::raw(&prefix).width() + Line::raw(&name).width().min(18);
+                    suffix = if reserve + Line::raw(compact).width() <= width {
+                        compact.into()
+                    } else {
+                        String::new()
+                    };
+                } else if let Some(short) = compact_split {
+                    suffix = short;
+                } else if !count.is_empty() {
+                    suffix = count;
+                }
             }
             let suffix = display(&suffix, theme.tier());
             let label = if Line::raw(suffix.as_ref()).width() + Line::raw(&prefix).width() < width {

@@ -302,7 +302,75 @@ fn inactive_edit_is_inline_only() {
         let frame = render(&s, lang, 200, 40, "Ctrl+S");
         assert!(frame.contains(text), "{frame}");
     }
+    for (width, height) in [(120, 36), (80, 24)] {
+        let frame = render(&s, UiLang::Ru, width, height, "Ctrl+S");
+        assert!(
+            frame
+                .lines()
+                .any(|line| line.contains("[2]") && line.contains("Docs")),
+            "{frame}"
+        );
+    }
     assert!(s.overlay.is_none());
+}
+#[test]
+fn split_cursor_keeps_path_and_move_footer_is_unfocused() {
+    use super::tests::git;
+    use crate::commands::tree::tui::theme::PaletteName;
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let d = fixture();
+    let root = d.path();
+    let path = root.join("a.rs");
+    let base = (0..35).map(|i| format!("line {i}\n")).collect::<String>();
+    std::fs::write(&path, &base).unwrap();
+    git(root, &["add", "a.rs"]);
+    git(root, &["commit", "-qm", "base"]);
+    std::fs::write(&path, base.replace("line 10", "a").replace("line 25", "b")).unwrap();
+    let snap = load(root).unwrap();
+    vibe_wt::git_client::move_to_changelist(
+        root,
+        &snap.place_id,
+        "Docs",
+        Some(""),
+        &[],
+        &[snap.files["a.rs"][1].key.anchor.clone()],
+    )
+    .unwrap();
+    let (mut s, _rx) = harness(root);
+    select(&mut s, "a.rs", None);
+    s.focus = CommitFocus::Tree;
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    s.draw(
+        area,
+        &mut buf,
+        &Theme::new(PaletteName::MisanthropicDark, Tier::T0),
+        UiLang::Ru,
+        "Ctrl+S",
+    );
+    let rows: Vec<String> = (0..24)
+        .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+    assert!(
+        rows.iter()
+            .any(|l| l.contains('>') && l.contains("a.rs (1/2)")),
+        "{}",
+        rows.join("\n")
+    );
+    hit(&mut s, K::F(6));
+    assert!(matches!(s.overlay, Some(Overlay::Move(..))));
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 120, 36);
+    let mut buf = Buffer::empty(area);
+    s.draw_overlay(area, &mut buf, &theme, UiLang::Ru);
+    let layout = s.modal_layout.borrow();
+    let buttons = &layout.as_ref().unwrap().buttons;
+    assert_eq!(buttons.len(), 2);
+    for rect in buttons {
+        for x in rect.x..rect.right() {
+            assert_ne!(Some(buf[(x, rect.y)].bg), theme.button_focused().bg);
+        }
+    }
 }
 #[test]
 fn banner_uses_report_not_hook_stdout() {
