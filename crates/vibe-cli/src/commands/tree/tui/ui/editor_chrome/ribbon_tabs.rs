@@ -29,8 +29,9 @@ fn command(key: char, action: &'static str) -> Command {
     let kind = match action.rsplit('/').next().unwrap_or_default() {
         "styles.gallery" => Gallery,
         "find" if action.contains("markdown") => SplitButton,
-        "ruler.menu" | "margins.menu" | "spacing.menu" | "ribbon.mode" | "keytips.mode"
-        | "insert.table" | "insert.symbol" | "table.delete" | "codeblock.language" => Menu,
+        "width.focus" | "markup.more" | "ruler.menu" | "margins.menu" | "spacing.menu"
+        | "ribbon.mode" | "keytips.mode" | "insert.table" | "insert.symbol" | "table.delete"
+        | "codeblock.language" => Menu,
         "bold" | "italic" | "underline" | "strike" | "spoiler" | "code" | "layout.symmetric"
         | "quote" | "split" => Toggle,
         id if ["list.", "toggle.", "mode."]
@@ -146,7 +147,7 @@ pub(crate) fn markdown_context_tab(lang: UiLang, kind: ContextTabKind) -> Option
         }
         ContextTabKind::CodeBlock => (
             t("Code block", "Блок кода"),
-            commands!("markdown.editor";'L':"codeblock.language",'C':"codeblock.copy",'U':"codeblock.unwrap"),
+            commands!("markdown.editor";'U':"codeblock.unwrap"),
         ),
         ContextTabKind::Link => (
             t("Link", "Ссылка"),
@@ -209,7 +210,13 @@ pub(super) fn submenu(action: &str) -> Vec<Command> {
             commands!("markdown.editor";'R':"table.delete.row",'C':"table.delete.col",'T':"table.delete")
         }
         "action://vibe.editor.shell/width.focus" => {
-            commands!("editor.shell";'-':"width.narrow",'+':"width.widen")
+            commands!("editor.shell";'1':"width.focus",'2':"width.focus",'3':"width.focus",'4':"width.focus")
+        }
+        "action://vibe.editor.shell/margins.menu" => {
+            commands!("editor.shell";'1':"margins.menu",'2':"margins.menu",'3':"margins.menu",'4':"margins.menu")
+        }
+        "action://vibe.editor.shell/markup.more" => {
+            commands!("editor.shell";'+':"markup.more",'-':"markup.less")
         }
         _ => vec![],
     }
@@ -263,12 +270,19 @@ pub(crate) fn ribbon_tabs(
         ],
     ));
     window.extend(commands!("editor.shell";'B':"ribbon.mode",'K':"keytips.mode"));
+    let mut navigate = commands!("editor.shell";'T':"goto.open");
+    navigate.extend(if editor.prose() {
+        commands!("markdown.editor";'A':"back",'D':"forward")
+    } else {
+        commands!("editor";'A':"back",'D':"forward")
+    });
     let mut view = editor.view_groups();
     view.extend([
         group(
             t("Show", "Показать"),
-            commands!("editor.shell";'G':"ruler.menu",'8':"toggle.marks",'Z':"toggle.wrap"),
+            commands!("editor.shell";'G':"ruler.menu",'8':"toggle.marks",'Z':"toggle.wrap",'M':"markup.more"),
         ),
+        group(t("Navigate","Переход"),navigate),
         group(t("Window", "Окно"), window),
         group(
             t("Width", "Ширина"),
@@ -281,7 +295,17 @@ pub(crate) fn ribbon_tabs(
         tabs.push(tab('R', t("Review", "Рецензирование"), review));
     }
     if let Some((kind, context)) = editor.context_tab(caret) {
-        let mut context = markdown_context_tab(lang, kind).unwrap_or(context);
+        let mut context = if kind == ContextTabKind::CodeBlock {
+            let label = t("Code block", "Блок кода");
+            let mut groups = vec![group(
+                label,
+                commands!("markdown.editor";'L':"codeblock.language",'C':"codeblock.copy"),
+            )];
+            groups.extend(context.groups);
+            tab('J', label, groups)
+        } else {
+            markdown_context_tab(lang, kind).unwrap_or(context)
+        };
         context.keytip = Some(tip('J'));
         tabs.push(context);
     }
@@ -351,7 +375,12 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         "toggle.marks" => ("Marks", "Знаки"),
         "ribbon.mode" => ("Ribbon", "Лента"),
         "insert.hr" => ("Line", "Линия"),
-        "width.focus" => ("Text width", "Ширина текста"),
+        "width.focus" => ("Width", "Ширина"),
+        "margins.menu" => ("Margins", "Поля"),
+        "markup.more" => ("Markup", "Разметка"),
+        "goto.open" => ("Go to…", "Перейти…"),
+        "codeblock.language" => ("Language", "Язык"),
+        "codeblock.copy" => ("Copy block", "Копировать блок"),
         _ => return None,
     };
     Some(tr(lang, en, ru))
@@ -371,11 +400,10 @@ pub(super) fn caption(
 ) -> String {
     let g = v.glyphs;
     let t = |en, ru| tr(v.lang, en, ru);
-    let Some(entry) = s.catalog.get(c.action) else {
-        return String::new();
-    };
-    let name = entry.addr.name();
-    let label = short_label(v.lang, name).unwrap_or_else(|| entry.label(v.lang));
+    let name = c.action.rsplit('/').next().unwrap_or_default();
+    let label = short_label(v.lang, name)
+        .or_else(|| s.catalog.get(c.action).map(|entry| entry.label(v.lang)))
+        .unwrap_or_default();
     let view = s.tab().physical() == Some('W');
     let text = match name {
         "bold" => t("B", "Ж"),
@@ -460,7 +488,7 @@ pub(super) fn caption(
                 .toggles
                 .clamped_width
                 .map_or_else(String::new, |w| format!(" ({w})"));
-            return format!("{label} {} {width}{clamp} {}", g.left, g.right);
+            return format!("{label} {} {} {width}{clamp} {}", g.list, g.left, g.right);
         }
         "syntax.language" => {
             let language = if s.toggles.active_lang.is_empty() {

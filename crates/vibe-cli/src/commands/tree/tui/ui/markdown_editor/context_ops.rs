@@ -91,15 +91,14 @@ impl MarkdownEditor {
                     "vibe.markdown.editor/table.format",
                 ],
             ),
-            CodeBlock => (
-                "Code block",
-                "Блок кода",
-                &[
-                    "vibe.markdown.editor/codeblock.language",
-                    "vibe.markdown.editor/codeblock.copy",
-                    "vibe.markdown.editor/codeblock.unwrap",
-                ],
-            ),
+            CodeBlock => {
+                return Some((
+                    kind,
+                    super::super::editor_chrome::ribbon_tabs::markdown_context_tab(
+                        self.lang, kind,
+                    )?,
+                ));
+            }
             Link => (
                 "Link",
                 "Ссылка",

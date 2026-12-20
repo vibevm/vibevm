@@ -262,14 +262,16 @@ impl Paint<'_, '_> {
                 "paste" if group.commands.len() == 5 => 2,
                 "bold" => 4,
                 "last.edit.location" => 1,
-                "find" if tab.physical() == Some('H') => 2,
+                "find" if tab.physical() == Some('H') => 1,
                 _ => group.commands.len().div_ceil(2),
             };
             for (j, c) in group.commands.iter().enumerate() {
                 let gallery = c.kind == RibbonItemKind::Gallery && rows == 2 && a.width >= 105;
                 let children = if gallery { submenu(c.action) } else { vec![] };
                 for k in 0..if gallery { 6 } else { 1 } {
-                    let row = if gallery {
+                    let row = if first == "find" && tab.physical() == Some('H') && j == 2 {
+                        0
+                    } else if gallery {
                         usize::from(k >= 3)
                     } else {
                         usize::from(rows == 2 && j >= split)
@@ -288,7 +290,15 @@ impl Paint<'_, '_> {
                     if pressed && g.mono && k != 5 {
                         text = format!("[{text}]");
                     }
-                    let width = text.width() as u16 + 3;
+                    let width = text.width() as u16
+                        + if rows == 2
+                            && (105..=124).contains(&a.width)
+                            && tab.physical() == Some('H')
+                        {
+                            2
+                        } else {
+                            3
+                        };
                     cells.push((
                         start + j,
                         c,
@@ -465,10 +475,27 @@ impl Paint<'_, '_> {
                 } else if gallery {
                     tr(v.lang, "Normal", "Обычный").into()
                 } else {
-                    s.catalog
-                        .get(c.action)
-                        .map(|e| e.label(v.lang).into())
-                        .unwrap_or_default()
+                    match c.action {
+                        "action://vibe.editor.shell/width.focus" => [
+                            "66",
+                            "78",
+                            "100",
+                            tr(v.lang, "Fit to window", "По ширине окна"),
+                        ][i]
+                            .into(),
+                        "action://vibe.editor.shell/margins.menu" => [
+                            tr(v.lang, "Normal 4/4/1/1", "Обычные 4/4/1/1"),
+                            tr(v.lang, "Narrow 2/2/1/1", "Узкие 2/2/1/1"),
+                            tr(v.lang, "Wide 8/8/1/1", "Широкие 8/8/1/1"),
+                            tr(v.lang, "Compact", "Компактный вид"),
+                        ][i]
+                            .into(),
+                        _ => s
+                            .catalog
+                            .get(c.action)
+                            .map(|e| e.label(v.lang).into())
+                            .unwrap_or_default(),
+                    }
                 };
                 (c.keytip.letter(v.lang).to_string(), label)
             };

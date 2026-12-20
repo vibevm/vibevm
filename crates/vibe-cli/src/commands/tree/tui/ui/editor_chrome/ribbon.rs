@@ -35,7 +35,16 @@ pub(crate) enum RibbonEvent {
     Consumed,
     Swallowed,
     Invoke(ActionAddr),
+    SetWidthPreset(Option<u16>),
+    SetMarginPreset(MarginPreset),
     Mode(RibbonMode),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MarginPreset {
+    Normal,
+    Narrow,
+    Wide,
+    Compact,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RibbonHit {
@@ -268,6 +277,24 @@ impl RibbonState {
                 return self.choose(RibbonHit::Sub(i));
             }
             RibbonHit::Sub(i) => {
+                if let Dropdown { item_idx, .. } = self.focus
+                    && i < 4
+                {
+                    use MarginPreset::*;
+                    let event = match self.tab().items().nth(item_idx).map(|c| c.action) {
+                        Some("action://vibe.editor.shell/width.focus") => Some(
+                            RibbonEvent::SetWidthPreset([Some(66), Some(78), Some(100), None][i]),
+                        ),
+                        Some("action://vibe.editor.shell/margins.menu") => Some(
+                            RibbonEvent::SetMarginPreset([Normal, Narrow, Wide, Compact][i]),
+                        ),
+                        _ => None,
+                    };
+                    if let Some(event) = event {
+                        self.focus = Inactive;
+                        return event;
+                    }
+                }
                 let addr = match self.focus {
                     AllCommands => self.all.click(i, &self.catalog),
                     FileMenu { .. } => self.tabs[0]
@@ -540,5 +567,24 @@ impl RibbonState {
         } else {
             text
         })
+    }
+}
+
+#[test]
+fn layout_presets_emit_typed_events() {
+    use super::ribbon_tests::state;
+    let mut s = state();
+    s.active_tab = s
+        .tabs
+        .iter()
+        .position(|tab| tab.physical() == Some('L'))
+        .unwrap();
+    for (item, choice, event) in [
+        (0, 0, RibbonEvent::SetWidthPreset(Some(66))),
+        (0, 3, RibbonEvent::SetWidthPreset(None)),
+        (2, 2, RibbonEvent::SetMarginPreset(MarginPreset::Wide)),
+    ] {
+        s.choose(RibbonHit::Item(item));
+        assert_eq!(s.choose(RibbonHit::Sub(choice)), event);
     }
 }

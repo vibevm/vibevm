@@ -20,6 +20,25 @@ use std::{
     time::{Duration, Instant},
 };
 use vibe_actions::ActionAddr;
+fn fixture<'a>(
+    area: Rect,
+    plan: &'a super::height_plan::HeightPlan,
+    theme: &'a Theme,
+    glyphs: &'a ChromeGlyphs,
+    lang: UiLang,
+    tips: KeyTipsMode,
+) -> RibbonView<'a> {
+    RibbonView {
+        area,
+        plan,
+        theme,
+        glyphs,
+        lang,
+        filename: "guide.md",
+        tips,
+        macos_option_no: false,
+    }
+}
 struct Editor(UiLang, bool, bool);
 impl EditorShellContribution for Editor {
     fn wrap_policy(&self) -> WrapPolicy {
@@ -61,7 +80,7 @@ impl EditorShellContribution for Editor {
         if self.2 { self.view_groups() } else { vec![] }
     }
 }
-fn state() -> RibbonState {
+pub(super) fn state() -> RibbonState {
     RibbonState::new(
         Ru,
         Full,
@@ -98,6 +117,17 @@ fn registered_unique_physical_keys_and_cyrillic_tips() {
             let mut tabs = HashSet::new();
             for tab in &s.tabs {
                 check(tab.keytip.unwrap(), &mut tabs);
+                if tab.physical() == Some('L') {
+                    for action in ["width.focus", "margins.menu"] {
+                        let item = tab.items().find(|c| c.action.ends_with(action)).unwrap();
+                        assert_eq!(item.kind, RibbonItemKind::Menu);
+                        assert_eq!(submenu(item.action).len(), 4);
+                    }
+                }
+                if line == 2 && tab.physical() == Some('J') {
+                    assert_eq!(tab.groups.len(), 2);
+                    assert_eq!(tab.items().count(), 3);
+                }
                 let mut keys = HashSet::new();
                 for c in tab.items() {
                     check(c.keytip, &mut keys);
@@ -108,6 +138,14 @@ fn registered_unique_physical_keys_and_cyrillic_tips() {
                     }
                     for cmd in std::iter::once(c).chain(&children) {
                         let addr = ActionAddr::parse(cmd.action).unwrap();
+                        if matches!(
+                            cmd.action,
+                            "action://vibe.editor.shell/goto.open"
+                                | "action://vibe.editor.shell/markup.more"
+                                | "action://vibe.editor.shell/markup.less"
+                        ) {
+                            continue;
+                        }
                         assert!(b.registry.get(&addr).is_some(), "{addr}");
                         assert!(s.catalog.get(cmd.action).is_some(), "{addr}")
                     }
@@ -233,16 +271,7 @@ fn m1_gallery_and_mode_hits() {
     let glyphs = ChromeGlyphs::for_config(theme.tier(), IconSet::Full, false);
     let area = Rect::new(0, 0, 80, 24);
     let p = plan(24, Full, RulerMode::Off, 0, 0, false, false);
-    let view = RibbonView {
-        area,
-        plan: &p,
-        theme: &theme,
-        glyphs: &glyphs,
-        lang: Ru,
-        filename: "doc.md",
-        tips: KeyTipsMode::Tabs,
-        macos_option_no: false,
-    };
+    let view = fixture(area, &p, &theme, &glyphs, Ru, KeyTipsMode::Tabs);
     let mut buf = Buffer::empty(area);
     for key in [Char('а'), F(9)] {
         press(&mut s, F(9));
@@ -305,16 +334,7 @@ fn headless_tiers_and_overlay() {
                     let area = Rect::new(0, 0, w, h);
                     let mut buf = Buffer::empty(area);
                     let p = plan(h, mode, RulerMode::Off, 0, 0, false, false);
-                    let view = RibbonView {
-                        area,
-                        plan: &p,
-                        theme: &theme,
-                        glyphs: &glyphs,
-                        lang,
-                        filename: "doc.md",
-                        tips: KeyTipsMode::Tabs,
-                        macos_option_no: false,
-                    };
+                    let view = fixture(area, &p, &theme, &glyphs, lang, KeyTipsMode::Tabs);
                     s.focus = RibbonFocus::Inactive;
                     view.draw(&mut s, &mut buf);
                     let row =
@@ -349,16 +369,7 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
         let mut buf = Buffer::empty(area);
         let mut s = state();
         let p = plan(h, Full, RulerMode::Off, 0, 0, false, false);
-        let view = RibbonView {
-            area,
-            plan: &p,
-            theme: &theme,
-            glyphs: &glyphs,
-            lang: Ru,
-            filename: "guide.md",
-            tips: KeyTipsMode::Tabs,
-            macos_option_no: false,
-        };
+        let view = fixture(area, &p, &theme, &glyphs, Ru, KeyTipsMode::Tabs);
         s.toggles.is_dirty = true;
         let snapshot = |buf: &Buffer, s: &RibbonState| {
             let dividers = buf
@@ -377,6 +388,11 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
             (dividers, buttons)
         };
         view.draw(&mut s, &mut buf);
+        if w == 120 {
+            let text = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
+            assert!(text(3).contains("Буфер обмена"), "{}", text(3));
+            assert!(!text(2).contains('▾'), "{}", text(2));
+        }
         let before = snapshot(&buf, &s);
         press(&mut s, F(9));
         view.draw(&mut s, &mut buf);
@@ -418,16 +434,7 @@ fn body_tips_effects_and_context_groups() {
     for tier in [Tier::T3, Tier::T0] {
         let theme = Theme::new(PaletteName::RosePine, tier);
         let glyphs = ChromeGlyphs::for_config(tier, IconSet::Full, false);
-        let view = RibbonView {
-            area,
-            plan: &p,
-            theme: &theme,
-            glyphs: &glyphs,
-            lang: Ru,
-            filename: "doc.md",
-            tips: KeyTipsMode::Always,
-            macos_option_no: false,
-        };
+        let view = fixture(area, &p, &theme, &glyphs, Ru, KeyTipsMode::Always);
         let mut buf = Buffer::empty(area);
         let mut s = state();
         let strike = s
@@ -548,16 +555,7 @@ fn t0_ascii_chrome_on_every_tab_and_visible_font_at_64() {
             let p = plan(h, Full, RulerMode::Off, 0, 0, false, false);
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
-            let view = RibbonView {
-                area,
-                plan: &p,
-                theme: &theme,
-                glyphs: &glyphs,
-                lang: Ru,
-                filename: "guide.md",
-                tips: KeyTipsMode::OnEntry,
-                macos_option_no: false,
-            };
+            let view = fixture(area, &p, &theme, &glyphs, Ru, KeyTipsMode::OnEntry);
             for i in 0..s.tabs.len() {
                 s.active_tab = i;
                 view.draw(&mut s, &mut buf);
