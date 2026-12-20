@@ -358,7 +358,8 @@ fn render_body(
             y = advance(y, body);
         }
     }
-    (y as usize, focus_start, focus_end)
+    // The spacer after the final control is not another row of settings.
+    (y.saturating_sub(1) as usize, focus_start, focus_end)
 }
 
 /// Render an inline validation warning line under a field (PROP-041 §6

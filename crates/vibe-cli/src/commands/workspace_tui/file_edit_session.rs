@@ -439,7 +439,7 @@ impl WorkspaceApp {
                     s.shell.set_notice(err.to_string());
                     return;
                 }
-                s.shell.notice = None;
+                s.shell.set_notice(self.lang.tr("Saved", "Сохранено"));
                 self.files.refresh();
                 self.embedded_files.refresh();
                 if !closing {
