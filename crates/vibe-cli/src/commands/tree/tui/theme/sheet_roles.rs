@@ -106,12 +106,26 @@ impl Theme {
         self.sheet_surface(self.name.sheet_inks().body)
     }
 
-    pub(crate) fn subdued_page_text(&self, ink: Style) -> Style {
-        ink.dim()
+    pub(crate) fn heading_style(theme: &Theme, level: u8) -> Style {
+        let mono = theme.tier == Tier::T0;
+        let ink = if mono {
+            Style::new()
+        } else {
+            Style::new().fg(match level {
+                1 | 2 => theme.color(Role::Accent),
+                3 => theme.editor_text_fg(),
+                _ => theme.color(Role::Subtext),
+            })
+        };
+        if level <= 3 || (!mono && level == 4) {
+            ink.add_modifier(Modifier::BOLD)
+        } else {
+            ink
+        }
     }
     pub(crate) fn page_mark(&self) -> Style {
         if self.tier == Tier::T0 {
-            return Style::new().add_modifier(Modifier::REVERSED);
+            return Style::new();
         }
         Style::new().fg(self.ink(self.name.sheet_inks().marker, self.color(Role::Muted)))
     }

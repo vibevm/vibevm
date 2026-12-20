@@ -5,6 +5,7 @@ use super::super::editor_chrome::{
     stats_modal::DocumentStats,
 };
 use super::{MarkdownEditor, PreviewMode};
+use crate::commands::tree::tui::theme::Tier;
 
 pub(super) struct Cache {
     regions: Vec<InjectionRegion>,
@@ -114,17 +115,30 @@ impl MarkdownEditor {
             "YAML" | "JSON" | "XML" | "HTML" | "JavaScript" | "TypeScript" => 2,
             _ => 4,
         };
+        let pad = if self.mode == PreviewMode::Live {
+            code_inset(self.viewport_width.tier.unwrap_or(Tier::T3))
+        } else {
+            0
+        };
         let indent = indent_cells(&self.line_text(self.cursor_row)).min(u16::MAX as usize);
         Some(
             (1..=indent)
                 .filter(|x| x % step == 0 || *x == indent)
                 .map(|column| RulerMarker {
                     kind: RulerMarkerKind::Indent,
-                    column: column as u16,
+                    column: (column + pad).min(u16::MAX as usize) as u16,
                     action: None,
                 })
                 .collect(),
         )
+    }
+}
+
+pub(super) fn code_inset(tier: Tier) -> usize {
+    if matches!(tier, Tier::T0 | Tier::T1) {
+        2
+    } else {
+        1
     }
 }
 

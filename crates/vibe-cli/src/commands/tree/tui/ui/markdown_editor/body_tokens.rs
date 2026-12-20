@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 //! Lossless source-character to display-cell projection for individual Markdown tokens.
 use crate::commands::tree::tui::theme::Theme;
-use crate::commands::tree::tui::ui::system::style::SystemStyle;
+
 use ratatui_core::{
     style::{Modifier, Style},
     text::Span,
@@ -70,23 +70,7 @@ pub(in super::super) fn project(
     let mut style = theme.text();
     let ascii = theme.tier().uses_ascii_frames();
     let prefix = if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
-        style = match hashes {
-            1 | 2 => SystemStyle(theme)
-                .heading()
-                .add_modifier(Modifier::BOLD)
-                .remove_modifier(Modifier::UNDERLINED),
-            3 => theme
-                .text()
-                .fg(theme.editor_text_fg())
-                .add_modifier(Modifier::BOLD)
-                .remove_modifier(Modifier::UNDERLINED),
-            4 => theme
-                .subdued_page_text(SystemStyle(theme).subtle())
-                .add_modifier(Modifier::BOLD),
-            _ => theme
-                .subdued_page_text(SystemStyle(theme).subtle())
-                .remove_modifier(Modifier::BOLD),
-        };
+        style = Theme::heading_style(theme, hashes as u8);
         Some((hashes + 1, ""))
     } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
         Some((6, if ascii { "[x] " } else { "✓ " }))

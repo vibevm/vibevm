@@ -81,12 +81,7 @@ fn properties_fold_but_remain_editable() {
     assert_eq!(e.prose_word_count(), 2);
     let t = Theme::new(PaletteName::Midnight, Tier::T3);
     let source = e.page_lines(Source, 50, &t, 0..e.line_count());
-    assert!(
-        source[1].units[0]
-            .style
-            .add_modifier
-            .contains(Modifier::DIM)
-    );
+    assert_eq!(source[1].units[0].style, t.page_mark());
     e.mode = Reading;
     assert!(screen(&draw(&mut e, 80, 24, Tier::T3)).contains("▸ Properties: title, tags"));
     e.mode = Live;

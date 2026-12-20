@@ -73,8 +73,7 @@ fn separate(a: Kind, b: Kind) -> bool {
     !joins(a, b)
         && !matches!(
             (a, b),
-            (Kind::Properties, _)
-                | (_, Kind::Properties)
+            (_, Kind::Properties)
                 | (Kind::Item, Kind::Item)
                 | (Kind::Code, Kind::Code)
                 | (Kind::Table, Kind::Table)
@@ -213,11 +212,7 @@ impl Projector<'_> {
                 input,
                 0,
                 input.len(),
-                if code {
-                    t.code()
-                } else {
-                    t.subdued_page_text(t.dim())
-                },
+                if code { t.code() } else { t.page_mark() },
             );
             p
         } else {
@@ -251,10 +246,11 @@ impl Projector<'_> {
                     style.fg = Some(t.editor_text_fg());
                 }
                 let ch = grapheme.chars().next().unwrap();
-                let mut mark = Mark::of(ch);
-                if ch == ' ' && literal && col >= trailing && hard.is_none() {
-                    mark = Some(Mark::TrailingSpace);
-                }
+                let mark = if ch == ' ' && literal && col >= trailing && hard.is_none() {
+                    (self.g.mono || !(reading || e.zen)).then_some(Mark::TrailingSpace)
+                } else {
+                    Mark::of(ch)
+                };
                 if hard.is_some()
                     && ch == ' '
                     && col >= trailing
@@ -322,7 +318,11 @@ impl Projector<'_> {
             } else {
                 glyph.text.as_ref()
             };
-            line.push(text, text, t.page_mark(), line.end);
+            let mut ink = t.page_mark();
+            if glyph.reversed {
+                ink = ink.add_modifier(Modifier::REVERSED);
+            }
+            line.push(text, text, ink, line.end);
         }
     }
 }

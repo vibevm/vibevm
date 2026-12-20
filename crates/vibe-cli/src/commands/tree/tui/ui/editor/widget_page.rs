@@ -248,7 +248,11 @@ impl TextEditorWidget {
                 shell.icons,
                 shell.ambiguous_width == AmbiguousWidth::Wide,
             ),
-            mark: theme.page_mark(),
+            mark: if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                Style::new().add_modifier(ratatui_core::style::Modifier::REVERSED)
+            } else {
+                theme.page_mark()
+            },
             warning: theme.bidi_warning_style(),
             trailing_style: theme.trailing_space_style(),
         })

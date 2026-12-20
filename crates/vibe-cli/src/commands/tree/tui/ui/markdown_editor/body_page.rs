@@ -147,58 +147,36 @@ impl MarkdownEditor {
         navigating: bool,
     ) -> Vec<Row> {
         let mut rows = Vec::new();
-        let mut pending: Option<String> = None;
+
         for mut line in self.page_lines(mode, width, t, range) {
             let wrap = !line.grid
                 && (self.page.prefs.soft_wrap || (mode == PreviewMode::Reading && !line.code));
             // Vertical movement must still be able to reveal an opening fence.
             let label = if navigating { None } else { line.label.take() };
             let first = rows.len();
-            let padded = line.code && mode != PreviewMode::Source && width > 2;
-            let frame = padded && matches!(t.tier(), Tier::T0 | Tier::T1);
-            let edge = line.edge;
-            append(
-                &mut rows,
-                line,
-                if padded { width - 2 } else { width },
-                wrap,
-                t,
-            );
-            if padded {
-                for row in &mut rows[first..] {
-                    row.inset += 1;
-                    row.cols.insert(0, row.cols.first().copied().unwrap_or(0));
-                    for run in &mut row.ink {
-                        run.x += 1;
-                    }
+            let pad = if line.code && mode != PreviewMode::Source {
+                super::injections::code_inset(t.tier()).min(width.saturating_sub(1) / 2)
+            } else {
+                0
+            };
+            append(&mut rows, line, width - 2 * pad, wrap, t);
+            for row in &mut rows[first..] {
+                row.inset += pad;
+                let origin = row.cols.first().copied().unwrap_or(0);
+                for _ in 0..pad {
+                    row.cols.insert(0, origin);
+                }
+                for run in &mut row.ink {
+                    run.x += pad;
                 }
             }
-            if frame && edge.is_some() {
-                if let Some(tag) = label.filter(|s| s.width() + 3 <= width) {
-                    rows[first].ink.push(Ink {
-                        x: width - 2 - tag.width(),
-                        text: tag,
-                        style: t.page_mark(),
-                    });
-                }
-                continue;
+            if let Some(tag) = label.filter(|s| !s.is_empty() && s.width() + 2 * pad <= width) {
+                rows[first].ink.push(Ink {
+                    x: width - pad - tag.width(),
+                    text: tag,
+                    style: t.page_mark(),
+                });
             }
-            if let Some(tag) = pending.take() {
-                let size = UnicodeWidthStr::width(tag.as_str());
-                let fits = size == 0
-                    || (rows.len() == first + 1 && rows[first].cols.len() + 2 + size <= width);
-                if fits {
-                    rows.remove(first - 1);
-                }
-                if size > 0 {
-                    rows[first - 1].ink.push(Ink {
-                        x: width.saturating_sub(size),
-                        text: tag,
-                        style: t.page_mark(),
-                    });
-                }
-            }
-            pending = label;
         }
         rows
     }
@@ -470,7 +448,7 @@ impl MarkdownEditor {
             && right > area.right()
             && (rows.len() > h || bounded)
         {
-            let x = plan.page.right().min(right - 1);
+            let x = right - 1;
             let (count, pos) = if bounded {
                 (total, saved)
             } else {
@@ -479,8 +457,7 @@ impl MarkdownEditor {
             let size = (h * h / count).max(1);
             let offset = (h - size) * pos.min(count - h) / (count - h);
             let glyph = if g.mono { "#" } else { "┃" };
-            let mut style = t.page_mark();
-            style.bg = t.canvas().bg;
+            let style = t.page_mark();
             for i in offset..offset + size {
                 buf.set_stringn(x, area.y + i as u16, glyph, 1, style);
             }

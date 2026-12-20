@@ -137,8 +137,8 @@ fn unfilled_ansi_and_monochrome_chrome() {
             assert_eq!(t.ribbon_toggled_style(), t.ribbon_active_tab_style());
             if tier == Tier::T0 {
                 assert_eq!(t.ribbon_active_tab_style().add_modifier, Modifier::BOLD);
+                assert_eq!(t.page_mark(), Style::new());
                 for style in [
-                    t.page_mark(),
                     t.ribbon_focused_style(),
                     t.bidi_warning_style(),
                     t.trailing_space_style(),
@@ -213,6 +213,27 @@ fn change_lane_inks_on_page() {
         }
         if tier >= Tier::T2 {
             println!("{tier:?} changelist minima: {minima:?}");
+        }
+    }
+}
+
+#[test]
+fn heading_hierarchy_uses_two_bold_accents_and_no_underline() {
+    for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+        let t = Theme::new(PaletteName::Midnight, tier);
+        for level in 1..=6 {
+            let ink = Theme::heading_style(&t, level);
+            let color = match level {
+                1 | 2 => t.color(Role::Accent),
+                3 => t.editor_text_fg(),
+                _ => t.color(Role::Subtext),
+            };
+            assert_eq!(ink.fg, (tier != Tier::T0).then_some(color));
+            assert_eq!(
+                ink.add_modifier.contains(Modifier::BOLD),
+                level <= if tier == Tier::T0 { 3 } else { 4 }
+            );
+            assert!(!ink.add_modifier.contains(Modifier::UNDERLINED));
         }
     }
 }

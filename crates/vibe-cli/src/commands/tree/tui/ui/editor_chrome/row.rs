@@ -79,8 +79,16 @@ impl PageRow {
         }
         let code = self.code || d.code_line == Some(self.line);
         if self.continued && Mark::Continuation.visible(d.special, code) && area.x > plan.page.x {
-            let glyph = if d.g.mono { d.g.continuation } else { "↪" };
-            buf.set_stringn(cells.wrap.unwrap_or(area.x - 1), y, glyph, 1, t.page_mark());
+            let (glyph, ink) = if d.g.mono {
+                (
+                    d.g.continuation,
+                    t.page_mark()
+                        .add_modifier(ratatui_core::style::Modifier::REVERSED),
+                )
+            } else {
+                ("↪", t.page_mark())
+            };
+            buf.set_stringn(cells.wrap.unwrap_or(area.x - 1), y, glyph, 1, ink);
         }
         if self.left && (self.grid || area.x > plan.page.x) {
             buf.set_stringn(
@@ -112,7 +120,11 @@ impl PageRow {
                 .find(|m| m.line == self.line && m.mark.visible(d.special, code))
             && let Some(glyph) = mark.mark.glyph(d.g)
         {
-            buf.set_stringn(x, y, glyph.text, 1, t.page_mark());
+            let mut ink = t.page_mark();
+            if glyph.reversed {
+                ink = ink.add_modifier(ratatui_core::style::Modifier::REVERSED);
+            }
+            buf.set_stringn(x, y, glyph.text, 1, ink);
         }
         if !self.continued
             && let Some(provider) = changes
@@ -121,9 +133,12 @@ impl PageRow {
         }
         if d.focus.as_ref().is_some_and(|r| !r.contains(&self.line)) {
             for x in area.x..area.right() {
-                if buf[(x, y)].symbol() != " " && Some(buf[(x, y)].fg) != t.bidi_warning_style().fg
+                let cell = &mut buf[(x, y)];
+                if cell.symbol() != " "
+                    && Some(cell.fg) != t.bidi_warning_style().fg
+                    && Some(cell.fg) != t.page_mark().fg
                 {
-                    buf[(x, y)].set_style(t.chrome_subtext_on(t.page()));
+                    cell.fg = t.color(crate::commands::tree::tui::theme::Role::Subtext);
                 }
             }
         }
