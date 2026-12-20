@@ -292,6 +292,7 @@ impl SourceEditor {
         } else {
             self.draw_chrome(area, buf, theme, label)
         };
+        let pane_end = body.right();
         if !self.zen {
             self.capabilities = MinimapCapabilities {
                 area_width: area.width,
@@ -320,6 +321,8 @@ impl SourceEditor {
             self.last_body_rect = body;
         }
         self.widget.draw(body, theme, buf);
+        self.widget
+            .place_overview(&mut self.last_minimap_rect, pane_end, buf, theme);
         self.sync_syntax_viewport();
         if !self.zen && !self.widget.page().enabled {
             chrome::fill_gaps(area, buf, theme);

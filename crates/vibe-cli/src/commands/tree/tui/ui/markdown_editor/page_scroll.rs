@@ -8,6 +8,7 @@ pub(in super::super) struct TableScroll {
     source: usize,
     table_hscroll: usize,
     maximum: usize,
+    columns: Vec<usize>,
 }
 impl TableScroll {
     pub(super) fn update(&mut self, rows: &[Row], start: usize, h: usize, w: usize) {
@@ -34,8 +35,28 @@ impl TableScroll {
             self.table_hscroll = 0;
         }
         self.source = rows[range.start].source;
+        // The projected border carries one joint per column, measured in
+        // terminal cells (not bytes or source-column offsets).
+        self.columns = rows[range.clone()]
+            .iter()
+            .find(|r| r.virtual_gap || r.ink.iter().any(|i| i.text == "┼"))
+            .map(|r| {
+                r.ink
+                    .iter()
+                    .filter(|i| {
+                        matches!(i.text.as_str(), "┬" | "┴" | "┼" | "+")
+                            && i.x > 0
+                            && i.x + 1 < r.cols.len()
+                    })
+                    .map(|i| i.x)
+                    .collect()
+            })
+            .unwrap_or_default();
         self.rows = range;
         self.table_hscroll = self.table_hscroll.min(self.maximum);
+    }
+    pub(in super::super) fn first_column(&self) -> Option<usize> {
+        (!self.rows.is_empty()).then(|| self.columns.partition_point(|&x| x <= self.table_hscroll))
     }
     pub(super) fn offset(&self, row: usize) -> usize {
         if self.rows.contains(&row) {
@@ -56,16 +77,23 @@ impl MarkdownEditor {
         }
         let table = &mut self.table_scroll;
         // Before the first draw the grid width is unknown; clamp during layout.
+        let x = table.table_hscroll;
         table.table_hscroll = match key.code {
-            KeyCode::Left => table.table_hscroll.saturating_sub(4),
+            KeyCode::Left => table
+                .columns
+                .iter()
+                .rev()
+                .copied()
+                .find(|&c| c < x)
+                .unwrap_or(0),
+            KeyCode::Right if table.rows.is_empty() => x.saturating_add(4),
             KeyCode::Right => table
-                .table_hscroll
-                .saturating_add(4)
-                .min(if table.maximum == 0 {
-                    usize::MAX
-                } else {
-                    table.maximum
-                }),
+                .columns
+                .iter()
+                .copied()
+                .find(|&c| c > x)
+                .unwrap_or(table.maximum)
+                .min(table.maximum),
             _ => return false,
         };
         true

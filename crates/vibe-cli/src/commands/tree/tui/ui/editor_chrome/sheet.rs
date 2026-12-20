@@ -46,6 +46,7 @@ pub(crate) struct SheetSpec {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SheetPlan {
+    pub code: bool,
     pub docks: Docks,
     pub lanes: LaneSet,
     pub merged: bool,
@@ -181,6 +182,7 @@ pub(crate) fn plan(area: Rect, spec: SheetSpec) -> SheetPlan {
     let y = area.y + top;
     let rows = area.height - top - bottom;
     SheetPlan {
+        code,
         docks: Docks::default(),
         lanes: LaneSet::default(),
         merged: false,
@@ -409,9 +411,9 @@ pub(crate) fn split(
         source.pad_right = 2;
         preview.pad_left = 2;
         preview.pad_right = 2;
-        // A single cell for each outer canvas and each inner canvas.
-        preview.right_slot = 1;
     }
+    // Keep the lock beyond the paper edge, over the preview slot.
+    preview.right_slot = 1;
 
     source.fit_to_window = true;
     source.code = true;

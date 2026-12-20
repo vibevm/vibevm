@@ -272,7 +272,11 @@ fn minimap_sits_on_canvas_including_overview_at_narrow_widths() {
         let r = ed.last_minimap_rect;
         assert_eq!(r.width > 1, w == 120);
         assert!(r.width > 0);
-        assert_eq!(Some(buf[(r.x - 1, r.y)].bg), t.page().bg);
+        if r.width > 1 {
+            assert_eq!(Some(buf[(r.x - 1, r.y)].bg), t.page().bg);
+        } else {
+            assert_eq!(r.right(), w);
+        }
         for y in 1..34 {
             for x in r.x..r.right() {
                 assert_eq!(Some(buf[(x, y)].bg), t.canvas().bg);
@@ -319,4 +323,27 @@ fn document_overrides_survive_reload_and_settings_refresh() {
     reopened.update_page_prefs(&prefs);
     assert_eq!(reopened.widget().wrap_mode(), WrapMode::None);
     assert_eq!(reopened.widget().page().special, SpecialChars::All);
+}
+
+#[test]
+fn source_editor_thin_scrollbar_at_window_edge() {
+    use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
+    for (tier, wide, glyph) in [
+        (Tier::T3, false, "┃"),
+        (Tier::T0, false, "#"),
+        (Tier::T3, true, "|"),
+    ] {
+        let mut ed = editor(&CODE.repeat(100));
+        ed.minimap_visible = true;
+        let mut p = ed.widget.page().prefs;
+        if wide {
+            p.shell.ambiguous_width = AmbiguousWidth::Wide;
+            ed.update_page_prefs(&p);
+        }
+        let (buf, _) = render(&mut ed, 80, 24, tier);
+        let slot = ed.last_minimap_rect;
+        assert_eq!(slot.x, 79);
+        assert_eq!(buf[(79, slot.y)].symbol(), glyph);
+        assert!(buf.content.iter().all(|c| c.symbol() != "█"));
+    }
 }

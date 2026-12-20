@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::super::editor_chrome::{glyphs::ChromeGlyphs, row::PageRow, scroll, sheet::SheetPlan};
+use super::super::editor_chrome::{row::PageRow, scroll, sheet::SheetPlan};
 use super::{MarkdownEditor, PreviewMode, page_lines::Logical, visual_layout};
 use crate::commands::tree::tui::theme::{PaletteName, Theme, Tier};
 use ratatui_core::{
@@ -350,7 +350,7 @@ impl MarkdownEditor {
                 .unwrap_or(0);
             self.page.left = self.page.left.min(max_left);
         }
-        let g = ChromeGlyphs::for_config(t.tier(), p.shell.icons, false);
+        let g = self.page_glyphs(t);
         let decorations = super::super::editor_chrome::row::Decorations::new(
             self,
             self.cursor_row,
@@ -374,7 +374,7 @@ impl MarkdownEditor {
             if r.code && matches!(t.tier(), Tier::T2 | Tier::T3) {
                 buf.set_style(Rect::new(area.x, y, area.width, 1), t.code());
             } else if r.code && !source && w > 2 {
-                let ascii = t.tier() == Tier::T0;
+                let ascii = g.ascii();
                 let (l, right) = match (ascii, r.edge) {
                     (true, Some(_)) => ("+", "+"),
                     (true, None) => ("|", "|"),
@@ -456,7 +456,7 @@ impl MarkdownEditor {
             };
             let size = (h * h / count).max(1);
             let offset = (h - size) * pos.min(count - h) / (count - h);
-            let glyph = if g.mono { "#" } else { "┃" };
+            let glyph = g.scrollbar();
             let style = t.page_mark();
             for i in offset..offset + size {
                 buf.set_stringn(x, area.y + i as u16, glyph, 1, style);

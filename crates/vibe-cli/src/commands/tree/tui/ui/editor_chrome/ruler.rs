@@ -206,50 +206,6 @@ impl RulerState {
         (i32::from(self.columns().nth(n - 1).unwrap_or(0)) - i32::from(prev) + self.shift)
             .clamp(1, 65535) as u16
     }
-    pub fn status_hint(&self, l: UiLang) -> Option<String> {
-        let d = self.draft;
-        let w = d.text_width;
-        let h = self.focus?;
-        Some(match h {
-            LeftEdge | RightEdge => {
-                let (name, x) = if h == LeftEdge {
-                    (
-                        l.tr("Left sheet edge", "Левый край листа"),
-                        d.sheet_left_offset,
-                    )
-                } else {
-                    (
-                        l.tr("Right sheet edge", "Правый край листа"),
-                        d.sheet_right_offset,
-                    )
-                };
-                format!(
-                    "{name}: {x:+} {} · {} {} · {} {w}",
-                    l.tr("from center", "от центра"),
-                    l.tr("sheet", "лист"),
-                    d.width(),
-                    l.tr("text", "текст")
-                )
-            }
-            ListMarker | ListText => format!("{} {}", l.tr("Level", "Уровень"), self.level()),
-            TableColumn(n) => format!(
-                "{} {n}: {} {}",
-                l.tr("Column", "Столбец"),
-                l.tr("width", "ширина"),
-                self.column_width(n)
-            ),
-            _ => {
-                let i = margin_index(h);
-                let name = [
-                    l.tr("Left margin", "Поле слева"),
-                    l.tr("Right margin", "Поле справа"),
-                    l.tr("Top margin", "Поле сверху"),
-                    l.tr("Bottom margin", "Поле снизу"),
-                ][i];
-                format!("{name}: {} · {} {w}", d.margins[i], l.tr("text", "текст"))
-            }
-        })
-    }
     pub fn begin_drag(&mut self, h: Handle, x: u16) -> RulerAction {
         if self.locked && h.layout() {
             return RulerAction::LockedNotice;
@@ -561,27 +517,38 @@ fn paint_band(
     }
     let lock = if state.locked { g.locked } else { g.unlocked };
     let len = lock.chars().count() as u16;
-    let outside = plan.area.right().saturating_sub(p.right()) >= len;
-    let mut margin = t.right();
-    if show_lock && outside {
-        put(p.right(), lock, theme.editor_text_on(theme.canvas()), None);
-    } else if show_lock && p.width > 1 {
-        let room = p.right().saturating_sub(t.right()).saturating_sub(1);
-        let compact = if state.locked { "=" } else { "_" };
-        let (label, width) = if len > 1 && room < len {
-            (compact, 1)
-        } else {
-            (lock, len)
-        };
-        let start = p.right() - u16::from(full && room > width) - width;
-        if g.mono && start >= p.x + 2 {
-            margin = margin.min(start - 2);
-            put(start - 1, " ", track, None);
-        }
-        put(start, label, theme.editor_text_on(theme.page()), None);
+    let overview = plan.right_slot.width == 1 && plan.code;
+    let end = plan.area.right().saturating_sub(u16::from(overview));
+    let start = if overview || end.saturating_sub(p.right()) < len + u16::from(len > 1) {
+        end.saturating_sub(len)
+    } else {
+        p.right() + u16::from(len > 1)
+    };
+    let gap = u16::from(len > 1);
+    let limit = if show_lock {
+        start.saturating_sub(gap)
+    } else {
+        p.right()
+    };
+    if plan.pad_right > 0
+        && (active || plan.pad_left > 0)
+        && t.right() < limit
+        && !(t.right() == p.right() - 1 && (full || state.focus == Some(RightEdge)))
+    {
+        put(t.right(), g.margin_right, track, Some(RightMargin));
     }
-    if plan.pad_right > 0 && (active || plan.pad_left > 0) {
-        put(margin, g.margin_right, track, Some(RightMargin));
+    if show_lock && start >= plan.area.x && end.saturating_sub(start) >= len {
+        let surface = |x| {
+            if x < p.right() || (!plan.code && x < plan.page.right()) {
+                theme.page()
+            } else {
+                theme.canvas()
+            }
+        };
+        if gap > 0 && start > plan.area.x {
+            put(start - 1, " ", surface(start - 1), None);
+        }
+        put(start, lock, theme.editor_text_on(surface(start)), None);
     }
     if !full {
         hits.extend([(p.x, y, LeftEdge), (p.right() - 1, y, RightEdge)]);

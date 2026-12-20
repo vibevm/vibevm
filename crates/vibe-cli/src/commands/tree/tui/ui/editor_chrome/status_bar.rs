@@ -143,13 +143,13 @@ impl Run {
 
 impl StatusBar<'_> {
     fn separator(&self) -> &'static str {
-        if self.glyphs.mono { " | " } else { " · " }
+        if self.glyphs.ascii() { " | " } else { " · " }
     }
     // Reserve the dirty indicator and reading flag even during notices.
     fn prefix(&self, available: usize) -> String {
         use unicode_segmentation::UnicodeSegmentation;
         let dirty = self.ribbon_hidden && self.dirty;
-        let mark = if self.glyphs.mono { "*" } else { "●" };
+        let mark = if self.glyphs.ascii() { "*" } else { "●" };
         let flag = if self.read_only {
             self.lang.tr("read-only", "только чтение")
         } else {

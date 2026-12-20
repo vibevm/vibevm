@@ -568,3 +568,23 @@ fn ruler_hints_keep_action_suffix() {
         assert_eq!(render(width, &s, true).0.trim(), hint);
     }
 }
+
+#[test]
+fn ambiguous_wide_status_uses_single_cell_symbols() {
+    let mut s = state();
+    s.lang = UiLang::En;
+    s.glyphs = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, true);
+    s.show_all = true;
+    s.dirty = true;
+    s.ribbon_hidden = true;
+    for hint in [None, Some("• № ── · ┃ … ◂ ▸ ▾ ▼ ▲ ◆ ◇ ● ¶ ☐ ✓ ↪ ⇤ ⇥ ⊘ ⌕")]
+    {
+        s.chrome_hint = hint;
+        let area = Rect::new(0, 0, 160, 1);
+        let mut buf = Buffer::empty(area);
+        draw_status_bar(area, &s, &Editor(false), &theme(Tier::T3), &mut buf);
+        for cell in &buf.content {
+            assert!(cell.symbol().width_cjk() <= 1, "{}", cell.symbol());
+        }
+    }
+}

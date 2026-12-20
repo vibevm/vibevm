@@ -437,3 +437,65 @@ mod sheet_tests;
 
 #[path = "w6_synergy_tests.rs"]
 mod w6_synergy_tests;
+
+#[test]
+fn backspace_before_heading_moves_rendered_caret_without_edit() {
+    for text in ["prev\n\n# Heading", "prev\n# Heading"] {
+        let mut e = editor(text);
+        e.set_mode(Live);
+        e.cursor_row = e.line_count() - 1;
+        let revision = e.revision();
+        press(&mut e, K::Backspace, M::NONE);
+        assert_eq!(e.value(), text);
+        assert!(!e.is_dirty());
+        assert_eq!(e.revision(), revision);
+        let b = draw(&mut e, 120, 36, Tier::T3);
+        let pos = e.position();
+        assert_eq!((pos.line, pos.col), (0, 4));
+        let y = (0..36).find(|&y| row(&b, y).contains("prev")).unwrap();
+        let x = row(&b, y).find("prev").unwrap() + pos.col;
+        assert!(
+            b[(x as u16, y)]
+                .modifier
+                .contains(Modifier::REVERSED | Modifier::UNDERLINED)
+        );
+    }
+}
+
+#[test]
+fn reading_table_status_tracks_first_visible_column() {
+    let mut e = editor(&format!(
+        "| First | Second | Last |\n| --- | --- | --- |\n| 111 | 222 | {} |",
+        "x".repeat(90)
+    ));
+    e.set_mode(Reading);
+    for _ in 0..2 {
+        let b = screen(&draw(&mut e, 80, 24, Tier::T3));
+        assert!(b.contains("│ First") && !b.contains("‹"), "{b}");
+        assert_eq!(e.position().col, 0);
+        press(&mut e, K::Right, M::NONE);
+        let b = screen(&draw(&mut e, 80, 24, Tier::T3));
+        assert!(
+            b.contains("‹") && b.contains("│ Second") && !b.contains("First"),
+            "{b}"
+        );
+        assert_eq!(e.position().col, 1);
+        e.set_mode(Live);
+        e.set_mode(Reading);
+    }
+}
+
+#[test]
+fn ambiguous_wide_page_marks_and_scrollbar_are_single_cell() {
+    use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
+    use unicode_width::UnicodeWidthStr;
+    let mut e = editor(&"text  here  \nnext line\n".repeat(60));
+    e.zen = true;
+    e.page.prefs.shell.ambiguous_width = AmbiguousWidth::Wide;
+    e.page.prefs.special = SpecialChars::All;
+    let b = draw(&mut e, 80, 24, Tier::T3);
+    assert!(b.content.iter().any(|c| c.symbol() == "|"));
+    for cell in &b.content {
+        assert!(cell.symbol().width_cjk() <= 1, "{}", cell.symbol());
+    }
+}

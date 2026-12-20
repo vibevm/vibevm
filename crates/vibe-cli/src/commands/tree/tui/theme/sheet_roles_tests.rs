@@ -229,11 +229,22 @@ fn heading_hierarchy_uses_two_bold_accents_and_no_underline() {
                 _ => t.color(Role::Subtext),
             };
             assert_eq!(ink.fg, (tier != Tier::T0).then_some(color));
-            assert_eq!(
-                ink.add_modifier.contains(Modifier::BOLD),
-                level <= if tier == Tier::T0 { 3 } else { 4 }
-            );
+            assert_eq!(ink.add_modifier.contains(Modifier::BOLD), level <= 4);
             assert!(!ink.add_modifier.contains(Modifier::UNDERLINED));
         }
     }
+}
+
+#[test]
+fn monochrome_keytips_not_marks_are_reversed() {
+    let t = Theme::new(PaletteName::Midnight, Tier::T0);
+    for style in [t.key_label_style(), t.key_label_muted_style()] {
+        assert!(style.add_modifier.contains(Modifier::REVERSED));
+    }
+    assert!(!t.page_mark().add_modifier.contains(Modifier::REVERSED));
+    assert!(
+        Theme::heading_style(&t, 4)
+            .add_modifier
+            .contains(Modifier::BOLD)
+    );
 }

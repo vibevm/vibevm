@@ -347,7 +347,7 @@ impl MarkdownEditor {
         t: &Theme,
         range: std::ops::Range<usize>,
     ) -> Vec<Logical> {
-        let g = ChromeGlyphs::for_config(t.tier(), self.page.prefs.shell.icons, false);
+        let g = self.page_glyphs(t);
         let projector = Projector {
             editor: self,
             t,

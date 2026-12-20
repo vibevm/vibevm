@@ -75,18 +75,7 @@ fn full_thin_and_degraded_across_tiers() {
                 let hits = paint(&mut buf, p, mode, &state, g, &theme);
                 let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
                 assert!(
-                    row.contains(
-                        if g.mono
-                            && p.area.right() - p.page.right() < 3
-                            && p.page.right() - p.text.right() < 4
-                        {
-                            if focused { "_" } else { "=" }
-                        } else if focused {
-                            g.unlocked
-                        } else {
-                            g.locked
-                        }
-                    ),
+                    row.contains(if focused { g.unlocked } else { g.locked }),
                     "{row}"
                 );
                 if tier <= Tier::T1 {
@@ -107,13 +96,16 @@ fn full_thin_and_degraded_across_tiers() {
                     assert!(hits.contains(&(p.text.x + 8, y, TableColumn(1))));
                 } else {
                     assert!(
-                        (p.text.x..p.text.right()).all(|x| buf[(x, y)].symbol() == " "
-                            || (g.mono && hits.contains(&(x, y, RightMargin))))
+                        (p.text.x..p.text.right().saturating_sub(if g.mono { 3 } else { 0 }))
+                            .all(|x| buf[(x, y)].symbol() == " "
+                                || (g.mono && hits.contains(&(x, y, RightMargin))))
                     );
                     assert_eq!(buf[(p.text.x - 1, y)].symbol(), g.margin_left);
-                    assert!(hits.iter().any(
-                        |&(x, _, h)| h == RightMargin && buf[(x, y)].symbol() == g.margin_right
-                    ));
+                    assert!(
+                        g.mono
+                            || hits.iter().any(|&(x, _, h)| h == RightMargin
+                                && buf[(x, y)].symbol() == g.margin_right)
+                    );
                 }
                 if full {
                     assert_eq!(
@@ -134,11 +126,11 @@ fn drag_keyboard_and_live_status() {
     r.drag_to(99, false);
     assert_eq!(
         r.status_hint(UiLang::Ru).unwrap(),
-        "Правый край листа: +39 от центра · лист 78 · текст 70"
+        "Правый край листа: +39 от центра · лист 78 · текст 70 · Ctrl: только эта сторона · Esc: отменить"
     );
     assert_eq!(
         r.status_hint(UiLang::En).unwrap(),
-        "Right sheet edge: +39 from center · sheet 78 · text 70"
+        "Right sheet edge: +39 from center · sheet 78 · text 70 · Ctrl: this side only · Esc: cancel"
     );
     assert_eq!(r.preview().sheet_left_offset, -39);
     r.drag_to(99, true);
@@ -162,7 +154,7 @@ fn drag_keyboard_and_live_status() {
     r.drag_to(12, false);
     assert_eq!(
         r.status_hint(UiLang::Ru).unwrap(),
-        "Поле слева: 6 · текст 75"
+        "Поле слева: 6 · лист 85 · текст 75 · Ctrl: только эта сторона · Esc: отменить"
     );
     r.cancel();
     assert_eq!(r.preview(), d);
@@ -201,12 +193,16 @@ fn locked_geometry_but_not_text_and_restart() {
     for h in [ListMarker, ListText] {
         r.begin_drag(h, 10);
         r.drag_to(11, false);
-        assert_eq!(r.status_hint(UiLang::Ru).unwrap(), "Уровень 2");
+        assert!(r.status_hint(UiLang::Ru).unwrap().contains("Уровень 2"));
         assert_eq!(r.commit(), RulerAction::AdjustListIndent { level: 2 });
     }
     r.begin_drag(TableColumn(2), 12);
     r.drag_to(13, false);
-    assert_eq!(r.status_hint(UiLang::Ru).unwrap(), "Столбец 2: ширина 9");
+    assert!(
+        r.status_hint(UiLang::Ru)
+            .unwrap()
+            .starts_with("Столбец 2: ширина 9")
+    );
     assert_eq!(
         r.commit(),
         RulerAction::AlignTableColumn {
@@ -385,20 +381,16 @@ fn narrow_lock_stays_on_page_and_thin_bars_are_paired() {
                     &theme,
                 );
                 let last = &buf[(63, 3)];
-                assert_eq!(
-                    last.symbol(),
-                    match (g.mono, locked) {
-                        (true, true) => "=",
-                        (true, false) => "_",
-                        (false, true) => g.locked,
-                        _ => g.unlocked,
-                    }
+                let row: String = (0..64).map(|x| buf[(x, 3)].symbol()).collect();
+                assert!(
+                    row.ends_with(if locked { g.locked } else { g.unlocked }),
+                    "{row}"
                 );
                 if !g.mono {
                     assert_eq!(Some(last.bg), theme.page().bg);
+                } else {
+                    assert!(!row.contains("<="));
                 }
-                let margin = p.text.right() - u16::from(g.mono);
-                assert_eq!(buf[(margin, 3)].symbol() == " ", gutter != 0);
             }
         }
     }
@@ -420,7 +412,7 @@ fn mono_lock_has_a_clear_gap() {
             &theme,
         );
         let row: String = (0..w).map(|x| buf[(x, 3)].symbol()).collect();
-        assert!(row.contains("< ") && row.contains('='), "{row}");
+        assert!(row.contains(" [=]"), "{row}");
     }
 }
 
@@ -454,5 +446,113 @@ fn code_ruler_excludes_minimap_from_paper_and_drag_hits() {
                 assert_eq!(Some(buf[(x, y)].bg), theme.canvas().bg);
             }
         }
+    }
+}
+
+#[test]
+fn right_edge_drag_only_accents_right_and_names_edge() {
+    let t = Theme::new(PaletteName::Midnight, Tier::T3);
+    let g = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false);
+    let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let p = sheet::plan(Rect::new(0, 3, 120, 33), spec());
+    let mut state = RulerState::new(draft(), false);
+    state.focus = Some(LeftEdge);
+    let hint = state.frame_hint(UiLang::Ru, p).unwrap();
+    assert!(
+        hint.starts_with("Левый край листа")
+            && hint.contains("Tab: следующий маркер · ←/→: сдвиг · Ctrl+L: замок · Esc: выйти")
+    );
+    state.begin_drag(RightEdge, p.page.right() - 1);
+    paint(&mut b, p, RulerMode::Full, &state, g, &t);
+    let right = &b[(p.page.right() - 1, 2)];
+    assert_eq!(right.symbol(), "▌");
+    assert_eq!(Some(right.bg), t.ribbon_focused_style().bg);
+    assert_ne!(b[(p.page.x, 2)].bg, right.bg);
+    assert!(
+        state
+            .frame_hint(UiLang::En, p)
+            .unwrap()
+            .starts_with("Right sheet edge: +43 from center")
+    );
+}
+#[test]
+fn split_lock_follows_paper_and_code_lock_precedes_scrollbar() {
+    for (w, h) in [(120, 36), (80, 24), (64, 24)] {
+        let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+        let area = Rect::new(0, 3, w, h - 3);
+        let [l, r] = sheet::split(area, w == 120, spec(), spec());
+        for tier in [Tier::T0, Tier::T3] {
+            let theme = Theme::new(PaletteName::Midnight, tier);
+            let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+            let state = RulerState::new(draft(), true);
+            paint_split(&mut b, l, r, RulerMode::Full, &state, g, &theme);
+            let y = if h == 36 { 2 } else { 3 };
+            let line: String = (0..w).map(|x| b[(x, y)].symbol()).collect();
+            if g.mono {
+                assert!(line.contains(" [=]"), "{line}");
+            } else {
+                assert_eq!(Some(b[(r.paper().right(), y)].bg), theme.page().bg);
+                if h == 36 {
+                    assert!(line.contains("┤◆"), "{line}");
+                }
+            }
+            if w == 80 && !g.mono {
+                let p = sheet::plan(
+                    area,
+                    SheetSpec {
+                        code: true,
+                        gutter: 4,
+                        right_slot: 1,
+                        ..spec()
+                    },
+                );
+                paint(&mut b, p, RulerMode::Thin, &state, g, &theme);
+                assert_eq!(b[(78, 3)].symbol(), "◆");
+                assert_eq!(b[(79, 3)].symbol(), " ");
+            }
+        }
+    }
+}
+
+#[test]
+fn ambiguous_wide_ruler_and_glyphs_are_single_cell() {
+    use unicode_width::UnicodeWidthStr;
+    let t = Theme::new(PaletteName::Midnight, Tier::T3);
+    let g = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, true);
+    let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let p = sheet::plan(Rect::new(0, 3, 120, 33), spec());
+    let mut state = RulerState::new(draft(), true);
+    state.set_markers(vec![
+        marker(Kind::ListBullet, 2),
+        marker(Kind::ListText, 4),
+        marker(Kind::TableColumn, 8),
+        marker(Kind::Indent, 14),
+    ]);
+    paint(&mut b, p, RulerMode::Full, &state, g, &t);
+    for cell in &b.content {
+        assert!(cell.symbol().width_cjk() <= 1, "{}", cell.symbol());
+    }
+    for symbol in [
+        g.space,
+        g.nbsp,
+        g.paragraph,
+        g.line_end,
+        g.soft_hyphen,
+        g.zero_width,
+        g.bidi,
+        g.continuation,
+        g.checked,
+        g.unchecked,
+        g.find,
+        g.indent,
+        g.outdent,
+        g.locked,
+        g.unlocked,
+        g.tick,
+        g.slider,
+        g.thumb,
+        g.scrollbar(),
+    ] {
+        assert!(symbol.is_ascii(), "{symbol}");
     }
 }

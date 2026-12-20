@@ -186,6 +186,31 @@ impl MarkdownEditor {
     }
 
     pub(super) fn backspace(&mut self) {
+        // Live hides structural separators. Crossing one is navigation, not
+        // deletion of a newline that the user cannot see.
+        if self.cursor_col == 0
+            && self.cursor_row > 0
+            && self.is_page_mode()
+            && self.mode == PreviewMode::Live
+            && !self.line_text(self.cursor_row).trim().is_empty()
+            && self
+                .fences
+                .block(self.cursor_row)
+                .is_none_or(|b| b.start == self.cursor_row)
+        {
+            let runs = &self.document_outline().blanks;
+            let before = runs
+                .get(runs.partition_point(|r| r.end < self.cursor_row))
+                .filter(|r| r.end == self.cursor_row)
+                .map_or(self.cursor_row, |r| r.start);
+            if let Some(prev) = before.checked_sub(1)
+                && !(self.plain_paragraph(prev) && self.plain_paragraph(self.cursor_row))
+            {
+                self.cursor_row = prev;
+                self.cursor_col = self.line_text(prev).chars().count();
+                return;
+            }
+        }
         if self.remove_gap(false) {
             return;
         }

@@ -295,7 +295,7 @@ impl MarkdownEditor {
         if self.zen && mode == PreviewMode::Split {
             return;
         }
-        if mode != PreviewMode::Reading {
+        if mode != PreviewMode::Reading || self.mode != mode {
             self.table_scroll = Default::default();
         }
         self.mode = if self.reading_locked {
@@ -312,7 +312,7 @@ impl MarkdownEditor {
     pub(crate) fn position(&self) -> EditorPosition {
         EditorPosition {
             line: self.cursor_row,
-            col: self.cursor_col,
+            col: self.table_scroll.first_column().unwrap_or(self.cursor_col),
             scroll_top: self.scroll_row,
             view_mode: match self.mode {
                 PreviewMode::Live => 0,

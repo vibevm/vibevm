@@ -39,6 +39,11 @@ pub(crate) fn draw_status_bar(
     }
     let available = usize::from(area.width);
     if let Some(message) = state.message(theme.tier()) {
+        let message = if state.glyphs.wide_ambiguous {
+            super::super::glyphs::ascii_chrome(&message)
+        } else {
+            message
+        };
         let message = if state.chrome_hint.is_some() && message.width() > available {
             message
                 .replace(" · ", "  ")
@@ -78,6 +83,15 @@ pub(crate) fn draw_status_bar(
             drop_rank: rank::NEVER,
             action: None,
         });
+    }
+    if state.glyphs.wide_ambiguous {
+        for seg in &mut segments {
+            seg.label = super::super::glyphs::ascii_chrome(&seg.label);
+            seg.compact = seg
+                .compact
+                .as_deref()
+                .map(super::super::glyphs::ascii_chrome);
+        }
     }
     let outline = contribution.outline();
     let heading = if outline.is_empty() {

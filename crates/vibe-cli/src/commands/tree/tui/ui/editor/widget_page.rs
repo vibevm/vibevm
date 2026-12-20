@@ -175,6 +175,38 @@ impl TextEditorWidget {
     pub(crate) fn scroll_left(&self) -> u16 {
         self.scroll_left
     }
+    /// The widget reserves its overview next to the paper. Keep that layout
+    /// for wrapping, but move the finished thumb and markers to the pane edge.
+    pub(crate) fn place_overview(
+        &self,
+        slot: &mut Rect,
+        edge: u16,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) {
+        if !self.page.enabled || slot.width != 1 || slot.right() > edge {
+            return;
+        }
+        let shell = self.page.prefs.shell;
+        let g = ChromeGlyphs::for_config(
+            theme.tier(),
+            shell.icons,
+            shell.ambiguous_width == AmbiguousWidth::Wide,
+        );
+        for y in slot.y..slot.bottom() {
+            let mut cell = buf[(slot.x, y)].clone();
+            buf[(slot.x, y)].reset();
+            buf[(slot.x, y)].set_style(theme.canvas());
+            if matches!(cell.symbol(), "█" | "#") {
+                cell.set_symbol(g.scrollbar()).set_style(theme.page_mark());
+            }
+            if g.wide_ambiguous && cell.symbol() == "†" {
+                cell.set_symbol("\"");
+            }
+            buf[(edge - 1, y)] = cell;
+        }
+        slot.x = edge - 1;
+    }
     pub(crate) fn set_sheet(&mut self, pad: Option<u16>, zen: bool) {
         self.page.zen = zen;
         self.page.sheet = pad;
@@ -295,7 +327,7 @@ impl LineMarks {
             .then_some(self.g.line_end)
     }
     pub(super) fn continuation(&self) -> &'static str {
-        if self.g.mono {
+        if self.g.ascii() {
             self.g.continuation
         } else {
             "↪"

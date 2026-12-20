@@ -136,6 +136,21 @@ impl MarkdownEditor {
         self.lang = lang;
         self.page.air = Some(air);
     }
+    pub(super) fn page_glyphs(
+        &self,
+        t: &Theme,
+    ) -> super::super::editor_chrome::glyphs::ChromeGlyphs {
+        use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
+        let shell = self.page.prefs.shell;
+        let mut g = super::super::editor_chrome::glyphs::ChromeGlyphs::for_config(
+            t.tier(),
+            shell.icons,
+            shell.ambiguous_width == AmbiguousWidth::Wide,
+        );
+        // Grid borders and hard breaks also need the single-cell path.
+        g.mono = g.ascii();
+        g
+    }
     pub(crate) fn page_prefs(&self) -> PagePrefs {
         self.page.prefs
     }

@@ -117,7 +117,7 @@ impl Theme {
                 _ => theme.color(Role::Subtext),
             })
         };
-        if level <= 3 || (!mono && level == 4) {
+        if level <= 4 {
             ink.add_modifier(Modifier::BOLD)
         } else {
             ink
@@ -263,6 +263,9 @@ impl Theme {
 
     /// A marker-coloured chip against Page, without terminal dimming.
     pub(crate) fn key_label_muted_style(&self) -> Style {
+        if self.tier == Tier::T0 {
+            return self.key_label_style();
+        }
         if self.tier < Tier::T2 {
             return self.ribbon_body();
         }
