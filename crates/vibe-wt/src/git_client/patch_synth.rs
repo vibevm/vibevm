@@ -158,7 +158,11 @@ pub fn inspect_raw_hunks_bounded(
         Ok((base, work, hunks))
     })
 }
-pub(super) fn canonical_hunks(
+/// Compute the same zero-context hunks used by stage and unstage for two blob contents.
+/// ```
+/// let _ = vibe_wt::git_client::canonical_hunks;
+/// ```
+pub fn canonical_hunks(
     repo: &RepoContext,
     worktree_root: &Path,
     base: &[u8],
