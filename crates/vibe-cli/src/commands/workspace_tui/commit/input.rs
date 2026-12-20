@@ -84,6 +84,7 @@ impl CommitScreenState {
                 Some(Overlay::Filter) => {
                     self.filter.extend(text.chars().filter(|c| !c.is_control()))
                 }
+                Some(Overlay::CreateMove(f, _)) => f.field().push_str(text),
                 None if self.focus == CommitFocus::Message => self.message.insert(text),
                 _ => {}
             }
@@ -438,6 +439,14 @@ impl CommitScreenState {
             K::F(7) if !self.refuse_mutation(selector, lang) => {
                 self.overlay = Some(Overlay::New(String::new()))
             }
+            K::Char('s' | 'ы') if !self.staging() => {
+                if let Some(id) = row
+                    .filter(|r| r.depth == 0 && r.path.is_none())
+                    .and_then(|r| r.list.clone())
+                {
+                    self.mutate(Mutation::Active(id), selector, lang);
+                }
+            }
             K::F(6) if !self.refuse_mutation(selector, lang) => self.open_move(),
             K::F(4) => {
                 if let (Some(root), Some(path)) = (&self.root, self.current_path()) {
@@ -472,17 +481,6 @@ impl CommitScreenState {
         }
         self.request_diff(false);
         CommitAction::Handled
-    }
-    pub(super) fn open_move(&mut self) {
-        if let Some(path) = self.current_path() {
-            if self
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.lists.lists.iter().any(|l| l.paths.contains(&path)))
-            {
-                self.overlay = Some(Overlay::Move(0, path));
-            }
-        }
     }
     pub(super) fn current_list(&self) -> Option<String> {
         self.rows()

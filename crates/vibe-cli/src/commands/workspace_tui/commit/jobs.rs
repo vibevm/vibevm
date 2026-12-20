@@ -14,10 +14,16 @@ pub(crate) enum Mutation {
     Rename(String, String),
     Delete(String),
     Active(String),
-    Move(String, String),
+    Move(
+        super::list_actions::Destination,
+        super::list_actions::Target,
+    ),
     Continue,
     Abort,
-    AddIgnore { path: String, local_exclude: bool },
+    AddIgnore {
+        path: String,
+        local_exclude: bool,
+    },
 }
 pub(crate) enum Command {
     InspectPush,
@@ -315,8 +321,9 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
                 }
                 Mutation::Rename(id, name) => store.rename(&place, &id, &name)?,
                 Mutation::Delete(id) => store.delete(&place, &id)?,
-                Mutation::Active(id) => store.set_active(&place, &id)?,
-                Mutation::Move(id, path) => store.move_paths(&place, &id, &[path])?,
+                Mutation::Active(_) | Mutation::Move(..) => {
+                    super::list_actions::apply(&store, root, &place, operation)?
+                }
                 Mutation::Continue | Mutation::Abort => {
                     use super::super::log::rebase_modal::{halted, owned};
                     use vibe_wt::replay_core::*;

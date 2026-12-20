@@ -172,6 +172,9 @@ impl CommitScreenState {
             return;
         }
         let hint = match category {
+            Some(2 | 3) if !self.staging() => lang
+                .tr("s: set active · F2: menu", "s: сделать активным · F2: меню")
+                .into(),
             Some(5 | 6 | 9 | 10) if self.staging() => {
                 lang.tr("Shelf: read only", "Полка: только просмотр").into()
             }

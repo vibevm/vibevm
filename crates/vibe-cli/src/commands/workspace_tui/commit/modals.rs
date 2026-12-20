@@ -22,7 +22,7 @@ fn menu_labels(l: UiLang) -> [&'static str; 22] {
         l.tr("Rename changelist", "Переименовать список"),
         l.tr("Delete changelist", "Удалить список"),
         l.tr("Set active changelist", "Сделать активным"),
-        l.tr("Move file to changelist", "Перенести файл в список"),
+        l.tr("Move to changelist", "Перенести в список изменений"),
         l.tr("Continue conflict operation", "Продолжить операцию"),
         l.tr("Abort conflict operation", "Прервать операцию"),
         l.tr("Refresh", "Обновить"),
@@ -315,6 +315,15 @@ impl CommitScreenState {
             self.overlay = Some(overlay);
             return;
         }
+        match overlay {
+            Overlay::Move(index, target) => {
+                return self.move_key(index, target, key.code, selector, lang);
+            }
+            Overlay::CreateMove(form, target) => {
+                return self.create_move_key(form, target, key.code, selector, lang);
+            }
+            _ => {}
+        }
         match &mut overlay {
             Overlay::PushPreview(_) | Overlay::DangerConfirm(_) | Overlay::ConflictResolver(_) => {
                 unreachable!()
@@ -405,26 +414,7 @@ impl CommitScreenState {
                 self.mutate(Mutation::Rename(id.clone(), text.clone()), selector, lang);
                 return;
             }
-            Overlay::Move(index, path) => {
-                let lists = self.snapshot.as_ref().map(|s| &s.lists.lists);
-                let count = lists.map_or(0, Vec::len);
-                if key.code == K::Down {
-                    *index = (*index + 1).min(count.saturating_sub(1));
-                }
-                if key.code == K::Up {
-                    *index = index.saturating_sub(1);
-                }
-                if key.code == K::Enter {
-                    if let Some(list) = lists.and_then(|l| l.get(*index)) {
-                        self.mutate(
-                            Mutation::Move(list.id.clone(), path.clone()),
-                            selector,
-                            lang,
-                        );
-                    }
-                    return;
-                }
-            }
+            Overlay::Move(..) | Overlay::CreateMove(..) => unreachable!(),
             Overlay::Menu(index) => {
                 let indices = self.menu_indices();
                 let at = indices.iter().position(|i| i == index).unwrap_or(0);

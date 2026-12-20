@@ -25,6 +25,12 @@ impl CommitScreenState {
         lang: UiLang,
     ) -> Option<CommitAction> {
         let done = Some(CommitAction::Handled);
+        if key.code == K::F(6) && key.modifiers == M::NONE {
+            if self.preview.is_none() && !self.staging() && !self.refuse_mutation(selector, lang) {
+                self.open_move();
+            }
+            return done;
+        }
         match (key.code, key.modifiers) {
             (K::Char('f'), M::NONE) => {
                 self.zoom = !self.zoom;
@@ -193,7 +199,7 @@ impl CommitScreenState {
         }
         done
     }
-    fn items(&self, row: usize, lines: bool) -> Vec<DiffItem> {
+    pub(super) fn items(&self, row: usize, lines: bool) -> Vec<DiffItem> {
         let Some((_, hunks)) = self.selectable_hunks() else {
             return vec![];
         };

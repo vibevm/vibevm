@@ -49,7 +49,7 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             list.paths = list.owned_paths().into_iter().collect();
         }
         let conflicts = conflict_paths(&repo);
-        let live: BTreeSet<_> = repo
+        let mut live: BTreeSet<_> = repo
             .changes
             .entries
             .iter()
@@ -68,6 +68,20 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
         } else {
             Default::default()
         };
+        if mode == super::super::CommitMode::Changelists {
+            live.extend(
+                repo.changes
+                    .entries
+                    .iter()
+                    .filter(|e| {
+                        e.kind == ChangeKind::Untracked
+                            && !e.is_dir
+                            && !conflicts.contains(e.rel_path.as_str())
+                            && lists.lists.iter().any(|l| l.paths.contains(&e.rel_path))
+                    })
+                    .map(|e| e.rel_path.clone()),
+            );
+        }
         let mut seen = BTreeSet::new();
         for list in &mut lists.lists {
             list.paths.retain(|p| {

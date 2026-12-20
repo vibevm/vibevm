@@ -51,7 +51,8 @@ impl CommitScreenState {
         let recovery;
         let title;
         let body;
-        let labels: Vec<String>;
+        let mut labels: Vec<String>;
+        let comment;
         let mut spec = ModalSpec {
             kind: ModalKind::Message,
             title: "",
@@ -187,6 +188,43 @@ impl CommitScreenState {
                     "↑/↓: выбор · Enter: выполнить · Esc: закрыть",
                 ));
             }
+            Overlay::CreateMove(f, _) => {
+                spec.kind = ModalKind::Form;
+                spec.title = l.tr("Create new changelist…", "Создать новый список…");
+                body = clean_text(&f.name);
+                comment = clean_text(&f.comment);
+                spec.blocks.push(BlockContent::Fields(vec![
+                    FormField {
+                        label: l.tr("Name", "Название"),
+                        value: &body,
+                        placeholder: l.tr("Enter a name", "Введите название"),
+                        caption: f.error(l),
+                        focused: !f.editing_comment,
+                        enabled: true,
+                    },
+                    FormField {
+                        label: l.tr("Comment", "Комментарий"),
+                        value: &comment,
+                        placeholder: l.tr("Optional", "Необязательно"),
+                        caption: None,
+                        focused: f.editing_comment,
+                        enabled: true,
+                    },
+                ]));
+                spec.buttons = vec![
+                    cancel,
+                    button(
+                        l.tr("Create and move", "Создать и перенести"),
+                        false,
+                        f.error(l).is_none(),
+                    ),
+                ];
+                spec.focused_button = spec.buttons.len();
+                spec.hint_entries = hint_entries(l.tr(
+                    "Tab: field · Enter: move · Esc: cancel",
+                    "Tab: поле · Enter: перенос · Esc: отмена",
+                ));
+            }
             Overlay::Move(index, _) | Overlay::History(index) => {
                 let history = matches!(overlay, Overlay::History(_));
                 spec.kind = ModalKind::List;
@@ -207,6 +245,10 @@ impl CommitScreenState {
                             }
                         })
                         .collect();
+                    labels.push(
+                        l.tr("Create new changelist…", "Создать новый список…")
+                            .into(),
+                    );
                 }
                 spec.blocks.push(BlockContent::ListRows(
                     labels

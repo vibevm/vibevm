@@ -77,6 +77,7 @@ impl CommitScreenState {
                 "mark" => tree && !fold && !staging,
                 "stage.all" | "unstage.all" => tree && staging,
                 "all" | "clear" => tree && !staging,
+                "move" => !staging && (tree || diff && self.preview.is_none()),
                 "mode.switch" => true,
                 "resolve" => tree && !shelf,
                 _ => tree,

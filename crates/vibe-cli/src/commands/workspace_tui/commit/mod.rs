@@ -39,6 +39,7 @@ mod diff_tests;
 use crate::commands::tree::tui::ui::diff as dv;
 use diff_data::{LoadedDiff, Partial};
 mod input;
+mod list_actions;
 mod message_buf;
 mod render;
 #[cfg(test)]
@@ -106,7 +107,8 @@ enum Overlay {
     Filter,
     New(String),
     Rename(String, String),
-    Move(usize, String),
+    Move(usize, list_actions::Target),
+    CreateMove(list_actions::NewList, list_actions::Target),
     Menu(usize),
     Properties(String),
     DangerConfirm(Confirmation),
@@ -442,3 +444,6 @@ impl CommitScreenState {
         selector || self.busy
     }
 }
+
+#[cfg(test)]
+mod tests_w3_lists_ui;

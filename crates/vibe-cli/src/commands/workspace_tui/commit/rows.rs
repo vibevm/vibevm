@@ -61,6 +61,8 @@ impl CommitScreenState {
             .iter()
             .filter(|e| {
                 e.kind == ChangeKind::Untracked
+                    && (self.staging()
+                        || !s.lists.lists.iter().any(|l| l.paths.contains(&e.rel_path)))
                     && !e.is_dir
                     && !conflicts.contains(e.rel_path.as_str())
             })
