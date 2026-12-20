@@ -3494,3 +3494,17 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 - **P3 · Russian wording outside the editor.** Review wording, abbreviations and plural forms in `git`, `commit`, `log`, `branches`, `worktrees`, `tg`, `spot`, `repos`, `file_manager` and `vibe-wt/remote_diag.rs` against `md-word/prep/GLOSSARY-RU.md` §2. Deferred from `vwt-editor-word`.
 - **P3 · Parallel verification flakes (`vwt-editor-word`).** Investigate `statusline_never_executes_git` (VER-A: p95 reached 31 ms under load) and `malformed_binary_reply_retains_stderr_but_never_protocol_stdout` (VER-C: broken pipe). Both passed serially.
 - **P3 · Editor polish (`vwt-editor-word` review §4).** Improve T1 active tab contrast and T0 distinctions for inline code, H2/H3 headings and disabled buttons. Probe terminal width for `ambiguous-width = auto`. Add Settings preset descriptions and a Custom indicator for modified presets.
+
+## Word W6 — отложено после повторной приёмки
+
+- **P3** — Telegram: «Ч» и «‖» без подписи. «Ч» похожа на букву KeyTip.
+- **P3** — md-split-word-80x24-T0: перенесённые строки кода справа начинаются то с одного, то с двух пробелов, знак `\` стоит снаружи рамки («\|»).
+- **P2** — Заглушка полосы изменений снята без «Главной», «Вставки», режимов и строки F-клавиш (к кампании списков изменений).
+- **P3** — Под закрытым замком «Симметрично» теряет плашку нажатия.
+- **P3** — После F9 табличка «Esc» стоит вплотную к `│`, а в покое «F9 │».
+- **P3** — Цитата на T3 нарисована «>», в макетах 1, 5 и 7 стоит `“`.
+- **P3** — Плашка нажатого пункта галереи касается соседей. В макете 1 между пунктами две клетки.
+- **P3** — Значок столбца `┼` затирает «10» на линейке (md-ribbon-table-ctx r4).
+- **P3** — На T0 метка линейки `!` совпадает со знаком смены направления §9, смысл метки не подписан.
+- **P3** — «Простые значки»: рядом стоят `▾` и `▼`, `⊘` остался.
+- **P3** — W6-13: граница групп в строке состояния ровно 2 клетки, как зазор между режимами, на PNG её не видно.
