@@ -446,18 +446,14 @@ fn paint_band(
 ) -> Vec<(u16, u16, Handle)> {
     let mut hits = vec![];
     let full = mode == RulerMode::Full && buf.area.height >= 26;
-    if mode == RulerMode::Off || plan.page.width == 0 || (!full && plan.text.y <= plan.page.y) {
+    if mode == RulerMode::Off || plan.paper().width == 0 || (!full && plan.text.y <= plan.page.y) {
         return hits;
     }
-    let y = if full {
-        plan.page.y.saturating_sub(1)
-    } else {
-        plan.text.y - 1
-    };
+    let y = if full { plan.page.y } else { plan.text.y }.saturating_sub(1);
     if y < buf.area.y || y >= buf.area.bottom() {
         return hits;
     }
-    let p = plan.page;
+    let p = plan.paper();
     let t = plan.text;
     let simple = !g.mono && g.tick == "|" && g.edge_left == "├";
     let mut fill = " ";
@@ -470,11 +466,7 @@ fn paint_band(
         (g.manual_wrap, g.indent_level, fill) = (":", ":", "─");
         (g.handle_left, g.handle_right) = (g.edge_left, g.edge_right);
     }
-    let track = if g.mono {
-        theme.page()
-    } else {
-        theme.page().patch(theme.page_mark())
-    };
+    let track = theme.page().patch(theme.page_mark());
     for x in plan.area.x.max(buf.area.x)..plan.area.right().min(buf.area.right()) {
         let cell = &mut buf[(x, y)];
         cell.reset();
@@ -484,17 +476,12 @@ fn paint_band(
         if x < buf.area.x || x >= buf.area.right() {
             return;
         }
-        let focused = h.is_some() && state.focus == h;
-        buf.set_string(
-            x,
-            y,
-            s,
-            if focused {
-                theme.ribbon_focused_style()
-            } else {
-                style
-            },
-        );
+        let ink = if h.is_some() && state.focus == h {
+            theme.ribbon_focused_style()
+        } else {
+            style
+        };
+        buf.set_string(x, y, s, ink);
         if let Some(h) = h {
             hits.push((x, y, h));
         }
@@ -571,12 +558,11 @@ fn paint_band(
     if plan.pad_left > 0 && (active || plan.pad_right > 0) {
         put(t.x - 1, g.margin_left, track, Some(LeftMargin));
     }
-    if plan.pad_right > 0 && (active || plan.pad_left > 0) {
-        put(t.right(), g.margin_right, track, Some(RightMargin));
-    }
     let lock = if state.locked { g.locked } else { g.unlocked };
     let len = lock.chars().count() as u16;
-    if show_lock && plan.area.right().saturating_sub(p.right()) >= len {
+    let outside = plan.area.right().saturating_sub(p.right()) >= len;
+    let mut margin = t.right();
+    if show_lock && outside {
         put(p.right(), lock, theme.editor_text_on(theme.canvas()), None);
     } else if show_lock && p.width > 1 {
         let room = p.right().saturating_sub(t.right()).saturating_sub(1);
@@ -586,8 +572,15 @@ fn paint_band(
         } else {
             (lock, len)
         };
-        let end = p.right() - u16::from(full && room > width);
-        put(end - width, label, theme.editor_text_on(theme.page()), None);
+        let start = p.right() - u16::from(full && room > width) - width;
+        if g.mono && start >= p.x + 2 {
+            margin = margin.min(start - 2);
+            put(start - 1, " ", track, None);
+        }
+        put(start, label, theme.editor_text_on(theme.page()), None);
+    }
+    if plan.pad_right > 0 && (active || plan.pad_left > 0) {
+        put(margin, g.margin_right, track, Some(RightMargin));
     }
     if !full {
         hits.extend([(p.x, y, LeftEdge), (p.right() - 1, y, RightEdge)]);

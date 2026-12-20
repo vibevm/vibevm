@@ -65,6 +65,14 @@ pub(crate) struct SheetPlan {
 }
 
 impl SheetPlan {
+    /// Visible paper excludes the reserved overview or minimap lane.
+    pub(crate) fn paper(&self) -> Rect {
+        Rect {
+            width: self.page.width.saturating_sub(self.right_slot.width),
+            ..self.page
+        }
+    }
+
     /// The pane a text core draws into: gutter plus text rows.
     #[must_use]
     pub(crate) fn pane(&self) -> Rect {

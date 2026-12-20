@@ -106,9 +106,14 @@ fn full_thin_and_degraded_across_tiers() {
                     }
                     assert!(hits.contains(&(p.text.x + 8, y, TableColumn(1))));
                 } else {
-                    assert!((p.text.x..p.text.right()).all(|x| buf[(x, y)].symbol() == " "));
+                    assert!(
+                        (p.text.x..p.text.right()).all(|x| buf[(x, y)].symbol() == " "
+                            || (g.mono && hits.contains(&(x, y, RightMargin))))
+                    );
                     assert_eq!(buf[(p.text.x - 1, y)].symbol(), g.margin_left);
-                    assert_eq!(buf[(p.text.right(), y)].symbol(), g.margin_right);
+                    assert!(hits.iter().any(
+                        |&(x, _, h)| h == RightMargin && buf[(x, y)].symbol() == g.margin_right
+                    ));
                 }
                 if full {
                     assert_eq!(
@@ -392,7 +397,61 @@ fn narrow_lock_stays_on_page_and_thin_bars_are_paired() {
                 if !g.mono {
                     assert_eq!(Some(last.bg), theme.page().bg);
                 }
-                assert_eq!(buf[(p.text.right(), 3)].symbol() == " ", gutter != 0);
+                let margin = p.text.right() - u16::from(g.mono);
+                assert_eq!(buf[(margin, 3)].symbol() == " ", gutter != 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn mono_lock_has_a_clear_gap() {
+    for w in [64, 80] {
+        let mut buf = Buffer::empty(Rect::new(0, 0, w, 24));
+        let p = sheet::plan(Rect::new(0, 3, w, 21), spec());
+        let theme = Theme::new(PaletteName::Midnight, Tier::T0);
+        let g = ChromeGlyphs::for_config(Tier::T0, IconSet::Full, false);
+        paint(
+            &mut buf,
+            p,
+            RulerMode::Thin,
+            &RulerState::new(draft(), true),
+            g,
+            &theme,
+        );
+        let row: String = (0..w).map(|x| buf[(x, 3)].symbol()).collect();
+        assert!(row.contains("< ") && row.contains('='), "{row}");
+    }
+}
+
+#[test]
+fn code_ruler_excludes_minimap_from_paper_and_drag_hits() {
+    let theme = Theme::new(PaletteName::Midnight, Tier::T3);
+    let g = ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false);
+    for (w, h) in [(120, 36), (80, 24)] {
+        let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
+        let p = sheet::plan(
+            Rect::new(0, 3, w, h - 3),
+            SheetSpec {
+                code: true,
+                right_slot: 10,
+                pad_right: 2,
+                ..spec()
+            },
+        );
+        let edge = p.right_slot.x - 1;
+        let y = if h == 36 { 2 } else { 3 };
+        for locked in [true, false] {
+            let mut state = RulerState::new(draft(), locked);
+            state.focus = Some(RightEdge);
+            let hits = paint(&mut buf, p, RulerMode::Full, &state, g, &theme);
+            assert!(hits.contains(&(edge, y, RightEdge)));
+            assert_eq!(
+                buf[(edge, y)].symbol(),
+                if locked { g.edge_right } else { g.handle_right }
+            );
+            for x in edge + 1..w {
+                assert_eq!(Some(buf[(x, y)].bg), theme.canvas().bg);
             }
         }
     }

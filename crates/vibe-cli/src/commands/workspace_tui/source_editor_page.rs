@@ -229,12 +229,12 @@ impl SourceEditor {
             &Default::default(),
         );
         // The layout reserves the slot for hit testing, but paper ends before it.
-        let paper_right = plan.page.right().saturating_sub(plan.right_slot.width);
+        let paper = plan.paper();
         for y in body.y..body.bottom() {
             for x in body.x..body.right() {
                 let cell = &mut buf[(x, y)];
                 cell.reset();
-                cell.set_style(if x < paper_right && plan.page.contains((x, y).into()) {
+                cell.set_style(if paper.contains((x, y).into()) {
                     theme.page()
                 } else {
                     theme.canvas()
