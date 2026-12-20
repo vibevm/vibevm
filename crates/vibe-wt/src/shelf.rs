@@ -6,6 +6,7 @@ mod capture;
 mod git_stash;
 mod idempotent;
 mod index_lock;
+mod ownership;
 mod partial;
 mod preview;
 pub(crate) use preview::list_shelves_newest_first;
@@ -408,31 +409,6 @@ fn filter_manifest(m: &mut ShelfManifest, paths: &std::collections::BTreeSet<Str
         s.place.retain_paths(paths);
     }
 }
-fn merge_selected_changelists(repo: &RepoContext, root: &Path, m: &ShelfManifest) -> WtResult<()> {
-    let Some(snap) = &m.changelists else {
-        return Ok(());
-    };
-    let place = selected_place(repo, root)?;
-    let store = crate::git_client::ChangelistStore::new(&repo.git_common_dir);
-    for list in snap
-        .lists
-        .iter()
-        .filter(|l| !l.paths.is_empty() || !l.hunks.is_empty())
-    {
-        let current = store.read_place(&place)?;
-        let id = match current
-            .lists
-            .iter()
-            .find(|l| l.id == list.id || l.name.eq_ignore_ascii_case(&list.name))
-        {
-            Some(l) => l.id.clone(),
-            None => store.create(&place, &list.name)?.id,
-        };
-        store.move_paths(&place, &id, &list.paths)?;
-        store.move_hunks(&place, &id, &list.hunks)?;
-    }
-    Ok(())
-}
 fn save_residual(store: &ShelfStore, m: &ShelfManifest) -> WtResult<()> {
     use std::io::Write;
     let dir = store.shelves_dir().join(&m.shelf_id);
@@ -500,6 +476,20 @@ pub struct UnshelveSelectedOptions {
     pub paths: Option<Vec<String>>,
     pub keep_shelf: bool,
     pub dry_run: bool,
+}
+/// Extended restore options; existing struct literals remain source-compatible.
+#[derive(Debug, Clone, Default)]
+pub struct ShelfRestoreOptions {
+    pub selected: UnshelveSelectedOptions,
+    pub target_changelist: Option<String>,
+}
+impl UnshelveSelectedOptions {
+    pub fn with_target_changelist(self, name: impl Into<String>) -> ShelfRestoreOptions {
+        ShelfRestoreOptions {
+            selected: self,
+            target_changelist: Some(name.into()),
+        }
+    }
 }
 /// Secret-masked, readable preview of one saved layer.
 /// ```

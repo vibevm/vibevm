@@ -155,7 +155,6 @@ pub fn shelve_selected(
     directory(&staging.path().join("blobs"))?;
     let mut pin = create_owned_gc_pin(&repo.git_common_dir, &shelf_id, &base_oid)?;
     let place = selected_place(&repo, &root)?;
-    let cl = ChangelistStore::new(&repo.git_common_dir).read_place(&place)?;
     let branch = git(
         &root,
         None,
@@ -166,7 +165,7 @@ pub fn shelve_selected(
         partial_layers: BTreeMap::new(),
         partial_hunk_notes: report.hunk_details.clone(),
         title: opts.title.clone(),
-        changelists: Some(ShelfChangelistSnapshot::from(cl)),
+        changelists: None,
         schema: SHELF_SCHEMA_VERSION,
         shelf_id: shelf_id.clone(),
         branch: if branch.success {
@@ -243,6 +242,7 @@ pub fn shelve_selected(
             }
         }
     }
+    ownership::snapshot(&repo, &root, &mut m, selection)?;
     let saved_paths = manifest_paths(&m);
     filter_manifest(&mut m, &saved_paths);
     for e in m
@@ -300,7 +300,8 @@ pub fn shelve_selected(
             for (p, (e, b)) in &updates {
                 atomic_selected_file(&root, p, e, b)?;
             }
-            lock.commit_from_temp_index(&next)
+            lock.commit_from_temp_index(&next)?;
+            ownership::refresh(&repo, &root, &m, false, None)
         })()
         .map_err(|e| capture::recovery(&shelf_id, e))?;
     }
@@ -317,6 +318,29 @@ pub fn unshelve_selected(
     shelf_id: &str,
     opts: &UnshelveSelectedOptions,
 ) -> WtResult<ShelfRestoreOutcome> {
+    unshelve_selected_with_options(
+        worktree_root,
+        shelf_id,
+        &ShelfRestoreOptions {
+            selected: opts.clone(),
+            target_changelist: None,
+        },
+    )
+}
+/// Restore with an optional destination list name, ID, or default alias.
+pub fn unshelve_selected_with_options(
+    worktree_root: &Path,
+    shelf_id: &str,
+    options: &ShelfRestoreOptions,
+) -> WtResult<ShelfRestoreOutcome> {
+    let opts = &options.selected;
+    if options
+        .target_changelist
+        .as_ref()
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        return Err(invalid("empty target changelist"));
+    }
     let (repo, root, store, initial) = without_preview_writes(|| {
         id(shelf_id)?;
         let (repo, root) = selected_context(worktree_root)?;
@@ -339,7 +363,7 @@ pub fn unshelve_selected(
             ensure_unleased_strict_readonly(&repo.git_common_dir, &root, "retry unshelve")?;
             let mut selected = initial;
             filter_manifest(&mut selected, &paths);
-            restore_selected(&repo, &root, &store, selected, None, opts)
+            restore_selected(&repo, &root, &store, selected, None, options)
         });
     }
     partial::check_busy(&root)?;
@@ -351,7 +375,7 @@ pub fn unshelve_selected(
         return Err(invalid("shelf changed before restore"));
     }
     filter_manifest(&mut m, &paths);
-    restore_selected(&repo, &root, &store, m, Some(lock), opts)
+    restore_selected(&repo, &root, &store, m, Some(lock), options)
 }
 fn restore_selected(
     repo: &RepoContext,
@@ -359,8 +383,9 @@ fn restore_selected(
     store: &ShelfStore,
     m: ShelfManifest,
     lock: Option<RealIndexLock>,
-    opts: &UnshelveSelectedOptions,
+    options: &ShelfRestoreOptions,
 ) -> WtResult<ShelfRestoreOutcome> {
+    let opts = &options.selected;
     no_unmerged(root)?;
     let paths = manifest_paths(&m);
     let tmp = tempfile::tempdir().map_err(|e| WtError::io(root, e))?;
@@ -469,6 +494,11 @@ fn restore_selected(
             restored_paths: paths.len(),
         });
     };
+    ChangelistStore::new(&repo.git_common_dir).checkout_place(
+        &selected_place(repo, root)?,
+        root,
+        false,
+    )?;
     let applied = (|| {
         crate::local_history::hooks::before_paths_mutation(
             &repo.git_common_dir,
@@ -517,7 +547,7 @@ fn restore_selected(
             atomic_selected_file(root, &e.path, &e.entry, &blob(&dir, &e.entry)?)?;
         }
         lock.commit_from_temp_index(&next)?;
-        merge_selected_changelists(repo, root, &m)?;
+        ownership::refresh(repo, root, &m, true, options.target_changelist.as_deref())?;
         if !opts.keep_shelf {
             let mut residual = store.read_manifest(&m.shelf_id)?;
             let rest = manifest_paths(&residual)
