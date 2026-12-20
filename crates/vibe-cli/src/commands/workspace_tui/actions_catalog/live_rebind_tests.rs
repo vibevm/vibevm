@@ -198,12 +198,12 @@ fn editors() {
         }
         let menu = draw(&mut app);
         assert!(
-            menu.contains("F12 ·") && !menu.contains(&format!("{old} ·")),
+            menu.lines()
+                .any(|r| r.contains("ACT") && r.contains("F12") && !r.contains(old)),
             "{menu}"
         );
-        for _ in 0..3 {
-            send(&mut app, "Esc");
-        }
+        send(&mut app, "Esc");
+        assert!(!app.navigation_open() && app.file_edit_open());
         let initial = draw(&mut app);
         send(&mut app, old);
         assert_eq!(initial, draw(&mut app));
@@ -329,7 +329,8 @@ fn editor_zen_bindings_and_fallback() {
             }
             let menu = draw(&mut app);
             assert!(
-                menu.contains("Toggle Editor Zen") && menu.contains("—"),
+                menu.lines()
+                    .any(|r| r.contains("Toggle Editor Zen") && !r.contains("Alt+Y")),
                 "{menu}"
             );
             send(&mut app, "Enter");

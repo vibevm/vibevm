@@ -48,6 +48,7 @@ pub(crate) enum FileEditAction {
     Pass,
     Keep,
     OpenAppearanceSettings,
+    OpenSearchActions,
     Invoke(ActionAddr),
     Command(&'static str),
     Key(u8),

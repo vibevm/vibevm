@@ -286,10 +286,12 @@ fn m1_dialogs() {
 fn shared_keybar() {
     for md in [true, false] {
         for lang in [UiLang::Ru, UiLang::En] {
-            let area = Rect::new(2, 23, 80, 1);
+            let area = Rect::new(2, 23, 120, 1);
             let mut buf = Buffer::empty(area);
             let hits = draw_keybar(area, lang, &Editor(md), &theme(Tier::T3), &mut buf);
             let row = text(&buf);
+            assert_eq!(hits[0].1, 1);
+            assert!(row.starts_with(lang.tr("F1: Search", "F1: Поиск")));
             assert_eq!(row.matches(lang.tr("Close", "Закрыть")).count(), 1);
             assert!(row.ends_with(lang.tr("F10: Close", "F10: Закрыть")));
             assert!(!row.contains("Esc"));
@@ -298,7 +300,7 @@ fn shared_keybar() {
             assert_eq!(row.contains("F4: Рядом"), md);
             assert_eq!(
                 hits.iter()
-                    .find(|(r, _)| r.contains((81, 23).into()))
+                    .find(|(r, _)| r.contains((121, 23).into()))
                     .unwrap()
                     .1,
                 10

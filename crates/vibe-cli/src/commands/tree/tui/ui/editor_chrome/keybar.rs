@@ -25,6 +25,7 @@ pub(super) fn draw_live(
 ) -> Vec<(Rect, u8)> {
     let extra = contribution.keybar_slots();
     let mut keys = vec![
+        (1, lang.tr("Search", "Поиск")),
         (2, lang.tr("Save", "Сохранить")),
         (5, lang.tr("Go to", "Перейти")),
         (7, lang.tr("Find", "Поиск")),
@@ -44,6 +45,7 @@ pub(super) fn draw_live(
         .iter()
         .map(|(n, text)| {
             let id = match n {
+                1 => "search",
                 2 => "save",
                 5 => "goto.open",
                 7 => "find",

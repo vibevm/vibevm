@@ -14,6 +14,39 @@ pub(crate) struct CatalogAction {
     pub note: String,
     #[serde(skip)]
     pub bindings: Vec<String>,
+    #[serde(skip)]
+    pub editor: Option<EditorCommand>,
+}
+#[derive(Debug, Clone)]
+pub(crate) struct EditorCommand {
+    pub shortcut: String,
+    pub ribbon_path: String,
+}
+impl EditorCommand {
+    pub fn label(&self, mono: bool, width: usize) -> String {
+        use unicode_width::UnicodeWidthStr;
+        let shortcut = if mono {
+            self.shortcut
+                .replace('←', "Left")
+                .replace('→', "Right")
+                .replace('↑', "Up")
+                .replace('↓', "Down")
+        } else {
+            self.shortcut.clone()
+        };
+        if shortcut.is_empty() {
+            return self.ribbon_path.clone();
+        }
+        if self.ribbon_path.is_empty() || shortcut.width() + 3 + self.ribbon_path.width() > width {
+            return shortcut;
+        }
+        format!(
+            "{} {} {}",
+            shortcut,
+            if mono { "|" } else { "·" },
+            self.ribbon_path
+        )
+    }
 }
 impl PartialEq for CatalogAction {
     fn eq(&self, other: &Self) -> bool {

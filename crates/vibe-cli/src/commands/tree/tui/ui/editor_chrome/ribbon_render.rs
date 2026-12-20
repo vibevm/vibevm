@@ -61,7 +61,7 @@ impl RibbonView<'_> {
             paint.body(state, rows, labels)
         }
         match state.focus {
-            AllCommands | FileMenu { .. } => {
+            FileMenu { idx } => {
                 let view = MenuView {
                     area: self.area,
                     theme: self.theme,
@@ -70,11 +70,7 @@ impl RibbonView<'_> {
                     tabs: &state.tabs,
                     catalog: &state.catalog,
                 };
-                let items = if let FileMenu { idx } = state.focus {
-                    FileMenuModal::draw(&view, idx, paint.buf)
-                } else {
-                    state.all.draw(&view, paint.buf)
-                };
+                let items = FileMenuModal::draw(&view, idx, paint.buf);
                 paint.hits = items.into_iter().map(|(i, r)| (r, Hit::Sub(i))).collect();
             }
             StyleGallery { idx } | Dropdown { sub_idx: idx, .. } => {
@@ -246,6 +242,9 @@ impl Paint<'_, '_> {
         }
         if x + all_w as u16 <= right {
             self.put(x, y, &all, all_w as u16, band, Some(Hit::All));
+            if s.focus == TabStrip {
+                self.put(x, y, tr(v.lang, "Q", "Й"), 1, t.key_label_style(), None);
+            }
         }
     }
     fn body(&mut self, s: &RibbonState, rows: u16, labels: bool) {

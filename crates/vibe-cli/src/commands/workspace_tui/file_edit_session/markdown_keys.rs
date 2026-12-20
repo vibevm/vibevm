@@ -79,12 +79,16 @@ fn live_markdown_view_changes_input_footer_and_menu() -> Result<()> {
     let draw = |app: &mut WorkspaceApp| {
         let area = Rect::new(0, 0, 120, 24);
         let mut buf = Buffer::empty(area);
-        app.draw_edit(area, &mut buf);
-        buf.content.iter().map(|c| c.symbol()).collect::<String>()
+        shell::draw(area, &mut buf, app);
+        buf.content
+            .chunks(120)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     let initial = mode(&app);
     let press = |app: &mut WorkspaceApp, code, mods| {
-        app.edit_event(&Event::Key(KeyEvent::new(code, mods)), false)
+        let _ = shell::handle(&Event::Key(KeyEvent::new(code, mods)), app).unwrap();
     };
     press(&mut app, K::Char('m'), KeyModifiers::NONE);
     assert!(app.file_edit_is_dirty());
@@ -99,10 +103,14 @@ fn live_markdown_view_changes_input_footer_and_menu() -> Result<()> {
     );
     press(&mut app, K::F(9), KeyModifiers::NONE);
     press(&mut app, K::F(9), KeyModifiers::NONE);
-    for c in "view".chars() {
+    for c in "cycle view".chars() {
         press(&mut app, K::Char(c), KeyModifiers::NONE);
     }
     let menu = draw(&mut app);
-    assert!(menu.contains("Alt+M ·") && !menu.contains("F3 ·"), "{menu}");
+    assert!(
+        menu.lines()
+            .any(|r| r.contains("Cycle view") && r.contains("Alt+M") && !r.contains("F3")),
+        "{menu}"
+    );
     Ok(())
 }

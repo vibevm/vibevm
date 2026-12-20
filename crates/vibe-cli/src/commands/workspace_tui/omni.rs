@@ -1,5 +1,5 @@
-//! Shell-level search and published-package navigation. All painting uses snapshots.
 #![deny(unsafe_code)]
+//! Shell-level search and published-package navigation. All painting uses snapshots.
 use super::{
     published::PublishedLink,
     search_everywhere::{Activation, Item, SearchOutcome, SearchState, Target},
@@ -218,6 +218,10 @@ impl WorkspaceApp {
                         return Ok(Some(Control::Changed));
                     }
                     self.omni.search.accept(target.clone());
+                    if entry.editor.is_some() && entry.bindings.is_empty() {
+                        self.invoke_editor_command(entry.addr.clone());
+                        return Ok(Some(Control::Changed));
+                    }
                     return shortcuts_view::run_action(self, &entry.addr, entry.group == 2)
                         .map(Some);
                 }
@@ -353,15 +357,26 @@ impl WorkspaceApp {
                 std::time::Duration::from_secs(4),
             ));
         } else {
-            self.update_checkout_index();
-            self.flash = None;
-            self.omni.keymap_revision = self.user_keymap.revision;
-            let (items, _) = self.search_items();
-            self.omni
-                .search
-                .open(self.active, self.tree.is_some(), items);
+            self.open_workspace_search(false);
         }
         Ok(Some(Control::Changed))
+    }
+    pub(super) fn open_workspace_search(&mut self, actions: bool) {
+        self.update_checkout_index();
+        self.flash = None;
+        self.omni.keymap_revision = self.user_keymap.revision;
+        let (items, _) = self.search_items();
+        let state = &mut self.omni.search;
+        state.editor_context = self.file_edit.is_some();
+        state.open(self.active, self.tree.is_some(), items);
+        if actions
+            && let Some(i) = state
+                .tabs
+                .iter()
+                .position(|tab| *tab == Some(search_everywhere::Category::Action))
+        {
+            state.mouse_tab(i);
+        }
     }
     fn teleport(&mut self, target: Target) -> Result<Control<AppEvent>> {
         let screen = match &target {

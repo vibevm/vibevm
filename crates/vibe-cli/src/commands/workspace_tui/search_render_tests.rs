@@ -220,3 +220,86 @@ fn match_counter_agrees_with_number() {
         }
     }
 }
+
+mod viewport_tests {
+    use super::*;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+
+    #[test]
+    fn complete_active_tabs_and_original_click_indices() {
+        let mut state = SearchState::default();
+        state.open(Screen::Files, true, vec![]);
+        assert!(state.tabs.len() > 5);
+        for lang in [UiLang::En, UiLang::Ru] {
+            for tier in [Tier::T0, Tier::T3] {
+                let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+                for w in [120, 80, 64] {
+                    for active in 0..state.tabs.len() {
+                        state.mouse_tab(active);
+                        let a = Rect::new(0, 0, w, 24);
+                        let mut buf = Buffer::empty(a);
+                        let mut hits = HitMap::default();
+                        draw_with_hits(a, &mut buf, &state, &theme, lang, &mut hits);
+                        let mut visible = vec![];
+                        for y in 0..24 {
+                            for x in 0..w {
+                                if let Some(HitTarget::SearchTab(i)) = hits.hit(x, y) {
+                                    visible.push((x, y, i.to_owned()));
+                                }
+                            }
+                        }
+                        assert!(visible.iter().any(|v| v.2 == active));
+                        for group in visible.chunk_by(|a, b| a.2 == b.2) {
+                            let label: String = group
+                                .iter()
+                                .map(|&(x, y, _)| buf[(x, y)].symbol())
+                                .collect();
+                            assert_eq!(
+                                label,
+                                format!(" {} ", tab_label(state.tabs[group[0].2], lang))
+                            );
+                        }
+                        let &(x, y, index) = visible.last().unwrap();
+                        let Some(HitTarget::SearchTab(clicked)) = hits.hit(x, y) else {
+                            panic!()
+                        };
+                        state.mouse_tab(clicked.to_owned());
+                        assert_eq!(state.tab_idx, index);
+                        let line: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+                        assert_eq!(
+                            line.contains(if tier == Tier::T0 { "<" } else { "‹" }),
+                            visible[0].2 > 0
+                        );
+                        assert_eq!(
+                            line.contains(if tier == Tier::T0 { ">" } else { "›" }),
+                            index + 1 < state.tabs.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn long_titles_leave_two_spaces_before_shortcuts_and_context() {
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let mut s = SearchState::default();
+        s.open(
+            Screen::Files,
+            true,
+            vec![Item {
+                title: "Я".repeat(130),
+                subtitle: "Alt+Backspace · Files".into(),
+                category: Category::Dir,
+                target: Target::Dir { path: ".".into() },
+                aliases: vec![],
+            }],
+        );
+        for w in [120, 80, 64] {
+            let a = Rect::new(0, 0, w, 24);
+            let mut buf = Buffer::empty(a);
+            draw(a, &mut buf, &s, &theme, UiLang::Ru);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("Я  Alt+Backspace  ·  Files"), "{text}");
+        }
+    }
+}

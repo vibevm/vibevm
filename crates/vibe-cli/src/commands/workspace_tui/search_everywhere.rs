@@ -1,10 +1,11 @@
-//! In-session universal search model. Providers supply data; the shell executes targets.
 #![deny(unsafe_code)]
+//! In-session universal search model. Providers supply data; the shell executes targets.
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 mod catalog;
 use super::Screen;
 pub(super) use catalog::CatalogAction;
+pub(crate) use catalog::EditorCommand;
 use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -189,6 +190,7 @@ pub(crate) struct SearchState {
     pub(super) palette_session: u64,
     pub(super) query_seq: u64,
     pub(super) supplemental: Vec<Target>,
+    pub editor_context: bool,
     pub context: Screen,
     /// None denotes All; Tree is omitted when no project is open.
     pub tabs: Vec<Option<Category>>,
@@ -209,6 +211,7 @@ impl Default for SearchState {
             palette_session: 0,
             query_seq: 0,
             supplemental: Vec::new(),
+            editor_context: false,
             context: Screen::Tree,
             tabs: vec![None],
             tab_idx: 0,
@@ -391,15 +394,37 @@ impl SearchState {
             .collect();
         let context = self.context;
         let recents = &self.recents;
+        let editor = self.editor_context;
         self.matches.sort_by(|a, b| {
-            let contextual = |hit: &Match| hit.item.category.screen() == Some(context);
+            let contextual = |hit: &Match| {
+                if editor {
+                    hit.item.catalog().is_some_and(|e| e.editor.is_some())
+                } else {
+                    hit.item.category.screen() == Some(context)
+                }
+            };
             let recent_rank = |hit: &Match| {
                 recents
                     .iter()
                     .position(|old| *old == hit.item.target)
                     .unwrap_or(usize::MAX)
             };
-            if empty {
+            if empty && editor {
+                let rank = |hit: &Match| {
+                    hit.item.catalog().and_then(|e| {
+                        e.editor.as_ref().map(|cmd| {
+                            (
+                                cmd.shortcut.is_empty() || cmd.ribbon_path.is_empty(),
+                                e.addr.group() == "vibe.editor.shell",
+                            )
+                        })
+                    })
+                };
+                contextual(b)
+                    .cmp(&contextual(a))
+                    .then_with(|| recent_rank(a).cmp(&recent_rank(b)))
+                    .then_with(|| rank(a).cmp(&rank(b)))
+            } else if empty {
                 recent_rank(a)
                     .cmp(&recent_rank(b))
                     .then_with(|| contextual(b).cmp(&contextual(a)))

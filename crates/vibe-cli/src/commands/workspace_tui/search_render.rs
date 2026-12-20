@@ -1,5 +1,5 @@
-//! Pure rendering for universal search; no provider loading or transport work.
 #![deny(unsafe_code)]
+//! Pure rendering for universal search; no provider loading or transport work.
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -103,7 +103,15 @@ pub(super) fn draw_with_hits(
     Widget::render(Line::styled(count, ink.muted()), count_area, buf);
     draw_tabs(tabs, buf, state, theme, lang, hits);
     let context = screen_label(state.context, lang);
-    let description = if state.tab_idx == 0 {
+    let description = if state.editor_context
+        && (state.tab_idx == 0 || state.tabs.get(state.tab_idx) == Some(&Some(Category::Action)))
+    {
+        lang.tr(
+            "Searching everywhere · editor first",
+            "поиск везде · сначала редактор",
+        )
+        .into()
+    } else if state.tab_idx == 0 {
         format!(
             "{} {context}",
             lang.tr(
@@ -130,6 +138,11 @@ pub(super) fn draw_with_hits(
             if let Some(e) = item.catalog() {
                 if e.disabled {
                     return e.note.clone();
+                }
+                if let Some(cmd) = &e.editor
+                    && e.note.is_empty()
+                {
+                    return cmd.label(ascii, preview.width.into());
                 }
                 if e.group == 2 {
                     return lang
@@ -367,17 +380,26 @@ fn draw_hit(
     ])
     .areas(area);
     Widget::render(Line::styled(badge, title_style), badge_area, buf);
-    let secondary = if hit.recent {
-        format!("{} · {}", lang.tr("recent", "недавно"), hit.item.subtitle)
+    let secondary = if let Some(cmd) = hit.item.catalog().and_then(|e| e.editor.as_ref()) {
+        // Preserve the label and reserve at least 32 cells for longer titles on compact screens.
+        let title_width = Span::raw(&hit.item.title).width().max(32);
+        let limit = (title_area.width as usize)
+            .saturating_sub(title_width + COL_GAP as usize)
+            .min(title_area.width as usize / 2);
+        cmd.label(ink.mono(), limit)
     } else {
-        hit.item.subtitle.clone()
+        let secondary = if hit.recent {
+            format!("{} · {}", lang.tr("recent", "недавно"), hit.item.subtitle)
+        } else {
+            hit.item.subtitle.clone()
+        };
+        let secondary = if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+            secondary.replace('·', "|")
+        } else {
+            secondary
+        };
+        secondary.replace(" · ", "  ·  ").replace(" | ", "  |  ")
     };
-    let secondary = if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
-        secondary.replace('·', "|")
-    } else {
-        secondary
-    };
-    let secondary = secondary.replace(" · ", "  ·  ").replace(" | ", "  |  ");
     let secondary_width = (Span::raw(&secondary).width() as u16).min(title_area.width / 2);
     let [title, _, subtitle] = Layout::horizontal([
         Constraint::Min(0),
@@ -471,88 +493,3 @@ use crate::commands::tree::tui::theme::Role;
 #[cfg(test)]
 #[path = "search_render_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod viewport_tests {
-    use super::super::search_everywhere::Item;
-    use super::*;
-    use crate::commands::tree::tui::theme::{PaletteName, Tier};
-
-    #[test]
-    fn complete_active_tabs_and_original_click_indices() {
-        let mut state = SearchState::default();
-        state.open(Screen::Files, true, vec![]);
-        assert!(state.tabs.len() > 5);
-        for lang in [UiLang::En, UiLang::Ru] {
-            for tier in [Tier::T0, Tier::T3] {
-                let theme = Theme::new(PaletteName::MisanthropicDark, tier);
-                for w in [120, 80, 64] {
-                    for active in 0..state.tabs.len() {
-                        state.mouse_tab(active);
-                        let a = Rect::new(0, 0, w, 24);
-                        let mut buf = Buffer::empty(a);
-                        let mut hits = HitMap::default();
-                        draw_with_hits(a, &mut buf, &state, &theme, lang, &mut hits);
-                        let mut visible = vec![];
-                        for y in 0..24 {
-                            for x in 0..w {
-                                if let Some(HitTarget::SearchTab(i)) = hits.hit(x, y) {
-                                    visible.push((x, y, i.to_owned()));
-                                }
-                            }
-                        }
-                        assert!(visible.iter().any(|v| v.2 == active));
-                        for group in visible.chunk_by(|a, b| a.2 == b.2) {
-                            let label: String = group
-                                .iter()
-                                .map(|&(x, y, _)| buf[(x, y)].symbol())
-                                .collect();
-                            assert_eq!(
-                                label,
-                                format!(" {} ", tab_label(state.tabs[group[0].2], lang))
-                            );
-                        }
-                        let &(x, y, index) = visible.last().unwrap();
-                        let Some(HitTarget::SearchTab(clicked)) = hits.hit(x, y) else {
-                            panic!()
-                        };
-                        state.mouse_tab(clicked.to_owned());
-                        assert_eq!(state.tab_idx, index);
-                        let line: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
-                        assert_eq!(
-                            line.contains(if tier == Tier::T0 { "<" } else { "‹" }),
-                            visible[0].2 > 0
-                        );
-                        assert_eq!(
-                            line.contains(if tier == Tier::T0 { ">" } else { "›" }),
-                            index + 1 < state.tabs.len()
-                        );
-                    }
-                }
-            }
-        }
-    }
-    #[test]
-    fn long_titles_leave_two_spaces_before_shortcuts_and_context() {
-        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
-        let mut s = SearchState::default();
-        s.open(
-            Screen::Files,
-            true,
-            vec![Item {
-                title: "Я".repeat(130),
-                subtitle: "Alt+Backspace · Files".into(),
-                category: Category::Dir,
-                target: Target::Dir { path: ".".into() },
-                aliases: vec![],
-            }],
-        );
-        for w in [120, 80, 64] {
-            let a = Rect::new(0, 0, w, 24);
-            let mut buf = Buffer::empty(a);
-            draw(a, &mut buf, &s, &theme, UiLang::Ru);
-            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains("Я  Alt+Backspace  ·  Files"), "{text}");
-        }
-    }
-}

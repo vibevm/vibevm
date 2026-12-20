@@ -22,44 +22,6 @@ fn tab(s: &mut RibbonState, key: char) {
         .unwrap();
 }
 #[test]
-fn all_commands_modal_renders_populated_list_and_status_hint() {
-    for direct in [true, false] {
-        let mut bundle = WorkspaceActionBundle::build();
-        if direct {
-            bundle.order.clear();
-        }
-        let mut s = RibbonState::new(
-            Ru,
-            Full,
-            &Editor(Ru, true, false),
-            Default::default(),
-            &bundle,
-        );
-        if direct {
-            s.focus = RibbonFocus::AllCommands;
-        } else {
-            press(&mut s, F(9));
-            press(&mut s, F(9));
-        }
-        let b = paint(&mut s, 120, Tier::T3, Ru, KeyTipsMode::Tabs);
-        let hint = s.status_hint(Ru, false, false).unwrap();
-        assert!(
-            hint.contains("путь: F9 ") && hint.matches(" · ").count() >= 2,
-            "{hint}"
-        );
-        assert!(s.hits.len() > 10);
-        let first = s.hits[0].0;
-        assert_eq!(s.hits[0].1, RibbonHit::Sub(0));
-        assert!(row(&b, first.y - 1).contains("Найти команду"));
-        assert!(row(&b, first.y).contains(s.all.entry(&s.catalog).unwrap().label(Ru)));
-        assert!(row(&b, first.y + 1).contains("F9"));
-        assert!(
-            (first.x..first.right())
-                .any(|x| b[(x, first.y)].style() != b[(x, first.y + 1)].style())
-        );
-    }
-}
-#[test]
 fn exact_keytip_rows_and_stationary_buttons() {
     for tips in [KeyTipsMode::Tabs, KeyTipsMode::Always] {
         for (key, expected) in [

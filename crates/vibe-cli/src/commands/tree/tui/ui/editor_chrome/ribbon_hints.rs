@@ -69,14 +69,6 @@ impl RibbonState {
                     tr(lang, "editor", "в текст")
                 ));
             }
-            AllCommands => {
-                let text = self.all.selected_status_hint(lang);
-                return Some(if mono {
-                    super::super::glyphs::ascii_chrome(&text)
-                } else {
-                    text
-                });
-            }
             FileMenu { idx } | TabBody { item_idx: idx } => tab.items().nth(idx)?,
             Dropdown {
                 item_idx: COLLAPSE, ..

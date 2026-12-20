@@ -7,7 +7,6 @@ use crate::commands::tree::tui::{
         editor::WrapMode,
         editor_chrome::{
             contribution::{CaretContext, EditorShellContribution},
-            ribbon::RibbonToggleState,
             ruler::{self, RulerAction},
             sheet::SheetSpec,
             shell::{Frame, ShellModal},
@@ -18,6 +17,7 @@ use crate::commands::tree::tui::{
 };
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
+mod toggles;
 impl SessionEditor {
     pub(super) fn contribute<T>(&self, f: impl FnOnce(&dyn EditorShellContribution) -> T) -> T {
         match self {
@@ -75,59 +75,6 @@ impl SessionEditor {
                 ..Default::default()
             },
         )
-    }
-    fn toggles(&self, p: PagePrefs, spec: SheetSpec) -> RibbonToggleState {
-        let layout = ruler::DocLayoutDelta::from_spec(spec);
-        let mut state = RibbonToggleState {
-            in_code_injection: matches!(self, Markdown(md) if md.active_injection_lang().is_some()),
-            size_locked: p.size_lock,
-            is_dirty: self.is_dirty(),
-            ..Default::default()
-        };
-        let mut press = |name: &str, active: bool| {
-            if active {
-                state.pressed_actions.push(name.into());
-            }
-        };
-        press("toggle.wrap", p.soft_wrap);
-        press("toggle.marks", p.special != SpecialChars::Off);
-        press(
-            "layout.symmetric",
-            i32::from(layout.sheet_left_offset) == -(layout.width() / 2),
-        );
-        match self {
-            Markdown(e) => {
-                let a = e.active_formatting_flags();
-                press("bold", a.bold);
-                press("italic", a.italic);
-                press("underline", a.underline);
-                press("strike", a.strike);
-                press("spoiler", a.spoiler);
-                press("code", a.code);
-                press("list.bullet", a.bullet_list);
-                press("list.numbered", a.numbered_list);
-                press("list.task", a.task_list);
-                press("quote", a.quote);
-                press("toggle.compact", p.compact);
-                let styles = ["style.normal", "one", "two", "three", "four", "five", "six"];
-                press(styles[usize::from(a.heading_level)], true);
-                press(
-                    match e.mode() {
-                        PreviewMode::Live => "mode.live",
-                        PreviewMode::Reading => "mode.reading",
-                        PreviewMode::Source => "mode.source",
-                        PreviewMode::Split => "split",
-                    },
-                    true,
-                );
-            }
-            Source(e) => {
-                press("toggle.line.numbers", e.show_line_numbers());
-                press("toggle.minimap", e.minimap_visible());
-                state.active_lang = e.language_label();
-            }
-        }
-        state
     }
     fn stats_rope(&self) -> &ropey::Rope {
         match self {
@@ -284,12 +231,11 @@ impl FileEditSession {
         let words = stats.words;
         let selected_words = stats.selected_words;
         let label = |id: &str, n| {
-            let (group, id) = if n == 5 {
-                ("vibe.editor.shell", "goto.open")
-            } else if n == 9 {
-                ("vibe.editor.shell", "ribbon.menu")
-            } else {
-                (group, id)
+            let (group, id) = match n {
+                1 => ("core", "search"),
+                5 => ("vibe.editor.shell", "goto.open"),
+                9 => ("vibe.editor.shell", "ribbon.menu"),
+                _ => (group, id),
             };
             let addr = vibe_actions::ActionAddr::new(group, id).unwrap();
             if map.primary_label(&addr) != bundle.keymap.primary_label(&addr) {

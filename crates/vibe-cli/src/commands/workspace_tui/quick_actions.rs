@@ -1,5 +1,5 @@
-//! Command palette actions use the same forms, dry runs and approval paths as keyboard input.
 #![deny(unsafe_code)]
+//! Command palette actions use the same forms, dry runs and approval paths as keyboard input.
 use super::{
     search_everywhere::{Action, Category, Item, Target},
     *,
@@ -9,6 +9,19 @@ use search_everywhere::CatalogAction;
 
 pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     use Action::*;
+    use file_edit_session::SessionEditor;
+    let editor = app.file_edit.as_ref().map(|s| {
+        (
+            match s.editor {
+                SessionEditor::Markdown(_) => "vibe.markdown.editor",
+                SessionEditor::Source(_) => "vibe.editor",
+            },
+            s.search_paths(app.lang),
+        )
+    });
+    let context = editor
+        .as_ref()
+        .map(|_| actions_catalog::WorkspaceActionCtx::live(app));
     let mut entries: std::collections::HashMap<_, _> =
         shortcuts_view::ShortcutsView::action_entries(app)
             .into_iter()
@@ -19,7 +32,7 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
         .order
         .iter()
         .map(|addr| {
-            let e = entries.remove(addr).expect("registered shortcut");
+            let mut e = entries.remove(addr).expect("registered shortcut");
             let mut aliases = vec![
                 app.actions.label_en_ru(addr, UiLang::En).0,
                 app.actions.label_en_ru(addr, UiLang::Ru).0,
@@ -32,6 +45,26 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
                     .search_meta()
                     .synonyms(),
             );
+            let active = editor
+                .as_ref()
+                .filter(|(group, _)| addr.group() == *group || addr.group() == "vibe.editor.shell");
+            if let (Some((_, paths)), Some(context)) = (active, context.as_ref()) {
+                aliases.push(addr.name().to_owned());
+                // Ribbon commands can execute by address even with no key assigned.
+                if e.bindings.is_empty()
+                    && (paths.contains_key(&addr.to_string()) || addr.name() == "all.commands")
+                    && app
+                        .actions
+                        .registry
+                        .get(addr)
+                        .unwrap()
+                        .evaluate(context)
+                        .enabled
+                {
+                    e.disabled = false;
+                    e.note.clear();
+                }
+            }
             let title = if addr.group() == "core" && addr.name() == "shortcuts" {
                 app.lang.tr("Keyboard shortcuts", "Сочетания клавиш").into()
             } else {
@@ -56,6 +89,18 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
                 subtitle,
                 aliases,
                 target: Target::Action(Catalog(CatalogAction {
+                    editor: active.map(|(_, paths)| search_everywhere::EditorCommand {
+                        shortcut: e
+                            .bindings
+                            .first()
+                            .cloned()
+                            .unwrap_or_default()
+                            .replace("+Left", "+←")
+                            .replace("+Right", "+→")
+                            .replace("+Up", "+↑")
+                            .replace("+Down", "+↓"),
+                        ribbon_path: paths.get(&addr.to_string()).cloned().unwrap_or_default(),
+                    }),
                     addr: e.addr,
                     group: e.group,
                     disabled: e.disabled,

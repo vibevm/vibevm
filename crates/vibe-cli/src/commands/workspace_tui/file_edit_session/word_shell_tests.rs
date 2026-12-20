@@ -457,3 +457,5 @@ fn clamped_ruler_and_fenced_code_follow_the_active_editor() {
         assert!(row.contains(s), "{row}");
     }
 }
+
+mod search;

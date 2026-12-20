@@ -88,10 +88,7 @@ impl EditorShell {
         }
         if let Event::Key(k) = event
             && k.kind == KeyEventKind::Press
-            && !matches!(
-                self.ribbon.focus,
-                RibbonFocus::AllCommands | RibbonFocus::FileMenu { .. }
-            )
+            && !matches!(self.ribbon.focus, RibbonFocus::FileMenu { .. })
         {
             if k.code == K::F(6) {
                 let reverse = k.modifiers.contains(M::SHIFT);
@@ -118,6 +115,7 @@ impl EditorShell {
                 Editor
             };
             return match result {
+                RibbonEvent::OpenSearchActions => A::OpenSearchActions,
                 RibbonEvent::Invoke(a) => A::Invoke(a),
                 RibbonEvent::SetWidthPreset(_) | RibbonEvent::SetMarginPreset(_)
                     if self.prefs.size_lock =>

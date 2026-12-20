@@ -44,6 +44,10 @@ pub(super) struct FileEditSession {
     test_paths: Option<crate::commands::prefs::LayerPaths>,
 }
 impl FileEditSession {
+    pub(super) fn search_paths(&self, lang: UiLang) -> std::collections::HashMap<String, String> {
+        self.shell.ribbon.paths(lang)
+    }
+
     fn open(
         path: PathBuf,
         origin: Origin,
@@ -337,13 +341,30 @@ impl WorkspaceApp {
             return;
         };
         s.shell.notice = None;
-        let closing = s.prompt.is_some();
-        let before_rev = s.editor.revision();
-        let mut action = if !closing && !s.editor.inner() {
+        let action = if s.prompt.is_none() && !s.editor.inner() {
             s.shell.handle(e)
         } else {
             A::Pass
         };
+        self.apply_edit_action(action, Some(e), busy);
+    }
+    pub(super) fn invoke_editor_command(&mut self, addr: vibe_actions::ActionAddr) {
+        if addr.name() == "all.commands" {
+            self.open_workspace_search(true);
+            return;
+        }
+        self.apply_edit_action(A::Invoke(addr), None, self.worktree_job_running());
+    }
+    fn apply_edit_action(&mut self, mut action: A, e: Option<&Event>, busy: bool) {
+        let Some(s) = self.file_edit.as_mut() else {
+            return;
+        };
+        let closing = s.prompt.is_some();
+        let before_rev = s.editor.revision();
+        if matches!(action, A::OpenSearchActions | A::Key(1)) {
+            self.open_workspace_search(matches!(action, A::OpenSearchActions));
+            return;
+        }
         if let A::Invoke(addr) = &action {
             if let Some(a) = s.shell.command(addr.name()) {
                 action = a;
@@ -355,6 +376,9 @@ impl WorkspaceApp {
             action = a;
         }
         let outcome = if matches!(action, A::Pass) {
+            let Some(e) = e else {
+                return;
+            };
             let remapped;
             let e = if !closing
                 && s.editor.inner()

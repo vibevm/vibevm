@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::{
-    all_commands::{AllCommandsModal, Catalog},
+    all_commands::Catalog,
     contribution::{
         CaretContext, EditorShellContribution, RibbonCommandSpec as Command, RibbonTabSpec as Tab,
     },
@@ -27,13 +27,13 @@ pub(crate) enum RibbonFocus {
     Dropdown { item_idx: usize, sub_idx: usize },
     StyleGallery { idx: usize },
     FileMenu { idx: usize },
-    AllCommands,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RibbonEvent {
     Ignored,
     Consumed,
     Swallowed,
+    OpenSearchActions,
     Invoke(ActionAddr),
     SetWidthPreset(Option<u16>),
     SetMarginPreset(MarginPreset),
@@ -99,7 +99,6 @@ pub(crate) struct RibbonState {
     lang: UiLang,
     pub(super) tabs: Vec<Tab>,
     pub(super) catalog: Catalog,
-    pub(super) all: AllCommandsModal,
     pub(super) hits: Vec<(Rect, RibbonHit)>,
     pub(super) rows: usize,
     expanded: RibbonMode,
@@ -120,8 +119,6 @@ impl RibbonState {
         let tabs = ribbon_tabs(lang, editor, caret);
         let mut catalog = Catalog::new(bundle, editor.prose());
         catalog.include_tabs(&tabs);
-        let mut all = AllCommandsModal::default();
-        all.open(&catalog, &tabs, lang);
         Self {
             focus: Inactive,
             active_tab: 1,
@@ -130,7 +127,6 @@ impl RibbonState {
             toggles: Default::default(),
             tabs,
             catalog,
-            all,
             hits: vec![],
             rows: 1,
             expanded: if mode == RibbonMode::Compact {
@@ -140,6 +136,9 @@ impl RibbonState {
             },
             last_esc_exit: None,
         }
+    }
+    pub(crate) fn paths(&self, lang: UiLang) -> std::collections::HashMap<String, String> {
+        super::all_commands::ribbon_paths(&self.tabs, lang)
     }
     pub fn refresh(
         &mut self,
@@ -249,8 +248,8 @@ impl RibbonState {
         match hit {
             RibbonHit::Entry => self.focus = TabStrip,
             RibbonHit::All => {
-                self.all.open(&self.catalog, &self.tabs, self.lang);
-                self.focus = AllCommands
+                self.focus = Inactive;
+                return RibbonEvent::OpenSearchActions;
             }
             RibbonHit::Tab(i) => self.select(i),
             RibbonHit::Collapse => {
@@ -310,7 +309,6 @@ impl RibbonState {
                     }
                 }
                 let addr = match self.focus {
-                    AllCommands => self.all.click(i, &self.catalog),
                     FileMenu { .. } => self.tabs[0]
                         .items()
                         .nth(i)
@@ -380,9 +378,8 @@ impl RibbonState {
                 RibbonHit::Entry
             });
         }
-        if self.focus == AllCommands {
-            let addr = self.all.key(k.code, &self.catalog);
-            return self.invoke(addr);
+        if self.focus == TabStrip && letter == Some('Q') {
+            return self.choose(RibbonHit::All);
         }
         let enter = matches!(k.code, K::Enter | K::Char(' '));
         let back = matches!(k.code, K::Left | K::Up | K::BackTab);

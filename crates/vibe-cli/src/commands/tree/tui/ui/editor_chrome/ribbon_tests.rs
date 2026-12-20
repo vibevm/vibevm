@@ -220,20 +220,13 @@ fn context_and_review_do_not_steal_focus() {
     }
 }
 #[test]
-fn all_commands_filter_and_dispatch_without_alt() {
-    let mut s = state();
-    press(&mut s, F(9));
-    press(&mut s, F(9));
-    for c in "move section up".chars() {
-        press(&mut s, Char(c));
+fn all_commands_returns_to_editor_before_search() {
+    for key in [F(9), Char('q'), Char('й')] {
+        let mut s = state();
+        press(&mut s, F(9));
+        assert_eq!(press(&mut s, key), RibbonEvent::OpenSearchActions);
+        assert!(!s.focused());
     }
-    let hint = s.status_hint(Ru, true, false).unwrap();
-    assert!(!hint.contains("путь:") && hint.contains("↑"), "{hint}");
-    assert_eq!(
-        press(&mut s, Enter),
-        RibbonEvent::Invoke(ActionAddr::new("vibe.markdown.editor", "section.move.up").unwrap())
-    );
-    assert!(!s.focused());
 }
 #[test]
 fn alt_paths_disabled_and_shortcut_hints() {
@@ -270,14 +263,12 @@ fn m1_gallery_and_mode_hits() {
     let p = plan(24, Full, RulerMode::Off, 0, 0, false, false);
     let view = fixture(area, &p, &theme, &glyphs, Ru, KeyTipsMode::Tabs);
     let mut buf = Buffer::empty(area);
-    for key in [Char('а'), F(9)] {
-        press(&mut s, F(9));
-        press(&mut s, key);
-        view.draw(&mut s, &mut buf);
-        assert!(s.hits.iter().any(|(_, h)| *h == RibbonHit::Sub(0)));
-        for _ in 0..3 {
-            press(&mut s, Esc);
-        }
+    press(&mut s, F(9));
+    press(&mut s, Char('а'));
+    view.draw(&mut s, &mut buf);
+    assert!(s.hits.iter().any(|(_, h)| *h == RibbonHit::Sub(0)));
+    for _ in 0..3 {
+        press(&mut s, Esc);
     }
     for k in [F(9), Char('р'), Char('д')] {
         press(&mut s, k);
