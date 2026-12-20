@@ -39,7 +39,16 @@ fn full_thin_and_degraded_across_tiers() {
     let prefs = settings(dir.path());
     for tier in [Tier::T3, Tier::T1, Tier::T0] {
         let theme = Theme::new(PaletteName::RosePine, tier);
-        let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        let mut g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        if g.mono {
+            (
+                g.manual_wrap,
+                g.indent_level,
+                g.handle_left,
+                g.margin_left,
+                g.margin_right,
+            ) = ("!", "'", "[", ">", "<");
+        }
         for (w, h, mode) in [
             (120, 36, RulerMode::Full),
             (80, 24, RulerMode::Full),
@@ -66,7 +75,18 @@ fn full_thin_and_degraded_across_tiers() {
                 let hits = paint(&mut buf, p, mode, &state, g, &theme);
                 let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
                 assert!(
-                    row.contains(if focused { g.unlocked } else { g.locked }),
+                    row.contains(
+                        if g.mono
+                            && p.area.right() - p.page.right() < 3
+                            && p.page.right() - p.text.right() < 4
+                        {
+                            if focused { "_" } else { "=" }
+                        } else if focused {
+                            g.unlocked
+                        } else {
+                            g.locked
+                        }
+                    ),
                     "{row}"
                 );
                 if tier <= Tier::T1 {
@@ -220,7 +240,7 @@ fn margins_modal_lock_bounds_and_reference() {
     );
     let area = Rect::new(0, 0, 64, 24);
     let mut buf = Buffer::empty(area);
-    m.paint(
+    let layout = m.paint(
         area,
         UiLang::Ru,
         &Theme::new(PaletteName::RosePine, Tier::T3),
@@ -228,6 +248,11 @@ fn margins_modal_lock_bounds_and_reference() {
     );
     let text: String = buf.content.iter().map(|c| c.symbol()).collect();
     assert!(text.contains("78 (60)"), "{text}");
+    assert!(text.contains("Enter: применить") && text.contains("Esc: отмена"));
+    let button = layout.buttons[0];
+    let apply = &buf[(button.x, button.y)];
+    assert!(apply.modifier.contains(ratatui_core::style::Modifier::BOLD));
+    assert_eq!(apply.bg, buf[(layout.buttons[1].x, button.y)].bg);
     for key in [KeyCode::Left, KeyCode::Right] {
         for _ in 0..5 {
             for _ in 0..200 {
@@ -261,5 +286,108 @@ fn marker_suppresses_both_decade_digits() {
         paint(&mut buf, p, RulerMode::Full, &state, g, &theme);
         assert_eq!(buf[(p.text.x + col, 2)].symbol(), g.table_column);
         assert_eq!(buf[(p.text.x + 21 - col, 2)].symbol(), " ");
+    }
+}
+
+#[test]
+fn split_canvas_and_ruler_ink() {
+    for tier in [Tier::T3, Tier::T2] {
+        let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 201, 36));
+        let left = sheet::plan(Rect::new(0, 3, 100, 33), spec());
+        let right = sheet::plan(Rect::new(101, 3, 100, 33), spec());
+        let state = RulerState::new(draft(), true);
+        let hits = paint_split(&mut buf, left, right, RulerMode::Full, &state, g, &theme);
+        for x in 0..201 {
+            if ![left, right]
+                .iter()
+                .any(|p| (p.page.x..p.page.right()).contains(&x))
+            {
+                assert_eq!(Some(buf[(x, 2)].bg), theme.canvas().bg);
+            }
+        }
+        for p in [left, right] {
+            assert!(hits.contains(&(p.page.x, 2, LeftEdge)));
+            assert_eq!(buf[(p.page.right(), 2)].symbol(), g.locked);
+            assert_eq!(
+                Some(buf[(p.text.x, 2)].fg),
+                theme.chrome_muted_on(theme.page()).fg
+            );
+            for x in [
+                p.page.x,
+                p.text.x - 1,
+                p.text.x + 1,
+                p.text.x + 5,
+                p.text.right(),
+            ] {
+                assert_eq!(Some(buf[(x, 2)].fg), theme.page_mark().fg);
+            }
+        }
+    }
+}
+#[test]
+fn distinct_ascii_and_simple_rulers() {
+    for (tier, icons) in [(Tier::T0, IconSet::Full), (Tier::T3, IconSet::Simple)] {
+        let theme = Theme::new(PaletteName::RosePine, tier);
+        let g = ChromeGlyphs::for_config(tier, icons, false);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+        let p = sheet::plan(Rect::new(0, 3, 120, 33), spec());
+        let mut state = RulerState::new(draft(), false);
+        state.set_markers(vec![marker(Kind::ManualWrap, 2), marker(Kind::Indent, 3)]);
+        paint(&mut buf, p, RulerMode::Full, &state, g, &theme);
+        let row: String = (0..120).map(|x| buf[(x, 2)].symbol()).collect();
+        if g.mono {
+            assert!(row.is_ascii());
+            assert!(
+                row.contains("[-->0.!\x27.:") && row.contains("<--]"),
+                "{row}"
+            );
+        } else {
+            assert!(row.contains("├──│0·::·┬") && row.contains("│──┤"), "{row}");
+        }
+    }
+}
+#[test]
+fn narrow_lock_stays_on_page_and_thin_bars_are_paired() {
+    for tier in [Tier::T0, Tier::T3] {
+        let theme = Theme::new(PaletteName::RosePine, tier);
+        let g = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        for gutter in [0, 4] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, 64, 24));
+            let p = sheet::plan(
+                Rect::new(0, 3, 64, 21),
+                SheetSpec {
+                    gutter,
+                    fit_to_window: true,
+                    pad_right: 2,
+                    ..spec()
+                },
+            );
+            for locked in [true, false] {
+                paint(
+                    &mut buf,
+                    p,
+                    RulerMode::Thin,
+                    &RulerState::new(draft(), locked),
+                    g,
+                    &theme,
+                );
+                let last = &buf[(63, 3)];
+                assert_eq!(
+                    last.symbol(),
+                    match (g.mono, locked) {
+                        (true, true) => "=",
+                        (true, false) => "_",
+                        (false, true) => g.locked,
+                        _ => g.unlocked,
+                    }
+                );
+                if !g.mono {
+                    assert_eq!(Some(last.bg), theme.page().bg);
+                }
+                assert_eq!(buf[(p.text.right(), 3)].symbol() == " ", gutter != 0);
+            }
+        }
     }
 }

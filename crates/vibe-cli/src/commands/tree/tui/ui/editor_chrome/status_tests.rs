@@ -66,6 +66,10 @@ fn theme(tier: Tier) -> Theme {
 }
 fn state() -> StatusBar<'static> {
     StatusBar {
+        read_only: false,
+        file_name: None,
+        dirty: false,
+        ribbon_hidden: false,
         mode: StatusBarMode::Word,
         lang: UiLang::Ru,
         glyphs: ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false),
@@ -115,7 +119,7 @@ fn exact_degradation_order() {
         (61, 5),
     ] {
         let (row, _) = render(width, &state(), true);
-        for (i, label) in ["━━●━━", "UTF-8", "Чтение", "Заголовок", "Строка"]
+        for (i, label) in ["━●━━━", "UTF-8", "Чтение", "Заголовок", "Строка"]
             .iter()
             .enumerate()
         {
@@ -151,7 +155,7 @@ fn quiet_flags_and_source() {
     s.unlocked = false;
     s.selected_words = Some(45);
     let (row, plan) = render(80, &s, false);
-    assert_eq!(row.trim_end_matches("Rust").trim(), "3:12 · Слов: 45 из 98");
+    assert_eq!(row.trim_end_matches("Rust").trim(), "3:12");
     assert_eq!(plan.hit_test(83, 7), Some(Target::CustomAction("language")));
     s.unlocked = true;
     s.no_wrap = true;
@@ -181,7 +185,7 @@ fn overrides_hide_hits() {
     for (hint, notice, expected) in [
         (None, None, "U+00A0 неразрывный пробел"),
         (Some("Жирный · Ctrl+B"), None, "Жирный · Ctrl+B"),
-        (Some("Ширина"), Some("Сохранено"), "Сохранено"),
+        (Some("Ширина"), Some("Сохранено"), "Ширина"),
     ] {
         s.chrome_hint = hint;
         s.transient_notice = notice;
@@ -199,7 +203,7 @@ fn hit_rects_match_cells_and_lock() {
         ("Слов: 98", Target::Stats),
         ("Живой", Target::SelectMode(1)),
         ("◂", Target::WidthMinus),
-        ("━━●━━", Target::WidthSlider),
+        ("━●━━━", Target::WidthSlider),
         ("▸", Target::WidthPlus),
     ] {
         let x = 4 + row[..row.find(needle).unwrap()].width() as u16;
@@ -245,13 +249,24 @@ fn m1_dialogs() {
             let stats = StatsModal(DocumentStats::compute("Привет мир", Some("мир")));
             let layout = stats.draw(area, UiLang::Ru, &t, &mut buf);
             assert_eq!(layout.buttons.len(), 1);
+            let button = layout.buttons[0];
+            assert!(
+                (button.x..button.right()).all(|x| buf[(x, button.y - 1)].symbol() == " "),
+                "{}",
+                text(&buf)
+            );
             let screen = text(&buf);
             for label in [
                 "Статистика",
+                "Слов: 2",
+                "Знаков с пробелами: 10",
+                "Знаков без пробелов: 9",
+                "Абзацев: 1",
+                "Строк: 1",
                 "Слова в выделении",
                 "Время чтения",
                 "1 мин",
-                "Закрыть",
+                "Готово",
             ] {
                 assert!(screen.contains(label), "{screen}");
             }
@@ -273,7 +288,7 @@ fn m1_dialogs() {
                 "UTF-8",
                 "CRLF",
                 "1234",
-                "Закрыть",
+                "Готово",
             ] {
                 assert!(screen.contains(label), "{screen}");
             }
@@ -324,7 +339,11 @@ fn expanded_mode_is_distinct_at_every_tier() {
                 0,
             )]
         };
-        assert_ne!(cell(1).style(), cell(0).style(), "{tier:?}");
+        if tier != Tier::T0 {
+            assert_ne!(cell(1).style(), cell(0).style(), "{tier:?}");
+        } else {
+            assert!(!cell(1).modifier.contains(Modifier::REVERSED));
+        }
         if tier == Tier::T0 {
             assert!(text(&buf).contains("[Живой]"));
         }
@@ -335,5 +354,55 @@ fn expanded_mode_is_distinct_at_every_tier() {
                     .contains(Modifier::BOLD | Modifier::UNDERLINED)
             );
         }
+    }
+}
+
+#[test]
+fn status_prefix_survives_notices_and_truncation() {
+    let mut s = state();
+    s.ribbon_hidden = true;
+    s.file_name = Some("guide.md".into());
+    assert!(render(80, &s, true).0.starts_with("guide.md · "));
+    s.dirty = true;
+    s.read_only = true;
+    assert!(
+        render(80, &s, true)
+            .0
+            .starts_with("guide.md ● · только чтение · ")
+    );
+    s.file_name = Some("界".repeat(80));
+    s.chrome_hint = Some("hint");
+    for w in 16..80 {
+        let row = render(w, &s, true).0;
+        assert!(row.contains("●") && row.contains("только чтение"), "{row}");
+    }
+    s.glyphs = ChromeGlyphs::for_config(Tier::T0, IconSet::Full, false);
+    s.file_name = Some("guide.md".into());
+    s.chrome_hint = None;
+    s.show_all = true;
+    let row = render(180, &s, true).0;
+    assert!(row.starts_with("guide.md * · только чтение") && row.contains("$ знаки"));
+    s.lang = UiLang::En;
+    let row = render(180, &s, true).0;
+    assert!(row.contains("read-only") && row.contains("$ marks"));
+}
+#[test]
+fn proportional_thumb_and_code_metadata() {
+    let mut s = state();
+    for (w, rail) in [
+        (40, "●━━━━"),
+        (78, "━●━━━"),
+        (100, "━━●━━"),
+        (130, "━━━●━"),
+        (160, "━━━━●"),
+    ] {
+        s.width = w;
+        let row = render(180, &s, false).0;
+        assert!(
+            row.contains(rail)
+                && row.contains("Строка 3, столбец 12 · Rust · UTF-8 · LF · пробелы: 4")
+                && !row.contains("Слов"),
+            "{row}"
+        );
     }
 }

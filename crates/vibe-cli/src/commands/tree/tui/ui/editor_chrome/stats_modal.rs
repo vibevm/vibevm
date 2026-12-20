@@ -66,17 +66,17 @@ impl StatsModal {
     pub fn draw(&self, area: Rect, lang: UiLang, theme: &Theme, buf: &mut Buffer) -> ModalLayout {
         let s = self.0;
         let mut rows = vec![
-            (lang.tr("Words", "Слова"), s.words.to_string()),
+            (lang.tr("Words", "Слов"), s.words.to_string()),
             (
-                lang.tr("Characters with spaces", "Знаки с пробелами"),
+                lang.tr("Characters with spaces", "Знаков с пробелами"),
                 s.chars_with_spaces.to_string(),
             ),
             (
-                lang.tr("Characters without spaces", "Знаки без пробелов"),
+                lang.tr("Characters without spaces", "Знаков без пробелов"),
                 s.chars_without_spaces.to_string(),
             ),
-            (lang.tr("Paragraphs", "Абзацы"), s.paragraphs.to_string()),
-            (lang.tr("Lines", "Строки"), s.lines.to_string()),
+            (lang.tr("Paragraphs", "Абзацев"), s.paragraphs.to_string()),
+            (lang.tr("Lines", "Строк"), s.lines.to_string()),
         ];
         if let Some(selected) = s.selected_words {
             rows.push((
@@ -114,8 +114,8 @@ impl FileInfoModal<'_> {
             (lang.tr("Encoding", "Кодировка"), self.encoding.to_owned()),
             (lang.tr("Line endings", "Конец строки"), self.eol.to_owned()),
             (lang.tr("Bytes", "Байт"), self.byte_size.to_string()),
-            (lang.tr("Lines", "Строки"), self.lines.to_string()),
-            (lang.tr("Words", "Слова"), self.words.to_string()),
+            (lang.tr("Lines", "Строк"), self.lines.to_string()),
+            (lang.tr("Words", "Слов"), self.words.to_string()),
         ];
         paint(
             area,
@@ -148,9 +148,10 @@ fn paint(
         blocks: lines
             .iter()
             .map(|line| ModalBlock::Paragraph(line))
+            .chain([ModalBlock::Paragraph(" ")])
             .collect(),
         buttons: vec![ModalButton {
-            label: lang.tr("Close", "Закрыть"),
+            label: lang.tr("Done", "Готово"),
             destructive: false,
             enabled: true,
         }],

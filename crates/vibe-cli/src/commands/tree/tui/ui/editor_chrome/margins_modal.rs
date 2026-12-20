@@ -111,8 +111,8 @@ impl MarginsModal {
                 ModalBlock::Note(l.tr("Tab: field · ←/→: adjust", "Tab: поле · ←/→: изменить")),
             ],
             buttons: [
-                l.tr("Enter: Apply", "Enter: Применить"),
-                l.tr("Esc: Cancel", "Esc: Отмена"),
+                l.tr("Enter: apply", "Enter: применить"),
+                l.tr("Esc: cancel", "Esc: отмена"),
             ]
             .into_iter()
             .map(|label| ModalButton {
@@ -121,11 +121,18 @@ impl MarginsModal {
                 enabled: true,
             })
             .collect(),
-            focused_button: 0,
+            focused_button: usize::MAX,
             max_width: 66,
             max_height: 20,
             hint_entries: vec![],
         };
-        Modal::paint(area, &spec, theme, buf)
+        let layout = Modal::paint(area, &spec, theme, buf);
+        if let Some(&button) = layout.buttons.first() {
+            buf.set_style(
+                button,
+                ratatui_core::style::Style::new().add_modifier(ratatui_core::style::Modifier::BOLD),
+            );
+        }
+        layout
     }
 }

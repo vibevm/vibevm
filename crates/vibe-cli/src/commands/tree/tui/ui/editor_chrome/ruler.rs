@@ -402,13 +402,35 @@ fn margin_index(h: Handle) -> usize {
     }
 }
 
+pub(crate) fn paint_split(
+    buf: &mut Buffer,
+    left: SheetPlan,
+    right: SheetPlan,
+    mode: RulerMode,
+    state: &RulerState,
+    g: ChromeGlyphs,
+    theme: &Theme,
+) -> Vec<(u16, u16, Handle)> {
+    let mut hits = paint(buf, left, mode, state, g, theme);
+    if left.area.right() < right.area.x
+        && let Some(&(_, y, _)) = hits.first()
+    {
+        for x in left.area.right().max(buf.area.x)..right.area.x.min(buf.area.right()) {
+            buf[(x, y)].reset();
+            buf[(x, y)].set_style(theme.canvas());
+        }
+    }
+    hits.extend(paint(buf, right, mode, state, g, theme));
+    hits
+}
+
 /// The full band immediately precedes the page; thin uses its last top-padding row.
 pub(crate) fn paint(
     buf: &mut Buffer,
     plan: SheetPlan,
     mode: RulerMode,
     state: &RulerState,
-    g: ChromeGlyphs,
+    mut g: ChromeGlyphs,
     theme: &Theme,
 ) -> Vec<(u16, u16, Handle)> {
     let mut hits = vec![];
@@ -426,8 +448,27 @@ pub(crate) fn paint(
     }
     let p = plan.page;
     let t = plan.text;
-    let track = theme.editor_text_on(theme.page());
-    let body = theme.editor_text_on(theme.ribbon_body());
+    let simple = !g.mono && g.tick == "|" && g.edge_left == "├";
+    let mut fill = " ";
+    if g.mono {
+        (g.tick, g.margin_left, g.margin_right) = (":", ">", "<");
+        (g.handle_left, g.handle_right) = ("[", "]");
+        (g.manual_wrap, g.indent_level, fill) = ("!", "'", "-");
+    } else if simple {
+        (g.tick, g.margin_left, g.margin_right) = ("┬", "│", "│");
+        (g.manual_wrap, g.indent_level, fill) = (":", ":", "─");
+        (g.handle_left, g.handle_right) = (g.edge_left, g.edge_right);
+    }
+    let track = if g.mono {
+        theme.page()
+    } else {
+        theme.page().patch(theme.page_mark())
+    };
+    for x in plan.area.x.max(buf.area.x)..plan.area.right().min(buf.area.right()) {
+        let cell = &mut buf[(x, y)];
+        cell.reset();
+        cell.set_style(theme.canvas());
+    }
     let mut put = |x: u16, s: &str, style, h: Option<Handle>| {
         if x < buf.area.x || x >= buf.area.right() {
             return;
@@ -450,9 +491,10 @@ pub(crate) fn paint(
     let active = full || state.focus.is_some();
     for x in p.x..p.right() {
         let in_text = t.x <= x && x < t.right();
-        put(x, " ", if full && !in_text { body } else { track }, None);
+        put(x, if active && !in_text { fill } else { " " }, track, None);
     }
     if active {
+        let minor = if g.mono { "." } else { g.space };
         let mut markers = Vec::new();
         let mut n = 0;
         for m in &state.markers {
@@ -485,19 +527,13 @@ pub(crate) fn paint(
                         .iter()
                         .any(|(col, _, _)| (i..i + n.len() as u16).contains(col))
                 {
-                    put(t.x + i, &n, track, None);
+                    put(t.x + i, &n, theme.chrome_muted_on(theme.page()), None);
                 }
                 i += n.len() as u16;
             } else {
                 put(
                     t.x + i,
-                    if i % 5 == 0 {
-                        g.tick
-                    } else if g.mono {
-                        "."
-                    } else {
-                        g.space
-                    },
+                    if i % 5 == 0 { g.tick } else { minor },
                     track,
                     None,
                 );
@@ -508,48 +544,39 @@ pub(crate) fn paint(
             put(t.x + col, s, track, h);
         }
     }
+    let edges = if state.locked {
+        [g.edge_left, g.edge_right]
+    } else {
+        [g.handle_left, g.handle_right]
+    };
     for (x, h, s) in [
-        (
-            p.x,
-            LeftEdge,
-            if state.locked {
-                g.edge_left
-            } else {
-                g.handle_left
-            },
-        ),
-        (
-            p.right() - 1,
-            RightEdge,
-            if state.locked {
-                g.edge_right
-            } else {
-                g.handle_right
-            },
-        ),
+        (p.x, LeftEdge, edges[0]),
+        (p.right() - 1, RightEdge, edges[1]),
     ] {
         if full || state.focus == Some(h) {
-            put(x, s, body, Some(h));
+            put(x, s, track, Some(h));
         }
     }
-    let style = if full { body } else { track };
-    if plan.pad_left > 0 {
-        put(t.x - 1, g.margin_left, style, Some(LeftMargin));
+    if plan.pad_left > 0 && (active || plan.pad_right > 0) {
+        put(t.x - 1, g.margin_left, track, Some(LeftMargin));
     }
-    if plan.pad_right > 0 {
-        put(t.right(), g.margin_right, style, Some(RightMargin));
+    if plan.pad_right > 0 && (active || plan.pad_left > 0) {
+        put(t.right(), g.margin_right, track, Some(RightMargin));
     }
     let lock = if state.locked { g.locked } else { g.unlocked };
     let len = lock.chars().count() as u16;
-    let x = if plan.area.right() - p.right() >= len {
-        p.right()
-    } else if p.x - plan.area.x >= len {
-        p.x - len
-    } else {
-        plan.area.x
-    };
-    if plan.area.width >= len && (full || x + len <= t.x || x >= t.right()) {
-        put(x, lock, theme.editor_text_on(theme.canvas()), None);
+    if plan.area.right().saturating_sub(p.right()) >= len {
+        put(p.right(), lock, theme.editor_text_on(theme.canvas()), None);
+    } else if p.width > 1 {
+        let room = p.right().saturating_sub(t.right()).saturating_sub(1);
+        let compact = if state.locked { "=" } else { "_" };
+        let (label, width) = if len > 1 && room < len {
+            (compact, 1)
+        } else {
+            (lock, len)
+        };
+        let end = p.right() - u16::from(full && room > width);
+        put(end - width, label, theme.editor_text_on(theme.page()), None);
     }
     if !full {
         hits.extend([(p.x, y, LeftEdge), (p.right() - 1, y, RightEdge)]);

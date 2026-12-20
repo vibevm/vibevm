@@ -206,6 +206,10 @@ impl EditorShell {
             status_bar::draw_status_bar(
                 row(1 + u16::from(plan.keybar)),
                 &StatusBar {
+                    read_only: false,
+                    file_name: None,
+                    dirty: false,
+                    ribbon_hidden: false,
                     mode: s.status_bar,
                     lang,
                     glyphs: g,

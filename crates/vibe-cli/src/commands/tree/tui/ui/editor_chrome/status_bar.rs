@@ -47,6 +47,10 @@ impl StatusHitPlan {
 /// One-based position and optional (current, total) heading from the editor's
 /// cached outline. Notices are supplied only for the event that raised them.
 pub(crate) struct StatusBar<'a> {
+    pub read_only: bool,
+    pub file_name: Option<String>,
+    pub dirty: bool,
+    pub ribbon_hidden: bool,
     pub mode: StatusBarMode,
     pub lang: UiLang,
     pub glyphs: ChromeGlyphs,
@@ -134,8 +138,57 @@ impl Run {
 }
 
 impl StatusBar<'_> {
+    // Reserve the dirty indicator and reading flag even during notices.
+    fn prefix(&self, available: usize) -> String {
+        use unicode_segmentation::UnicodeSegmentation;
+        let dirty = self.ribbon_hidden && self.dirty;
+        let mark = if self.glyphs.mono { "*" } else { "●" };
+        let flag = if self.read_only {
+            self.lang.tr("read-only", "только чтение")
+        } else {
+            ""
+        };
+        let mut prefix = String::new();
+        if self.ribbon_hidden
+            && let Some(name) = &self.file_name
+        {
+            let budget = available.saturating_sub(
+                flag.width()
+                    + usize::from(dirty) * 2
+                    + usize::from(self.read_only) * 3
+                    + 3
+                    + (available / 2).min(24),
+            );
+            for ch in name.graphemes(true) {
+                if prefix.width() + ch.width() > budget {
+                    break;
+                }
+                prefix.push_str(ch);
+            }
+        }
+        if dirty {
+            if !prefix.is_empty() {
+                prefix.push(' ');
+            }
+            prefix.push_str(mark);
+        }
+        if self.read_only {
+            if !prefix.is_empty() {
+                prefix.push_str(if prefix.width() + 3 + flag.width() <= available {
+                    " · "
+                } else {
+                    " "
+                });
+            }
+            prefix.push_str(flag);
+        }
+        if !prefix.is_empty() && prefix.width() + 3 <= available {
+            prefix.push_str(" · ");
+        }
+        prefix
+    }
     fn message(&self, tier: Tier) -> Option<String> {
-        if let Some(text) = self.transient_notice.or(self.chrome_hint) {
+        if let Some(text) = self.chrome_hint.or(self.transient_notice) {
             return Some(text.into());
         }
         let ch = self.char_under_caret?;
@@ -143,7 +196,13 @@ impl StatusBar<'_> {
             .then(|| describe_char_for_status(ch, self.lang))
     }
 
-    fn left(&self, stage: Option<DropAt>, tight: bool, available: usize) -> Run {
+    fn left(
+        &self,
+        stage: Option<DropAt>,
+        tight: bool,
+        available: usize,
+        source: Option<&[StatusSegment]>,
+    ) -> Run {
         let mut out = Run::default();
         let l = self.lang;
         let quiet = self.mode == StatusBarMode::Quiet;
@@ -154,7 +213,8 @@ impl StatusBar<'_> {
         } else {
             " · "
         };
-        if !quiet
+        if source.is_none()
+            && !quiet
             && stage < Some(DropAt::Section)
             && let Some((n, m)) = self.heading
             && m > 0
@@ -180,15 +240,17 @@ impl StatusBar<'_> {
             )
         };
         out.segment(sep, position, Some(Target::GotoLine));
-        let selected = self
-            .selected_words
-            .map(|n| format!("{n} {} ", l.tr("of", "из")))
-            .unwrap_or_default();
-        out.segment(
-            sep,
-            format!("{}: {selected}{}", l.tr("Words", "Слов"), self.words),
-            Some(Target::Stats),
-        );
+        if source.is_none() {
+            let selected = self
+                .selected_words
+                .map(|n| format!("{n} {} ", l.tr("of", "из")))
+                .unwrap_or_default();
+            out.segment(
+                sep,
+                format!("{}: {selected}{}", l.tr("Words", "Слов"), self.words),
+                Some(Target::Stats),
+            );
+        }
         if !quiet {
             if let Some((units, limit, count)) = self.telegram {
                 let meter = if tight {
@@ -202,21 +264,38 @@ impl StatusBar<'_> {
                 out.segment(sep, meter, None);
             }
             if stage < Some(DropAt::Encoding) {
+                if let Some(language) = source.and_then(|items| items.first()) {
+                    out.segment(
+                        sep,
+                        &language.label,
+                        language.action.map(Target::CustomAction),
+                    );
+                }
                 out.segment(sep, format!("{}{sep}{}", self.encoding, self.eol), None);
+                if let Some(items) = source {
+                    for s in items.iter().skip(1) {
+                        out.segment(
+                            sep,
+                            s.label.to_lowercase(),
+                            s.action.map(Target::CustomAction),
+                        );
+                    }
+                }
             }
         }
         let nowrap = l.tr("no wrap", "без переноса");
         let unlocked = l.tr("unlocked", "замок открыт");
-        let flags = usize::from(self.show_all) * 6
+        let marks = if self.glyphs.mono {
+            l.tr("$ marks", "$ знаки").to_owned()
+        } else {
+            format!("{} {}", self.glyphs.paragraph, l.tr("all", "все"))
+        };
+        let flags = usize::from(self.show_all) * (marks.width() + 1)
             + usize::from(self.no_wrap) * (nowrap.width() + 1)
             + usize::from(self.unlocked) * (unlocked.width() + 1);
         let abbreviate = tight && out.width() + flags > available;
         if self.show_all {
-            out.segment(
-                sep,
-                format!("{} {}", self.glyphs.paragraph, l.tr("all", "все")),
-                None,
-            );
+            out.segment(sep, marks, None);
         }
         if self.no_wrap {
             out.segment(
@@ -257,7 +336,9 @@ impl StatusBar<'_> {
             if s.order == DropAt::Modes {
                 if compact {
                     if let Some(active) = &s.compact {
-                        let label = if quiet {
+                        let label = if g.mono {
+                            format!("[{active}]")
+                        } else if quiet {
                             active.clone()
                         } else {
                             format!("{active} {}", g.list)
@@ -315,9 +396,14 @@ impl StatusBar<'_> {
             out.segment("  ", g.left, arrow(Target::WidthMinus));
             out.add(" ", None);
             if stage.is_none() {
-                let rail = g.slider.repeat(2);
+                let thumb = usize::from((self.width.clamp(40, 160) - 40 + 15) / 30);
                 out.add(
-                    format!("{rail}{}{rail}", g.thumb),
+                    format!(
+                        "{}{}{}",
+                        g.slider.repeat(thumb),
+                        g.thumb,
+                        g.slider.repeat(4 - thumb)
+                    ),
                     Some(Target::WidthSlider),
                 );
             } else {
@@ -356,7 +442,7 @@ pub(crate) fn draw_status_bar(
     };
     let ink = theme.editor_text_on(surface);
     let selected = match theme.tier() {
-        Tier::T0 => ink.add_modifier(Modifier::REVERSED),
+        Tier::T0 => ink,
         Tier::T1 => ink.add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
         _ => theme.ribbon_active_tab_style(),
     };
@@ -364,12 +450,20 @@ pub(crate) fn draw_status_bar(
         buf[(x, area.y)].reset();
         buf[(x, area.y)].set_style(surface);
     }
+    let prefix = state.prefix(usize::from(area.width));
+    let (start, _) = buf.set_stringn(area.x, area.y, prefix, usize::from(area.width), ink);
+    area.width = area.right() - start;
+    area.x = start;
+    if area.is_empty() {
+        return plan;
+    }
     let available = usize::from(area.width);
     if let Some(message) = state.message(theme.tier()) {
         buf.set_stringn(area.x, area.y, message, available, ink);
         return plan;
     }
     let segments = contribution.status_segments();
+    let source = (!contribution.prose()).then_some(segments.as_slice());
     for stage in [
         None,
         Some(DropAt::Width),
@@ -378,16 +472,24 @@ pub(crate) fn draw_status_bar(
         Some(DropAt::Section),
         Some(DropAt::Position),
     ] {
-        let mut right = state.right(stage, &segments, false);
+        let right_segments = if state.mode == StatusBarMode::Word
+            && source.is_some()
+            && stage < Some(DropAt::Encoding)
+        {
+            &[][..]
+        } else {
+            &segments
+        };
+        let mut right = state.right(stage, right_segments, false);
         let gap = usize::from(!right.0.is_empty());
-        let mut left = state.left(stage, false, available);
+        let mut left = state.left(stage, false, available, source);
         if left.width() + gap + right.width() > available {
             if state.mode != StatusBarMode::Quiet && stage != Some(DropAt::Position) {
                 continue;
             }
-            left = state.left(stage, true, available);
+            left = state.left(stage, true, available, source);
             if left.width() + gap + right.width() > available {
-                right = state.right(stage, &segments, true);
+                right = state.right(stage, right_segments, true);
             }
         }
         if left.width() + gap + right.width() <= available {
