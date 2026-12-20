@@ -111,9 +111,15 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             _ => {}
         }
     }
+    let git_mode = |s: &PrefsApp| s.form.as_ref()?.saved_git_mode().map(str::to_owned);
+    let previous_mode = git_mode(settings);
     let dirty = settings.has_unsaved_changes();
     let result = tui::input::handle(event, settings)?;
     let saved = dirty && !settings.has_unsaved_changes();
+    // Clearing a repository override applies immediately, without a dirty draft.
+    if previous_mode.is_some() && (saved || previous_mode != git_mode(settings)) {
+        app.commit.refresh_settings();
+    }
     app.lang = settings.lang;
     let sync_theme = |theme: &mut Theme| {
         let desired = &settings.theme;

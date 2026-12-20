@@ -260,6 +260,15 @@ impl CommitScreenState {
         self.refresh_overlay();
     }
     fn change_at(&mut self, key: K, selector: bool, lang: UiLang) {
+        // A delayed diff must not turn a mark into an index edit (or vice versa).
+        if key == K::Char(' ')
+            && self
+                .diff_key
+                .as_ref()
+                .is_some_and(|k| (k.pair == DiffPair::HeadDisk) == self.staging())
+        {
+            return;
+        }
         let row = self.diff.as_ref().unwrap().view.borrow().cursor;
         let items = self.items(row, false);
         let Some(&first) = items.first() else {

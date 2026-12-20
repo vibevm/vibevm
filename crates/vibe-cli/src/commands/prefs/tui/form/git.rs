@@ -128,6 +128,10 @@ impl Form {
             self.refresh_git();
         }
     }
+    pub(crate) fn saved_git_mode(&self) -> Option<&str> {
+        self.git.as_ref()?;
+        self.fields.first()?.baseline.as_str()
+    }
     pub(super) fn refresh_git(&mut self) {
         let g = self.git.as_mut().unwrap();
         match g.resolve(&self.paths.l1) {

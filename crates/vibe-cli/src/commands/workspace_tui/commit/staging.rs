@@ -215,6 +215,11 @@ impl CommitScreenState {
         self.busy_since = Some(std::time::Instant::now());
         self.enqueue(cmd);
     }
+    pub(in crate::commands::workspace_tui) fn refresh_settings(&mut self) {
+        if let Some(root) = self.root.clone() {
+            self.activate(root);
+        }
+    }
     pub(super) fn stage_all(&mut self, reverse: bool, selector: bool, l: UiLang) {
         let Some(s) = &self.snapshot else {
             return;

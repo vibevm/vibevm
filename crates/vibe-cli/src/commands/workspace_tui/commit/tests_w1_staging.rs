@@ -195,6 +195,55 @@ fn hunk_and_expanded_line_use_one_based_coordinates() {
     assert_eq!(git(root, &["show", ":a.txt"]), "base");
 }
 #[test]
+fn rebound_actions_follow_mode_and_focus() {
+    use super::super::actions_catalog::WorkspaceActionBundle;
+    use ratatui_crossterm::crossterm::event::KeyEvent;
+    use vibe_actions::{ActionAddr, Key, KeymapOverlay};
+    let dir = staged();
+    let (mut s, rx) = harness(dir.path());
+    let bundle = WorkspaceActionBundle::build();
+    let defaults = &bundle.keymap;
+    for (group, action, focus, old) in [
+        ("vibe.commit", "stage", CommitFocus::Tree, ' '),
+        ("vibe.commit", "stage.all", CommitFocus::Tree, 'a'),
+        ("vibe.commit", "unstage.all", CommitFocus::Tree, 'n'),
+        ("vibe.commit.diff", "stage", CommitFocus::Diff, ' '),
+    ] {
+        let mut overlay = KeymapOverlay::default();
+        overlay
+            .replace_primary(
+                defaults,
+                &bundle.registry,
+                &ActionAddr::new(group, action).unwrap(),
+                Key::parse("F12").unwrap(),
+                true,
+            )
+            .unwrap();
+        s.set_keymap(defaults, &overlay.apply(defaults, &bundle.registry));
+        for mode in [CommitMode::Staging, CommitMode::Changelists] {
+            s.snapshot.as_mut().unwrap().mode = mode;
+            for current in [CommitFocus::Tree, CommitFocus::Diff] {
+                s.focus = current;
+                let active = mode == CommitMode::Staging && current == focus;
+                let translate = |code| s.translate(KeyEvent::new(code, M::NONE)).map(|k| k.code);
+                assert_eq!(
+                    translate(K::F(12)) == Some(K::Char(old)),
+                    active,
+                    "{action}"
+                );
+                assert_eq!(translate(K::Char(old)).is_none(), active, "{action}");
+            }
+        }
+    }
+    s.focus = CommitFocus::Tree;
+    vibe_wt::config::clear_git_settings(&dir.path().join(".git")).unwrap();
+    s.refresh_settings();
+    drain(&mut s, &rx);
+    assert!(s.staging());
+    hit(&mut s, K::Insert);
+    assert!(rx.try_recv().is_err());
+}
+#[test]
 fn bulk_confirm_cancel_and_apply() {
     let dir = staged();
     let (mut s, rx) = harness(dir.path());

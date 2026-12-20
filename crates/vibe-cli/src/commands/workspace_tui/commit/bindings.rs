@@ -63,7 +63,7 @@ impl CommitScreenState {
                 diff && self.preview.is_none()
                     && match a.name() {
                         "stage" => staging,
-                        "mark" | "stage.toggle" => !staging,
+                        "mark" => !staging,
                         _ => true,
                     }
             }
@@ -74,8 +74,10 @@ impl CommitScreenState {
                 "file.next" | "file.prev" => diff || tree,
                 "secrets" => diff,
                 "stage" => tree && !fold && staging,
-                "check" | "mark" => tree && !fold && !staging,
-                "mode" | "mode.switch" => true,
+                "mark" => tree && !fold && !staging,
+                "stage.all" | "unstage.all" => tree && staging,
+                "all" | "clear" => tree && !staging,
+                "mode.switch" => true,
                 "resolve" => tree && !shelf,
                 _ => tree,
             },
@@ -130,12 +132,7 @@ impl CommitScreenState {
                 "Shift+U",
                 l.tr("revert lines", "откатить строки"),
             ),
-            (
-                "vibe.commit.diff",
-                "stage.toggle",
-                "Space",
-                l.tr("select", "выбор"),
-            ),
+            ("vibe.commit.diff", "mark", "Space", l.tr("select", "выбор")),
             ("vibe.diff", "mode.toggle", "v", l.tr("view", "вид")),
         ]
         .into_iter()
@@ -161,8 +158,9 @@ impl CommitScreenState {
                     "Ctrl+Z" if self.focus != CommitFocus::Message => self.shortcut("undo", token),
                     "F8" => self.shortcut("rollback", token),
                     "Space" | "Пробел" => {
-                        self.shortcut(if self.staging() { "stage" } else { "check" }, token)
+                        self.shortcut(if self.staging() { "stage" } else { "mark" }, token)
                     }
+                    "Alt+I" => self.shortcut("mode.switch", token),
                     "Ctrl+K" => self.shortcut("message", token),
                     "g" => self.shortcut("group", token),
                     "F2" => self.shortcut("menu", token),

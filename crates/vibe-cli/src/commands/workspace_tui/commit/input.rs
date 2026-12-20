@@ -109,6 +109,10 @@ impl CommitScreenState {
         let translated = if self.preview_focused() {
             self.keys.event(*key, |a| {
                 matches!(a.group(), "vibe.diff" | "vibe.commit.diff" | "vibe.commit")
+                    && !matches!(
+                        a.name(),
+                        "stage" | "mark" | "stage.all" | "unstage.all" | "all" | "clear"
+                    )
             })
         } else {
             self.translate(*key)
@@ -369,7 +373,8 @@ impl CommitScreenState {
             K::Enter if row.is_some_and(|r| r.category == 0 && r.path.is_some()) => {
                 self.focus = CommitFocus::Diff
             }
-            K::Char(' ') | K::Insert if self.staging() => {
+            K::Insert if self.staging() => return CommitAction::Handled,
+            K::Char(' ') if self.staging() => {
                 if let Some(r) = row {
                     self.stage_row(r, selector, lang);
                 }
