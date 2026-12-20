@@ -145,6 +145,9 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
             if y >= text.bottom() {
                 break;
             }
+            if sub == 0 && w.page.enabled {
+                w.first_rows.push((y, index));
+            }
             if gutter > 0 {
                 let style = w
                     .gutter

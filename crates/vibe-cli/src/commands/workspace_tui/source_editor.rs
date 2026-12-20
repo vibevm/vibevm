@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::{Buffer, EditorPrefs, Rect, Theme, UiLang};
+use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use crate::commands::tree::tui::{
     settings::ui_prefs::{MinimapStylePref, MinimapWidthPref},
     ui::editor::*,
@@ -55,6 +56,7 @@ pub(super) enum SourceOverlay {
 pub(super) struct SourceEditor {
     pub(super) widget: TextEditorWidget,
     pub(super) zen: bool,
+    pub(super) live_changes: Option<Arc<dyn ChangeProvider>>,
     title: String,
     pub(super) lang: UiLang,
     prefs: EditorPrefs,
@@ -140,6 +142,7 @@ impl SourceEditor {
         }
         let mut ed = Self {
             zen: false,
+            live_changes: None,
             widget,
             title,
             lang,

@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::file_edit_prompt::{self, encode_notice};
 use super::source_editor::{SourceEditor, SourceEditorOutcome as Outcome};
@@ -10,6 +11,9 @@ use crate::commands::tree::tui::ui::{
     editor::{EditorPosition, EncodeError, EncodingInfo, Eol, NavLocation, encoding},
     editor_chrome::stats_modal::DocumentStats,
 };
+mod git_changes;
+#[cfg(test)]
+mod git_changes_tests;
 pub(super) mod history;
 mod markdown_keys;
 mod word;
@@ -109,7 +113,7 @@ impl FileEditSession {
             String::new()
         };
         shell.set_notice(notice);
-        Ok(Self {
+        let mut session = Self {
             editor,
             path,
             origin,
@@ -124,7 +128,20 @@ impl FileEditSession {
             test_paths: None,
             prompt: None,
             buttons: Default::default(),
-        })
+        };
+        session.refresh_git_changes();
+        Ok(session)
+    }
+    pub(crate) fn refresh_git_changes(&mut self) {
+        use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
+        let wide = self.shell.prefs.shell.ambiguous_width == AmbiguousWidth::Wide;
+        let changes: Option<std::sync::Arc<dyn ChangeProvider>> =
+            git_changes::LiveGitChanges::load(&self.path, wide)
+                .map(|c| std::sync::Arc::new(c) as _);
+        match &mut self.editor {
+            Markdown(e) => e.set_live_changes(changes),
+            Source(e) => e.live_changes = changes,
+        }
     }
     fn save(&mut self, busy: bool, sink: &dyn HistorySink, lang: UiLang) -> Result<()> {
         ensure!(!busy, "Worktree operation in progress; save refused");
@@ -162,6 +179,7 @@ impl FileEditSession {
             Markdown(e) => e.mark_saved(),
             Source(e) => e.mark_saved(),
         }
+        self.refresh_git_changes();
         Ok(())
     }
     fn input(&mut self, e: &Event, theme: &Theme, map: &vibe_actions::Keymap) -> Outcome {

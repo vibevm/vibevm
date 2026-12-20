@@ -10,6 +10,7 @@ use super::super::{
     },
 };
 use super::{EditorWidthMode, KeyCode, KeyEvent, KeyModifiers, MarkdownEditor, PreviewMode};
+use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use crate::commands::{
     tree::tui::{
         settings::page_prefs::{PagePrefs, SpecialChars},
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub(super) struct Page {
+    live_changes: Option<std::sync::Arc<dyn ChangeProvider>>,
     enabled: bool,
     pub prefs: PagePrefs,
     configured: SpecialChars,
@@ -38,6 +40,7 @@ pub(super) struct Page {
 impl Clone for Page {
     fn clone(&self) -> Self {
         Self {
+            live_changes: self.live_changes.clone(),
             enabled: self.enabled,
             prefs: self.prefs,
             configured: self.configured,
@@ -73,6 +76,9 @@ impl Page {
     }
 }
 impl MarkdownEditor {
+    pub(crate) fn set_live_changes(&mut self, changes: Option<std::sync::Arc<dyn ChangeProvider>>) {
+        self.page.live_changes = changes;
+    }
     pub(crate) fn is_page_mode(&self) -> bool {
         self.page.enabled
     }
@@ -125,6 +131,7 @@ impl MarkdownEditor {
         }
         self.page = Page {
             enabled: true,
+            live_changes: self.page.live_changes.take(),
             doc,
             path: path.map(Path::to_owned),
             layout,

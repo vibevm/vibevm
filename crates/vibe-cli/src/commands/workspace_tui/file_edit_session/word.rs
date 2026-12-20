@@ -128,7 +128,11 @@ impl FileEditSession {
             Source(e) => e.apply_prefs(p),
         }
         let (p, spec) = self.editor.geometry(t);
+        let width_changed = self.shell.prefs.shell.ambiguous_width != p.shell.ambiguous_width;
         self.shell.refresh(p, spec);
+        if width_changed {
+            self.refresh_git_changes();
+        }
     }
     pub(super) fn draw_shell(
         &mut self,

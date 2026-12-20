@@ -119,12 +119,21 @@ impl EditorShellContribution for MarkdownEditor {
             WrapPolicy::Prose
         }
     }
+    fn changes(&self) -> Option<&dyn ChangeProvider> {
+        if self.zen || self.is_dirty() {
+            None
+        } else {
+            self.page.live_changes.as_deref()
+        }
+    }
     fn left_lanes(&self) -> LaneSet {
-        if matches!(self.mode, PreviewMode::Source | PreviewMode::Split) {
+        let mut lanes = if matches!(self.mode, PreviewMode::Source | PreviewMode::Split) {
             LaneSet::numbered(self.line_count())
         } else {
             LaneSet::default()
-        }
+        };
+        lanes.change = self.changes().is_some();
+        lanes
     }
     fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {
         use MarkupVisibility::*;

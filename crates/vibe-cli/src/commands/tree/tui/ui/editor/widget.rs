@@ -32,6 +32,7 @@ pub(crate) struct TextEditorWidget {
     pub(super) paint_caret: bool,
     pub(super) surface_fill: bool,
     pub(super) scroll_subrow: usize,
+    pub(super) first_rows: Vec<(u16, usize)>,
     pub(super) scroll_top: usize,
     pub(super) scroll_left: u16,
     pub(super) page_size: usize,
@@ -77,6 +78,7 @@ impl TextEditorWidget {
             paint_caret: false,
             surface_fill: false,
             scroll_subrow: 0,
+            first_rows: Vec::new(),
             scroll_top: 0,
             scroll_left: 0,
             page_size: 20,
@@ -263,7 +265,12 @@ impl TextEditorWidget {
             })
             .map_or(EditorAction::None, |cmd| self.execute(cmd))
     }
+    /// Screen y and document line for visible first wraps in the last draw.
+    pub(crate) fn first_wrap_rows(&self) -> impl Iterator<Item = (u16, usize)> + '_ {
+        self.first_rows.iter().copied()
+    }
     pub(crate) fn draw(&mut self, area: Rect, theme: &Theme, buf: &mut Buffer) {
+        self.first_rows.clear();
         render::draw_editor(self, area, theme, buf);
     }
 

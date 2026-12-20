@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::{Buffer, Rect, SourceEditor, Theme};
+use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use crate::commands::{
     tree::tui::{
         settings::page_prefs::PagePrefs,
@@ -60,12 +61,21 @@ impl EditorShellContribution for SourceEditor {
         *cache = Some((revision, nodes.clone()));
         nodes
     }
+    fn changes(&self) -> Option<&dyn ChangeProvider> {
+        if self.zen || self.is_dirty() {
+            None
+        } else {
+            self.live_changes.as_deref()
+        }
+    }
     fn left_lanes(&self) -> LaneSet {
-        if self.show_line_numbers && !self.zen {
+        let mut lanes = if self.show_line_numbers && !self.zen {
             LaneSet::numbered(self.document().len_lines())
         } else {
             LaneSet::default()
-        }
+        };
+        lanes.change = self.changes().is_some();
+        lanes
     }
     fn right_slot(&self, theme: &Theme) -> u16 {
         if self.zen {
@@ -192,11 +202,12 @@ impl SourceEditor {
         slot: u16,
         buf: &mut Buffer,
         theme: &Theme,
-    ) -> (Rect, Rect) {
+    ) -> (Rect, Rect, Option<sheet::SheetPlan>) {
         if !self.widget.page().enabled {
             return (
                 body,
                 Rect::new(body.right() - slot, body.y, slot, body.height),
+                None,
             );
         }
         let p = self.widget.page().prefs;
@@ -257,6 +268,7 @@ impl SourceEditor {
                 plan.text.height,
             ),
             plan.right_slot,
+            Some(plan),
         )
     }
     pub(super) fn reveal_cursor(&mut self) {
@@ -293,6 +305,7 @@ impl SourceEditor {
             self.draw_chrome(area, buf, theme, label)
         };
         let pane_end = body.right();
+        let mut change_plan = None;
         if !self.zen {
             self.capabilities = MinimapCapabilities {
                 area_width: area.width,
@@ -302,7 +315,8 @@ impl SourceEditor {
             let margin = self.margin();
             let width = margin.width(theme).min(body.width);
             let first_frame = self.last_minimap_rect.height == 0;
-            let (pane, minimap) = self.page_body(body, area.height, width, buf, theme);
+            let (pane, minimap, plan) = self.page_body(body, area.height, width, buf, theme);
+            change_plan = plan;
             body = pane;
             self.last_minimap_rect = minimap;
             self.widget.set_right_margin(Box::new(margin));
@@ -321,6 +335,17 @@ impl SourceEditor {
             self.last_body_rect = body;
         }
         self.widget.draw(body, theme, buf);
+        if let Some(plan) = change_plan
+            && let Some(provider) = self.changes()
+        {
+            crate::commands::tree::tui::ui::editor_chrome::change_lane::paint_column(
+                buf,
+                plan,
+                self.widget.first_wrap_rows(),
+                provider,
+                theme,
+            );
+        }
         self.widget
             .place_overview(&mut self.last_minimap_rect, pane_end, buf, theme);
         self.sync_syntax_viewport();
