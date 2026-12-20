@@ -5,36 +5,10 @@ specmark::scope!(
 
 use super::{ChangesMode, ChangesOverlayAction, ChangesProviderState};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use vibe_wt::git_client;
 
 impl ChangesProviderState {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> ChangesOverlayAction {
         if key.kind != KeyEventKind::Press {
-            return ChangesOverlayAction::Continue;
-        }
-        if let Some(msg) = &mut self.commit_message {
-            match key.code {
-                KeyCode::Esc => {
-                    self.commit_message = None;
-                    self.error = None;
-                }
-                KeyCode::Backspace => {
-                    msg.pop();
-                }
-                KeyCode::Char(c) if printable(key, c) => msg.push(c),
-                KeyCode::Enter => {
-                    match git_client::commit_selected_changes(
-                        &self.worktree_root,
-                        &self.selection,
-                        &self.leaf_paths,
-                        msg,
-                    ) {
-                        Ok(report) => return ChangesOverlayAction::Committed(report),
-                        Err(e) => self.error = Some(e.to_string()),
-                    }
-                }
-                _ => {}
-            }
             return ChangesOverlayAction::Continue;
         }
         if self.filter_active {
@@ -136,18 +110,7 @@ impl ChangesProviderState {
                 ChangesMode::CarryOutsideGit { .. } => {
                     return ChangesOverlayAction::ConfirmedCarry(self.selected_carry_paths());
                 }
-                ChangesMode::CommitSelected => {
-                    if self
-                        .selection
-                        .resolve_selected_paths(&self.leaf_paths)
-                        .is_empty()
-                    {
-                        self.error = Some("Select at least one file to commit".into());
-                    } else {
-                        self.commit_message = Some(String::new());
-                        self.error = None;
-                    }
-                }
+                ChangesMode::CommitSelected => return ChangesOverlayAction::Cancelled,
             },
             KeyCode::Esc => {
                 self.reveal_secrets = false;

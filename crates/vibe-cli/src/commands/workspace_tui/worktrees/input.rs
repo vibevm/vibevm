@@ -139,20 +139,11 @@ impl WorkspaceApp {
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
-            if let Some(i) = self.worktrees.cursor() {
-                let path = &self.worktrees.model.nodes[i].key.path;
-                match vibe_wt::git::audit::without_preview_writes(|| {
-                    super::super::changes::ChangesProviderState::for_commit(path)
-                }) {
-                    Ok(picker) if picker.rows.is_empty() => {
-                        self.worktree_notice("No uncommitted changes to commit")
-                    }
-                    Ok(picker) => {
-                        self.worktrees.commit_modal = Some(Box::new(picker));
-                        self.dismiss_toasts();
-                    }
-                    Err(e) => self.worktree_notice(&e.to_string()),
-                }
+            // Deprecated commit.dialog bindings now enter the normal Commit workflow.
+            if let Some(target) = self.worktrees.selected_worktree_path() {
+                self.navigate(Screen::Commit, NavIntent::OpenCommit(target));
+            } else {
+                self.worktree_notice("Select a worktree to commit");
             }
             return Control::Changed;
         }

@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn commit_dialog_and_commit_screen_use_distinct_keys() {
+fn shift_c_opens_commit_screen_without_legacy_dialog() {
     use crate::commands::workspace_tui::shell;
     let (_tmp, mut app, _, leaf) = live();
     std::fs::write(leaf.join("tracked"), "modified").unwrap();
@@ -10,8 +10,6 @@ fn commit_dialog_and_commit_screen_use_distinct_keys() {
         let _ = shell::handle(&Event::Key(KeyEvent::new(code, mods)), app).unwrap();
     };
     send(&mut app, K::Char('C'), M::SHIFT);
-    assert!(app.worktrees.commit_modal.take().is_some());
-    send(&mut app, K::Char('k'), M::CONTROL);
     assert_eq!(app.active, Screen::Commit);
     assert!(app.worktrees.commit_modal.is_none());
 }

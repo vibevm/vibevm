@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#output-format");
 
 use serde_json::Value;
@@ -67,6 +68,14 @@ pub(super) fn install_code(err: &InstallError) -> &'static CliCode {
 }
 
 pub(crate) fn classify(err: &anyhow::Error) -> Classified {
+    if err.is::<super::GitIndexLocked>() {
+        return Classified {
+            code: "git-index-locked",
+            exit: super::GIT_INDEX_LOCKED,
+            refusal: true,
+            remedy: None,
+        };
+    }
     if let Some(dl) = err.downcast_ref::<crate::commands::dl::DlError>() {
         let exit = dl.exit_code();
         return Classified {
@@ -178,6 +187,15 @@ pub(crate) fn classify(err: &anyhow::Error) -> Classified {
 pub(crate) fn stamp(payload: &mut Value, err: &anyhow::Error) {
     if let Some(object) = payload.as_object_mut() {
         let failure = classify(err);
+        if failure.exit == super::GIT_INDEX_LOCKED {
+            object.insert(
+                "error".into(),
+                serde_json::json!({
+                    "code": failure.code,
+                    "message": format!("{err:#}"),
+                }),
+            );
+        }
         object
             .entry("code")
             .or_insert_with(|| Value::from(failure.code));

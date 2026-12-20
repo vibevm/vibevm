@@ -17,7 +17,7 @@ use std::{
 };
 use vibe_wt::{
     RepoContext, WtResult,
-    git_client::{self, ChangeKind, SelectionSet},
+    git_client::{self, SelectionSet},
 };
 
 pub(crate) enum ChangesMode {
@@ -25,6 +25,8 @@ pub(crate) enum ChangesMode {
         source_label: String,
         target_label: String,
     },
+    // Retained for read-only rendering fixtures; Worktrees navigates to Commit.
+    #[cfg_attr(not(test), allow(dead_code))]
     CommitSelected,
 }
 
@@ -32,7 +34,6 @@ pub(crate) enum ChangesOverlayAction {
     Continue,
     Cancelled,
     ConfirmedCarry(Vec<PathBuf>),
-    Committed(git_client::SelectiveCommitReport),
 }
 
 pub(crate) struct ChangeNodeRow {
@@ -128,7 +129,9 @@ impl ChangesProviderState {
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn for_commit(worktree_root: &Path) -> WtResult<Self> {
+        use git_client::ChangeKind;
         let snapshot = git_client::inspect_repo_snapshot(worktree_root)?;
         let rows = snapshot
             .changes

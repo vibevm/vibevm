@@ -123,25 +123,6 @@ impl WorkspaceApp {
             }
             return Some(Control::Changed);
         }
-        if let Some(mut picker) = self.worktrees.commit_modal.take() {
-            let action = match event {
-                Event::Key(k) => picker.handle_key(*k),
-                _ => ChangesOverlayAction::Continue,
-            };
-            match action {
-                ChangesOverlayAction::Cancelled => {}
-                ChangesOverlayAction::Committed(rep) => {
-                    self.worktree_notice(&format!(
-                        "Committed {} ({} files)",
-                        &rep.commit_oid[..7.min(rep.commit_oid.len())],
-                        rep.committed_paths.len()
-                    ));
-                    self.refresh_worktrees(None);
-                }
-                _ => self.worktrees.commit_modal = Some(picker),
-            }
-            return Some(Control::Changed);
-        }
         if self.worktrees.overlay.is_some() {
             return self.slot_overlay_event(event);
         }
@@ -316,10 +297,6 @@ impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn draw_lifecycle(&self, area: Rect, buf: &mut Buffer) {
         if let Some((_, _, modal)) = &self.worktrees.subtree_modal {
             modal.draw_localized(area, buf, &self.theme, self.lang);
-            return;
-        }
-        if let Some(picker) = &self.worktrees.commit_modal {
-            super::modal_ui::picker(area, buf, &self.theme, self.lang, picker);
             return;
         }
         if self.worktrees.overlay.is_some() {

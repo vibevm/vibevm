@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{WtEnv, display::DisplayPolicy};
 use clap::CommandFactory;
@@ -117,6 +118,10 @@ fn reports_package_version() {
     assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
     assert_eq!(
         version.to_string().trim(),
-        format!("vwt {}", env!("CARGO_PKG_VERSION"))
+        format!(
+            "vwt {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            env!("VIBE_BUILD_COMMIT")
+        )
     );
 }

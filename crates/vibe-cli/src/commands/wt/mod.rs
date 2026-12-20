@@ -92,7 +92,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         && let Some(wt) = e.downcast_ref::<WtError>()
         && vibe_wt::display::print_terminal_error(wt, &[])
     {
-        return Ok(1);
+        return Ok(crate::exit_code::classify(e).exit.into());
     }
     result.map_err(sanitize_wt_anyhow)
 }
@@ -101,6 +101,9 @@ pub(crate) fn sanitize_wt_anyhow(err: anyhow::Error) -> anyhow::Error {
     use vibe_wt::display::{format_user_error, strip_spec_uris};
     if crate::exit_code::is_cancelled(&err) {
         return err;
+    }
+    if err.is::<crate::exit_code::GitIndexLocked>() {
+        return crate::exit_code::GitIndexLocked(strip_spec_uris(&format!("{err:#}"))).into();
     }
     for (idx, cause) in err.chain().enumerate() {
         if let Some(wt) = cause.downcast_ref::<WtError>() {
@@ -387,6 +390,19 @@ fn print_project(p: &ProjectReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exit_code_preserves_git_index_locked_through_sanitization() {
+        use crate::exit_code::{GitIndexLocked, as_exit_code, stamp_classification};
+        let err = anyhow::Error::new(GitIndexLocked("index.lock busy (spec://internal)".into()))
+            .context("commit");
+        let sanitized = sanitize_wt_anyhow(err);
+        assert_eq!(as_exit_code(&sanitized), std::process::ExitCode::from(73));
+        let mut payload = serde_json::json!({"error": sanitized.to_string()});
+        stamp_classification(&mut payload, &sanitized);
+        assert_eq!(payload["error"]["code"], "git-index-locked");
+        assert_eq!(payload["error"]["message"], "commit: index.lock busy");
+    }
+
     #[test]
     fn sanitizer_preserves_context_and_cancellation() {
         let missing = || {

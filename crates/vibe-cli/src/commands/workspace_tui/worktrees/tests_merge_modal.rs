@@ -143,7 +143,7 @@ fn p4b4_merge_modal_c_opens_carry_picker_checks_file_and_carries_on_merge() -> R
 }
 
 #[test]
-fn p4b4_worktrees_shift_c_opens_commit_selected_and_commits_only_checked_file() -> Result<()> {
+fn p4b4_worktrees_shift_c_navigates_without_committing() -> Result<()> {
     let f = Fixture::new()?;
     std::fs::write(f.a.join("a.txt"), "initial\n")?;
     git(&f.a, &["add", "a.txt"])?;
@@ -154,35 +154,9 @@ fn p4b4_worktrees_shift_c_opens_commit_selected_and_commits_only_checked_file() 
     let before = files_under(&f.a.join(".git"))?;
     let _ = app.worktree_key(KeyEvent::new(K::Char('C'), KeyModifiers::SHIFT));
     assert_eq!(files_under(&f.a.join(".git"))?, before);
-    assert!(rendered(&app).contains("Commit selected changes"));
-    press(&mut app, K::Down);
-    press(&mut app, K::Char(' '));
-    assert_eq!(
-        app.worktrees
-            .commit_modal
-            .as_ref()
-            .unwrap()
-            .selected_summary()
-            .0,
-        1
-    );
-    press(&mut app, K::Enter);
-    for c in "feat: partial".chars() {
-        press(&mut app, K::Char(c));
-    }
-    press(&mut app, K::Enter);
-    assert!(app.worktrees.commit_modal.is_none());
-    assert_eq!(git(&f.a, &["log", "-1", "--format=%s"])?, "feat: partial");
-    assert_eq!(
-        git(
-            &f.a,
-            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]
-        )?,
-        "b.txt"
-    );
+    assert_eq!(app.active, Screen::Commit);
+    assert_eq!(git(&f.a, &["log", "-1", "--format=%s"])?, "add a");
     assert_eq!(git(&f.a, &["diff", "--name-only"])?, "a.txt");
-    assert!(git(&f.a, &["diff", "--cached", "--name-only"])?.is_empty());
-    let _ = app.worktree_key(KeyEvent::new(K::Char('k'), KeyModifiers::CONTROL));
     assert!(app.worktrees.commit_modal.is_none());
     Ok(())
 }

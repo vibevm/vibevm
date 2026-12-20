@@ -196,7 +196,7 @@ fn p4b1_diff_preview_masks_env_secrets_by_default_and_reveals_on_r() {
 }
 
 #[test]
-fn p4b1_commit_selected_mode_commits_only_selected_preserving_unselected_edits() {
+fn legacy_commit_picker_cannot_submit_changes() {
     let dir = repo();
     let root = dir.path();
     for name in ["a.txt", "b.txt"] {
@@ -211,39 +211,20 @@ fn p4b1_commit_selected_mode_commits_only_selected_preserving_unselected_edits()
     fs::create_dir(root.join("target")).unwrap();
     fs::write(root.join("target/cache"), "cache").unwrap();
     let mut state = ChangesProviderState::for_commit(root).unwrap();
-    assert_eq!(state.selected_summary().0, 0);
-    press(&mut state, KeyCode::Enter);
-    assert_eq!(
-        state.error.as_deref(),
-        Some("Select at least one file to commit")
-    );
+    let before = git(root, &["rev-parse", "HEAD"]);
     focus(&mut state, "c.txt");
     press(&mut state, KeyCode::Char(' '));
-    press(&mut state, KeyCode::Enter);
-    assert_eq!(state.commit_message.as_deref(), Some(""));
-    press(&mut state, KeyCode::Enter);
-    assert!(
-        state
-            .error
-            .as_deref()
-            .unwrap()
-            .contains("must not be empty")
-    );
-    for c in "Add selected C".chars() {
-        press(&mut state, KeyCode::Char(c));
-    }
-    assert!(paint(&state).contains("Commit message: Add selected C_"));
-    let ChangesOverlayAction::Committed(report) = press(&mut state, KeyCode::Enter) else {
-        panic!("commit failed: {:?}", state.error);
-    };
-    assert_eq!(report.committed_paths, vec!["c.txt"]);
+    assert!(matches!(
+        press(&mut state, KeyCode::Enter),
+        ChangesOverlayAction::Cancelled
+    ));
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
     let status = git(root, &["status", "--porcelain"]);
     assert!(status.contains("M  a.txt"), "{status}");
     assert!(status.contains(" M b.txt"), "{status}");
-    assert!(!status.contains("c.txt"));
+    assert!(status.contains("c.txt"));
     assert_eq!(git(root, &["show", "HEAD:a.txt"]), "old");
     assert_eq!(git(root, &["show", "HEAD:b.txt"]), "old");
-    assert_eq!(git(root, &["show", "HEAD:c.txt"]), "untracked");
 }
 
 #[test]
@@ -329,12 +310,6 @@ fn polish_headers_singular_summaries_and_action_buttons() {
     focus(&mut state, "a");
     press(&mut state, KeyCode::Char(' '));
     assert!(paint(&state).contains("selected: 1 file, 3 B · uncommitted: 1 file"));
-    press(&mut state, KeyCode::Enter);
-    assert!(paint(&state).contains("[ Commit ]   [ Back ]"));
-    let step_two = paint_at(&state, 120, 30);
-    assert!(step_two.contains("Commit message:"));
-    assert!(step_two.contains("Type message · Enter: commit · Esc: back"));
-    assert!(!step_two.contains("Enter: next") && !step_two.contains("Enter: confirm"));
     state.branch = None;
     assert!(!paint(&state).contains("Commit selected changes ·"));
 }
@@ -554,14 +529,6 @@ fn g1a_changes_overlay_renders_pure_russian_without_english_chrome() {
         press(&mut state, KeyCode::Esc);
         press(&mut state, KeyCode::Char(' '));
         assert!(check(&state).contains("1 файл"));
-        if matches!(state.mode, ChangesMode::CommitSelected) {
-            press(&mut state, KeyCode::Enter);
-            let view = check(&state);
-            assert!(view.contains("Сообщение коммита:") && view.contains("[ Коммит ]   [ Назад ]"));
-            assert!(view.contains("введите сообщение · Enter: коммит · Esc: назад"));
-            press(&mut state, KeyCode::Enter);
-            assert!(check(&state).contains("Сообщение коммита не должно быть пустым"));
-        }
     }
 }
 

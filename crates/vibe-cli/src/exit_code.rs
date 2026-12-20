@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Exit codes.
 //!
 //! Spec: `VIBEVM-SPEC.md` §9.4.
@@ -17,6 +18,13 @@ pub(crate) use classify::{classify, stamp as stamp_classification};
 #[allow(dead_code)]
 pub const OK: u8 = 0;
 pub const GENERAL: u8 = 1;
+/// Git holds the index lock; retry after the other writer finishes.
+pub const GIT_INDEX_LOCKED: u8 = 73;
+
+/// Retain the classification after removing internal diagnostic details.
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub(crate) struct GitIndexLocked(pub(crate) String);
 pub const USAGE: u8 = 2;
 pub const PACKAGE_CONFLICT: u8 = 3;
 pub const TYPE_MISMATCH: u8 = 4;
