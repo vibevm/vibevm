@@ -111,7 +111,7 @@ impl UserKeymapState {
     }
     pub fn from_path(path: PathBuf, bundle: &Bundle) -> Self {
         let loaded = load_keymap_file(&path);
-        let raw = loaded
+        let mut raw = loaded
             .entries
             .iter()
             .map(|(addr, entry)| {
@@ -123,7 +123,27 @@ impl UserKeymapState {
                     },
                 )
             })
-            .collect();
+            .collect::<std::collections::BTreeMap<_, _>>();
+        // Keep the original file snapshot for compare-and-save and diagnostics.
+        let mut sources = std::collections::BTreeMap::new();
+        for (old, canonical) in [
+            ("action://vibe.commit/check", "action://vibe.commit/mark"),
+            (
+                "action://vibe.commit.diff/stage.toggle",
+                "action://vibe.commit.diff/mark",
+            ),
+        ] {
+            if let Some(entry) = raw.remove(old)
+                && !raw.contains_key(canonical)
+                && !loaded
+                    .issues
+                    .iter()
+                    .any(|issue| issue.entry.as_deref() == Some(canonical))
+            {
+                raw.insert(canonical.to_owned(), entry);
+                sources.insert(canonical, old);
+            }
+        }
         let (mut overlay, invalid) = KeymapOverlay::from_raw_bindings(&raw, &bundle.registry);
         overlay.prune_defaults(&bundle.keymap);
         let mut issues = Vec::new();
@@ -143,7 +163,10 @@ impl UserKeymapState {
                 ru,
             ));
         }
-        for issue in invalid {
+        for mut issue in invalid {
+            if let Some(source) = sources.get(issue.address.as_str()) {
+                issue.address = source.to_string();
+            }
             use OverlayIssueKind::*;
             let (en, ru) = match issue.kind {
                 InvalidAddress => ("invalid action name", "неверное имя действия"),

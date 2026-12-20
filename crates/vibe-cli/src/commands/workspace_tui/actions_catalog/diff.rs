@@ -50,8 +50,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "revert.file", "Revert whole file", "Откатить весь файл", "F8", Mutating;
         "close", "Close diff", "Закрыть сравнение", "Esc", Safe;
     }
+    rows! {b,SCOPE_COMMIT_DIFF_STAGING,"vibe.commit.diff";
+        "stage", "Stage / unstage hunk", "Кусок в индекс / из индекса", "Space", Mutating;
+    }
     rows! {b,SCOPE_COMMIT_DIFF,"vibe.commit.diff";
-        "stage.toggle", "Toggle hunk or line selection", "Выбрать или снять фрагмент или строку", "Space", Mutating;
+        "mark", "Mark hunk", "Отметить кусок", "Space", Mutating;
         "hunk.expand", "Toggle line selection controls", "Показать или скрыть выбор строк", "s", Safe;
         "range.toggle", "Toggle selection range", "Переключить выделение диапазона", "Shift+V", Safe;
         "range.up", "Extend selection up", "Расширить выделение вверх", "Shift+Up", Safe;

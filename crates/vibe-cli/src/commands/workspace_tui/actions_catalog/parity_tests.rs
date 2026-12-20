@@ -5,6 +5,7 @@ use crate::commands::{prefs::tui as prefs, tree::tui as tree, workspace_tui as w
 use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers as M};
 use vibe_actions::{Key, KeyCode as Code, KeyModifiers as Mods};
 
+mod commit_aliases;
 mod routes;
 
 fn event(key: &Key) -> KeyEvent {
@@ -74,13 +75,40 @@ fn every_default_has_metadata_and_round_trips() {
                 BindingPolicy::Protected
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
-            "files" | "files.compare" | "commit" | "commit.tree_diff" | "diff" | "commit.diff"
-            | "commit.shelf" | "commit.resolver" | "log" | "log.branches" | "log.reset"
-            | "log.rebase" | "branches" | "branches.snapshot" | "worktrees" | "repos"
-            | "repos.menu" | "repos.packages" | "contributions" | "network" | "network.account"
-            | "network.spot" | "network.torrent" | "network.item" | "editor.markdown"
-            | "everywhere" | "everywhere.project" | "tree" | "settings" | "settings.keyboard"
-            | "editor.shell" | "editor.source" => BindingPolicy::Rebindable,
+            "files"
+            | "files.compare"
+            | "commit"
+            | "commit.staging"
+            | "commit.diff.staging"
+            | "commit.tree_diff"
+            | "diff"
+            | "commit.diff"
+            | "commit.shelf"
+            | "commit.resolver"
+            | "log"
+            | "log.branches"
+            | "log.reset"
+            | "log.rebase"
+            | "branches"
+            | "branches.snapshot"
+            | "worktrees"
+            | "repos"
+            | "repos.menu"
+            | "repos.packages"
+            | "contributions"
+            | "network"
+            | "network.account"
+            | "network.spot"
+            | "network.torrent"
+            | "network.item"
+            | "editor.markdown"
+            | "everywhere"
+            | "everywhere.project"
+            | "tree"
+            | "settings"
+            | "settings.keyboard"
+            | "editor.shell"
+            | "editor.source" => BindingPolicy::Rebindable,
             _ => BindingPolicy::ReadOnly,
         };
         assert_eq!(a.policy(), policy, "{addr}");

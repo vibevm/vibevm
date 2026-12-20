@@ -210,6 +210,7 @@ mod tests {
             (Code::F(11), Mods::SHIFT),
             (Code::Char('-'), Mods::ALT),
             (Code::Char('='), Mods::ALT),
+            (Code::Char('i'), Mods::ALT),
         ];
         assert_eq!(events.len(), PROBE_CHORDS.len());
         for (name, (code, mods)) in PROBE_CHORDS.into_iter().zip(events) {

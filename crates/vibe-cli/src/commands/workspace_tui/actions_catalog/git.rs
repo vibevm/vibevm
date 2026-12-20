@@ -121,14 +121,20 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "rollback", "Roll back changes", "Откатить изменения", "F8", Dangerous;
         "view", "Toggle diff mode", "Сменить режим сравнения", "v", Safe;
         "group", "Change grouping", "Сменить группировку", "g", Safe;
-        "check", "Toggle inclusion", "Включить или исключить", "Space,Insert", Safe;
-        "all", "Select all", "Выбрать всё", "a", Safe;
-        "clear", "Clear selection", "Снять выделение", "n", Safe;
+        "mode.switch", "Switch commit mode", "Переключить режим коммита", "Alt+I", Mutating;
+        "mark", "Mark / unmark", "Отметить / снять отметку", "Space,Insert", Mutating;
+        "all", "Mark active changelist", "Отметить активный список", "a", Safe;
+        "clear", "Clear marks", "Снять отметки", "n", Safe;
         "filter", "Filter changes", "Фильтр изменений", "/", Safe;
         "list", "Create changelist", "Создать список изменений", "F7", Mutating;
         "move", "Move to changelist", "Перенести в список изменений", "F6", Mutating;
         "info", "File information", "Сведения о файле", "i", Safe;
         "resolve", "Resolve conflict", "Разрешить конфликт", "Enter", Safe;
+    }
+    rows! {b,SCOPE_COMMIT_STAGING,"vibe.commit";
+        "stage", "Stage / unstage", "В индекс / из индекса", "Space", Mutating;
+        "stage.all", "Stage all", "Всё в индекс", "a", Mutating;
+        "unstage.all", "Unstage all", "Всё из индекса", "n", Mutating;
     }
     rows! {b,SCOPE_COMMIT_TREE_DIFF,"vibe.commit";
         "file.next", "Next changed file", "Следующий изменённый файл", "Alt+Down,Shift+J", Safe;

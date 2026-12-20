@@ -251,6 +251,8 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
         probe.record(KeyEvent::new(code, mods), None);
     }
     assert_eq!(probe.observations.len(), 15);
+    assert_eq!(PROBE_CHORDS.len(), 53);
+    assert_eq!(PROBE_CHORDS[52], "Alt+I");
     for chord in &PROBE_CHORDS[15..] {
         let (mods, key) = chord.rsplit_once('+').unwrap_or(("", *chord));
         let m = match mods {

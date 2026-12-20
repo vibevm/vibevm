@@ -58,6 +58,24 @@ fn alternatives(mut keys: &str) -> impl Iterator<Item = &str> {
 }
 
 mod git;
+// Commit chooses the staging projection instead of list selection for each focus.
+pub static SCOPE_COMMIT_STAGING: std::sync::LazyLock<ActionScope> =
+    std::sync::LazyLock::new(|| {
+        ActionScope::screen(
+            "commit.staging",
+            Msg::new(MessageKey::new("scope.commit.staging"), "Commit: staging"),
+        )
+    });
+pub static SCOPE_COMMIT_DIFF_STAGING: std::sync::LazyLock<ActionScope> =
+    std::sync::LazyLock::new(|| {
+        ActionScope::screen(
+            "commit.diff.staging",
+            Msg::new(
+                MessageKey::new("scope.commit.diff.staging"),
+                "Commit: staging diff",
+            ),
+        )
+    });
 mod global;
 mod packages;
 mod source;
@@ -70,6 +88,11 @@ impl WorkspaceActionBundle {
             ru: Catalogue::new("ru"),
         };
         scopes::translate(&mut b.ru);
+        b.ru.insert(SCOPE_COMMIT_STAGING.label.key().clone(), "Коммит: индекс");
+        b.ru.insert(
+            SCOPE_COMMIT_DIFF_STAGING.label.key().clone(),
+            "Коммит: изменения индекса",
+        );
         global::register(&mut b);
         source::register(&mut b);
         files::register(&mut b);
@@ -101,6 +124,8 @@ impl WorkspaceActionBundle {
                 scope.id,
                 "files"
                     | "commit"
+                    | "commit.staging"
+                    | "commit.diff.staging"
                     | "commit.tree_diff"
                     | "diff"
                     | "files.compare"

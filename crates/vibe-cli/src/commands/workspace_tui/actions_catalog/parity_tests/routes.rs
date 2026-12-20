@@ -173,7 +173,8 @@ shelve Alt+S
 rollback F8
 view v
 group g
-check Space,Insert
+mode.switch Alt+I
+mark Space,Insert
 all a
 clear n
 filter /
@@ -181,6 +182,12 @@ list F7
 move F6
 info i
 resolve Enter
+[commit.staging vibe.commit]
+stage Space
+stage.all a
+unstage.all n
+[commit.diff.staging vibe.commit.diff]
+stage Space
 [commit.tree_diff vibe.commit]
 file.next Alt+Down,Shift+J
 file.prev Alt+Up,Shift+K
@@ -193,7 +200,7 @@ page.up PageUp
 page.down PageDown
 prev [,Shift+F7
 next ],F7
-stage.toggle Space
+mark Space
 hunk.expand s
 range.toggle Shift+V
 range.up Shift+Up
