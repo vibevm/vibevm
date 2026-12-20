@@ -21,6 +21,8 @@ mod tests_w3a;
 #[cfg(test)]
 mod tests_w3b;
 #[cfg(test)]
+mod tests_w5_perf_probe;
+#[cfg(test)]
 mod tests_w5a_tail;
 #[cfg(test)]
 mod tests_w6b_remote;
