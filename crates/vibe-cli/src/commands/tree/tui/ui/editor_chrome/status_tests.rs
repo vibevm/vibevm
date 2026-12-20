@@ -400,8 +400,8 @@ fn proportional_thumb_and_code_metadata() {
 #[test]
 fn all_segments_at_64() {
     use super::super::contribution::{OutlineKind, OutlineNode};
-    struct All;
-    impl super::super::change_lane::ChangeProvider for All {
+    struct All<'a>(&'a str);
+    impl super::super::change_lane::ChangeProvider for All<'_> {
         fn line_change(&self, line: usize) -> Option<super::super::change_lane::LineChangeMark> {
             use super::super::change_lane::*;
             assert_eq!(line, 2);
@@ -410,13 +410,13 @@ fn all_segments_at_64() {
                 stage: ChangeStage::Staged,
                 changelist: Some(ChangeListRef {
                     color_slot: 1,
-                    name: "Docs".into(),
+                    name: self.0.into(),
                     inactive: false,
                 }),
             })
         }
     }
-    impl EditorShellContribution for All {
+    impl EditorShellContribution for All<'_> {
         fn changes(&self) -> Option<&dyn super::super::change_lane::ChangeProvider> {
             Some(self)
         }
@@ -463,7 +463,7 @@ fn all_segments_at_64() {
     for width in [64, 240, 320] {
         let area = Rect::new(0, 0, width, 1);
         let mut buf = Buffer::empty(area);
-        let hits = draw_status_bar(area, &s, &All, &theme(Tier::T3), &mut buf);
+        let hits = draw_status_bar(area, &s, &All("Docs"), &theme(Tier::T3), &mut buf);
         let row = text(&buf);
         assert_eq!(row.matches("!").count(), 1);
         if width == 64 {
@@ -473,18 +473,27 @@ fn all_segments_at_64() {
             );
             assert!(hits.hits.iter().any(|(_, t)| *t == Target::FlagsMenu));
         } else {
-            assert!(
-                row.contains(if width == 240 {
-                    "Docs"
-                } else {
-                    "список: Docs"
-                }),
-                "{row}"
-            );
+            let expected = if width == 240 {
+                "Docs · индекс"
+            } else {
+                "список: Docs · в индексе"
+            };
+            assert!(row.contains(expected), "{row}");
             assert!(row.contains("Заголовок 1 из 1"));
             assert!(row.contains("UTF-16: 870 / 1024"));
             assert!(!row.contains("не для Telegram"));
         }
+    }
+    s.mode = StatusBarMode::Quiet;
+    for (tier, wide) in [(Tier::T0, false), (Tier::T3, true), (Tier::T3, false)] {
+        let sep = if wide || tier == Tier::T0 { "|" } else { "·" };
+        s.glyphs = ChromeGlyphs::for_config(tier, IconSet::Full, wide);
+        let area = Rect::new(0, 0, 120, 1);
+        let mut buf = Buffer::empty(area);
+        let name = "Docs".repeat(60);
+        draw_status_bar(area, &s, &All(&name), &theme(tier), &mut buf);
+        let row = text(&buf);
+        assert!(row.contains(&format!("{sep} индекс")), "{row}");
     }
 }
 

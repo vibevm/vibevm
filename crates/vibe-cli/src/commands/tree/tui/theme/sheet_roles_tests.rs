@@ -195,7 +195,14 @@ fn change_lane_inks_on_page() {
                     for inactive in [false, true] {
                         let style = t.changelist_style(i as u8 + 1, inactive);
                         assert_eq!(style.fg, Some(ink));
-                        assert!(!style.add_modifier.contains(Modifier::DIM));
+                        assert!(
+                            !style
+                                .add_modifier
+                                .intersects(Modifier::DIM | Modifier::REVERSED)
+                        );
+                        if tier >= Tier::T2 {
+                            assert!(contrast_of(style) >= 3.0);
+                        }
                     }
                 }
                 if tier >= Tier::T2 {

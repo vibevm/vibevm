@@ -89,6 +89,36 @@ impl Run {
             target,
         });
     }
+    // Only the name may shrink: never clip the stage or a grapheme.
+    fn fit_list(&mut self, budget: usize, combined: Option<&str>, sep: &str) {
+        use unicode_segmentation::UnicodeSegmentation;
+        let excess = self.width().saturating_sub(budget);
+        if excess == 0 {
+            return;
+        }
+        let Some(label) = combined else {
+            return;
+        };
+        let Some((name, stage)) = label.rsplit_once(sep) else {
+            return;
+        };
+        let Some(part) = self.0.iter_mut().find(|p| p.text == label) else {
+            return;
+        };
+        let room = name.width().saturating_sub(excess);
+        let mut prefix = String::new();
+        for g in name.graphemes(true) {
+            if prefix.width() + g.width() > room {
+                break;
+            }
+            prefix.push_str(g);
+        }
+        part.text = if prefix.is_empty() {
+            stage.into()
+        } else {
+            format!("{prefix}{sep}{stage}")
+        };
+    }
     fn width(&self) -> usize {
         self.0.iter().map(|p| p.text.width()).sum()
     }

@@ -56,11 +56,21 @@ pub(crate) fn draw_status_bar(
         return plan;
     }
     let mut segments = contribution.status_segments();
+    let mut combined = None;
     if !segments.iter().any(|s| s.id == status_id::CHANGELIST)
         && let Some(provider) = contribution.changes()
         && let Some(mark) = provider.line_change(state.line.saturating_sub(1))
-        && let Some(segment) = super::super::change_lane::caret_status_segment(&mark, state.lang)
+        && let Some(mut segment) =
+            super::super::change_lane::caret_status_segment(&mark, state.lang)
     {
+        if mark.changelist.is_some() && mark.stage == super::super::change_lane::ChangeStage::Staged
+        {
+            if theme.tier() == Tier::T0 || state.glyphs.ascii() {
+                segment.label = segment.label.replace(" · ", " | ");
+                segment.compact = segment.compact.map(|s| s.replace(" · ", " | "));
+            }
+            combined = Some(segments.len());
+        }
         segments.push(segment);
     }
     for seg in segments.iter_mut().filter(|s| s.id == status_id::LANGUAGE) {
@@ -93,6 +103,12 @@ pub(crate) fn draw_status_bar(
                 .map(super::super::glyphs::ascii_chrome);
         }
     }
+    let combined = combined.and_then(|i| segments[i].compact.as_deref());
+    let sep = if theme.tier() == Tier::T0 {
+        " | "
+    } else {
+        state.separator()
+    };
     let outline = contribution.outline();
     let heading = if outline.is_empty() {
         state.heading
@@ -122,6 +138,9 @@ pub(crate) fn draw_status_bar(
             )
         };
         let mut left = left_run(false);
+        if stage >= Some(rank::CHANGELIST) || state.mode == StatusBarMode::Quiet {
+            right.fit_list(available.saturating_sub(left.width() + gap), combined, sep);
+        }
         if left.width() + gap + right.width() > available {
             if stage != ranks.last().copied() {
                 continue;
@@ -129,6 +148,7 @@ pub(crate) fn draw_status_bar(
             left = left_run(true);
             if left.width() + gap + right.width() > available {
                 right = state.right(stage, &segments, true);
+                right.fit_list(available.saturating_sub(left.width() + gap), combined, sep);
             }
             if left.width() + gap + right.width() > available {
                 if left.width() > available || segments.iter().any(|s| s.drop_rank == rank::NEVER) {

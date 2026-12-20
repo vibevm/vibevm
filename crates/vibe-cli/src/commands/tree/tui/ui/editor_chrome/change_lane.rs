@@ -35,12 +35,15 @@ pub(crate) struct LineChangeMark {
     pub changelist: Option<ChangeListRef>,
 }
 pub(crate) trait ChangeProvider {
+    fn wide_ambiguous(&self) -> bool {
+        false
+    }
     /// Zero-based source line. A deletion sits at the bottom of its anchor row.
     fn line_change(&self, line: usize) -> Option<LineChangeMark>;
 }
 
 pub(crate) fn caret_status_segment(mark: &LineChangeMark, lang: UiLang) -> Option<StatusSegment> {
-    let (label, compact) = if let Some(list) = &mark.changelist {
+    let (mut label, mut compact) = if let Some(list) = &mark.changelist {
         let suffix = if list.inactive {
             lang.tr(" (inactive)", " (неакт.)")
         } else {
@@ -58,6 +61,10 @@ pub(crate) fn caret_status_segment(mark: &LineChangeMark, lang: UiLang) -> Optio
     } else {
         return None;
     };
+    if mark.changelist.is_some() && mark.stage == ChangeStage::Staged {
+        label.push_str(lang.tr(" · staged", " · в индексе"));
+        compact.push_str(lang.tr(" · staged", " · индекс"));
+    }
     Some(StatusSegment {
         label,
         compact: Some(compact),
@@ -67,7 +74,14 @@ pub(crate) fn caret_status_segment(mark: &LineChangeMark, lang: UiLang) -> Optio
     })
 }
 
-pub(crate) fn paint_cell(buf: &mut Buffer, x: u16, y: u16, mark: &LineChangeMark, theme: &Theme) {
+pub(crate) fn paint_cell(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    mark: &LineChangeMark,
+    theme: &Theme,
+    wide: bool,
+) {
     use ChangeKind::*;
     use ChangeStage::*;
     let glyph = if theme.tier() == Tier::T0 {
@@ -80,8 +94,11 @@ pub(crate) fn paint_cell(buf: &mut Buffer, x: u16, y: u16, mark: &LineChangeMark
             (DeletedBetween, Staged) => "D",
         }
     } else if mark.kind == DeletedBetween {
-        // Both stages use the same baseline; the caret status disambiguates staging.
-        "▁"
+        match mark.stage {
+            Staged => "D",
+            Unstaged if wide => "_",
+            Unstaged => "▁",
+        }
     } else if mark.changelist.as_ref().is_some_and(|c| c.inactive) {
         match mark.stage {
             Unstaged => "┆",
@@ -140,7 +157,7 @@ pub(crate) fn paint_column(
             && buf[(x, y)].symbol() == " "
             && let Some(mark) = provider.line_change(line)
         {
-            paint_cell(buf, x, y, &mark, theme);
+            paint_cell(buf, x, y, &mark, theme, provider.wide_ambiguous());
         }
     }
 }
@@ -177,10 +194,10 @@ mod tests {
             let kind = match line {
                 3 | 8 | 14 | 18 => Added,
                 4 | 9 | 15 | 19 => Modified,
-                5 | 10 => DeletedBetween,
+                5 | 10 | 20 => DeletedBetween,
                 _ => return None,
             };
-            let stage = if matches!(line, 8..=10 | 15 | 19) {
+            let stage = if matches!(line, 8..=10 | 15 | 19 | 20) {
                 Staged
             } else {
                 Unstaged
@@ -214,11 +231,26 @@ mod tests {
                 "Рефакторинг",
                 "Рефакторинг",
             ),
+            (
+                15,
+                "список: Docs · в индексе",
+                "list: Docs · staged",
+                "Docs · индекс",
+                "Docs · staged",
+            ),
+            (
+                20,
+                "список: Рефакторинг (неакт.) · в индексе",
+                "list: Рефакторинг (inactive) · staged",
+                "Рефакторинг · индекс",
+                "Рефакторинг · staged",
+            ),
             (10, "в индексе", "staged", "индекс", "staged"),
         ] {
             for (lang, label, short) in [(UiLang::Ru, ru, short_ru), (UiLang::En, en, short_en)] {
                 let seg = caret_status_segment(&Fixture.line_change(line).unwrap(), lang).unwrap();
                 assert_eq!(seg.id, "changelist");
+                assert_eq!(seg.drop_rank, 3);
                 assert_eq!(seg.label, label);
                 assert_eq!(seg.compact.as_deref(), Some(short));
                 assert!(caret_status_segment(&Fixture.line_change(3).unwrap(), lang).is_none());
@@ -267,7 +299,7 @@ mod tests {
                         if tier == Tier::T0 {
                             "+~_AMD+M+M"
                         } else {
-                            "▌▌▁▏▏▁▌▏┆┊"
+                            "▌▌▁▏▏D▌▏┆┊"
                         }
                         .chars(),
                     )
@@ -283,8 +315,61 @@ mod tests {
                     for line in [14, 18] {
                         let mut mark = Fixture.line_change(line).unwrap();
                         mark.changelist.as_mut().unwrap().color_slot = slot;
-                        paint_cell(&mut buf, x, 0, &mark, &theme);
+                        paint_cell(&mut buf, x, 0, &mark, &theme, false);
                         assert_eq!(buf[(x, 0)].fg, theme.changelist_color(slot));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn deletion_width_and_ink() {
+        use ratatui_core::style::Modifier;
+        use unicode_width::UnicodeWidthStr;
+        for name in PaletteName::ALL {
+            for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+                let t = Theme::new(name, tier);
+                for wide in [false, true] {
+                    for slot in 0..=6 {
+                        for inactive in [false, true] {
+                            let mut mark = Fixture.line_change(20).unwrap();
+                            mark.changelist = (slot != 0).then(|| ChangeListRef {
+                                name: "Docs".into(),
+                                color_slot: slot,
+                                inactive,
+                            });
+                            for stage in [Staged, Unstaged] {
+                                mark.stage = stage;
+                                let mut b = Buffer::empty(Rect::new(0, 0, 2, 1));
+                                paint_cell(&mut b, 0, 0, &mark, &t, wide);
+                                let cell = &b[(0, 0)];
+                                let g = cell.symbol();
+                                assert_eq!(
+                                    g,
+                                    if stage == Staged {
+                                        "D"
+                                    } else if wide || tier == Tier::T0 {
+                                        "_"
+                                    } else {
+                                        "▁"
+                                    }
+                                );
+                                assert_eq!(if wide { g.width_cjk() } else { g.width() }, 1);
+                                assert_eq!(
+                                    cell.fg,
+                                    if slot == 0 {
+                                        t.change_deleted_color()
+                                    } else {
+                                        t.changelist_color(slot)
+                                    }
+                                );
+                                assert!(
+                                    !cell.modifier.intersects(Modifier::DIM | Modifier::REVERSED)
+                                );
+                                assert_eq!(b[(1, 0)].symbol(), " ");
+                            }
+                        }
                     }
                 }
             }
