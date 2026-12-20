@@ -57,6 +57,10 @@ impl Theme {
         self.sheet_surface(self.name.sheet_inks().body)
     }
 
+    pub(crate) fn subdued_page_text(&self, ink: Style) -> Style {
+        use ratatui_core::style::Stylize;
+        ink.dim()
+    }
     pub(crate) fn page_mark(&self) -> Style {
         if self.tier == Tier::T0 {
             return Style::new().add_modifier(Modifier::REVERSED);

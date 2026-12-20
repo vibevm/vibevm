@@ -227,7 +227,9 @@ pub(crate) fn plan_with_panels(
     let original_blame = spec.blame;
     let selecting = lanes.checkbox;
     if docks.right > 0 {
-        spec.right_slot = spec.right_slot.min(1);
+        spec.right_slot = spec
+            .right_slot
+            .min(super::super::editor::right_margin::collapsed_width(true));
     }
     let slot = spec.right_slot;
     let right = spec.pad_right;

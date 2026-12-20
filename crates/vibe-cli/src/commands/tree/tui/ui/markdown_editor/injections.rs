@@ -4,7 +4,7 @@ use super::super::editor_chrome::{
     injection::{InjectionRegion, injection_at},
     stats_modal::DocumentStats,
 };
-use super::{DocumentMetrics, MarkdownEditor, PreviewMode};
+use super::{MarkdownEditor, PreviewMode};
 
 pub(super) struct Cache {
     regions: Vec<InjectionRegion>,
@@ -89,15 +89,16 @@ impl MarkdownEditor {
     pub(crate) fn prose_word_count(&self) -> usize {
         let cache = self.cached_injections();
         *cache.prose.get_or_init(|| {
-            let words =
-                |start, end| DocumentMetrics::count_lines_words(self.doc.rope(), start..=end);
-            let metadata = self.front_matter_end_line().map_or(0, |end| words(0, end));
-            let fenced: usize = cache
-                .regions
-                .iter()
-                .map(|r| words(r.lines.start - 1, r.lines.end))
-                .sum();
-            self.word_count().saturating_sub(metadata + fenced)
+            use unicode_segmentation::UnicodeSegmentation;
+            let start = self.front_matter_end_line().map_or(0, |end| end + 1);
+            self.doc
+                .rope()
+                .lines()
+                .enumerate()
+                .skip(start)
+                .filter(|(line, _)| self.fences.block(*line).is_none())
+                .map(|(_, line)| std::borrow::Cow::from(line).unicode_words().count())
+                .sum()
         })
     }
     pub(crate) fn apply_prose_stats(&self, stats: &mut DocumentStats) {

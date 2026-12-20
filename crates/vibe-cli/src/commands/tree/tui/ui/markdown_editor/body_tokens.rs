@@ -80,12 +80,11 @@ pub(in super::super) fn project(
                 .fg(theme.editor_text_fg())
                 .add_modifier(Modifier::BOLD)
                 .remove_modifier(Modifier::UNDERLINED),
-            4 => SystemStyle(theme)
-                .subtle()
-                .add_modifier(Modifier::DIM | Modifier::BOLD),
-            _ => SystemStyle(theme)
-                .subtle()
-                .add_modifier(Modifier::DIM)
+            4 => theme
+                .subdued_page_text(SystemStyle(theme).subtle())
+                .add_modifier(Modifier::BOLD),
+            _ => theme
+                .subdued_page_text(SystemStyle(theme).subtle())
                 .remove_modifier(Modifier::BOLD),
         };
         Some((hashes + 1, ""))

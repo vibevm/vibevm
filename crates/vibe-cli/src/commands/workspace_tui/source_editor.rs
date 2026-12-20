@@ -60,6 +60,13 @@ pub(super) struct SourceEditor {
     prefs: EditorPrefs,
     pub(super) plain_only: bool,
     pub(super) minimap_style: MinimapStyle,
+    right_docked: bool,
+    outline_cache: std::cell::RefCell<
+        Option<(
+            u64,
+            Vec<crate::commands::tree::tui::ui::editor_chrome::contribution::OutlineNode>,
+        )>,
+    >,
     pub(super) minimap_width: MinimapWidth,
     pub(super) minimap_visible: bool,
     pub(super) overlay: Option<SourceOverlay>,
@@ -139,6 +146,8 @@ impl SourceEditor {
             prefs,
             plain_only,
             minimap_style: MinimapStyle::default(),
+            right_docked: false,
+            outline_cache: Default::default(),
             minimap_width: MinimapWidth::default(),
             minimap_visible: false,
             overlay: None,
@@ -251,7 +260,11 @@ impl SourceEditor {
         let margin = MinimapProvider::new(
             self.document().rope().clone(),
             MinimapConfig {
-                style: self.minimap_style(),
+                style: if self.right_docked && self.minimap_style() != MinimapStyle::Off {
+                    MinimapStyle::Overview
+                } else {
+                    self.minimap_style()
+                },
                 width: self.minimap_width,
                 visible: self.minimap_visible && !self.plain_only,
                 capabilities: self.capabilities,

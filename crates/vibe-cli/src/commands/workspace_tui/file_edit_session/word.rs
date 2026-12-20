@@ -21,7 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 impl SessionEditor {
     pub(super) fn contribute<T>(&self, f: impl FnOnce(&dyn EditorShellContribution) -> T) -> T {
         match self {
-            Markdown(e) => f(&e.as_ref()),
+            Markdown(e) => f(e.as_ref()),
             Source(e) => f(e.as_ref()),
         }
     }
@@ -43,7 +43,12 @@ impl SessionEditor {
                 let mut p = e.widget.page().prefs;
                 p.special = e.widget.page().special;
                 p.soft_wrap = e.widget.wrap_mode() != WrapMode::None;
-                (p, p.code_width, e.widget.page().fit, e.shell_slots(t))
+                (
+                    p,
+                    p.code_width,
+                    e.widget.page().fit,
+                    (e.left_lanes().line_number_digits > 0, 0, e.right_slot(t)),
+                )
             }
         };
         let [pad_left, pad_right, pad_top, pad_bottom] = p.padding();
@@ -135,12 +140,27 @@ impl SessionEditor {
     }
 }
 impl FileEditSession {
+    fn step_node(&mut self, forward: bool) {
+        let mut pos = self.location().position;
+        if let Some(line) = self
+            .editor
+            .contribute(|c| EditorShell::next_node(c, pos.line, forward))
+        {
+            pos.line = line;
+            pos.col = 0;
+            pos.scroll_top = line.saturating_sub(usize::from(self.shell.text_height / 2));
+            self.editor.restore_position(pos);
+        }
+    }
     fn stats(&mut self) -> DocumentStats {
         let rev = self.editor.revision();
         let mut stats = match self.cached_stats {
             Some((v, stats)) if v == rev => stats,
             _ => {
-                let stats = DocumentStats::from_chunks(self.editor.stats_rope().chunks());
+                let mut stats = DocumentStats::from_chunks(self.editor.stats_rope().chunks());
+                if let Markdown(e) = &self.editor {
+                    e.apply_prose_stats(&mut stats);
+                }
                 self.cached_stats = Some((rev, stats));
                 stats
             }
@@ -185,11 +205,22 @@ impl FileEditSession {
             )
         });
         let (body, plan) = self.shell.body(area, zen, self.editor.inner());
+        let docks = if zen {
+            Default::default()
+        } else {
+            self.shell.panels.resolve(area.width, plan.bottom_panel)
+        };
+        let pane = Rect::new(
+            body.x + docks.left,
+            body.y,
+            body.width - docks.left - docks.right,
+            body.height,
+        );
         let air = (plan.top, plan.bottom);
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
                 e.shell_page(lang, air);
-                e.render_with_keymap(body, buf, t, Some(map));
+                e.render_with_keymap(pane, buf, t, Some(map));
                 (
                     "vibe.markdown.editor",
                     self.md_encoding,
@@ -198,7 +229,7 @@ impl FileEditSession {
                     e.current_heading_index(),
                     e.shell_char(),
                     e.split_sheet(
-                        body,
+                        pane,
                         SheetSpec {
                             pad_top: plan.top,
                             pad_bottom: plan.bottom,
@@ -209,8 +240,9 @@ impl FileEditSession {
             }
             Source(e) => {
                 e.set_lang(lang);
+                e.dock_right(docks.right > 0);
                 e.widget.shell_air(air);
-                e.render_live(body, buf, t, &|_, k| k.into());
+                e.render_live(pane, buf, t, &|_, k| k.into());
                 let pos = e.position();
                 let doc = e.document();
                 (
@@ -228,7 +260,9 @@ impl FileEditSession {
         let words = stats.words;
         let selected_words = stats.selected_words;
         let label = |id: &str, n| {
-            let (group, id) = if n == 9 {
+            let (group, id) = if n == 5 {
+                ("vibe.editor.shell", "goto.open")
+            } else if n == 9 {
                 ("vibe.editor.shell", "ribbon.menu")
             } else {
                 (group, id)
@@ -341,6 +375,17 @@ impl WorkspaceApp {
                 return Outcome::Keep;
             }
             A::Key(n) => key = Some(Event::Key(KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE))),
+            A::Margins(d) => match &mut s.editor {
+                Markdown(e) => {
+                    let mode = e.width_mode;
+                    e.change_layout(Some(d), &prefs.page, prefs.column_width);
+                    e.width_mode = mode;
+                    e.save_width();
+                }
+                Source(e) => e
+                    .widget
+                    .change_layout(Some(d), &prefs.page, e.widget.page().fit),
+            },
             A::Layout(d) => match &mut s.editor {
                 Markdown(e) => e.change_layout(d, &prefs.page, prefs.column_width),
                 Source(e) => e.widget.change_layout(d, &prefs.page, false),
@@ -377,7 +422,7 @@ impl WorkspaceApp {
                             e.edit_link(&label, &text);
                         }
                         MarkdownRequest::Language(_) => {
-                            e.set_codeblock_language(&text);
+                            EditorShell::declare(e.as_mut(), &text);
                         }
                         MarkdownRequest::Open(_) => {
                             s.shell.set_notice(text);
@@ -392,6 +437,36 @@ impl WorkspaceApp {
                     _ => unreachable!(),
                 };
                 match id {
+                    "layout.fit" => match &mut s.editor {
+                        Markdown(e) => {
+                            e.width_mode = EditorWidthMode::FitToScreen;
+                            e.save_width();
+                        }
+                        Source(e) => {
+                            e.widget
+                                .change_layout(Some(s.shell.ruler.preview()), &prefs.page, true)
+                        }
+                    },
+                    "goto.open" => {
+                        key = Some(Event::Key(KeyEvent::new(
+                            KeyCode::Char('g'),
+                            KeyModifiers::CONTROL,
+                        )))
+                    }
+                    "goto.next" | "goto.prev" => s.step_node(id == "goto.next"),
+                    "markup.less" | "markup.more" => {
+                        let target = s
+                            .editor
+                            .contribute(|c| EditorShell::markup_step(c, id == "markup.more"));
+                        if let Markdown(e) = &mut s.editor {
+                            match target {
+                                Some("reading") => e.set_mode(PreviewMode::Reading),
+                                Some("live") => e.set_mode(PreviewMode::Live),
+                                Some("source") => e.set_mode(PreviewMode::Source),
+                                _ => {}
+                            }
+                        }
+                    }
                     "toggle.zen" => return Outcome::ToggleZen,
                     "save" => return Outcome::Save,
                     "close" => {
@@ -404,7 +479,13 @@ impl WorkspaceApp {
                     "file.stats" | "file.info" => {
                         let stats = s.stats();
                         s.shell.active_modal = Some(if id == "file.stats" {
-                            ShellModal::Stats(StatsModal(stats))
+                            ShellModal::Stats(
+                                StatsModal(stats),
+                                match &s.editor {
+                                    Markdown(e) => Some(e.fenced_code_lines()),
+                                    Source(_) => None,
+                                },
+                            )
                         } else {
                             ShellModal::FileInfo(
                                 stats,

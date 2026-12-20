@@ -76,7 +76,7 @@ impl MarkdownEditor {
     pub(crate) fn is_page_mode(&self) -> bool {
         self.page.enabled
     }
-    pub(crate) fn page_contribution(&self) -> impl EditorShellContribution + '_ {
+    pub(crate) fn page_contribution(&self) -> &dyn EditorShellContribution {
         self
     }
     /// A borrowed store is a snapshot. Its owner calls flush_page before saving.
@@ -222,7 +222,7 @@ impl MarkdownEditor {
         }
         self.page.prefs = p;
     }
-    pub(super) fn save_width(&mut self) {
+    pub(crate) fn save_width(&mut self) {
         if !self.is_page_mode() || self.page.message.is_some() {
             return;
         }
@@ -390,166 +390,5 @@ impl MarkdownEditor {
         self.draw_overlay(area, buf, t, map);
     }
 }
-impl EditorShellContribution for &MarkdownEditor {
-    fn tabs(&self) -> Vec<RibbonTabSpec> {
-        super::super::editor_chrome::ribbon_tabs::markdown_ribbon_tabs(
-            self.lang,
-            self.telegram_mode(),
-            self.can_indent(),
-        )
-    }
-    fn view_groups(&self) -> Vec<RibbonGroupSpec> {
-        super::super::editor_chrome::ribbon_tabs::markdown_view_groups(self.lang)
-    }
-    fn context_tab(&self, _: CaretContext) -> Option<(ContextTabKind, RibbonTabSpec)> {
-        self.context_ribbon()
-    }
-    fn outline(&self) -> Vec<OutlineNode> {
-        self.section_tree()
-    }
-    fn ruler_markers(&self, _: CaretContext) -> Vec<RulerMarker> {
-        use unicode_width::UnicodeWidthStr;
-        let mut result = Vec::new();
-        let mut add = |kind, col: usize, action| {
-            result.push(RulerMarker {
-                kind,
-                column: col.min(u16::MAX as usize) as u16,
-                action,
-            })
-        };
-        let line = self.line_text(self.cursor_row);
-        if self.fences.block(self.cursor_row).is_none() {
-            if self.in_table() {
-                for pipe in super::table_ops::pipes(&line) {
-                    add(
-                        RulerMarkerKind::TableColumn,
-                        line[..pipe].width(),
-                        Some("vibe.markdown.editor/table.format"),
-                    );
-                }
-            } else if let Some((n, _)) = super::editing::marker(&line)
-                && !line.trim_start().starts_with('>')
-            {
-                add(
-                    RulerMarkerKind::ListBullet,
-                    line.len() - line.trim_start().len(),
-                    Some("vibe.markdown.editor/indent"),
-                );
-                add(
-                    RulerMarkerKind::ListText,
-                    n,
-                    Some("vibe.markdown.editor/indent"),
-                );
-            }
-        }
-        if let Some(guide) = *self.cached_manual_wrap_col.get_or_init(|| {
-            let mut previous = None;
-            let mut guide = 0;
-            for row in 0..self.line_count().min(200) {
-                let line = self.line_text(row);
-                if !self.prose_line(row) || line.contains("://") {
-                    previous = None;
-                    continue;
-                }
-                if let Some(width) = previous {
-                    guide = guide.max(width);
-                }
-                previous = Some(line.trim_end().width());
-            }
-            (guide > 0).then_some(guide.min(u16::MAX as usize) as u16)
-        }) {
-            add(RulerMarkerKind::ManualWrap, usize::from(guide), None);
-        }
-        result
-    }
-    fn wrap_policy(&self) -> WrapPolicy {
-        WrapPolicy::Prose
-    }
-    fn left_lanes(&self) -> LaneSet {
-        if matches!(self.mode, PreviewMode::Source | PreviewMode::Split) {
-            LaneSet::numbered(self.line_count())
-        } else {
-            LaneSet::default()
-        }
-    }
-    fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {
-        use MarkupVisibility::*;
-        (
-            vec![
-                MarkupLevel {
-                    id: "reading",
-                    label_en: "Reading",
-                    label_ru: "Чтение",
-                    visibility: Hidden,
-                },
-                MarkupLevel {
-                    id: "live",
-                    label_en: "Live",
-                    label_ru: "Живой",
-                    visibility: AtCaret,
-                },
-                MarkupLevel {
-                    id: "source",
-                    label_en: "Source",
-                    label_ru: "Исходник",
-                    visibility: All,
-                },
-            ],
-            match self.mode {
-                PreviewMode::Reading => 0,
-                PreviewMode::Live => 1,
-                _ => 2,
-            },
-        )
-    }
-    fn feed_problems(&self, bus: &mut super::super::editor_chrome::problems::ProblemBus) {
-        bus.clear_source("telegram");
-        if let Some(report) = self.diagnostics().filter(|_| self.telegram_mode()) {
-            bus.telegram(report, self.lang);
-        }
-    }
-    fn telegram_meter(&self) -> Option<(usize, usize, usize)> {
-        self.diagnostics()
-            .filter(|_| self.telegram_mode())
-            .map(|r| (r.rendered_utf16, r.limit_utf16, r.issues.len()))
-    }
-    fn status_segments(&self) -> Vec<StatusSegment> {
-        let mut segments = Vec::new();
-        let labels = [
-            self.lang.tr("Read", "Чтение"),
-            self.lang.tr("Live", "Живой"),
-            self.lang.tr("Source", "Исходник"),
-            self.lang.tr("Split", "Рядом"),
-        ];
-        let active = match self.mode {
-            PreviewMode::Reading => 0,
-            PreviewMode::Live => 1,
-            PreviewMode::Source => 2,
-            PreviewMode::Split => 3,
-        };
-        segments.push(StatusSegment {
-            label: labels.join(" "),
-            compact: Some(labels[active].into()),
-            id: "modes",
-            drop_rank: drop_rank::MODES,
-            action: None,
-        });
-        segments
-    }
-    fn keybar_slots(&self) -> Vec<KeybarSlot> {
-        let l = self.lang;
-        [
-            (3, "view", l.tr("Mode", "Режим")),
-            (4, "split", l.tr("Split", "Рядом")),
-            (7, "find", l.tr("Find", "Поиск")),
-            (9, "menu", l.tr("Menu", "Меню")),
-        ]
-        .into_iter()
-        .map(|(number, action, label)| KeybarSlot {
-            number,
-            action,
-            label: label.into(),
-        })
-        .collect()
-    }
-}
+#[path = "page_contribution.rs"]
+mod contribution_impl;

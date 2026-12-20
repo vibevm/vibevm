@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::super::editor_chrome::{glyphs::ChromeGlyphs, marks::Mark, scroll, sheet::SheetPlan};
+use super::super::editor_chrome::{glyphs::ChromeGlyphs, row::PageRow, scroll, sheet::SheetPlan};
 use super::{MarkdownEditor, PreviewMode, page_lines::Logical, visual_layout};
 use crate::commands::tree::tui::theme::{PaletteName, Theme, Tier};
 use ratatui_core::{
@@ -373,6 +373,13 @@ impl MarkdownEditor {
             self.page.left = self.page.left.min(max_left);
         }
         let g = ChromeGlyphs::for_config(t.tier(), p.shell.icons, false);
+        let decorations = super::super::editor_chrome::row::Decorations::new(
+            self,
+            self.cursor_row,
+            self.zen,
+            p.special,
+            g,
+        );
         let selection = self.selection();
         for (dy, r) in rows.iter().skip(start).take(h).enumerate() {
             let y = area.y + dy as u16;
@@ -409,23 +416,6 @@ impl MarkdownEditor {
                 buf.set_stringn(area.x, y, l, 1, t.dim());
                 buf.set_stringn(area.right() - 1, y, right, 1, t.dim());
             }
-            if source && r.first && plan.gutter.width >= 3 {
-                let digits = usize::from(plan.gutter.width) - 2;
-                buf.set_stringn(
-                    plan.gutter.x + 1,
-                    y,
-                    format!("{:>digits$}", r.source + 1),
-                    digits,
-                    t.chrome_subtext_on(t.page()),
-                );
-            }
-            if !r.first
-                && Mark::Continuation.visible(p.special, source || r.code)
-                && area.x > plan.page.x
-            {
-                let glyph = if g.mono { g.continuation } else { "↪" };
-                buf.set_stringn(area.x - 1, y, glyph, 1, t.page_mark());
-            }
             for run in &r.ink {
                 if run.x >= left && run.x + run.text.width() <= left + w {
                     buf.set_stringn(
@@ -457,26 +447,17 @@ impl MarkdownEditor {
                     }
                 }
             }
-            if r.grid || !p.soft_wrap && (!reading || r.code) {
-                if left > 0 && (r.grid || area.x > plan.page.x) {
-                    buf.set_stringn(
-                        area.x.saturating_sub(1).max(plan.page.x),
-                        y,
-                        g.overflow_left,
-                        1,
-                        t.page_mark(),
-                    );
-                }
-                if r.cols.len() > left + w && (r.grid || area.right() < plan.page.right()) {
-                    buf.set_stringn(
-                        area.right().min(plan.page.right() - 1),
-                        y,
-                        g.overflow_right,
-                        1,
-                        t.page_mark(),
-                    );
-                }
+            let overflow = r.grid || !p.soft_wrap && (!reading || r.code);
+            PageRow {
+                number: (source && r.first).then_some(r.source + 1),
+                line: r.source,
+                continued: !r.first,
+                code: source || r.code,
+                grid: r.grid,
+                left: overflow && left > 0,
+                right: overflow && r.cols.len() > left + w,
             }
+            .paint(plan, y, &decorations, buf, t);
         }
         if let Some(right) = right
             && right > area.right()

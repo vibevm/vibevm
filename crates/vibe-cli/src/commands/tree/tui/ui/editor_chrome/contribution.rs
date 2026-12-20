@@ -208,7 +208,7 @@ pub(crate) trait EditorShellContribution {
     fn left_lanes(&self) -> LaneSet {
         LaneSet::default()
     }
-    fn right_slot(&self) -> u16 {
+    fn right_slot(&self, _theme: &crate::commands::tree::tui::theme::Theme) -> u16 {
         0
     }
     fn outline(&self) -> Vec<OutlineNode> {
@@ -243,6 +243,9 @@ pub(crate) trait EditorShellContribution {
     }
     fn code_block_groups(&self, _region_lang: &str) -> Vec<RibbonGroupSpec> {
         Vec::new()
+    }
+    fn region_start(&self) -> Option<usize> {
+        None
     }
     fn declare_language(&mut self, _region_start_line: usize, _lang: &str) -> bool {
         false

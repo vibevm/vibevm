@@ -15,7 +15,8 @@ type Counts = BTreeMap<&'static str, usize>;
 
 fn owned(path: &str, rule: &str) -> bool {
     if rule == "RAW_EDITOR_CHROME" {
-        return path.starts_with(editor_chrome::OWNER)
+        return path.ends_with("/editor/right_margin.rs")
+            || path.starts_with(editor_chrome::OWNER)
             || path.starts_with("src/commands/tree/tui/theme/");
     }
     if rule == "PRESET_RENDER" {
@@ -142,6 +143,9 @@ struct Guard {
 
 impl Guard {
     fn method(&mut self, id: &syn::Ident) {
+        if editor_chrome::surface("", &id.to_string()) {
+            self.hit("RAW_EDITOR_CHROME");
+        }
         if id == "draw_frame" {
             self.hit("RAW_SHEET_FRAME");
         }

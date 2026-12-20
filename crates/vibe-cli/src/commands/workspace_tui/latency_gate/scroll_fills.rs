@@ -121,3 +121,52 @@ fn w1_editor_word_scroll_fills_gate() {
         }
     }
 }
+
+#[test]
+#[ignore = "release wire and event latency probe"]
+fn editor_node_region_change() {
+    for (w, h, limit) in [(80, 24, 4096), (120, 36, 8192)] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("regions.md");
+        fs::write(
+            &path,
+            "# First\nText\n# Second\n```rust\n    foo();\n```\n\nNext paragraph.\n",
+        )
+        .unwrap();
+        let mut app = WorkspaceApp::new(Screen::Files, None, root.path().into(), None, true);
+        app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let _ = app.open_editor(files_bridge::Origin::Files, path, None);
+        assert!(app.file_edit_open());
+        let mut term = Terminal::with_options(
+            MeasuringBackend::new(CountingWriter::default()),
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, w, h)),
+            },
+        )
+        .unwrap();
+        measure_frame(&mut term, &mut app);
+        for boundary in ["heading", "injection", "Zen focus"] {
+            if boundary == "Zen focus" {
+                app.toggle_editor_zen(std::time::Instant::now());
+                app.expire_zen_hint(std::time::Instant::now() + std::time::Duration::from_secs(30));
+                measure_frame(&mut term, &mut app);
+            }
+            if boundary != "Zen focus" {
+                measure_event_and_frame(&mut term, &key(K::Down), &mut app);
+            }
+            report(
+                &format!("Editor node/region change {boundary} {w}x{h}"),
+                limit,
+                |down| {
+                    measure_event_and_frame(
+                        &mut term,
+                        &key(if down { K::Down } else { K::Up }),
+                        &mut app,
+                    )
+                    .frame
+                },
+            );
+            measure_event_and_frame(&mut term, &key(K::Down), &mut app);
+        }
+    }
+}

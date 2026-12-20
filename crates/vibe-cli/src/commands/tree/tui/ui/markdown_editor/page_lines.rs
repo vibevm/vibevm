@@ -216,7 +216,7 @@ impl Projector<'_> {
                 if code {
                     t.code()
                 } else {
-                    t.dim().add_modifier(Modifier::DIM)
+                    t.subdued_page_text(t.dim())
                 },
             );
             p

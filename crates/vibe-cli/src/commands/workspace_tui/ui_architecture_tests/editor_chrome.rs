@@ -23,7 +23,39 @@ pub(super) const OWNER: &str = "src/commands/tree/tui/ui/editor_chrome/";
 pub(super) fn surface(parent: &str, leaf: &str) -> bool {
     matches!(
         leaf,
-        "ribbon_band" | "ribbon_body" | "RibbonView" | "draw_status_bar" | "draw_keybar"
+        "MarginCells"
+            | "overview_mark"
+            | "gutter_sign"
+            | "margin_cell"
+            | "paint_gutter_sign"
+            | "draw_gutter_sign"
+            | "paint_margin_cell"
+            | "draw_margin_cell"
+            | "paint_overview_mark"
+            | "draw_overview_mark"
+            | "render_overview_marks"
+            | "ribbon_band"
+            | "ribbon_body"
+            | "RibbonView"
+            | "draw_status_bar"
+            | "draw_keybar"
     ) || parent == "RibbonView"
         || matches!((parent, leaf), ("ruler", "paint") | ("keybar", "draw_live"))
+}
+
+#[test]
+fn raw_marks_are_detected() {
+    for call in [
+        "MarginCells::new(&plan)",
+        "paint_gutter_sign()",
+        "row.draw_margin_cell()",
+        "paint_overview_mark()",
+    ] {
+        let source = format!("fn draw(){{{call};}}");
+        assert!(
+            super::scan("src/commands/workspace_tui/source_editor_page.rs", &source)
+                .contains_key("RAW_EDITOR_CHROME"),
+            "{call}"
+        );
+    }
 }

@@ -356,6 +356,26 @@ impl WorkspaceApp {
             action = a;
         }
         let outcome = if matches!(action, A::Pass) {
+            let remapped;
+            let e = if !closing
+                && s.editor.inner()
+                && let Event::Key(k) = e
+                && k.modifiers == ratatui_crossterm::crossterm::event::KeyModifiers::ALT
+                && matches!(k.code, K::PageUp | K::PageDown)
+            {
+                use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
+                remapped = Event::Key(KeyEvent::new(
+                    K::F(3),
+                    if k.code == K::PageUp {
+                        M::SHIFT
+                    } else {
+                        M::NONE
+                    },
+                ));
+                &remapped
+            } else {
+                e
+            };
             let Some(event) = self.markdown_event(e) else {
                 return;
             };
@@ -467,7 +487,6 @@ impl WorkspaceApp {
         if area.is_empty() {
             return;
         }
-        let outer = area;
         let area = s.zen_area(
             area,
             buf,

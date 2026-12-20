@@ -28,6 +28,7 @@ use ratatui_crossterm::crossterm::event::{
 use std::time::Instant;
 use vibe_actions::ActionAddr;
 mod input;
+mod navigation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShellFocus {
     Panel(super::panels::PanelSide),
@@ -38,7 +39,7 @@ pub(crate) enum ShellFocus {
 use ShellFocus::*;
 // File and All Commands menus share the ribbon's nested focus and escape stack.
 pub(crate) enum ShellModal {
-    Stats(StatsModal),
+    Stats(StatsModal, Option<usize>),
     FileInfo(DocumentStats, u64),
     Margins(MarginsModal),
     Prompt(MarkdownRequest, String),
@@ -51,11 +52,13 @@ pub(crate) enum FileEditAction {
     Command(&'static str),
     Key(u8),
     Layout(Option<DocLayoutDelta>),
+    Margins(DocLayoutDelta),
     Ruler(RulerAction),
     Prompt(MarkdownRequest, String),
     Pref(&'static str, toml::Value),
 }
 pub(crate) struct EditorShell {
+    pub text_height: u16,
     pub panels: super::panels::PanelHost,
     pub docks: super::panels::Docks,
     pub problems: super::problems::ProblemBus,
@@ -105,6 +108,7 @@ impl EditorShell {
         bundle: &WorkspaceActionBundle,
     ) -> Self {
         Self {
+            text_height: 0,
             panels: super::panels::PanelHost {
                 providers: editor.panels(),
                 ..Default::default()
@@ -153,6 +157,7 @@ impl EditorShell {
         self.spec = spec;
     }
     pub fn sync_problems(&mut self, editor: &dyn EditorShellContribution, caret: CaretContext) {
+        self.panels.providers = editor.panels();
         self.problems.clear_source("telegram");
         editor.feed_problems(&mut self.problems);
         self.problem_row = self
@@ -170,7 +175,16 @@ impl EditorShell {
             self.spec.pad_bottom,
             search,
             !zen && self.problem_row,
-            !zen && self.panels.requested().bottom > 0,
+            !zen && self.panels.requested().bottom > 0
+                && height_plan::can_pin_bottom_panel(
+                    area.height,
+                    s.ribbon,
+                    s.ruler,
+                    self.spec.pad_top,
+                    self.spec.pad_bottom,
+                    search,
+                    self.problem_row,
+                ),
         );
         if zen {
             p.tabs = false;
@@ -201,7 +215,6 @@ impl EditorShell {
             caret,
             ..
         } = f;
-        self.panels.providers = editor.panels();
         self.docks = if f.zen {
             Default::default()
         } else {
@@ -251,6 +264,7 @@ impl EditorShell {
         self.ruler.refresh_markers(editor, caret);
         let sheet = f.split_sheet.map(|[left, _]| left).unwrap_or_else(|| {
             let mut spec = self.spec;
+            spec.right_slot = editor.right_slot(theme);
             if !editor.prose() {
                 spec.pad_left = if body.width <= 68 { 2 } else { 4 };
                 spec.pad_right = 2;
@@ -263,9 +277,10 @@ impl EditorShell {
                     ..spec
                 },
                 editor.left_lanes(),
-                &Default::default(),
+                &self.panels,
             )
         });
+        self.text_height = sheet.text.height;
         self.last_ruler_hits = match f.split_sheet {
             Some([left, right]) => {
                 ruler::paint_split(buf, left, right, plan.ruler, &self.ruler, g, theme)
@@ -338,7 +353,9 @@ impl EditorShell {
         self.buttons.clear();
         self.buttons = match &self.active_modal {
             None => return,
-            Some(ShellModal::Stats(m)) => m.draw(area, lang, theme, buf),
+            Some(ShellModal::Stats(m, lines)) => {
+                m.draw_with_code_lines(area, lang, theme, buf, *lines)
+            }
             Some(ShellModal::FileInfo(stats, size)) => FileInfoModal {
                 path: f.path,
                 encoding: f.encoding,

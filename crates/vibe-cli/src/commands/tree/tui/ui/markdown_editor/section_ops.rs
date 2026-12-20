@@ -56,7 +56,8 @@ impl MarkdownEditor {
         let mut pipe_start = None;
         let mut sections: Vec<Section> = Vec::new();
         let mut open: Vec<usize> = Vec::new();
-        for (row, slice) in self.doc.rope().lines().enumerate() {
+        let start = self.front_matter_end_line().map_or(0, |end| end + 1);
+        for (row, slice) in self.doc.rope().lines().enumerate().skip(start) {
             if self.fences.block(row).is_some() {
                 pipe_start = None;
                 continue;

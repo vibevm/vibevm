@@ -12,11 +12,66 @@ use crate::commands::{
 use std::path::Path;
 
 impl EditorShellContribution for SourceEditor {
+    fn outline(&self) -> Vec<OutlineNode> {
+        let revision = self.revision();
+        let mut cache = self.outline_cache.borrow_mut();
+        if let Some((v, nodes)) = &*cache
+            && *v == revision
+        {
+            return nodes.clone();
+        }
+        let rope = self.document().rope();
+        let mut nodes = Vec::new();
+        for (row, line) in rope.lines().enumerate() {
+            let text = std::borrow::Cow::from(line);
+            let text = text.trim();
+            let decl = text.strip_prefix("pub ").unwrap_or(text);
+            if ![
+                "fn ",
+                "struct ",
+                "enum ",
+                "impl ",
+                "trait ",
+                "mod ",
+                "class ",
+                "def ",
+                "function ",
+            ]
+            .iter()
+            .any(|prefix| decl.starts_with(prefix))
+            {
+                continue;
+            }
+            let label = decl
+                .split(['(', '{'])
+                .next()
+                .unwrap_or(decl)
+                .trim()
+                .to_owned();
+            nodes.push(OutlineNode {
+                kind: OutlineKind::Symbol,
+                key: label.clone(),
+                label,
+                lines: row..row + 1,
+                bytes: rope.line_to_byte(row)..rope.line_to_byte(row + 1),
+                children: vec![],
+            });
+        }
+        *cache = Some((revision, nodes.clone()));
+        nodes
+    }
     fn left_lanes(&self) -> LaneSet {
         if self.show_line_numbers && !self.zen {
             LaneSet::numbered(self.document().len_lines())
         } else {
             LaneSet::default()
+        }
+    }
+    fn right_slot(&self, theme: &Theme) -> u16 {
+        if self.zen {
+            0
+        } else {
+            self.margin().width(theme)
         }
     }
     fn prose(&self) -> bool {
@@ -94,16 +149,8 @@ impl EditorShellContribution for SourceEditor {
     }
 }
 impl SourceEditor {
-    pub(in super::super) fn shell_slots(&self, theme: &Theme) -> (bool, u16, u16) {
-        (
-            self.show_line_numbers && !self.zen,
-            sheet::gutter_width(self.left_lanes()),
-            if self.zen {
-                0
-            } else {
-                self.margin().width(theme)
-            },
-        )
+    pub(in super::super) fn dock_right(&mut self, open: bool) {
+        self.right_docked = open;
     }
     pub(in super::super) fn set_page(
         &mut self,
@@ -248,7 +295,7 @@ impl SourceEditor {
         if !self.zen {
             self.capabilities = MinimapCapabilities {
                 area_width: area.width,
-                supports_braille: true,
+                supports_braille: !self.right_docked,
                 tier: theme.tier(),
             };
             let margin = self.margin();

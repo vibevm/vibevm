@@ -318,3 +318,70 @@ fn live_language_lock_and_stable_keytips() {
         );
     }
 }
+
+#[test]
+fn shared_goto_and_search_steps() {
+    for md in [true, false] {
+        let (_dir, mut app) = document(md, "alpha\nbeta\nalpha\n");
+        let rows = draw(&mut app, 36);
+        assert!(rows[35].contains("Go to"));
+        let (r, _) = *chrome(&app)
+            .last_keybar_hits
+            .iter()
+            .find(|(_, n)| *n == 5)
+            .unwrap();
+        click(&mut app, r.x, r.y, Mouse::Down(Left));
+        assert!(app.file_edit.as_ref().unwrap().editor.inner(), "click {md}");
+        send(&mut app, K::Esc, M::NONE);
+        send(&mut app, K::F(5), M::NONE);
+        assert!(app.file_edit.as_ref().unwrap().editor.inner(), "F5 {md}");
+        send(&mut app, K::Esc, M::NONE);
+        send(&mut app, K::Char('f'), M::CONTROL);
+        for c in "alpha".chars() {
+            send(&mut app, K::Char(c), M::NONE);
+        }
+        let line = |a: &WorkspaceApp| a.file_edit.as_ref().unwrap().location().position.line;
+        let start = line(&app);
+        send(&mut app, K::PageDown, M::ALT);
+        assert_ne!(start, line(&app), "next {md}");
+        send(&mut app, K::PageUp, M::ALT);
+        assert_eq!(start, line(&app), "previous {md}");
+    }
+}
+#[test]
+fn shared_outline_and_markup_steps() {
+    let (_dir, mut app) = document(true, "---\n# ignored\n---\n# Alpha\nText\n## Beta\nMore\n");
+    draw(&mut app, 36);
+    for (code, line) in [(K::PageDown, 3), (K::PageDown, 5), (K::PageUp, 3)] {
+        send(&mut app, code, M::ALT);
+        assert_eq!(
+            app.file_edit.as_ref().unwrap().location().position.line,
+            line
+        );
+    }
+    for (c, mode) in [('-', 2), ('=', 0), ('=', 1)] {
+        send(&mut app, K::Char(c), M::ALT);
+        assert_eq!(
+            app.file_edit
+                .as_ref()
+                .unwrap()
+                .location()
+                .position
+                .view_mode,
+            mode
+        );
+    }
+}
+
+#[test]
+fn source_node_navigation_wraps() {
+    let (_dir, mut app) = document(false, "fn first() {}\n\npub fn next() {}\n");
+    draw(&mut app, 36);
+    for (code, line) in [(K::PageDown, 2), (K::PageDown, 0), (K::PageUp, 2)] {
+        send(&mut app, code, M::ALT);
+        assert_eq!(
+            app.file_edit.as_ref().unwrap().location().position.line,
+            line
+        );
+    }
+}

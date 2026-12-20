@@ -301,7 +301,13 @@ pub(crate) fn ribbon_tabs(
                 label,
                 commands!("markdown.editor";'L':"codeblock.language",'C':"codeblock.copy"),
             )];
-            groups.extend(context.groups);
+            let segments = editor.status_segments();
+            let lang = segments
+                .iter()
+                .find(|s| s.id == super::contribution::status_id::LANGUAGE)
+                .and_then(|s| s.compact.as_deref())
+                .unwrap_or_default();
+            groups.extend(editor.code_block_groups(lang));
             tab('J', label, groups)
         } else {
             markdown_context_tab(lang, kind).unwrap_or(context)

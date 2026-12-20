@@ -119,6 +119,24 @@ impl EditorShell {
             };
             return match result {
                 RibbonEvent::Invoke(a) => A::Invoke(a),
+                RibbonEvent::SetWidthPreset(_) | RibbonEvent::SetMarginPreset(_)
+                    if self.prefs.size_lock =>
+                {
+                    A::Ruler(RulerAction::LockedNotice)
+                }
+                RibbonEvent::SetWidthPreset(Some(w)) => self.width(w),
+                RibbonEvent::SetWidthPreset(None) => A::Command("layout.fit"),
+                RibbonEvent::SetMarginPreset(p) => {
+                    use super::super::ribbon::MarginPreset::*;
+                    let mut d = self.ruler.preview();
+                    d.margins = match p {
+                        Normal => [4, 4, 1, 1],
+                        Narrow => [2, 2, 1, 1],
+                        Wide => [8, 8, 1, 1],
+                        Compact => [0; 4],
+                    };
+                    A::Margins(d)
+                }
                 RibbonEvent::Mode(m) => A::Pref("vibe.editor.shell.ribbon", m.label().into()),
                 _ => A::Keep,
             };
@@ -139,6 +157,11 @@ impl EditorShell {
     }
     fn handle_key(&self, k: KeyEvent) -> A {
         match (k.modifiers, k.code) {
+            (M::NONE, K::F(5)) => A::Command("goto.open"),
+            (M::ALT, K::PageDown) => A::Command("goto.next"),
+            (M::ALT, K::PageUp) => A::Command("goto.prev"),
+            (M::ALT, K::Char('-')) => A::Command("markup.less"),
+            (M::ALT, K::Char('=')) => A::Command("markup.more"),
             (M::ALT, K::Char('[' | ',')) | (M::CONTROL, K::Char('-')) => A::Command("width.narrow"),
             (M::ALT, K::Char(']' | '.')) | (M::CONTROL, K::Char('+' | '=')) => {
                 A::Command("width.widen")
@@ -174,7 +197,9 @@ impl EditorShell {
             .iter()
             .find(|(r, _)| r.contains((x, y).into()))
         {
-            return if *n == 9 {
+            return if *n == 5 {
+                A::Command("goto.open")
+            } else if *n == 9 {
                 self.focus(Ribbon);
                 A::Keep
             } else {

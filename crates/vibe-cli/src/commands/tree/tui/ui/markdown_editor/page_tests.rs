@@ -317,7 +317,6 @@ fn fences_have_fill_or_low_tier_edges() {
 
 #[test]
 fn collapsed_blank_navigation_and_revision_caches() {
-    use super::super::editor_chrome::contribution::EditorShellContribution;
     let mut e = editor(&format!("# First{}## Last", "\n".repeat(10_000)));
     e.mode = Live;
     e.set_viewport(80, 24);
