@@ -101,6 +101,7 @@ fn g3a_danger_confirm_defaults_to_cancel_plain_amend_copy_and_no_cryptic_summary
 fn g3a_hook_failure_clean_copy_and_unversioned_no_duplicate_files() {
     let dir = fixture();
     let root = dir.path();
+    git(root, &["add", "a.txt"]);
     let hook = root.join(".git/hooks/pre-commit");
     fs::write(
         &hook,

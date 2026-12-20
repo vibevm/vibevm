@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -226,7 +227,7 @@ fn g1b_changelist_selected_linked_checkout_has_its_own_fallback_identity() {
     fs::write(dir.path().join("two.txt"), "primary dirty\n").unwrap();
     let before = snapshot(&dir.path().join(".git"));
     let selected = json(dir.path(), &["--place", "branch:topic", "list"]);
-    assert_eq!(selected["place_id"], "linked");
+    assert_eq!(selected["place_id"], "linked:linked");
     assert_eq!(
         list(&selected, "Changes")["paths"],
         serde_json::json!(["one.txt"])

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -106,7 +107,7 @@ fn partial_preview_and_shelf_commands() {
         "shelf",
         "save",
         "--hunks",
-        "a.txt:0",
+        "a.txt:1",
         "--title",
         "Partial token TTL",
         "--dry-run",

@@ -179,21 +179,32 @@ pub(super) fn status(
     c: crate::cli::StatusArgs,
     p: DisplayPolicy,
 ) -> WtResult<()> {
-    show(
-        &if let Some(u) = c.until {
-            crate::ops_inspect::run_status_set_until(cwd, env, c.target.as_deref(), &u)?
+    let report = if let Some(u) = c.until {
+        crate::ops_inspect::run_status_set_until(cwd, env, c.target.as_deref(), &u)?
+    } else {
+        crate::run_status(cwd, env, c.target.as_deref())?
+    };
+    if p == DisplayPolicy::Json
+        && let Some(root) = &report.worktree_path
+        && root.is_dir()
+    {
+        return crate::git::audit::without_preview_writes(|| {
+            let repo = crate::RepoContext::discover(root)?;
+            let tree = crate::git_client::ChangeTree::inspect(&repo, root)?;
+            let live = crate::git_client::live::Live::inspect(&repo, root, &tree)?;
+            let mut output = super::report_value(&report)?;
+            output["generation"] = serde_json::json!(live.view.revision);
+            output["files"] = serde_json::json!(live.files(&tree));
+            super::print_json(&output)
+        });
+    }
+    show(&report, p, |r| {
+        if let Some(h) = crate::display::human(p) {
+            super::terminal::status(h, r)
         } else {
-            crate::run_status(cwd, env, c.target.as_deref())?
-        },
-        p,
-        |r| {
-            if let Some(h) = crate::display::human(p) {
-                super::terminal::status(h, r)
-            } else {
-                render_w3::print_status_human(r)
-            }
-        },
-    )
+            render_w3::print_status_human(r)
+        }
+    })
 }
 pub(super) fn undo(
     cwd: &Path,

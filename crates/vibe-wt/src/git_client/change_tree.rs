@@ -1,8 +1,9 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
-use super::{git, invalid, relative, safe_path};
+use super::{invalid, relative, safe_path};
 use crate::ops_trash::{
     MAX_CACHE_SCAN_ENTRIES, STRICT_DEP_CACHE_DIRS, has_valid_cachedir_tag,
     is_protected_secret_or_config_path,
@@ -87,10 +88,17 @@ impl ChangeTree {
     /// let _ = vibe_wt::git_client::ChangeTree::inspect;
     /// ```
     pub fn inspect(repo: &RepoContext, worktree_root: &Path) -> WtResult<Self> {
+        Self::inspect_index(repo, worktree_root, None)
+    }
+    pub(super) fn inspect_index(
+        repo: &RepoContext,
+        worktree_root: &Path,
+        index: Option<&Path>,
+    ) -> WtResult<Self> {
         crate::git::audit::without_preview_writes(|| {
-            let raw = git(
-                repo,
+            let raw = super::commit_op::command(
                 worktree_root,
+                index,
                 &[
                     "status",
                     "--porcelain=v1",
@@ -99,7 +107,7 @@ impl ChangeTree {
                     "--untracked-files=all",
                 ],
             )?;
-            let (head_modes, index_modes) = modes(repo, worktree_root)?;
+            let (head_modes, index_modes) = modes(repo, worktree_root, index)?;
             let mut records = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
             let mut tree = Self::default();
             while let Some(record) = records.next() {
@@ -166,10 +174,10 @@ impl ChangeTree {
     }
 }
 type Modes = std::collections::BTreeMap<String, u32>;
-fn modes(repo: &RepoContext, root: &Path) -> WtResult<(Modes, Modes)> {
+fn modes(repo: &RepoContext, root: &Path, index: Option<&Path>) -> WtResult<(Modes, Modes)> {
     let mut old = Modes::new();
     let mut new = Modes::new();
-    let staged = git(repo, root, &["ls-files", "--stage", "-z"])?;
+    let staged = super::commit_op::command(root, index, &["ls-files", "--stage", "-z"])?;
     for r in staged.split(|b| *b == 0).filter(|r| !r.is_empty()) {
         let (meta, path) = std::str::from_utf8(r)
             .map_err(invalid)?
@@ -187,9 +195,9 @@ fn modes(repo: &RepoContext, root: &Path) -> WtResult<(Modes, Modes)> {
     )?
     .is_some()
     {
-        let raw = git(
-            repo,
+        let raw = super::commit_op::command(
             root,
+            index,
             &["diff-index", "--raw", "-z", "--no-renames", "HEAD", "--"],
         )?;
         let mut records = raw.split(|b| *b == 0).filter(|r| !r.is_empty());

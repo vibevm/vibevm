@@ -263,6 +263,7 @@ fn g2b_amend_alt_m_request_invalidation_danger_confirm_and_drift_refusal() {
 fn g2b_hook_failure_opens_multiline_hook_output_modal_and_preserves_selection_and_message() {
     let dir = fixture();
     let root = dir.path();
+    git(root, &["add", "a.txt"]);
     let hook = root.join(".git/hooks/pre-commit");
     fs::write(
         &hook,

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -255,13 +256,13 @@ fn g3a_wave2_cli_remarks_4_to_8_human_and_undo_summaries() {
     put(p, "f", "A\nb\nc\nd\ne\nf\nG\n");
     let out = cli(
         p,
-        &["commit", "--dry-run", "--hunks", "f:0", "-m", "feat: part"],
+        &["commit", "--dry-run", "--hunks", "f:1", "-m", "feat: part"],
     );
     assert!(out.contains("Would commit 1 file\n"), "{out}");
     assert!(out.contains("f (1 of 2 hunks)"));
     assert!(!out.contains("file(s)"));
     assert!(!p.join(".git/vwt").exists());
-    let out = cli(p, &["commit", "--hunks", "f:0", "-m", "feat: part"]);
+    let out = cli(p, &["commit", "--hunks", "f:1", "-m", "feat: part"]);
     let oid = short_head(p);
     assert!(
         out.starts_with(&format!(
@@ -287,19 +288,19 @@ fn g3a_wave2_cli_remarks_4_to_8_human_and_undo_summaries() {
         "Amended {oid} on main: feat: amended (message only)"
     )));
     assert!(cli(p, &["undo", "--dry-run"]).contains(&format!("amended {oid} on main")));
-    let out = cli(p, &["rollback", "--dry-run", "--hunks", "f:0"]);
+    let out = cli(p, &["rollback", "--dry-run", "--hunks", "f:1"]);
     assert!(
         out.contains("Would roll back 1 file\n") && out.contains("f (1 of 1 hunk)"),
         "{out}"
     );
     assert!(!out.contains("(partial)"));
-    let out = cli(p, &["rollback", "--hunks", "f:0"]);
+    let out = cli(p, &["rollback", "--hunks", "f:1"]);
     assert!(out.contains("Rolled back 1 file\n") && out.contains("f (1 of 1 hunk)"));
     assert!(out.contains("Undo: vwt undo") && !out.contains("rollback-"));
     assert!(cli(p, &["undo", "--dry-run"]).contains("rolled back 1 hunk in f"));
     cli(p, &["undo"]);
     let out: serde_json::Value =
-        serde_json::from_str(&cli(p, &["--json", "rollback", "--hunks", "f:0"])).unwrap();
+        serde_json::from_str(&cli(p, &["--json", "rollback", "--hunks", "f:1"])).unwrap();
     assert!(
         out["rollback_id"]
             .as_str()
@@ -308,7 +309,7 @@ fn g3a_wave2_cli_remarks_4_to_8_human_and_undo_summaries() {
     );
     cli(p, &["undo"]);
     for verb in ["commit", "rollback"] {
-        let mut args = vec![verb, "--dry-run", "--hunks", "f:0:0-1"];
+        let mut args = vec![verb, "--dry-run", "--hunks", "f:1:1-2"];
         if verb == "commit" {
             args.extend(["-m", "lines"]);
         }

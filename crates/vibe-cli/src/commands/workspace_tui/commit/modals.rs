@@ -61,6 +61,10 @@ pub(super) fn hook_output(error: &str) -> String {
     let body = body
         .trim_start()
         .strip_prefix("commit hook failed:")
+        .or_else(|| {
+            body.trim_start()
+                .strip_prefix(&format!("{} hook failed:", hook_name(body)))
+        })
         .unwrap_or(body);
     body.trim()
         .lines()

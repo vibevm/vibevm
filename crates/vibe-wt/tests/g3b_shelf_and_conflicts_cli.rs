@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -128,7 +129,7 @@ fn g3b_cli_shelf_list_save_show_unshelve_delete_and_readonly_dry_run() {
             "save",
             "--dry-run",
             "--hunks",
-            "a.txt:0",
+            "a.txt:1",
             "--title",
             "wip",
         ],
@@ -139,7 +140,7 @@ fn g3b_cli_shelf_list_save_show_unshelve_delete_and_readonly_dry_run() {
     let saved = json(
         p,
         &[
-            "shelf", "save", "--hunks", "a.txt:0", "--title", "wip", "--json",
+            "shelf", "save", "--hunks", "a.txt:1", "--title", "wip", "--json",
         ],
     );
     let id = saved["shelf_id"].as_str().unwrap();

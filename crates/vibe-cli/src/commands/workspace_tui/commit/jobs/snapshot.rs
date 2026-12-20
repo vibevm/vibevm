@@ -12,15 +12,10 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             .places
             .values()
             .find(|p| Path::new(&p.path) == repo.worktree_root);
-        let place_id = place.map_or_else(
-            || {
-                if context.git_common_dir.parent() == Some(repo.worktree_root.as_path()) {
-                    "wt0".into()
-                } else {
-                    repo.worktree_root.to_string_lossy().into_owned()
-                }
-            },
-            |p| p.id.clone(),
+        let place_id = place_id::resolve_place_id(
+            &repo.worktree_root,
+            &context.git_common_dir,
+            place.map(|p| p.id.as_str()),
         );
         let place_label = place
             .filter(|p| {
@@ -30,7 +25,12 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                         .contains_key(&format!("refs/heads/{}", p.label))
             })
             .map_or_else(|| place_id.clone(), |p| p.label.clone());
-        let mut lists = ChangelistStore::new(&context.git_common_dir).read_place(&place_id)?;
+        let mut lists = ChangelistStore::new(&context.git_common_dir).checkout_place(
+            &place_id,
+            &repo.worktree_root,
+            false,
+        )?;
+        project_lists(&mut lists)?;
         let conflicts = conflict_paths(&repo);
         let live: BTreeSet<_> = repo
             .changes

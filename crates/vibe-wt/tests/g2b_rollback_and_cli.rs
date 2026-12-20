@@ -266,7 +266,7 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     put(p, "f", b"A\nb\nc\nd\ne\nf\nG\n");
     let before = metadata(p);
     assert!(
-        cli(p, &["commit", "--dry-run", "--hunks", "f:0", "-m", "part"])
+        cli(p, &["commit", "--dry-run", "--hunks", "f:1", "-m", "part"])
             .contains("Would commit 1 file")
     );
     let json: serde_json::Value = serde_json::from_str(&cli(
@@ -276,7 +276,7 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
             "commit",
             "--dry-run",
             "--hunks",
-            "f:0",
+            "f:1",
             "-m",
             "part",
         ],
@@ -284,7 +284,7 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     .unwrap();
     assert_eq!(json["dry_run"], true);
     assert_eq!(metadata(p), before);
-    cli(p, &["commit", "--hunks", "f:0", "-m", "part"]);
+    cli(p, &["commit", "--hunks", "f:1", "-m", "part"]);
     assert_eq!(git(p, &["show", "HEAD:f"]), b"A\nb\nc\nd\ne\nf\ng\n");
     assert_eq!(fs::read(p.join("f")).unwrap(), b"A\nb\nc\nd\ne\nf\nG\n");
     cli(p, &["changelist", "create", "Named", "--activate"]);
@@ -307,16 +307,16 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
     put(p, "f", b"again\nb\nc\nd\ne\nf\nG\n");
     let work = fs::read(p.join("f")).unwrap();
     let before = metadata(p);
-    assert!(cli(p, &["rollback", "--dry-run", "--hunks", "f:0"]).contains("(1 of 2 hunks)"));
+    assert!(cli(p, &["rollback", "--dry-run", "--hunks", "f:1"]).contains("(1 of 2 hunks)"));
     let j: serde_json::Value = serde_json::from_str(&cli(
         p,
-        &["--json", "rollback", "--dry-run", "--hunks", "f:0"],
+        &["--json", "rollback", "--dry-run", "--hunks", "f:1"],
     ))
     .unwrap();
     assert_eq!(j["dry_run"], true);
     assert_eq!(metadata(p), before);
     let j: serde_json::Value =
-        serde_json::from_str(&cli(p, &["--json", "rollback", "--hunks", "f:0"])).unwrap();
+        serde_json::from_str(&cli(p, &["--json", "rollback", "--hunks", "f:1"])).unwrap();
     assert!(j["rollback_id"].is_string());
     cli(p, &["undo"]);
     assert_eq!(fs::read(p.join("f")).unwrap(), work);
@@ -324,8 +324,8 @@ fn g2b_cli_commit_and_rollback_dry_run_live_json_and_undo() {
         vec!["rollback"],
         vec!["commit", "-m", "no selector"],
         vec!["rollback", "--paths", "unknown"],
-        vec!["rollback", "--hunks", "f:0:2-1"],
-        vec!["rollback", "--hunks", "bad:f:0"],
+        vec!["rollback", "--hunks", "f:1:2-1"],
+        vec!["rollback", "--hunks", "bad:f:1"],
         vec!["rollback", "--changelist", "unknown"],
     ] {
         assert!(!run(p, &args).status.success());
@@ -361,7 +361,7 @@ fn g2d_registered_family_partial_commit_and_undo_keep_short_head_cursor() {
     put(linked, "f", working);
     cli(
         linked,
-        &["commit", "--hunks", "f:0", "-m", "family partial"],
+        &["commit", "--hunks", "f:1", "-m", "family partial"],
     );
     assert_eq!(git(linked, &["show", "HEAD:f"]), b"A\nb\nc\nd\ne\nf\ng\n");
     assert_eq!(fs::read(linked.join("f")).unwrap(), working);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Standalone `vwt` worktree manager binary.
 
 #![deny(unsafe_code)]
@@ -129,6 +130,25 @@ fn main() {
     ) {
         Ok(code) => code,
         Err(WtError::CommandExit { code, .. }) => code.unwrap_or(1),
+        Err(err @ WtError::GitIndexLocked { .. }) => {
+            let message = vibe_wt::display::format_user_error(&err);
+            if json_err {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"ok":false,"error":{"code":"git-index-locked","message":message}})
+                );
+            } else {
+                eprintln!("vwt error: {message}");
+            }
+            73
+        }
+        Err(ref err @ WtError::IndexMergeConflict { ref report }) if json_err => {
+            eprintln!(
+                "{}",
+                serde_json::json!({"ok":false,"error":{"code":err.error_code(),"message":vibe_wt::display::format_user_error(err)},"index_merge":report})
+            );
+            1
+        }
         Err(err) => {
             if !json_err
                 && vibe_wt::display::print_terminal_error(

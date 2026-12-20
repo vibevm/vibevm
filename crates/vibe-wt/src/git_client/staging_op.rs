@@ -92,6 +92,15 @@ impl IndexGuard {
     pub(super) fn copy(&self, p: &Path, dst: &Path) -> WtResult<()> {
         if let Some(b) = &self.prior {
             fs::write(dst, b).map_err(|e| WtError::io(dst, e))?;
+            // Preserve Git's racy-clean cutoff: a newly timestamped copy can
+            // otherwise hide same-size changes made in the index write tick.
+            if let Some(time) = self.modified()? {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open(dst)
+                    .and_then(|f| f.set_modified(time))
+                    .map_err(|e| WtError::io(dst, e))?;
+            }
         } else {
             command(p, Some(dst), &["read-tree", "--empty"])?;
         }

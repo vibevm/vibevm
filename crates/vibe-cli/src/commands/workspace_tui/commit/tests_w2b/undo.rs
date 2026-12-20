@@ -34,6 +34,7 @@ fn confirmed_undo(
 fn g2b_ctrl_z_op_id_bound_undo_refuses_new_entry_drift_and_zero_draw_io() {
     let dir = fixture();
     let root = dir.path();
+    git(root, &["reset", "-q", "HEAD", "--", "a.txt"]);
     let op1 = commit(root, "one");
     let (mut s, rx) = harness(root);
     preview_undo(&mut s, &rx, root, op1.op_id.as_deref().unwrap());

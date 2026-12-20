@@ -17,7 +17,7 @@ fn overlap(a: &HunkKey, b: &HunkKey) -> bool {
     }
 }
 impl PlaceChangelists {
-    fn reconcile(&mut self, paths: &[String], keys: &[HunkKey]) -> WtResult<()> {
+    pub(crate) fn reconcile(&mut self, paths: &[String], keys: &[HunkKey]) -> WtResult<()> {
         let mut live = BTreeSet::new();
         for path in paths {
             relative(path)?;

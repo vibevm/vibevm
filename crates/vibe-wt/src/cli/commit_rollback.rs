@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Explicit selections for commit and reversible rollback.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -10,7 +11,6 @@ use crate::{
 };
 use clap::Args;
 use std::{
-    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
 };
@@ -79,7 +79,7 @@ fn validate(path: &str, known: &[String]) -> WtResult<()> {
     }
     Ok(())
 }
-fn parse(spec: &str) -> WtResult<(&str, HunkSelection)> {
+pub(super) fn parse(spec: &str) -> WtResult<(&str, HunkSelection)> {
     let (left, tail) = spec
         .rsplit_once(':')
         .ok_or_else(|| bad("expected path:hunk[:start-end]"))?;
@@ -87,8 +87,8 @@ fn parse(spec: &str) -> WtResult<(&str, HunkSelection)> {
         let (path, number) = left
             .rsplit_once(':')
             .ok_or_else(|| bad("missing hunk index"))?;
-        let start = start.parse::<usize>().map_err(bad)?;
-        let end = end.parse::<usize>().map_err(bad)?;
+        let start = super::staging::positive(start)? - 1;
+        let end = super::staging::positive(end)? - 1;
         if start > end {
             return Err(bad("line range start exceeds end"));
         }
@@ -102,7 +102,7 @@ fn parse(spec: &str) -> WtResult<(&str, HunkSelection)> {
     Ok((
         path,
         HunkSelection {
-            hunk_index: number.parse().map_err(bad)?,
+            hunk_index: super::staging::positive(number)? - 1,
             lines,
         },
     ))
@@ -115,8 +115,20 @@ pub(super) fn select(
     hunks: &[String],
     allow_empty: bool,
 ) -> WtResult<(RepoContext, PathBuf, SelectionSet, Vec<String>)> {
+    select_inner(cwd, all, paths, list, hunks, allow_empty, false)
+}
+fn select_inner(
+    cwd: &Path,
+    all: bool,
+    paths: &[String],
+    list: Option<&str>,
+    hunks: &[String],
+    allow_empty: bool,
+    active: bool,
+) -> WtResult<(RepoContext, PathBuf, SelectionSet, Vec<String>)> {
     without_preview_writes(|| {
-        if !all && paths.is_empty() && list.is_none() && hunks.is_empty() && !allow_empty {
+        if !active && !all && paths.is_empty() && list.is_none() && hunks.is_empty() && !allow_empty
+        {
             return Err(bad(
                 "an explicit --all, --paths, --hunks or --changelist selector is required",
             ));
@@ -129,64 +141,23 @@ pub(super) fn select(
         let tree = ChangeTree::inspect(&repo, &root)?;
         let known: Vec<_> = tree.entries.iter().map(|e| e.rel_path.clone()).collect();
         let mut whole_paths = if all { known.clone() } else { vec![] };
-        if let Some(name) = list {
-            let family = crate::family::FamilyStore::new(&repo.git_common_dir).read()?;
-            let place_id = match family.places.values().find(|p| Path::new(&p.path) == root) {
-                Some(place) => place.id.clone(),
-                None => {
-                    let admin = crate::ops_remove::gates::resolve_worktree_git_dir(&repo, &root)?;
-                    if admin == repo.git_common_dir {
-                        "wt0".into()
-                    } else {
-                        admin
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .ok_or_else(|| bad("missing linked checkout identity"))?
-                            .to_owned()
-                    }
-                }
-            };
-            let mut view = ChangelistStore::new(&repo.git_common_dir).read_place(&place_id)?;
-            let live: BTreeSet<_> = tree
-                .entries
-                .iter()
-                .filter(|e| {
-                    matches!(
-                        e.kind,
-                        ChangeKind::Staged
-                            | ChangeKind::Modified
-                            | ChangeKind::Added
-                            | ChangeKind::Deleted
-                            | ChangeKind::Renamed
-                    )
-                })
-                .map(|e| e.rel_path.clone())
-                .collect();
-            let mut assigned = BTreeSet::new();
-            for l in &mut view.lists {
-                l.paths
-                    .retain(|p| live.contains(p) && assigned.insert(p.clone()));
-            }
-            if let Some(active) = view.lists.iter_mut().find(|l| l.id == view.active_id) {
-                active.paths.extend(live.difference(&assigned).cloned());
-            }
-            let found = view
-                .lists
-                .iter()
-                .find(|l| l.id == name)
-                .or_else(|| view.lists.iter().find(|l| l.name == name))
-                .ok_or_else(|| bad(format!("unknown changelist: {name}")))?;
-            whole_paths.extend(found.paths.clone());
+        let mut selection = SelectionSet::default();
+        if list.is_some() || active {
+            let live = live::Live::inspect(&repo, &root, &tree)?;
+            whole_paths.extend(live.selected(list, &mut selection)?);
         }
         whole_paths.extend_from_slice(paths);
         for path in &whole_paths {
             validate(path, &known)?;
         }
-        let mut selection = SelectionSet::default();
-        if !whole_paths.is_empty() {
-            selection.select_all(&whole_paths);
+        let partial = std::mem::take(&mut selection);
+        selection.select_all(&whole_paths);
+        for (path, picks) in partial.hunk_selections() {
+            for h in picks {
+                selection.select_hunk(path, h.clone());
+            }
         }
-        for spec in hunks {
+        for spec in hunks.iter().flat_map(|s| s.split(',')) {
             let (path, hunk) = parse(spec)?;
             validate(path, &known)?;
             selection.select_hunk(path, hunk);
@@ -273,14 +244,34 @@ fn print_hook_lines(output: &str) {
         }
     }
 }
-pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResult<()> {
-    let (repo, root, selection, known) = select(
+pub(crate) fn commit(
+    cwd: &Path,
+    env: &crate::WtEnv,
+    c: CommitArgs,
+    policy: DisplayPolicy,
+) -> WtResult<()> {
+    let implicit = !c.all && c.paths.is_empty() && c.hunks.is_empty() && c.changelist.is_none();
+    let exact = if implicit {
+        let repo = RepoContext::discover(cwd)?;
+        let file = env
+            .vibe_settings
+            .clone()
+            .or_else(|| env.home.as_ref().map(|p| p.join(".vibe")))
+            .map(|p| p.join("settings.toml"))
+            .unwrap_or_default();
+        crate::config::resolve_git_settings(&repo.git_common_dir, &file)?.commit_mode
+            == crate::config::CommitMode::Staging
+    } else {
+        false
+    };
+    let (repo, root, selection, known) = select_inner(
         cwd,
         c.all,
         &c.paths,
         c.changelist.as_deref(),
         &c.hunks,
-        c.amend,
+        c.amend || exact,
+        implicit && !exact,
     )?;
     let preview = if c.amend {
         Some(without_preview_writes(|| {
@@ -315,17 +306,20 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
         )?;
         Ok::<_, WtError>((details, out.success.then(|| out.stdout_trimmed())))
     })?;
-    let r = commit_selected_changes_ext(
+    let r = crate::git_client::commit(
         &root,
         &selection,
         &known,
-        &SelectiveCommitOptions {
-            message,
-            amend: c.amend,
-            run_hooks: !c.no_verify,
-            allow_pushed_amend: c.allow_pushed,
-            allow_child_amend: c.allow_child_impact,
-            dry_run: c.dry_run,
+        &CommitOptions {
+            commit_exact_index: exact,
+            selective: SelectiveCommitOptions {
+                message,
+                amend: c.amend,
+                run_hooks: !c.no_verify,
+                allow_pushed_amend: c.allow_pushed,
+                allow_child_amend: c.allow_child_impact,
+                dry_run: c.dry_run,
+            },
         },
     )?;
     if policy == DisplayPolicy::Quiet {
@@ -334,7 +328,7 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
     if policy == DisplayPolicy::Json {
         println!(
             "{}",
-            serde_json::json!({"commit_oid":r.commit_oid,"previous_head_oid":r.previous_head_oid,
+            serde_json::json!({"index_merge":r.index_merge,"commit_oid":r.commit_oid,"previous_head_oid":r.previous_head_oid,
             "backup_ref":r.backup_ref,"op_id":r.op_id,"committed_paths":r.committed_paths,
             "affected_children":r.affected_children,"amended":r.amended,"dry_run":r.dry_run,"hook_output":r.hook_output})
         );
@@ -353,6 +347,7 @@ pub(crate) fn commit(cwd: &Path, c: CommitArgs, policy: DisplayPolicy) -> WtResu
             );
         }
         print_paths(&r.committed_paths, &details);
+        println!("index_merge: {}", serde_json::json!(r.index_merge));
         if let Some(p) = preview {
             for reference in p.pushed_to_refs {
                 println!("  Pushed to: {}", safe_text(&reference));
@@ -403,6 +398,9 @@ pub(crate) fn rollback(cwd: &Path, c: RollbackArgs, policy: DisplayPolicy) -> Wt
         &known,
         &SelectiveRollbackOptions { dry_run: c.dry_run },
     )?;
+    if !r.dry_run {
+        live::reconcile_after_write(&repo, &root)?;
+    }
     if policy == DisplayPolicy::Quiet {
         return Ok(());
     }

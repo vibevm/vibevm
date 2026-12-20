@@ -45,7 +45,7 @@ impl CommitScreenState {
                 .iter()
                 .any(|e| Some(&e.rel_path) == self.diff_path.as_ref() && e.staged_outside_vwt)
         });
-        let warning = lang.tr("Partly staged outside vwt. Committing a selection resets what was staged; your files are not changed.", "Часть изменений проиндексирована вне vwt. Коммит выбранного сбросит прежнюю индексацию; файлы на диске не изменятся.");
+        let warning = lang.tr("Partly staged outside vwt. Unrelated staged edits are preserved; conflicting edits block the commit.", "Часть изменений проиндексирована вне vwt. Коммит сохранит другие правки в индексе и остановится при конфликте.");
         let warning_height = if mm {
             (Line::raw(warning).width() as u16 / inner.width.max(1) + 2).min(inner.height)
         } else {

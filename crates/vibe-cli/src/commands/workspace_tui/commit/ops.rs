@@ -213,7 +213,7 @@ impl CommitScreenState {
                         self.enqueue(Command::LoadAmendPreview {
                             req_id: self.amend_req_id,
                         });
-                    } else {
+                    } else if e.contains("hook failed") {
                         self.overlay = Some(Overlay::HookOutput {
                             title: hook_name(&e).into(),
                             output: hook_output(&e),
@@ -221,7 +221,7 @@ impl CommitScreenState {
                         });
                     }
                 }
-                self.notice = Some(if reply.commit && !e.contains("amend preview drifted") {
+                self.notice = Some(if reply.commit && e.contains("hook failed") {
                     if was_push {
                         commit_hook_no_push_status(hook_name(&e), UiLang::En)
                     } else {

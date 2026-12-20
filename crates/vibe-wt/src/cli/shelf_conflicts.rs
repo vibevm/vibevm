@@ -278,6 +278,9 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                 dry_run,
             };
             let r = shelve_selected(&root, &selection, &known, &opts)?;
+            if !dry_run {
+                crate::git_client::live::reconcile_after_write(&repo, &root)?;
+            }
             emit(&r, p, || {
                 say(format!(
                     "{} {}{}",
@@ -322,6 +325,9 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                 },
             )? {
                 ShelfRestoreOutcome::Applied { restored_paths } => {
+                    if !dry_run {
+                        crate::git_client::live::reconcile_after_write(&repo, root)?;
+                    }
                     let fate = if dry_run {
                         if keep_shelf || selected != all {
                             "Shelf would be kept"

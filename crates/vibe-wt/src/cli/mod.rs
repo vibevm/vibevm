@@ -20,7 +20,9 @@ mod shelf_conflicts;
 pub use log_tag::{LogArgs, TagArgs, TagSubcommand, format_log_line};
 pub use shelf_conflicts::{ConflictsArgs, ConflictsSubcommand, ShelfArgs, ShelfSubcommand};
 mod commit_rollback;
+mod staging;
 pub use commit_rollback::{CommitArgs, RollbackArgs};
+pub use staging::StageArgs;
 mod subtree;
 pub use subtree::{CliSubtreeBy, CliSubtreeStrategy, CopyArgs, MoveArgs};
 mod family;
@@ -203,6 +205,10 @@ pub enum WtCommand {
     Changelist(ChangelistArgs),
     /// Commit selected changes.
     Commit(CommitArgs),
+    /// Add paths or one-based index-to-worktree edits to the index.
+    Stage(StageArgs),
+    /// Remove paths or one-based HEAD-to-index edits from the index.
+    Unstage(StageArgs),
     /// Apply commits in the specified order.
     CherryPick(SequenceArgs),
     /// Reverse changes introduced by commits.
@@ -247,6 +253,7 @@ pub enum WtCommand {
     /// Relocate a linked worktree folder on disk
     Relocate(RelocateArgs),
     /// Inspect a checkout and suggested actions.
+    #[command(visible_alias = "changes")]
     Status(StatusArgs),
     /// Evict regenerable worktree caches.
     Sleep(SleepArgs),
@@ -586,13 +593,4 @@ pub struct MergeArgs {
     /// Preserve the source worktree after merging.
     #[arg(long = "keep", alias = "no-remove")]
     pub keep: bool,
-}
-
-#[test]
-fn version_includes_build_commit() {
-    let commit = env!("VIBE_BUILD_COMMIT");
-    assert!(!commit.is_empty());
-    let version = WtCli::try_parse_from(["vwt", "--version"]).unwrap_err();
-    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
-    assert!(version.to_string().contains(&format!("({commit})")));
 }

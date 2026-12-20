@@ -486,7 +486,15 @@ fn execute(
         ) {
             return Err(commit_error("injected final rename failure"));
         }
-        guard.publish(true)?;
+        snapshot.publish(
+            &repo,
+            &p,
+            &next,
+            _lists
+                .as_ref()
+                .ok_or_else(|| commit_error("missing changelist lock"))?,
+            &mut guard,
+        )?;
         Ok(())
     })();
     if let Err(error) = publish {

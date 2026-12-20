@@ -120,6 +120,29 @@ impl ChangelistStore {
     pub(super) fn change<T>(&self, edit: impl FnOnce(&mut Document) -> WtResult<T>) -> WtResult<T> {
         let dir = self.dir();
         let _lock = super::super::changelist_io::acquire(&dir)?;
+        self.change_locked(edit)
+    }
+    pub(in crate::git_client) fn publish_live(
+        &self,
+        live: &super::super::live::Live,
+        root: &Path,
+        _lock: &super::super::changelist_io::Lock,
+    ) -> WtResult<()> {
+        self.change_locked(|doc| {
+            if let Some(key) =
+                super::super::place_id::legacy_place_key(doc.places.keys(), &live.id, root)?
+                && key != live.id
+            {
+                doc.places.remove(&key);
+            }
+            if live.view != PlaceChangelists::default() {
+                doc.places.insert(live.id.clone(), live.view.clone());
+            }
+            Ok(())
+        })
+    }
+    fn change_locked<T>(&self, edit: impl FnOnce(&mut Document) -> WtResult<T>) -> WtResult<T> {
+        let dir = self.dir();
         let (before, backup) = self.load()?;
         let mut after = before.clone();
         let result = edit(&mut after)?;

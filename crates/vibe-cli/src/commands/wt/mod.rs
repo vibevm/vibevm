@@ -83,6 +83,13 @@ fn mutation_cwd(
 
 pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     let result = run_inner(ctx, args, offline);
+    if let Err(e) = &result
+        && let Some(wt @ WtError::GitIndexLocked { .. }) = e.downcast_ref::<WtError>()
+    {
+        return Err(
+            crate::exit_code::GitIndexLocked(vibe_wt::display::format_user_error(wt)).into(),
+        );
+    }
     if !ctx.is_json()
         && !ctx.is_plain()
         && !ctx.is_quiet()

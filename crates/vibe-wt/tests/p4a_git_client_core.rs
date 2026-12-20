@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -202,7 +203,9 @@ fn p4a_selective_commit_commits_only_selected_preserving_unselected_staged_and_u
     put(root, "B", "working");
     put(root, "C", "new");
     let (sel, paths) = select(&["C"]);
-    let result = commit_selected_changes(root, &sel, &paths, "only C").unwrap();
+    let result =
+        commit_selected_changes_ext(root, &sel, &paths, &SelectiveCommitOptions::new("only C"))
+            .unwrap();
     assert_eq!(result.committed_paths, ["C"]);
     assert_eq!(
         text(
@@ -252,7 +255,13 @@ fn p4a_selective_commit_literal_pathspecs_excluded_child_and_atomic_recovery() {
     paths.extend(["dir/keep.txt".into(), "dir/skip.txt".into()]);
     sel.toggle_path("dir", true, &paths);
     sel.toggle_path("dir/skip.txt", false, &paths);
-    let report = commit_selected_changes(root, &sel, &paths, "literal leaves").unwrap();
+    let report = commit_selected_changes_ext(
+        root,
+        &sel,
+        &paths,
+        &SelectiveCommitOptions::new("literal leaves"),
+    )
+    .unwrap();
     assert_eq!(
         report.committed_paths,
         [":(top)m.txt", "[a].txt", "a*.txt", "dir/keep.txt"]
@@ -262,27 +271,44 @@ fn p4a_selective_commit_literal_pathspecs_excluded_child_and_atomic_recovery() {
     }
     assert_eq!(git(root, &["show", ":ab.txt"]), b"staged");
     for fail in [
-        SelectiveCommitFailpoint::AfterFirstTempIndexOp,
-        SelectiveCommitFailpoint::BeforeAtomicIndexRename,
+        CommitExtFailpoint::AfterHeadBeforeFamily,
+        CommitExtFailpoint::AfterJournalBeforeIndexRename,
     ] {
         put(root, "a*.txt", "A");
         git(root, &["add", "a*.txt"]);
-        put(root, "a*.txt", "B");
+        put(root, "a*.txt", "A");
         if root.join("delete").exists() {
             fs::remove_file(root.join("delete")).unwrap();
         }
         let (sel, paths) = select(&["a*.txt", "delete"]);
         let before = fs::read(root.join(".git/index")).unwrap();
         let head = git(root, &["rev-parse", "HEAD"]);
-        assert!(commit_selected_changes_with_failpoint(root, &sel, &paths, "fails", fail).is_err());
+        assert!(
+            commit_selected_changes_ext_with_failpoint(
+                root,
+                &sel,
+                &paths,
+                &SelectiveCommitOptions::new("fails"),
+                fail
+            )
+            .is_err()
+        );
         assert_eq!(git(root, &["rev-parse", "HEAD"]), head);
         assert_eq!(fs::read(root.join(".git/index")).unwrap(), before);
         assert_eq!(git(root, &["show", ":a*.txt"]), b"A");
         assert_eq!(git(root, &["show", ":delete"]), b"base");
         assert!(!root.join(".git/index.lock").exists());
     }
+    put(root, "a*.txt", "B");
+    git(root, &["add", "--", "a*.txt"]);
     let (sel, paths) = select(&["a*.txt", "delete"]);
-    commit_selected_changes(root, &sel, &paths, "publish deletion").unwrap();
+    commit_selected_changes_ext(
+        root,
+        &sel,
+        &paths,
+        &SelectiveCommitOptions::new("publish deletion"),
+    )
+    .unwrap();
     assert_eq!(git(root, &["show", "HEAD:a*.txt"]), b"B");
     assert!(git(root, &["ls-files", "--", "delete"]).is_empty());
     let linked = tmp
@@ -301,16 +327,27 @@ fn p4a_selective_commit_literal_pathspecs_excluded_child_and_atomic_recovery() {
     fs::write(admin.join("index.lock"), b"other owner").unwrap();
     let (sel, paths) = select(&["new"]);
     assert!(
-        commit_selected_changes(&linked, &sel, &paths, "locked")
-            .unwrap_err()
-            .to_string()
-            .contains("index.lock exists")
+        commit_selected_changes_ext(
+            &linked,
+            &sel,
+            &paths,
+            &SelectiveCommitOptions::new("locked")
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("index.lock")
     );
     assert_eq!(fs::read(admin.join("index")).unwrap(), before);
     assert_eq!(git(&linked, &["rev-parse", "HEAD"]), head);
     assert_eq!(fs::read(admin.join("index.lock")).unwrap(), b"other owner");
     fs::remove_file(admin.join("index.lock")).unwrap();
-    commit_selected_changes(&linked, &sel, &paths, "linked success").unwrap();
+    commit_selected_changes_ext(
+        &linked,
+        &sel,
+        &paths,
+        &SelectiveCommitOptions::new("linked success"),
+    )
+    .unwrap();
     assert_eq!(git(&linked, &["show", "HEAD:new"]), b"new");
     git(
         root,
@@ -440,17 +477,24 @@ fn p4a_snapshot_is_read_only_and_unborn_commit_recovers() {
     assert!(!root.join(".git/index").exists());
     let (sel, paths) = select(&["new"]);
     for fail in [
-        SelectiveCommitFailpoint::AfterFirstTempIndexOp,
-        SelectiveCommitFailpoint::BeforeAtomicIndexRename,
+        CommitExtFailpoint::AfterHeadBeforeFamily,
+        CommitExtFailpoint::AfterJournalBeforeIndexRename,
     ] {
         assert!(
-            commit_selected_changes_with_failpoint(root, &sel, &paths, "unborn", fail).is_err()
+            commit_selected_changes_ext_with_failpoint(
+                root,
+                &sel,
+                &paths,
+                &SelectiveCommitOptions::new("unborn"),
+                fail
+            )
+            .is_err()
         );
         assert!(!root.join(".git/index").exists());
         assert!(!root.join(".git/index.lock").exists());
         assert!(inspect_repo_snapshot(root).unwrap().head_oid.is_none());
     }
-    commit_selected_changes(root, &sel, &paths, "first").unwrap();
+    commit_selected_changes_ext(root, &sel, &paths, &SelectiveCommitOptions::new("first")).unwrap();
     let before = fs::read(root.join(".git/index")).unwrap();
     assert!(inspect_repo_snapshot(root).unwrap().head_oid.is_some());
     assert_eq!(fs::read(root.join(".git/index")).unwrap(), before);

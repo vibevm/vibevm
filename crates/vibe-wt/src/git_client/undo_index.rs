@@ -23,6 +23,8 @@ struct Record {
     post_digest: String,
     pin: String,
     layout: Option<serde_json::Value>,
+    #[serde(default)]
+    post_layout: Option<serde_json::Value>,
 }
 pub(crate) struct Snapshot {
     file: PathBuf,
@@ -30,6 +32,33 @@ pub(crate) struct Snapshot {
     pin: String,
 }
 impl Snapshot {
+    pub(super) fn publish(
+        &self,
+        repo: &RepoContext,
+        p: &Path,
+        next: &Path,
+        lock: &changelist_io::Lock,
+        guard: &mut IndexGuard,
+    ) -> WtResult<()> {
+        let c = &repo.git_common_dir;
+        let mut r =
+            journal::load::<Record>(&self.file)?.ok_or_else(|| bad("missing undo snapshot"))?;
+        let tree = ChangeTree::inspect_index(repo, p, Some(next))?;
+        let live = live::Live::inspect_index(repo, p, &tree, Some(next))?;
+        if layout(c)? != r.layout {
+            return Err(bad("changelist drift during commit"));
+        }
+        let result = (|| {
+            live.store.publish_live(&live, p, lock)?;
+            r.post_layout = layout(c)?;
+            journal::json(&self.file, &r)?;
+            guard.publish(true)
+        })();
+        if result.is_err() {
+            restore_layout(c, &r.layout)?;
+        }
+        result
+    }
     pub(crate) fn retire(&self, p: &Path) {
         if command(p, None, &["update-ref", "-d", &self.reference, &self.pin]).is_ok() {
             let _ = fs::remove_file(&self.file);
@@ -63,6 +92,17 @@ fn checksum(b: Option<&[u8]>) -> String {
 }
 fn layout(c: &Path) -> WtResult<Option<serde_json::Value>> {
     journal::load(&c.join("vwt/changelists.json"))
+}
+fn restore_layout(common: &Path, value: &Option<serde_json::Value>) -> WtResult<()> {
+    if layout(common)? == *value {
+        return Ok(());
+    }
+    let file = common.join("vwt/changelists.json");
+    if let Some(value) = value {
+        journal::json(&file, value)
+    } else {
+        fs::remove_file(&file).map_err(|e| WtError::io(&file, e))
+    }
 }
 fn prune(common: &Path, p: &Path) -> WtResult<()> {
     let live = crate::ops_journal::list_entries(common)?;
@@ -133,6 +173,7 @@ pub(super) fn save(
         post_digest: digest(p, Some(next))?,
         pin: pin.clone(),
         layout: layout(common)?,
+        post_layout: None,
     };
     journal::json(&file, &record)?;
     command(
@@ -192,6 +233,9 @@ fn optional_commit(p: &Path, tip: &str) -> WtResult<bool> {
 pub(crate) struct Restore {
     guard: IndexGuard,
     present: bool,
+    common: PathBuf,
+    prior_layout: Option<serde_json::Value>,
+    post_layout: Option<serde_json::Value>,
     snapshot: Snapshot,
     _lists: Option<changelist_io::Lock>,
     _gate: Option<fs::File>,
@@ -227,7 +271,8 @@ impl Restore {
         if digest(p, None)? != r.post_digest {
             return Err(bad("index drifted after the recorded commit"));
         }
-        if r.layout != layout(c)? {
+        let post_layout = r.post_layout.or_else(|| r.layout.clone());
+        if post_layout != layout(c)? {
             return Err(bad("changelist layout drifted after the recorded commit"));
         }
         check_publication(p, c, after)?;
@@ -248,6 +293,9 @@ impl Restore {
         Ok(Self {
             guard,
             present: r.prior.is_some(),
+            common: c.into(),
+            prior_layout: r.layout,
+            post_layout,
             snapshot: Snapshot {
                 file,
                 reference,
@@ -258,7 +306,11 @@ impl Restore {
         })
     }
     pub(crate) fn publish(mut self, p: &Path) -> WtResult<()> {
-        self.guard.publish(self.present)?;
+        restore_layout(&self.common, &self.prior_layout)?;
+        if let Err(e) = self.guard.publish(self.present) {
+            restore_layout(&self.common, &self.post_layout)?;
+            return Err(e);
+        }
         self.snapshot.retire(p);
         Ok(())
     }

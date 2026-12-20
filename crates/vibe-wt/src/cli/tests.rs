@@ -125,3 +125,12 @@ fn reports_package_version() {
         )
     );
 }
+
+#[test]
+fn version_includes_build_commit() {
+    let commit = env!("VIBE_BUILD_COMMIT");
+    assert!(!commit.is_empty());
+    let version = WtCli::try_parse_from(["vwt", "--version"]).unwrap_err();
+    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert!(version.to_string().contains(&format!("({commit})")));
+}

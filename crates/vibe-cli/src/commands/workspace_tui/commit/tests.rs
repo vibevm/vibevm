@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{CommitFocus, CommitGrouping, CommitScreenState};
 use crate::commands::tg_i18n::UiLang;
 
@@ -112,11 +113,11 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
     for (lang, warning) in [
         (
             UiLang::En,
-            "Partly staged outside vwt. Committing a selection resets what was staged; your files are not changed.",
+            "Partly staged outside vwt. Unrelated staged edits are preserved; conflicting edits block the commit.",
         ),
         (
             UiLang::Ru,
-            "Часть изменений проиндексирована вне vwt. Коммит выбранного сбросит прежнюю индексацию; файлы на диске не изменятся.",
+            "Часть изменений проиндексирована вне vwt. Коммит сохранит другие правки в индексе и остановится при конфликте.",
         ),
     ] {
         let text = render(&state, lang, 120, 36, "Ctrl+S");
@@ -316,6 +317,7 @@ fn g1b_commit_draw_uses_in_memory_state_and_load_snapshot_is_readonly_and_select
 #[test]
 fn g1b_exact_modifiers_groups_properties_and_background_commit() {
     let dir = fixture();
+    git(dir.path(), &["add", "a.txt"]);
     let mut state = CommitScreenState::default();
     state.load_sync_for_test(dir.path());
     for (code, modifiers) in [

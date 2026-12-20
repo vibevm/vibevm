@@ -95,7 +95,7 @@ pub(super) fn dispatch_dry_run(
         WtCommand::Tag(c) => crate::cli::log_tag::tag(cwd, c, policy),
         WtCommand::Shelf(c) => crate::cli::shelf_conflicts::shelf(cwd, c, policy),
         WtCommand::Conflicts(c) => crate::cli::shelf_conflicts::conflicts(cwd, c, policy),
-        WtCommand::Commit(c) => crate::cli::commit_rollback::commit(cwd, c, policy),
+        WtCommand::Commit(c) => crate::cli::commit_rollback::commit(cwd, env, c, policy),
         WtCommand::Rollback(c) => crate::cli::commit_rollback::rollback(cwd, c, policy),
         WtCommand::Branch(b) => crate::cli::branch::run(cwd, env, b, policy),
         WtCommand::Changelist(c) => crate::cli::changelist::run(cwd, env, c, policy),

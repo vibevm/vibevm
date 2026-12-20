@@ -6,16 +6,12 @@ specmark::scope!(
 use crate::{
     RepoContext, WtEnv, WtError, WtResult,
     display::{DisplayPolicy, count_noun, safe_text},
-    family::FamilyStore,
-    git_client::{
-        ChangeKind, ChangeTree, Changelist, ChangelistStore, DEFAULT_CHANGELIST_ID,
-        PlaceChangelists,
-    },
+    git_client::{live::Live, *},
     resolve_worktree_selector,
 };
 use clap::{Args, Subcommand};
 use serde_json::json;
-use std::{collections::BTreeSet, path::Path};
+use std::path::Path;
 
 /// Organize changes for the current or selected checkout.
 /// ```
@@ -53,12 +49,14 @@ pub enum ChangelistSubcommand {
     /// Delete a custom group, returning its files to Changes.
     Delete { target: String },
     /// Choose the group receiving newly dirty files.
+    #[command(name = "set-active", visible_alias = "activate")]
     Activate { target: String },
     /// Move dirty tracked paths, relative to the selected checkout root.
     Move {
         target: String,
-        #[arg(required = true)]
         paths: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        hunks: Vec<String>,
     },
 }
 fn invalid(reason: impl Into<String>) -> WtError {
@@ -87,29 +85,9 @@ fn name(list: &Changelist) -> &str {
     }
 }
 fn resolve(view: &PlaceChangelists, target: &str) -> WtResult<String> {
-    let found = view.lists.iter().find(|l| l.id == target).or_else(|| {
-        view.lists.iter().find(|l| {
-            l.name.to_lowercase() == target.to_lowercase()
-                || (l.id == DEFAULT_CHANGELIST_ID && target.eq_ignore_ascii_case("Changes"))
-        })
-    });
-    found
-        .map(|l| l.id.clone())
+    resolve_list_id(view, target)
+        .map(str::to_owned)
         .ok_or_else(|| invalid(format!("unknown changelist: {target}")))
-}
-fn reconcile(view: &mut PlaceChangelists, dirty: &[String]) {
-    let live: BTreeSet<_> = dirty.iter().cloned().collect();
-    let mut assigned = BTreeSet::new();
-    for list in &mut view.lists {
-        list.paths
-            .retain(|p| live.contains(p) && assigned.insert(p.clone()));
-    }
-    if let Some(active) = view.lists.iter_mut().find(|l| l.id == view.active_id) {
-        active.paths.extend(live.difference(&assigned).cloned());
-    }
-    for list in &mut view.lists {
-        list.paths.sort();
-    }
 }
 fn normalize(paths: Vec<String>, dirty: &[String]) -> WtResult<Vec<String>> {
     paths
@@ -143,22 +121,6 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             .clone()
             .ok_or_else(|| invalid("a working tree is required"))?,
     };
-    let family = FamilyStore::new(&repo.git_common_dir).read()?;
-    let place_id = match family.places.values().find(|p| Path::new(&p.path) == root) {
-        Some(place) => place.id.clone(),
-        None => {
-            let admin = crate::ops_remove::gates::resolve_worktree_git_dir(&repo, &root)?;
-            if admin == repo.git_common_dir {
-                "wt0".into()
-            } else {
-                admin
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .ok_or_else(|| invalid("missing linked checkout identity"))?
-                    .to_owned()
-            }
-        }
-    };
     let branch = crate::git::audit::without_preview_writes(|| {
         let out = repo.git(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
         Ok(if out.success {
@@ -167,31 +129,20 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             "HEAD".into()
         })
     })?;
-    let dirty: Vec<_> = ChangeTree::inspect(&repo, &root)?
-        .entries
-        .into_iter()
-        .filter(|e| {
-            matches!(
-                e.kind,
-                ChangeKind::Staged
-                    | ChangeKind::Modified
-                    | ChangeKind::Added
-                    | ChangeKind::Deleted
-                    | ChangeKind::Renamed
-            )
-        })
-        .map(|e| e.rel_path)
-        .collect();
-    let store = ChangelistStore::new(&repo.git_common_dir);
-    let mut view = store.read_place(&place_id)?;
-    reconcile(&mut view, &dirty);
+    let tree = ChangeTree::inspect(&repo, &root)?;
+    let live = Live::inspect(&repo, &root, &tree)?;
+    let store = &live.store;
+    let place_id = live.id.clone();
+    let mut view = live.view.clone();
+    if !matches!(args.action, ChangelistSubcommand::List) {
+        store.checkout_place(&place_id, &root, true)?;
+    }
     let (action, affected) = match args.action {
         ChangelistSubcommand::List => (None, None),
         ChangelistSubcommand::Create { name, activate } => {
-            store.reconcile_place(&place_id, &dirty)?;
             let created = store.create(&place_id, &name)?;
             if activate {
-                store.set_active(&place_id, &created.id)?;
+                store.set_active_with_live(&place_id, &created.id, &live.paths, &live.keys)?;
             }
             (Some("create"), Some(created))
         }
@@ -210,7 +161,6 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             if id == DEFAULT_CHANGELIST_ID {
                 return Err(invalid("cannot delete default"));
             }
-            store.reconcile_place(&place_id, &dirty)?;
             store.delete(&place_id, &id)?;
             (
                 Some("delete"),
@@ -219,18 +169,48 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         }
         ChangelistSubcommand::Activate { target } => {
             let id = resolve(&view, &target)?;
-            store.reconcile_place(&place_id, &dirty)?;
-            store.set_active(&place_id, &id)?;
+            store.set_active_checked(
+                &place_id,
+                &id,
+                Some(view.revision),
+                &live.paths,
+                &live.keys,
+            )?;
             (
                 Some("activate"),
                 view.lists.iter().find(|l| l.id == id).cloned(),
             )
         }
-        ChangelistSubcommand::Move { target, paths } => {
+        ChangelistSubcommand::Move {
+            target,
+            paths,
+            hunks,
+        } => {
             let id = resolve(&view, &target)?;
-            let paths = normalize(paths, &dirty)?;
-            store.reconcile_place(&place_id, &dirty)?;
-            store.move_paths(&place_id, &id, &paths)?;
+            let paths = normalize(paths, &live.paths)?;
+            if paths.is_empty() && hunks.is_empty() {
+                return Err(invalid("provide paths or --hunks"));
+            }
+            let mut keys = vec![];
+            for spec in hunks {
+                let (path, h) = super::commit_rollback::parse(&spec)?;
+                if h.lines.is_some() {
+                    return Err(invalid("move requires whole hunks"));
+                }
+                let key = live
+                    .work
+                    .get(path)
+                    .and_then(|v| v.get(h.hunk_index))
+                    .ok_or_else(|| invalid("unknown HEAD-to-worktree hunk"))?;
+                keys.push(key.clone());
+            }
+            live.persist(&root)?;
+            if !paths.is_empty() {
+                store.move_paths(&place_id, &id, &paths)?;
+            }
+            if !keys.is_empty() {
+                store.move_hunks(&place_id, &id, &keys)?;
+            }
             let list = store
                 .read_place(&place_id)?
                 .lists
@@ -240,15 +220,14 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
         }
     };
     if action.is_some() {
-        view = store.read_place(&place_id)?;
-        reconcile(&mut view, &dirty);
+        view = live.persist(&root)?;
     }
     if policy == DisplayPolicy::Quiet {
         return Ok(());
     }
     if policy == DisplayPolicy::Json {
-        let row = |l: &Changelist| json!({"id": l.id, "name": name(l), "active": l.id == view.active_id, "paths": l.paths});
-        let mut output = json!({"place_id": place_id, "branch": branch, "active_id": view.active_id, "lists": view.lists.iter().map(row).collect::<Vec<_>>()});
+        let row = |l: &Changelist| json!({"id": l.id, "name": name(l), "active": l.id == view.active_id, "paths": l.owned_paths(),"hunks":l.hunks});
+        let mut output = json!({"generation":view.revision,"notices":view.notices,"place_id": place_id, "branch": branch, "active_id": view.active_id, "lists": view.lists.iter().map(row).collect::<Vec<_>>()});
         if let Some(action) = action {
             output["action"] = json!(action);
             output["affected_list"] = affected.as_ref().map(row).unwrap_or_default();
@@ -274,13 +253,13 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
                         } else {
                             String::new()
                         },
-                        l.paths.len().to_string(),
+                        l.owned_paths().len().to_string(),
                     ]
                 })
                 .collect::<Vec<_>>();
             h.table(&["CHANGELIST", "STATE", ">FILES"], &rows);
             for l in &view.lists {
-                for path in &l.paths {
+                for path in &l.owned_paths() {
                     h.paragraph(&format!("{}: ", name(l)), path, 4)
                 }
             }
@@ -306,9 +285,9 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
                 } else {
                     ""
                 },
-                count_noun(list.paths.len(), "file", "files")
+                count_noun(list.owned_paths().len(), "file", "files")
             );
-            for path in &list.paths {
+            for path in &list.owned_paths() {
                 println!("  {}", safe_text(path));
             }
         }
