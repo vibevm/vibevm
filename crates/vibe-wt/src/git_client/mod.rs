@@ -9,6 +9,8 @@ specmark::scope!(
 mod change_tree;
 pub mod changelists;
 pub mod compare;
+pub mod hunk_key;
+pub mod place_id;
 pub use changelists::*;
 pub use compare::*;
 mod conflicts;

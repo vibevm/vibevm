@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Private branch work, serialized with Git's index lock during destructive phases.
 //! Raw filesystem writers are detected at bounded verification points, not frozen.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
@@ -272,18 +273,16 @@ fn selected_context(path: &Path) -> WtResult<(RepoContext, PathBuf)> {
 }
 fn selected_place(repo: &RepoContext, root: &Path) -> WtResult<String> {
     let family = crate::family::FamilyStore::new(&repo.git_common_dir).read()?;
-    if let Some(p) = family.places.values().find(|p| Path::new(&p.path) == root) {
-        return Ok(p.id.clone());
-    }
-    let admin = crate::ops_remove::gates::resolve_worktree_git_dir(repo, root)?;
-    if admin == repo.git_common_dir {
-        return Ok("wt0".into());
-    }
-    Ok(admin
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| invalid("missing checkout identity"))?
-        .into())
+    let family_id = family
+        .places
+        .values()
+        .find(|p| Path::new(&p.path) == root)
+        .map(|p| p.id.as_str());
+    Ok(crate::git_client::place_id::resolve_place_id(
+        root,
+        &repo.git_common_dir,
+        family_id,
+    ))
 }
 fn no_unmerged(root: &Path) -> WtResult<()> {
     if !checked(root, None, None, &["ls-files", "--unmerged", "-z"])?.is_empty() {
@@ -402,9 +401,7 @@ fn filter_manifest(m: &mut ShelfManifest, paths: &std::collections::BTreeSet<Str
         layer.retain(|e| paths.contains(&e.path));
     }
     if let Some(s) = &mut m.changelists {
-        for l in &mut s.lists {
-            l.paths.retain(|p| paths.contains(p));
-        }
+        s.place.retain_paths(paths);
     }
 }
 fn merge_selected_changelists(repo: &RepoContext, root: &Path, m: &ShelfManifest) -> WtResult<()> {
@@ -413,7 +410,11 @@ fn merge_selected_changelists(repo: &RepoContext, root: &Path, m: &ShelfManifest
     };
     let place = selected_place(repo, root)?;
     let store = crate::git_client::ChangelistStore::new(&repo.git_common_dir);
-    for list in snap.lists.iter().filter(|l| !l.paths.is_empty()) {
+    for list in snap
+        .lists
+        .iter()
+        .filter(|l| !l.paths.is_empty() || !l.hunks.is_empty())
+    {
         let current = store.read_place(&place)?;
         let id = match current
             .lists
@@ -424,6 +425,7 @@ fn merge_selected_changelists(repo: &RepoContext, root: &Path, m: &ShelfManifest
             None => store.create(&place, &list.name)?.id,
         };
         store.move_paths(&place, &id, &list.paths)?;
+        store.move_hunks(&place, &id, &list.hunks)?;
     }
     Ok(())
 }

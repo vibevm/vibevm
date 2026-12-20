@@ -162,10 +162,7 @@ pub fn shelve_selected(
     let mut m = ShelfManifest {
         partial_hunk_notes: report.hunk_details.clone(),
         title: opts.title.clone(),
-        changelists: Some(ShelfChangelistSnapshot {
-            active_id: cl.active_id,
-            lists: cl.lists,
-        }),
+        changelists: Some(ShelfChangelistSnapshot::from(cl)),
         schema: SHELF_SCHEMA_VERSION,
         shelf_id: shelf_id.clone(),
         branch: if branch.success {

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! 4-tier configuration loading, path template expansion, and hook approvals store.
 //!
 //! Precedence from highest to lowest:
@@ -8,6 +9,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
+pub mod git_settings;
+pub use git_settings::*;
 mod user_prefs;
 pub use user_prefs::{HistoryPrefs, SyncSourceMtime, UserPrefs, load_user_prefs};
 

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Durable per-place changelists; callers holding shelves lock acquire this lock second.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -20,85 +21,23 @@ use std::{
 /// assert_eq!(vibe_wt::git_client::DEFAULT_CHANGELIST_ID, "default");
 /// ```
 pub const DEFAULT_CHANGELIST_ID: &str = "default";
-/// Named ownership of dirty paths.
-/// ```
-/// let _: Option<vibe_wt::git_client::Changelist> = None;
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Changelist {
-    pub id: String,
-    pub name: String,
-    pub paths: Vec<String>,
-}
-/// Current place layout.
-/// ```
-/// let _: Option<vibe_wt::git_client::PlaceChangelists> = None;
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlaceChangelists {
-    pub active_id: String,
-    pub lists: Vec<Changelist>,
-}
-/// Layout preserved with shelf payloads.
-/// ```
-/// let _: Option<vibe_wt::git_client::ShelfChangelistSnapshot> = None;
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ShelfChangelistSnapshot {
-    pub active_id: String,
-    pub lists: Vec<Changelist>,
-}
-impl Default for PlaceChangelists {
-    fn default() -> Self {
-        Self {
-            active_id: DEFAULT_CHANGELIST_ID.into(),
-            lists: vec![Changelist {
-                id: DEFAULT_CHANGELIST_ID.into(),
-                name: "Default".into(),
-                paths: vec![],
-            }],
-        }
-    }
-}
-fn validate(active: &str, lists: &[Changelist]) -> WtResult<()> {
-    let mut ids = BTreeSet::new();
-    let mut paths = BTreeSet::new();
-    for l in lists {
-        if l.id.trim().is_empty() || !ids.insert(l.id.as_str()) {
-            return Err(invalid("invalid or duplicate changelist ID"));
-        }
-        for p in &l.paths {
-            relative(p)?;
-            if !paths.insert(p) {
-                return Err(invalid("duplicate changelist path"));
-            }
-        }
-    }
-    if !ids.contains(DEFAULT_CHANGELIST_ID) || !ids.contains(active) {
-        return Err(invalid("missing default or active changelist"));
-    }
-    Ok(())
-}
-fn snapshot(p: &PlaceChangelists) -> Option<ShelfChangelistSnapshot> {
-    (p.lists.len() != 1 || p.active_id != DEFAULT_CHANGELIST_ID).then(|| ShelfChangelistSnapshot {
-        active_id: p.active_id.clone(),
-        lists: p.lists.clone(),
-    })
-}
+mod model;
+mod reconcile;
+mod storage;
+use super::hunk_key::HunkKey;
+pub use model::*;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u32,
     revision: u64,
+    #[serde(deserialize_with = "storage::unique_places")]
     places: BTreeMap<String, PlaceChangelists>,
 }
 impl Default for Document {
     fn default() -> Self {
         Self {
-            schema: 1,
+            schema: 2,
             revision: 0,
             places: BTreeMap::new(),
         }
@@ -124,59 +63,6 @@ impl ChangelistStore {
     fn dir(&self) -> PathBuf {
         self.common_dir.join("vwt")
     }
-    fn read(&self) -> WtResult<Document> {
-        let p = self.dir().join("changelists.json");
-        if !check(&self.dir(), true)? || !check(&p, false)? {
-            return Ok(Document::default());
-        }
-        let mut f = options()
-            .read(true)
-            .open(&p)
-            .map_err(|e| WtError::io(&p, e))?;
-        if !f.metadata().map_err(|e| WtError::io(&p, e))?.is_file() {
-            return Err(invalid("unsafe changelists file"));
-        }
-        let mut bytes = vec![];
-        f.read_to_end(&mut bytes).map_err(|e| WtError::io(&p, e))?;
-        let d: Document = serde_json::from_slice(&bytes).map_err(invalid)?;
-        if d.schema != 1 {
-            return Err(invalid("unsupported changelists schema"));
-        }
-        for p in d.places.values() {
-            validate(&p.active_id, &p.lists)?;
-        }
-        Ok(d)
-    }
-    fn change<T>(&self, edit: impl FnOnce(&mut Document) -> WtResult<T>) -> WtResult<T> {
-        let _lock = super::changelist_io::acquire(&self.dir())?;
-        let before = self.read()?;
-        let mut after = before.clone();
-        let result = edit(&mut after)?;
-        if before != after {
-            for p in after.places.values() {
-                validate(&p.active_id, &p.lists)?;
-            }
-            after.revision = before
-                .revision
-                .checked_add(1)
-                .ok_or_else(|| invalid("changelists revision exhausted"))?;
-            let dir = self.dir();
-            let path = dir.join("changelists.json");
-            check(&path, false)?;
-            let mut tmp =
-                tempfile::NamedTempFile::new_in(&dir).map_err(|e| WtError::io(&dir, e))?;
-            tmp.write_all(&serde_json::to_vec(&after).map_err(invalid)?)
-                .and_then(|_| tmp.as_file().sync_all())
-                .map_err(|e| WtError::io(tmp.path(), e))?;
-            tmp.persist(&path)
-                .map_err(|e| WtError::io(&path, e.error))?;
-            #[cfg(unix)]
-            File::open(&dir)
-                .and_then(|f| f.sync_all())
-                .map_err(|e| WtError::io(&dir, e))?;
-        }
-        Ok(result)
-    }
     /// Read without creating either data or lock files.
     /// ```
     /// let d = tempfile::tempdir().unwrap();
@@ -194,31 +80,7 @@ impl ChangelistStore {
         place_id: &str,
         live_dirty_paths: &[String],
     ) -> WtResult<PlaceChangelists> {
-        for p in live_dirty_paths {
-            relative(p)?;
-        }
-        self.change(|d| {
-            let before = d.places.get(place_id).cloned().unwrap_or_default();
-            let mut p = before.clone();
-            let live: BTreeSet<_> = live_dirty_paths.iter().cloned().collect();
-            let mut seen = BTreeSet::new();
-            for l in &mut p.lists {
-                l.paths
-                    .retain(|p| live.contains(p) && seen.insert(p.clone()));
-                l.paths.sort();
-            }
-            let active = p
-                .lists
-                .iter_mut()
-                .find(|l| l.id == p.active_id)
-                .ok_or_else(|| invalid("missing active list"))?;
-            active.paths.extend(live.difference(&seen).cloned());
-            active.paths.sort();
-            if p != before {
-                d.places.insert(place_id.into(), p.clone());
-            }
-            Ok(p)
-        })
+        self.reconcile_locked(place_id, live_dirty_paths, None)
     }
     /// Create a uniquely named list.
     /// ```
@@ -244,7 +106,7 @@ impl ChangelistStore {
             let l = Changelist {
                 id,
                 name: name.into(),
-                paths: vec![],
+                ..Default::default()
             };
             p.lists.push(l.clone());
             Ok(l)
@@ -283,6 +145,7 @@ impl ChangelistStore {
             let removed = p.lists.remove(i);
             let default = list_mut(p, DEFAULT_CHANGELIST_ID)?;
             default.paths.extend(removed.paths);
+            default.hunks.extend(removed.hunks);
             default.paths.sort();
             default.paths.dedup();
             if p.active_id == id {
@@ -316,6 +179,8 @@ impl ChangelistStore {
             list_mut(p, target_id)?;
             for l in &mut p.lists {
                 l.paths.retain(|p| !paths.contains(p));
+                l.hunks
+                    .retain(|k| !paths.iter().any(|p| p.as_bytes() == k.path));
             }
             let target = list_mut(p, target_id)?;
             target.paths.extend_from_slice(paths);
@@ -366,15 +231,9 @@ impl ChangelistStore {
         place_id: &str,
         snapshot: &ShelfChangelistSnapshot,
     ) -> WtResult<()> {
-        validate(&snapshot.active_id, &snapshot.lists)?;
+        snapshot.validate()?;
         self.change(|d| {
-            d.places.insert(
-                place_id.into(),
-                PlaceChangelists {
-                    active_id: snapshot.active_id.clone(),
-                    lists: snapshot.lists.clone(),
-                },
-            );
+            d.places.insert(place_id.into(), snapshot.place.clone());
             Ok(())
         })
     }
@@ -397,6 +256,7 @@ fn list_mut<'a>(p: &'a mut PlaceChangelists, id: &str) -> WtResult<&'a mut Chang
 }
 fn valid_name(p: &PlaceChangelists, name: &str, exclude: Option<&str>) -> WtResult<()> {
     if name.is_empty()
+        || is_reserved_default_name(name)
         || p.lists
             .iter()
             .any(|l| Some(l.id.as_str()) != exclude && l.name.to_lowercase() == name.to_lowercase())
