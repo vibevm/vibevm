@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Command-line grammar (`WtCli`) and dispatch entrypoint (`run_from_args`) for
 //! both the standalone `vwt` binary and `vibe wt` embedding.
 
@@ -124,7 +125,7 @@ impl From<CliLinkMode> for LinkMode {
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "vwt",
-    version = env!("CARGO_PKG_VERSION"),
+    version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("VIBE_BUILD_COMMIT"), ")"),
     long_about = None,
 about="Create, inspect and manage Git worktrees", after_help=TASK_GROUPED_AFTER_HELP
 )]
@@ -585,4 +586,13 @@ pub struct MergeArgs {
     /// Preserve the source worktree after merging.
     #[arg(long = "keep", alias = "no-remove")]
     pub keep: bool,
+}
+
+#[test]
+fn version_includes_build_commit() {
+    let commit = env!("VIBE_BUILD_COMMIT");
+    assert!(!commit.is_empty());
+    let version = WtCli::try_parse_from(["vwt", "--version"]).unwrap_err();
+    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert!(version.to_string().contains(&format!("({commit})")));
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 
 mod features;
@@ -24,7 +25,7 @@ pub(crate) fn report() -> anyhow::Result<CapabilitiesReport> {
         protocol: "vibe-capabilities/1".into(),
         ok: true,
         version: env!("CARGO_PKG_VERSION").into(),
-        commit: option_env!("VIBE_BUILD_COMMIT").unwrap_or("").into(),
+        commit: env!("VIBE_BUILD_COMMIT").into(),
         platform: CapabilityPlatform {
             os: std::env::consts::OS.into(),
             arch: std::env::consts::ARCH.into(),
@@ -80,4 +81,15 @@ pub fn run(ctx: &crate::output::Context) -> anyhow::Result<()> {
     };
     println!("features: {features}");
     Ok(())
+}
+
+#[test]
+fn capabilities_and_version_share_build_commit() {
+    let commit = report().unwrap().commit;
+    assert!(!commit.is_empty());
+    let version = crate::cli::Cli::command()
+        .try_get_matches_from(["vibe", "--version"])
+        .unwrap_err();
+    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert!(version.to_string().contains(&format!("({commit})")));
 }
