@@ -168,45 +168,26 @@ pub(crate) struct Save {
 impl Save {
     pub(super) fn run(self, root: &Path) -> WtResult<()> {
         let store = git::ChangelistStore::new(RepoContext::discover(root)?.git_common_dir);
-        let mut place = store.checkout_place(&self.id, root, true)?;
-        if place.selection != self.before && place.selection != self.marks {
+        let report = git::reanchor_place(root, &store, &self.id)?;
+        let place = report.place;
+        if report.frozen || (place.selection != self.before && place.selection != self.marks) {
             return Err(stale());
         }
-        let revision = place.revision;
-        for (path, edits) in self.files {
-            if !self
-                .marks
+        let mut files = self.files;
+        files.retain(|path, _| {
+            self.marks
                 .included
                 .iter()
                 .chain(&self.marks.excluded)
                 .any(|m| m.anchor.path == path.as_bytes())
-            {
-                continue;
-            }
-            for list in &mut place.lists {
-                list.paths.retain(|p| p != &path);
-                list.hunks.retain(|k| k.path != path.as_bytes());
-            }
-            place.anchors.retain(|a| a.key.path != path.as_bytes());
-            for e in edits {
-                let list = place
-                    .lists
-                    .iter_mut()
-                    .find(|l| l.id == e.owner)
-                    .ok_or_else(stale)?;
-                list.hunks.push(e.key.anchor.clone());
-                place.anchors.push(git::Anchor {
-                    key: e.key.anchor,
-                    variants: vec![Layer::HeadWork],
-                    mode: None,
-                });
-            }
-        }
-        place.selection = self.marks;
-        // Base store fallback: replace with set_selection_checked once live anchors are persisted.
-        if store.read_place(&self.id)?.revision != revision {
-            return Err(stale());
-        }
-        store.restore_place_snapshot(&self.id, &place.into())
+        });
+        let guard = Guard {
+            id: self.id,
+            files,
+            marks: self.marks,
+        };
+        guard.validate(root)?;
+        store.set_selection_checked(&guard.id, place.revision, guard.marks)?;
+        Ok(())
     }
 }

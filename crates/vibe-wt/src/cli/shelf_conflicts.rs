@@ -60,6 +60,8 @@ pub enum ShelfSubcommand {
         shelf_id: String,
         #[arg(long)]
         paths: Vec<String>,
+        #[arg(long)]
+        changelist: Option<String>,
         #[arg(long, alias = "keep")]
         keep_shelf: bool,
         #[arg(long)]
@@ -302,6 +304,7 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
         Unshelve {
             shelf_id,
             paths,
+            changelist,
             keep_shelf,
             dry_run,
         } => {
@@ -315,13 +318,16 @@ pub(super) fn shelf(cwd: &Path, args: ShelfArgs, p: DisplayPolicy) -> WtResult<(
                 paths.iter().cloned().collect()
             };
             let dir = store.shelves_dir().join(&shelf_id);
-            match unshelve_selected(
+            match unshelve_selected_with_options(
                 root,
                 &shelf_id,
-                &UnshelveSelectedOptions {
-                    paths: (!paths.is_empty()).then_some(paths),
-                    keep_shelf,
-                    dry_run,
+                &ShelfRestoreOptions {
+                    selected: UnshelveSelectedOptions {
+                        paths: (!paths.is_empty()).then_some(paths),
+                        keep_shelf,
+                        dry_run,
+                    },
+                    target_changelist: changelist,
                 },
             )? {
                 ShelfRestoreOutcome::Applied { restored_paths } => {

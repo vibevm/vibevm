@@ -69,7 +69,7 @@ fn refresh(
             .map(|e| e.rel_path.clone()),
     );
     let mut place = project(&repo, repo_root, before.clone(), &live, tip.clone())?;
-    verify_marks(&repo, repo_root, &tree, &mut place);
+    verify_marks(&repo, repo_root, &tree, &live, &before, &mut place);
     // Exact shelf and undo snapshots may predate base_head. A matching
     // projection is a verification, not a new generation of the layout.
     if preserve_snapshot && before.base_head.is_none() {
@@ -91,10 +91,24 @@ fn refresh(
 }
 
 // A normalized key can still exist in the other layer (or after a CRLF change).
-fn verify_marks(repo: &RepoContext, root: &Path, tree: &ChangeTree, place: &mut PlaceChangelists) {
+fn verify_marks(
+    repo: &RepoContext,
+    root: &Path,
+    tree: &ChangeTree,
+    live: &live::Live,
+    before: &PlaceChangelists,
+    place: &mut PlaceChangelists,
+) {
     use hunk_key::{Fingerprint, Layer, SelectionKey};
+    let previous: HashSet<_> = before.anchors.iter().map(|a| &a.key).collect();
+    let changed: HashSet<_> = live
+        .work
+        .values()
+        .filter(|keys| keys.iter().any(|key| !previous.contains(key)))
+        .flatten()
+        .collect();
     let mut fingerprints = HashMap::new();
-    let mut keep = |m: &SelectionKey| {
+    let mut keep = |m: &mut SelectionKey| {
         let Ok(path) = std::str::from_utf8(&m.anchor.path) else {
             return false;
         };
@@ -133,10 +147,19 @@ fn verify_marks(repo: &RepoContext, root: &Path, tree: &ChangeTree, place: &mut 
                     Some(Fingerprint::source(entry.new_mode?, &bytes))
                 }
             });
+        // An unrelated new hunk changes the file digest, not a whole-hunk
+        // choice. Never transfer line marks or match across index layers.
+        if m.layer == Layer::HeadWork
+            && m.lines.is_empty()
+            && let Some(digest) = *source
+            && changed.contains(&m.anchor)
+        {
+            m.source_digest = digest;
+        }
         source.as_ref() == Some(&m.source_digest)
     };
-    place.selection.included.retain(&mut keep);
-    place.selection.excluded.retain(keep);
+    place.selection.included.retain_mut(&mut keep);
+    place.selection.excluded.retain_mut(keep);
 }
 
 pub(super) fn head(repo: &RepoContext, root: &Path) -> WtResult<Option<String>> {

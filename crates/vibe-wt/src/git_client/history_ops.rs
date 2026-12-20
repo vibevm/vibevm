@@ -221,6 +221,7 @@ fn run(
         h.backup_ref = Some(backup.clone());
         if let Some(mode) = mode {
             reset(r, p, &mut h, mode, backup)?;
+            super::reanchor::refresh_checkout(p)?;
         } else {
             sequence(r, p, &mut h, ids, backup)?;
         }

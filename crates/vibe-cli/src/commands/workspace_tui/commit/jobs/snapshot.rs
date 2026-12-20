@@ -25,11 +25,25 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                         .contains_key(&format!("refs/heads/{}", p.label))
             })
             .map_or_else(|| place_id.clone(), |p| p.label.clone());
-        let mut lists = ChangelistStore::new(&context.git_common_dir).checkout_place(
-            &place_id,
-            &repo.worktree_root,
-            false,
-        )?;
+        let store = ChangelistStore::new(&context.git_common_dir);
+        let mut lists = store.checkout_place(&place_id, &repo.worktree_root, false)?;
+        // An implicit Default-only preview needs no ownership write: new
+        // changes already project to Default, including after commit undo.
+        let moved = lists.base_head.is_some() && lists.base_head != repo.head_oid;
+        let assigned = lists.lists.len() > 1
+            && (!lists.anchors.is_empty()
+                || lists
+                    .lists
+                    .iter()
+                    .any(|l| !l.paths.is_empty() || !l.hunks.is_empty()));
+        if moved
+            || assigned
+            || !lists.selection.included.is_empty()
+            || !lists.selection.excluded.is_empty()
+        {
+            lists =
+                vibe_wt::git_client::reanchor_place(&repo.worktree_root, &store, &place_id)?.place;
+        }
         let mode = super::super::staging::mode(&context.git_common_dir)?;
         for list in &mut lists.lists {
             list.paths = list.owned_paths().into_iter().collect();

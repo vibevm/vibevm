@@ -142,7 +142,13 @@ impl ChangelistStore {
             {
                 doc.places.remove(&key);
             }
-            if view != PlaceChangelists::default() {
+            // A clean checkout with no stored layout needs no entry just
+            // to remember HEAD. Creating one would invalidate sibling undo.
+            let implicit = PlaceChangelists {
+                base_head: view.base_head.clone(),
+                ..Default::default()
+            };
+            if view != implicit || doc.places.contains_key(&live.id) {
                 doc.places.insert(live.id.clone(), view);
             }
             Ok(())

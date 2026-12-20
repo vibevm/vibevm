@@ -203,18 +203,12 @@ impl CommitScreenState {
         false
     }
     pub(super) fn run_shelf_command(&mut self, command: Command, selector: bool, lang: UiLang) {
-        if self.staging() && !matches!(command, Command::SaveConflict { .. }) {
-            return;
-        }
         if !self.refuse_mutation(selector, lang) {
             self.busy = true;
             self.enqueue(command);
         }
     }
     pub(super) fn request_shelve(&mut self, selector: bool, lang: UiLang) {
-        if self.staging() {
-            return;
-        }
         if !self.refuse_mutation(selector, lang) {
             self.overlay = Some(Overlay::ShelveTitle(String::new()));
         }

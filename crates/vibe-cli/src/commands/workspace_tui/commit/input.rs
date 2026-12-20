@@ -275,14 +275,14 @@ impl CommitScreenState {
         }
     }
     pub(super) fn menu_indices(&self) -> Vec<usize> {
+        if let Some(indices) = self.shelf_menu_indices() {
+            return indices;
+        }
         if self.staging() {
-            return [7, 18, 19, 20, 21, 5, 6]
+            return [7, 18, 19, 20, 21, 5, 6, 10]
                 .into_iter()
                 .filter(|i| (*i != 5 || self.conflict_active()) && (*i != 6 || self.can_abort()))
                 .collect();
-        }
-        if let Some(indices) = self.shelf_menu_indices() {
-            return indices;
         }
         let untracked = self.current_path().is_some_and(|p| {
             self.snapshot.as_ref().is_some_and(|s| {
@@ -389,7 +389,10 @@ impl CommitScreenState {
                 return CommitAction::Handled;
             }
             K::Char('n') => self.mark_paths(&self.all_paths(), None, false),
-            K::F(6 | 7) | K::Delete if self.staging() => return CommitAction::Handled,
+            K::F(6 | 7) if self.staging() => return CommitAction::Handled,
+            K::Delete if self.staging() && self.shelf_menu_indices().is_none() => {
+                return CommitAction::Handled;
+            }
             K::Delete if row.is_some_and(|r| r.category == 6) => {
                 self.shelf_menu(13, selector, lang);
                 return CommitAction::Handled;

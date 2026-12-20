@@ -261,6 +261,23 @@ impl CommitScreenState {
                     self.cursor = 0;
                     self.focus = CommitFocus::Tree;
                 }
+                let prior = self
+                    .snapshot
+                    .as_ref()
+                    .filter(|s| s.place_id == snapshot.place_id)
+                    .map_or(&[][..], |s| s.lists.notices.as_slice());
+                let notices = snapshot
+                    .lists
+                    .notices
+                    .strip_prefix(prior)
+                    .unwrap_or(&snapshot.lists.notices);
+                if !notices.is_empty() {
+                    let text = clean_text(&notices.join("; "));
+                    self.notice = Some(match self.notice.take() {
+                        Some(msg) => format!("{msg} · {text}"),
+                        None => text,
+                    });
+                }
                 let previous = self.restore_row.take();
                 self.snapshot = Some(*snapshot);
                 self.restore_marks();

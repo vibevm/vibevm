@@ -261,6 +261,28 @@ fn bulk_confirm_cancel_and_apply() {
     assert!(git(dir.path(), &["diff", "--cached", "--name-only"]).is_empty());
 }
 #[test]
+fn staging_shelf_round_trips_both_layers() {
+    let dir = staged();
+    let root = dir.path();
+    let (mut s, rx) = harness(root);
+    focus(&mut s, DiffPair::HeadIndex);
+    drain(&mut s, &rx);
+    assert!(s.menu_indices().contains(&10));
+    s.shelf_menu(10, false, UiLang::En);
+    assert!(matches!(s.overlay, Some(Overlay::ShelveTitle(_))));
+    hit(&mut s, K::Enter);
+    drain(&mut s, &rx);
+    assert_eq!(git(root, &["show", ":a.txt"]), "base");
+    assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "base\n");
+    s.collapsed.clear();
+    s.cursor = s.rows().iter().position(|r| r.category == 6).unwrap();
+    assert!(s.menu_indices().contains(&11));
+    s.shelf_menu(11, false, UiLang::En);
+    drain(&mut s, &rx);
+    assert_eq!(git(root, &["show", ":a.txt"]), "staged");
+    assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "working\n");
+}
+#[test]
 fn switch_mode_preserves_index_and_changelist_bytes() {
     let dir = staged();
     let root = dir.path();

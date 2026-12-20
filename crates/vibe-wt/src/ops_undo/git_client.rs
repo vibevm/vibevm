@@ -148,7 +148,9 @@ pub(super) fn undo_git_client(
         })?;
         return Err(error);
     }
-    crate::git_client::reanchor::refresh_checkout(worktree_path)
+    // Restore::publish already restored the exact pre-commit layout. Projecting
+    // residual edits here would invalidate the preceding commit's undo record.
+    Ok(())
 }
 fn undo_tag(
     repo: &RepoContext,
