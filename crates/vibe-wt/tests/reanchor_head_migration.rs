@@ -19,7 +19,13 @@ fn git(dir: &Path, args: &[&str]) {
 }
 fn write(dir: &Path, edits: &[usize], prefix: &str) {
     let text = (1..=90)
-        .map(|i| format!("{} {i}\n", if edits.contains(&i) { "edit" } else { "line" }))
+        .map(|i| {
+            if edits.contains(&i) {
+                format!("edit {i} // edited\n")
+            } else {
+                format!("line {i}\n")
+            }
+        })
         .collect::<String>();
     fs::write(dir.join("a.rs"), format!("{prefix}{text}")).unwrap();
 }
