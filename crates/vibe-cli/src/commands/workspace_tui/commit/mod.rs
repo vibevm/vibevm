@@ -23,6 +23,7 @@ mod tests_w5a_tail;
 #[cfg(test)]
 mod tests_w6b_remote;
 use modals::*;
+mod anchors;
 mod cache;
 mod pairs;
 mod selection;
@@ -44,6 +45,8 @@ mod render;
 mod tests;
 #[cfg(test)]
 mod tests_w1_staging;
+#[cfg(test)]
+mod tests_w2_changelists;
 #[cfg(test)]
 mod tests_w2b;
 #[cfg(test)]
@@ -124,6 +127,7 @@ pub(crate) struct CommitScreenState {
     focus: CommitFocus,
     grouping: CommitGrouping,
     message: CommitMessageBuf,
+    marks: selection::Marks,
     selection: SelectionSet,
     collapsed: BTreeSet<String>,
     cursor: usize,
@@ -134,7 +138,7 @@ pub(crate) struct CommitScreenState {
     diff: Option<LoadedDiff>,
     diff_path: Option<String>,
     diff_key: Option<DiffKey>,
-    restore_row: Option<(String, DiffPair)>,
+    restore_row: Option<(String, DiffPair, Option<String>)>,
     busy_since: Option<std::time::Instant>,
     busy_visible: bool,
     reveal_secrets: bool,
@@ -159,6 +163,7 @@ pub(crate) struct CommitScreenState {
     notice: Option<String>,
     worker: Option<CommitWorker>,
     pending: Option<Job>,
+    pending_save: Option<Job>,
     generation: u64,
     cancel: Arc<AtomicBool>,
     busy: bool,
@@ -270,6 +275,7 @@ impl CommitScreenState {
             self.amend = false;
             self.amend_preview = None;
             self.snapshot = None;
+            self.marks = Default::default();
             self.message = Default::default();
             self.last_revert_receipt = None;
             self.zoom = false;
@@ -280,7 +286,7 @@ impl CommitScreenState {
             self.overlay = None;
             self.focus = CommitFocus::Tree;
         }
-        self.restore_row = None;
+        self.restore_row = self.current_diff_key().map(|k| (k.path, k.pair, k.list));
         self.diff_key = None;
         self.requested = None;
         self.preview = None;
@@ -372,7 +378,7 @@ impl CommitScreenState {
         if !reveal && path == self.diff_path && self.diff_key == key {
             return;
         }
-        if self.staging() {
+        if self.staging() || self.diff_key != key {
             self.raw_hunks.clear();
             self.expanded_hunks.clear();
         }

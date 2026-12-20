@@ -67,6 +67,7 @@ pub(super) fn select(state: &mut CommitScreenState, path: &str, old: Option<&str
         .position(|r| r.path.as_deref() == Some(path))
         .unwrap();
     state.diff_path = Some(path.into());
+    state.diff_key = state.current_diff_key();
     let result = execute(
         state.root.as_deref().unwrap(),
         Command::LoadDiffAndHunks {
@@ -168,6 +169,7 @@ fn g2b_raw_hunk_line_checkboxes_close_edits_rename_sbs_and_partial_commit() {
     let Reply::CommittedExt(_) = execute(
         root,
         Command::RunCommitExt {
+            guard: None,
             exact: false,
             selection: s.selection.clone(),
             known_paths: s.all_paths(),

@@ -25,6 +25,7 @@ pub(crate) enum Command {
     RunFetch(Arc<AtomicBool>),
     RunPull(PullMode, Arc<AtomicBool>),
     LoadSnapshot,
+    SaveMarks(super::anchors::Save),
     ModeCounts,
     Stage(super::staging::StageRequest),
     SwitchMode(super::CommitMode),
@@ -87,6 +88,7 @@ pub(crate) enum Command {
         req_id: u64,
     },
     RunCommitExt {
+        guard: Option<super::anchors::Guard>,
         exact: bool,
         selection: SelectionSet,
         known_paths: Vec<String>,
@@ -115,41 +117,8 @@ pub(super) fn conflict_paths(repo: &RepoSnapshot) -> BTreeSet<&str> {
         .map(|e| e.rel_path.as_str())
         .collect()
 }
-// Until the hunk-aware screen lands, project only unambiguous single-owner files.
-fn project_lists(view: &mut PlaceChangelists) -> WtResult<()> {
-    let mut seen = BTreeSet::new();
-    for l in &mut view.lists {
-        l.paths = l.owned_paths().into_iter().collect();
-        if let Some(path) = l.paths.iter().find(|p| !seen.insert((*p).clone())) {
-            return Err(vibe_wt::WtError::InvalidInput {
-                field: "Commit".into(),
-                reason: format!(
-                    "{path} is split across changelists; use vwt changelist or vwt commit --changelist"
-                ),
-            });
-        }
-    }
-    Ok(())
-}
 pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
     use vibe_wt::shelf::*;
-    if matches!(
-        &command,
-        Command::RunCommitExt { exact: false, .. }
-            | Command::RunRollback { .. }
-            | Command::Mutate { .. }
-            | Command::RunShelveSelected { .. }
-            | Command::RunUnshelve { .. }
-    ) {
-        let repo = RepoContext::discover(root)?;
-        let family = FamilyStore::new(&repo.git_common_dir).read()?;
-        let place = family.places.values().find(|p| Path::new(&p.path) == root);
-        let id =
-            place_id::resolve_place_id(root, &repo.git_common_dir, place.map(|p| p.id.as_str()));
-        project_lists(
-            &mut ChangelistStore::new(&repo.git_common_dir).checkout_place(&id, root, false)?,
-        )?;
-    }
     match command {
         Command::InspectPush
         | Command::RunPush(..)
@@ -235,13 +204,10 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
         Command::Stage(request) => request.run(root),
         Command::SwitchMode(mode) => {
             let repo = RepoContext::discover(root)?;
-            if mode == super::CommitMode::Changelists {
-                let mut view = load(root)?.lists;
-                project_lists(&mut view)?;
-            }
             vibe_wt::config::save_git_settings(&repo.git_common_dir, Some(mode))?;
             Ok(Reply::Mutated)
         }
+        Command::SaveMarks(save) => save.run(root).map(|_| Reply::SavedMarks),
         Command::LoadSnapshot => load(root).map(|s| Reply::Snapshot(Box::new(s))),
         Command::LoadDiff {
             rel_path,
@@ -282,6 +248,7 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
             })
         }),
         Command::RunCommitExt {
+            guard,
             exact,
             selection,
             known_paths,
@@ -302,6 +269,9 @@ pub(crate) fn execute(root: &Path, command: Command) -> WtResult<Reply> {
                         reason: "amend preview drifted".into(),
                     });
                 }
+            }
+            if let Some(guard) = guard {
+                guard.validate(root)?;
             }
             commit(
                 root,

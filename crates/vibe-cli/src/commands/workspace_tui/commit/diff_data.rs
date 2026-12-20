@@ -61,6 +61,9 @@ pub(super) fn load(
                     }
                     Err(e) => return Err(e),
                     Ok((a, b, h)) => {
+                        if let Some(k) = &key {
+                            anchors::verify_diff(&rel_path, &k.edits, &b, &h)?;
+                        }
                         if pair != DiffPair::HeadDisk
                             && entry.is_some_and(|e| e.staged && e.unstaged)
                         {
@@ -258,6 +261,9 @@ impl CommitScreenState {
             .is_some_and(|k| k.pair == DiffPair::HeadIndex);
         let mut coords = BTreeMap::new();
         for h in hunks {
+            if !self.owned(path, h.hunk_index) {
+                continue;
+            }
             for (i, line) in h.lines.iter().enumerate() {
                 let key = (line.old_line, line.new_line);
                 coords.insert(key, h.hunk_index);

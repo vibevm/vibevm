@@ -73,6 +73,27 @@ impl CommitScreenState {
                 },
                 theme.tier(),
             );
+            let mut label = label.to_string();
+            if let Some(k) = &self.diff_key
+                && let Some(id) = &k.list
+                && k.edits.iter().any(|e| &e.owner != id)
+                && let Some(list) = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.lists.lists.iter().find(|l| &l.id == id))
+            {
+                let lines = k
+                    .edits
+                    .iter()
+                    .filter(|e| &e.owner == id)
+                    .map(|e| format!("@{}", e.key.anchor.old_start0 + 1))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                label = format!(
+                    "{}: {lines} · {label}",
+                    clean_text(list.display_name(lang == UiLang::Ru))
+                );
+            }
             buf.set_stringn(area.x, area.y, label, area.width as usize, theme.dim());
             area.y += 1;
             area.height -= 1;

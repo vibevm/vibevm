@@ -16,6 +16,9 @@ pub(crate) struct DiffKey {
     pub mode: CommitMode,
     pub store_revision: u64,
     pub row: String,
+    pub path: String,
+    pub list: Option<String>,
+    pub edits: Vec<anchors::Edit>,
     pub generation: u64,
 }
 impl CommitScreenState {
@@ -29,6 +32,9 @@ impl CommitScreenState {
             mode: s.mode,
             store_revision: s.lists.revision,
             row: row.key.clone(),
+            path: row.path.clone()?,
+            list: row.list.clone(),
+            edits: s.files.get(row.path.as_ref()?).cloned().unwrap_or_default(),
             generation: self.generation,
         })
     }
@@ -78,7 +84,7 @@ impl CommitScreenState {
         }
         (&s.lists.active_id, s.lists.lists.len()).hash(&mut h);
         for l in &s.lists.lists {
-            (&l.id, &l.name, &l.paths).hash(&mut h);
+            (&l.id, &l.name, &l.paths, &l.hunks).hash(&mut h);
         }
         s.shelves.len().hash(&mut h);
         for shelf in &s.shelves {

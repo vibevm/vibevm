@@ -197,6 +197,15 @@ impl CommitScreenState {
 
 impl CommitScreenState {
     pub(super) fn line_selected(&self, path: &str, hunk: usize, line: usize) -> bool {
+        if !self.selection.is_selected(path)
+            && let Some(s) = &self.snapshot
+            && let Some(e) = s.files.get(path).and_then(|edits| edits.get(hunk))
+        {
+            return s.lists.selection.included.iter().any(|m| {
+                m.anchor == e.key.anchor
+                    && (m.lines.is_empty() || m.lines.iter().any(|(i, _)| *i == line as u64))
+            });
+        }
         self.selection
             .hunk_selections()
             .get(path)

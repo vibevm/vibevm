@@ -173,6 +173,9 @@ fn g2c_f8_reversible_rollback_via_danger_confirm_and_ctrl_z_undo_roundtrip() {
     s.focus = CommitFocus::Diff;
     key(&mut s, K::Char(']'), M::NONE);
     key(&mut s, K::Char(' '), M::NONE);
+    let save = next(&rx);
+    assert!(matches!(save.command, Command::SaveMarks(_)));
+    deliver(&mut s, save).unwrap();
     let before = bytes(root);
     s.handle(
         &Event::Key(KeyEvent::new(K::F(8), M::NONE)),

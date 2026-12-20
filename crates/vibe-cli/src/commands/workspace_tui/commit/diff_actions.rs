@@ -224,6 +224,9 @@ impl CommitScreenState {
         };
         let mut result = vec![];
         for &hunk_index in &h.hunk_indices {
+            if !self.owned(&self.diff.as_ref().unwrap().rel_path, hunk_index) {
+                continue;
+            }
             if let Some((a, b)) = coord
                 && (h.expanded || lines)
             {

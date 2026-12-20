@@ -31,12 +31,8 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             false,
         )?;
         let mode = super::super::staging::mode(&context.git_common_dir)?;
-        if mode == super::super::CommitMode::Changelists {
-            project_lists(&mut lists)?;
-        } else {
-            for list in &mut lists.lists {
-                list.paths = list.owned_paths().into_iter().collect();
-            }
+        for list in &mut lists.lists {
+            list.paths = list.owned_paths().into_iter().collect();
         }
         let conflicts = conflict_paths(&repo);
         let live: BTreeSet<_> = repo
@@ -53,10 +49,17 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             })
             .map(|e| e.rel_path.clone())
             .collect();
+        let files = if mode == super::super::CommitMode::Changelists {
+            super::super::anchors::project(&repo, &place_id, &mut lists, &live)?
+        } else {
+            Default::default()
+        };
         let mut seen = BTreeSet::new();
         for list in &mut lists.lists {
-            list.paths
-                .retain(|p| live.contains(p) && seen.insert(p.clone()));
+            list.paths.retain(|p| {
+                seen.insert(p.clone());
+                live.contains(p)
+            });
         }
         if let Some(active) = lists.lists.iter_mut().find(|l| l.id == lists.active_id) {
             active.paths.extend(live.difference(&seen).cloned());
@@ -193,6 +196,7 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                 })
         });
         Ok(Snapshot {
+            files,
             mode,
             rebase_step_subject,
             interactive_rebase,

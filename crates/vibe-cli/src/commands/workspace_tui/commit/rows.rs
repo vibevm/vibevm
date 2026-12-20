@@ -163,7 +163,7 @@ impl CommitScreenState {
                 };
                 rows.push(Row {
                     pair,
-                    key: format!("{key}/{path}"),
+                    key: format!("{pair:?}:{key}/{path}"),
                     label,
                     depth: depth + 1,
                     path: Some(path.clone()),

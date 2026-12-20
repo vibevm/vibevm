@@ -75,12 +75,7 @@ impl CommitScreenState {
             } else {
                 row.paths
                     .iter()
-                    .map(|p| {
-                        self.raw_hunks.get(p).map_or_else(
-                            || self.selection.state_for(p, false),
-                            |h| self.selection.state_for_raw_hunks(p, h),
-                        )
-                    })
+                    .map(|p| self.row_state(p, row.list.as_deref()))
                     .collect()
             };
             let check = if row.pair == super::super::DiffPair::HeadIndex {
@@ -200,6 +195,19 @@ impl CommitScreenState {
                 if Line::raw(format!("{prefix}{name}{suffix}")).width() > inner.width as usize {
                     suffix = lang.tr(" [P]", " [И]").into();
                     legend = true;
+                }
+            }
+            if let (Some(path), Some(id), Some(s)) = (&row.path, &row.list, &self.snapshot)
+                && let Some(edits) = s.files.get(path)
+            {
+                let n = edits.iter().filter(|e| &e.owner == id).count();
+                let total = edits.len();
+                if n < total {
+                    suffix = format!(
+                        " ({n} {} {total} {}){suffix}",
+                        lang.tr("of", "из"),
+                        lang.tr("hunks", "кусков")
+                    );
                 }
             }
             let state = if i != self.cursor {

@@ -11,6 +11,7 @@ pub(crate) struct Job {
     pub(crate) command: Command,
 }
 pub(crate) enum Reply {
+    SavedMarks,
     ModeCounts(staging::Counts),
     Refusal(String),
     PushPreview(vibe_wt::git_client::PushPreview, Vec<(String, String)>),
@@ -73,13 +74,17 @@ impl CommitWorker {
             .name("vwt-commit-worker".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    let mutation = job.command.is_mutation();
+                    let save = matches!(job.command, Command::SaveMarks(_));
+                    let mutation = job.command.is_mutation() || save;
                     let commit = matches!(job.command, Command::RunCommitExt { .. });
                     if !mutation && job.cancel.load(Ordering::Acquire) {
                         continue;
                     }
                     let result = staging::response(execute(&job.worktree_root, job.command));
                     if !mutation && job.cancel.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    if save && result.is_ok() {
                         continue;
                     }
                     let response = Response {
@@ -101,6 +106,7 @@ impl CommitWorker {
     }
 }
 pub(crate) struct Snapshot {
+    pub(super) files: anchors::Files,
     pub mode: CommitMode,
     pub(super) rebase_step_subject: Option<String>,
     pub interactive_rebase: Option<vibe_wt::replay_core::InteractiveRebaseState>,
@@ -244,6 +250,7 @@ impl CommitScreenState {
                     e
                 });
             }
+            Ok(Reply::SavedMarks) => {}
             Ok(Reply::Snapshot(snapshot)) => {
                 if self
                     .snapshot
@@ -256,12 +263,13 @@ impl CommitScreenState {
                 }
                 let previous = self.restore_row.take();
                 self.snapshot = Some(*snapshot);
+                self.restore_marks();
                 let rows = self.rows();
-                if let Some((path, pair)) = previous {
+                if let Some((path, pair, list)) = previous {
                     let same = |r: &Row| r.path.as_ref() == Some(&path);
                     if let Some(i) = rows
                         .iter()
-                        .position(|r| same(r) && r.pair == pair)
+                        .position(|r| same(r) && r.pair == pair && r.list == list)
                         .or_else(|| rows.iter().position(same))
                     {
                         self.cursor = i;
@@ -370,7 +378,7 @@ impl CommitScreenState {
                 let previous = self
                     .rows()
                     .get(self.cursor)
-                    .and_then(|r| Some((r.path.clone()?, r.pair)));
+                    .and_then(|r| Some((r.path.clone()?, r.pair, r.list.clone())));
                 if let Some(root) = self.root.clone() {
                     self.activate(root);
                     self.restore_row = previous;
@@ -470,6 +478,7 @@ impl CommitScreenState {
         self.submitted_message = Some(message);
         self.busy = true;
         self.enqueue(Command::RunCommitExt {
+            guard: self.selection_guard(&selection),
             exact: self.staging(),
             selection,
             known_paths,
@@ -497,15 +506,32 @@ impl CommitScreenState {
         if command.is_mutation() && !matches!(command, Command::Partial(..)) {
             self.last_revert_receipt = None;
         }
-        self.pending = Some(Job {
+        let mut job = Job {
             generation: self.generation,
             worktree_root: root,
             cancel: self.cancel.clone(),
             command,
-        });
+        };
+        if let Command::SaveMarks(save) = &mut job.command {
+            if let Some(prev) = self.pending_save.take()
+                && prev.worktree_root == job.worktree_root
+                && let Command::SaveMarks(prior) = prev.command
+            {
+                save.before = prior.before;
+            }
+            self.pending_save = Some(job);
+        } else {
+            self.pending = Some(job);
+        }
         self.flush();
     }
     pub(super) fn flush(&mut self) {
+        if let (Some(worker), Some(job)) = (&self.worker, self.pending_save.take()) {
+            if let Err(TrySendError::Full(job)) = worker.tx.try_send(job) {
+                self.pending_save = Some(job);
+                return;
+            }
+        }
         if let (Some(worker), Some(job)) = (&self.worker, self.pending.take()) {
             match worker.tx.try_send(job) {
                 Err(TrySendError::Full(job)) => self.pending = Some(job),

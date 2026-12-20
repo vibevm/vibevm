@@ -62,6 +62,7 @@ impl CommitScreenState {
     }
     pub(crate) fn handle(&mut self, event: &Event, selector: bool, lang: UiLang) -> CommitAction {
         use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
+        self.marks.read_only = selector;
         if let Event::Mouse(mouse) = event {
             if self.preview_focused() && !self.remote_active && !self.inspecting_push {
                 self.preview.as_mut().unwrap().mouse(*mouse);
@@ -159,7 +160,10 @@ impl CommitScreenState {
                     self.request_push_preview(selector, lang);
                 }
             }
-            (K::Char('k'), M::CONTROL) => self.focus_message(),
+            (K::Char('k'), M::CONTROL) => {
+                self.seed_focus();
+                self.focus_message()
+            }
             (K::Char('s') | K::Enter, M::CONTROL) => self.submit(selector, lang),
             (K::Char('z'), M::CONTROL) if self.focus != CommitFocus::Message => {
                 if !self.refuse_mutation(selector, lang) {
@@ -384,7 +388,7 @@ impl CommitScreenState {
                 self.stage_all(key.code == K::Char('n'), selector, lang);
                 return CommitAction::Handled;
             }
-            K::Char('n') => self.selection.clear_all(),
+            K::Char('n') => self.mark_paths(&self.all_paths(), None, false),
             K::F(6 | 7) | K::Delete if self.staging() => return CommitAction::Handled,
             K::Delete if row.is_some_and(|r| r.category == 6) => {
                 self.shelf_menu(13, selector, lang);
@@ -406,12 +410,11 @@ impl CommitScreenState {
             K::End => self.cursor = rows.len().saturating_sub(1),
             K::Char(' ') | K::Insert => {
                 if let Some(row) = row.filter(|r| matches!(r.category, 0 | 2..=4)) {
-                    let checked = row.paths.iter().all(|p| self.selection.is_selected(p));
-                    for path in &row.paths {
-                        if self.selection.is_selected(path) == checked {
-                            self.selection.toggle_path(path, false, &row.paths);
-                        }
-                    }
+                    let checked = row
+                        .paths
+                        .iter()
+                        .all(|p| self.row_state(p, row.list.as_deref()) == CheckState::Checked);
+                    self.mark_paths(&row.paths, row.list.as_deref(), !checked);
                 }
             }
             K::Left | K::Right | K::Enter => {
@@ -426,15 +429,7 @@ impl CommitScreenState {
                 }
             }
             K::Char('a') => {
-                if let Some(s) = &self.snapshot {
-                    if let Some(list) = s.lists.lists.iter().find(|l| l.id == s.lists.active_id) {
-                        for p in &list.paths {
-                            if self.selection.is_selected(p) != (key.code == K::Char('a')) {
-                                self.selection.toggle_path(p, false, &list.paths);
-                            }
-                        }
-                    }
-                }
+                self.mark_active();
             }
             K::Char('/') => self.overlay = Some(Overlay::Filter),
             K::F(7) if !self.refuse_mutation(selector, lang) => {
