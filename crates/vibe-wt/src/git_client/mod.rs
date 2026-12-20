@@ -6,6 +6,9 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
 
+mod accept_op;
+pub use accept_op::*;
+pub use file_changes::{FileChanges, HunkChangeStatus, HunkKey, file_changes};
 mod change_tree;
 pub mod changelists;
 pub mod compare;

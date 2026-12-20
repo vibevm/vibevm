@@ -4,6 +4,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod accept;
+pub use accept::AcceptArgs;
 pub mod agent_forward;
 mod dispatch;
 
@@ -69,8 +71,6 @@ pub use trash::{TrashArgs, TrashSubcommand};
 
 pub use dispatch::{HostHooks, print_bare_tty_summary, run_from_args, run_from_args_with_host};
 
-/// Type alias matching external callers expecting `Cli`.
-///
 /// ```
 /// use clap::Parser;
 /// assert!(vibe_wt::cli::Cli::try_parse_from(["vwt", "list"]).is_ok());
@@ -203,6 +203,8 @@ pub enum WtCommand {
     Branch(BranchArgs),
     /// Organize tracked changes into named lists.
     Changelist(ChangelistArgs),
+    /// Stage or immediately commit one HEAD-to-worktree hunk.
+    Accept(AcceptArgs),
     /// Commit selected changes.
     Commit(CommitArgs),
     /// Add paths or one-based index-to-worktree edits to the index.

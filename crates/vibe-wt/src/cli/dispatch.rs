@@ -131,6 +131,12 @@ fn run(
         _ => None,
     };
     let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
+    if let WtCommand::Accept(c) = &args.command
+        && c.dry_run
+    {
+        let cwd = startup::resolve_readonly_cwd(&args)?;
+        return super::accept::run(&cwd, c, args.config.as_deref(), args.plain, policy);
+    }
     if preview::is_preview_command(&args.command) {
         if !matches!(args.command, WtCommand::Doctor(_)) {
             args.offline = true;
@@ -175,6 +181,9 @@ fn dispatch(
         WtCommand::Tag(c) => super::log_tag::tag(&cwd, c, policy),
         WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
         WtCommand::Conflicts(c) => super::shelf_conflicts::conflicts(&cwd, c, policy),
+        WtCommand::Accept(c) => {
+            super::accept::run(&cwd, &c, args.config.as_deref(), args.plain, policy)
+        }
         WtCommand::Stage(c) => super::staging::run(&cwd, c, false, policy),
         WtCommand::Unstage(c) => super::staging::run(&cwd, c, true, policy),
         WtCommand::Commit(c) => super::commit_rollback::commit(&cwd, effective_env, c, policy),

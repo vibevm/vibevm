@@ -39,7 +39,7 @@ impl SelectiveCommitOptions {
 /// ```
 /// let _: Option<vibe_wt::git_client::SelectiveCommitExtReport> = None;
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SelectiveCommitExtReport {
     pub branch: Option<String>,
     pub preserved_paths: Vec<String>,
@@ -139,7 +139,7 @@ pub fn commit_selected_changes_ext_with_failpoint(
     opts: &SelectiveCommitOptions,
     fp: CommitExtFailpoint,
 ) -> WtResult<SelectiveCommitExtReport> {
-    execute(worktree_root, selection, known_paths, opts, false, fp)
+    execute(worktree_root, selection, known_paths, opts, false, fp, None)
 }
 #[derive(Clone, Debug)]
 pub struct CommitOptions {
@@ -168,15 +168,17 @@ pub fn commit(
         &opts.selective,
         opts.commit_exact_index,
         CommitExtFailpoint::None,
+        None,
     )
 }
-fn execute(
+pub(super) fn execute(
     worktree_root: &Path,
     selection: &SelectionSet,
     known_paths: &[String],
     opts: &SelectiveCommitOptions,
     exact: bool,
     fp: CommitExtFailpoint,
+    expected: Option<&accept_op::Snapshot>,
 ) -> WtResult<CommitReport> {
     if opts.message.trim().is_empty() {
         return Err(commit_error("empty commit message"));
@@ -248,6 +250,9 @@ fn execute(
                 return Err(commit_error("directory prefixes cannot be committed"));
             }
             prepared.push((e, bytes));
+        }
+        if let Some(snapshot) = expected {
+            snapshot.validate(&p)?;
         }
         Ok((old, children, prepared))
     };

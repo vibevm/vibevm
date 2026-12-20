@@ -201,9 +201,23 @@ pub fn file_changes(
     place_id: &str,
     repo_rel_path: &str,
 ) -> WtResult<FileChanges> {
-    crate::git::audit::without_preview_writes(|| inspect(repo_root, place_id, repo_rel_path))
+    crate::git::audit::without_preview_writes(|| {
+        inspect(repo_root, place_id, repo_rel_path, None).map(|p| p.file)
+    })
 }
-fn inspect(repo_root: &Path, id: &str, path: &str) -> WtResult<FileChanges> {
+pub(super) struct Projection {
+    pub file: FileChanges,
+    pub work: Vec<HunkKey>,
+    pub unstaged: Vec<LineRange>,
+}
+pub(super) fn inspect(
+    repo_root: &Path,
+    id: &str,
+    path: &str,
+    explicit: Option<&Path>,
+) -> WtResult<Projection> {
+    let mut work_keys = Vec::new();
+    let mut unstaged = Vec::new();
     use ChangeAvailability::*;
     let repo = &RepoContext::discover(repo_root)?;
     let p = &root(repo)?;
@@ -216,6 +230,7 @@ fn inspect(repo_root: &Path, id: &str, path: &str) -> WtResult<FileChanges> {
         .or_else(|| env.home.map(|p| p.join(".vibe")))
         .map(|p| p.join("settings.toml"))
         .unwrap_or_default();
+    let settings = explicit.unwrap_or(&settings);
     let mode = crate::config::resolve_git_settings(&repo.git_common_dir, &settings)?.commit_mode;
     let commit = head(repo, p)?;
     let index = || git(repo, p, &["ls-files", "--stage", "-z", "--", path]);
@@ -292,13 +307,19 @@ fn inspect(repo_root: &Path, id: &str, path: &str) -> WtResult<FileChanges> {
             let hw = diff(&h, &w)?;
             let staged = keys(path, hoid, &h, &i, &hi)?;
             let work = keys(path, hoid, &h, &w, &hw)?;
+            work_keys = work.clone();
+            unstaged = iw.iter().map(|r| range(r, true)).collect();
             result.hunks = project(path, view, &hi, &iw, &hw, staged, work)?;
             Tracked
         }
     } else {
         BinaryOrOversize
     };
-    Ok(result)
+    Ok(Projection {
+        file: result,
+        work: work_keys,
+        unstaged,
+    })
 }
 
 fn keys(path: &str, oid: &str, a: &[u8], b: &[u8], raw: &[RawHunk]) -> WtResult<Vec<HunkKey>> {

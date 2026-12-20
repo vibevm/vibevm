@@ -217,12 +217,17 @@ pub(super) fn tree(p: &Path, idx: &Path) -> WtResult<String> {
 }
 
 pub fn stage_selection(root: &Path, selections: &[StageSelection]) -> WtResult<Vec<String>> {
-    change(root, selections, false)
+    change(root, selections, false, None)
 }
 pub fn unstage_selection(root: &Path, selections: &[StageSelection]) -> WtResult<Vec<String>> {
-    change(root, selections, true)
+    change(root, selections, true, None)
 }
-fn change(path: &Path, selections: &[StageSelection], reverse: bool) -> WtResult<Vec<String>> {
+pub(super) fn change(
+    path: &Path,
+    selections: &[StageSelection],
+    reverse: bool,
+    expected: Option<&accept_op::Snapshot>,
+) -> WtResult<Vec<String>> {
     if selections.is_empty() {
         return Err(bad("empty selection"));
     }
@@ -317,6 +322,9 @@ fn change(path: &Path, selections: &[StageSelection], reverse: bool) -> WtResult
     }
     if head != optional_git(&repo, p, &["rev-parse", "--verify", "HEAD^{commit}"])? {
         return Err(bad("HEAD changed"));
+    }
+    if let Some(snapshot) = expected {
+        snapshot.validate(p)?;
     }
     guard.prepare(&fs::read(idx).map_err(|e| WtError::io(idx, e))?)?;
     guard.publish(true)?;
