@@ -22,6 +22,7 @@ pub(crate) mod ribbon_tabs;
 #[cfg(test)]
 mod ribbon_tests;
 
+pub(crate) mod change_lane;
 pub(crate) mod contribution;
 pub(crate) mod keybar;
 pub(crate) mod margins_modal;

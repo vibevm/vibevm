@@ -414,7 +414,25 @@ fn proportional_thumb_and_code_metadata() {
 fn all_segments_at_64() {
     use super::super::contribution::{OutlineKind, OutlineNode};
     struct All;
+    impl super::super::change_lane::ChangeProvider for All {
+        fn line_change(&self, line: usize) -> Option<super::super::change_lane::LineChangeMark> {
+            use super::super::change_lane::*;
+            assert_eq!(line, 2);
+            Some(LineChangeMark {
+                kind: ChangeKind::Modified,
+                stage: ChangeStage::Staged,
+                changelist: Some(ChangeListRef {
+                    color_slot: 1,
+                    name: "Docs".into(),
+                    inactive: false,
+                }),
+            })
+        }
+    }
     impl EditorShellContribution for All {
+        fn changes(&self) -> Option<&dyn super::super::change_lane::ChangeProvider> {
+            Some(self)
+        }
         fn wrap_policy(&self) -> super::super::contribution::WrapPolicy {
             super::super::contribution::WrapPolicy::Prose
         }
@@ -455,7 +473,7 @@ fn all_segments_at_64() {
     s.selected_words = Some(45);
     s.no_wrap = true;
     s.show_all = true;
-    for width in [64, 240] {
+    for width in [64, 240, 320] {
         let area = Rect::new(0, 0, width, 1);
         let mut buf = Buffer::empty(area);
         let hits = draw_status_bar(area, &s, &All, &theme(Tier::T3), &mut buf);
@@ -468,6 +486,14 @@ fn all_segments_at_64() {
             );
             assert!(hits.hits.iter().any(|(_, t)| *t == Target::FlagsMenu));
         } else {
+            assert!(
+                row.contains(if width == 240 {
+                    "Docs"
+                } else {
+                    "список: Docs"
+                }),
+                "{row}"
+            );
             assert!(row.contains("Заголовок 1 из 1"));
             assert!(row.contains("UTF-16: 870 / 1024"));
             assert!(!row.contains("не для Telegram"));

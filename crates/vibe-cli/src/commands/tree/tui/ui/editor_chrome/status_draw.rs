@@ -43,6 +43,13 @@ pub(crate) fn draw_status_bar(
         return plan;
     }
     let mut segments = contribution.status_segments();
+    if !segments.iter().any(|s| s.id == status_id::CHANGELIST)
+        && let Some(provider) = contribution.changes()
+        && let Some(mark) = provider.line_change(state.line.saturating_sub(1))
+        && let Some(segment) = super::super::change_lane::caret_status_segment(&mark, state.lang)
+    {
+        segments.push(segment);
+    }
     for seg in segments.iter_mut().filter(|s| s.id == status_id::LANGUAGE) {
         if available <= 64
             && let Some(short) = &seg.compact

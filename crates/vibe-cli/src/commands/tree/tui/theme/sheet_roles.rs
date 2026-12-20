@@ -32,7 +32,56 @@ impl PaletteName {
     }
 }
 
+impl PaletteName {
+    // changelist.1..6: amber, violet, cyan, green, blue and red. The last
+    // three also supply the semantic inks when staging replaces lists.
+    #[rustfmt::skip]
+    fn change_inks(self) -> [Ink; 6] {
+        use PaletteName::*;
+        match self {
+            MisanthropicDark =>  [Ink(0xedb568, 215), Ink(0xc69cef, 183), Ink(0x67cec4, 80), Ink(0x86c577, 114), Ink(0x76adf5, 111), Ink(0xf57979, 210)],
+            MisanthropicLight => [Ink(0x996000, 130), Ink(0x8542a5, 91), Ink(0x007979, 30), Ink(0x237631, 28), Ink(0x235fb3, 25), Ink(0xb72d43, 124)],
+            RosePine =>          [Ink(0xf6c177, 222), Ink(0xc4a7e7, 183), Ink(0x9ccfd8, 152), Ink(0x84cf98, 114), Ink(0x80b9ed, 111), Ink(0xeb6f92, 204)],
+            Mocha =>             [Ink(0xf9e2af, 223), Ink(0xcba6f7, 183), Ink(0x94e2d5, 116), Ink(0xa6e3a1, 150), Ink(0x89b4fa, 111), Ink(0xf38ba8, 211)],
+            Macchiato =>         [Ink(0xeed49f, 222), Ink(0xc6a0f6, 183), Ink(0x8bd5ca, 116), Ink(0xa6da95, 150), Ink(0x8aadf4, 111), Ink(0xed8796, 210)],
+            Frappe =>            [Ink(0xe5c890, 222), Ink(0xca9ee6, 182), Ink(0x81c8be, 115), Ink(0xa6d189, 150), Ink(0x8caaee, 111), Ink(0xe78284, 210)],
+            Latte =>             [Ink(0x965900, 130), Ink(0x8839ef, 93), Ink(0x007573, 30), Ink(0x368425, 28), Ink(0x1e66f5, 26), Ink(0xd20f39, 160)],
+            Midnight =>          [Ink(0xffdf60, 221), Ink(0xe69dff, 213), Ink(0x50ffff, 51), Ink(0x63ff89, 84), Ink(0x69bdff, 75), Ink(0xff7676, 210)],
+        }
+    }
+}
+
 impl Theme {
+    pub(crate) fn changelist_color(&self, slot: u8) -> Color {
+        use Color::*;
+        let i = usize::from(slot.clamp(1, 6) - 1);
+        self.ink(
+            self.name.change_inks()[i],
+            [Yellow, Magenta, Cyan, Green, Blue, Red][i],
+        )
+    }
+
+    pub(crate) fn changelist_style(&self, slot: u8, inactive: bool) -> Style {
+        let style = self.page().fg(self.changelist_color(slot));
+        // Keep the full contrast of the ink. Inactive marks use a broken
+        // stroke in the lane and never receive the active weight.
+        if inactive || self.tier == Tier::T0 {
+            style
+        } else {
+            style.add_modifier(Modifier::BOLD)
+        }
+    }
+
+    pub(crate) fn change_added_color(&self) -> Color {
+        self.changelist_color(4)
+    }
+    pub(crate) fn change_modified_color(&self) -> Color {
+        self.changelist_color(5)
+    }
+    pub(crate) fn change_deleted_color(&self) -> Color {
+        self.changelist_color(6)
+    }
+
     fn sheet_surface(&self, ink: Ink) -> Style {
         if self.tier < Tier::T2 {
             Style::new()
@@ -58,7 +107,6 @@ impl Theme {
     }
 
     pub(crate) fn subdued_page_text(&self, ink: Style) -> Style {
-        use ratatui_core::style::Stylize;
         ink.dim()
     }
     pub(crate) fn page_mark(&self) -> Style {

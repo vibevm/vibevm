@@ -50,12 +50,14 @@ pub(crate) mod status_id {
     pub const PROBLEMS: &str = "problems";
     pub const REVIEW: &str = "review";
     pub const BLAME_CARET: &str = "blame.caret";
+    pub const CHANGELIST: &str = "changelist";
     pub const SPELL: &str = "spell";
 }
 pub(crate) mod drop_rank {
     pub const WIDTH: u8 = 1;
     pub const ENCODING: u8 = 2;
     pub const BLAME_CARET: u8 = 3;
+    pub const CHANGELIST: u8 = 3;
     pub const SPELL: u8 = 4;
     pub const MODES: u8 = 5;
     pub const PATH: u8 = 6;
@@ -223,6 +225,9 @@ pub(crate) trait EditorShellContribution {
     }
     fn extra_marks(&self) -> Vec<ExtraLineMark> {
         Vec::new()
+    }
+    fn changes(&self) -> Option<&dyn super::change_lane::ChangeProvider> {
+        None
     }
     fn annotations(&self) -> Option<&dyn AnnotationProvider> {
         None

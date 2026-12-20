@@ -457,7 +457,14 @@ impl MarkdownEditor {
                 left: overflow && left > 0,
                 right: overflow && r.cols.len() > left + w,
             }
-            .paint(plan, y, &decorations, buf, t);
+            .paint(
+                plan,
+                y,
+                &decorations,
+                buf,
+                t,
+                self.page_contribution().changes(),
+            );
         }
         if let Some(right) = right
             && right > area.right()

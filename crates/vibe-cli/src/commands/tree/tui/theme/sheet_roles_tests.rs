@@ -166,3 +166,53 @@ fn unfilled_ansi_and_monochrome_chrome() {
         }
     }
 }
+
+#[test]
+fn change_lane_inks_on_page() {
+    for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
+        let mut minima = [f64::INFINITY; 6];
+        for name in PaletteName::ALL {
+            let t = Theme::new(name, tier);
+            let inks = [1, 2, 3, 4, 5, 6].map(|slot| t.changelist_color(slot));
+            assert_eq!(t.changelist_color(0), inks[0]);
+            assert_eq!(t.changelist_color(255), inks[5]);
+            let staging = [
+                t.change_added_color(),
+                t.change_modified_color(),
+                t.change_deleted_color(),
+            ];
+            if tier == Tier::T1 {
+                assert_eq!(staging, [Color::Green, Color::Blue, Color::Red]);
+            }
+            for (i, ink) in inks.into_iter().chain(staging).enumerate() {
+                if tier == Tier::T0 {
+                    assert_eq!(ink, Color::Reset);
+                }
+                if i < 6 {
+                    if tier != Tier::T0 {
+                        assert!(!inks[..i].contains(&ink));
+                    }
+                    for inactive in [false, true] {
+                        let style = t.changelist_style(i as u8 + 1, inactive);
+                        assert_eq!(style.fg, Some(ink));
+                        assert!(!style.add_modifier.contains(Modifier::DIM));
+                    }
+                }
+                if tier >= Tier::T2 {
+                    assert!(matches!(
+                        (tier, ink),
+                        (Tier::T3, Color::Rgb(..)) | (Tier::T2, Color::Indexed(_))
+                    ));
+                    let ratio = wcag_contrast(rgb(Some(ink)), rgb(t.page().bg));
+                    assert!(ratio >= 3., "{name:?} {tier:?} {ink:?}: {ratio}");
+                    if i < 6 {
+                        minima[i] = minima[i].min(ratio);
+                    }
+                }
+            }
+        }
+        if tier >= Tier::T2 {
+            println!("{tier:?} changelist minima: {minima:?}");
+        }
+    }
+}

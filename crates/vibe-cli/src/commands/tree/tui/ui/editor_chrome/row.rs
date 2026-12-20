@@ -50,13 +50,25 @@ pub(crate) struct PageRow {
     pub right: bool,
 }
 impl PageRow {
-    pub fn paint(self, plan: SheetPlan, y: u16, d: &Decorations, buf: &mut Buffer, t: &Theme) {
+    pub fn paint(
+        self,
+        plan: SheetPlan,
+        y: u16,
+        d: &Decorations,
+        buf: &mut Buffer,
+        t: &Theme,
+        changes: Option<&dyn super::change_lane::ChangeProvider>,
+    ) {
         let area = plan.text;
         let cells = MarginCells::new(&plan);
         if let Some(number) = self.number
             && plan.gutter.width >= 3
         {
-            let digits = usize::from(plan.gutter.width) - 2;
+            let digits = if plan.lanes.change {
+                usize::from(plan.lanes.line_number_digits.min(plan.gutter.width - 1))
+            } else {
+                usize::from(plan.gutter.width) - 2
+            };
             buf.set_stringn(
                 plan.gutter.x + 1,
                 y,
@@ -101,6 +113,11 @@ impl PageRow {
             && let Some(glyph) = mark.mark.glyph(d.g)
         {
             buf.set_stringn(x, y, glyph.text, 1, t.page_mark());
+        }
+        if !self.continued
+            && let Some(provider) = changes
+        {
+            super::change_lane::paint_column(buf, plan, [(y, self.line)], provider, t);
         }
         if d.focus.as_ref().is_some_and(|r| !r.contains(&self.line)) {
             for x in area.x..area.right() {
