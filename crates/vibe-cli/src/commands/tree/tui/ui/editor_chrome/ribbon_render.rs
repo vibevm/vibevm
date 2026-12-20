@@ -180,7 +180,7 @@ impl Paint<'_, '_> {
             };
             self.put(x, y, &text, w as u16, style, Some(Hit::Tab(i)));
             if let Some(key) = tab.keytip
-                && (s.focused() || v.tips != KeyTipsMode::OnEntry || w == 3 || g.mono)
+                && (s.focus == TabStrip || (s.focus == Inactive && v.tips != KeyTipsMode::OnEntry))
             {
                 self.put(
                     x + 1,
@@ -251,7 +251,20 @@ impl Paint<'_, '_> {
                     body
                 };
                 self.put(col, row, "", cell, style, Some(Hit::Item(idx)));
-                self.put(col + prefix, row, &text, cell - prefix, style, None);
+                let effect = match c.action.rsplit("/").next() {
+                    Some("bold") => Modifier::BOLD,
+                    Some("italic") => Modifier::ITALIC,
+                    Some("strike") if !g.mono => Modifier::CROSSED_OUT,
+                    _ => Modifier::empty(),
+                };
+                self.put(
+                    col + prefix,
+                    row,
+                    &text,
+                    text.width() as u16,
+                    style.add_modifier(effect),
+                    None,
+                );
                 if tips {
                     self.put(
                         col,
@@ -293,6 +306,7 @@ impl Paint<'_, '_> {
         let icon = match entry.addr.name() {
             "bold" => tr(v.lang, "B", "Ж"),
             "italic" => tr(v.lang, "I", "К"),
+            "strike" if g.mono => super::ribbon_tabs::strike_label(v.lang),
             "strike" => tr(v.lang, "S", "З"),
             "underline" => tr(v.lang, "U", "Ч"),
             "spoiler" => "‖",

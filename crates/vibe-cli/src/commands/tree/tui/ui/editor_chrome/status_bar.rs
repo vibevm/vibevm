@@ -11,7 +11,11 @@ use crate::commands::{
         theme::{Theme, Tier},
     },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +70,7 @@ pub(crate) struct StatusBar<'a> {
 }
 
 struct Part {
+    active: bool,
     text: String,
     target: Option<Target>,
 }
@@ -74,6 +79,7 @@ struct Run(Vec<Part>);
 impl Run {
     fn add(&mut self, text: impl Into<String>, target: Option<Target>) {
         self.0.push(Part {
+            active: false,
             text: text.into(),
             target,
         });
@@ -91,18 +97,30 @@ impl Run {
         self,
         area: Rect,
         ink: Style,
+        selected: Style,
         muted: Style,
         buf: &mut Buffer,
         plan: &mut StatusHitPlan,
     ) {
         let mut x = area.x;
-        for Part { text, target } in self.0 {
+        for Part {
+            text,
+            target,
+            active,
+        } in self.0
+        {
             let (end, _) = buf.set_stringn(
                 x,
                 area.y,
                 &text,
                 usize::from(area.right() - x),
-                if target.is_some() { ink } else { muted },
+                if active {
+                    selected
+                } else if target.is_some() {
+                    ink
+                } else {
+                    muted
+                },
             );
             if let Some(target) = target.filter(|_| end > x) {
                 plan.hits.push((Rect::new(x, area.y, end - x, 1), target));
@@ -227,7 +245,7 @@ impl StatusBar<'_> {
 
     /// A Modes segment contains space-separated choices and the active label
     /// in compact. Other segments use their registry action and compact text.
-    fn right(&self, stage: Option<DropAt>, segments: &[StatusSegment]) -> Run {
+    fn right(&self, stage: Option<DropAt>, segments: &[StatusSegment], short: bool) -> Run {
         let mut out = Run::default();
         let quiet = self.mode == StatusBarMode::Quiet;
         let g = self.glyphs;
@@ -248,7 +266,14 @@ impl StatusBar<'_> {
                     }
                 } else {
                     for (i, label) in s.label.split_whitespace().enumerate() {
-                        out.segment(" ", label, Some(Target::SelectMode(i)));
+                        let active = s.compact.as_deref() == Some(label);
+                        let text = if active && g.mono {
+                            format!("[{label}]")
+                        } else {
+                            label.to_owned()
+                        };
+                        out.segment(" ", text, Some(Target::SelectMode(i)));
+                        out.0.last_mut().unwrap().active = active;
                     }
                 }
             } else {
@@ -265,11 +290,20 @@ impl StatusBar<'_> {
             }
         }
         if !quiet {
-            let width = if self.effective_width < self.width {
-                format!("{} ({})", self.width, self.effective_width)
-            } else {
-                self.width.to_string()
-            };
+            let mut width = format!("{} {}", self.lang.tr("width", "ширина"), self.width);
+            if !short
+                && (self.effective_width < self.width
+                    || segments.iter().any(|s| {
+                        s.order == DropAt::Modes
+                            && s.compact.as_deref() == Some(self.lang.tr("Split", "Рядом"))
+                    }))
+            {
+                width.push_str(&format!(
+                    " · {} {}",
+                    self.lang.tr("text", "текст"),
+                    self.effective_width
+                ));
+            }
             // Locked arrows focus the control; only unlocked arrows change size.
             let arrow = |action| {
                 Some(if self.unlocked {
@@ -321,6 +355,11 @@ pub(crate) fn draw_status_bar(
         StatusBarMode::Quiet => (theme.canvas(), theme.canvas_secondary_style()),
     };
     let ink = theme.editor_text_on(surface);
+    let selected = match theme.tier() {
+        Tier::T0 => ink.add_modifier(Modifier::REVERSED),
+        Tier::T1 => ink.add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        _ => theme.ribbon_active_tab_style(),
+    };
     for x in area.x..area.right() {
         buf[(x, area.y)].reset();
         buf[(x, area.y)].set_style(surface);
@@ -339,7 +378,7 @@ pub(crate) fn draw_status_bar(
         Some(DropAt::Section),
         Some(DropAt::Position),
     ] {
-        let right = state.right(stage, &segments);
+        let mut right = state.right(stage, &segments, false);
         let gap = usize::from(!right.0.is_empty());
         let mut left = state.left(stage, false, available);
         if left.width() + gap + right.width() > available {
@@ -347,18 +386,22 @@ pub(crate) fn draw_status_bar(
                 continue;
             }
             left = state.left(stage, true, available);
+            if left.width() + gap + right.width() > available {
+                right = state.right(stage, &segments, true);
+            }
         }
         if left.width() + gap + right.width() <= available {
             let width = right.width() as u16;
             right.paint(
                 Rect::new(area.right() - width, area.y, width, 1),
                 ink,
+                selected,
                 muted,
                 buf,
                 &mut plan,
             );
         }
-        left.paint(area, ink, muted, buf, &mut plan);
+        left.paint(area, ink, selected, muted, buf, &mut plan);
         break;
     }
     plan

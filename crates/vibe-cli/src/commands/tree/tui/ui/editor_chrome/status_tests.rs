@@ -106,12 +106,12 @@ fn render(w: u16, s: &StatusBar<'_>, markdown: bool) -> (String, StatusHitPlan) 
 fn exact_degradation_order() {
     for (width, step) in [
         (160, 0),
-        (120, 0),
-        (119, 1),
-        (113, 2),
+        (127, 0),
+        (126, 1),
+        (120, 2),
         (100, 3),
         (80, 4),
-        (64, 4),
+        (71, 4),
         (61, 5),
     ] {
         let (row, _) = render(width, &state(), true);
@@ -129,7 +129,11 @@ fn exact_degradation_order() {
             } else {
                 "столбец 12"
             },
-            if step == 0 { "▸ 78" } else { "◂ 78 ▸" },
+            if step == 0 {
+                "▸ ширина 78"
+            } else {
+                "◂ ширина 78 ▸"
+            },
             if step >= 3 {
                 "Живой ▾"
             } else {
@@ -160,10 +164,10 @@ fn quiet_flags_and_source() {
 fn telegram_and_clamped_width() {
     let mut s = state();
     s.telegram = Some((870, 1024, 2));
-    s.effective_width = 60;
+    s.effective_width = 52;
     let row = render(180, &s, true).0;
     assert!(row.contains("UTF-16: 870 / 1024 · не для Telegram: 2"));
-    assert!(row.ends_with("78 (60)"));
+    assert!(row.ends_with("ширина 78 · текст 52"));
     let row = render(64, &s, true).0;
     for label in ["3:12", "Слов: 98", "UTF-16", "870", "1024", "замок открыт"] {
         assert!(row.contains(label), "{row}");
@@ -296,6 +300,39 @@ fn shared_keybar() {
                     .unwrap()
                     .1,
                 10
+            );
+        }
+    }
+}
+
+#[test]
+fn expanded_mode_is_distinct_at_every_tier() {
+    for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
+        let mut s = state();
+        s.glyphs = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        let area = Rect::new(0, 0, 180, 1);
+        let mut buf = Buffer::empty(area);
+        let plan = draw_status_bar(area, &s, &Editor(true), &theme(tier), &mut buf);
+        let cell = |i| {
+            &buf[(
+                plan.hits
+                    .iter()
+                    .find(|(_, t)| *t == Target::SelectMode(i))
+                    .unwrap()
+                    .0
+                    .x,
+                0,
+            )]
+        };
+        assert_ne!(cell(1).style(), cell(0).style(), "{tier:?}");
+        if tier == Tier::T0 {
+            assert!(text(&buf).contains("[Живой]"));
+        }
+        if tier == Tier::T1 {
+            assert!(
+                cell(1)
+                    .modifier
+                    .contains(Modifier::BOLD | Modifier::UNDERLINED)
             );
         }
     }

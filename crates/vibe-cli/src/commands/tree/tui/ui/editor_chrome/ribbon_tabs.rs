@@ -125,10 +125,26 @@ pub(crate) fn markdown_ribbon_tabs(lang: UiLang, telegram: bool, can_indent: boo
 pub(crate) fn markdown_context_tab(lang: UiLang, kind: ContextTabKind) -> Option<Tab> {
     let t = |en, ru| tr(lang, en, ru);
     let (label, items) = match kind {
-        ContextTabKind::Table => (
-            t("Table", "Таблица"),
-            commands!("markdown.editor";'A':"table.row.above",'B':"table.row.below",'L':"table.col.left",'R':"table.col.right",'D':"table.delete",'1':"table.align.left",'2':"table.align.center",'3':"table.align.right",'F':"table.format"),
-        ),
+        ContextTabKind::Table => {
+            return Some(tab(
+                'J',
+                t("Table", "Таблица"),
+                vec![
+                    group(
+                        t("Rows & Columns", "Строки и столбцы"),
+                        commands!("markdown.editor";'A':"table.row.above",'B':"table.row.below",'L':"table.col.left",'R':"table.col.right",'D':"table.delete"),
+                    ),
+                    group(
+                        t("Alignment", "Выравнивание"),
+                        commands!("markdown.editor";'1':"table.align.left",'2':"table.align.center",'3':"table.align.right"),
+                    ),
+                    group(
+                        t("Data", "Данные"),
+                        commands!("markdown.editor";'F':"table.format"),
+                    ),
+                ],
+            ));
+        }
         ContextTabKind::CodeBlock => (
             t("Code block", "Блок кода"),
             commands!("markdown.editor";'L':"codeblock.language",'C':"codeblock.copy",'U':"codeblock.unwrap"),
@@ -292,10 +308,10 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         "styles.gallery" => ("Styles", "Стили"),
         "replace" => ("Replace", "Заменить"),
         "find" => ("Find", "Найти"),
-        "table.row.above" => ("Row ↑", "Строка ↑"),
-        "table.row.below" => ("Row ↓", "Строка ↓"),
-        "table.col.left" => ("Col ←", "Столбец ←"),
-        "table.col.right" => ("Col →", "Столбец →"),
+        "table.row.above" => ("Row above", "Строка выше"),
+        "table.row.below" => ("Row below", "Строка ниже"),
+        "table.col.left" => ("Col left", "Столбец слева"),
+        "table.col.right" => ("Col right", "Столбец справа"),
         "table.delete" => ("Delete", "Удалить"),
         "table.align.left" => ("Left", "Левый"),
         "table.align.center" => ("Center", "Центр"),
@@ -304,10 +320,10 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         "select.all" => ("All", "Всё"),
         "duplicate.line" => ("Dup", "Дубль"),
         "delete.line" => ("Del", "Удалить"),
-        "move.line.up" => ("Line ↑", "Строка ↑"),
-        "move.line.down" => ("Line ↓", "Строка ↓"),
+        "move.line.up" => ("Line up ↑", "Строку вверх ↑"),
+        "move.line.down" => ("Line down ↓", "Строку вниз ↓"),
         "goto.line" => ("Go to", "Перейти"),
-        "last.edit.location" => ("Last", "Правка"),
+        "last.edit.location" => ("Last edit", "К правке"),
         "back" => ("Back", "← Назад"),
         "forward" => ("Fwd", "→ Вперёд"),
         "syntax.language" => ("Lang", "Язык"),
@@ -327,4 +343,8 @@ pub(super) fn short_label(lang: UiLang, name: &str) -> Option<&'static str> {
         _ => return None,
     };
     Some(tr(lang, en, ru))
+}
+
+pub(super) fn strike_label(lang: UiLang) -> &'static str {
+    tr(lang, "Strike", "Зачёрк.")
 }

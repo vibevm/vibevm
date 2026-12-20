@@ -192,7 +192,7 @@ fn all_commands_filter_and_dispatch_without_alt() {
     for c in "move section up".chars() {
         press(&mut s, Char(c));
     }
-    let hint = s.status_hint(Ru, true).unwrap();
+    let hint = s.status_hint(Ru, true, false).unwrap();
     assert!(hint.contains("F9 F9"));
     assert_eq!(
         press(&mut s, Enter),
@@ -206,9 +206,9 @@ fn alt_paths_disabled_and_shortcut_hints() {
     let now = Instant::now();
     s.handle(&key(Char('р'), M::ALT), now);
     press(&mut s, Tab);
-    let hint = s.status_hint(Ru, false).unwrap();
+    let hint = s.status_hint(Ru, false, false).unwrap();
     assert!(hint.contains("Ctrl+B · путь: F9 Р 1"), "{hint}");
-    assert!(s.status_hint(Ru, true).unwrap().ends_with("Ctrl+B"));
+    assert!(s.status_hint(Ru, true, false).unwrap().ends_with("Ctrl+B"));
     assert_eq!(
         press(&mut s, Char('а')),
         RibbonEvent::Invoke(ActionAddr::new("vibe.markdown.editor", "find").unwrap())
@@ -216,7 +216,7 @@ fn alt_paths_disabled_and_shortcut_hints() {
     s.handle(&key(Char('h'), M::ALT), now);
     press(&mut s, Char('i'));
     assert_eq!(
-        s.status_hint(Ru, false).unwrap(),
+        s.status_hint(Ru, false, false).unwrap(),
         "У абзаца Markdown нет отступа: четыре пробела сделают его блоком кода"
     );
     press(&mut s, Esc);
@@ -379,6 +379,112 @@ fn natural_columns_keep_whole_groups_and_separate_tips() {
         } else {
             assert!(row(1).ends_with('»'));
             assert_eq!(s.hit(w - 1, 1), Some(RibbonHit::All));
+        }
+    }
+}
+
+#[test]
+fn body_tips_effects_and_context_groups() {
+    use ratatui_core::style::Modifier;
+    let area = Rect::new(0, 0, 120, 36);
+    let p = plan(36, Full, RulerMode::Off, 0, 0, false, false);
+    for tier in [Tier::T3, Tier::T0] {
+        let theme = Theme::new(PaletteName::RosePine, tier);
+        let glyphs = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        let view = RibbonView {
+            area,
+            plan: &p,
+            theme: &theme,
+            glyphs: &glyphs,
+            lang: Ru,
+            filename: "doc.md",
+            tips: KeyTipsMode::Always,
+            macos_option_no: false,
+        };
+        let mut buf = Buffer::empty(area);
+        let mut s = state();
+        let strike = s
+            .tab()
+            .items()
+            .position(|c| c.action.ends_with("/strike"))
+            .unwrap();
+        s.focus = RibbonFocus::TabBody { item_idx: strike };
+        view.draw(&mut s, &mut buf);
+        for (r, hit) in &s.hits {
+            if matches!(hit, RibbonHit::Tab(_)) {
+                assert_eq!(buf[(r.x + 1, 0)].symbol(), " ");
+            }
+        }
+        let row = |b: &Buffer, y| (0..120).map(|x| b[(x, y)].symbol()).collect::<String>();
+        let body = row(&buf, 1) + &row(&buf, 2);
+        assert!(body.contains("1 Ж") && body.contains("4 З"), "{body}");
+        if tier == Tier::T0 {
+            assert!(body.contains("Зачёрк."));
+            assert!(s.status_hint(Ru, false, true).unwrap().contains("Зачёрк."));
+            continue;
+        }
+        for (name, effect) in [
+            ("/bold", Modifier::BOLD),
+            ("/italic", Modifier::ITALIC),
+            ("/strike", Modifier::CROSSED_OUT),
+        ] {
+            let idx = s
+                .tab()
+                .items()
+                .position(|c| c.action.ends_with(name))
+                .unwrap();
+            let r = s
+                .hits
+                .iter()
+                .find(|(_, hit)| *hit == RibbonHit::Item(idx))
+                .unwrap()
+                .0;
+            assert!(buf[(r.x + 2, r.y)].modifier.contains(effect));
+        }
+        for (prose, headers, buttons) in [
+            (
+                true,
+                vec!["Строки и столбцы", "Выравнивание", "Данные"],
+                vec![
+                    "Строка выше",
+                    "Строка ниже",
+                    "Столбец слева",
+                    "Столбец справа",
+                    "Удалить ▾",
+                    "Левый",
+                    "Центр",
+                    "Правый",
+                    "Выровнять",
+                ],
+            ),
+            (
+                false,
+                vec!["Строки", "Переход"],
+                vec!["Строку вверх ↑", "Строку вниз ↓", "К правке"],
+            ),
+        ] {
+            s = RibbonState::new(
+                Ru,
+                Full,
+                &Editor(Ru, prose, false),
+                CaretContext {
+                    line: 1,
+                    ..Default::default()
+                },
+                &WorkspaceActionBundle::build(),
+            );
+            if prose {
+                s.active_tab = s.tabs.len() - 1;
+            }
+            s.focus = RibbonFocus::TabBody { item_idx: 0 };
+            view.draw(&mut s, &mut buf);
+            let body = row(&buf, 1) + &row(&buf, 2);
+            for label in headers {
+                assert!(row(&buf, 3).contains(label), "{label}: {body}");
+            }
+            for label in buttons {
+                assert!(body.contains(label), "{label}: {body}");
+            }
         }
     }
 }

@@ -201,7 +201,7 @@ impl EditorShell {
         self.last_status_hits = if plan.status {
             let hint = self
                 .ribbon
-                .status_hint(lang, mac)
+                .status_hint(lang, mac, g.mono)
                 .or_else(|| self.ruler.status_hint(lang));
             status_bar::draw_status_bar(
                 row(1 + u16::from(plan.keybar)),

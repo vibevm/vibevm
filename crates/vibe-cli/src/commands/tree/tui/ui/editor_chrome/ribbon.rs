@@ -415,7 +415,7 @@ impl RibbonState {
         }
         j
     }
-    pub fn status_hint(&self, lang: UiLang, macos_option_no: bool) -> Option<String> {
+    pub fn status_hint(&self, lang: UiLang, macos_option_no: bool, mono: bool) -> Option<String> {
         let tab = if matches!(self.focus, FileMenu { .. }) {
             &self.tabs[0]
         } else {
@@ -458,7 +458,9 @@ impl RibbonState {
         }
         let entry = self.catalog.get(item.action)?;
         path.push_str(&format!(" {}", item.keytip.letter(lang)));
-        let label = if entry.addr.name() == "bold" {
+        let label = if mono && entry.addr.name() == "strike" {
+            super::ribbon_tabs::strike_label(lang)
+        } else if entry.addr.name() == "bold" {
             tr(
                 lang,
                 "Bold: toggle bold text",
