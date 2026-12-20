@@ -111,45 +111,29 @@ fn render(w: u16, s: &StatusBar<'_>, markdown: bool) -> (String, StatusHitPlan) 
 }
 #[test]
 fn exact_degradation_order() {
-    for (width, step) in [
-        (160, 0),
-        (127, 0),
-        (126, 1),
-        (120, 2),
-        (100, 3),
-        (80, 4),
-        (71, 4),
-        (61, 5),
-    ] {
-        let (row, _) = render(width, &state(), true);
-        for (i, label) in ["━●━━━", "UTF-8", "Чтение", "Заголовок", "Строка"]
-            .iter()
-            .enumerate()
-        {
-            assert_eq!(row.contains(label), i >= step, "{width}: {row}");
-        }
-        for label in [
-            "Слов: 98",
-            "замок открыт",
-            if step == 5 {
-                "3:12"
-            } else {
-                "столбец 12"
-            },
-            if step == 0 {
-                "▸ ширина 78"
-            } else {
-                "◂ ширина 78 ▸"
-            },
-            if step >= 3 {
+    let mut previous = 0;
+    for width in (52..=160).rev() {
+        let row = render(width, &state(), true).0;
+        let flags = ["━●━━━", "UTF-8", "Чтение", "Заголовок", "Строка"].map(|s| row.contains(s));
+        let step = flags.iter().take_while(|&&v| !v).count();
+        assert!(flags[step..].iter().all(|&v| v), "{width}: {row}");
+        assert!(step == previous || step == previous + 1, "{width}: {row}");
+        previous = step;
+        assert!(
+            row.contains(if step == 0 { "▸ 78" } else { "◂ 78 ▸" }),
+            "{width}: {row}"
+        );
+        assert!(
+            row.contains(if step >= 3 {
                 "Живой ▾"
             } else {
-                "Живой Исходник"
-            },
-        ] {
-            assert!(row.contains(label), "{width}: {row}");
-        }
+                "Живой  Исходник"
+            }),
+            "{width}: {row}"
+        );
+        assert!(row.contains("Слов: 98"));
     }
+    assert_eq!(previous, 5);
 }
 #[test]
 fn quiet_flags_and_source() {
@@ -158,8 +142,8 @@ fn quiet_flags_and_source() {
     s.unlocked = false;
     s.selected_words = Some(45);
     let (row, plan) = render(80, &s, false);
-    assert_eq!(row.trim_end_matches("Rust").trim(), "3:12");
-    assert_eq!(plan.hit_test(83, 7), Some(Target::CustomAction("language")));
+    assert_eq!(row.trim(), "3:12 · Rust");
+    assert_eq!(plan.hit_test(11, 7), Some(Target::CustomAction("language")));
     s.unlocked = true;
     s.no_wrap = true;
     s.show_all = true;
@@ -174,7 +158,7 @@ fn telegram_and_clamped_width() {
     s.effective_width = 52;
     let row = render(180, &s, true).0;
     assert!(row.contains("UTF-16: 870 / 1024"));
-    assert!(row.ends_with("ширина 78 · текст 52"));
+    assert!(row.ends_with("◂ 78 (52) ▸"));
     let row = render(64, &s, true).0;
     for label in ["3:12", "98", "870/1024", "!2", "флажки 1"] {
         assert!(row.contains(label), "{row}");
@@ -400,6 +384,7 @@ fn proportional_thumb_and_code_metadata() {
         (160, "━━━━●"),
     ] {
         s.width = w;
+        s.effective_width = w;
         let row = render(180, &s, false).0;
         assert!(
             row.contains(rail)
@@ -482,7 +467,7 @@ fn all_segments_at_64() {
         if width == 64 {
             assert_eq!(
                 row.trim(),
-                "3:12 45/98 870/1024 Rust X3 !1 Правки флажки 3 ▾"
+                "3:12  45/98  Rust  870/1024  X3 !1  Правки  флажки 3 ▾"
             );
             assert!(hits.hits.iter().any(|(_, t)| *t == Target::FlagsMenu));
         } else {
@@ -498,5 +483,86 @@ fn all_segments_at_64() {
             assert!(row.contains("UTF-16: 870 / 1024"));
             assert!(!row.contains("не для Telegram"));
         }
+    }
+}
+
+#[test]
+fn width_language_and_mode_spacing() {
+    struct Injection;
+    impl EditorShellContribution for Injection {
+        fn wrap_policy(&self) -> WrapPolicy {
+            WrapPolicy::Prose
+        }
+        fn status_segments(&self) -> Vec<StatusSegment> {
+            let mut segments = Editor(true).status_segments();
+            segments.push(StatusSegment {
+                id: status_id::LANGUAGE,
+                label: "Markdown › Rust".into(),
+                compact: Some("Rust".into()),
+                drop_rank: rank::NEVER,
+                action: None,
+            });
+            segments
+        }
+    }
+    for tier in [Tier::T0, Tier::T3] {
+        let mut s = state();
+        s.glyphs = ChromeGlyphs::for_config(tier, IconSet::Full, false);
+        s.effective_width = 68;
+        s.heading = None;
+        s.unlocked = false;
+        for w in [120, 80, 64] {
+            let a = Rect::new(0, 0, w, 1);
+            let mut b = Buffer::empty(a);
+            draw_status_bar(a, &s, &Injection, &theme(tier), &mut b);
+            let line = text(&b);
+            let lang = if w == 64 {
+                "Rust"
+            } else if tier == Tier::T0 {
+                "Markdown > Rust"
+            } else {
+                "Markdown › Rust"
+            };
+            assert!(
+                line.contains(&format!("Слов: 98{}{lang}", s.separator())),
+                "{line}"
+            );
+            assert!(
+                line.ends_with(if tier == Tier::T0 {
+                    "< 78 >"
+                } else {
+                    "◂ 78 (68) ▸"
+                }),
+                "{line}"
+            );
+            let mode = if line.contains("Чтение") {
+                "Чтение"
+            } else if tier == Tier::T0 {
+                "[Живой]"
+            } else {
+                "Живой"
+            };
+            assert!(line.contains(&format!("  {mode}")), "{line}");
+            if line.contains("3:12") {
+                assert!(!line.contains("UTF-8"));
+            }
+        }
+    }
+}
+#[test]
+fn ruler_hints_keep_action_suffix() {
+    for (width, hint) in [
+        (
+            80,
+            "лист 86 (76) · текст 78 (68) · Tab · Ctrl+L · Esc: назад",
+        ),
+        (
+            120,
+            "лист 86 · текст 78 · Ctrl: только эта сторона · Esc: отменить",
+        ),
+    ] {
+        let mut s = state();
+        s.chrome_hint = Some(hint);
+        assert_eq!(render(width, &s, true).0.trim(), hint);
     }
 }

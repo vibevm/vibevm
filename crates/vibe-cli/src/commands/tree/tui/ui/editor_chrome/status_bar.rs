@@ -211,18 +211,28 @@ impl StatusBar<'_> {
         );
         if prose {
             out.segment(
-                " ",
+                "  ",
                 self.selected_words
                     .map_or_else(|| self.words.to_string(), |n| format!("{n}/{}", self.words)),
                 Some(Target::Stats),
             );
         }
-        if let Some((units, limit, _)) = self.telegram {
-            out.segment(" ", format!("{units}/{limit}"), None);
-        }
-        for s in segments.iter().filter(|s| s.drop_rank == rank::NEVER) {
+        if let Some(s) = segments.iter().find(|s| s.id == status_id::LANGUAGE) {
             out.segment(
-                " ",
+                "  ",
+                s.compact.as_ref().unwrap_or(&s.label),
+                s.action.map(Target::CustomAction),
+            );
+        }
+        if let Some((units, limit, _)) = self.telegram {
+            out.segment("  ", format!("{units}/{limit}"), None);
+        }
+        for s in segments
+            .iter()
+            .filter(|s| s.drop_rank == rank::NEVER && s.id != status_id::LANGUAGE)
+        {
+            out.segment(
+                "  ",
                 s.compact.as_ref().unwrap_or(&s.label),
                 s.action.map(Target::CustomAction),
             );
@@ -233,7 +243,7 @@ impl StatusBar<'_> {
             .count();
         if n > 0 {
             out.segment(
-                " ",
+                "  ",
                 format!(
                     "{} {n} {}",
                     self.lang.tr("flags", "флажки"),
@@ -256,7 +266,7 @@ impl StatusBar<'_> {
         let mut out = Run::default();
         let l = self.lang;
         let quiet = self.mode == StatusBarMode::Quiet;
-        let sep = if tight { " " } else { self.separator() };
+        let sep = if tight { "  " } else { self.separator() };
         if prose
             && !quiet
             && stage < Some(rank::PATH)
@@ -295,6 +305,17 @@ impl StatusBar<'_> {
                 Some(Target::Stats),
             );
         }
+        if let Some(language) = segments.iter().find(|s| s.id == status_id::LANGUAGE) {
+            out.segment(
+                sep,
+                if quiet || tight {
+                    language.compact.as_ref().unwrap_or(&language.label)
+                } else {
+                    &language.label
+                },
+                language.action.map(Target::CustomAction),
+            );
+        }
         if !quiet {
             if let Some((units, limit, _)) = self.telegram {
                 out.segment(
@@ -308,13 +329,6 @@ impl StatusBar<'_> {
                 );
             }
             if stage < Some(rank::ENCODING) {
-                if let Some(language) = segments.iter().find(|s| s.id == status_id::LANGUAGE) {
-                    out.segment(
-                        sep,
-                        &language.label,
-                        language.action.map(Target::CustomAction),
-                    );
-                }
                 out.segment(sep, format!("{}{sep}{}", self.encoding, self.eol), None);
                 if let Some(indent) = segments.iter().find(|s| s.id == "indent") {
                     out.segment(
@@ -371,10 +385,7 @@ impl StatusBar<'_> {
         let quiet = self.mode == StatusBarMode::Quiet;
         let g = self.glyphs;
         for s in segments {
-            if !quiet
-                && stage < Some(rank::ENCODING)
-                && matches!(s.id, status_id::LANGUAGE | "indent")
-            {
+            if matches!(s.id, status_id::LANGUAGE | "indent") {
                 continue;
             }
             let compact = quiet || stage >= Some(s.drop_rank);
@@ -398,7 +409,7 @@ impl StatusBar<'_> {
                         } else {
                             label.to_owned()
                         };
-                        out.segment(" ", text, Some(Target::SelectMode(i)));
+                        out.segment("  ", text, Some(Target::SelectMode(i)));
                         out.0.last_mut().unwrap().active = active;
                     }
                 }
@@ -416,21 +427,12 @@ impl StatusBar<'_> {
             }
         }
         if !quiet {
-            let mut width = format!("{} {}", self.lang.tr("width", "ширина"), self.width);
-            if !short
-                && (self.effective_width < self.width
-                    || segments.iter().any(|s| {
-                        s.id == "modes"
-                            && s.compact.as_deref() == Some(self.lang.tr("Split", "Рядом"))
-                    }))
-            {
-                width.push_str(&format!(
-                    "{}{} {}",
-                    self.separator(),
-                    self.lang.tr("text", "текст"),
-                    self.effective_width
-                ));
+            let clamped = self.effective_width < self.width;
+            let mut width = self.width.to_string();
+            if clamped && !short && !g.mono {
+                width.push_str(&format!(" ({})", self.effective_width));
             }
+            let slider = stage.is_none() && !clamped;
             // Locked arrows focus the control; only unlocked arrows change size.
             let arrow = |action| {
                 Some(if self.unlocked {
@@ -441,7 +443,7 @@ impl StatusBar<'_> {
             };
             out.segment("  ", g.left, arrow(Target::WidthMinus));
             out.add(" ", None);
-            if stage.is_none() {
+            if slider {
                 let thumb = usize::from((self.width.clamp(40, 160) - 40 + 15) / 30);
                 out.add(
                     format!(
@@ -457,7 +459,7 @@ impl StatusBar<'_> {
             }
             out.add(" ", None);
             out.add(g.right, arrow(Target::WidthPlus));
-            if stage.is_none() {
+            if slider {
                 out.add(" ", None);
                 out.add(width, Some(Target::WidthSlider));
             }

@@ -39,6 +39,14 @@ pub(crate) fn draw_status_bar(
     }
     let available = usize::from(area.width);
     if let Some(message) = state.message(theme.tier()) {
+        let message = if state.chrome_hint.is_some() && message.width() > available {
+            message
+                .replace(" · ", "  ")
+                .replace(" | ", "  ")
+                .replace(": ", ":")
+        } else {
+            message
+        };
         buf.set_stringn(area.x, area.y, message, available, ink);
         return plan;
     }
@@ -88,7 +96,7 @@ pub(crate) fn draw_status_bar(
     ranks.dedup();
     for stage in std::iter::once(None).chain(ranks.iter().copied().map(Some)) {
         let mut right = state.right(stage, &segments, false);
-        let gap = usize::from(!right.0.is_empty());
+        let gap = 2 * usize::from(!right.0.is_empty());
         let left_run = |tight| {
             state.left(
                 stage,
