@@ -201,7 +201,7 @@ fn execute(
     let _gate = (!opts.dry_run)
         .then(|| crate::ops_promote::journal::lease(common))
         .transpose()?;
-    let _lists = (!opts.dry_run)
+    let mut _lists = (!opts.dry_run)
         .then(|| changelist_io::acquire(&common.join("vwt")))
         .transpose()?;
     let mut guard = staging_op::IndexGuard::acquire(&p, opts.dry_run)?;
@@ -382,6 +382,9 @@ fn execute(
     guard.verify()?;
     if opts.dry_run {
         return Ok(report);
+    }
+    if let Some(lock) = _lists.as_mut() {
+        lock.1 = Some(reanchor::CommitLayout::capture(&repo, &p, old.clone())?);
     }
     let new = create_candidate(
         &p,

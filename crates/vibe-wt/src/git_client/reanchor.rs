@@ -25,7 +25,7 @@ pub(crate) fn refresh_checkout(root: &Path) -> WtResult<()> {
             .find(|p| Path::new(&p.path) == root)
             .map(|p| p.id.as_str()),
     );
-    reanchor_place(root, &ChangelistStore::new(&repo.git_common_dir), &id)?;
+    refresh(root, &ChangelistStore::new(&repo.git_common_dir), &id, true)?;
     Ok(())
 }
 
@@ -34,6 +34,14 @@ pub fn reanchor_place(
     repo_root: &Path,
     store: &ChangelistStore,
     place_id: &str,
+) -> WtResult<ReanchorReport> {
+    refresh(repo_root, store, place_id, false)
+}
+fn refresh(
+    repo_root: &Path,
+    store: &ChangelistStore,
+    place_id: &str,
+    preserve_snapshot: bool,
 ) -> WtResult<ReanchorReport> {
     let repo = RepoContext::discover(repo_root)?;
     let before = store.checkout_place(place_id, repo_root, false)?;
@@ -50,8 +58,26 @@ pub fn reanchor_place(
     }
     let tip = head(&repo, repo_root)?;
     let tree = ChangeTree::inspect(&repo, repo_root)?;
-    let live = live::Live::inspect(&repo, repo_root, &tree)?;
-    let place = project(&repo, repo_root, before.clone(), &live, tip.clone())?;
+    let mut live = live::Live::inspect(&repo, repo_root, &tree)?;
+    live.paths.extend(
+        tree.entries
+            .iter()
+            .filter(|e| {
+                e.kind == ChangeKind::Untracked
+                    && before.lists.iter().any(|l| l.paths.contains(&e.rel_path))
+            })
+            .map(|e| e.rel_path.clone()),
+    );
+    let mut place = project(&repo, repo_root, before.clone(), &live, tip.clone())?;
+    verify_marks(&repo, repo_root, &tree, &mut place);
+    // Exact shelf and undo snapshots may predate base_head. A matching
+    // projection is a verification, not a new generation of the layout.
+    if preserve_snapshot && before.base_head.is_none() {
+        place.base_head = None;
+        if place != before {
+            place.base_head = tip.clone();
+        }
+    }
     if tip != head(&repo, repo_root)? {
         return Err(invalid("HEAD moved during changelist refresh"));
     }
@@ -62,6 +88,55 @@ pub fn reanchor_place(
         notices,
         frozen: false,
     })
+}
+
+// A normalized key can still exist in the other layer (or after a CRLF change).
+fn verify_marks(repo: &RepoContext, root: &Path, tree: &ChangeTree, place: &mut PlaceChangelists) {
+    use hunk_key::{Fingerprint, Layer, SelectionKey};
+    let mut fingerprints = HashMap::new();
+    let mut keep = |m: &SelectionKey| {
+        let Ok(path) = std::str::from_utf8(&m.anchor.path) else {
+            return false;
+        };
+        let staged = m.layer == Layer::HeadIndex;
+        let source = fingerprints
+            .entry((path.to_owned(), staged))
+            .or_insert_with(|| {
+                let entry = tree.entries.iter().find(|e| e.rel_path == path)?;
+                if staged {
+                    let raw = git(repo, root, &["ls-files", "-s", "-z", "--", path]).ok()?;
+                    let mut fields = std::str::from_utf8(&raw).ok()?.split_whitespace();
+                    let mode = u32::from_str_radix(fields.next()?, 8).ok()?;
+                    let oid = fields.next()?;
+                    let size = git(repo, root, &["cat-file", "-s", oid]).ok()?;
+                    if std::str::from_utf8(&size)
+                        .ok()?
+                        .trim()
+                        .parse::<usize>()
+                        .ok()?
+                        > RAW_HUNK_HARD_BYTES
+                    {
+                        return None;
+                    }
+                    Some(Fingerprint::source(
+                        mode,
+                        &git(repo, root, &["cat-file", "blob", oid]).ok()?,
+                    ))
+                } else {
+                    if entry.is_symlink
+                        || entry.is_dir
+                        || entry.size_bytes? > RAW_HUNK_HARD_BYTES as u64
+                    {
+                        return None;
+                    }
+                    let bytes = std::fs::read(safe_path(root, path).ok()?).ok()?;
+                    Some(Fingerprint::source(entry.new_mode?, &bytes))
+                }
+            });
+        source.as_ref() == Some(&m.source_digest)
+    };
+    place.selection.included.retain(&mut keep);
+    place.selection.excluded.retain(keep);
 }
 
 pub(super) fn head(repo: &RepoContext, root: &Path) -> WtResult<Option<String>> {
@@ -148,6 +223,92 @@ fn blob(repo: &RepoContext, root: &Path, base: &Base) -> WtResult<Vec<u8>> {
         return Err(invalid("base too large"));
     }
     git(repo, root, &["cat-file", "blob", &id])
+}
+
+pub(super) struct CommitLayout {
+    before: PlaceChangelists,
+    id: String,
+}
+impl CommitLayout {
+    pub(super) fn capture(repo: &RepoContext, root: &Path, tip: Option<String>) -> WtResult<Self> {
+        let live = live::Live::inspect(repo, root, &ChangeTree::inspect(repo, root)?)?;
+        let stored = live.store.checkout_place(&live.id, root, false)?;
+        let before = project(repo, root, stored, &live, tip)?;
+        Ok(Self {
+            before,
+            id: live.id,
+        })
+    }
+    pub(super) fn finish(&self, root: &Path, live: &live::Live) -> WtResult<PlaceChangelists> {
+        let repo = RepoContext::discover(root)?;
+        if self.id != live.id {
+            return Err(invalid("checkout identity changed during commit"));
+        }
+        let mut after = project(&repo, root, self.before.clone(), live, head(&repo, root)?)?;
+        let candidates = self
+            .before
+            .lists
+            .iter()
+            .filter(|l| {
+                l.id != DEFAULT_CHANGELIST_ID
+                    && l.id != after.active_id
+                    && l.comment.is_empty()
+                    && (!l.paths.is_empty() || !l.hunks.is_empty())
+            })
+            .map(|l| l.id.as_str())
+            .collect::<HashSet<_>>();
+        if candidates.is_empty() || after.notices.len() != self.before.notices.len() {
+            return Ok(after);
+        }
+        let env = crate::WtEnv::from_process();
+        let settings = env
+            .vibe_settings
+            .or_else(|| env.home.map(|p| p.join(".vibe")))
+            .map(|p| p.join("settings.toml"))
+            .unwrap_or_default();
+        let common = &repo.git_common_dir;
+        if crate::config::resolve_git_settings(common, &settings)
+            .is_ok_and(|s| s.delete_empty_inactive_on_commit)
+            && let Ok((_guard, protected)) = shelf_references(common)
+        {
+            after.lists.retain(|l| {
+                !candidates.contains(l.id.as_str())
+                    || !l.paths.is_empty()
+                    || !l.hunks.is_empty()
+                    || protected.contains(&l.id)
+            });
+        }
+        Ok(after)
+    }
+}
+// Already holding the list lock: never wait for the shelf lock in reverse order.
+// A busy, corrupt or inaccessible shelf store protects all lists.
+fn shelf_references(common: &Path) -> WtResult<(std::fs::File, HashSet<String>)> {
+    let path = common.join("vwt/shelves.lock");
+    changelist_io::check(&path, false)?;
+    let file = changelist_io::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(invalid)?;
+    file.try_lock().map_err(invalid)?;
+    let store = crate::shelf::ShelfStore::new(common);
+    let mut ids = HashSet::new();
+    if changelist_io::check(&store.shelves_dir(), true)? {
+        for entry in std::fs::read_dir(store.shelves_dir()).map_err(invalid)? {
+            let name = entry
+                .map_err(invalid)?
+                .file_name()
+                .into_string()
+                .map_err(|_| invalid("invalid shelf name"))?;
+            if let Some(snapshot) = store.read_manifest(&name)?.changelists {
+                ids.extend(snapshot.place.lists.into_iter().map(|l| l.id));
+            }
+        }
+    }
+    Ok((file, ids))
 }
 
 struct Shift {

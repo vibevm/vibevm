@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Locked branch edits preserve physical identities and independently edited edges.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"

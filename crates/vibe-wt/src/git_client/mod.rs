@@ -318,7 +318,7 @@ mod changelist_io {
         path::Path,
         time::{Duration, Instant},
     };
-    pub(super) struct Lock(File);
+    pub(super) struct Lock(File, pub(super) Option<super::reanchor::CommitLayout>);
     impl Drop for Lock {
         fn drop(&mut self) {
             let _ = self.0.unlock();
@@ -379,7 +379,7 @@ mod changelist_io {
         let mut ms = 10;
         loop {
             match f.try_lock() {
-                Ok(()) => return Ok(Lock(f)),
+                Ok(()) => return Ok(Lock(f, None)),
                 Err(fs::TryLockError::Error(e)) => return Err(WtError::io(&p, e)),
                 Err(fs::TryLockError::WouldBlock) => {
                     let left = deadline.saturating_duration_since(Instant::now());

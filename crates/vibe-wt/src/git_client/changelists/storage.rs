@@ -126,8 +126,15 @@ impl ChangelistStore {
         &self,
         live: &super::super::live::Live,
         root: &Path,
-        _lock: &super::super::changelist_io::Lock,
+        lock: &super::super::changelist_io::Lock,
     ) -> WtResult<()> {
+        // Called before the index guard publishes, so the undo journal captures
+        // exactly this post-image and can roll it back if publication fails.
+        let layout = lock
+            .1
+            .as_ref()
+            .ok_or_else(|| invalid("missing commit layout"))?;
+        let view = layout.finish(root, live)?;
         self.change_locked(|doc| {
             if let Some(key) =
                 super::super::place_id::legacy_place_key(doc.places.keys(), &live.id, root)?
@@ -135,8 +142,8 @@ impl ChangelistStore {
             {
                 doc.places.remove(&key);
             }
-            if live.view != PlaceChangelists::default() {
-                doc.places.insert(live.id.clone(), live.view.clone());
+            if view != PlaceChangelists::default() {
+                doc.places.insert(live.id.clone(), view);
             }
             Ok(())
         })

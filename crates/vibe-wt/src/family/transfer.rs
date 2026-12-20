@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Capture a parent index without letting Git refresh or lock the real one.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::{invalid, transfer_files};
