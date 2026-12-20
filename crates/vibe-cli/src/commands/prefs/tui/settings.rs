@@ -362,7 +362,7 @@ pub(crate) fn localized_page_name<'a>(
             lang.tr("Terminal keys", "Клавиши терминала")
         }
         (editor::GROUP, _) => lang.tr("Editor", "Редактор"),
-        (editor::PAGE, _) => lang.tr("Appearance", "Оформление"),
+        (editor::PAGE, _) => lang.tr("Editor appearance", "Оформление"),
         ("vibe.prefs.appearance.editor", _) => lang.tr("Code editor", "Редактор кода"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
         ("vibe.prefs.appearance.language", "Language / Язык") => {

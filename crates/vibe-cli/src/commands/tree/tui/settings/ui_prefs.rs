@@ -338,19 +338,19 @@ pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
             EDITOR_MINIMAP_STYLE,
             KeyType::String,
             MinimapStylePref::default().label().into(),
-            "Minimap style / Стиль минимапа",
+            "Minimap style / Стиль мини-карты",
         ),
         (
             EDITOR_MINIMAP_WIDTH,
             KeyType::String,
             MinimapWidthPref::default().label().into(),
-            "Minimap width / Ширина минимапа",
+            "Minimap width / Ширина мини-карты",
         ),
         (
             EDITOR_MINIMAP_VISIBLE,
             KeyType::Bool,
             true.into(),
-            "Show minimap / Показывать минимап",
+            "Show minimap / Показывать мини-карту",
         ),
         (
             EDITOR_PREFER_EXTERNAL,

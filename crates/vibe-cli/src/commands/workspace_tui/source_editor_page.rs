@@ -12,6 +12,9 @@ use crate::commands::{
 use std::path::Path;
 
 impl EditorShellContribution for SourceEditor {
+    fn prose(&self) -> bool {
+        false
+    }
     fn wrap_policy(&self) -> WrapPolicy {
         WrapPolicy::Code {
             continuation_indent: 4,
@@ -24,9 +27,9 @@ impl EditorShellContribution for SourceEditor {
         let mut groups = sheet_tabs::source_view_groups(self.lang);
         for c in groups.iter_mut().flat_map(|g| &mut g.commands) {
             c.pressed = if c.action.ends_with("toggle.minimap") {
-                self.minimap_visible
+                self.minimap_visible()
             } else {
-                self.show_line_numbers
+                self.show_line_numbers()
             };
         }
         groups
@@ -37,11 +40,11 @@ impl EditorShellContribution for SourceEditor {
             .line_text(self.position().line)
             .starts_with('\t');
         [
-            self.syntax_status_label(false),
+            self.language_label(),
             if tabs {
                 self.lang.tr("Tabs: 4", "Табуляция: 4")
             } else {
-                self.lang.tr("Spaces: 4", "Пробелы: 4")
+                self.lang.tr("spaces: 4", "пробелы: 4")
             }
             .into(),
         ]
@@ -134,7 +137,7 @@ impl SourceEditor {
             );
         }
         let p = self.widget.page().prefs;
-        let [left, right, top, bottom] = p.padding();
+        let [_, _, top, bottom] = p.padding();
         let air = height_plan::plan(
             h,
             p.shell.ribbon,
@@ -147,32 +150,34 @@ impl SourceEditor {
         let plan = sheet::plan(
             body,
             sheet::SheetSpec {
-                code: self.show_line_numbers,
-                pad_left: left,
+                code: self.show_line_numbers && !self.zen,
+                pad_left: if body.width <= 68 { 2 } else { 4 },
                 gutter: self.widget.gutter_width(theme),
                 right_slot: slot,
                 text_width: p.code_width,
                 sheet_left_offset: p.sheet_left_offset,
                 sheet_right_offset: p.sheet_right_offset,
-                pad_right: right,
+                pad_right: 2,
                 fit_to_window: self.widget.page().fit,
                 pad_top: self.widget.page().air.map_or(air.top, |a| a.0),
                 pad_bottom: self.widget.page().air.map_or(air.bottom, |a| a.1),
                 ..Default::default()
             },
         );
+        // The layout reserves the slot for hit testing, but paper ends before it.
+        let paper_right = plan.page.right().saturating_sub(plan.right_slot.width);
         for y in body.y..body.bottom() {
             for x in body.x..body.right() {
                 let cell = &mut buf[(x, y)];
                 cell.reset();
-                cell.set_style(if plan.page.contains((x, y).into()) {
+                cell.set_style(if x < paper_right && plan.page.contains((x, y).into()) {
                     theme.page()
                 } else {
                     theme.canvas()
                 });
             }
         }
-        self.widget.set_sheet(Some(plan.pad_right));
+        self.widget.set_sheet(Some(plan.pad_right), self.zen);
         (
             Rect::new(
                 plan.page.x + plan.pad_left,

@@ -189,7 +189,11 @@ impl FileEditSession {
         let dirty = if self.editor.is_dirty() { "*" } else { "" };
         let width = usize::from(area.width);
         let y = area.bottom() - 1;
-        let mut location = l.editor_location(line, col);
+        let mut location = format!(
+            "{} {line}, {} {col}",
+            l.tr("Line", "Строка"),
+            l.tr("Col", "столбец")
+        );
         let mut hint = String::new();
         if z.hint_until.is_some() {
             let addr = vibe_actions::ActionAddr::new(group, "toggle.zen").unwrap();

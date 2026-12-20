@@ -24,6 +24,7 @@ pub(crate) struct WidgetPage {
     pub air: Option<(u16, u16)>,
     pub fit: bool,
     pub sheet: Option<u16>,
+    zen: bool,
     pub(super) scroll: scroll::ScrollState,
     pub(super) width: u16,
     pub(super) goal: Option<u16>,
@@ -168,7 +169,8 @@ impl TextEditorWidget {
     pub(crate) fn scroll_left(&self) -> u16 {
         self.scroll_left
     }
-    pub(crate) fn set_sheet(&mut self, pad: Option<u16>) {
+    pub(crate) fn set_sheet(&mut self, pad: Option<u16>, zen: bool) {
+        self.page.zen = zen;
         self.page.sheet = pad;
     }
     pub(crate) fn gutter_width(&self, theme: &Theme) -> u16 {
@@ -232,10 +234,14 @@ impl TextEditorWidget {
         let shell = self.page.prefs.shell;
         Some(LineMarks {
             level: self.page.special,
-            trailing: chars
-                .iter()
-                .rposition(|c| !matches!(c, ' ' | '\t'))
-                .map_or(0, |i| i + 1),
+            trailing: if self.page.zen {
+                usize::MAX
+            } else {
+                chars
+                    .iter()
+                    .rposition(|c| !matches!(c, ' ' | '\t'))
+                    .map_or(0, |i| i + 1)
+            },
             chars,
             g: ChromeGlyphs::for_config(
                 theme.tier(),

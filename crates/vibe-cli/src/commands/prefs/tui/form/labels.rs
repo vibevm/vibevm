@@ -35,7 +35,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         "vibe.editor.page.padding-top" => return lang.tr("Top margin", "Поле сверху"),
         "vibe.editor.page.padding-bottom" => return lang.tr("Bottom margin", "Поле снизу"),
         "vibe.editor.page.paragraph-spacing" => {
-            return lang.tr("Paragraph spacing", "Интервал между абзацами");
+            return lang.tr("Paragraph spacing", "Интервал между блоками");
         }
         "vibe.editor.page.scroll-off" => {
             return lang.tr("Scroll margin (rows)", "Запас прокрутки по вертикали");
@@ -63,9 +63,9 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
             return lang.tr("Hide layout hint", "Скрыть подсказку раскладки");
         }
         super::DIFF_EXTERNAL_TOOL => return lang.tr("External diff tool", "Программа сравнения"),
-        EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль минимапа"),
-        EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина минимапа"),
-        EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать минимап"),
+        EDITOR_MINIMAP_STYLE => return lang.tr("Minimap style", "Стиль мини-карты"),
+        EDITOR_MINIMAP_WIDTH => return lang.tr("Minimap width", "Ширина мини-карты"),
+        EDITOR_MINIMAP_VISIBLE => return lang.tr("Show minimap", "Показывать мини-карту"),
         EDITOR_PREFER_EXTERNAL => {
             return lang.tr("Prefer external editor", "Внешний редактор по умолчанию");
         }
@@ -77,7 +77,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
             );
         }
         "vibe.editor.column-width" => {
-            return lang.tr("Editor column width", "Ширина центральной колонки");
+            return lang.tr("Editor column width", "Ширина текста");
         }
         _ => {}
     }
@@ -170,7 +170,21 @@ pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a 
             _ => option,
         }
     } else {
-        option
+        match (key, option) {
+            ("vibe.editor.shell.keytips", "on-entry") => "on entry",
+            (EDITOR_MINIMAP_STYLE, "half-block") => "half block",
+            ("vibe.editor.width", "centered-column") => "centered column",
+            ("vibe.editor.width", "fit-to-screen") => "fit to screen",
+            ("vibe.editor.shell.status-bar", "word") => "Word-style",
+            ("vibe.editor.shell.ribbon", "tabs") => "tabs only",
+            (MONOCHROME_ROLE, "vibe-orange") => "Vibe orange",
+            (TREEMAP_METRIC, "disk-bytes") => "disk size",
+            ("vibe.tree.mode", "sub-tables") => "subtables",
+            ("vibe.tree.shape", "members-as-roots") => "members as roots",
+            ("vibe.tree.shape", "load-type-forest") => "trees by load type",
+            ("vibe.tree.shape", "pruned-tree") => "pruned tree",
+            _ => option,
+        }
     }
 }
 

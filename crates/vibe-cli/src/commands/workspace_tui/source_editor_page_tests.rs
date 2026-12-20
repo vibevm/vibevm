@@ -263,26 +263,41 @@ fn bidi_and_trailing_space_are_visible_even_when_marks_off() {
     }
 }
 #[test]
-fn minimap_and_zen_retain_paper() {
+fn minimap_sits_on_canvas_including_overview_at_narrow_widths() {
     let mut ed = editor(&CODE.repeat(100));
     ed.minimap_visible = true;
     ed.minimap_style = super::MinimapStyle::Braille;
-    let (buf, t) = render(&mut ed, 120, 36, Tier::T3);
-    let r = ed.last_minimap_rect;
-    assert!(r.width > 1);
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            assert_eq!(Some(buf[(x, y)].bg), t.page().bg);
+    for w in [120, 80, 64] {
+        let (buf, t) = render(&mut ed, w, 36, Tier::T3);
+        let r = ed.last_minimap_rect;
+        assert_eq!(r.width > 1, w == 120);
+        assert!(r.width > 0);
+        assert_eq!(Some(buf[(r.x - 1, r.y)].bg), t.page().bg);
+        for y in 1..34 {
+            for x in r.x..r.right() {
+                assert_eq!(Some(buf[(x, y)].bg), t.canvas().bg);
+                assert_ne!(buf[(x, y)].symbol(), "│");
+            }
         }
     }
+}
+
+#[test]
+fn rust_zen_120x36_pads_inside_sheet_and_hides_trailing_warnings() {
+    let mut ed = editor("//! Rust  ");
     ed.zen = true;
     ed.widget.set_chrome(false, false, false);
-    let (buf, _) = render(&mut ed, 120, 36, Tier::T3);
-    let (x, y) = find(&buf, "fn main").unwrap();
-    assert_eq!(y, 1);
-    assert!(x > 0);
-    assert_eq!(Some(buf[(0, 1)].bg), t.canvas().bg);
-    assert_eq!(Some(buf[(x, 0)].bg), t.page().bg);
+    for (width, pad) in [(120, 4), (68, 2), (64, 2)] {
+        let (buf, t) = render(&mut ed, width, 36, Tier::T3);
+        let (x, y) = find(&buf, "//! Rust").unwrap();
+        let edge = (0..=x)
+            .find(|col| Some(buf[(*col, y)].bg) == t.page().bg)
+            .unwrap();
+        assert_eq!(x - edge, pad, "width {width}");
+        assert_eq!(y, 1);
+        assert_eq!(Some(buf[(x, 0)].bg), t.page().bg);
+        assert_ne!(Some(buf[(x + 8, y)].fg), t.trailing_space_style().fg);
+    }
 }
 #[test]
 fn document_overrides_survive_reload_and_settings_refresh() {

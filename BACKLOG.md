@@ -3492,3 +3492,5 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 ## 2026-12-20 · Workspace TUI text hygiene
 
 - **P3 · Russian wording outside the editor.** Review wording, abbreviations and plural forms in `git`, `commit`, `log`, `branches`, `worktrees`, `tg`, `spot`, `repos`, `file_manager` and `vibe-wt/remote_diag.rs` against `md-word/prep/GLOSSARY-RU.md` §2. Deferred from `vwt-editor-word`.
+- **P3 · Parallel verification flakes (`vwt-editor-word`).** Investigate `statusline_never_executes_git` (VER-A: p95 reached 31 ms under load) and `malformed_binary_reply_retains_stderr_but_never_protocol_stdout` (VER-C: broken pipe). Both passed serially.
+- **P3 · Editor polish (`vwt-editor-word` review §4).** Improve T1 active tab contrast and T0 distinctions for inline code, H2/H3 headings and disabled buttons. Probe terminal width for `ambiguous-width = auto`. Add Settings preset descriptions and a Custom indicator for modified presets.

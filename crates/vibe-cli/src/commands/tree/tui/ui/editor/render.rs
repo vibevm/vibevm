@@ -236,7 +236,12 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
     if w.page.enabled && right > 0 {
         for y in area.y..text.bottom() {
             for x in area.right() - right..area.right() {
-                buf[(x, y)].bg = theme.page().bg.unwrap_or_default();
+                let cell = &mut buf[(x, y)];
+                cell.bg = theme.canvas().bg.unwrap_or_default();
+                // Keep the overview thumb and markers, not a frame along the paper.
+                if right == 1 && matches!(cell.symbol(), "│" | "|") {
+                    cell.set_char(' ');
+                }
             }
         }
     }

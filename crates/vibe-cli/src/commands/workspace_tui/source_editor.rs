@@ -218,6 +218,12 @@ impl SourceEditor {
     pub(super) fn minimap_style(&self) -> MinimapStyle {
         self.minimap_style
     }
+    pub(super) fn language_label(&self) -> String {
+        self.syntax_status_label(false)
+    }
+    pub(super) fn show_line_numbers(&self) -> bool {
+        self.show_line_numbers
+    }
     pub(super) fn minimap_visible(&self) -> bool {
         self.minimap_visible
     }

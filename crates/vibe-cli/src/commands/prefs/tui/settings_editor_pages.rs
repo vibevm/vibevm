@@ -5,7 +5,7 @@ use crate::commands::tree::tui::settings::page_prefs::*;
 pub(super) const GROUP: &str = "vibe.prefs.editor";
 pub(super) const PAGE: &str = "vibe.prefs.editor.appearance";
 pub(super) fn appearance() -> PageDecl {
-    PageDecl::new(PAGE, "Appearance", "")
+    PageDecl::new(PAGE, "Editor appearance", "")
         .with_parent(GROUP)
         .with_weight(10)
         .with_keys(&[

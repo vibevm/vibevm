@@ -356,7 +356,12 @@ const MENU: [(&str, &str, K, M); 12] = [
         K::F(12),
         M::NONE,
     ),
-    ("Minimap (Alt+V)", "Минимап (Alt+V)", K::Char('v'), M::ALT),
+    (
+        "Minimap (Alt+V)",
+        "Мини-карта (Alt+V)",
+        K::Char('v'),
+        M::ALT,
+    ),
     (LANG.name_en, LANG.name_ru, K::Null, M::NONE),
 ];
 impl SourceEditor {
