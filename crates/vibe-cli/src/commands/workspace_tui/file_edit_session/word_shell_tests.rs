@@ -161,7 +161,13 @@ fn locked_controls_and_document_wrap_roundtrip() {
         click(&mut app, r.x, r.y, Mouse::Down(Left));
         send(&mut app, K::Char(']'), M::ALT);
         send(&mut app, K::Char('l'), M::ALT);
-        send(&mut app, K::Char('c'), M::NONE);
+        send(&mut app, K::Char('m'), M::NONE);
+        assert!(matches!(
+            chrome(&app).ribbon.focus,
+            RibbonFocus::TabBody { .. }
+        ));
+        send(&mut app, K::Esc, M::NONE);
+        send(&mut app, K::Esc, M::NONE);
         assert!(chrome(&app).active_modal.is_none());
         assert_eq!(chrome(&app).spec, before);
         let wrap = chrome(&app).prefs.soft_wrap;
@@ -383,5 +389,71 @@ fn source_node_navigation_wraps() {
             app.file_edit.as_ref().unwrap().location().position.line,
             line
         );
+    }
+}
+
+#[test]
+fn drag_reflows_before_release_and_escape_restores_the_sheet() {
+    use crate::commands::tree::tui::ui::editor_chrome::ruler::Handle;
+    for md in [true, false] {
+        let (_dir, mut app) = document(md, &"testing ".repeat(18));
+        let mut prefs = app.editor_prefs;
+        prefs.page.size_lock = false;
+        app.apply_editor_prefs(prefs);
+        let before = draw(&mut app, 36);
+        let edge = |app: &WorkspaceApp| {
+            chrome(app)
+                .last_ruler_hits
+                .iter()
+                .copied()
+                .find(|h| h.2 == Handle::LeftEdge)
+                .unwrap()
+        };
+        let (x, y, _) = edge(&app);
+        click(&mut app, x, y, Mouse::Down(Left));
+        click(&mut app, x + 6, y, Mouse::Drag(Left));
+        let during = draw(&mut app, 36);
+        assert!(
+            during[34].contains("Ctrl: this side only · Esc: cancel"),
+            "{}",
+            during[34]
+        );
+        assert_ne!(&before[6..10], &during[6..10]);
+        assert_eq!(edge(&app).0, x + 6);
+        send(&mut app, K::Esc, M::NONE);
+        let after = draw(&mut app, 36);
+        assert_eq!(&before[6..10], &after[6..10]);
+        assert_eq!(edge(&app).0, x);
+    }
+}
+
+#[test]
+fn clamped_ruler_and_fenced_code_follow_the_active_editor() {
+    let (_dir, mut app) = document(true, "```rust\nfn main() {}\n```\n");
+    app.lang = UiLang::Ru;
+    app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let mut prefs = app.editor_prefs;
+    prefs.column_width = 78;
+    prefs.page.shell.ruler = RulerMode::Thin;
+    app.apply_editor_prefs(prefs);
+    let Markdown(e) = &mut app.file_edit.as_mut().unwrap().editor else {
+        unreachable!()
+    };
+    e.set_cursor_line(2);
+    draw(&mut app, 24);
+    assert!(chrome(&app).ribbon.toggles.in_code_injection);
+    send(&mut app, K::F(6), M::SHIFT);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    shell::draw(area, &mut buf, &mut app);
+    let row: String = (0..80).map(|x| buf[(x, 22)].symbol()).collect();
+    for s in [
+        "лист 86 (76) · текст 78 (68)",
+        "Tab",
+        "Esc",
+        "закрыт",
+        "Ctrl+L",
+    ] {
+        assert!(row.contains(s), "{row}");
     }
 }

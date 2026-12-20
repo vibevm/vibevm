@@ -47,7 +47,13 @@ impl SessionEditor {
                     p,
                     p.code_width,
                     e.widget.page().fit,
-                    (e.left_lanes().line_number_digits > 0, 0, e.right_slot(t)),
+                    (
+                        e.left_lanes().line_number_digits > 0,
+                        crate::commands::tree::tui::ui::editor_chrome::sheet::gutter_width(
+                            e.left_lanes(),
+                        ),
+                        e.right_slot(t),
+                    ),
                 )
             }
         };
@@ -60,8 +66,8 @@ impl SessionEditor {
                 code,
                 gutter,
                 right_slot,
-                pad_left,
-                pad_right,
+                pad_left: if code { 0 } else { pad_left },
+                pad_right: if code { 2 } else { pad_right },
                 pad_top,
                 pad_bottom,
                 sheet_left_offset: p.sheet_left_offset,
@@ -73,6 +79,7 @@ impl SessionEditor {
     fn toggles(&self, p: PagePrefs, spec: SheetSpec) -> RibbonToggleState {
         let layout = ruler::DocLayoutDelta::from_spec(spec);
         let mut state = RibbonToggleState {
+            in_code_injection: matches!(self, Markdown(md) if md.active_injection_lang().is_some()),
             size_locked: p.size_lock,
             is_dirty: self.is_dirty(),
             ..Default::default()
@@ -84,7 +91,6 @@ impl SessionEditor {
         };
         press("toggle.wrap", p.soft_wrap);
         press("toggle.marks", p.special != SpecialChars::Off);
-        press("toggle.lock", !p.size_lock);
         press(
             "layout.symmetric",
             i32::from(layout.sheet_left_offset) == -(layout.width() / 2),
@@ -188,8 +194,12 @@ impl FileEditSession {
     ) {
         let map = user.effective_keymap();
         let zen = self.zen.is_some();
-        let (p, spec) = self.editor.geometry(t);
-        self.shell.refresh(p, spec);
+        let (p, saved) = self.editor.geometry(t);
+        self.shell.refresh(p, saved);
+        // Paint the draft without touching document overrides or the persisted width.
+        let drag = self.shell.ruler.layout_drag();
+        self.shell.spec = drag.map_or(saved, |d| d.sheet(saved));
+        let spec = self.shell.spec;
         let caret = match &self.editor {
             Markdown(e) => e.position(),
             Source(e) => e.position(),
@@ -220,7 +230,15 @@ impl FileEditSession {
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
                 e.shell_page(lang, air);
+                let mode = e.width_mode;
+                if drag.is_some() {
+                    e.preview_sheet(spec);
+                }
                 e.render_with_keymap(pane, buf, t, Some(map));
+                if drag.is_some() {
+                    e.preview_sheet(saved);
+                    e.width_mode = mode;
+                }
                 (
                     "vibe.markdown.editor",
                     self.md_encoding,
@@ -242,7 +260,13 @@ impl FileEditSession {
                 e.set_lang(lang);
                 e.dock_right(docks.right > 0);
                 e.widget.shell_air(air);
+                if drag.is_some() {
+                    e.widget.preview_sheet(spec);
+                }
                 e.render_live(pane, buf, t, &|_, k| k.into());
+                if drag.is_some() {
+                    e.widget.preview_sheet(saved);
+                }
                 let pos = e.position();
                 let doc = e.document();
                 (
@@ -302,6 +326,7 @@ impl FileEditSession {
             label: &label,
         };
         self.editor.contribute(|c| self.shell.draw(frame, c, buf));
+        self.shell.spec = saved;
     }
 }
 impl WorkspaceApp {

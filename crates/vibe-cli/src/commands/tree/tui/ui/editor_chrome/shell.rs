@@ -289,6 +289,7 @@ impl EditorShell {
         };
         let width = self.spec.text_width;
         self.ribbon.toggles = RibbonToggleState {
+            size_locked: p.size_lock,
             text_width: width,
             clamped_width: (sheet.text.width < width).then_some(sheet.text.width),
             ..f.toggles
@@ -297,9 +298,9 @@ impl EditorShell {
         let row = |i| Rect::new(area.x, area.bottom() - i, area.width, 1);
         self.last_status_hits = if plan.status {
             let hint = self
-                .ribbon
-                .status_hint(lang, mac, g.mono)
-                .or_else(|| self.ruler.status_hint(lang));
+                .ruler
+                .frame_hint(lang, sheet)
+                .or_else(|| self.ribbon.status_hint(lang, mac, g.mono));
             status_bar::draw_status_bar(
                 row(1 + u16::from(plan.keybar)),
                 &StatusBar {

@@ -11,7 +11,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         settings::page_prefs::KeyTipsMode,
-        theme::{Role, Theme, Tier},
+        theme::{Theme, Tier},
         ui::system::wrap::truncate_tail,
     },
 };
@@ -561,10 +561,7 @@ fn gallery_style(t: &Theme, style: Style, k: usize) -> Style {
     if k == 0 {
         return style.fg(t.editor_text_fg()).remove_modifier(Modifier::BOLD);
     }
-    let fg = match k {
-        1 | 2 => t.color(Role::Accent),
-        3 => t.editor_text_fg(),
-        _ => t.color(Role::Subtext),
-    };
-    style.fg(fg).add_modifier(Modifier::BOLD)
+    style
+        .remove_modifier(Modifier::BOLD)
+        .patch(Theme::heading_style(t, k as u8))
 }

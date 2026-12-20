@@ -110,6 +110,12 @@ impl TextEditorWidget {
     pub(crate) fn shell_air(&mut self, air: (u16, u16)) {
         self.page.air = Some(air)
     }
+    pub(crate) fn preview_sheet(&mut self, s: super::super::editor_chrome::sheet::SheetSpec) {
+        self.page.prefs.sheet_left_offset = s.sheet_left_offset;
+        self.page.prefs.sheet_right_offset = s.sheet_right_offset;
+        self.page.prefs.code_width = s.text_width;
+        self.page.fit = s.fit_to_window;
+    }
     pub(crate) fn change_layout(
         &mut self,
         d: Option<super::super::editor_chrome::ruler::DocLayoutDelta>,

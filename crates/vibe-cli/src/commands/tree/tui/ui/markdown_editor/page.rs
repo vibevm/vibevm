@@ -173,6 +173,14 @@ impl MarkdownEditor {
         self.column_width = self.page.doc.column_width.unwrap_or(width);
         self.update_page_prefs(p)
     }
+    pub(crate) fn preview_sheet(&mut self, s: super::super::editor_chrome::sheet::SheetSpec) {
+        self.page.prefs.sheet_left_offset = s.sheet_left_offset;
+        self.page.prefs.sheet_right_offset = s.sheet_right_offset;
+        self.column_width = s.text_width;
+        self.width_mode = EditorWidthMode::CenteredColumn;
+        self.page.prefs.padding_left = s.pad_left;
+        self.page.prefs.padding_right = s.pad_right;
+    }
     pub(crate) fn change_layout(
         &mut self,
         d: Option<super::super::editor_chrome::ruler::DocLayoutDelta>,
