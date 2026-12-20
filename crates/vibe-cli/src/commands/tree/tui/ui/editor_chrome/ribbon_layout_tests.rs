@@ -95,7 +95,7 @@ fn compact_priority_and_find_arrow() {
         if w == 80 {
             assert!(
                 text.contains(if tier == Tier::T0 {
-                    "Найти v  Заменить"
+                    "Найти  v  Заменить"
                 } else {
                     "⌕ Найти ▾  Заменить"
                 }),
@@ -331,6 +331,20 @@ fn menus_follow_button_and_mark_current_value() {
             let menu = rect(&s, RibbonHit::Sub(1));
             assert_eq!(menu.x, button.x);
             assert!(row(&b, menu.y).contains(&format!("{marker} {value}")));
+            let other = if action == "margins.menu" {
+                "Обычные"
+            } else {
+                "66"
+            };
+            for (y, label) in [(menu.y - 1, other), (menu.y, value)] {
+                assert!(
+                    row(&b, y)
+                        .chars()
+                        .skip(usize::from(menu.x + 4))
+                        .collect::<String>()
+                        .starts_with(label)
+                );
+            }
             let pos = (button.x + 1, button.y);
             assert_ne!(before[pos].style(), b[pos].style());
         }
@@ -452,7 +466,7 @@ fn injection_preserves_clipboard_and_editing() {
 }
 
 #[test]
-fn single_row_find_arrow_has_one_gap_at_custom_width() {
+fn single_row_find_arrow_reserves_mono_bracket_at_custom_width() {
     for (tier, arrow) in [(Tier::T0, "v"), (Tier::T3, "▾")] {
         let mut s = state();
         let p = plan(24, Full, RulerMode::Off, 0, 0, false, false);
@@ -462,6 +476,30 @@ fn single_row_find_arrow_has_one_gap_at_custom_width() {
         let mut b = Buffer::empty(a);
         fixture(a, &p, &t, &g, Ru, KeyTipsMode::Tabs).draw(&mut s, &mut b);
         let text = row(&b, 1);
-        assert!(text.contains(&format!("Найти {arrow}  Заменить")), "{text}");
+        let gap = if tier == Tier::T0 { "  " } else { " " };
+        assert!(
+            text.contains(&format!("Найти{gap}{arrow}  Заменить")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn mono_focus_separates_tip_from_stationary_label() {
+    let mut s = state();
+    paint(&mut s, 120, Tier::T0, Ru, KeyTipsMode::Tabs);
+    let hits = s.hits.clone();
+    press(&mut s, F(9));
+    press(&mut s, Enter);
+    let b = paint(&mut s, 120, Tier::T0, Ru, KeyTipsMode::Tabs);
+    for (rect, hit) in hits {
+        if hit != RibbonHit::Item(0) {
+            assert!(s.hits.contains(&(rect, hit)));
+        }
+    }
+    assert!(row(&b, 1).contains("М[Вставить]"), "{}", row(&b, 1));
+    let r = rect(&s, RibbonHit::Item(0));
+    for x in r.x..r.right() {
+        assert_eq!(b[(x, r.y)].modifier.contains(Modifier::REVERSED), x == r.x);
     }
 }

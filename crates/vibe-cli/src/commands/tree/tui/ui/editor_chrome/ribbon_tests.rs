@@ -439,7 +439,14 @@ fn body_tips_effects_and_context_groups() {
         }
         let row = |b: &Buffer, y| (0..120).map(|x| b[(x, y)].symbol()).collect::<String>();
         let body = row(&buf, 1) + &row(&buf, 2);
-        assert!(body.contains("1Ж 2К 4З"), "{body}");
+        assert!(
+            body.contains(if tier == Tier::T0 {
+                "1Ж 2К4[З]"
+            } else {
+                "1Ж 2К 4З"
+            }),
+            "{body}"
+        );
         if tier == Tier::T0 {
             let hint = s.status_hint(Ru, false, true).unwrap();
             assert!(hint.contains("Зачёркнутый"));

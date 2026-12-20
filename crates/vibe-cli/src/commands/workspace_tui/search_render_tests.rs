@@ -303,3 +303,61 @@ mod viewport_tests {
         }
     }
 }
+
+#[test]
+fn editor_paths_use_remaining_cells_at_64_columns() {
+    use super::super::search_everywhere::{CatalogAction, EditorCommand};
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let mut s = SearchState::default();
+    let items = [
+        ("Назад".to_owned(), "Alt+←", "F9 Ц Ф"),
+        ("Курсив".to_owned(), "Ctrl+I", "F9 Р 2"),
+        ("Я".repeat(35), "Ctrl+B", "F9 Р 1"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (title, shortcut, path))| Item {
+        title,
+        subtitle: String::new(),
+        aliases: vec![],
+        category: Category::Action,
+        target: Target::Action(Action::Catalog(CatalogAction {
+            addr: vibe_actions::ActionAddr::new("vibe.editor", &format!("test{i}")).unwrap(),
+            group: 0,
+            disabled: false,
+            note: String::new(),
+            bindings: vec![],
+            editor: Some(EditorCommand {
+                shortcut: shortcut.into(),
+                ribbon_path: path.into(),
+            }),
+        })),
+    })
+    .collect();
+    s.open(Screen::Files, true, items);
+    let a = Rect::new(0, 0, 64, 24);
+    let mut b = Buffer::empty(a);
+    draw(
+        a,
+        &mut b,
+        &s,
+        &Theme::new(PaletteName::MisanthropicDark, Tier::T3),
+        UiLang::Ru,
+    );
+    let rows: Vec<String> = b
+        .content
+        .chunks(64)
+        .map(|r| r.iter().map(|c| c.symbol()).collect())
+        .collect();
+    for (title, label) in [
+        ("Назад", "Alt+← · F9 Ц Ф"),
+        ("Курсив", "Ctrl+I · F9 Р 2"),
+        ("ЯЯ", "Ctrl+B"),
+    ] {
+        assert!(
+            rows.iter()
+                .any(|r| r.contains(title) && r.contains(label) && !r.contains("F9 Р 1")),
+            "{rows:?}"
+        );
+    }
+}

@@ -380,12 +380,11 @@ fn draw_hit(
     ])
     .areas(area);
     Widget::render(Line::styled(badge, title_style), badge_area, buf);
-    let secondary = if let Some(cmd) = hit.item.catalog().and_then(|e| e.editor.as_ref()) {
-        // Preserve the label and reserve at least 32 cells for longer titles on compact screens.
-        let title_width = Span::raw(&hit.item.title).width().max(32);
-        let limit = (title_area.width as usize)
-            .saturating_sub(title_width + COL_GAP as usize)
-            .min(title_area.width as usize / 2);
+    let editor = hit.item.catalog().and_then(|e| e.editor.as_ref());
+    let secondary = if let Some(cmd) = editor {
+        let title_width = Span::raw(&hit.item.title).width();
+        let limit =
+            usize::from(title_area.width).saturating_sub(title_width + usize::from(COL_GAP));
         cmd.label(ink.mono(), limit)
     } else {
         let secondary = if hit.recent {
@@ -400,7 +399,12 @@ fn draw_hit(
         };
         secondary.replace(" · ", "  ·  ").replace(" | ", "  |  ")
     };
-    let secondary_width = (Span::raw(&secondary).width() as u16).min(title_area.width / 2);
+    let cap = if editor.is_some() {
+        title_area.width.saturating_sub(COL_GAP)
+    } else {
+        title_area.width / 2
+    };
+    let secondary_width = Span::raw(&secondary).width().min(usize::from(cap)) as u16;
     let [title, _, subtitle] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(if secondary.is_empty() { 0 } else { COL_GAP }),

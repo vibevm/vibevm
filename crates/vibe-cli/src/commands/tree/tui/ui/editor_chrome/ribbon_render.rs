@@ -306,11 +306,12 @@ impl Paint<'_, '_> {
                     // Move optional variants to All Commands before losing a core group.
                     if compact
                         && focused != Some(start + j)
-                        && rows == 1
-                        && matches!(
-                            c.action.rsplit('/').next(),
-                            Some("underline" | "spoiler" | "task.toggle")
-                        )
+                        && match c.action.rsplit('/').next() {
+                            Some("underline" | "spoiler") => rows == 1 || g.mono,
+                            Some("task.toggle") => rows == 1,
+                            Some("list.task" | "toggle.marks") => rows == 1 && g.mono,
+                            _ => false,
+                        }
                     {
                         continue;
                     }
@@ -328,7 +329,7 @@ impl Paint<'_, '_> {
                         let pressed =
                             c.disabled_reason.is_none() && s.toggles.pressed(child.unwrap_or(c));
                         let arrow = editing && j == 2;
-                        if arrow {
+                        if arrow && !g.mono {
                             ends[row] -= 1;
                         }
                         let mut text = if gallery {
@@ -340,7 +341,9 @@ impl Paint<'_, '_> {
                         } else {
                             let name = c.action.rsplit('/').next().unwrap_or_default();
                             match name {
-                                "clear.formatting" if compact => g.ribbon_icon("⊘", "x").into(),
+                                "clear.formatting" if compact && !(g.mono && rows == 2) => {
+                                    g.ribbon_icon("⊘", "x").into()
+                                }
                                 "insert.hr" if compact => g.ribbon_icon("──", "--").into(),
                                 "quote" if compact => ">".into(),
                                 "undo" if compact && g.undo.is_empty() => "^Z".into(),
@@ -357,6 +360,11 @@ impl Paint<'_, '_> {
                         };
                         if pressed && g.mono && k != 5 {
                             text = format!("[{text}]");
+                        }
+                        // A focused mono button borrows the preceding spacer for its tip.
+                        // Reserve it explicitly at row starts; keep the spacer before Find’s arrow.
+                        if g.mono && gutter == 0 && ends[row] == 0 && !(gallery && k < 5) {
+                            ends[row] += 1;
                         }
                         let width = text.width() as u16 + if gallery && k < 5 { 1 } else { 2 };
                         cells.push((
@@ -454,7 +462,7 @@ impl Paint<'_, '_> {
                 continue;
             }
             let mut trailing = Vec::new();
-            for (idx, c, text, dx, dy, style_idx, pressed) in cells {
+            for (idx, c, mut text, dx, dy, style_idx, pressed) in cells {
                 let col = x + dx;
                 let row = y + dy;
                 let mut style = if c.disabled_reason.is_some() {
@@ -472,15 +480,27 @@ impl Paint<'_, '_> {
                         style = style.add_modifier(Modifier::REVERSED);
                     }
                 }
+                let mono_focus =
+                    g.mono && matches!(s.focus, TabBody { item_idx } if item_idx == idx);
                 if focused == Some(idx) && style_idx.is_none_or(|k| k == 5) {
                     style = style.patch(t.ribbon_focused_style());
+                    if mono_focus {
+                        style = style
+                            .remove_modifier(Modifier::REVERSED)
+                            .add_modifier(Modifier::BOLD);
+                        if !pressed || style_idx == Some(5) {
+                            text = format!("[{text}]");
+                        }
+                    }
                 }
                 let hit = match style_idx {
                     Some(k @ 0..=4) => Hit::Style(k),
                     _ => Hit::Item(idx),
                 };
                 let has_tip = style_idx.is_none_or(|k| k == 5);
+                let bracketed = mono_focus && has_tip && (!pressed || style_idx == Some(5));
                 let left = col + if has_tip { gutter } else { 0 };
+                let left = left.saturating_sub(u16::from(bracketed));
                 let len = text.width() as u16;
                 self.put(left, row, "", len + 1, style, Some(hit));
                 if pressed && !g.mono && (gutter > 0 || !has_tip) {

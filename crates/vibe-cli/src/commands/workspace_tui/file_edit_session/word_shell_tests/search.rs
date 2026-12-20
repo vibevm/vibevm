@@ -53,7 +53,7 @@ fn ribbon_actions_execute_in_active_document() {
             let text = frame(&mut app, w, h);
             let row = text.lines().find(|r| r.contains("Курсив")).unwrap();
             assert!(row.contains("Ctrl+I"), "{text}");
-            assert_eq!(row.contains(" · F9 Р 2"), w == 120, "{text}");
+            assert!(row.contains(" · F9 Р 2"), "{text}");
         }
         let rev = app.file_edit.as_ref().unwrap().editor.revision();
         send(&mut app, K::Enter, M::NONE);

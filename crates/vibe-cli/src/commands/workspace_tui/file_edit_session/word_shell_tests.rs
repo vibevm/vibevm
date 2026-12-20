@@ -447,13 +447,7 @@ fn clamped_ruler_and_fenced_code_follow_the_active_editor() {
     let mut buf = Buffer::empty(area);
     shell::draw(area, &mut buf, &mut app);
     let row: String = (0..80).map(|x| buf[(x, 22)].symbol()).collect();
-    for s in [
-        "лист 86 (76) · текст 78 (68)",
-        "Tab",
-        "Esc",
-        "закрыт",
-        "Ctrl+L",
-    ] {
+    for s in ["←/→: сдвиг", "Tab", "Esc", "закрыт", "Ctrl+L"] {
         assert!(row.contains(s), "{row}");
     }
 }

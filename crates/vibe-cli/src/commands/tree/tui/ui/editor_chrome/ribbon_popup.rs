@@ -45,7 +45,7 @@ impl Paint<'_, '_> {
         let gallery = matches!(s.focus, StyleGallery { .. });
         let children = s.children();
         let count = if mode { 4 } else { children.len() };
-        let width = 28.min(a.width);
+        let width = (28 + 2).min(a.width);
         let x = match s.focus {
             Dropdown {
                 item_idx: COLLAPSE, ..
@@ -101,10 +101,12 @@ impl Paint<'_, '_> {
                 (c.keytip.letter(v.lang).to_string(), label)
             };
             let mut style = t.editor_text_on(t.ribbon_body());
+            let marker = if !mode && !gallery && current(s, children[i].action, i) {
+                v.glyphs.ribbon_icon("•", "*")
+            } else {
+                " "
+            };
             let mut label = label;
-            if !mode && !gallery && current(s, children[i].action, i) {
-                label = format!("{} {label}", v.glyphs.ribbon_icon("•", "*"));
-            }
             if gallery && s.toggles.pressed(&children[i]) {
                 style = style.patch(t.ribbon_toggled_style());
                 if t.tier() == Tier::T1 {
@@ -126,7 +128,7 @@ impl Paint<'_, '_> {
             self.put(
                 x,
                 y + i as u16,
-                &format!("  {label}"),
+                &format!("  {marker} {label}"),
                 width,
                 style,
                 Some(Hit::Sub(i)),

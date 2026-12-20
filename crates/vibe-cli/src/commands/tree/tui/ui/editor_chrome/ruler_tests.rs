@@ -460,7 +460,7 @@ fn right_edge_drag_only_accents_right_and_names_edge() {
     let hint = state.frame_hint(UiLang::Ru, p).unwrap();
     assert!(
         hint.starts_with("Левый край листа")
-            && hint.contains("Tab: следующий маркер · ←/→: сдвиг · Ctrl+L: замок · Esc: выйти")
+            && hint.contains("←/→: сдвиг · Tab: далее · Esc: выйти · замок открыт: Ctrl+L · лист")
     );
     state.begin_drag(RightEdge, p.page.right() - 1);
     paint(&mut b, p, RulerMode::Full, &state, g, &t);
@@ -555,4 +555,19 @@ fn ambiguous_wide_ruler_and_glyphs_are_single_cell() {
     ] {
         assert!(symbol.is_ascii(), "{symbol}");
     }
+}
+
+#[test]
+fn narrow_focus_keeps_actions_before_dimensions() {
+    let p = sheet::plan(Rect::new(0, 3, 80, 21), spec());
+    let mut state = RulerState::new(draft(), true);
+    state.focus = Some(ListMarker);
+    assert_eq!(
+        state.frame_hint(UiLang::Ru, p).unwrap(),
+        "▼ отступ пункта · ←/→: сдвиг · Tab: далее · Esc: выйти · замок закрыт: Ctrl+L"
+    );
+    assert_eq!(
+        state.frame_hint(UiLang::En, p).unwrap(),
+        "▼ list indent · ←/→: move · Tab: next · Esc: exit · lock on: Ctrl+L"
+    );
 }

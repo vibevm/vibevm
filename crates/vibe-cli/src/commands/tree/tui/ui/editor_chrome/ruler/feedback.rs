@@ -80,40 +80,41 @@ impl RulerState {
                 format!("{name}: {}", d.margins[i])
             }
         };
-        let keys = if self.drag.is_some() {
-            l.tr(
-                "Ctrl: this side only · Esc: cancel",
-                "Ctrl: только эта сторона · Esc: отменить",
-            )
-        } else {
-            l.tr(
-                "Tab: next marker · ←/→: move · Ctrl+L: lock · Esc: exit",
-                "Tab: следующий маркер · ←/→: сдвиг · Ctrl+L: замок · Esc: выйти",
-            )
-        };
-        let full = format!("{name} · {sizes} · {keys}");
-        if let Some(p) = sheet
-            && full.chars().count() > usize::from(p.area.width)
-        {
-            if self.drag.is_some() {
-                return Some(format!(
-                    "{name} · {sizes} · {}",
-                    l.tr("Ctrl: side · Esc: cancel", "Ctrl: край · Esc: отмена")
-                ));
-            }
-            let lock = if self.locked {
-                l.tr("locked", "закрыт")
-            } else {
-                l.tr("open", "открыт")
-            };
-            let compact = match h {
-                LeftEdge => l.tr("Left edge", "Левый край"),
-                RightEdge => l.tr("Right edge", "Правый край"),
+        if self.drag.is_none() {
+            let name = match h {
+                ListMarker | ListText | TableColumn(_) => {
+                    name.split_once(": ").map_or(name.as_str(), |(n, _)| n)
+                }
                 _ => &name,
             };
+            let keys = l.tr(
+                "←/→: move · Tab: next · Esc: exit",
+                "←/→: сдвиг · Tab: далее · Esc: выйти",
+            );
+            let lock = if self.locked {
+                l.tr("lock on", "замок закрыт")
+            } else {
+                l.tr("lock off", "замок открыт")
+            };
+            let hint = format!("{name} · {keys} · {lock}: Ctrl+L");
+            let full = format!("{hint} · {sizes}");
+            return Some(
+                if sheet.is_some_and(|p| full.chars().count() > usize::from(p.area.width)) {
+                    hint
+                } else {
+                    full
+                },
+            );
+        }
+        let keys = l.tr(
+            "Ctrl: this side only · Esc: cancel",
+            "Ctrl: только эта сторона · Esc: отменить",
+        );
+        let full = format!("{name} · {sizes} · {keys}");
+        if sheet.is_some_and(|p| full.chars().count() > usize::from(p.area.width)) {
             return Some(format!(
-                "{compact} · {sizes} · Tab: {} · Ctrl+L: {lock} · Esc",
-                l.tr("next", "далее")
+                "{name} · {sizes} · {}",
+                l.tr("Ctrl: side · Esc: cancel", "Ctrl: край · Esc: отмена")
             ));
         }
         Some(full)

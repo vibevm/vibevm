@@ -28,7 +28,7 @@ pub(super) fn draw_live(
         (1, lang.tr("Search", "Поиск")),
         (2, lang.tr("Save", "Сохранить")),
         (5, lang.tr("Go to", "Перейти")),
-        (7, lang.tr("Find", "Поиск")),
+        (7, lang.tr("Find", "Найти")),
         (9, lang.tr("Ribbon", "Лента")),
         (10, lang.tr("Close", "Закрыть")),
     ];
