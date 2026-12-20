@@ -3488,3 +3488,7 @@ Source: designer acceptance verdict `msg_e642632380aa` for Wave 6C (`ca32aa27c`)
 - **P3 · Diff M6 hint ordering and conflict navigation wording.** Place `Esc` last before `?:` in `Log` (`]: далее · Esc: закрыть · v: вид · w: слова`) and in 2-column `Conflicts`, and unify the `n/p` label to `след/пред` across both 2-column (`шаг`) and 3-column (`след/пред`) `Conflicts`.
 - **P3 · Settings `(0)` empty external diff command field appearance.** The empty `Программа сравнения` (`vibe.diff.external-tool`) input currently renders as a lone `_` beneath the example; render a visible input box with a muted `не задано` / `not set` placeholder.
 - **P2 · Shared M6 hint capitalization and untranslated Russian Settings enum values (scheduled for Wave 1 of `vwt-editor-word`).** The shared hint helper capitalizes Russian labels (`Ctrl+S: Сохранить · Tab: Панель · Esc: Назад`, `?: Справка`), and the Russian Settings screen displays English enum values (`braille / half-block / overview / off`, `normal / narrow / wide`). Full file/line inventory: `md-word/prep/GLOSSARY-RU.md` (§2); scheduled for Wave 1 hygiene in `vwt-editor-word`.
+
+## 2026-12-20 · Workspace TUI text hygiene
+
+- **P3 · Russian wording outside the editor.** Review wording, abbreviations and plural forms in `git`, `commit`, `log`, `branches`, `worktrees`, `tg`, `spot`, `repos`, `file_manager` and `vibe-wt/remote_diag.rs` against `md-word/prep/GLOSSARY-RU.md` §2. Deferred from `vwt-editor-word`.

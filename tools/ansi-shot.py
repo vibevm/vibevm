@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 SGR = re.compile(r"\x1b\[([0-9;:]*)m")
@@ -134,6 +135,36 @@ def span_style(state):
     return style
 
 
+def cells(text):
+    """Keep combining marks with their base and reserve two cells for wide text."""
+    cluster = ""
+    for ch in text:
+        if cluster and not (unicodedata.category(ch) in ("Mn", "Me", "Cf")
+                            or cluster.endswith("\u200d")):
+            yield cluster, 2 if unicodedata.east_asian_width(cluster[0]) in "WF" else 1
+            cluster = ""
+        cluster += ch
+    if cluster:
+        yield cluster, 2 if unicodedata.east_asian_width(cluster[0]) in "WF" else 1
+
+
+def grid_text(text):
+    result = []
+    for cluster, width in cells(text):
+        mask = ord(cluster[0]) - 0x2800
+        if 0 <= mask <= 255:
+            # Unicode dots 1..8 run down each column, then across the bottom.
+            dots = ''.join('<circle cx="%d" cy="%d" r="1.25"/>' % (x, y)
+                           for bit, (x, y) in enumerate(((2, 2), (2, 6), (2, 10),
+                                                         (6, 2), (6, 6), (6, 10),
+                                                         (2, 14), (6, 14)))
+                           if mask & (1 << bit))
+            result.append('<svg viewBox="0 0 8 16" fill="currentColor">%s</svg>' % dots)
+        else:
+            result.append('<span class="c%d">%s</span>' % (width, html.escape(cluster)))
+    return ''.join(result)
+
+
 def ansi_to_html(text):
     """Return the capture as HTML spans, one text line per screen row."""
     text = OTHER_ESC.sub("", text.replace("\r\n", "\n").replace("\r", ""))
@@ -146,12 +177,12 @@ def ansi_to_html(text):
         for m in SGR.finditer(line):
             if m.start() > pos:
                 row.append('<span style="%s">%s</span>'
-                           % (span_style(state), html.escape(line[pos:m.start()])))
+                           % (span_style(state), grid_text(line[pos:m.start()])))
             apply_sgr(state, m.group(1))
             pos = m.end()
         if pos < len(line):
             row.append('<span style="%s">%s</span>'
-                       % (span_style(state), html.escape(line[pos:])))
+                       % (span_style(state), grid_text(line[pos:])))
         rows.append("".join(row))
     return "\n".join(rows)
 
@@ -166,9 +197,13 @@ html,body{margin:0;background:%s}
 .bar i{width:12px;height:12px;border-radius:50%%;background:#5a574f;display:block}
 .bar b{margin-left:10px;font:500 12px system-ui,sans-serif;color:#8a867c}
 pre{margin:0;padding:10px 12px;font:%dpx/1.25 "JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;color:%s;background:%s}
+pre{font-variant-ligatures:none;--cell:%dpx;direction:ltr}
+pre>span{display:inline-block;vertical-align:top;height:1.25em}
+.c1,.c2,pre svg{display:inline-block;vertical-align:top;width:var(--cell);height:1.25em;text-align:center;text-decoration:inherit;overflow:hidden}
+.c2{width:calc(2 * var(--cell))}
 </style><div class="w"><div class="t">%s<pre>%s</pre></div></div>""" % (
         html.escape(title), PAGE_BG, PAGE_BG, DEFAULT_BG, font_px, DEFAULT_FG, DEFAULT_BG,
-        bar if frame else "", body)
+        max(1, round(font_px * 0.6)), bar if frame else "", body)
 
 
 def find_chrome(explicit):
@@ -204,7 +239,7 @@ def crop(png):
 def render(src, out_dir, args, chrome):
     text = src.read_text(encoding="utf-8", errors="replace")
     plain = SGR.sub("", OTHER_ESC.sub("", text)).rstrip("\n").split("\n")
-    cols, rows = max((len(l) for l in plain), default=80), len(plain)
+    cols, rows = max((sum(w for _, w in cells(line)) for line in plain), default=80), len(plain)
     doc = page(ansi_to_html(text), src.stem, not args.no_frame, args.font_size)
     if args.html_only:
         dst = out_dir / (src.stem + ".html")
@@ -212,7 +247,7 @@ def render(src, out_dir, args, chrome):
         return dst
     dst = out_dir / (src.stem + ".png")
     # Generous window: the page is cropped afterwards (or left padded without Pillow).
-    width = int(cols * args.font_size * 0.62) + 140
+    width = cols * max(1, round(args.font_size * 0.6)) + 140
     height = int(rows * args.font_size * 1.25) + 160
     with tempfile.TemporaryDirectory() as tmp:
         page_file = Path(tmp) / "page.html"
