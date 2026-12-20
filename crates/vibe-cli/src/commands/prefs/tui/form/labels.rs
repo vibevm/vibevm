@@ -70,7 +70,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         EDITOR_PREFER_EXTERNAL => {
             return lang.tr("Prefer external editor", "Внешний редактор по умолчанию");
         }
-        "vibe.editor.width" => return lang.tr("Editor width mode", "Режим ширины редактора"),
+        "vibe.editor.width" => return lang.tr("Editor width mode", "Ширина листа"),
         "vibe.editor.zen-focus-dim" => {
             return lang.tr(
                 "Dim outside current paragraph in Zen",
@@ -204,9 +204,7 @@ pub(super) fn page_description(form: &super::Form, lang: UiLang) -> &str {
         terminal_keys_description(lang)
     } else {
         match form.fields.first().map(|f| f.key.as_str()) {
-            Some("vibe.editor.width") if lang == UiLang::Ru => {
-                "Ширина текста по умолчанию для новых документов."
-            }
+            Some("vibe.editor.width") if lang == UiLang::Ru => "Лист по центру или по ширине окна.",
             Some("vibe.tree.palette") => lang.tr(
                 "The colour palette (rose-pine, …).",
                 "Цветовая палитра (Rosé Pine, …).",
@@ -284,6 +282,11 @@ fn russian_selections_render_labels_and_save_wire_values() {
             assert!(text.contains(label), "{key}: {label} missing: {text}");
         }
         if key == "vibe.editor.width" {
+            assert!(text.contains("Ширина листа"));
+            assert_eq!(
+                page_description(&form, UiLang::Ru),
+                "Лист по центру или по ширине окна."
+            );
             form.fields[0].control.step_next();
             form.apply(&schema).unwrap();
             let saved = std::fs::read_to_string(&file)
