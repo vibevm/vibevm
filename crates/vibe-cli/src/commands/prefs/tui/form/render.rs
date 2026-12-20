@@ -61,6 +61,9 @@ pub(crate) fn render_with_hits(
         return;
     }
     buf.set_style(area, theme.panel());
+    if form.git.is_some() {
+        return super::git_render::draw(area, buf, form, theme, lang, hits);
+    }
     let page = super::appearance::Page::of(form);
     let footer_height = area
         .height

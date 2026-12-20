@@ -1,0 +1,221 @@
+#![deny(unsafe_code)]
+use super::super::settings::git::{KEYS, label};
+use super::*;
+use crate::commands::tg_i18n::UiLang;
+use lifecycle::ApplyError;
+use vibe_settings::{
+    loader::load_layer,
+    persist::write_layer,
+    resolver::ResolvedPrefs,
+    schema::{KeyType, Schema, Scope},
+};
+use vibe_wt::config::git_settings::*;
+
+#[derive(Debug, Clone)]
+pub(super) struct GitForm {
+    // The host refreshes unrelated settings after saving. Keep that snapshot intact:
+    // a generic reload would re-read project layers for this user-only form.
+    pub(super) prefs: ResolvedPrefs,
+    common: Option<PathBuf>,
+    pub(super) repository: bool,
+    pub(super) override_active: bool,
+    pub(super) error: Option<String>,
+}
+
+pub(crate) fn body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
+    let mut form = Form {
+        description: decl.description.clone(),
+        fields: vec![],
+        focus: 0,
+        write_layer: Layer::L1,
+        provenance_open: false,
+        paths: LayerPaths::from_env(),
+        git: Some(GitForm {
+            prefs: ctx.prefs.clone(),
+            common: None,
+            repository: false,
+            override_active: false,
+            error: None,
+        }),
+    };
+    form.fields = fields(None);
+    PageBody { form }
+}
+fn fields(settings: Option<&GitWorkflowSettings>) -> Vec<FormField> {
+    let defaults = [
+        toml::Value::from("staging"),
+        false.into(),
+        "edit: {path}".into(),
+        true.into(),
+        true.into(),
+    ];
+    let values = settings.map(|s| {
+        [
+            toml::Value::from(if s.commit_mode == CommitMode::Staging {
+                "staging"
+            } else {
+                "changelists"
+            }),
+            s.accept_commits_immediately.into(),
+            s.accept_message_template.clone().into(),
+            s.accept_run_hooks.into(),
+            s.delete_empty_inactive_on_commit.into(),
+        ]
+    });
+    defaults
+        .into_iter()
+        .enumerate()
+        .map(|(i, default)| {
+            let ty = if default.is_bool() {
+                KeyType::Bool
+            } else {
+                KeyType::String
+            };
+            let baseline = values
+                .as_ref()
+                .map_or_else(|| default.clone(), |v| v[i].clone());
+            let meta = KeyMeta::new(KEYS[i], ty, Scope::Machine, label(i, UiLang::En))
+                .unwrap()
+                .with_default(default);
+            let control = if i == 0 {
+                FieldControl::Selection(control::Selection::new(
+                    "",
+                    vec!["staging".into(), "changelists".into()],
+                    usize::from(baseline.as_str() == Some("changelists")),
+                ))
+            } else {
+                build_control(&meta, Some(&baseline))
+            };
+            FormField {
+                key: KEYS[i].into(),
+                meta,
+                control,
+                baseline,
+            }
+        })
+        .collect()
+}
+impl GitForm {
+    pub(super) fn repo_name(&self) -> Option<String> {
+        let dir = self.common.as_deref()?;
+        let root = if dir.ends_with(".git") {
+            dir.parent()?
+        } else {
+            dir
+        };
+        Some(root.file_name()?.to_string_lossy().into_owned())
+    }
+    fn resolve(&self, user: &Path) -> anyhow::Result<GitWorkflowSettings> {
+        if let Some(common) = &self.common {
+            return Ok(resolve_git_settings(common, user)?);
+        }
+        // No checkout: an isolated empty common directory keeps the shared resolver
+        // authoritative without probing an arbitrary vwt/ relative to the cwd.
+        let empty = tempfile::tempdir()?;
+        Ok(resolve_git_settings(empty.path(), user)?)
+    }
+}
+impl Form {
+    pub(in crate::commands::prefs::tui) fn bind_git(&mut self) {
+        if let Some(g) = self.git.as_mut() {
+            g.common = self
+                .paths
+                .l3
+                .parent()
+                .and_then(Path::parent)
+                .and_then(|root| vibe_wt::RepoContext::discover(root).ok())
+                .map(|r| r.git_common_dir);
+            self.refresh_git();
+        }
+    }
+    pub(super) fn refresh_git(&mut self) {
+        let g = self.git.as_mut().unwrap();
+        match g.resolve(&self.paths.l1) {
+            Ok(s) => {
+                g.error = None;
+                g.override_active = s.origin == SettingsOrigin::RepoOverride;
+                g.repository = g.override_active;
+                self.fields = fields(Some(&s));
+            }
+            Err(e) => {
+                g.error = Some(e.to_string());
+                self.fields.clear();
+                self.focus = 0;
+            }
+        }
+    }
+    pub(super) fn cycle_git(&mut self) {
+        let g = self.git.as_mut().unwrap();
+        if self.focus == 0 && g.common.is_some() && !g.override_active {
+            g.repository = !g.repository;
+        }
+    }
+    pub(super) fn clear_git(&mut self) -> Result<(), ApplyError> {
+        let g = self.git.as_ref().unwrap();
+        if self.focus == 0
+            && g.override_active
+            && let Some(common) = &g.common
+        {
+            clear_git_settings(common).map_err(write_error)?;
+            self.refresh_git();
+        }
+        Ok(())
+    }
+    pub(super) fn apply_git(&mut self) -> Result<(), ApplyError> {
+        let g = self.git.as_ref().unwrap();
+        if let Some(message) = &g.error {
+            return Err(ApplyError::Load {
+                layer: "Git".into(),
+                message: message.clone(),
+            });
+        }
+        let mode = self.fields[0].value();
+        let repo = g.repository && (!g.override_active || mode != self.fields[0].baseline);
+        let changed: Vec<_> = self
+            .fields
+            .iter()
+            .filter(|f| !(g.repository && f.key == KEYS[0]) && f.value() != f.baseline)
+            .collect();
+        if !repo && changed.is_empty() {
+            return Ok(());
+        }
+        g.resolve(&self.paths.l1).map_err(|e| ApplyError::Load {
+            layer: "Git".into(),
+            message: e.to_string(),
+        })?;
+        if !changed.is_empty() {
+            let mut table = load_layer(&self.paths.l1).map_err(|e| ApplyError::Load {
+                layer: "L1".into(),
+                message: e.to_string(),
+            })?;
+            let mut schema = Schema::new();
+            for field in changed {
+                schema.register(field.meta.clone()).unwrap();
+                vibe_settings::cli::set_in_layer(
+                    &schema,
+                    &mut table,
+                    &field.key,
+                    field.value(),
+                    Layer::L1,
+                )?;
+            }
+            write_layer(&self.paths.l1, &table, Layer::L1).map_err(write_error)?;
+        }
+        if repo && let Some(common) = &g.common {
+            let mode = if mode.as_str() == Some("staging") {
+                CommitMode::Staging
+            } else {
+                CommitMode::Changelists
+            };
+            save_git_settings(common, Some(mode)).map_err(write_error)?;
+        }
+        self.refresh_git();
+        Ok(())
+    }
+}
+fn write_error(e: impl ToString) -> ApplyError {
+    ApplyError::Write {
+        layer: "Git".into(),
+        message: e.to_string(),
+    }
+}

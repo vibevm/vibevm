@@ -18,6 +18,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#r
 
 #[path = "settings_editor_pages.rs"]
 mod editor;
+#[path = "settings_git_page.rs"]
+pub(crate) mod git;
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
@@ -134,6 +136,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             body.form.write_layer = vibe_settings::loader::Layer::L1;
             body
         }),
+        git::page(l),
         PageDecl::new(editor::GROUP, "Editor", "").with_weight(14),
         editor::appearance(),
         PageDecl::new(
@@ -345,6 +348,7 @@ pub(crate) fn localized_page_name<'a>(
     lang: crate::commands::tg_i18n::UiLang,
 ) -> &'a str {
     match (id, name) {
+        (git::ID, _) => "Git",
         ("vibe.prefs.appearance.startup-mode", "Startup mode" | "Режим запуска") => {
             lang.tr("Startup mode", "Режим запуска")
         }
@@ -430,11 +434,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_six_groups_and_nineteen_leaf_pages() {
+    fn builtin_registry_has_six_groups_and_twenty_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 25);
-        let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 19);
+        assert_eq!(r.pages().len(), 26);
+        let leaves = r
+            .pages()
+            .iter()
+            .filter(|d| d.parent_id.is_some() || d.id == git::ID)
+            .count();
+        assert_eq!(leaves, 20);
     }
 
     #[test]
@@ -455,6 +463,7 @@ mod tests {
                 GROUP_KEYBOARD,
                 GROUP_TREE,
                 GROUP_SPOT,
+                git::ID,
                 GROUP_WORKTREES
             ]
         );

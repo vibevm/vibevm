@@ -43,6 +43,9 @@ impl Form {
         schema: &Schema,
         prefs: &ResolvedPrefs,
     ) -> Result<(), ApplyError> {
+        if self.git.is_some() {
+            return self.clear_git();
+        }
         let Some(key) = self.focused_field().map(|f| f.key.clone()) else {
             return Ok(());
         };

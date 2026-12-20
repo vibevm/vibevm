@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The settings TUI application state (PROP-041 §3). [`PrefsApp`] owns the
 //! resolved preferences (read-only — the surface owns no preference logic, §1
 //! `#surface-not-engine`), the page registry, the fold set + selection, the
@@ -151,6 +152,10 @@ impl PrefsApp {
         l3: std::path::PathBuf,
     ) {
         self.paths = super::form::LayerPaths::new(l1, l2, l3);
+        self.bodies.remove(super::settings::git::ID);
+        if self.open_page.as_deref() == Some(super::settings::git::ID) {
+            self.form = self.take_or_build_body(super::settings::git::ID);
+        }
     }
     pub fn select_first(&mut self) {
         if !self.rows.is_empty() {
@@ -285,6 +290,7 @@ impl PrefsApp {
         };
         let mut form = (decl.body)(decl, &ctx).form;
         form.paths = self.paths.clone();
+        form.bind_git();
         Some(form)
     }
 

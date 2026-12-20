@@ -26,6 +26,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#e
 pub(crate) mod appearance;
 pub mod apply_error;
 pub mod control;
+pub(crate) mod git;
+mod git_render;
+#[cfg(test)]
+mod git_tests;
 mod labels;
 pub mod lifecycle;
 pub mod provenance;
@@ -183,6 +187,7 @@ pub struct Form {
     pub provenance_open: bool,
     /// The three layer file paths.
     pub(super) paths: LayerPaths,
+    git: Option<git::GitForm>,
 }
 
 /// The default lazy body constructor (PROP-041 §2 `#page-lazy-body`, §4
@@ -227,6 +232,7 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
             write_layer,
             provenance_open: false,
             paths,
+            git: None,
         },
     }
 }
@@ -385,6 +391,7 @@ impl Form {
             write_layer,
             provenance_open: false,
             paths,
+            git: None,
         }
     }
 
@@ -404,6 +411,9 @@ impl Form {
         &self,
         schema: &vibe_settings::schema::Schema,
     ) -> anyhow::Result<vibe_settings::resolver::ResolvedPrefs> {
+        if let Some(g) = &self.git {
+            return Ok(g.prefs.clone());
+        }
         let raw = vibe_settings::loader::load_all(&self.paths.l1, &self.paths.l2, &self.paths.l3)?;
         Ok(vibe_settings::resolver::resolve(
             raw,
@@ -433,6 +443,9 @@ impl Form {
     /// Cycle the write-layer L1 → L2 → L3 → L1 (Tab, PROP-041 §4
     /// `#write-layer-choice`).
     pub fn cycle_write_layer(&mut self) {
+        if self.git.is_some() {
+            return self.cycle_git();
+        }
         if self.fields.first().is_some_and(|f| f.key == PRESET) {
             return;
         }

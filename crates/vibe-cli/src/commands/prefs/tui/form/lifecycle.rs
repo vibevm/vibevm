@@ -50,7 +50,10 @@ impl Form {
     )]
     #[must_use]
     pub fn is_modified(&self) -> bool {
-        self.fields.iter().any(|f| f.value() != f.baseline)
+        self.git
+            .as_ref()
+            .is_some_and(|g| g.repository != g.override_active)
+            || self.fields.iter().any(|f| f.value() != f.baseline)
     }
 
     /// Write every modified key to the chosen write-layer (PROP-041 §4
@@ -64,6 +67,9 @@ impl Form {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#write-layer-choice"
     )]
     pub fn apply(&mut self, schema: &Schema) -> Result<(), ApplyError> {
+        if self.git.is_some() {
+            return self.apply_git();
+        }
         self.sync_preset();
         // #configurable-lifecycle — apply is gated on is_modified; never write a no-op.
         if !self.is_modified() {
@@ -163,6 +169,9 @@ impl Form {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#configurable-lifecycle"
     )]
     pub fn reset(&mut self, prefs: &ResolvedPrefs) {
+        if self.git.is_some() {
+            return self.refresh_git();
+        }
         for field in &mut self.fields {
             if field.key == super::PRESET {
                 continue;
