@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Typed error surface for `vibe-wt`.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
@@ -31,6 +32,8 @@ pub type WtResult<T> = Result<T, WtError>;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtError {
+    #[error("Git index is locked at {path}; wait for the other Git operation to finish")]
+    GitIndexLocked { path: PathBuf },
     /// A cooperating process holds the permanent worktree lock.
     #[error(
         "cannot use or modify worktree `{worktree}`: currently leased by agent `{agent}` (pid {pid}, since {since}); {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
@@ -335,6 +338,22 @@ impl WtError {
         Self::Io {
             path: path.into(),
             source,
+        }
+    }
+}
+
+impl WtError {
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Self::GitIndexLocked { .. } => 73,
+            Self::CommandExit { code, .. } => code.unwrap_or(1),
+            _ => 1,
+        }
+    }
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            Self::GitIndexLocked { .. } => "git-index-locked",
+            _ => "wt-error",
         }
     }
 }

@@ -24,6 +24,8 @@ mod merge_3way;
 pub use merge_3way::*;
 mod diff_view;
 mod patch_synth;
+pub mod staging_op;
+pub use staging_op::*;
 mod rollback_op;
 mod selection;
 pub use patch_synth::*;

@@ -154,69 +154,80 @@ pub fn inspect_raw_hunks_bounded(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
             Err(e) => return Err(WtError::io(&path, e)),
         };
-        let temp = tempfile::tempdir().map_err(|e| WtError::io(worktree_root, e))?;
-        let a = temp.path().join("base");
-        let b = temp.path().join("work");
-        fs::write(&a, &base).map_err(|e| WtError::io(&a, e))?;
-        fs::write(&b, &work).map_err(|e| WtError::io(&b, e))?;
-        let out = repo.git(
-            worktree_root,
-            &[
-                "--no-optional-locks",
-                "diff",
-                "--no-index",
-                "--text",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--unified=0",
-                "--",
-                a.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
-                b.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
-            ],
-        )?;
-        if !matches!(out.status_code, Some(0 | 1)) {
-            return Err(bad(String::from_utf8_lossy(&out.stderr)));
-        }
-        let (old, new) = (lines(&base), lines(&work));
-        let mut hunks = vec![];
-        for header in out
-            .stdout
-            .split(|b| *b == b'\n')
-            .filter(|l| l.starts_with(b"@@ "))
-        {
-            let header = std::str::from_utf8(header).map_err(bad)?;
-            let mut fields = header.split_whitespace().skip(1);
-            let (os, oc) = range(fields.next().ok_or_else(|| bad("missing old range"))?)?;
-            let (ns, nc) = range(fields.next().ok_or_else(|| bad("missing new range"))?)?;
-            let mut raw = vec![];
-            for (kind, source, start, count) in [
-                (RawLineKind::Removed, &old, os, oc),
-                (RawLineKind::Added, &new, ns, nc),
-            ] {
-                let begin = offset(start, count)?;
-                let slice = source
-                    .get(begin..begin + count)
-                    .ok_or_else(|| bad("diff range outside blob"))?;
-                for (i, bytes) in slice.iter().enumerate() {
-                    raw.push(RawDiffLine {
-                        kind,
-                        old_line: (kind == RawLineKind::Removed).then_some(begin + i + 1),
-                        new_line: (kind == RawLineKind::Added).then_some(begin + i + 1),
-                        raw_bytes: bytes.to_vec(),
-                    });
-                }
-            }
-            hunks.push(RawHunk {
-                hunk_index: hunks.len(),
-                old_start: os,
-                old_count: oc,
-                new_start: ns,
-                new_count: nc,
-                lines: raw,
-            });
-        }
+        let hunks = canonical_hunks(repo, worktree_root, &base, &work)?;
         Ok((base, work, hunks))
     })
+}
+pub(super) fn canonical_hunks(
+    repo: &RepoContext,
+    worktree_root: &Path,
+    base: &[u8],
+    work: &[u8],
+) -> WtResult<Vec<RawHunk>> {
+    let temp = tempfile::tempdir().map_err(|e| WtError::io(worktree_root, e))?;
+    let a = temp.path().join("base");
+    let b = temp.path().join("work");
+    fs::write(&a, &base).map_err(|e| WtError::io(&a, e))?;
+    fs::write(&b, &work).map_err(|e| WtError::io(&b, e))?;
+    let out = repo.git(
+        worktree_root,
+        &[
+            "--no-optional-locks",
+            "diff",
+            "--no-index",
+            "--text",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--unified=0",
+            "--inter-hunk-context=0",
+            "--no-color",
+            "--",
+            a.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
+            b.to_str().ok_or_else(|| bad("non-UTF8 temporary path"))?,
+        ],
+    )?;
+    if !matches!(out.status_code, Some(0 | 1)) {
+        return Err(bad(String::from_utf8_lossy(&out.stderr)));
+    }
+    let (old, new) = (lines(&base), lines(&work));
+    let mut hunks = vec![];
+    for header in out
+        .stdout
+        .split(|b| *b == b'\n')
+        .filter(|l| l.starts_with(b"@@ "))
+    {
+        let header = String::from_utf8_lossy(header);
+        let mut fields = header.split_whitespace().skip(1);
+        let (os, oc) = range(fields.next().ok_or_else(|| bad("missing old range"))?)?;
+        let (ns, nc) = range(fields.next().ok_or_else(|| bad("missing new range"))?)?;
+        let mut raw = vec![];
+        for (kind, source, start, count) in [
+            (RawLineKind::Removed, &old, os, oc),
+            (RawLineKind::Added, &new, ns, nc),
+        ] {
+            let begin = offset(start, count)?;
+            let slice = source
+                .get(begin..begin + count)
+                .ok_or_else(|| bad("diff range outside blob"))?;
+            for (i, bytes) in slice.iter().enumerate() {
+                raw.push(RawDiffLine {
+                    kind,
+                    old_line: (kind == RawLineKind::Removed).then_some(begin + i + 1),
+                    new_line: (kind == RawLineKind::Added).then_some(begin + i + 1),
+                    raw_bytes: bytes.to_vec(),
+                });
+            }
+        }
+        hunks.push(RawHunk {
+            hunk_index: hunks.len(),
+            old_start: os,
+            old_count: oc,
+            new_start: ns,
+            new_count: nc,
+            lines: raw,
+        });
+    }
+    Ok(hunks)
 }
 /// Apply only selected changes; inclusive ranges index the raw hunk's lines.
 /// ```
@@ -258,10 +269,18 @@ fn synthesize(
     selections: &[HunkSelection],
     revert: bool,
 ) -> WtResult<Vec<u8>> {
+    use std::collections::HashMap;
+    let by_id: HashMap<_, _> = hunks.iter().map(|h| (h.hunk_index, h)).collect();
+    if by_id.len() != hunks.len() {
+        return Err(bad("duplicate hunk index"));
+    }
+    let mut picks = HashMap::new();
     for s in selections {
-        let h = hunks
-            .iter()
-            .find(|h| h.hunk_index == s.hunk_index)
+        if picks.insert(s.hunk_index, s).is_some() {
+            return Err(bad("duplicate selection"));
+        }
+        let h = by_id
+            .get(&s.hunk_index)
             .ok_or_else(|| bad("hunk index outside diff"))?;
         if let Some(ranges) = &s.lines {
             if ranges.is_empty()
@@ -280,10 +299,7 @@ fn synthesize(
     let (old, new) = (lines(base), lines(work));
     let source = if revert { &new } else { &old };
     let (mut cursor, mut result) = (0, vec![]);
-    for (number, h) in hunks.iter().enumerate() {
-        if hunks[..number].iter().any(|p| p.hunk_index == h.hunk_index) {
-            return Err(bad("duplicate hunk index"));
-        }
+    for h in hunks {
         let (start, count) = if revert {
             (h.new_start, h.new_count)
         } else {
@@ -299,7 +315,7 @@ fn synthesize(
         for bytes in &source[cursor..start] {
             result.extend_from_slice(bytes);
         }
-        let selected = selections.iter().find(|s| s.hunk_index == h.hunk_index);
+        let selected = picks.get(&h.hunk_index);
         for (i, line) in h.lines.iter().enumerate() {
             for (coordinate, blob) in [(line.old_line, &old), (line.new_line, &new)] {
                 if let Some(n) = coordinate {

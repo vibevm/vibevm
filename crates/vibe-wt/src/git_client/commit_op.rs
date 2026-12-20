@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -102,7 +103,12 @@ pub(super) fn text(b: Vec<u8>) -> WtResult<String> {
     Ok(String::from_utf8(b).map_err(commit_error)?.trim().into())
 }
 // The writer runs alongside wait_with_output's concurrent stdout/stderr drains.
-fn input(p: &Path, index: &Path, args: &[&str], bytes: &[u8]) -> WtResult<std::process::Output> {
+pub(super) fn input(
+    p: &Path,
+    index: &Path,
+    args: &[&str],
+    bytes: &[u8],
+) -> WtResult<std::process::Output> {
     let mut cmd = Command::new("git");
     for var in crate::git::INHERITED_GIT_PATH_VARS {
         cmd.env_remove(var);

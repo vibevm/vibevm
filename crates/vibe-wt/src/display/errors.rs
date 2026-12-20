@@ -140,6 +140,11 @@ pub fn format_user_error(err: &WtError) -> String {
 pub(super) fn explain<T>(err: &WtError, message: fn(&str, &str, &str) -> T) -> T {
     use WtError::*;
     match err {
+        GitIndexLocked { path } => message(
+            "cannot modify Git index",
+            &format!("{} is busy", path.display()),
+            "wait for Git to finish",
+        ),
         WorktreeLeased {
             worktree,
             agent,
