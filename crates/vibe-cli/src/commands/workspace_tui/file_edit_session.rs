@@ -22,7 +22,6 @@ pub(super) enum SessionEditor {
     Source(Box<SourceEditor>),
 }
 
-#[cfg(test)]
 use ratatui_crossterm::crossterm::event::KeyCode as K;
 use std::{fs, io::Write, time::SystemTime};
 
