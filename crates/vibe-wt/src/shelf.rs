@@ -6,6 +6,7 @@ mod capture;
 mod git_stash;
 mod idempotent;
 mod index_lock;
+mod partial;
 mod preview;
 pub(crate) use preview::list_shelves_newest_first;
 pub use preview::{inspect_shelf_preview, resolve_shelf_selector};
@@ -68,6 +69,8 @@ pub struct ShelfLayerEntry {
 pub struct ShelfManifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub partial_hunk_notes: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub partial_layers: BTreeMap<String, partial::PartialLayers>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -392,6 +395,7 @@ pub(crate) fn manifest_paths(m: &ShelfManifest) -> std::collections::BTreeSet<St
         .collect()
 }
 fn filter_manifest(m: &mut ShelfManifest, paths: &std::collections::BTreeSet<String>) {
+    m.partial_layers.retain(|p, _| paths.contains(p));
     m.partial_hunk_notes.retain(|p, _| paths.contains(p));
     for layer in [
         &mut m.staged_entries,

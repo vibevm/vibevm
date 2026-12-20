@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Validated, private shelf payloads and owned GC pins.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::*;
@@ -280,6 +281,12 @@ impl ShelfStore {
                 }
                 blob(&dir, &e.entry)?;
             }
+        }
+        for (path, layers) in &m.partial_layers {
+            if !m.working_entries.iter().any(|e| &e.path == path) {
+                return Err(invalid("orphan partial layers"));
+            }
+            layers.verify(&dir)?;
         }
         Ok(m)
     }

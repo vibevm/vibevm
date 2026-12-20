@@ -66,7 +66,8 @@ fn validate(
                 .get(p)
                 .filter(|hs| !hs.is_empty())
             {
-                if e.is_symlink
+                if e.old_path.is_some()
+                    || e.is_symlink
                     || matches!(e.old_mode, Some(0o120000 | 0o160000))
                     || matches!(e.new_mode, Some(0o120000 | 0o160000))
                     || e.kind == ChangeKind::Untracked
@@ -127,16 +128,18 @@ pub fn shelve_selected(
     if opts.dry_run {
         return without_preview_writes(|| {
             let (repo, root) = selected_context(worktree_root)?;
+            partial::check_busy(&root)?;
             ensure_unleased_strict_readonly(&repo.git_common_dir, &root, "retry shelve")?;
             validate(&repo, &root, selection, &paths, &mut report.hunk_details)?;
             Ok(report)
         });
     }
     let (repo, root) = selected_context(worktree_root)?;
+    partial::check_busy(&root)?;
     let _lease = acquire_mutation_lease_guard(&repo.git_common_dir, &root, "retry shelve")?;
     let store = ShelfStore::new(&repo.git_common_dir);
     let _shelves = store.acquire_shelves_lock()?;
-    let lock = RealIndexLock::acquire(&root)?;
+    let lock = partial::lock(&root)?;
     let entries = validate(&repo, &root, selection, &paths, &mut report.hunk_details)?;
     let base_oid = head(&root)?;
     let base = tree(&root, &base_oid, None)?;
@@ -160,6 +163,7 @@ pub fn shelve_selected(
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
     )?;
     let mut m = ShelfManifest {
+        partial_layers: BTreeMap::new(),
         partial_hunk_notes: report.hunk_details.clone(),
         title: opts.title.clone(),
         changelists: Some(ShelfChangelistSnapshot::from(cl)),
@@ -190,14 +194,23 @@ pub fn shelve_selected(
         {
             let (a, b, hunks) =
                 inspect_raw_hunks(&repo, &root, Some("HEAD"), e.old_path.as_deref(), p)?;
-            let saved = synthesize_partial_bytes(&a, &b, &hunks, hs)?;
-            let remaining = synthesize_reverted_bytes(&a, &b, &hunks, hs)?;
-            let mode = entry_mode(&disk.0).ok_or_else(|| invalid("partial file disappeared"))?;
-            m.working_entries.push(ShelfLayerEntry {
-                path: p.clone(),
-                entry: put(staging.path(), mode, &saved)?,
-            });
-            updates.insert(p.clone(), (entry(mode, &remaining)?, remaining));
+            let residual = partial::capture_partial(
+                &repo,
+                &root,
+                staging.path(),
+                &next,
+                &mut m,
+                p,
+                &base,
+                &indexed,
+                &disk,
+                &a,
+                &b,
+                &hunks,
+                hs,
+                !opts.keep_local,
+            )?;
+            updates.insert(p.clone(), residual);
             continue;
         }
         let layer = if e.kind == ChangeKind::Untracked {
@@ -322,15 +335,17 @@ pub fn unshelve_selected(
     }
     if opts.dry_run {
         return without_preview_writes(|| {
+            partial::check_busy(&root)?;
             ensure_unleased_strict_readonly(&repo.git_common_dir, &root, "retry unshelve")?;
             let mut selected = initial;
             filter_manifest(&mut selected, &paths);
             restore_selected(&repo, &root, &store, selected, None, opts)
         });
     }
+    partial::check_busy(&root)?;
     let _lease = acquire_mutation_lease_guard(&repo.git_common_dir, &root, "retry unshelve")?;
     let _shelves = store.acquire_shelves_lock()?;
-    let lock = RealIndexLock::acquire(&root)?;
+    let lock = partial::lock(&root)?;
     let mut m = store.read_manifest(shelf_id)?;
     if serde_json::to_vec(&m).map_err(invalid)? != serde_json::to_vec(&initial).map_err(invalid)? {
         return Err(invalid("shelf changed before restore"));
@@ -405,9 +420,21 @@ fn restore_selected(
         iso,
     )?;
     let mut conflicts = vec![];
+    let (stage_base, stage) =
+        partial::merge_inputs(root, &m, &dir, tmp.path(), iso, &dest, &stage, true)?;
+    let (work_base, work) = partial::merge_inputs(
+        root,
+        &m,
+        &dir,
+        tmp.path(),
+        iso,
+        &tree(root, &onto, iso)?,
+        &work,
+        false,
+    )?;
     let merged_stage = restore::merge(
         root,
-        &m.base_oid,
+        &stage_base,
         &dest_stage,
         &stage,
         iso,
@@ -416,7 +443,7 @@ fn restore_selected(
     )?;
     let merged_work = restore::merge(
         root,
-        &m.base_oid,
+        &work_base,
         &onto,
         &work,
         iso,
