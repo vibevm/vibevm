@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{buffer::Buffer, layout::Rect};
 
 use super::{
@@ -111,6 +112,7 @@ fn gutter_and_right_margin_respect_modes_and_t0_ascii_fallback() {
         20,
         10,
         &[MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line: 50,
             role: Role::Accent,
         }],

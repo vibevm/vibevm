@@ -109,10 +109,12 @@ fn search_marker_bins_bound_to_height_prioritize_active_hit_and_preserve_thumb()
     let area = Rect::new(0, 0, 1, 10);
     let markers = vec![
         MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line: 2,
             role: Role::Accent,
         },
         MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line: 90,
             role: Role::Gold,
         },
@@ -126,7 +128,7 @@ fn search_marker_bins_bound_to_height_prioritize_active_hit_and_preserve_thumb()
         "thumb glyph must survive marker collision"
     );
     assert_eq!(buf3[(0, 0)].fg, t3.color(Role::Accent));
-    assert_eq!(buf3[(0, 9)].symbol(), "▪", "off-thumb marker uses ▪");
+    assert_eq!(buf3[(0, 9)].symbol(), "*", "off-thumb search match");
     assert_eq!(buf3[(0, 9)].fg, t3.color(Role::Gold));
 
     let t0 = Theme::new(PaletteName::MisanthropicDark, Tier::T0);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::path::PathBuf;
 
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -87,6 +88,7 @@ fn minimap_defaults_to_braille_applies_fallbacks_and_renders_all_styles() {
         10,
         20,
         &[MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line: 40,
             role: Role::Accent,
         }],

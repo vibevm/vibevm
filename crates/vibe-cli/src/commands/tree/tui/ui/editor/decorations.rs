@@ -1,5 +1,5 @@
-//! Line-local decorations. All offsets count Unicode scalar values, not bytes.
 #![deny(unsafe_code)]
+//! Line-local decorations. All offsets count Unicode scalar values, not bytes.
 
 use std::ops::Range;
 
@@ -98,5 +98,100 @@ impl DecorationRegistry {
         }
         spans.sort_by_key(|s| (s.priority, s.char_range.start));
         spans
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DecorationChannel {
+    Background,
+    Foreground,
+    Underline,
+    FontStyle,
+    VirtualInsert,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DecorationLayer {
+    Caret,
+    Selection,
+    ActiveMatch,
+    Match,
+    ReviewInsert,
+    ReviewDelete,
+    CaretLine,
+    CodeOrQuoteTint,
+    SectionTint,
+    Problem,
+    Spell,
+    Link,
+    Todo,
+    SpecDialect,
+    Syntax,
+    FoldPlaceholder,
+    NonPrintingMark,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct T0OverlaySignature {
+    pub modifiers: ratatui_core::style::Modifier,
+    pub insert: &'static str,
+}
+impl DecorationLayer {
+    pub fn channels(&self) -> &'static [DecorationChannel] {
+        use DecorationChannel::*;
+        use DecorationLayer::*;
+        match self {
+            Caret => &[Background, Foreground, Underline, FontStyle, VirtualInsert],
+            Selection | ActiveMatch | Match => &[Background, Foreground],
+            ReviewInsert | CaretLine | CodeOrQuoteTint | SectionTint => &[Background],
+            ReviewDelete => &[VirtualInsert, Foreground, FontStyle],
+            Problem | Spell | Link => &[Underline],
+            Todo | SpecDialect => &[Foreground],
+            Syntax => &[Foreground, FontStyle],
+            FoldPlaceholder | NonPrintingMark => &[VirtualInsert],
+        }
+    }
+    pub fn default_priority(&self) -> u8 {
+        use DecorationLayer::*;
+        match self {
+            Syntax => SYNTAX_PRIORITY,
+            SpecDialect => DIALECT_PRIORITY,
+            FoldPlaceholder => 10,
+            NonPrintingMark => 0,
+            _ => INTERACTIVE_PRIORITY - *self as u8,
+        }
+    }
+    pub fn t0_signature(&self) -> T0OverlaySignature {
+        use DecorationLayer::*;
+        use ratatui_core::style::Modifier as M;
+        let (modifiers, insert) = match self {
+            Caret => (M::REVERSED | M::UNDERLINED, ""),
+            Selection => (M::REVERSED, ""),
+            ActiveMatch => (M::UNDERLINED | M::BOLD, ""),
+            Match | Link => (M::UNDERLINED, ""),
+            ReviewInsert => (M::empty(), "{+ +}"),
+            ReviewDelete => (M::empty(), "[- -]"),
+            FoldPlaceholder => (M::empty(), "..."),
+            NonPrintingMark => (M::REVERSED, "$"),
+            _ => (M::empty(), ""),
+        };
+        T0OverlaySignature { modifiers, insert }
+    }
+}
+#[test]
+fn distinct_overlay_signatures() {
+    use DecorationLayer::*;
+    let layers = [
+        Caret,
+        Selection,
+        ActiveMatch,
+        Match,
+        ReviewInsert,
+        ReviewDelete,
+        FoldPlaceholder,
+        NonPrintingMark,
+    ];
+    for (i, a) in layers.iter().enumerate() {
+        for b in &layers[..i] {
+            assert_ne!(a.t0_signature(), b.t0_signature(), "{a:?} {b:?}");
+        }
     }
 }

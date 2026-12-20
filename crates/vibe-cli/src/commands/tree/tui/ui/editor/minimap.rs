@@ -1,5 +1,5 @@
-//! Bounded document sampling for the editor's right margin.
 #![deny(unsafe_code)]
+//! Bounded document sampling for the editor's right margin.
 
 use super::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider};
 use crate::commands::tree::tui::theme::{Role, SyntaxToken, Theme, Tier};
@@ -134,12 +134,14 @@ pub(crate) fn build_search_marker_bins(
     let mut bins = vec![None; usize::from(height)];
     for &line in hit_lines {
         bins[bin(line)].get_or_insert(MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line,
             role: Role::Gold,
         });
     }
     if let Some(line) = active_line {
         bins[bin(line)] = Some(MarginMarker {
+            kind: crate::commands::tree::tui::ui::editor::right_margin::MarkKind::Match,
             line,
             role: Role::Selection,
         });
