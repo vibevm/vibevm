@@ -1,11 +1,17 @@
 #![deny(unsafe_code)]
-use super::list_actions::{Destination, Target};
+use super::list_actions::Target;
 use super::tests::{fixture, key, render};
 use super::tests_w2b::{deliver, harness, next, select};
 use super::*;
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyModifiers as M};
 use vibe_wt::git_client::ChangelistStore;
 
+// Measure the mutation before a separate snapshot refresh can reanchor the checkout.
+fn published(s: &CommitScreenState) -> PlaceChangelists {
+    ChangelistStore::new(s.root.as_ref().unwrap().join(".git"))
+        .read_place(&s.snapshot.as_ref().unwrap().place_id)
+        .unwrap()
+}
 fn hit(s: &mut CommitScreenState, k: K) {
     key(s, k, M::NONE);
 }
@@ -34,9 +40,11 @@ fn file_batch_and_untracked_create_and_move() {
             s.mark_paths(&["a.txt".into(), "src/auth.rs".into()], None, true);
             deliver(&mut s, next(&rx)).unwrap();
         }
+        let before = load(root).unwrap().lists.revision;
         create(&mut s);
         hit(&mut s, K::Enter);
         deliver(&mut s, next(&rx)).unwrap();
+        assert_eq!(published(&s).revision, before + 1);
         let snapshot = load(root).unwrap();
         let docs = snapshot
             .lists
@@ -70,9 +78,87 @@ fn rejects_reserved_names_and_carries_comment() {
     hit(&mut s, K::Tab);
     type_text(&mut s, "Draft");
     hit(&mut s, K::Enter);
-    assert!(
-        matches!(next(&rx).command,Command::Mutate{operation:Mutation::Move(Destination::New{comment,..},_),..} if comment=="Draft")
+    let before = load(d.path()).unwrap().lists.revision;
+    deliver(&mut s, next(&rx)).unwrap();
+    assert_eq!(published(&s).revision, before + 1);
+    deliver(&mut s, next(&rx)).unwrap();
+    let lists = &s.snapshot.as_ref().unwrap().lists;
+    let docs = lists.lists.iter().find(|l| l.name == "Docs").unwrap();
+    assert_eq!(docs.comment, "Draft");
+    assert_eq!(docs.paths, ["a.txt"]);
+    s.cursor = s
+        .rows()
+        .iter()
+        .position(|r| r.depth == 0 && r.list.as_ref() == Some(&docs.id))
+        .unwrap();
+    hit(&mut s, K::Char('s'));
+    while let Ok(job) = rx.try_recv() {
+        deliver(&mut s, job).unwrap();
+    }
+    assert_eq!(
+        s.snapshot.as_ref().unwrap().lists.active_id,
+        published(&s)
+            .lists
+            .iter()
+            .find(|l| l.name == "Docs")
+            .unwrap()
+            .id
     );
+    key(&mut s, K::Char('k'), M::CONTROL);
+    assert_eq!(s.message.text(), "Draft");
+}
+#[test]
+fn split_file_moves_only_focused_hunk_in_one_generation() {
+    use super::tests::git;
+    let d = fixture();
+    let root = d.path();
+    let path = root.join("src/auth.rs");
+    let text = |edited: bool| {
+        (1..=60)
+            .map(|i| {
+                format!(
+                    "{}line {i}\n",
+                    if edited && [12, 28, 40].contains(&i) {
+                        "*"
+                    } else {
+                        ""
+                    }
+                )
+            })
+            .collect::<String>()
+    };
+    std::fs::write(&path, text(false)).unwrap();
+    git(root, &["add", "src/auth.rs"]);
+    git(root, &["commit", "-qm", "base"]);
+    std::fs::write(&path, text(true)).unwrap();
+    let snapshot = load(root).unwrap();
+    let keys: Vec<_> = snapshot.files["src/auth.rs"]
+        .iter()
+        .map(|e| e.key.anchor.clone())
+        .collect();
+    let docs = vibe_wt::git_client::move_to_changelist(
+        root,
+        &snapshot.place_id,
+        "Docs",
+        Some(""),
+        &[],
+        &keys[2..],
+    )
+    .unwrap();
+    let (mut s, rx) = harness(root);
+    focus_change(&mut s);
+    let before = s.snapshot.as_ref().unwrap().lists.revision;
+    hit(&mut s, K::F(6));
+    hit(&mut s, K::Down);
+    hit(&mut s, K::Enter);
+    deliver(&mut s, next(&rx)).unwrap();
+    assert_eq!(published(&s).revision, before + 1);
+    deliver(&mut s, next(&rx)).unwrap();
+    let snapshot = s.snapshot.as_ref().unwrap();
+    let edits = &snapshot.files["src/auth.rs"];
+    assert_eq!(edits[0].owner, docs.target_id);
+    assert_eq!(edits[1].owner, DEFAULT_CHANGELIST_ID);
+    assert_eq!(edits[2].owner, docs.target_id);
 }
 fn focus_change(s: &mut CommitScreenState) {
     select(s, "src/auth.rs", None);
@@ -228,6 +314,8 @@ fn banner_uses_report_not_hook_stdout() {
         commit: true,
         result: Ok(Reply::CommittedExt(SelectiveCommitExtReport {
             commit_oid: Some("1234567890abcdef".into()),
+            branch: Default::default(),
+            preserved_paths: vec!["c".into()],
             previous_head_oid: None,
             backup_ref: None,
             op_id: None,

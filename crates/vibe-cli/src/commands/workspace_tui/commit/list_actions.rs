@@ -193,29 +193,29 @@ pub(super) fn apply(
     if s.place_id != place || s.mode != CommitMode::Changelists {
         return Err(refused("Refresh changelists / Обновите списки изменений"));
     }
-    let paths: Vec<_> = s
-        .lists
-        .lists
-        .iter()
-        .flat_map(|l| l.paths.iter().cloned())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let keys: Vec<_> = s
-        .files
-        .values()
-        .flatten()
-        .map(|e| e.key.anchor.clone())
-        .collect();
     let (destination, target) = match op {
         Mutation::Active(id) => {
+            let paths: Vec<_> = s
+                .lists
+                .lists
+                .iter()
+                .flat_map(|l| l.paths.iter().cloned())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let keys: Vec<_> = s
+                .files
+                .values()
+                .flatten()
+                .map(|e| e.key.anchor.clone())
+                .collect();
             return store.set_active_checked(place, &id, Some(s.lists.revision), &paths, &keys);
         }
         Mutation::Move(d, t) => (d, t),
         _ => unreachable!(),
     };
     let stale = || refused("Selection changed; refresh / Отбор устарел, обновите изменения");
-    match &target {
+    let (paths, hunks) = match target {
         Target::Files(files) => {
             let conflicts = conflict_paths(&s.repo);
             if files.is_empty()
@@ -233,9 +233,10 @@ pub(super) fn apply(
             {
                 return Err(stale());
             }
+            (files, Vec::new())
         }
         Target::Changes(changes) => {
-            for k in changes {
+            for k in &changes {
                 if !s
                     .files
                     .values()
@@ -250,28 +251,23 @@ pub(super) fn apply(
                     ));
                 }
             }
-        }
-    }
-    let id = match destination {
-        Destination::Existing(id) => id,
-        Destination::New { name, comment } => {
-            if !comment.is_empty() {
-                return Err(refused(
-                    "List comments unavailable / Комментарии списка недоступны",
-                ));
-            }
-            store.create(place, &name)?.id
-        }
-    };
-    match target {
-        Target::Files(files) => store.move_paths(place, &id, &files),
-        Target::Changes(changes) => {
-            store.reconcile_place_after_write(place, &paths, &keys)?;
-            store.move_hunks(
-                place,
-                &id,
-                &changes.into_iter().map(|k| k.anchor).collect::<Vec<_>>(),
+            (
+                Vec::new(),
+                changes.into_iter().map(|k| k.anchor).collect::<Vec<_>>(),
             )
         }
-    }
+    };
+    let (target_list, create_comment) = match &destination {
+        Destination::Existing(id) => (id.as_str(), None),
+        Destination::New { name, comment } => (name.as_str(), Some(comment.as_str())),
+    };
+    vibe_wt::git_client::move_to_changelist(
+        root,
+        place,
+        target_list,
+        create_comment,
+        &paths,
+        &hunks,
+    )
+    .map(|_| ())
 }
