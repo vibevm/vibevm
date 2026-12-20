@@ -127,14 +127,13 @@ impl FormField {
             PAGE_PADDING_TOP | PAGE_PADDING_BOTTOM => Some(0..=4),
             PAGE_SCROLL_OFF => Some(0..=10),
             PAGE_SCROLL_OFF_H => Some(0..=20),
-            PAGE_PARAGRAPH_SPACING => Some(0..=1),
+            PAGE_PARAGRAPH_SPACING => Some(0..=2),
             PAGE_CODE_WIDTH => Some(40..=200),
             _ => None,
         };
         if let Some(range) = bounds {
             return self
-                .control
-                .current_value()
+                .value()
                 .as_integer()
                 .is_some_and(|v| range.contains(&v));
         }
@@ -203,7 +202,7 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
             let meta = ctx.schema.get(key)?.clone();
             let value = field_value(ctx.prefs, key);
             let resolved = value.as_ref();
-            let control = build_control(&meta, resolved);
+            let control = appearance_control(key, &meta, resolved);
             let baseline = if key == "vibe.tree.tier" {
                 control.current_value()
             } else {
@@ -241,6 +240,40 @@ fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Opt
     }
 }
 
+fn appearance_control(key: &str, meta: &KeyMeta, resolved: Option<&toml::Value>) -> FieldControl {
+    use crate::commands::tree::tui::settings::page_prefs::*;
+    let value = resolved.or(meta.default.as_ref());
+    let (options, index) = match key {
+        PAGE_HEADING_RHYTHM => (
+            vec!["even", "by-level"],
+            usize::from(value.and_then(toml::Value::as_str) == Some("by-level")),
+        ),
+        PAGE_PARAGRAPH_SPACING => (
+            vec!["0", "1", "2"],
+            value
+                .and_then(toml::Value::as_integer)
+                .unwrap_or(1)
+                .clamp(0, 2) as usize,
+        ),
+        _ => return build_control(meta, resolved),
+    };
+    FieldControl::Selection(control::Selection::new(
+        "",
+        options.into_iter().map(str::to_owned).collect(),
+        index,
+    ))
+}
+impl FormField {
+    fn value(&self) -> toml::Value {
+        let v = self.control.current_value();
+        if self.key == "vibe.editor.page.paragraph-spacing"
+            && let Some(n) = v.as_str().and_then(|v| v.parse().ok())
+        {
+            return toml::Value::Integer(n);
+        }
+        v
+    }
+}
 const PRESET: &str = "appearance-preset";
 impl Form {
     pub(crate) fn add_preset(&mut self) {

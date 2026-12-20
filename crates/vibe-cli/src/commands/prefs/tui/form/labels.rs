@@ -34,6 +34,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         "vibe.editor.page.padding-right" => return lang.tr("Right margin", "Поле справа"),
         "vibe.editor.page.padding-top" => return lang.tr("Top margin", "Поле сверху"),
         "vibe.editor.page.padding-bottom" => return lang.tr("Bottom margin", "Поле снизу"),
+        "vibe.editor.page.heading-rhythm" => return lang.tr("Heading rhythm", "Ритм заголовков"),
         "vibe.editor.page.paragraph-spacing" => {
             return lang.tr("Paragraph spacing", "Интервал между блоками");
         }
@@ -93,7 +94,13 @@ pub(super) fn message_key(path: &str) -> &str {
 
 pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a str {
     use crate::commands::tree::tui::settings::ui_prefs::*;
-    if key == DEFAULT_MODE {
+    if key == "vibe.editor.page.heading-rhythm" {
+        match option {
+            "even" => lang.tr("Even", "Ровный"),
+            "by-level" => lang.tr("By level", "По уровням"),
+            _ => option,
+        }
+    } else if key == DEFAULT_MODE {
         super::appearance::startup(option, lang)
     } else if key == "vibe.tree.tier" {
         match option {

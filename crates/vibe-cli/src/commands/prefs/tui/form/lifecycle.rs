@@ -50,9 +50,7 @@ impl Form {
     )]
     #[must_use]
     pub fn is_modified(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|f| f.control.current_value() != f.baseline)
+        self.fields.iter().any(|f| f.value() != f.baseline)
     }
 
     /// Write every modified key to the chosen write-layer (PROP-041 §4
@@ -74,7 +72,7 @@ impl Form {
         // Validate every modified field up front (scope + value shape) so the
         // write phase cannot fail mid-way and leave a partial layer on disk.
         for field in &self.fields {
-            if field.control.current_value() == field.baseline {
+            if field.value() == field.baseline {
                 continue; // unmodified — skipped.
             }
             // #write-layer-choice — refuse a layer the key's scope forbids,
@@ -108,7 +106,7 @@ impl Form {
         // Update baselines so is_modified reads false post-apply (the form's
         // model is now the applied values — the Configurable contract).
         for field in &mut self.fields {
-            field.baseline = field.control.current_value();
+            field.baseline = field.value();
         }
         Ok(())
     }
@@ -121,7 +119,7 @@ impl Form {
         let mut changed = self
             .fields
             .iter()
-            .filter(|f| self.layer_for(&f.key) == layer && f.control.current_value() != f.baseline)
+            .filter(|f| self.layer_for(&f.key) == layer && f.value() != f.baseline)
             .peekable();
         if changed.peek().is_none() {
             return Ok(());
@@ -132,7 +130,7 @@ impl Form {
             message: err.to_string(),
         })?;
         for field in changed {
-            let current = field.control.current_value();
+            let current = field.value();
             if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
                 super::provenance_edit::remove_dotted(&mut table, &field.key);
             } else {
@@ -171,9 +169,9 @@ impl Form {
             }
             let value = super::field_value(prefs, &field.key);
             let resolved = value.as_ref();
-            field.control = super::control::build_control(&field.meta, resolved);
+            field.control = super::appearance_control(&field.key, &field.meta, resolved);
             field.baseline = if field.key == "vibe.tree.tier" {
-                field.control.current_value()
+                field.value()
             } else {
                 resolved
                     .cloned()

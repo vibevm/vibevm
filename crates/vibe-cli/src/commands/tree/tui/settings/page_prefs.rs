@@ -93,6 +93,7 @@ pub const PAGE_PADDING_RIGHT: &str = "vibe.editor.page.padding-right";
 pub const PAGE_PADDING_TOP: &str = "vibe.editor.page.padding-top";
 pub const PAGE_PADDING_BOTTOM: &str = "vibe.editor.page.padding-bottom";
 pub const PAGE_COMPACT: &str = "vibe.editor.page.compact";
+pub const PAGE_HEADING_RHYTHM: &str = "vibe.editor.page.heading-rhythm";
 pub const PAGE_PARAGRAPH_SPACING: &str = "vibe.editor.page.paragraph-spacing";
 pub const PAGE_SCROLL_OFF: &str = "vibe.editor.page.scroll-off";
 pub const PAGE_SCROLL_OFF_H: &str = "vibe.editor.page.scroll-off-horizontal";
@@ -101,7 +102,7 @@ pub const PAGE_SPECIAL_CHARS: &str = "vibe.editor.page.special-chars";
 pub const PAGE_CODE_WIDTH: &str = "vibe.editor.page.code-width";
 
 /// Every page key, in Settings order.
-pub const PAGE_KEYS: [&str; 14] = [
+pub const PAGE_KEYS: [&str; 15] = [
     PAGE_SHEET_LEFT_OFFSET,
     PAGE_SHEET_RIGHT_OFFSET,
     PAGE_SIZE_LOCK,
@@ -111,6 +112,7 @@ pub const PAGE_KEYS: [&str; 14] = [
     PAGE_PADDING_BOTTOM,
     PAGE_COMPACT,
     PAGE_PARAGRAPH_SPACING,
+    PAGE_HEADING_RHYTHM,
     PAGE_SCROLL_OFF,
     PAGE_SCROLL_OFF_H,
     PAGE_SOFT_WRAP,
@@ -148,6 +150,13 @@ impl SpecialChars {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HeadingRhythm {
+    #[default]
+    Even,
+    ByLevel,
+}
+
 /// The resolved page preferences. `compact` wins over padding and spacing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PagePrefs {
@@ -160,6 +169,7 @@ pub struct PagePrefs {
     pub size_lock: bool,
     pub shell: ShellAppearancePrefs,
     pub compact: bool,
+    pub heading_rhythm: HeadingRhythm,
     pub paragraph_spacing: u16,
     pub scroll_off: u16,
     pub scroll_off_h: u16,
@@ -181,6 +191,7 @@ impl Default for PagePrefs {
             shell: Default::default(),
             compact: false,
             paragraph_spacing: 1,
+            heading_rhythm: HeadingRhythm::Even,
             scroll_off: 3,
             scroll_off_h: 8,
             soft_wrap: true,
@@ -246,7 +257,11 @@ pub fn read_page_prefs(prefs: &ResolvedPrefs) -> PagePrefs {
         padding_top: int(PAGE_PADDING_TOP, d.padding_top, 4),
         padding_bottom: int(PAGE_PADDING_BOTTOM, d.padding_bottom, 4),
         compact: flag(PAGE_COMPACT, d.compact),
-        paragraph_spacing: int(PAGE_PARAGRAPH_SPACING, d.paragraph_spacing, 1),
+        paragraph_spacing: int(PAGE_PARAGRAPH_SPACING, d.paragraph_spacing, 2),
+        heading_rhythm: match prefs.get(PAGE_HEADING_RHYTHM).and_then(toml::Value::as_str) {
+            Some("by-level") => HeadingRhythm::ByLevel,
+            _ => HeadingRhythm::Even,
+        },
         scroll_off: int(PAGE_SCROLL_OFF, d.scroll_off, 10),
         scroll_off_h: int(PAGE_SCROLL_OFF_H, d.scroll_off_h, 20),
         soft_wrap: flag(PAGE_SOFT_WRAP, d.soft_wrap),
@@ -316,7 +331,13 @@ pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
             PAGE_PARAGRAPH_SPACING,
             KeyType::Int,
             int(d.paragraph_spacing),
-            "Rows between paragraphs (0..1) / Интервал между блоками (0..1)",
+            "Rows between paragraphs (0..2) / Интервал между блоками (0..2)",
+        ),
+        (
+            PAGE_HEADING_RHYTHM,
+            KeyType::String,
+            "even".into(),
+            "Heading rhythm / Ритм заголовков",
         ),
         (
             PAGE_SCROLL_OFF,
@@ -415,5 +436,5 @@ fn presets_round_trip_and_custom_is_derived() {
     }
     p.ribbon = RibbonMode::Hidden;
     assert_eq!(AppearancePreset::from_shell_prefs(&p), Custom);
-    assert_eq!(PAGE_KEYS.len(), 14);
+    assert_eq!(PAGE_KEYS.len(), 15);
 }
