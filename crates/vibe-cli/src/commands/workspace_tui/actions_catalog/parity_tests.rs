@@ -319,6 +319,8 @@ fn intentional_shadows_distinguish_scope_conflicts_from_focus_guards() {
         ("vibe.repos.packages", "import", "i", &[][..]),
         ("vibe.repos.menu", "share", "s", &[]),
         ("core", "search", "F1", &[]),
+        ("core", "commit", "Ctrl+K", &["commit", "editor.markdown"]),
+        ("core", "subshell", "Ctrl+O", &["editor.markdown"]),
         ("core", "containing", "Alt+W", &["editor.shell"]),
         ("core", "screen.log", "Alt+4", &["editor.markdown"]),
         (

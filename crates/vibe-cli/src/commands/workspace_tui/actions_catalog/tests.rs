@@ -131,3 +131,48 @@ fn exact_protected_actions() {
         .collect();
     assert_eq!(protected, PROTECTED.into_iter().collect());
 }
+
+#[test]
+fn editor_reservations_are_free() {
+    let b = WorkspaceActionBundle::build();
+    for &(key, owner) in editor_shell::RESERVED_EDITOR_SHELL_CHORDS {
+        let chord = parse_chord(key).unwrap();
+        for addr in &b.order {
+            if matches!(
+                addr.group(),
+                "core" | "vibe.editor.shell" | "vibe.editor" | "vibe.markdown.editor"
+            ) {
+                assert!(
+                    !b.keymap
+                        .bindings_for(addr)
+                        .iter()
+                        .any(|binding| binding.chord == chord),
+                    "{addr} claims {key} reserved for {owner}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn innermost_scope_wins_with_fallback() {
+    let scopes = [
+        "vibe.editor.code_injection",
+        "vibe.markdown.editor",
+        "vibe.editor.shell",
+    ];
+    let mut map = Keymap::new();
+    let chord = parse_chord("Tab").unwrap();
+    for group in scopes.into_iter().rev() {
+        let addr = ActionAddr::new(group, "indent").unwrap();
+        map.bind(
+            chord.clone(),
+            addr.clone(),
+            Default::default(),
+            BUILTIN_DEFAULT_WEIGHT,
+        );
+        let resolved =
+            dispatch::resolve_scope_chain(&scopes, |id| map.resolve(&chord, |a| a.group() == id));
+        assert!(matches!(resolved, vibe_actions::Match::Found(found, _) if found == addr));
+    }
+}

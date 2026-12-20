@@ -1,8 +1,21 @@
 #![deny(unsafe_code)]
 use super::*;
 
+pub const RESERVED_EDITOR_SHELL_CHORDS: &[(&str, &str)] = &[
+    ("Alt+M", "editor.bookmark.toggle"),
+    ("Ctrl+F11", "editor.bookmark.named"),
+    ("Shift+F11", "editor.bookmark.list"),
+    ("Alt+B", "editor.review.blame"),
+    ("Ctrl+Alt+Z", "editor.review.reject"),
+];
+
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_EDITOR_SHELL,"vibe.editor.shell";
+        "goto.open", "Go to...", "Перейти…", "F5", Safe;
+        "goto.next", "Next in list", "Следующее в списке", "Alt+PageDown", Safe;
+        "goto.prev", "Previous in list", "Предыдущее в списке", "Alt+PageUp", Safe;
+        "markup.less", "Less markup", "Разметка меньше", "Alt+-", Safe;
+        "markup.more", "More markup", "Разметка больше", "Alt+=", Safe;
         "toggle.wrap", "Toggle word wrap", "Перенос по словам", "Alt+Z,Shift+F5", Safe;
         "toggle.fit", "Fit to window", "По ширине окна", "Alt+U", Safe;
         "toggle.marks", "Formatting marks", "Непечатаемые знаки", "Alt+8,Shift+F8", Safe;
@@ -25,13 +38,13 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "file.stats", "Statistics", "Статистика", "", Safe;
         "open.appearance", "Appearance settings", "Оформление…", "", Safe;
         "width.focus", "Focus width", "Ширина для чтения", "", Safe;
-        "layout.symmetric", "Symmetric layout", "Симметричный макет", "", Safe;
+        "layout.symmetric", "Symmetric layout", "Симметрично", "", Safe;
         "margins.menu", "Margins", "Поля", "", Safe;
-        "margins.dialog", "Custom margins", "Настроить поля", "", Safe;
+        "margins.dialog", "Custom margins", "Поля…", "", Safe;
         "spacing.menu", "Block spacing", "Интервал между блоками", "", Safe;
         "toggle.compact", "Compact layout", "Компактный вид", "", Safe;
-        "layout.save.default", "Save layout as default", "Сохранить макет по умолчанию", "", Safe;
-        "layout.reset.doc", "Reset document layout", "Сбросить макет документа", "", Safe;
+        "layout.save.default", "Save layout as default", "Сделать по умолчанию", "", Safe;
+        "layout.reset.doc", "Reset document layout", "Сбросить для документа", "", Safe;
     }
     for (group, old, target) in [
         ("vibe.editor", "toggle.wrap", "toggle.wrap"),

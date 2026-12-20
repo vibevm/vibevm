@@ -7,6 +7,12 @@ use std::collections::BTreeMap;
 // aliases separated by commas and successive strokes separated by a space.
 // The unbound marker denotes an action available only through the menu.
 const ROUTES: &str = r#"
+[editor.shell vibe.editor.shell]
+goto.open F5
+goto.next Alt+PageDown
+goto.prev Alt+PageUp
+markup.less Alt+-
+markup.more Alt+=
 [everywhere core]
 cycle 1,Alt+1
 return Alt+Backspace

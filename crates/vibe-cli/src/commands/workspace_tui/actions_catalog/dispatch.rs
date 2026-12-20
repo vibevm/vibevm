@@ -106,6 +106,30 @@ impl WorkspaceApp {
     }
 }
 
+/// Resolve inner scopes first, including incomplete multi-stroke bindings.
+pub(crate) fn resolve_scope_chain(
+    scopes: &[&str],
+    mut resolve: impl FnMut(&str) -> Match,
+) -> Match {
+    scopes
+        .iter()
+        .map(|scope| resolve(scope))
+        .find(|m| *m != Match::NoMatch)
+        .unwrap_or(Match::NoMatch)
+}
+
+pub(crate) fn scope_chain_for<'a>(scope: &'a &str) -> &'a [&'a str] {
+    static SOURCE: LazyLock<[&str; 2]> =
+        LazyLock::new(|| [SCOPE_SOURCE_EDITOR.id, SCOPE_EDITOR_SHELL.id]);
+    static MARKDOWN: LazyLock<[&str; 2]> =
+        LazyLock::new(|| [SCOPE_MARKDOWN_EDITOR.id, SCOPE_EDITOR_SHELL.id]);
+    match *scope {
+        id if id == SCOPE_SOURCE_EDITOR.id => SOURCE.as_slice(),
+        id if id == SCOPE_MARKDOWN_EDITOR.id => MARKDOWN.as_slice(),
+        _ => std::slice::from_ref(scope),
+    }
+}
+
 // Text insertion is deliberately not a shortcut. Keep it literal even when
 // a command character in another layout would map to a Latin letter.
 pub(in crate::commands::workspace_tui) fn editor_action(
@@ -125,12 +149,14 @@ pub(in crate::commands::workspace_tui) fn editor_action_for(
     });
     event.kind = KeyEventKind::Press;
     let key = command_key(event)?;
-    let local = map.resolve(&[key], |a| a.group() == "vibe.editor");
-    let resolved = if local == Match::NoMatch {
-        map.resolve(&[key], |a| a.group() == "vibe.editor.shell")
-    } else {
-        local
-    };
+    let resolved = resolve_scope_chain(scope_chain_for(&SCOPE_SOURCE_EDITOR.id), |scope| {
+        let group = match scope {
+            id if id == SCOPE_SOURCE_EDITOR.id => "vibe.editor",
+            id if id == SCOPE_EDITOR_SHELL.id => "vibe.editor.shell",
+            _ => return Match::NoMatch,
+        };
+        map.resolve(&[key], |a| a.group() == group)
+    });
     let Match::Found(addr, _) = resolved else {
         return None;
     };
@@ -179,23 +205,16 @@ impl WorkspaceApp {
         let Some(key) = command_key(*k) else {
             return Some(event.clone());
         };
+        let scopes = scope_chain_for(&scope);
         let resolve = |map: &Keymap| {
-            let in_scope = |id: &str| {
+            resolve_scope_chain(scopes, |id| {
                 map.resolve(&[key], |a| {
                     self.actions
                         .registry
                         .get(a)
                         .is_some_and(|a| a.scope().id == id)
                 })
-            };
-            let local = in_scope(scope);
-            if local == Match::NoMatch
-                && [SCOPE_SOURCE_EDITOR.id, SCOPE_MARKDOWN_EDITOR.id].contains(&scope)
-            {
-                in_scope(SCOPE_EDITOR_SHELL.id)
-            } else {
-                local
-            }
+            })
         };
         let old = resolve(&self.actions.keymap);
         let new = resolve(self.user_keymap.effective_keymap());

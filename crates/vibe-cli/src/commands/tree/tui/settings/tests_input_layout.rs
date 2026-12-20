@@ -252,8 +252,9 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
     }
     assert_eq!(probe.observations.len(), 15);
     for chord in &PROBE_CHORDS[15..] {
-        let (mods, key) = chord.rsplit_once('+').unwrap();
+        let (mods, key) = chord.rsplit_once('+').unwrap_or(("", *chord));
         let m = match mods {
+            "" => KeyModifiers::NONE,
             "Alt" => KeyModifiers::ALT,
             "Ctrl" => KeyModifiers::CONTROL,
             "Shift" => KeyModifiers::SHIFT,
@@ -268,6 +269,9 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
             "Right" => KeyCode::Right,
             "F5" => KeyCode::F(5),
             "F9" => KeyCode::F(9),
+            "F11" => KeyCode::F(11),
+            "PageUp" => KeyCode::PageUp,
+            "PageDown" => KeyCode::PageDown,
             _ => KeyCode::Char(key.chars().next().unwrap().to_ascii_lowercase()),
         };
         probe.record(KeyEvent::new(k, m), None);

@@ -16,8 +16,8 @@ pub(super) mod user_keymap;
 #[cfg(test)]
 mod user_keymap_tests;
 pub use context::WorkspaceActionCtx;
-pub(crate) use dispatch::surface_keymap;
 pub(super) use dispatch::{editor_action, editor_action_for};
+pub(crate) use dispatch::{scope_chain_for, surface_keymap};
 
 #[cfg(test)]
 mod tests;
@@ -218,6 +218,14 @@ impl WorkspaceActionBundle {
             ("core", "search") | ("vibe.prefs", "search") => (
                 "F1 replaces local Tree and Settings search",
                 "F1 заменяет поиск дерева и настроек",
+            ),
+            ("core", "commit") | ("vibe.commit", "message") | ("vibe.markdown.editor", "link") => (
+                "Ctrl+K inserts a Markdown link instead of opening Commit",
+                "В Markdown Ctrl+K вставляет ссылку вместо открытия коммита",
+            ),
+            ("core", "subshell" | "picker") | ("vibe.markdown.editor", "spoiler") => (
+                "Ctrl+O marks a Markdown spoiler instead of opening the shell or picker",
+                "В Markdown Ctrl+O ставит спойлер вместо открытия оболочки или выбора",
             ),
             ("core", "containing") => (
                 "In editors Alt+W opens View",

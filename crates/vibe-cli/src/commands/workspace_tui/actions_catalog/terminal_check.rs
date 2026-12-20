@@ -58,9 +58,23 @@ pub(in crate::commands::workspace_tui) fn check_terminal_deliverability(
         if probe.is_some_and(|p| p.received(name)) {
             return Deliverable;
         }
+        let (reason_en, reason_ru) = match name {
+            "Ctrl+F11" | "Shift+F11" => (
+                "Without modifiers F11 toggles full screen. Use F9 for bookmarks.",
+                "Без модификатора F11 меняет режим экрана. Закладки — через F9.",
+            ),
+            "Alt+-" | "Alt+=" => (
+                "Use F9: macOS types – or ≠ unless Option acts as Alt.",
+                "Нажмите F9: без «Option как Alt» macOS вводит – или ≠.",
+            ),
+            _ => (
+                "This terminal may not send this shortcut distinctly.",
+                "Терминал может не различать это сочетание.",
+            ),
+        };
         return Unreliable {
-            reason_en: "This terminal may not send this shortcut distinctly.",
-            reason_ru: "Терминал может не различать это сочетание.",
+            reason_en,
+            reason_ru,
             probe_chord: Some(name),
         };
     }
@@ -131,7 +145,7 @@ mod tests {
 
     #[test]
     fn ordinary_keys_need_no_probe() {
-        for name in ["Ctrl+K", "Alt+Y", "F2", "F5", "Shift+F4", "q", "!"] {
+        for name in ["Ctrl+K", "Alt+Y", "F2", "Shift+F4", "q", "!"] {
             let result = check_terminal_deliverability(stroke(name), None);
             assert_eq!(result, Deliverable, "{name}");
             for lang in [UiLang::En, UiLang::Ru] {
@@ -187,6 +201,15 @@ mod tests {
             (Code::Char('w'), Mods::ALT),
             (Code::Char('j'), Mods::ALT),
             (Code::Char('k'), Mods::ALT),
+            (Code::Char('r'), Mods::ALT),
+            (Code::F(5), Mods::NONE),
+            (Code::PageDown, Mods::ALT),
+            (Code::PageUp, Mods::ALT),
+            (Code::Char('m'), Mods::ALT),
+            (Code::F(11), Mods::CONTROL),
+            (Code::F(11), Mods::SHIFT),
+            (Code::Char('-'), Mods::ALT),
+            (Code::Char('='), Mods::ALT),
         ];
         assert_eq!(events.len(), PROBE_CHORDS.len());
         for (name, (code, mods)) in PROBE_CHORDS.into_iter().zip(events) {
@@ -205,6 +228,21 @@ mod tests {
                     check_terminal_deliverability(stroke(other), Some(&probe)),
                     Some(other),
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn lost_modifiers_and_option_symbols_do_not_confirm_shortcuts() {
+        let mut probe = TerminalKeyProbe::new();
+        for code in [Code::F(11), Code::Char('–'), Code::Char('≠')] {
+            probe.record(KeyEvent::new(code, Mods::NONE), None);
+        }
+        for name in ["Ctrl+F11", "Shift+F11", "Alt+-", "Alt+="] {
+            let result = check_terminal_deliverability(stroke(name), Some(&probe));
+            assert_warning(result, Some(name));
+            for lang in [UiLang::En, UiLang::Ru] {
+                assert!(result.warning_line(lang).contains("F9"));
             }
         }
     }

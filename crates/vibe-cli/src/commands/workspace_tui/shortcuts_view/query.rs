@@ -63,11 +63,11 @@ impl ShortcutsView {
             host,
             ..Default::default()
         };
+        let scopes = super::super::actions_catalog::scope_chain_for(&active);
         for addr in &bundle.order {
             let a = bundle.registry.get(addr).expect("registered action");
             let scope_id = a.scope().id;
-            let current = scope_id == active
-                || (editor.is_some() && scope_id == SCOPE_EDITOR_SHELL.id)
+            let current = scopes.contains(&scope_id)
                 || (editor.is_none() && screen_for_scope(scope_id) == Some(screen));
             let group = if current {
                 0
@@ -92,7 +92,7 @@ impl ShortcutsView {
                     .is_none_or(|c| !c.is_selector || a.capability() == Capability::Safe);
             // A dialog's key can mean something entirely different on its parent screen.
             let needs_pane = current
-                && scope_id != active
+                && !scopes.contains(&scope_id)
                 && !(diff && scope_id == "commit.diff")
                 && !matches!(scope_id, "settings.keyboard" | "commit.tree_diff");
             let disabled =

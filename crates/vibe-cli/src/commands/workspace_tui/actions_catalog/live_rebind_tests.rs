@@ -308,15 +308,15 @@ fn editor_zen_bindings_and_fallback() {
         fs::write(&path, "hello").unwrap();
         assert!(app.install_editor(ws::files_bridge::Origin::Files, path, None, md, false));
         let action = format!("{group}/toggle.zen");
-        load(&mut app, &[(&action, "Alt+M")]);
+        load(&mut app, &[(&action, "Alt+Y")]);
         send(&mut app, "F12");
         assert!(!app.editor_zen());
-        send(&mut app, "Alt+M");
+        send(&mut app, "Alt+Y");
         assert!(app.editor_zen());
-        assert!(draw(&mut app).contains("Esc or Alt+M"));
+        assert!(draw(&mut app).contains("Esc or Alt+Y"));
         send(&mut app, "Esc");
         app.user_keymap.unbind_all(&app.actions, &addr).unwrap();
-        for k in ["F12", "Alt+M"] {
+        for k in ["F12", "Alt+Y"] {
             send(&mut app, k);
             assert!(!app.editor_zen());
         }
@@ -387,5 +387,19 @@ fn editor_zen_deadline_geometry_and_escape_stack() {
             send(&mut app, "Esc");
             assert!(!app.file_edit_open());
         }
+    }
+}
+
+#[test]
+fn f4_keeps_both_editors_open_on_the_same_screen() {
+    for md in [false, true] {
+        let (_dir, mut app) = fixture(Screen::Files);
+        let path = app.root.join(if md { "notes.md" } else { "notes.txt" });
+        fs::write(&path, "hello").unwrap();
+        assert!(app.install_editor(ws::files_bridge::Origin::Files, path, None, md, false));
+        assert_eq!(app.header_target(None, Some("next")), None);
+        send(&mut app, "F4");
+        assert_eq!(app.active, Screen::Files);
+        assert!(app.file_edit_open());
     }
 }

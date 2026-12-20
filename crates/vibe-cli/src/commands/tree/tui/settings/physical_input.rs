@@ -124,7 +124,7 @@ pub fn resolve_shift_digit_layer1(hint: Option<PhysicalKeyHint>) -> Option<u8> {
         .filter(|d| hint.shifted && (1..=3).contains(d))
 }
 
-pub const PROBE_CHORDS: [&str; 43] = [
+pub const PROBE_CHORDS: [&str; 52] = [
     "Shift+1",
     "Shift+2",
     "Shift+3",
@@ -168,6 +168,15 @@ pub const PROBE_CHORDS: [&str; 43] = [
     "Alt+W",
     "Alt+J",
     "Alt+K",
+    "Alt+R",
+    "F5",
+    "Alt+PageDown",
+    "Alt+PageUp",
+    "Alt+M",
+    "Ctrl+F11",
+    "Shift+F11",
+    "Alt+-",
+    "Alt+=",
 ];
 
 // The settings checklist and the shortcut warning must recognize the same strokes.

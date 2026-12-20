@@ -26,6 +26,7 @@ pub(super) fn draw_live(
     let extra = contribution.keybar_slots();
     let mut keys = vec![
         (2, lang.tr("Save", "Сохранить")),
+        (5, lang.tr("Go to", "Перейти")),
         (7, lang.tr("Find", "Поиск")),
         (9, lang.tr("Ribbon", "Лента")),
         (10, lang.tr("Close", "Закрыть")),
@@ -38,11 +39,13 @@ pub(super) fn draw_live(
             keys.push((number, &slot.label));
         }
     }
+    keys.sort_unstable_by_key(|&(number, _)| number);
     let slots: Vec<_> = keys
         .iter()
         .map(|(n, text)| {
             let id = match n {
                 2 => "save",
+                5 => "goto.open",
                 7 => "find",
                 10 => "close",
                 9 => "ribbon",

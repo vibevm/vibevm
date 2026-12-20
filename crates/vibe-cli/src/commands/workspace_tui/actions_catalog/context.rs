@@ -124,10 +124,12 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
         };
     }
     if scope.starts_with("editor.") {
-        return if (scope == SCOPE_EDITOR_SHELL.id && editor)
-            || (scope == SCOPE_SOURCE_EDITOR.id && c.in_source_editor)
-            || (scope == SCOPE_MARKDOWN_EDITOR.id && c.in_markdown_editor)
-        {
+        let active = if c.in_source_editor {
+            SCOPE_SOURCE_EDITOR.id
+        } else {
+            SCOPE_MARKDOWN_EDITOR.id
+        };
+        return if editor && scope_chain_for(&active).contains(&scope) {
             Enablement::enabled()
         } else {
             disabled(
