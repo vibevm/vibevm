@@ -85,6 +85,7 @@ impl PlaceChangelists {
                     .filter(|(k, _)| k.base == key.base && overlap(k, key));
                 match (candidates.next(), candidates.next()) {
                     (Some((_, i)), None) => *i,
+                    (Some((_, i)), Some((_, j))) if i == j && candidates.all(|(_, n)| n == i) => *i,
                     (None, None) if old.iter().all(|(k, _)| k.base == key.base) => active,
                     _ => {
                         self.notices.push(format!(

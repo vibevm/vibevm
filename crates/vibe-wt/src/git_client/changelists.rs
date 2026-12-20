@@ -189,6 +189,53 @@ impl ChangelistStore {
             Ok(())
         })
     }
+    /// Change only the selection, rejecting stale UI snapshots.
+    pub fn set_selection_checked(
+        &self,
+        place_id: &str,
+        expected_revision: u64,
+        selection: Selection,
+    ) -> WtResult<u64> {
+        self.change(|d| {
+            let p = d.places.get(place_id).cloned().unwrap_or_default();
+            if p.revision != expected_revision {
+                return Err(invalid("stale changelist revision"));
+            }
+            if p.selection == selection {
+                return Ok(p.revision);
+            }
+            d.places.entry(place_id.into()).or_default().selection = selection;
+            expected_revision
+                .checked_add(1)
+                .ok_or_else(|| invalid("place revision exhausted"))
+        })
+    }
+    pub(super) fn publish_projection(
+        &self,
+        id: &str,
+        root: &Path,
+        before: &PlaceChangelists,
+        mut place: PlaceChangelists,
+    ) -> WtResult<PlaceChangelists> {
+        self.change(|d| {
+            let key = super::place_id::legacy_place_key(d.places.keys(), id, root)?
+                .unwrap_or_else(|| id.into());
+            if d.places.get(&key).cloned().unwrap_or_default() != *before {
+                return Err(invalid("stale changelist revision"));
+            }
+            if &place != before || key != id {
+                d.places.remove(&key);
+                if key == id || place.revision == 0 {
+                    place.revision = place
+                        .revision
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("place revision exhausted"))?;
+                }
+                d.places.insert(id.into(), place.clone());
+            }
+            Ok(place)
+        })
+    }
     /// Capture a custom layout, omitting implicit default state.
     /// ```
     /// let _ = vibe_wt::git_client::ChangelistStore::snapshot_place;

@@ -222,6 +222,7 @@ impl PendingPullOp {
             return Err(invalid("pull result not proven"));
         }
         refresh(r)?;
+        super::reanchor::refresh_checkout(&self.worktree_path)?;
         if !recorded {
             let strategy = match self.mode {
                 PullMode::Merge => "merge",

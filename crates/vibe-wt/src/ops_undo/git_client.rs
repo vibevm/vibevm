@@ -24,7 +24,11 @@ pub(super) fn undo_git_client(
         {
             return Err(err("wrong history undo context"));
         }
-        return undo_history(repo, p, e, payload, lock, dry);
+        undo_history(repo, p, e, payload, lock, dry)?;
+        if !dry {
+            crate::git_client::reanchor::refresh_checkout(p)?;
+        }
+        return Ok(());
     }
     if let GitClientUndoPayload::TagCreate { worktree_path, .. }
     | GitClientUndoPayload::TagDelete { worktree_path, .. } = payload
@@ -52,6 +56,9 @@ pub(super) fn undo_git_client(
             worktree_path,
             dry,
         )?;
+        if !dry {
+            crate::git_client::reanchor::refresh_checkout(worktree_path)?;
+        }
         return Ok(());
     }
     let GitClientUndoPayload::Commit {
@@ -141,7 +148,7 @@ pub(super) fn undo_git_client(
         })?;
         return Err(error);
     }
-    Ok(())
+    crate::git_client::reanchor::refresh_checkout(worktree_path)
 }
 fn undo_tag(
     repo: &RepoContext,

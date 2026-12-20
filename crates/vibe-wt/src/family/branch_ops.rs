@@ -293,7 +293,10 @@ pub fn record_in_place_switch(
         finish(d)?;
         Ok((place, before, after))
     })
-    .map(|(r, _)| r)
+    .and_then(|(r, _)| {
+        crate::git_client::reanchor::refresh_checkout(path)?;
+        Ok(r)
+    })
 }
 /// Restore independent records and rewrite inverse rename edges field by field.
 /// ```

@@ -215,6 +215,7 @@ impl Snapshot {
                 );
             }
         }
+        crate::git_client::reanchor::refresh_checkout(child)?;
         Ok(copied_dirty)
     }
     pub(crate) fn verify(&self) -> WtResult<()> {
