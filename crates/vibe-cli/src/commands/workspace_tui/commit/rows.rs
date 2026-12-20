@@ -4,6 +4,20 @@ specmark::scope!(
 );
 use super::*;
 impl CommitScreenState {
+    pub(super) fn list_slot(&self, id: &str) -> Option<u8> {
+        let s = self.snapshot.as_ref()?;
+        let (n, l) = s.lists.lists.iter().enumerate().find(|(_, l)| l.id == id)?;
+        Some(l.color_slot.unwrap_or((n % 6 + 1) as u8).clamp(1, 6))
+    }
+    pub(super) fn inactive_edit(&self, id: &str) -> bool {
+        self.snapshot.as_ref().is_some_and(|s| {
+            id != s.lists.active_id
+                && s.files
+                    .values()
+                    .flatten()
+                    .any(|e| e.owner == id && e.edited_while_inactive)
+        })
+    }
     pub(super) fn build_rows(&self) -> Vec<Row> {
         let Some(s) = &self.snapshot else {
             return vec![];

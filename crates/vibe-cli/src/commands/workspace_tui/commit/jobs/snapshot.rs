@@ -29,6 +29,14 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
         let mut lists = store.checkout_place(&place_id, &repo.worktree_root, false)?;
         // An implicit Default-only preview needs no ownership write: new
         // changes already project to Default, including after commit undo.
+        // Reanchoring publishes the refreshed baseline before file_changes runs.
+        // Keep the previous anchors long enough to recognize an inactive edit.
+        let prior: std::collections::HashSet<_> = lists
+            .anchors
+            .iter()
+            .map(|a| a.key.clone())
+            .chain(lists.lists.iter().flat_map(|l| l.hunks.iter().cloned()))
+            .collect();
         let moved = lists.base_head.is_some() && lists.base_head != repo.head_oid;
         let assigned = lists.lists.len() > 1
             && (!lists.anchors.is_empty()
@@ -45,7 +53,8 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
                 vibe_wt::git_client::reanchor_place(&repo.worktree_root, &store, &place_id)?.place;
         }
         let mode = super::super::staging::mode(&context.git_common_dir)?;
-        for list in &mut lists.lists {
+        for (n, list) in lists.lists.iter_mut().enumerate() {
+            list.color_slot.get_or_insert((n % 6 + 1) as u8);
             list.paths = list.owned_paths().into_iter().collect();
         }
         let conflicts = conflict_paths(&repo);
@@ -63,11 +72,20 @@ pub(crate) fn load(root: &Path) -> WtResult<Snapshot> {
             })
             .map(|e| e.rel_path.clone())
             .collect();
-        let files = if mode == super::super::CommitMode::Changelists {
+        let mut files = if mode == super::super::CommitMode::Changelists {
             super::super::anchors::project(&repo, &place_id, &mut lists, &live)?
         } else {
             Default::default()
         };
+        if !moved && !prior.is_empty() {
+            let anchored: std::collections::HashSet<_> =
+                prior.iter().map(|k| k.path.as_slice()).collect();
+            for edit in files.values_mut().flatten() {
+                edit.edited_while_inactive |= edit.owner != lists.active_id
+                    && anchored.contains(edit.key.anchor.path.as_slice())
+                    && !prior.contains(&edit.key.anchor);
+            }
+        }
         if mode == super::super::CommitMode::Changelists {
             live.extend(
                 repo.changes

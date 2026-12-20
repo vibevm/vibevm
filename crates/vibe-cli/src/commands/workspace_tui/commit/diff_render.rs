@@ -94,7 +94,26 @@ impl CommitScreenState {
                     clean_text(list.display_name(lang == UiLang::Ru))
                 );
             }
+            let slot = self
+                .diff_key
+                .as_ref()
+                .and_then(|k| k.list.as_deref())
+                .and_then(|id| self.list_slot(id));
+            if let Some(n) = slot {
+                label = format!("[{n}] {label}");
+            }
             buf.set_stringn(area.x, area.y, label, area.width as usize, theme.dim());
+            if let Some(n) = slot
+                && theme.tier() != Tier::T0
+            {
+                buf.set_stringn(
+                    area.x,
+                    area.y,
+                    format!("[{n}]"),
+                    area.width as usize,
+                    theme.changelist_style(n, false),
+                );
+            }
             area.y += 1;
             area.height -= 1;
         }

@@ -15,6 +15,7 @@ pub(super) struct Edit {
     pub owner: String,
     pub key: SelectionKey,
     pub staged: bool,
+    pub edited_while_inactive: bool,
 }
 pub(super) type Files = BTreeMap<String, Vec<Edit>>;
 fn stale() -> WtError {
@@ -55,6 +56,7 @@ pub(super) fn project(
                     source_digest,
                     lines: vec![],
                 },
+                edited_while_inactive: h.edited_while_inactive,
                 staged: h.stage == ChangeStage::Staged,
             });
         }

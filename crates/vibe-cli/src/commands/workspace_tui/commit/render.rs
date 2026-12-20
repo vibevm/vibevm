@@ -166,7 +166,7 @@ impl CommitScreenState {
         if self.focus == CommitFocus::Diff
             && let Some(n) = &self.notice
         {
-            Paragraph::new(clean_text(n))
+            Paragraph::new(clean_text(&self.status_notice(n, lang)))
                 .style(theme.text())
                 .render(areas[3], buf);
             return;

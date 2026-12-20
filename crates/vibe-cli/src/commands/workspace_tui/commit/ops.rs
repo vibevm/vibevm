@@ -370,16 +370,9 @@ impl CommitScreenState {
                     self.session_messages.insert(0, message);
                 }
                 self.session_messages.truncate(20);
-                self.notice = Some(format!(
-                    "{} {}",
-                    report
-                        .commit_oid
-                        .unwrap_or_default()
-                        .chars()
-                        .take(12)
-                        .collect::<String>(),
-                    report.hook_output.lines().next().unwrap_or_default()
-                ));
+                let banner = CommitBanner::from_report(&report);
+                self.notice = Some(banner.text(UiLang::En));
+                self.commit_banner = Some(banner);
                 self.amend = false;
                 self.amend_preview = None;
                 self.message = Default::default();

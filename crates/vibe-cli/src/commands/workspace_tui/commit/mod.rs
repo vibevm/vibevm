@@ -3,7 +3,9 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
+mod banner;
 mod bindings;
+use banner::CommitBanner;
 pub(crate) mod conflict_resolver;
 mod conflict_whole;
 mod context;
@@ -163,6 +165,7 @@ pub(crate) struct CommitScreenState {
     session_messages: Vec<String>,
     submitted_message: Option<String>,
     notice: Option<String>,
+    commit_banner: Option<CommitBanner>,
     worker: Option<CommitWorker>,
     pending: Option<Job>,
     pending_save: Option<Job>,
@@ -271,6 +274,9 @@ impl CommitScreenState {
         }
         if self.root.as_ref() != Some(&root) {
             self.reset_remote();
+            if self.commit_banner.take().is_some() {
+                self.notice = None;
+            }
             self.commit_button = 0;
             self.amend_req_id = self.amend_req_id.wrapping_add(1);
             self.undo_req_id = self.undo_req_id.wrapping_add(1);

@@ -172,13 +172,31 @@ impl CommitScreenState {
                     )
                 },
             );
-            let prefix = format!("{}{} {} {}", "  ".repeat(row.depth), check, mark, kind);
+            let header = row.list.as_deref().filter(|_| row.depth == 0);
+            let slot = header.and_then(|id| self.list_slot(id));
+            let digit = slot.map_or_else(String::new, |n| format!("[{n}] "));
+            let prefix = format!(
+                "{digit}{}{} {} {}",
+                "  ".repeat(row.depth),
+                check,
+                mark,
+                kind
+            );
             let active = if active {
                 lang.tr(" · active", " · активный")
             } else {
                 ""
             };
-            let mut suffix = format!("{active}{count}");
+            let edited = header.is_some_and(|id| self.inactive_edit(id));
+            let mut suffix = if edited {
+                lang.tr(
+                    " · edited in inactive list",
+                    " · правка в неактивном списке",
+                )
+                .into()
+            } else {
+                format!("{active}{count}")
+            };
             if row.category == 8
                 && self.snapshot.as_ref().is_some_and(|s| {
                     s.repo
@@ -225,7 +243,8 @@ impl CommitScreenState {
             );
             let width = row_area.width as usize;
             let base = format!("{prefix}{name}");
-            if !count.is_empty() && Line::raw(format!("{base}{suffix}")).width() > width {
+            if !edited && !count.is_empty() && Line::raw(format!("{base}{suffix}")).width() > width
+            {
                 suffix = count;
             }
             let suffix = display(&suffix, theme.tier());
@@ -245,6 +264,10 @@ impl CommitScreenState {
                 CursorState::Active => SystemStyle(theme).active(),
                 CursorState::Inactive => SystemStyle(theme).inactive(),
                 _ => theme.text(),
+            };
+            let style = match slot {
+                Some(n) if theme.tier() != Tier::T0 => style.fg(theme.changelist_color(n)),
+                _ => style,
             };
             buf.set_stringn(row_area.x, row_area.y, label, width, style);
             if !kind.is_empty() && state == CursorState::None {

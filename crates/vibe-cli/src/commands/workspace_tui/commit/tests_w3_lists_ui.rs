@@ -156,3 +156,100 @@ fn active_only_on_header_and_literal_in_message() {
             .is_empty()
     );
 }
+
+#[test]
+fn six_roles_and_ascii_slots() {
+    use crate::commands::tree::tui::theme::PaletteName;
+    use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
+    let d = fixture();
+    let root = d.path();
+    let store = ChangelistStore::new(root.join(".git"));
+    let id = load(root).unwrap().place_id;
+    for i in 2..=6 {
+        store.create(&id, &format!("List {i}")).unwrap();
+    }
+    let (s, _) = harness(root);
+    let area = Rect::new(0, 0, 180, 48);
+    for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
+        let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        let mut buf = Buffer::empty(area);
+        s.draw(area, &mut buf, &theme, UiLang::En, "Ctrl+S");
+        for i in 1..=6 {
+            let tag = format!("[{i}]");
+            let (x, y) = (0..area.height)
+                .find_map(|y| {
+                    let text = (0..area.width / 2)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>();
+                    text.find(&tag)
+                        .map(|b| (text[..b].chars().count() as u16, y))
+                })
+                .unwrap_or_else(|| panic!("missing {tag}"));
+            assert_eq!(
+                buf[(x, y)].fg,
+                if tier == Tier::T0 {
+                    Color::Reset
+                } else {
+                    theme.changelist_color(i)
+                }
+            );
+        }
+    }
+}
+#[test]
+fn inactive_edit_is_inline_only() {
+    let d = fixture();
+    let root = d.path();
+    let store = ChangelistStore::new(root.join(".git"));
+    let id = load(root).unwrap().place_id;
+    let docs = store.create(&id, "Docs").unwrap();
+    store
+        .move_paths(&id, &docs.id, &["src/auth.rs".into()])
+        .unwrap();
+    let _baseline = load(root).unwrap();
+    std::fs::write(root.join("src/auth.rs"), "edited again\n").unwrap();
+    let (s, _) = harness(root);
+    for (lang, text) in [
+        (UiLang::Ru, "правка в неактивном списке"),
+        (UiLang::En, "edited in inactive list"),
+    ] {
+        let frame = render(&s, lang, 200, 40, "Ctrl+S");
+        assert!(frame.contains(text), "{frame}");
+    }
+    assert!(s.overlay.is_none());
+}
+#[test]
+fn banner_uses_report_not_hook_stdout() {
+    use vibe_wt::git_client::{IndexMergeReport, IndexMergeStatus};
+    let mut s = CommitScreenState::default();
+    s.accept_response(Response {
+        generation: s.generation,
+        mutation: true,
+        commit: true,
+        result: Ok(Reply::CommittedExt(SelectiveCommitExtReport {
+            commit_oid: Some("1234567890abcdef".into()),
+            previous_head_oid: None,
+            backup_ref: None,
+            op_id: None,
+            committed_paths: vec!["a".into(), "b".into()],
+            affected_children: vec![],
+            amended: false,
+            dry_run: false,
+            hook_output: "untrusted hook stdout".into(),
+            index_merge: Some(IndexMergeReport {
+                status: IndexMergeStatus::Clean,
+                base: None,
+                candidate: String::new(),
+                absorbed: vec![],
+                preserved: vec!["c".into()],
+                conflicts: vec![],
+            }),
+        })),
+    });
+    let status = s.notice.as_deref().unwrap();
+    assert_eq!(status, "Commit 1234567890ab · 2 files · index preserved");
+    assert_eq!(
+        s.status_notice(status, UiLang::Ru),
+        "Коммит 1234567890ab · 2 файл. · индекс сохранён"
+    );
+}

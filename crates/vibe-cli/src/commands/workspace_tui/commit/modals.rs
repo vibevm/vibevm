@@ -141,6 +141,11 @@ impl CommitScreenState {
         }
     }
     pub(super) fn status_notice(&self, fallback: &str, lang: UiLang) -> String {
+        if let Some(b) = &self.commit_banner
+            && let Some(rest) = fallback.strip_prefix(&b.text(UiLang::En))
+        {
+            return format!("{}{rest}", b.text(lang));
+        }
         if fallback.starts_with("Commit was not created: the ") {
             if fallback.contains("Nothing was pushed.") {
                 commit_hook_no_push_status(hook_name(fallback), lang)
