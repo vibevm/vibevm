@@ -241,10 +241,60 @@ pub(super) fn change(
     let _gate = crate::ops_promote::journal::lease(&repo.git_common_dir)?;
     let mut guard = IndexGuard::acquire(p, false)?;
     let tmp = tempfile::tempdir().map_err(|e| WtError::io(p, e))?;
+    prepare(&repo, p, &guard, tmp.path(), selections, reverse, expected)?;
     let idx = &tmp.path().join("next");
-    let target = &tmp.path().join("target");
+    guard.prepare(&fs::read(idx).map_err(|e| WtError::io(idx, e))?)?;
+    guard.publish(true)?;
+    Ok(selections.iter().map(|s| s.path.clone()).collect())
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct StagePreviewEntry {
+    pub path: String,
+    pub hunks: Vec<usize>,
+    pub lines: Vec<std::ops::RangeInclusive<usize>>,
+}
+
+/// Run the writer's validation against a private index and object directory.
+pub fn preview_stage_selection(
+    root: &Path,
+    selections: &[StageSelection],
+    reverse: bool,
+) -> WtResult<Vec<StagePreviewEntry>> {
+    crate::git::audit::without_preview_writes(|| {
+        if selections.is_empty() {
+            return Err(bad("empty selection"));
+        }
+        let repo = RepoContext::discover(root)?;
+        let p = &super::root(&repo)?;
+        let guard = IndexGuard::acquire(p, true)?;
+        let tmp = tempfile::tempdir().map_err(|e| WtError::io(p, e))?;
+        let _objects = commit_support::PreviewObjects::enter(&repo.git_common_dir, tmp.path())?;
+        prepare(&repo, p, &guard, tmp.path(), selections, reverse, None)?;
+        guard.verify()?;
+        Ok(selections
+            .iter()
+            .map(|s| StagePreviewEntry {
+                path: s.path.clone(),
+                hunks: s.hunks.clone(),
+                lines: s.lines.iter().map(|r| r.start..=r.end).collect(),
+            })
+            .collect())
+    })
+}
+fn prepare(
+    repo: &RepoContext,
+    p: &Path,
+    guard: &IndexGuard,
+    tmp: &Path,
+    selections: &[StageSelection],
+    reverse: bool,
+    expected: Option<&accept_op::Snapshot>,
+) -> WtResult<()> {
+    let idx = &tmp.join("next");
+    let target = &tmp.join("target");
     guard.copy(p, idx)?;
-    let head = optional_git(&repo, p, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    let head = optional_git(repo, p, &["rev-parse", "--verify", "HEAD^{commit}"])?;
     if reverse {
         command(
             p,
@@ -293,7 +343,17 @@ pub(super) fn change(
         if old.contains(&0) || new.contains(&0) {
             return Err(bad("partial binary selection"));
         }
-        let hunks = patch_synth::canonical_hunks(&repo, p, &old, &new)?;
+        let hunks = patch_synth::canonical_hunks(repo, p, &old, &new)?;
+        if !s.lines.is_empty() {
+            let count = |bytes: &[u8]| {
+                bytes.iter().filter(|&&b| b == b'\n').count()
+                    + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+            };
+            let limit = count(&old).max(count(&new));
+            if s.lines.iter().any(|r| r.end > limit) {
+                return Err(bad("line range exceeds file length"));
+            }
+        }
         let picks = select(s, &hunks)?;
         let bytes = if reverse {
             synthesize_reverted_bytes(&old, &new, &hunks, &picks)?
@@ -320,15 +380,13 @@ pub(super) fn change(
             )?;
         }
     }
-    if head != optional_git(&repo, p, &["rev-parse", "--verify", "HEAD^{commit}"])? {
+    if head != optional_git(repo, p, &["rev-parse", "--verify", "HEAD^{commit}"])? {
         return Err(bad("HEAD changed"));
     }
     if let Some(snapshot) = expected {
         snapshot.validate(p)?;
     }
-    guard.prepare(&fs::read(idx).map_err(|e| WtError::io(idx, e))?)?;
-    guard.publish(true)?;
-    Ok(selections.iter().map(|s| s.path.clone()).collect())
+    Ok(())
 }
 fn select(s: &StageSelection, hunks: &[RawHunk]) -> WtResult<Vec<HunkSelection>> {
     let mut picks = vec![];

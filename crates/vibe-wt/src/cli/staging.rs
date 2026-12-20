@@ -7,6 +7,8 @@ use crate::{
 use std::{collections::BTreeMap, path::Path};
 #[derive(Debug, Clone, clap::Args)]
 pub struct StageArgs {
+    #[arg(long)]
+    pub dry_run: bool,
     pub paths: Vec<String>,
     #[arg(long, value_delimiter = ',')]
     pub hunks: Vec<String>,
@@ -57,6 +59,25 @@ pub(super) fn run(cwd: &Path, args: StageArgs, reverse: bool, p: DisplayPolicy) 
     let picks = selections.into_values().collect::<Vec<_>>();
     if picks.is_empty() {
         return Err(bad("provide paths, --hunks or --lines"));
+    }
+    if args.dry_run {
+        let selections = preview_stage_selection(root, &picks, reverse)?;
+        let paths = selections.iter().map(|s| &s.path).collect::<Vec<_>>();
+        if p == DisplayPolicy::Json {
+            println!(
+                "{}",
+                serde_json::json!({"dry_run":true,"paths":paths,"staged":!reverse,"selections":selections})
+            );
+        } else if p != DisplayPolicy::Quiet {
+            for path in paths {
+                println!(
+                    "Would {} {}",
+                    if reverse { "unstage" } else { "stage" },
+                    safe_text(path)
+                );
+            }
+        }
+        return Ok(());
     }
     let paths = if reverse {
         unstage_selection(root, &picks)?

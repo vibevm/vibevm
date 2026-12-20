@@ -454,3 +454,49 @@ fn selected_commit_matches_independent_git_tree_and_undo() {
     undo(p).unwrap();
     assert_eq!(original, snapshot(p));
 }
+
+#[test]
+fn cli_preview_validates_without_publishing() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    init(p);
+    put(p, "a.rs", "one\ntwo\n");
+    base(p);
+    put(p, "a.rs", "changed\ntwo\n");
+    for verb in ["stage", "unstage"] {
+        if verb == "unstage" {
+            git(p, &["add", "a.rs"]);
+        }
+        let index = || {
+            (
+                git(p, &["ls-files", "-s"]),
+                fs::read(p.join(".git/index")).unwrap(),
+                fs::read(p.join(".git/vwt/changelists.json")).ok(),
+            )
+        };
+        let before = index();
+        let preview = |flag: &str, spec: &str| {
+            Command::new(env!("CARGO_BIN_EXE_vwt"))
+                .current_dir(p)
+                .args([verb, "a.rs", flag, spec, "--dry-run", "--json"])
+                .output()
+                .unwrap()
+        };
+        let out = preview("--hunks", "a.rs:1");
+        assert!(out.status.success(), "{out:?}");
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"dry_run":true,"staged":verb=="stage","paths":["a.rs"],"selections":[{"path":"a.rs","hunks":[1],"lines":[]}]})
+        );
+        assert!(preview("--lines", "a.rs:1").status.success());
+        for (flag, spec) in [
+            ("--hunks", "a.rs:0"),
+            ("--hunks", "a.rs:2"),
+            ("--lines", "a.rs:1-9"),
+        ] {
+            assert!(!preview(flag, spec).status.success());
+        }
+        assert_eq!(before, index());
+    }
+}
