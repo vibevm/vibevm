@@ -255,3 +255,34 @@ fn monochrome_keytips_not_marks_are_reversed() {
             .contains(Modifier::BOLD)
     );
 }
+
+#[test]
+fn blame_contrast_on_both_surfaces() {
+    let mut minimum = f64::INFINITY;
+    let mut count = 0;
+    for name in PaletteName::ALL {
+        for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+            let t = Theme::new(name, tier);
+            for surface in [t.page(), t.canvas()] {
+                let age = |i| t.blame_age_style(i, surface);
+                assert_eq!(age(0), age(1));
+                assert_eq!(age(255), age(5));
+                for style in (1..=5).map(age).chain([t.blame_uncommitted_style(surface)]) {
+                    assert!(!style.add_modifier.contains(Modifier::DIM));
+                    assert_eq!(surface.bg, style.bg);
+                    if tier == Tier::T0 {
+                        assert!(style.add_modifier.is_empty());
+                    }
+                    if tier >= Tier::T2 {
+                        let ratio = contrast_of(style);
+                        assert!(ratio >= 4.5, "{name:?} {tier:?} {style:?}: {ratio}");
+                        minimum = minimum.min(ratio);
+                        count += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(count, 192);
+    assert!(minimum >= 4.61, "{minimum}");
+}

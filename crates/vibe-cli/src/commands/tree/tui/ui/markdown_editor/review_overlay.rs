@@ -141,11 +141,16 @@ impl MarkdownReviewOverlay {
         let mut events = spans.iter().peekable();
         let mut end = None;
         let ascii = t.tier() == Tier::T0;
+        let added = if ascii {
+            Style::default()
+        } else {
+            t.diff_word_added()
+        };
         for mut unit in units {
             let col = unit.col;
             if end.is_some_and(|e| e <= col) {
                 if ascii {
-                    insert(line, "+}", col, t.diff_word_added());
+                    insert(line, "+}", col, added);
                 }
                 end = None;
             }
@@ -156,7 +161,7 @@ impl MarkdownReviewOverlay {
                     }
                     MdInlineReviewSpan::Added(r) if r.contains(&col) => {
                         if ascii {
-                            insert(line, "{+", col, t.diff_word_added());
+                            insert(line, "{+", col, added);
                         }
                         end = Some(r.end);
                     }
@@ -165,7 +170,11 @@ impl MarkdownReviewOverlay {
                 events.next();
             }
             if end.is_some() {
-                unit.style = unit.style.patch(t.diff_word_added());
+                if ascii {
+                    unit.style.add_modifier = Modifier::empty();
+                } else {
+                    unit.style = unit.style.patch(added);
+                }
             }
             line.breaks
                 .push_str(&breaks[last - offset..unit.end - offset]);
@@ -174,7 +183,7 @@ impl MarkdownReviewOverlay {
             line.units.push(unit);
         }
         if ascii && end.is_some() {
-            insert(line, "+}", line.end, t.diff_word_added());
+            insert(line, "+}", line.end, added);
         }
         for event in events {
             if let MdInlineReviewSpan::Deleted { old, chars, .. } = event {
@@ -247,6 +256,7 @@ fn deleted(line: &mut Logical, text: &str, col: usize, t: &Theme) {
     }
     let style = t.diff_word_removed();
     if t.tier() == Tier::T0 {
+        let style = Style::default();
         insert(line, "[-", col, style);
         insert(line, text, col, style);
         insert(line, "-]", col, style);

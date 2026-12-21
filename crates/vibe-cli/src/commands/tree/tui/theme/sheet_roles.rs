@@ -306,3 +306,46 @@ fn muted_keytips_use_marker_contrast() {
         }
     }
 }
+
+impl Theme {
+    /// blame.age.1 through blame.age.5; age changes ink, never opacity.
+    pub(crate) fn blame_age_style(&self, bucket: u8, surface: Style) -> Style {
+        self.blame_style(bucket.clamp(1, 5), surface)
+    }
+    pub(crate) fn blame_uncommitted_style(&self, surface: Style) -> Style {
+        self.blame_style(6, surface)
+    }
+    fn blame_style(&self, role: u8, mut surface: Style) -> Style {
+        surface.add_modifier = Modifier::empty();
+        match self.tier {
+            Tier::T0 => surface,
+            Tier::T1 => match role {
+                1 => surface.fg(Color::White).add_modifier(Modifier::BOLD),
+                6 => surface.fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                _ => surface.fg(Color::Reset),
+            },
+            Tier::T2 | Tier::T3 => {
+                let inks = if self.is_light() {
+                    [
+                        Ink(0x080808, 232),
+                        Ink(0x121212, 233),
+                        Ink(0x1c1c1c, 234),
+                        Ink(0x262626, 235),
+                        Ink(0x303030, 236),
+                        Ink(0x00005f, 17),
+                    ]
+                } else {
+                    [
+                        Ink(0xffffff, 231),
+                        Ink(0xeeeeee, 255),
+                        Ink(0xe4e4e4, 254),
+                        Ink(0xdadada, 253),
+                        Ink(0xd0d0d0, 252),
+                        Ink(0xffffaf, 229),
+                    ]
+                };
+                surface.fg(self.ink(inks[usize::from(role - 1)], Color::Reset))
+            }
+        }
+    }
+}
