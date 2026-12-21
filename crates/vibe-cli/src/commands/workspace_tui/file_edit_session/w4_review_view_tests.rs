@@ -105,11 +105,28 @@ fn frozen_columns_and_clickable_status() {
             }
             if id == "review.show.original" {
                 let text = lines(&b);
-                assert!(text.join("").contains("Как было — только чтение"));
+                let banner = text
+                    .iter()
+                    .position(|r| {
+                        r.contains(
+                            "Как было · HEAD · только чтение. Вернуться к правке: Итог (F9 К А)",
+                        )
+                    })
+                    .unwrap_or_else(|| panic!("{}", text.join("\n")));
+                assert!(banner > 0 && text[banner - 1].trim().len() > 0);
+                assert!(
+                    s.shell
+                        .last_ruler_hits
+                        .iter()
+                        .any(|(_, y, _)| usize::from(*y) == banner + 1),
+                    "{}",
+                    text.join("\n")
+                );
+                assert_eq!(text.join("").matches("только чтение").count(), 1);
                 let (row, line) = text
                     .iter()
                     .enumerate()
-                    .find(|(_, s)| s.contains("Как было · HEAD"))
+                    .find(|(i, s)| *i != banner && s.contains("Как было · HEAD"))
                     .unwrap_or_else(|| panic!("{}", text.join("\n")));
                 let col = line.split("Как было").next().unwrap().chars().count();
                 a.edit_event(

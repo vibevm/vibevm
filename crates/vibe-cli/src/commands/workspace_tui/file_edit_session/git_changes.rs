@@ -236,6 +236,57 @@ impl LiveGitChanges {
         targets.sort_by_key(|t| t.line);
         targets
     }
+    pub(super) fn nav_label(
+        &self,
+        target: &ChangeNavTarget,
+        text: &str,
+        width: usize,
+        cols: usize,
+        t: &Theme,
+        lang: crate::commands::tg_i18n::UiLang,
+    ) -> String {
+        use crate::commands::tree::tui::ui::editor_chrome::change_lane::paint_cell;
+        use ratatui_core::{buffer::Buffer, layout::Rect};
+        use unicode_segmentation::UnicodeSegmentation;
+        use unicode_width::UnicodeWidthStr;
+        let mut cell = Buffer::empty(Rect::new(0, 0, 1, 1));
+        let mark = LineChangeMark {
+            kind: target.kind,
+            stage: if target.staged {
+                ChangeStage::Staged
+            } else {
+                ChangeStage::Unstaged
+            },
+            changelist: self
+                .marks
+                .get(&target.line)
+                .and_then(|m| m.changelist.clone()),
+        };
+        paint_cell(&mut cell, 0, 0, &mark, t, self.wide_ambiguous);
+        let glyph = cell[(0, 0)].symbol();
+        let stage = if target.staged {
+            lang.tr("staged", "в индексе")
+        } else if target.summary.ends_with("partial") {
+            lang.tr("partial", "частично")
+        } else {
+            lang.tr("unstaged", "вне индекса")
+        };
+        let mut label = format!("{:>width$}  {glyph}  ", target.line + 1);
+        let mut remaining = cols.saturating_sub(label.width() + stage.width() + 3);
+        for g in text.trim().graphemes(true) {
+            let g = if g.chars().any(char::is_control) {
+                " "
+            } else {
+                g
+            };
+            if g.width() > remaining {
+                break;
+            }
+            remaining -= g.width();
+            label.push_str(g);
+        }
+        format!("{label} · {stage}")
+    }
     pub(crate) fn next_change_line(&self, current_line: usize, forward: bool) -> Option<usize> {
         let targets = self.hunk_targets();
         let chosen = if forward {

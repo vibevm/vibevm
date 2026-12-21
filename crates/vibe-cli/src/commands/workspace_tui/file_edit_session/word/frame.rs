@@ -76,7 +76,28 @@ impl FileEditSession {
                 },
             )
         });
-        let (body, plan) = self.shell.body(area, zen, self.editor.inner());
+        let (mut body, plan) = self.shell.body(area, zen, self.editor.inner());
+        if self.original() && body.height > 1 {
+            let y = body.y - u16::from(plan.ruler == RulerMode::Full);
+            let base = &self.review_view.base_label;
+            let line = match lang {
+                UiLang::Ru => {
+                    format!("Как было · {base} · только чтение. Вернуться к правке: Итог (F9 К А)")
+                }
+                UiLang::En => {
+                    format!("Original · {base} · read-only. Return to editing: Final (F9 R A)")
+                }
+            };
+            buf.set_stringn(
+                area.x,
+                y,
+                line,
+                area.width as usize,
+                t.ribbon_active_tab_style(),
+            );
+            body.y += 1;
+            body.height -= 1;
+        }
         let docks = if zen {
             Default::default()
         } else {
@@ -196,8 +217,8 @@ impl FileEditSession {
             body,
             split_sheet,
             toggles: self.editor.toggles(p, spec, zen),
-            read_only: self.original()
-                || matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
+            read_only: !self.original()
+                && matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
             plan,
             lang,
             theme: t,
@@ -233,19 +254,37 @@ impl FileEditSession {
         lang: UiLang,
         i: usize,
     ) {
+        use crate::commands::tree::tui::theme::Tier;
         use crate::commands::tree::tui::ui::system::modal::*;
-        let mut labels: Vec<_> = self
-            .change_targets()
-            .into_iter()
-            .map(|target| match lang {
-                UiLang::Ru => target
-                    .summary
-                    .replace("unstaged", "вне индекса")
-                    .replace("staged", "в индексе")
-                    .replace("partial", "частично"),
-                _ => target.summary,
-            })
-            .collect();
+        let targets = self.change_targets();
+        let width = targets
+            .iter()
+            .map(|x| x.line + 1)
+            .max()
+            .unwrap_or(1)
+            .to_string()
+            .len();
+        let cols = usize::from(area.width.saturating_sub(2).min(64).saturating_sub(7));
+        let mut labels = Vec::new();
+        if let Some(changes) = &self.live_git {
+            for target in &targets {
+                let text = self
+                    .live
+                    .snapshot
+                    .get_line(target.line)
+                    .map(|line| line.to_string())
+                    .unwrap_or_default();
+                let mut label = changes.nav_label(target, &text, width, cols, t, lang);
+                // The monochrome cursor adds a column only to the active row.
+                if t.tier() == Tier::T0 && labels.len() != i {
+                    label.insert(0, ' ');
+                }
+                labels.push(label);
+            }
+        }
+        // The separator has no logical selection index.
+        let i = i + usize::from(i >= labels.len());
+        labels.push(if t.tier() == Tier::T0 { "-" } else { "─" }.repeat(cols.min(32)));
         labels.push(lang.tr("Outline", "Структура").into());
         labels.push(lang.tr("Go to line", "К строке").into());
         let rows = labels
@@ -262,7 +301,7 @@ impl FileEditSession {
             blocks: vec![ModalBlock::ListRows(rows)],
             buttons: vec![],
             focused_button: 0,
-            max_width: 54,
+            max_width: 64,
             max_height: 24,
             hint_entries: vec![],
         };

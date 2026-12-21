@@ -263,3 +263,33 @@ fn raw_hunks_and_overview_survive_staging() {
     assert!(!markers.is_empty());
     assert!(markers.iter().all(|m| m.kind == MarkKind::Change));
 }
+
+#[test]
+fn changes_list_matches_staged_whitespace_and_aligns_numbers() {
+    use super::w4_review_view_tests::*;
+    let old = (1..=12)
+        .map(|n| format!("let value_{n} = {n};\n"))
+        .collect::<String>();
+    let staged = old.replace("value_4 =", "value_4  =");
+    let (d, mut a) = setup("code.rs", &old, &staged);
+    run(d.path(), &["add", "code.rs"]);
+    let path = d.path().join("code.rs");
+    fs::write(&path, staged.replace("let value_10", "    // let value_10")).unwrap();
+    assert!(a.install_editor(Origin::Files, path, None, false, false));
+    session(&mut a).refresh_line_map_now();
+    a.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    draw(&mut a, 120, 36);
+    key(&mut a, K::F(5), KeyModifiers::NONE);
+    let text = lines(&draw(&mut a, 120, 36));
+    let row = |s: &str| {
+        text.iter()
+            .position(|r| r.contains(s))
+            .unwrap_or_else(|| panic!("{}", text.join("\n")))
+    };
+    let first = row(" 4  W  let value_4  = 4; | в индексе");
+    let second = row("10  ~  // let value_10 = 10; | вне индекса");
+    assert_eq!(text[first].find("W  let"), text[second].find("~  //"));
+    assert!(text[second + 1].contains("--------------------"));
+    assert_eq!(row("Структура"), second + 2);
+    assert_eq!(row("К строке"), second + 3);
+}

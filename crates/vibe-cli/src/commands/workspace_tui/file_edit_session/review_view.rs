@@ -379,7 +379,7 @@ impl FileEditSession {
     }
     pub(super) fn draw_review_shell(
         &mut self,
-        mut area: Rect,
+        area: Rect,
         b: &mut Buffer,
         t: &Theme,
         l: UiLang,
@@ -406,21 +406,6 @@ impl FileEditSession {
         // Only the synchronous paint uses the base editor. Session input, disk checks and undo always own the live document.
         if let Some(o) = &mut s.original_editor {
             std::mem::swap(o, &mut self.editor);
-            if area.height > 4 {
-                let line = l.tr(
-                    "Original — read-only · Switch to Final",
-                    "Как было — только чтение · Перейти в Итог",
-                );
-                b.set_stringn(
-                    area.x,
-                    area.y,
-                    line,
-                    area.width as usize,
-                    t.ribbon_active_tab_style(),
-                );
-                area.y += 1;
-                area.height -= 1;
-            }
         }
         let chrome = ReviewChrome {
             digits,
