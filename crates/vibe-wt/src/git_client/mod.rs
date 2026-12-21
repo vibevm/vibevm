@@ -12,6 +12,7 @@ mod accept_op;
 pub use accept_op::*;
 pub use file_changes::{FileChanges, HunkChangeStatus, HunkKey, file_changes};
 pub mod blame;
+pub mod blame_service;
 mod change_tree;
 pub mod changelists;
 pub mod compare;
