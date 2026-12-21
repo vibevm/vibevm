@@ -33,6 +33,18 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "tab.file", "File tab", "Вкладка «Файл»", "Alt+F", Safe;
         "tab.layout", "Layout tab", "Вкладка «Макет»", "Alt+L", Safe;
         "tab.view", "View tab", "Вкладка «Вид»", "Alt+W", Safe;
+        "tab.review", "Review tab", "Вкладка «Рецензирование»", "Alt+R", Safe;
+        "review.popup", "Hunk actions", "Окно пометки", "Alt+Shift+R", Safe;
+        "review.accept", "Accept change", "Принять изменение", "", Safe;
+        "review.unstage", "Unstage change", "Снять с индекса", "", Safe;
+        "review.reject", "Reject change", "Отклонить изменение", "", Safe;
+        "review.restore", "Restore from base", "Вернуть как было", "", Safe;
+        "review.accept.next", "Accept & next", "Принять и далее", "", Safe;
+        "review.accept.all", "Accept all changes", "Принять все изменения", "", Safe;
+        "review.reject.all", "Reject all changes", "Отклонить все изменения", "", Safe;
+        "review.next", "Next change", "Следующее изменение", "", Safe;
+        "review.prev", "Previous change", "Предыдущее изменение", "", Safe;
+        "review.move-changelist", "Move to changelist...", "В список изменений...", "", Safe;
         "tab.context", "Context tab", "Контекстная вкладка", "Alt+J", Safe;
         "file.info", "File information", "Сведения о файле", "", Safe;
         "file.stats", "Statistics", "Статистика", "", Safe;

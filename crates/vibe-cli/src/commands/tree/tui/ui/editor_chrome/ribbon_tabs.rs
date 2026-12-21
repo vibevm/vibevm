@@ -221,6 +221,10 @@ pub(super) fn submenu(action: &str) -> Vec<Command> {
         _ => vec![],
     }
 }
+#[path = "ribbon_tabs_review.rs"]
+mod review;
+pub(crate) use review::review_groups;
+
 pub(crate) fn ribbon_tabs(
     lang: UiLang,
     editor: &dyn EditorShellContribution,

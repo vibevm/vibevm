@@ -40,6 +40,16 @@ impl EditorShellContribution for MarkdownEditor {
             self.can_indent(),
         )
     }
+    fn review_groups(&self) -> Vec<RibbonGroupSpec> {
+        self.changes()
+            .map(|p| {
+                super::super::super::editor_chrome::ribbon_tabs::review_groups(
+                    self.lang,
+                    p.review_state(),
+                )
+            })
+            .unwrap_or_default()
+    }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         super::super::super::editor_chrome::ribbon_tabs::markdown_view_groups(self.lang)
     }

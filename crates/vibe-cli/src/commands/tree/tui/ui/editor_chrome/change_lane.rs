@@ -35,7 +35,17 @@ pub(crate) struct LineChangeMark {
     pub stage: ChangeStage,
     pub changelist: Option<ChangeListRef>,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReviewState {
+    pub has_changes: bool,
+    /// Only HEAD and Index support staging changes.
+    pub indexable: bool,
+    pub changelists: bool,
+}
 pub(crate) trait ChangeProvider {
+    fn review_state(&self) -> ReviewState {
+        ReviewState::default()
+    }
     /// Only the collapsed list selection owns inversion, never staging.
     fn selection_in_change(&self, _line: usize) -> bool {
         false
@@ -167,7 +177,7 @@ pub(crate) fn paint_column(
         if plan.merged {
             plan.gutter.x
         } else {
-            let offset = 1 + u16::from(plan.lanes.fold);
+            let offset = 2 + u16::from(plan.lanes.fold);
             if offset > plan.gutter.width {
                 return;
             }
@@ -320,7 +330,7 @@ mod tests {
                 );
                 let mut buf = Buffer::empty(area);
                 let x = if numbered {
-                    plan.gutter.right() - 1
+                    plan.gutter.right() - 2
                 } else {
                     plan.page.x + 2
                 };

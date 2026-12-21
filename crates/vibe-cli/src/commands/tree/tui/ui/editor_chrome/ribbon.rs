@@ -352,3 +352,23 @@ fn layout_presets_emit_typed_events() {
 
 #[path = "ribbon_input.rs"]
 mod input;
+
+#[test]
+fn review_tab_does_not_consume_popup_shortcut() {
+    use ratatui_crossterm::crossterm::event::KeyEvent;
+    let mut s = super::ribbon_tests::state();
+    s.tabs.push(Tab {
+        keytip: Some(super::contribution::KeyTip {
+            physical: 'R',
+            ru: 'К',
+        }),
+        label: "Review".into(),
+        groups: super::ribbon_tabs::review_groups(UiLang::En, Default::default()),
+    });
+    let key = |mods| Event::Key(KeyEvent::new(K::Char('r'), mods));
+    let now = Instant::now();
+    s.focus = Inactive;
+    assert_eq!(s.handle(&key(M::ALT | M::SHIFT), now), RibbonEvent::Ignored);
+    assert_eq!(s.handle(&key(M::ALT), now), RibbonEvent::Consumed);
+    assert_eq!(s.tab().physical(), Some('R'));
+}

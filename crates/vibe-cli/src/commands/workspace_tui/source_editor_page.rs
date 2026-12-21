@@ -95,6 +95,11 @@ impl EditorShellContribution for SourceEditor {
     fn tabs(&self) -> Vec<RibbonTabSpec> {
         sheet_tabs::source_ribbon_tabs(self.lang)
     }
+    fn review_groups(&self) -> Vec<RibbonGroupSpec> {
+        self.changes()
+            .map(|p| sheet_tabs::review_groups(self.lang, p.review_state()))
+            .unwrap_or_default()
+    }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         let mut groups = sheet_tabs::source_view_groups(self.lang);
         for c in groups.iter_mut().flat_map(|g| &mut g.commands) {
@@ -338,6 +343,14 @@ impl SourceEditor {
         if let Some(plan) = change_plan
             && let Some(provider) = self.changes()
         {
+            // The core right-aligns numbers against the text. Move the digits
+            // into the sheet numeral field, preserving their style and the text origin.
+            if plan.lanes.change && plan.lanes.line_number_digits > 0 && !plan.merged {
+                let gutter = plan.gutter;
+                for (y, _) in self.widget.first_wrap_rows() {
+                    shift_review_numbers(buf, gutter, y);
+                }
+            }
             crate::commands::tree::tui::ui::editor_chrome::change_lane::paint_column(
                 buf,
                 plan,
@@ -358,4 +371,44 @@ impl SourceEditor {
             self.draw_language_picker(area, buf, theme, selected);
         }
     }
+}
+
+fn shift_review_numbers(buf: &mut Buffer, gutter: Rect, y: u16) {
+    if gutter.width < 4
+        || !(gutter.y..gutter.bottom()).contains(&y)
+        || gutter.intersection(buf.area) != gutter
+    {
+        return;
+    }
+    let end = gutter.right() - 1;
+    let mut start = end;
+    while start > gutter.x
+        && buf[(start - 1, y)]
+            .symbol()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_digit)
+    {
+        start -= 1;
+    }
+    if start < gutter.x + 2 {
+        return;
+    }
+    for x in start..end {
+        buf[(x - 2, y)] = buf[(x, y)].clone();
+        buf[(x, y)].set_symbol(" ");
+    }
+}
+
+#[test]
+fn review_numbers_keep_all_digits_and_both_gaps() {
+    let area = Rect::new(0, 0, 12, 1);
+    let mut buf = Buffer::empty(area);
+    buf.set_string(0, 0, "  1234 let", ratatui_core::style::Style::default());
+    shift_review_numbers(&mut buf, Rect::new(0, 0, 7, 1), 0);
+    buf[(5, 0)].set_symbol("D");
+    assert_eq!(
+        (0..10).map(|x| buf[(x, 0)].symbol()).collect::<String>(),
+        "1234 D let"
+    );
 }

@@ -176,3 +176,20 @@ fn innermost_scope_wins_with_fallback() {
         assert!(matches!(resolved, vibe_actions::Match::Found(found, _) if found == addr));
     }
 }
+
+#[test]
+fn review_tab_and_popup_are_distinct_remappable_defaults() {
+    let b = WorkspaceActionBundle::build();
+    for (name, shortcut, ru) in [
+        ("tab.review", "Alt+R", "Вкладка «Рецензирование»"),
+        ("review.popup", "Alt+Shift+R", "Окно пометки"),
+    ] {
+        let addr = ActionAddr::new("vibe.editor.shell", name).unwrap();
+        let action = b.registry.get(&addr).unwrap();
+        assert_eq!(action.policy(), BindingPolicy::Rebindable);
+        assert_eq!(b.ru.lookup(action.presentation().name().key()), Some(ru));
+        assert!(
+            matches!(b.keymap.resolve(&parse_chord(shortcut).unwrap(),|a|a.group()==addr.group()),vibe_actions::Match::Found(found,_) if found==addr)
+        );
+    }
+}

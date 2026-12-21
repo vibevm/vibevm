@@ -166,6 +166,9 @@ impl WorkspaceActionBundle {
             ("core", "search") => "palette палитра поиск",
             ("core", "shortcuts") => "help hotkeys справка сочетания",
             ("core", "zen") => "workspace fullscreen полный экран полноэкранный",
+            ("vibe.editor.shell", name) if name.starts_with("review.") => {
+                "review hunk рецензирование пометка"
+            }
             (_, "toggle.zen") => "editor zen дзен редактора",
             ("vibe.prefs", "keyboard.probe") => "diagnostics диагностика",
             ("vibe.prefs", "keyboard.assistant") => "layout раскладка",
