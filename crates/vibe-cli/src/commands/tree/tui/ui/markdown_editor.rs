@@ -167,8 +167,13 @@ impl MarkdownEditor {
         Self::with_config(initial_text, MarkdownEditorConfig::document(title, lang))
     }
 
+    pub(crate) fn document(&self) -> &TextDocument {
+        &self.doc
+    }
+
     pub fn with_config(initial_text: impl Into<String>, config: MarkdownEditorConfig) -> Self {
-        let doc = TextDocument::from_verbatim_str(&initial_text.into(), None, 64);
+        let mut doc = TextDocument::from_verbatim_str(&initial_text.into(), None, 64);
+        doc.set_splice_journal(true);
         let fences = FenceStateIndex::from_rope(doc.rope());
         let image_index = images::ImageIndex::from_rope(doc.rope(), &fences);
         let metrics = DocumentMetrics::from_document(&doc, config.telegram_mode);

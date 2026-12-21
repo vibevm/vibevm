@@ -156,6 +156,7 @@ impl Clone for MarkdownEditor {
         use super::TextDocument;
         let first = self.undo.first().map_or(self.doc.rope(), |loc| &loc.rope);
         let mut doc = TextDocument::from_verbatim_str(&first.to_string(), None, 64);
+        doc.set_splice_journal(true);
         let point = SelectionSet::point(0);
         let mut replay = |range: Range<usize>, inserted: usize, after: &ropey::Rope| {
             let text = after.slice(range.start..range.start + inserted).to_string();

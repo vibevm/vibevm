@@ -119,6 +119,7 @@ impl HistorySink for NoopHistorySink {
 /// Coordinates are relative to the version immediately before each splice.
 #[derive(Clone, Debug)]
 pub(crate) struct SpliceRecord {
+    undo_of: Option<u64>,
     pub(crate) version: u64,
     pub(crate) start_byte: usize,
     pub(crate) old_end_byte: usize,
@@ -200,6 +201,26 @@ impl TextDocument {
         let records = self.journal.as_ref()?;
         let recent = &records[records.partition_point(|r| r.version <= since_version)..];
         (self.version.checked_sub(since_version)? == recent.len() as u64).then_some(recent)
+    }
+
+    pub(crate) fn splice_undo_of(&self, splice_version: u64) -> Option<u64> {
+        self.journal
+            .as_ref()?
+            .iter()
+            .find(|r| r.version == splice_version)?
+            .undo_of
+    }
+
+    pub(crate) fn edits_since(&self, since_version: u64) -> Option<Vec<super::anchors::Edit<'_>>> {
+        Some(
+            self.splice_records_since(since_version)?
+                .iter()
+                .map(|rec| super::anchors::Edit {
+                    undo_of: rec.undo_of,
+                    ..super::anchors::Edit::new(rec)
+                })
+                .collect(),
+        )
     }
 
     pub(crate) fn rope(&self) -> &Rope {
@@ -288,8 +309,9 @@ impl TextDocument {
         let start = range.start.min(self.len_chars());
         let end = range.end.clamp(start, self.len_chars());
         let deleted = self.rope.slice(start..end).to_string();
-        let delta = self.splice(start, end - start, text);
+        let delta = self.splice(start, end - start, text, None);
         self.undo.push(UndoEntry {
+            applied_version: self.version,
             char_start: start,
             deleted,
             inserted: text.to_owned(),
@@ -302,7 +324,13 @@ impl TextDocument {
 
     // Replay uses the same coordinate system and invalidation as a fresh edit,
     // without pushing another entry or discarding the redo branch.
-    fn splice(&mut self, start: usize, old_char_len: usize, text: &str) -> EditDelta {
+    fn splice(
+        &mut self,
+        start: usize,
+        old_char_len: usize,
+        text: &str,
+        undo_of: Option<u64>,
+    ) -> EditDelta {
         let end = start + old_char_len;
         let start_line = self.rope.char_to_line(start);
         let old_end_line = self.rope.char_to_line(end);
@@ -317,6 +345,7 @@ impl TextDocument {
                 }
                 let start_byte = self.rope.char_to_byte(start);
                 records.push(SpliceRecord {
+                    undo_of,
                     version: self.version + 1,
                     start_byte,
                     old_end_byte: self.rope.char_to_byte(end),
@@ -357,16 +386,18 @@ impl TextDocument {
             entry.char_start,
             entry.inserted.chars().count(),
             &entry.deleted,
+            Some(entry.applied_version),
         );
         Some((delta, entry.before))
     }
 
     pub(crate) fn redo(&mut self) -> Option<(EditDelta, SelectionSet)> {
-        let entry = self.undo.pop_redo()?;
+        let entry = self.undo.pop_redo(self.version + 1)?;
         let delta = self.splice(
             entry.char_start,
             entry.deleted.chars().count(),
             &entry.inserted,
+            None,
         );
         Some((delta, entry.after))
     }

@@ -6,6 +6,7 @@ use super::selection::SelectionSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UndoEntry {
+    pub(crate) applied_version: u64,
     pub(crate) char_start: usize,
     pub(crate) deleted: String,
     pub(crate) inserted: String,
@@ -57,10 +58,11 @@ impl UndoStack {
         Some(self.entries[self.cursor].clone())
     }
 
-    pub(crate) fn pop_redo(&mut self) -> Option<UndoEntry> {
-        let entry = self.entries.get(self.cursor)?.clone();
+    pub(crate) fn pop_redo(&mut self, version: u64) -> Option<UndoEntry> {
+        let entry = self.entries.get_mut(self.cursor)?;
+        entry.applied_version = version;
         self.cursor += 1;
-        Some(entry)
+        Some(entry.clone())
     }
 
     pub(crate) fn undo_len(&self) -> usize {
@@ -92,6 +94,7 @@ mod tests {
 
     fn entry() -> UndoEntry {
         UndoEntry {
+            applied_version: 1,
             char_start: 0,
             deleted: String::new(),
             inserted: "a".into(),
@@ -112,7 +115,7 @@ mod tests {
         stack.pop_undo();
         assert!(!stack.can_undo());
         assert!(stack.is_at_saved());
-        stack.pop_redo();
+        stack.pop_redo(6);
         stack.mark_saved();
         stack.pop_undo();
         stack.push(entry());

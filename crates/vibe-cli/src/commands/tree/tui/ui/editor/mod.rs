@@ -13,6 +13,12 @@ pub(crate) struct EditDelta {
 }
 
 #[allow(dead_code)]
+pub(crate) mod anchors;
+#[allow(dead_code)]
+pub(crate) mod anchors_l2_l3;
+#[cfg(test)]
+mod anchors_tests;
+#[allow(dead_code)]
 pub(crate) mod clipboard;
 #[allow(dead_code)]
 pub(crate) mod command;
