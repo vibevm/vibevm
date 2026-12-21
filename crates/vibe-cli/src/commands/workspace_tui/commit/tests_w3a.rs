@@ -115,9 +115,7 @@ fn g3a_hook_failure_clean_copy_and_unversioned_no_duplicate_files() {
     }
     let (mut s, rx) = harness(root);
     let tree = render(&s, UiLang::En, 160, 38, "Ctrl+S");
-    assert!(
-        tree.contains("Unversioned files (2)") && !tree.contains("Unversioned files (2 files)")
-    );
+    assert!(tree.contains("Untracked (2)") && !tree.contains("Untracked (2 files)"));
     s.selection.select_all(&["a.txt".into()]);
     s.message.set_lines(vec!["hook check".into()]);
     let original = git(root, &["rev-parse", "HEAD"]);

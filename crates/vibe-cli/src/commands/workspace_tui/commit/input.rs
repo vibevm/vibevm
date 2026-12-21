@@ -351,7 +351,7 @@ impl CommitScreenState {
                 .resolve_selected_paths(&self.all_paths())
                 .is_empty()
         {
-            Some(lang.tr("Select files to commit", "Выберите файлы для коммита"))
+            Some(lang.tr("Mark files to commit", "Отметьте файлы для коммита"))
         } else if self.message.text().trim().is_empty() {
             Some(lang.tr("Enter a commit message", "Введите сообщение коммита"))
         } else {

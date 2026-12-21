@@ -168,7 +168,7 @@ fn conflict_rows_are_unique_and_not_selectable() {
     }
     assert!(
         !text.contains("markers")
-            && !text.contains("Unversioned files (0)")
+            && !text.contains("Untracked (0)")
             && text.contains("Enter: resolve"),
         "{text}"
     );
@@ -303,7 +303,7 @@ fn empty_default_changelist_is_visible_unless_filtered() {
     s.filter = "absent".into();
     let filtered = screen(&s);
     assert!(s.rows().is_empty());
-    assert!(!filtered.contains("Unversioned") && !filtered.contains("(0 files)"));
+    assert!(!filtered.contains("Untracked") && !filtered.contains("(0 files)"));
     assert!(filtered.contains("No files match the filter"));
     assert!(render(&s, UiLang::Ru, 160, 38, "Ctrl+S").contains("Нет файлов по фильтру"));
     s.filter.clear();

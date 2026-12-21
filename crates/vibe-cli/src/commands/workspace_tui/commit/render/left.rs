@@ -92,9 +92,8 @@ impl CommitScreenState {
                 1 => lang.tr("Conflicts", "Конфликты"),
                 2 if self.staging() => lang.tr("Staged", "В индексе"),
                 3 if self.staging() => lang.tr("Unstaged", "Вне индекса"),
-                4 if self.staging() => lang.tr("Untracked", "Неотслеживаемые"),
                 2 => lang.tr("Changes", "Изменения"),
-                4 => lang.tr("Unversioned files", "Неотслеживаемые"),
+                4 => lang.tr("Untracked", "Неотслеживаемые"),
                 5 => lang.tr("Shelf", "Полка"),
                 7 if row.depth == 0 => lang.tr("Last commit", "Последний коммит"),
                 _ => &row.label,
@@ -220,13 +219,9 @@ impl CommitScreenState {
             }
             let mut candidates = vec![];
             if edited {
-                candidates.push(
-                    lang.tr(
-                        " · edited in inactive list",
-                        " · правка в неактивном списке",
-                    )
-                    .to_owned(),
-                );
+                let badge = lang.tr(" · edited in inactive list", " · правка в неактивном");
+                candidates.push(format!("{badge} ({})", row.paths.len()));
+                candidates.push(badge.to_owned());
             }
             if row.path.is_some() && row.category == 0 {
                 let mut split = String::new();
@@ -247,7 +242,7 @@ impl CommitScreenState {
                 }
                 let partial = lang.tr(" · partial", " · часть");
                 if !self.staging() && entry.is_some_and(|e| e.staged_outside_vwt) {
-                    let badge = lang.tr(" · partly staged", " · часть в индексе");
+                    let badge = lang.tr(" · partially staged", " · часть в индексе");
                     candidates.extend([
                         format!("{split}{badge}"),
                         format!("{compact}{badge}"),

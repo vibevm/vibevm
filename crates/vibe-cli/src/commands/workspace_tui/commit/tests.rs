@@ -114,7 +114,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
     for (lang, warning) in [
         (
             UiLang::En,
-            "Partly staged outside vwt. Unrelated staged edits are preserved; conflicting edits block the commit.",
+            "Partially staged outside vwt. Unrelated staged edits are preserved; conflicting edits block the commit.",
         ),
         (
             UiLang::Ru,
@@ -126,7 +126,7 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(text.contains("Auth"), "{text}");
         assert!(text.contains(lang.tr("Changes", "Изменения")), "{text}");
         assert!(
-            text.contains(lang.tr("▸ Unversioned files", "▸ Неотслеживаемые")),
+            text.contains(lang.tr("▸ Untracked", "▸ Неотслеживаемые")),
             "{text}"
         );
         assert!(!text.contains("new.txt") && !text.contains(".env.local"));
@@ -138,13 +138,13 @@ fn g1b_commit_screen_renders_en_and_ru_with_changelists_collapsed_unversioned_an
         assert!(compact(&diff_text).contains(warning), "{text}");
         assert!(!text.contains("MM: "), "{text}");
         assert!(
-            text.contains(lang.tr("Unversioned files (2)", "Неотслеживаемые (2)")),
+            text.contains(lang.tr("Untracked (2)", "Неотслеживаемые (2)")),
             "{text}"
         );
         if lang == UiLang::Ru {
             for forbidden in [
                 "Commit selected",
-                "Unversioned files",
+                "Untracked",
                 "Changes",
                 "Select files",
                 "Default",
@@ -516,12 +516,12 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
             .unwrap();
         assert!(!shelf.contains("[ ]"), "{shelf}");
         assert!(
-            text.contains(lang.tr("Unversioned files (3)", "Неотслеживаемые (3)")),
+            text.contains(lang.tr("Untracked (3)", "Неотслеживаемые (3)")),
             "{text}"
         );
         assert!(!text.contains("files 3 files") && !text.contains("файлы 3 файла"));
         assert!(
-            text.contains(lang.tr("a.txt · partly staged", "a.txt · часть в индексе")),
+            text.contains(lang.tr("a.txt · partially staged", "a.txt · часть в индексе")),
             "{text}"
         );
         state.focus = CommitFocus::Diff;

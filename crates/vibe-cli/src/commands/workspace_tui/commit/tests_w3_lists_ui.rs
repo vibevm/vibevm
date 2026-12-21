@@ -297,7 +297,7 @@ fn inactive_edit_is_inline_only() {
     std::fs::write(root.join("src/auth.rs"), "edited again\n").unwrap();
     let (s, _) = harness(root);
     for (lang, text) in [
-        (UiLang::Ru, "правка в неактивном списке"),
+        (UiLang::Ru, "правка в неактивном"),
         (UiLang::En, "edited in inactive list"),
     ] {
         let frame = render(&s, lang, 200, 40, "Ctrl+S");

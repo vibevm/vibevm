@@ -155,7 +155,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
         "Ctrl+S",
     );
     let ascii = buffer_text(&buffer, area);
-    assert!(ascii.contains("v Changes") && ascii.contains("> Unversioned"));
+    assert!(ascii.contains("v Changes") && ascii.contains("> Untracked"));
     assert!(ascii.contains("R auth.rs -> new.rs") && ascii.contains("HEAD -> working files"));
     let long = "a_very_long_filename_that_requires_truncation.rs";
     let snapshot = state.snapshot.as_mut().unwrap();

@@ -257,7 +257,7 @@ fn live_rebind_commit_primary_and_secondary() {
             key(&mut state, code, mods);
             assert_eq!(
                 state.notice.as_deref(),
-                submits.then_some("Select files to commit"),
+                submits.then_some("Mark files to commit"),
                 "{labels}: {code:?}"
             );
         }

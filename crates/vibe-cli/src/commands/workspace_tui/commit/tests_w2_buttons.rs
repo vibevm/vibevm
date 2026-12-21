@@ -30,7 +30,7 @@ fn w2_commit_button_lines_have_blank_line_after_amend_centered_row_and_reason_be
         &theme,
         UiLang::En,
         "Ctrl+S",
-        Some("Select files to commit"),
+        Some("Mark files to commit"),
     );
     assert_eq!(lines.len(), 4, "expected Amend + blank + buttons + reason");
     let row0 = lines[0].to_string();
@@ -58,7 +58,7 @@ fn w2_commit_button_lines_have_blank_line_after_amend_centered_row_and_reason_be
         "button row must be centered in 50-col column: row2={row2:?}"
     );
     assert!(
-        row3.contains("Select files to commit"),
+        row3.contains("Mark files to commit"),
         "reason line must stay below buttons: {row3:?}"
     );
 }

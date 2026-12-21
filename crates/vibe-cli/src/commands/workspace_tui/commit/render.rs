@@ -231,7 +231,7 @@ impl CommitScreenState {
                 .into(),
             _ => format!(
                 "{} · {} · {}",
-                lang.tr("Space: check", "Пробел: отметить"),
+                lang.tr("Space: mark", "Пробел: отметить"),
                 self.ctrl_z_hint(lang),
                 lang.tr(
                     "Ctrl+K: message · g: group · F2: menu · F4: files · F8: ⚠ Rollback",

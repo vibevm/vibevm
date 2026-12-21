@@ -262,7 +262,7 @@ impl CommitScreenState {
                 spec.focused_button = spec.buttons.len();
                 spec.hint_entries = hint_entries(l.tr(
                     "Tab: field · Enter: move · Esc: cancel",
-                    "Tab: поле · Enter: перенос · Esc: отмена",
+                    "Tab: поле · Enter: перенести · Esc: отмена",
                 ));
             }
             Overlay::Move(index, _) | Overlay::History(index) => {
