@@ -19,6 +19,22 @@ pub(super) fn page_break(text: &str, width: usize, continuation: bool) -> (usize
     (next.end, next.hyphen)
 }
 
+type LogicalRows = std::iter::Peekable<std::vec::IntoIter<super::page_lines::Logical>>;
+/// Merge by source anchor before the shared wrap pass, including skipped blank hosts.
+pub(super) fn next_logical(
+    lines: &mut LogicalRows,
+    blocks: &mut LogicalRows,
+) -> Option<super::page_lines::Logical> {
+    if blocks
+        .peek()
+        .is_some_and(|b| b.review_before || lines.peek().is_none_or(|l| l.source > b.source))
+    {
+        blocks.next()
+    } else {
+        lines.next()
+    }
+}
+
 fn starts(spans: &[Span<'_>], width: usize, word_wrap: bool, caret_at_end: bool) -> Vec<usize> {
     let mut rows = vec![0];
     let (mut start, mut total, mut space) = (0, 0, 0);

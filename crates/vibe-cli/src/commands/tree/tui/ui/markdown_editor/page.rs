@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub(super) struct Page {
     live_changes: Option<std::sync::Arc<dyn ChangeProvider>>,
+    pub review: std::sync::Arc<super::review_overlay::MarkdownReviewOverlay>,
     enabled: bool,
     pub prefs: PagePrefs,
     configured: SpecialChars,
@@ -41,6 +42,7 @@ impl Clone for Page {
     fn clone(&self) -> Self {
         Self {
             live_changes: self.live_changes.clone(),
+            review: self.review.clone(),
             enabled: self.enabled,
             prefs: self.prefs,
             configured: self.configured,
@@ -130,6 +132,7 @@ impl MarkdownEditor {
             _ => {}
         }
         self.page = Page {
+            review: self.page.review.clone(),
             enabled: true,
             live_changes: self.page.live_changes.take(),
             doc,

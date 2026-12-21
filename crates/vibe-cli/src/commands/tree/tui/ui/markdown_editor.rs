@@ -23,6 +23,7 @@ mod page;
 mod page_lines;
 #[cfg(test)]
 mod page_tests;
+pub(crate) mod review_overlay;
 pub use config::MarkdownEditorConfig;
 
 mod context_ops;

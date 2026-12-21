@@ -28,6 +28,7 @@ struct Row {
     edge: Option<bool>,
     grid: bool,
     ink: Vec<Ink>,
+    virtual_cells: Vec<std::ops::Range<usize>>,
     cols: Vec<usize>,
     end: usize,
 }
@@ -49,11 +50,12 @@ impl Row {
 }
 fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Theme) {
     let (mut offset, mut i) = (0, 0);
+    let mut first_real = true;
     loop {
         let mut row = Row {
             source: line.source,
             last: line.last,
-            first: i == 0,
+            first: first_real,
             virtual_gap: line.virtual_gap,
             code: line.code,
             edge: line.edge,
@@ -111,12 +113,25 @@ fn append(rows: &mut Vec<Row>, line: Logical, width: usize, wrap: bool, t: &Them
             if wrap && row.cols.len() + size > width && i > start && (line.code || raw != " ") {
                 break;
             }
+            if u.virtual_ink {
+                row.virtual_cells
+                    .push(row.cols.len()..row.cols.len() + size);
+            }
             row.add(text, u.style, u.col, size);
             offset = u.end;
             i += 1;
         }
         if let Some(next) = line.units.get(i) {
             row.end = next.col;
+        }
+        if i > start
+            && line.units[start..i].iter().all(|u| u.virtual_ink)
+            && (i < line.units.len() || !first_real)
+        {
+            row.virtual_gap = true;
+        }
+        if !row.virtual_gap {
+            first_real = false;
         }
         rows.push(row);
         if i == line.units.len() {
@@ -135,7 +150,13 @@ fn caret(rows: &[Row], source: usize, col: usize) -> Option<(usize, usize)> {
                 .position(|r| !r.virtual_gap && r.source == source)
         })?;
     let row = &rows[y];
-    Some((row.cols.partition_point(|&c| c < col).max(row.inset), y))
+    let mut x = row.cols.partition_point(|&c| c < col).max(row.inset);
+    for r in &row.virtual_cells {
+        if r.contains(&x) && row.column(x) == col {
+            x = r.end;
+        }
+    }
+    Some((x, y))
 }
 impl MarkdownEditor {
     fn page_rows(
@@ -148,7 +169,24 @@ impl MarkdownEditor {
     ) -> Vec<Row> {
         let mut rows = Vec::new();
 
-        for mut line in self.page_lines(mode, width, t, range) {
+        let mut lines = self.page_lines(mode, width, t, range.clone());
+        let mut blocks = self
+            .page
+            .review
+            .blocks(range, mode, t)
+            .into_iter()
+            .peekable();
+        if self.page.review.active {
+            for line in &mut lines {
+                if line.grid && !line.virtual_gap {
+                    self.page
+                        .review
+                        .decorate(line, line.source, 0, mode == PreviewMode::Source, t);
+                }
+            }
+        }
+        let mut lines = lines.into_iter().peekable();
+        while let Some(mut line) = visual_layout::next_logical(&mut lines, &mut blocks) {
             let wrap = !line.grid
                 && (self.page.prefs.soft_wrap || (mode == PreviewMode::Reading && !line.code));
             // Vertical movement must still be able to reveal an opening fence.
@@ -162,6 +200,10 @@ impl MarkdownEditor {
             append(&mut rows, line, width - 2 * pad, wrap, t);
             for row in &mut rows[first..] {
                 row.inset += pad;
+                for r in &mut row.virtual_cells {
+                    r.start += pad;
+                    r.end += pad;
+                }
                 let origin = row.cols.first().copied().unwrap_or(0);
                 for _ in 0..pad {
                     row.cols.insert(0, origin);
@@ -404,6 +446,9 @@ impl MarkdownEditor {
                         run.style,
                     );
                 }
+            }
+            if r.virtual_gap && !r.virtual_cells.is_empty() {
+                continue;
             }
             if !reading {
                 for dx in 0..w {

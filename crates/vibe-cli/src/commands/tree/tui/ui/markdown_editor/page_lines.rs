@@ -83,6 +83,7 @@ fn separate(a: Kind, b: Kind) -> bool {
 }
 
 pub(super) struct Unit {
+    pub virtual_ink: bool,
     pub text: String,
     pub style: Style,
     pub col: usize,
@@ -93,6 +94,7 @@ pub(super) struct Logical {
     pub source: usize,
     pub last: usize,
     pub virtual_gap: bool,
+    pub review_before: bool,
     pub code: bool,
     pub edge: Option<bool>,
     pub inset: usize,
@@ -107,6 +109,7 @@ impl Logical {
     fn push(&mut self, raw: &str, paint: &str, style: Style, col: usize) {
         self.breaks.push_str(raw);
         self.units.push(Unit {
+            virtual_ink: false,
             text: paint.into(),
             style,
             col,
@@ -152,6 +155,7 @@ impl Projector<'_> {
         next: Kind,
         continuing: bool,
     ) {
+        let start = line.units.len();
         let e = self.editor;
         let t = self.t;
         let source = self.mode == PreviewMode::Source;
@@ -295,6 +299,11 @@ impl Projector<'_> {
                     col += grapheme.chars().count();
                 }
             }
+        }
+        if !cell && !line.grid {
+            e.page
+                .review
+                .decorate(line, number, start, source || code, t);
         }
         let end = if let Some(h) = hard {
             Mark::HardBreak(h)
@@ -542,6 +551,7 @@ impl MarkdownEditor {
                 }
             }
             let continuing = mode == PreviewMode::Reading
+                && !self.page.review.separates(n)
                 && joins(prev, k)
                 && marks::is_exact_markdown_hard_break(&lines[i - 1].0, true).is_none();
             let indent = spacing == 0
