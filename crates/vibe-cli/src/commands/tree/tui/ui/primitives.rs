@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Small, composable render-only primitives and transient notifications.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 
@@ -239,6 +240,7 @@ impl Toast {
             ToastKind::Warning => ("!", theme.warning()),
             ToastKind::Error => ("!", theme.danger()),
         };
+        let style = Style::reset().patch(style);
         write_row(buf, area, 0, &format!(" {prefix} {} ", self.message), style);
     }
 }

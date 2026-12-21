@@ -77,6 +77,16 @@ impl Viewer {
         }
         false
     }
+    pub fn blame_anchor(&self, line: usize) -> (u16, u16) {
+        let a = self.blame_area.get();
+        let mut y = a.y;
+        self.visual_rows(a, |row, n, first, _, _| {
+            if first && n == line {
+                y = row;
+            }
+        });
+        (a.x + self.annotation_width(a.width) + 1, y)
+    }
     fn annotation_width(&self, width: u16) -> u16 {
         match width.saturating_sub(if self.lines { 7 } else { 0 }) {
             64.. => 20,

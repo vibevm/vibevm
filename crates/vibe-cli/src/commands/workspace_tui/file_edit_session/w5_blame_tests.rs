@@ -231,3 +231,38 @@ fn cancel_drops_subscription() {
         ));
     }
 }
+
+#[test]
+fn modified_and_whitespace_are_local_in_both_editors_and_viewer() {
+    use crate::commands::tree::tui::ui::editor::LineMapHunkKind::*;
+    for name in ["code.rs", "text.md"] {
+        let (d, mut a) = setup(name, "old\nkeep\na b\n", "new\nkeep\na  b\n");
+        enable(&mut a);
+        let s = session(&mut a);
+        let map = s.live.latest.as_ref().unwrap();
+        for (i, kind) in [(0, Modified), (2, WhitespaceOnly)] {
+            assert_eq!(map.hunk_at_new_line(i).unwrap().kind, kind);
+            let row = s.blame_line(i, UiLang::Ru).unwrap();
+            assert_eq!(row.author, "вы, не в коммите");
+            assert!(row.uncommitted && row.oid.is_none() && !row.latest);
+        }
+        click(&mut a, 1);
+        let text = lines(&draw(&mut a, 120, 36)).join("\n");
+        assert!(
+            text.contains("Авторство строки 2") && text.contains("* — самый новый коммит в файле"),
+            "{text}"
+        );
+        a.blame.detail = None;
+        a.file_edit = None;
+        a.files.test_viewer(d.path().join(name));
+        a.files.viewer_mut().unwrap().toggle_blame();
+        settle(&mut a);
+        let rows = &a.files.viewer_mut().unwrap().blame_rows;
+        for i in [0, 2] {
+            let row = rows[i].as_ref().unwrap();
+            assert_eq!(row.author, "вы, не в коммите");
+            assert!(row.uncommitted && row.oid.is_none() && !row.latest);
+        }
+        assert_eq!(rows[1].as_ref().unwrap().author, "Test");
+    }
+}

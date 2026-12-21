@@ -7,13 +7,15 @@ use vibe_wt::git_client::blame::BlameTarget;
 pub(super) struct Detail {
     pub row: Row,
     line: Option<usize>,
+    number: Option<usize>,
     choice: usize,
 }
 impl Detail {
-    pub(super) fn new(row: Row, line: Option<usize>) -> Self {
+    pub(super) fn new(row: Row, line: Option<usize>, number: Option<usize>) -> Self {
         Self {
             row,
             line,
+            number,
             choice: 0,
         }
     }
@@ -48,6 +50,12 @@ impl Detail {
         if let Some(s) = &self.row.summary {
             blocks.push(ModalBlock::Paragraph(s));
         }
+        if self.row.latest {
+            blocks.push(ModalBlock::Note(l.tr(
+                "* — newest commit in file",
+                "* — самый новый коммит в файле",
+            )));
+        }
         let labels: Vec<_> = self
             .actions(l)
             .iter()
@@ -64,12 +72,17 @@ impl Detail {
             blocks.push(ModalBlock::Paragraph(label));
         }
         blocks.push(ModalBlock::Note(l.tr(
-            "Enter: Select   Esc: Close",
-            "Enter: выбрать   Esc: закрыть",
+            "Enter: Select · Esc: Close",
+            "Enter: Выбрать · Esc: Закрыть",
         )));
+        let title = match self.number {
+            Some(n) if l == UiLang::Ru => format!("Авторство строки {n}"),
+            Some(n) => format!("Line {n} blame"),
+            None => l.tr("Line authorship", "Авторство строки").into(),
+        };
         let spec = ModalSpec {
             kind: ModalKind::Message,
-            title: l.tr("Line authorship", "Авторство строки"),
+            title: &title,
             blocks,
             buttons: vec![],
             focused_button: 0,
@@ -77,18 +90,30 @@ impl Detail {
             max_height: 22,
             hint_entries: vec![],
         };
-        Modal::paint_placed(
+        // M1 reserves a one-cell margin. On narrow screens composite the
+        // frame flush left instead of exposing a single gutter digit.
+        let left = anchor_x.saturating_add(Modal::measure(a, &spec, t).outer.width) >= a.right();
+        let mut scratch = left.then(|| Buffer::empty(a));
+        let layout = Modal::paint_placed(
             a,
             &spec,
             0,
             ModalPlacement::Anchored {
-                anchor_x,
+                anchor_x: if left { a.x } else { anchor_x },
                 anchor_y,
                 prefer_below: true,
             },
             t,
-            b,
+            scratch.as_mut().unwrap_or(b),
         );
+        if let Some(frame) = scratch {
+            let r = layout.outer;
+            for y in r.y..r.bottom() {
+                for x in 0..r.width {
+                    b[(a.x + x, y)] = frame[(r.x + x, y)].clone();
+                }
+            }
+        }
     }
 }
 impl WorkspaceApp {
@@ -220,15 +245,17 @@ impl WorkspaceApp {
                     && s.review.is_none()
                     && !s.external_pending()
                     && s.blame_visible()
-                    && let Some((_, n, row)) = s
+                    && let Some((rect, n, row)) = s
                         .blame
                         .hits
                         .iter()
                         .find(|(r, ..)| r.contains((m.column, m.row).into()))
                 {
+                    self.blame.anchor = (rect.right() + 1, rect.y);
                     self.blame.detail = Some(Detail::new(
                         row.clone(),
                         (s.original() && row.uncommitted).then_some(*n),
+                        Some(n + 1),
                     ));
                     return true;
                 }

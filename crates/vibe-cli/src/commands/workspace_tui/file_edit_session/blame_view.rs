@@ -28,7 +28,8 @@ pub(super) struct Canvas {
     pub rows: Vec<Option<Row>>,
     pub hits: Vec<(Rect, usize, Row)>,
     pub hidden: bool,
-    notice: bool,
+    notice: Option<String>,
+    marks_only: bool,
     pub map: Option<LineMap>,
     pub shifts: Vec<(usize, usize, usize, bool)>,
     pub slot: Option<Rect>,
@@ -94,6 +95,18 @@ fn rows(r: &BlameReport) -> Vec<Option<Row>> {
         })
         .collect()
 }
+// A positional counterpart in a replacement is not evidence of authorship.
+fn committed_line(map: &LineMap, i: usize) -> Option<usize> {
+    let next = map.hunks.partition_point(|h| h.new_lines.end <= i);
+    if map
+        .hunks
+        .get(next)
+        .is_some_and(|h| h.new_lines.contains(&i))
+    {
+        return None;
+    }
+    map.new_to_old(i)
+}
 fn local(label: &str) -> Row {
     Row {
         author: label.into(),
@@ -149,7 +162,7 @@ impl FileEditSession {
                 }
             });
         }
-        if let Some(old) = mapped.and_then(|i| map.new_to_old(i)) {
+        if let Some(old) = mapped.and_then(|i| committed_line(map, i)) {
             return self.blame.rows.get(old)?.clone();
         }
         let saved = self.live.disk_matches(n);
@@ -170,7 +183,29 @@ impl FileEditSession {
         let slot = chrome.slot;
         self.blame.slot = slot;
         let hidden = chrome.blame > 0 && slot.is_none();
-        self.blame.notice |= hidden && !self.blame.hidden;
+        let marks = chrome.blame > 0 && slot.is_some_and(|r| r.width == 1);
+        if marks != self.blame.marks_only || hidden != self.blame.hidden {
+            self.blame.notice = if marks {
+                Some(
+                    l.tr(
+                        "Blame: narrow window, marks only",
+                        "Авторство: узкое окно, видны только метки",
+                    )
+                    .into(),
+                )
+            } else if hidden {
+                Some(
+                    l.tr(
+                        "Blame hidden: narrow window",
+                        "Авторство скрыто: узкое окно",
+                    )
+                    .into(),
+                )
+            } else {
+                None
+            };
+        }
+        self.blame.marks_only = marks;
         self.blame.hidden = hidden;
         if chrome.blame == 0 {
             return;
@@ -348,22 +383,17 @@ impl WorkspaceApp {
         let l = self.lang;
         let mut changed = self.blame.diff.as_mut().is_some_and(|p| p.poll());
         let mut detail = None;
+        let mut number = None;
         let mut notice = None;
         if let Some(p) = self.blame_pair() {
             detail = p.detail.take();
             notice = p.view.get_mut().blame_notice.take();
         } else if let Some(s) = &mut self.file_edit {
-            if std::mem::take(&mut s.blame.notice) {
-                notice = Some(
-                    l.tr(
-                        "Blame hidden: narrow window",
-                        "Авторство скрыто: узкое окно",
-                    )
-                    .into(),
-                );
-            }
+            notice = s.blame.notice.take();
         } else if let Some(v) = self.files.viewer_mut() {
             if let Some(n) = v.blame_detail_pending.take() {
+                number = Some(n);
+                self.blame.anchor = v.blame_anchor(n);
                 detail = v.blame_rows.get(n.saturating_sub(1)).cloned().flatten();
             }
             v.blame_request_pending = false;
@@ -373,7 +403,7 @@ impl WorkspaceApp {
             changed = true;
         }
         if let Some(row) = detail {
-            self.blame.detail = Some(Detail::new(row, None));
+            self.blame.detail = Some(Detail::new(row, None, number));
             changed = true;
         }
         let source = self.blame_source();
@@ -405,7 +435,7 @@ impl WorkspaceApp {
                         v.blame_rows = if let Ok(Some(map)) = result {
                             (0..v.text.lines().count().max(data.len()))
                                 .map(|i| {
-                                    map.new_to_old(i)
+                                    committed_line(&map, i)
                                         .and_then(|n| data.get(n).cloned().flatten())
                                         .or_else(|| {
                                             Some(local(
