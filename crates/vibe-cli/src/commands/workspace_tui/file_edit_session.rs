@@ -1,6 +1,9 @@
 #![deny(unsafe_code)]
 mod io;
+pub(super) mod reload;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
+use reload::{ExternalCheckOutcome, ReloadTrigger};
+use std::{sync::Arc, time::Instant};
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::file_edit_prompt::{self, encode_notice};
 use super::source_editor::{SourceEditor, SourceEditorOutcome as Outcome};
@@ -37,6 +40,14 @@ pub(super) struct FileEditSession {
     pub(super) path: PathBuf,
     origin: Origin,
     snapshot: Option<(u64, SystemTime)>,
+    saved_raw: Option<Arc<[u8]>>,
+    saved_sha256: Option<[u8; 32]>,
+    pub(super) before_external_raw: Option<Arc<[u8]>>,
+    last_external_poll: Instant,
+    external_conflict: Option<reload::ExternalConflictState>,
+    external_error: Option<String>,
+    compare_request: Option<reload::ExternalCompare>,
+    reload_prefs: EditorPrefs,
     md_encoding: EncodingInfo,
     md_eol: Eol,
     md_trailing_eol: &'static str,
@@ -95,14 +106,16 @@ impl WorkspaceApp {
     }
 
     pub(super) fn poll_syntax(&mut self) -> bool {
-        match self.file_edit.as_mut().map(|s| &mut s.editor) {
-            Some(Source(e)) => e.poll_syntax(),
-            Some(Markdown(e)) => {
-                use std::time::{Duration, Instant};
-                e.poll_syntax() | e.revalidate_images_due(Instant::now(), Duration::from_secs(2))
+        self.poll_external_editor()
+            | match self.file_edit.as_mut().map(|s| &mut s.editor) {
+                Some(Source(e)) => e.poll_syntax(),
+                Some(Markdown(e)) => {
+                    use std::time::{Duration, Instant};
+                    e.poll_syntax()
+                        | e.revalidate_images_due(Instant::now(), Duration::from_secs(2))
+                }
+                None => false,
             }
-            None => false,
-        }
     }
 
     pub(super) fn file_edit_open(&self) -> bool {
@@ -240,6 +253,13 @@ impl WorkspaceApp {
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
+        if matches!(e, Event::FocusGained) {
+            self.on_focus_gained();
+            return;
+        }
+        if s.handle_external(e, self.history_sink.as_ref(), self.lang) {
+            return;
+        }
         s.shell.notice = None;
         let action = if s.prompt.is_none() && !s.editor.inner() {
             s.shell.handle(e)
@@ -259,6 +279,9 @@ impl WorkspaceApp {
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
+        if s.external_pending() {
+            return;
+        }
         let closing = s.prompt.is_some();
         let before_rev = s.editor.revision();
         if matches!(action, A::OpenSearchActions | A::Key(1)) {
@@ -404,6 +427,7 @@ impl WorkspaceApp {
         self.set_embedded_focus(embedded);
     }
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
+        self.poll_external_editor();
         let Some(s) = &mut self.file_edit else { return };
         let t = &self.theme;
         let area = area.intersection(buf.area);
@@ -419,7 +443,9 @@ impl WorkspaceApp {
             self.user_keymap.effective_keymap(),
         );
         s.draw_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
-        if let Some(i) = s.prompt {
+        if s.external_pending() {
+            s.draw_external(area, buf, t, self.lang);
+        } else if let Some(i) = s.prompt {
             file_edit_prompt::draw_prompt(area, buf, t, self.lang, &s.path, i, &mut s.buttons);
         }
     }

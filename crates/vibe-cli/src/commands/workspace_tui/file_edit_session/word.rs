@@ -77,7 +77,7 @@ impl SessionEditor {
             },
         )
     }
-    fn stats_rope(&self) -> &ropey::Rope {
+    pub(super) fn stats_rope(&self) -> &ropey::Rope {
         match self {
             Markdown(e) => e.shell_rope(),
             Source(e) => e.document().rope(),
@@ -107,6 +107,7 @@ impl FileEditSession {
         }
     }
     pub(in super::super) fn apply_prefs(&mut self, p: EditorPrefs, t: &Theme) {
+        self.reload_prefs = p;
         match &mut self.editor {
             Markdown(e) => e.apply_defaults(&p.page, p.column_width),
             Source(e) => e.apply_prefs(p),

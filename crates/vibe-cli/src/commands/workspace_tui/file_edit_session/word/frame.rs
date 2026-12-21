@@ -1,6 +1,20 @@
 #![deny(unsafe_code)]
 use super::*;
 
+impl WorkspaceApp {
+    pub(in super::super::super) fn poll_external_editor(&mut self) -> bool {
+        self.file_edit.as_mut().is_some_and(|s| {
+            let pending = s.external_pending();
+            let result =
+                s.check_external_change(ReloadTrigger::Poll, self.history_sink.as_ref(), self.lang);
+            pending != s.external_pending()
+                || matches!(
+                    result,
+                    ExternalCheckOutcome::ReloadedClean | ExternalCheckOutcome::Unavailable(_)
+                )
+        })
+    }
+}
 impl FileEditSession {
     pub(super) fn stats(&mut self) -> DocumentStats {
         let rev = self.editor.revision();

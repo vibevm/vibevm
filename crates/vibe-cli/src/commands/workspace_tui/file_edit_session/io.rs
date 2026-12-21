@@ -9,33 +9,26 @@ impl FileEditSession {
         app: &WorkspaceApp,
         markdown: bool,
     ) -> Result<Self> {
-        let dir = parent(&path)?;
+        parent(&path)?;
         let lang = app.lang;
-        let (mut editor, snapshot, md_encoding, md_eol, md_trailing_eol) = if !markdown {
-            regular(&fs::symlink_metadata(&path)?)?;
-            let file = options().read(true).open(&path)?;
-            let stamp = regular(&file.metadata()?)?;
-            let (editor, raw) =
-                SourceEditor::open_with_bytes(file, stamp.0, &path, lang, app.editor_prefs)?;
-            history::opened(app.history_sink.as_ref(), &path, raw.into());
-            (
-                Source(Box::new(editor)),
-                Some(stamp),
-                encoding::decode_bytes(&[]).1,
-                Eol::Lf,
-                "",
-            )
-        } else {
-            let (snapshot, (text, info, eol, trailing)) =
-                history::open_markdown(&path, app.history_sink.as_ref())?;
-            let config =
-                MarkdownEditorConfig::document(path.display().to_string(), lang).with_base_dir(dir);
-            let mut editor = MarkdownEditor::with_config(&text, config);
-            editor.file_session = true;
-            editor.set_reading_locked(info.roundtrip_lossy);
-            editor.column_width = app.editor_prefs.column_width;
-            (Markdown(Box::new(editor)), snapshot, info, eol, trailing)
+        let (snapshot, saved_raw) = match fs::symlink_metadata(&path) {
+            Err(e) if markdown && e.kind() == std::io::ErrorKind::NotFound => (None, None),
+            m => {
+                let stamp = regular(&m?)?;
+                let raw = reload::read_disk(&path, stamp, markdown)?;
+                (Some(stamp), Some(raw))
+            }
         };
+        let (mut editor, md_encoding, md_eol, md_trailing_eol) = reload::decode(
+            &path,
+            saved_raw.as_deref().unwrap_or_default(),
+            markdown,
+            lang,
+            app.editor_prefs,
+        )?;
+        if let Some(raw) = &saved_raw {
+            history::opened(app.history_sink.as_ref(), &path, raw.clone());
+        }
         let p = &app.editor_prefs.page;
         match (&mut editor, &app.layout) {
             (Markdown(e), Some(l)) => e.set_page_with_layout(p, Some(&path), l),
@@ -68,6 +61,14 @@ impl FileEditSession {
             path,
             origin,
             snapshot,
+            saved_sha256: saved_raw.as_deref().map(reload::sha),
+            saved_raw,
+            before_external_raw: None,
+            last_external_poll: Instant::now(),
+            external_conflict: None,
+            external_error: None,
+            compare_request: None,
+            reload_prefs: app.editor_prefs,
             md_encoding,
             md_eol,
             md_trailing_eol,
@@ -84,24 +85,24 @@ impl FileEditSession {
     }
     pub(super) fn save(&mut self, busy: bool, sink: &dyn HistorySink, lang: UiLang) -> Result<()> {
         ensure!(!busy, "Worktree operation in progress; save refused");
-        let bytes = match &self.editor {
-            Source(e) => e.to_bytes(),
-            Markdown(_) if self.md_encoding.roundtrip_lossy => Err(EncodeError::LossyRoundtrip {
-                encoding: self.md_encoding.encoding.name(),
-            }),
-            Markdown(e) => {
-                let mut text = e.value();
-                text.push_str(self.md_trailing_eol);
-                encoding::encode_text(&text, self.md_encoding, self.md_eol)
-            }
-        }
-        .map_err(|err| anyhow::anyhow!(encode_notice(err, lang)))?;
-        let bytes: std::sync::Arc<[u8]> = bytes.into();
+        let bytes = self.buffer_bytes(lang)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
         temp.write_all(&bytes)?;
         temp.flush()?;
         temp.as_file().sync_all()?;
-        if let Some(stamp) = self.snapshot {
+        if self.snapshot.is_some() {
+            match self.check_external_change(ReloadTrigger::PreSave, sink, lang) {
+                ExternalCheckOutcome::Unchanged => (),
+                ExternalCheckOutcome::Unavailable(reason) => anyhow::bail!(reason),
+                ExternalCheckOutcome::ReloadedClean => {
+                    anyhow::bail!(lang.tr("Reloaded external change", "Файл обновлён снаружи"))
+                }
+                _ => anyhow::bail!(lang.tr(
+                    "File changed externally; save refused",
+                    "Файл изменён снаружи; сохранение отменено"
+                )),
+            }
+            let stamp = self.snapshot.unwrap();
             let m = fs::symlink_metadata(&self.path)?;
             if regular(&m)? != stamp {
                 history::conflict(sink, &self.path);
@@ -112,7 +113,10 @@ impl FileEditSession {
         } else {
             temp.persist_noclobber(&self.path)?;
         }
-        history::saved(sink, &self.path, bytes);
+        history::saved(sink, &self.path, bytes.clone());
+        self.saved_sha256 = Some(reload::sha(&bytes));
+        self.saved_raw = Some(bytes);
+        self.external_conflict = None;
         self.snapshot = Some(regular(&fs::symlink_metadata(&self.path)?)?);
         match &mut self.editor {
             Markdown(e) => e.mark_saved(),

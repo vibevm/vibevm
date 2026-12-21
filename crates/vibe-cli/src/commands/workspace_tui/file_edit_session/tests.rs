@@ -321,3 +321,77 @@ fn source_editor_syntax_foregrounds_survive_zen_without_focus_dim() -> Result<()
     assert_eq!(colors(&mut app), normal);
     Ok(())
 }
+
+#[test]
+fn external_sha_and_l2_reload() -> Result<()> {
+    for md in [true, false] {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join(if md { "doc.md" } else { "doc.rs" });
+        let mut a = WorkspaceApp::new(Screen::Files, None, d.path().into(), None, true);
+        fs::write(&path, "one\ntarget\n")?;
+        assert!(a.install_editor(Origin::Files, path.clone(), None, md, false));
+        let s = a.file_edit.as_mut().unwrap();
+        let mut pos = s.location().position;
+        pos.line = 1;
+        s.editor.restore_position(pos);
+        let replace = |text: &str, stamp: SystemTime| -> Result<()> {
+            fs::write(&path, text)?;
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(stamp)?;
+            Ok(())
+        };
+        replace("two\ntarget\n", s.snapshot.unwrap().1)?;
+        assert!(!a.poll_external_editor());
+        a.on_focus_gained();
+        let s = a.file_edit.as_mut().unwrap();
+        assert_eq!(
+            s.before_external_raw.as_deref(),
+            Some(b"one\ntarget\n".as_slice())
+        );
+        replace("six\ntarget\n", s.snapshot.unwrap().1)?;
+        assert!(s.save(false, a.history_sink.as_ref(), a.lang).is_err());
+        assert_eq!(fs::read_to_string(&path)?, "six\ntarget\n");
+        fs::write(&path, "new\nsix\ntarget\n")?;
+        a.notify_editor_changed();
+        let s = a.file_edit.as_ref().unwrap();
+        assert!(!s.editor.is_dirty());
+        assert_eq!(s.location().position.line, 2);
+    }
+    Ok(())
+}
+#[test]
+fn dirty_conflict_keep_compare_and_reload() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("doc.md");
+    let mut a = WorkspaceApp::new(Screen::Files, None, d.path().into(), None, true);
+    fs::write(&path, "old")?;
+    assert!(a.install_editor(Origin::Files, path.clone(), None, true, false));
+    let key = |a: &mut WorkspaceApp, k| a.edit_event(&Event::Key(KeyEvent::new(k, M::NONE)), false);
+    key(&mut a, K::End);
+    key(&mut a, K::Char(char::from(33)));
+    fs::write(&path, "new")?;
+    a.on_focus_gained();
+    assert!(a.file_edit.as_ref().unwrap().external_pending());
+    key(&mut a, K::Enter);
+    a.on_focus_gained();
+    assert!(!a.file_edit.as_ref().unwrap().external_pending());
+    fs::write(&path, "two")?;
+    a.notify_editor_changed();
+    assert!(a.file_edit.as_ref().unwrap().external_pending());
+    key(&mut a, K::Right);
+    key(&mut a, K::Enter);
+    let compare = a.take_external_compare().unwrap();
+    assert_eq!(compare.path, path);
+    assert_eq!(&*compare.disk, b"two");
+    assert_eq!(&*compare.buffer, b"old!");
+    key(&mut a, K::Right);
+    key(&mut a, K::Enter);
+    assert!(!a.file_edit_is_dirty());
+    assert_eq!(
+        a.file_edit.as_ref().unwrap().saved_raw.as_deref(),
+        Some(b"two".as_slice())
+    );
+    Ok(())
+}
