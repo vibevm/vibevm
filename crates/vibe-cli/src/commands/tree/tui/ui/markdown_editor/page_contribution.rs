@@ -48,16 +48,7 @@ impl EditorShellContribution for MarkdownEditor {
                     p.review_state(),
                 )
             })
-            .unwrap_or_else(|| {
-                if self.page.chrome.digits > 0 {
-                    super::super::super::editor_chrome::ribbon_tabs::review_groups(
-                        self.lang,
-                        Default::default(),
-                    )
-                } else {
-                    Vec::new()
-                }
-            })
+            .unwrap_or_default()
     }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         super::super::super::editor_chrome::ribbon_tabs::markdown_view_groups(self.lang)

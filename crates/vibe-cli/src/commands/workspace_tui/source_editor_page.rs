@@ -106,13 +106,7 @@ impl EditorShellContribution for SourceEditor {
     fn review_groups(&self) -> Vec<RibbonGroupSpec> {
         self.changes()
             .map(|p| sheet_tabs::review_groups(self.lang, p.review_state()))
-            .unwrap_or_else(|| {
-                if self.review_chrome.digits > 0 {
-                    sheet_tabs::review_groups(self.lang, Default::default())
-                } else {
-                    Vec::new()
-                }
-            })
+            .unwrap_or_default()
     }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         let mut groups = sheet_tabs::source_view_groups(self.lang);

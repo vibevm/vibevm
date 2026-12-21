@@ -100,8 +100,7 @@ impl Ink {
                 theme
                     .diff_removed_sign()
                     .bg(theme.diff_removed_bg())
-                    .add_modifier(Modifier::CROSSED_OUT)
-                    .remove_modifier(Modifier::DIM),
+                    .add_modifier(Modifier::CROSSED_OUT),
             ),
         };
         Self {
