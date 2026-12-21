@@ -46,8 +46,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "review.base.disk", "Compare with: Saved", "Сравнить с: Сохранённое", "", Safe;
         "review.accept", "Accept change", "Принять изменение", "", Safe;
         "review.unstage", "Unstage change", "Снять с индекса", "", Safe;
-        "review.reject", "Reject change", "Отклонить изменение", "", Safe;
-        "review.restore", "Restore from base", "Вернуть как было", "", Safe;
+        "review.reject", "Reject", "Отклонить", "", Safe;
         "review.accept.next", "Accept & next", "Принять и далее", "", Safe;
         "review.accept.all", "Accept all changes", "Принять все изменения", "", Safe;
         "review.reject.all", "Reject all changes", "Отклонить все изменения", "", Safe;

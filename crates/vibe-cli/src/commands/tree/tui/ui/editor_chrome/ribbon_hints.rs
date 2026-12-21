@@ -110,6 +110,35 @@ impl RibbonState {
             _ => entry.label(lang),
         };
         let pressed = self.toggles.pressed(item);
+        if name.starts_with("review.") || name.starts_with("blame.") {
+            // Change navigation shares the editor list shortcuts. Resolve the
+            // live bindings, but retain the Review button’s own keytip path.
+            let binding = match name {
+                "review.prev" => self.catalog.get("action://vibe.editor.shell/goto.prev"),
+                "review.next" => self.catalog.get("action://vibe.editor.shell/goto.next"),
+                _ => None,
+            }
+            .unwrap_or(entry);
+            let hint = binding
+                .hint(lang, &path, macos_option_no)
+                .replace("PageUp", "PgUp")
+                .replace("PageDown", "PgDn");
+            let label = match name {
+                "review.reject" => tr(lang, "Reject change", "Отклонить изменение"),
+                "review.accept.next" => tr(
+                    lang,
+                    "Accept and go to next change",
+                    "Принять и перейти к следующему изменению",
+                ),
+                _ => title,
+            };
+            let text = format!("{label} {sep} {hint}");
+            return Some(if ascii {
+                super::super::glyphs::ascii_chrome(&text)
+            } else {
+                text
+            });
+        }
         let label = if name.starts_with("toggle.") || name == "layout.symmetric" {
             format!("{title}: {}", toggle_state(lang, name, pressed))
         } else {

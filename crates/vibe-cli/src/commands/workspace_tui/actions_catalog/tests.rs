@@ -219,3 +219,13 @@ fn review_views_and_bases_are_localized() {
         assert_eq!(b.ru.lookup(action.presentation().name().key()), Some(ru));
     }
 }
+
+#[test]
+fn review_has_one_reject_action() {
+    let b = WorkspaceActionBundle::build();
+    let addr = |name| ActionAddr::new("vibe.editor.shell", name).unwrap();
+    assert!(b.registry.get(&addr("review.restore")).is_none());
+    let reject = b.registry.get(&addr("review.reject")).unwrap();
+    let key = reject.presentation().name().key();
+    assert_eq!(b.ru.lookup(key), Some("Отклонить"));
+}

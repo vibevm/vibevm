@@ -93,7 +93,6 @@ review.base.disk unbound
 review.accept unbound
 review.unstage unbound
 review.reject unbound
-review.restore unbound
 review.accept.next unbound
 review.accept.all unbound
 review.reject.all unbound
