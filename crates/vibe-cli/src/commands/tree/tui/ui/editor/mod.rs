@@ -37,6 +37,12 @@ pub(crate) mod keymap;
 #[allow(dead_code)]
 pub(crate) mod layout_cache;
 #[allow(dead_code)]
+pub(crate) mod line_map;
+#[allow(dead_code)]
+pub(crate) mod line_map_service;
+#[cfg(test)]
+mod line_map_tests;
+#[allow(dead_code)]
 pub(crate) mod minimap;
 #[allow(dead_code)]
 pub(crate) mod nav_stack;
@@ -80,6 +86,8 @@ pub(crate) use self::{
     gutter::{GutterProvider, LineNumberGutter, LineNumberMode},
     keymap::{KeyStroke, Keymap},
     layout_cache::LineLayoutCache,
+    line_map::{CompareBase, LineMap, LineMapHunk, LineMapHunkKind, LineMapKey, LineMapStatus},
+    line_map_service::{LineMapRequest, LineMapService},
     minimap::{
         MinimapCapabilities, MinimapConfig, MinimapProvider, MinimapStyle, MinimapWidth,
         effective_minimap_style,
