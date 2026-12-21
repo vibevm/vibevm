@@ -61,7 +61,7 @@ pub enum AcceptOutcome {
         report: CommitReport,
     },
 }
-fn bad(reason: impl Into<String>) -> WtError {
+pub(super) fn bad(reason: impl Into<String>) -> WtError {
     WtError::InvalidInput {
         field: "accept".into(),
         reason: reason.into(),
@@ -77,7 +77,10 @@ pub(crate) fn accept_place(repo: &RepoContext, root: &Path) -> WtResult<String> 
         place.map(|p| p.id.as_str()),
     ))
 }
-fn settings(common: &Path, explicit: Option<&Path>) -> WtResult<(PathBuf, GitWorkflowSettings)> {
+pub(super) fn settings(
+    common: &Path,
+    explicit: Option<&Path>,
+) -> WtResult<(PathBuf, GitWorkflowSettings)> {
     let file = explicit.map(Path::to_owned).unwrap_or_else(|| {
         let env = crate::WtEnv::from_process();
         env.vibe_settings
@@ -91,8 +94,8 @@ fn settings(common: &Path, explicit: Option<&Path>) -> WtResult<(PathBuf, GitWor
 /// Recheck the exact projection after candidate preparation, while the real
 /// index is locked. A changed ordinal must never select a replacement edit.
 pub(super) struct Snapshot {
-    file: FileChanges,
-    settings_path: PathBuf,
+    pub(super) file: FileChanges,
+    pub(super) settings_path: PathBuf,
 }
 impl Snapshot {
     pub(super) fn validate(&self, root: &Path) -> WtResult<()> {
@@ -105,6 +108,32 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+pub(super) fn stage_numbers(
+    file: &FileChanges,
+    status: &HunkChangeStatus,
+    unstaged: &[file_changes::LineRange],
+) -> WtResult<Vec<usize>> {
+    // StageSelection numbers I→W, not H→W. Match the projected runs by
+    // their exact disk intervals, refusing a run shared by two parents.
+    let mut hunks = Vec::new();
+    for run in status.runs.iter().filter(|r| r.stage == RunStage::Unstaged) {
+        if run.disk.start < status.disk.start
+            || run.disk.end > status.disk.end
+            || file
+                .hunks
+                .iter()
+                .any(|h| h.key != status.key && h.runs.contains(run))
+        {
+            return Err(bad("ambiguous index-to-worktree hunk"));
+        }
+        let pos = unstaged
+            .iter()
+            .position(|r| *r == run.disk)
+            .ok_or_else(|| bad("missing index-to-worktree hunk"))?;
+        hunks.push(pos + 1);
+    }
+    Ok(hunks)
 }
 struct Target {
     repo: RepoContext,
@@ -186,55 +215,23 @@ impl Target {
             if view.revision != f.revision.store_revision {
                 return Err(bad("stale list revision"));
             }
-            if let Some(list) = view.lists.iter().find(|l| {
+            let list = view.lists.iter().find(|l| {
                 self.status.list.as_ref().map_or_else(
                     || l.paths.contains(&f.path) || l.hunks.contains(&self.status.key),
                     |owner| owner.id == l.id,
                 )
-            }) && !list.comment.trim().is_empty()
-            {
-                return Ok(AcceptMessageProposal {
-                    message: list.comment.clone(),
-                    source: AcceptMessageSource::ListComment,
-                    list_name: Some(list.name.clone()),
-                });
-            }
+            });
+            return Ok(propose(
+                &self.prefs,
+                &f.path,
+                list.map(|l| (l.name.as_str(), l.comment.as_str())),
+            ));
         }
-        Ok(AcceptMessageProposal {
-            message: self.prefs.accept_message(&f.path),
-            source: AcceptMessageSource::Template,
-            list_name: None,
-        })
+        Ok(propose(&self.prefs, &f.path, None))
     }
     fn stage(self, dry_run: bool) -> WtResult<AcceptOutcome> {
         let path = self.snapshot.file.path.clone();
-        // StageSelection numbers I→W, not H→W. Match the projected runs by
-        // their exact disk intervals, refusing a run shared by two parents.
-        let mut hunks = Vec::new();
-        for run in self
-            .status
-            .runs
-            .iter()
-            .filter(|r| r.stage == RunStage::Unstaged)
-        {
-            if run.disk.start < self.status.disk.start
-                || run.disk.end > self.status.disk.end
-                || self
-                    .snapshot
-                    .file
-                    .hunks
-                    .iter()
-                    .any(|h| h.key != self.status.key && h.runs.contains(run))
-            {
-                return Err(bad("ambiguous index-to-worktree hunk"));
-            }
-            let pos = self
-                .unstaged
-                .iter()
-                .position(|r| *r == run.disk)
-                .ok_or_else(|| bad("missing index-to-worktree hunk"))?;
-            hunks.push(pos + 1);
-        }
+        let hunks = stage_numbers(&self.snapshot.file, &self.status, &self.unstaged)?;
         if !dry_run && !hunks.is_empty() {
             let pick = StageSelection {
                 path: path.clone(),
@@ -348,4 +345,24 @@ pub fn commit_hunk(
         options.user_settings_path.as_deref(),
     )?
     .commit(options)
+}
+
+pub(super) fn propose(
+    prefs: &GitWorkflowSettings,
+    path: &str,
+    list: Option<(&str, &str)>,
+) -> AcceptMessageProposal {
+    if let Some((name, comment)) = list.filter(|(_, c)| !c.trim().is_empty()) {
+        AcceptMessageProposal {
+            message: comment.into(),
+            source: AcceptMessageSource::ListComment,
+            list_name: Some(name.into()),
+        }
+    } else {
+        AcceptMessageProposal {
+            message: prefs.accept_message(path),
+            source: AcceptMessageSource::Template,
+            list_name: None,
+        }
+    }
 }
