@@ -81,6 +81,15 @@ tab.layout Alt+L
 tab.view Alt+W
 tab.review Alt+R
 review.popup Alt+Shift+R
+review.show.final unbound
+review.show.review unbound
+review.show.original unbound
+review.base.head unbound
+review.base.index unbound
+review.base.branch unbound
+review.base.revision unbound
+review.base.history unbound
+review.base.disk unbound
 review.accept unbound
 review.unstage unbound
 review.reject unbound
