@@ -12,7 +12,7 @@ use vibe_wt::{
 };
 
 use crate::commands::tree::tui::{
-    theme::Role,
+    theme::Theme,
     ui::editor::right_margin::{MarginMarker, MarkKind},
 };
 #[derive(Debug, Clone)]
@@ -244,7 +244,7 @@ impl LiveGitChanges {
     pub(crate) fn overview_markers(&self) -> Vec<MarginMarker> {
         self.marks
             .keys()
-            .map(|&line| MarginMarker::new(line, Role::Accent, MarkKind::Change))
+            .map(|&line| MarginMarker::new(line, Theme::CHANGE_OVERVIEW_ROLE, MarkKind::Change))
             .collect()
     }
     pub(crate) fn has_marks(&self) -> bool {

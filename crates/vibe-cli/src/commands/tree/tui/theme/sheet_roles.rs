@@ -72,6 +72,8 @@ impl Theme {
         }
     }
 
+    pub(crate) const CHANGE_OVERVIEW_ROLE: Role = Role::Accent;
+
     pub(crate) fn change_added_color(&self) -> Color {
         self.changelist_color(4)
     }
