@@ -1,10 +1,9 @@
+#![deny(unsafe_code)]
 //! Worktree manager core engine (`vibe-wt`): git plumbing, 6-tier branch
 //! integration ladder, 4-tier config and hook approvals, locked monotonic slot
 //! allocation, `.worktreeinclude` 3-pass hydration, hardened shell wrappers,
 //! lifecycle hooks, and CLI commands (`init`, `switch`, `remove`, `prune`,
 //! `merge`, `list`, `df`, `for-each`, `approvals`, `shell-init`).
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
@@ -26,6 +25,7 @@ pub mod lifetime;
 pub mod list;
 pub mod local_history;
 pub mod lock_guard;
+pub mod marks;
 pub mod ops_advance;
 pub mod ops_branch;
 pub use ops_branch::{
