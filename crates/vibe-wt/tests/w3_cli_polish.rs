@@ -251,3 +251,27 @@ fn atomic_inline_move_untracked_batch_and_hunks() {
     assert!(move_to_changelist(p, "wt0", "Failed", Some(""), &["new".into()], keys).is_err());
     assert_eq!(state(p), before);
 }
+
+#[test]
+fn split_list_matches_read_only_status_and_preview() {
+    let t = repo();
+    let p = t.path();
+    cli(p, &["changelist", "create", "Other"]);
+    cli(p, &["changelist", "move", "Other", "--hunks", "a:1"]);
+    let before = state(p);
+    let human = cli(p, &["changelist", "list", "--plain"]);
+    assert!(human.contains("Changes · active (1 file)"), "{human}");
+    assert_eq!(human.matches("  a · partial, 1 hunk").count(), 2);
+    let list = json_cli(p, &["changelist", "list"]);
+    let status = json_cli(p, &["status"]);
+    let stage = json_cli(p, &["stage", "--dry-run", "a"]);
+    assert!(list["generation"].is_number());
+    assert_eq!(list["generation"], status["generation"]);
+    for (i, j) in [(0, 1), (1, 0)] {
+        let key = &list["lists"][i]["hunks"][0];
+        assert!(key.is_object());
+        assert_eq!(key, &status["files"][0]["hunks"][j]["hunk_key"]);
+        assert_eq!(key, &stage["hunk_keys"][j]);
+    }
+    assert_eq!(state(p), before);
+}

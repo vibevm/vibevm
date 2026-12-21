@@ -485,11 +485,19 @@ fn cli_preview_validates_without_publishing() {
         let out = preview("--hunks", "a.rs:1");
         assert!(out.status.success(), "{out:?}");
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(json.get("staged").is_none());
+        assert_eq!(json["dry_run"], true);
+        assert_eq!(json["would_stage"], verb == "stage");
+        assert_eq!(json["would_unstage"], verb == "unstage");
+        assert_eq!(json["paths"], serde_json::json!(["a.rs"]));
         assert_eq!(
-            json,
-            serde_json::json!({"dry_run":true,"staged":verb=="stage","paths":["a.rs"],"selections":[{"path":"a.rs","hunks":[1],"lines":[]}]})
+            json["selections"],
+            serde_json::json!([{"path":"a.rs","hunks":[1],"lines":[]}])
         );
-        assert!(preview("--lines", "a.rs:1").status.success());
+        assert_eq!(json["hunk_keys"].as_array().unwrap().len(), 1);
+        let lines: serde_json::Value =
+            serde_json::from_slice(&preview("--lines", "a.rs:1").stdout).unwrap();
+        assert_eq!(lines["hunk_keys"], json["hunk_keys"]);
         for (flag, spec) in [
             ("--hunks", "a.rs:0"),
             ("--hunks", "a.rs:2"),
@@ -498,5 +506,34 @@ fn cli_preview_validates_without_publishing() {
             assert!(!preview(flag, spec).status.success());
         }
         assert_eq!(before, index());
+    }
+}
+
+#[test]
+fn locked_index_cli_reports_remedy_and_code() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path();
+    init(p);
+    put(p, "a", "one");
+    put(p, ".git/index.lock", "busy");
+    for flag in ["--plain", "--json"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_vwt"))
+            .current_dir(p)
+            .args(["stage", "a", flag])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(73));
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            text.contains("index is locked by another Git process")
+                && text.contains("index.lock is busy")
+                && text.contains("if no Git process is running, remove the stale lock file"),
+            "{text}"
+        );
+        if flag == "--json" {
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(v["error"]["code"], "git-index-locked");
+        }
+        assert_eq!(fs::read(p.join(".git/index.lock")).unwrap(), b"busy");
     }
 }

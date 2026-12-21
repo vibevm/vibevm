@@ -250,6 +250,8 @@ pub(super) fn change(
 
 #[derive(Debug, serde::Serialize)]
 pub struct StagePreviewEntry {
+    #[serde(skip)]
+    pub hunk_keys: Vec<HunkKey>,
     pub path: String,
     pub hunks: Vec<usize>,
     pub lines: Vec<std::ops::RangeInclusive<usize>>,
@@ -270,11 +272,13 @@ pub fn preview_stage_selection(
         let guard = IndexGuard::acquire(p, true)?;
         let tmp = tempfile::tempdir().map_err(|e| WtError::io(p, e))?;
         let _objects = commit_support::PreviewObjects::enter(&repo.git_common_dir, tmp.path())?;
-        prepare(&repo, p, &guard, tmp.path(), selections, reverse, None)?;
+        let keys = prepare(&repo, p, &guard, tmp.path(), selections, reverse, None)?;
         guard.verify()?;
         Ok(selections
             .iter()
-            .map(|s| StagePreviewEntry {
+            .zip(keys)
+            .map(|(s, hunk_keys)| StagePreviewEntry {
+                hunk_keys,
                 path: s.path.clone(),
                 hunks: s.hunks.clone(),
                 lines: s.lines.iter().map(|r| r.start..=r.end).collect(),
@@ -290,7 +294,9 @@ fn prepare(
     selections: &[StageSelection],
     reverse: bool,
     expected: Option<&accept_op::Snapshot>,
-) -> WtResult<()> {
+) -> WtResult<Vec<Vec<HunkKey>>> {
+    let mut keys = Vec::new();
+    let preview = guard.file.is_none();
     let idx = &tmp.join("next");
     let target = &tmp.join("target");
     guard.copy(p, idx)?;
@@ -327,7 +333,8 @@ fn prepare(
         if current == other {
             return Err(bad(format!("stale or unchanged path: {name}")));
         }
-        if s.hunks.is_empty() && s.lines.is_empty() {
+        let whole = s.hunks.is_empty() && s.lines.is_empty();
+        if whole && !preview {
             write_entry(p, idx, name, other.as_ref())?;
             continue;
         }
@@ -336,7 +343,22 @@ fn prepare(
         } else {
             (current.as_ref(), other.as_ref())
         };
-        if a.into_iter().chain(b).any(|e| !e.regular()) {
+        let base_oid = a.map_or("", |e| e.oid.as_str());
+        let regular = a.into_iter().chain(b).all(Entry::regular);
+        if whole {
+            let mut selected = Vec::new();
+            if regular {
+                let (old, new) = (blob(p, a)?, blob(p, b)?);
+                if !old.contains(&0) && !new.contains(&0) {
+                    let hunks = patch_synth::canonical_hunks(repo, p, &old, &new)?;
+                    selected = live::keys(name, base_oid, &old, &new, &hunks)?;
+                }
+            }
+            keys.push(selected);
+            write_entry(p, idx, name, other.as_ref())?;
+            continue;
+        }
+        if !regular {
             return Err(bad("partial selection requires regular files"));
         }
         let (old, new) = (blob(p, a)?, blob(p, b)?);
@@ -355,6 +377,15 @@ fn prepare(
             }
         }
         let picks = select(s, &hunks)?;
+        if preview {
+            let all = live::keys(name, base_oid, &old, &new, &hunks)?;
+            keys.push(
+                picks
+                    .iter()
+                    .map(|pick| all[pick.hunk_index].clone())
+                    .collect(),
+            );
+        }
         let bytes = if reverse {
             synthesize_reverted_bytes(&old, &new, &hunks, &picks)?
         } else {
@@ -386,7 +417,7 @@ fn prepare(
     if let Some(snapshot) = expected {
         snapshot.validate(p)?;
     }
-    Ok(())
+    Ok(keys)
 }
 fn select(s: &StageSelection, hunks: &[RawHunk]) -> WtResult<Vec<HunkSelection>> {
     let mut picks = vec![];

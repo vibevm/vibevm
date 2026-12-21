@@ -111,6 +111,22 @@ fn normalize(paths: Vec<String>) -> WtResult<Vec<String>> {
         })
         .collect()
 }
+fn path_label(
+    list: &Changelist,
+    path: &str,
+    work: &std::collections::BTreeMap<String, Vec<HunkKey>>,
+) -> String {
+    let n = list
+        .hunks
+        .iter()
+        .filter(|k| k.path == path.as_bytes())
+        .count();
+    if n > 0 && work.get(path).is_some_and(|all| n < all.len()) {
+        format!("{path} · partial, {}", count_noun(n, "hunk", "hunks"))
+    } else {
+        path.to_owned()
+    }
+}
 fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<()> {
     let repo = RepoContext::discover(cwd)?;
     let root = match args.place.as_deref() {
@@ -229,7 +245,11 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
             h.table(&["CHANGELIST", "STATE", ">FILES"], &rows);
             for l in &view.lists {
                 for path in &l.owned_paths() {
-                    h.paragraph(&format!("{}: ", name(l)), path, 4)
+                    h.paragraph(
+                        &format!("{}: ", name(l)),
+                        &path_label(l, path, &live.work),
+                        4,
+                    )
                 }
             }
             return Ok(());
@@ -253,14 +273,14 @@ fn execute(cwd: &Path, args: ChangelistArgs, policy: DisplayPolicy) -> WtResult<
                 "{}{} ({})",
                 safe_text(name(list)),
                 if list.id == view.active_id {
-                    " (active)"
+                    " · active"
                 } else {
                     ""
                 },
                 count_noun(list.owned_paths().len(), "file", "files")
             );
             for path in &list.owned_paths() {
-                println!("  {}", safe_text(path));
+                println!("  {}", safe_text(&path_label(list, path, &live.work)));
             }
         }
     }

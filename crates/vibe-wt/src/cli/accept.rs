@@ -17,7 +17,7 @@ pub struct AcceptArgs {
     /// Full HunkKey JSON or hex-encoded JSON.
     #[arg(long)]
     pub hunk_key: Option<String>,
-    /// Required for non-interactive immediate commits (except previews).
+    /// Required for non-interactive immediate commits and their previews.
     #[arg(short, long)]
     pub message: Option<String>,
     #[arg(long, conflicts_with = "verify")]

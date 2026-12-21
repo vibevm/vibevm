@@ -225,9 +225,30 @@ fn non_tty_requires_explicit_message_and_valid_number() {
         r.accept(0, &opts),
         Err(WtError::InvalidInput { .. })
     ));
-    assert!(
-        matches!(r.accept(1,&opts),Err(WtError::InvalidInput{reason,..}) if reason.contains("non-TTY")&&reason.contains("-m"))
-    );
+    assert!(matches!(
+        r.accept(1, &opts),
+        Err(WtError::AcceptMessageRequired)
+    ));
+    for dry in [false, true] {
+        let mut args = vec!["accept", "a.rs:1", "--immediate"];
+        if dry {
+            args.push("--dry-run");
+        }
+        let out = r.cli(&args);
+        assert!(!out.status.success());
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            text.contains("Nothing committed; index unchanged")
+                && text.contains(r#"add -m "<message>" or run in a terminal"#),
+            "{out:?}"
+        );
+        args.push("--json");
+        let out = r.cli(&args);
+        assert!(!out.status.success());
+        let v: Value = serde_json::from_slice(&out.stderr).unwrap_or_else(|_| panic!("{out:?}"));
+        assert_eq!(v["error"]["code"], "accept-message-required", "{v}");
+        assert!(v.to_string().contains("Nothing committed; index unchanged"));
+    }
     opts.message = Some("   ".into());
     assert!(r.accept(1, &opts).is_err());
     assert_eq!(before, r.state());
@@ -302,14 +323,16 @@ fn cli_preview_key_message_commit_and_undo() {
         "a.rs:1",
         "--config",
         config,
+        "-m",
+        "accepted",
         "--dry-run",
         "--json",
     ]));
     let v: Value = serde_json::from_str(&preview).unwrap();
     assert_eq!(v["action"], "commit_hunk");
-    assert_eq!(v["message_source"], "template");
-    assert_eq!(v["message"], "change: a.rs");
-    assert_eq!(v["non_tty_requires_message"], true);
+    assert_eq!(v["message_source"], "explicit");
+    assert_eq!(v["message"], "accepted");
+    assert_eq!(v["non_tty_requires_message"], false);
     assert_eq!(v["run_hooks"], true);
     assert!(v["index_merge"].is_object() && v["hunk_key"].is_object());
     let key = v["hunk_key"].to_string();

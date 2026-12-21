@@ -145,10 +145,15 @@ pub(super) fn explain<T>(err: &WtError, message: fn(&str, &str, &str) -> T) -> T
             &report.to_string(),
             "unstage conflicting changes or adjust selection",
         ),
+        AcceptMessageRequired => message(
+            "Nothing committed; index unchanged",
+            "immediate accept outside a terminal requires an explicit commit message",
+            r#"add -m "<message>" or run in a terminal"#,
+        ),
         GitIndexLocked { path } => message(
-            "cannot modify Git index",
+            "cannot modify Git index (index is locked by another Git process)",
             &format!("{} is busy", path.display()),
-            "wait for Git to finish",
+            "wait for Git to finish; if no Git process is running, remove the stale lock file",
         ),
         WorktreeLeased {
             worktree,

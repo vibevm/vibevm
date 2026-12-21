@@ -28,7 +28,7 @@ pub(super) fn positive(n: &str) -> WtResult<usize> {
         .ok_or_else(|| bad("expected a one-based positive number (1 or greater)"))
 }
 pub(super) fn run(cwd: &Path, args: StageArgs, reverse: bool, p: DisplayPolicy) -> WtResult<()> {
-    let repo = RepoContext::discover(cwd)?;
+    let repo = crate::git::audit::without_preview_writes(|| RepoContext::discover(cwd))?;
     let root = repo
         .worktree_root
         .as_deref()
@@ -64,9 +64,13 @@ pub(super) fn run(cwd: &Path, args: StageArgs, reverse: bool, p: DisplayPolicy) 
         let selections = preview_stage_selection(root, &picks, reverse)?;
         let paths = selections.iter().map(|s| &s.path).collect::<Vec<_>>();
         if p == DisplayPolicy::Json {
+            let keys = selections
+                .iter()
+                .flat_map(|s| &s.hunk_keys)
+                .collect::<Vec<_>>();
             println!(
                 "{}",
-                serde_json::json!({"dry_run":true,"paths":paths,"staged":!reverse,"selections":selections})
+                serde_json::json!({"dry_run":true,"paths":paths,"would_stage":!reverse,"would_unstage":reverse,"selections":selections,"hunk_keys":keys})
             );
         } else if p != DisplayPolicy::Quiet {
             for path in paths {

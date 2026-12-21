@@ -38,6 +38,10 @@ pub enum WtError {
     },
     #[error("Git index is locked at {path}; wait for the other Git operation to finish")]
     GitIndexLocked { path: PathBuf },
+    #[error(
+        "Nothing committed; index unchanged: immediate accept outside a terminal requires an explicit commit message; add -m \"<message>\" or run in a terminal"
+    )]
+    AcceptMessageRequired,
     /// A cooperating process holds the permanent worktree lock.
     #[error(
         "cannot use or modify worktree `{worktree}`: currently leased by agent `{agent}` (pid {pid}, since {since}); {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
@@ -356,6 +360,7 @@ impl WtError {
     }
     pub fn error_code(&self) -> &'static str {
         match self {
+            Self::AcceptMessageRequired => "accept-message-required",
             Self::GitIndexLocked { .. } => "git-index-locked",
             Self::IndexMergeConflict { .. } => "index-merge-conflict",
             _ => "wt-error",

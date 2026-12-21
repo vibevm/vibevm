@@ -33,7 +33,13 @@ fn base(oid: &str) -> WtResult<Base> {
         .collect::<WtResult<_>>()?;
     Ok(Base::Blob { algorithm, oid })
 }
-fn keys(path: &str, oid: &str, a: &[u8], b: &[u8], hunks: &[RawHunk]) -> WtResult<Vec<HunkKey>> {
+pub(super) fn keys(
+    path: &str,
+    oid: &str,
+    a: &[u8],
+    b: &[u8],
+    hunks: &[RawHunk],
+) -> WtResult<Vec<HunkKey>> {
     let mut headers = String::new();
     for h in hunks {
         headers.push_str(&format!(

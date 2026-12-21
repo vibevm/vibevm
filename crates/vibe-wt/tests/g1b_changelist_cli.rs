@@ -118,7 +118,7 @@ fn g1b_changelist_list_is_strictly_readonly_on_fresh_repo() {
     let before = snapshot(&root.join(".git"));
     let human = ok(root, &["changelist", "list"]);
     assert!(
-        human.contains("Changes (active) (1 file)\n  one.txt"),
+        human.contains("Changes · active (1 file)\n  one.txt"),
         "{human}"
     );
     assert!(!human.contains("untracked.txt"));
@@ -153,12 +153,12 @@ fn g1b_changelist_full_cli_lifecycle_human_and_json() {
     assert_eq!(created["action"], "create");
     assert_eq!(created["active_id"], auth_id);
     fs::write(root.join("one.txt"), "dirty first\n").unwrap();
-    assert!(ok(root, &["changelist", "list"]).contains("Auth (active) (1 file)\n  one.txt"));
+    assert!(ok(root, &["changelist", "list"]).contains("Auth · active (1 file)\n  one.txt"));
     fs::write(root.join("two.txt"), "dirty second\n").unwrap();
     let before = snapshot(&root.join(".git"));
     let human = ok(root, &["changelist", "list"]);
     assert!(
-        human.contains("Auth (active) (2 files)\n  one.txt\n  two.txt"),
+        human.contains("Auth · active (2 files)\n  one.txt\n  two.txt"),
         "{human}"
     );
     assert_eq!(
@@ -178,7 +178,7 @@ fn g1b_changelist_full_cli_lifecycle_human_and_json() {
     );
     let renamed = ok(root, &["changelist", "rename", "aUtH", "Billing"]);
     assert!(renamed.contains("Renamed changelist Billing"));
-    assert!(renamed.contains("Billing (active) (1 file)"));
+    assert!(renamed.contains("Billing · active (1 file)"));
     assert_eq!(list(&json(root, &["list"]), "Billing")["id"], auth_id);
     let deleted = json(root, &["delete", "Billing"]);
     assert_eq!(deleted["action"], "delete");
@@ -189,7 +189,7 @@ fn g1b_changelist_full_cli_lifecycle_human_and_json() {
         list(&deleted, "Changes")["paths"],
         serde_json::json!(["one.txt", "two.txt"])
     );
-    assert!(ok(root, &["changelist", "list"]).contains("Changes (active) (2 files)"));
+    assert!(ok(root, &["changelist", "list"]).contains("Changes · active (2 files)"));
     for args in [
         vec!["changelist", "delete", "default"],
         vec!["changelist", "rename", "default", "X"],

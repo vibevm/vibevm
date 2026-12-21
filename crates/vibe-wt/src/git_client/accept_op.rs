@@ -256,9 +256,7 @@ impl Target {
         let (message, message_source) = match &options.message {
             Some(m) if m.trim().is_empty() => return Err(bad("empty commit message")),
             Some(m) => (m.clone(), AcceptMessageSource::Explicit),
-            None if !options.interactive_tty && !options.dry_run => {
-                return Err(bad("non-TTY immediate accept requires -m <message>"));
-            }
+            None if !options.interactive_tty => return Err(WtError::AcceptMessageRequired),
             None => {
                 let proposal = self.proposal()?;
                 (proposal.message, proposal.source)

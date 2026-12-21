@@ -130,17 +130,17 @@ fn main() {
     ) {
         Ok(code) => code,
         Err(WtError::CommandExit { code, .. }) => code.unwrap_or(1),
-        Err(err @ WtError::GitIndexLocked { .. }) => {
+        Err(err @ (WtError::GitIndexLocked { .. } | WtError::AcceptMessageRequired)) => {
             let message = vibe_wt::display::format_user_error(&err);
             if json_err {
                 eprintln!(
                     "{}",
-                    serde_json::json!({"ok":false,"error":{"code":"git-index-locked","message":message}})
+                    serde_json::json!({"ok":false,"error":{"code":err.error_code(),"message":message}})
                 );
             } else {
                 eprintln!("vwt error: {message}");
             }
-            73
+            err.exit_code()
         }
         Err(ref err @ WtError::IndexMergeConflict { ref report }) if json_err => {
             eprintln!(

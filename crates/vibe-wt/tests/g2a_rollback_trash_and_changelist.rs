@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -266,7 +267,7 @@ fn g2a_changelist_cli_prints_place_branch_header_and_active_word() {
     let before = metadata(&r.join(".git"));
     let human = cli(r, &["changelist", "list"]);
     assert_eq!(human.lines().next(), Some("wt0 : main"));
-    assert!(human.contains("Auth (active) (1 file)"), "{human}");
+    assert!(human.contains("Auth · active (1 file)"), "{human}");
     assert!(
         !human
             .lines()
