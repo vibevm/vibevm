@@ -60,6 +60,7 @@ range.up Shift+Up
 range.down Shift+Down
 zoom f
 [diff vibe.diff]
+blame.toggle b
 up Up,k
 down Down,j
 page.up PageUp

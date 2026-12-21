@@ -492,10 +492,14 @@ fn blame_defaults_are_focus_local() {
         assert!(
             matches!(b.keymap.resolve(&chord,|a| b.registry.get(a).unwrap().scope().id==scope),vibe_actions::Match::Found(found,_) if found==addr)
         );
-        assert_eq!(
-            b.keymap.resolve(&chord, |a| *a == addr
-                && matches!(b.registry.get(a).unwrap().scope().id, "files" | "log")),
-            vibe_actions::Match::NoMatch
+        let (other, owner, name) = if key == "b" {
+            ("log", "vibe.log", "branches")
+        } else {
+            ("files", "vibe.files", "compare.branch")
+        };
+        let expected = ActionAddr::new(owner, name).unwrap();
+        assert!(
+            matches!(b.keymap.resolve(&chord,|a| b.registry.get(a).unwrap().scope().id==other),vibe_actions::Match::Found(found,_) if found==expected)
         );
     }
 }

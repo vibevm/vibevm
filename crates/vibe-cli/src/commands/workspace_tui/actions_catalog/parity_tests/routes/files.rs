@@ -2,6 +2,7 @@
 
 pub(super) const ROUTES: &str = r#"
 [editor.shell vibe.editor.shell]
+blame.toggle Alt+B
 goto.open F5
 goto.next Alt+PageDown
 goto.prev Alt+PageUp
@@ -98,6 +99,7 @@ size.compare Ctrl+X z
 hash.compare Ctrl+X D
 quit F10,q
 [files.viewer vibe.files.viewer]
+blame.toggle b
 up Up
 down Down
 page.up PageUp
