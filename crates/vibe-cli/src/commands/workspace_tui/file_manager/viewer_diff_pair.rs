@@ -123,8 +123,9 @@ fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded
     })
 }
 pub struct PairViewer {
-    pair: [DiffSideSpec; 2],
-    view: RefCell<DiffViewState>,
+    pub(crate) detail: Option<crate::commands::tree::tui::ui::diff::blame::BlameGutterRow>,
+    pub(crate) pair: [DiffSideSpec; 2],
+    pub(crate) view: RefCell<DiffViewState>,
     bytes: Bytes,
     writable: bool,
     rx: Option<mpsc::Receiver<Result<Loaded>>>,
@@ -138,6 +139,7 @@ pub struct PairViewer {
 impl PairViewer {
     pub fn start_pair(left: DiffSideSpec, right: DiffSideSpec, prefs: DiffPrefs) -> Self {
         let mut this = Self {
+            detail: None,
             pair: [left, right],
             view: RefCell::new(DiffViewState::new(
                 DiffLimitState::Loading(String::new()),
@@ -248,6 +250,20 @@ impl PairViewer {
         let l = self.lang.get();
         let v = self.view.get_mut();
         match k.code {
+            K::Char('b') => {
+                if let Some(i) = self
+                    .pair
+                    .iter()
+                    .position(|s| matches!(s, DiffSideSpec::Revision { .. }))
+                {
+                    v.blame_side_is_old = i == 0;
+                    v.toggle_blame(l);
+                    v.blame_rows.clear();
+                } else {
+                    self.notice = Some(l.tr("Select a revision", "Выберите ревизию").into());
+                }
+            }
+            K::Enter if v.blame_enabled => self.detail = v.blame_at(v.cursor).cloned(),
             K::Esc | K::F(10) | K::Char('q') => return true,
             K::Char('e' | 'u' | 'U') | K::F(8) if !self.writable => {
                 self.notice = Some(
@@ -312,6 +328,12 @@ impl PairViewer {
             return true;
         }
         let v = self.view.get_mut();
+        if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some(row) = v.blame_hit(m.column, m.row)
+        {
+            self.detail = Some(row.clone());
+            return true;
+        }
         match m.kind {
             MouseEventKind::ScrollUp => v.wheel(-3),
             MouseEventKind::ScrollDown => v.wheel(3),

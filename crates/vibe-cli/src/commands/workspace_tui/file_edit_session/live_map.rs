@@ -54,6 +54,14 @@ impl LiveLineMap {
             show_anyway: false,
         }
     }
+    pub(super) fn disk_matches(&self, n: usize) -> bool {
+        self.snapshot.get_line(n).is_some_and(|line| {
+            self.disk_rope.get_line(n) == Some(line)
+                || self.rows.iter().any(|&(at, i)| {
+                    self.snapshot.byte_to_line(at) == n && self.disk_rope.line(i) == line
+                })
+        })
+    }
     fn matching(&self) -> BTreeMap<usize, usize> {
         self.rows
             .iter()
@@ -73,7 +81,7 @@ impl FileEditSession {
             Some(encoding::decode_bytes(bytes).0.into())
         }
     }
-    fn head(&self) -> Option<(CompareBase, Arc<str>, &'static str)> {
+    pub(super) fn head(&self) -> Option<(CompareBase, Arc<str>, &'static str)> {
         let fc = self.live_git.as_ref()?.file_changes()?;
         let oid = fc.revision.head_oid.clone();
         let empty_head = || {
@@ -113,6 +121,7 @@ impl FileEditSession {
         ))
     }
     pub(super) fn reset_map(&mut self) {
+        self.blame.shifts.clear();
         let doc = self.editor.document();
         self.anchors.sync(doc);
         let rope = doc.rope();
@@ -195,10 +204,21 @@ impl FileEditSession {
             if let Some(edits) = doc.edits_since(live.last_ver) {
                 for edit in edits {
                     let r = edit.rec;
+                    if self.blame.enabled {
+                        let start = live.snapshot.char_to_line(r.start_char);
+                        let old = live.snapshot.char_to_line(r.old_end_char);
+                        let new = start + r.inserted.matches('\n').count();
+                        let before = live.snapshot.line_to_char(old) == r.old_end_char
+                            && (r.inserted.ends_with('\n') || r.inserted.is_empty());
+                        self.blame.shifts.push((start, old, new, before));
+                    }
                     live.snapshot.remove(r.start_char..r.old_end_char);
                     live.snapshot.insert(r.start_char, &r.inserted);
                     if let Some(map) = &mut live.latest {
                         map.apply_edit(&edit, &live.snapshot);
+                        if let Some(head) = &mut self.blame.map {
+                            head.apply_edit(&edit, &live.snapshot);
+                        }
                     }
                     for (at, _) in &mut live.rows {
                         *at = match anchors::shift(
@@ -226,6 +246,9 @@ impl FileEditSession {
         }
         live.service.flush_due(Instant::now());
         if let Some(map) = live.service.poll() {
+            if self.blame.map.is_none() {
+                self.blame.shifts.clear();
+            }
             live.latest = Some(map);
             self.publish_map();
             true

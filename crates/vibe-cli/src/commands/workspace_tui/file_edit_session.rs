@@ -1,4 +1,6 @@
 #![deny(unsafe_code)]
+mod blame_popup;
+pub(super) mod blame_view;
 mod io;
 mod live_map;
 mod navigation;
@@ -13,6 +15,8 @@ mod review_view;
 mod w3_review_tests;
 #[cfg(test)]
 mod w4_review_view_tests;
+#[cfg(test)]
+mod w5_blame_tests;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use reload::{ExternalCheckOutcome, ReloadTrigger};
 use std::{sync::Arc, time::Instant};
@@ -56,6 +60,7 @@ pub(super) struct FileEditSession {
     live: live_map::LiveLineMap,
     review_view: review_view::ReviewViewState,
     anchors: crate::commands::tree::tui::ui::editor::anchors::AnchorRegistry,
+    blame: blame_view::Canvas,
     review_anchor: usize,
     review_settings: Option<PathBuf>,
     review: Option<review_popup::Popup>,
@@ -136,7 +141,8 @@ impl WorkspaceApp {
     }
 
     pub(super) fn poll_syntax(&mut self) -> bool {
-        self.poll_external_editor()
+        self.sync_blame()
+            | self.poll_external_editor()
             | match self.file_edit.as_mut().map(|s| {
                 s.review_view
                     .original_editor
@@ -344,7 +350,7 @@ impl WorkspaceApp {
         }
         s.shell.notice = None;
         let action = if s.prompt.is_none() && !s.editor.inner() {
-            s.shell.handle(e)
+            s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
         } else {
             A::Pass
         };
@@ -372,6 +378,11 @@ impl WorkspaceApp {
         let name = name
             .strip_prefix("action://vibe.editor.shell/")
             .unwrap_or(name);
+        if name == "blame.toggle" {
+            s.blame.enabled = !s.blame.enabled;
+            self.sync_blame();
+            return;
+        }
         if name.starts_with("review.show.") || name.starts_with("review.base.") {
             s.review_command(name, self.lang);
             return;

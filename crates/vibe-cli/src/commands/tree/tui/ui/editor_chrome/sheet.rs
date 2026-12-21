@@ -235,6 +235,14 @@ pub(crate) fn plan_with_panels(
         .saturating_sub(requested.right);
     let numbered = lanes.line_number_digits > 0 || spec.code || lanes.checkbox || lanes.fold;
     let original_blame = spec.blame;
+    if paper <= 64 {
+        spec.blame = spec.blame.min(1);
+    }
+    // Leave the prose origin aligned with the ruler when the overview
+    // reserves the last canvas cell rather than a sheet lane.
+    if !numbered && spec.blame == 20 && paper >= 110 && paper % 2 == 1 {
+        spec.pad_left = spec.pad_left.saturating_sub(1);
+    }
     let selecting = lanes.checkbox;
     if docks.right > 0 {
         spec.right_slot = spec

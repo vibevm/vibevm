@@ -4,8 +4,7 @@ use super::*;
 
 pub(crate) fn review_groups(lang: UiLang, state: ReviewState) -> Vec<Group> {
     let t = |en, ru| tr(lang, en, ru);
-    let navigation =
-        commands!("editor.shell"; 'P':"review.prev", 'N':"review.next", 'H':"review.popup");
+    let navigation = commands!("editor.shell"; 'P':"review.prev", 'N':"review.next", 'H':"review.popup", 'L':"blame.toggle");
     let mut change = commands!("editor.shell"; 'A':"review.accept", 'R':"review.reject", 'D':"review.accept.next", 'U':"review.unstage", 'B':"review.restore");
     let mut file = commands!("editor.shell"; 'Y':"review.accept.all", 'X':"review.reject.all");
     if state.changelists {

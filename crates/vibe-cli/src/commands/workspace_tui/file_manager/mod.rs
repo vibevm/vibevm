@@ -18,7 +18,7 @@ mod pane;
 mod panel_view;
 mod panelize;
 mod render;
-mod viewer;
+pub(super) mod viewer;
 pub(crate) use viewer::viewer_diff::{DiffSideSpec, DiffViewer, PairViewer};
 #[cfg(test)]
 mod w3_local_history_tests;
@@ -98,6 +98,17 @@ pub(super) struct FileManagerWidget {
 }
 impl FileManagerWidget {
     #[allow(dead_code)]
+    #[cfg(test)]
+    pub(super) fn test_viewer(&mut self, path: PathBuf) {
+        self.modal = Modal::Viewer(viewer::Viewer::start(path).recv().unwrap().unwrap());
+    }
+    pub(super) fn viewer_mut(&mut self) -> Option<&mut viewer::Viewer> {
+        if let Modal::Viewer(v) = &mut self.modal {
+            Some(v)
+        } else {
+            None
+        }
+    }
     pub(crate) fn set_history_sink(&mut self, sink: Arc<dyn HistorySink>) {
         self.history_sink = sink;
     }

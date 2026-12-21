@@ -80,6 +80,14 @@ impl Page {
     }
 }
 impl MarkdownEditor {
+    pub(crate) fn review_chrome(
+        &mut self,
+    ) -> &mut super::super::editor_chrome::contribution::ReviewChrome {
+        &mut self.page.chrome
+    }
+    pub(crate) fn requested_blame(&self) -> u16 {
+        self.page.chrome.blame
+    }
     pub(crate) fn set_review_chrome(
         &mut self,
         c: super::super::editor_chrome::contribution::ReviewChrome,
@@ -377,6 +385,7 @@ impl MarkdownEditor {
             area.height - header - footer - search,
         );
         let prose = SheetSpec {
+            blame: self.page.chrome.blame,
             text_width: self.column_width,
             pad_left: l,
             pad_right: r,
@@ -398,6 +407,7 @@ impl MarkdownEditor {
                 self.page_contribution().left_lanes(),
                 &Default::default(),
             );
+            self.page.chrome.slot = s.blame;
             self.page_pane(s, self.mode, buf, t, Some(body.right()));
         }
         if search > 0 {

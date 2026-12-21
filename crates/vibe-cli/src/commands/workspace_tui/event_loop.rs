@@ -150,7 +150,7 @@ fn run_loop<W: Write>(
     loop {
         let mut dirty = false;
         let mut wait = next_tick.saturating_duration_since(Instant::now());
-        if app.has_pending_syntax() {
+        if app.blame.pending() || app.has_pending_syntax() {
             wait = wait.min(Duration::from_millis(4));
         }
         if let Some(deadline) = app.zen_deadline() {

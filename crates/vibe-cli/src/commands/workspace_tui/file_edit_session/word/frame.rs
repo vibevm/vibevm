@@ -90,7 +90,7 @@ impl FileEditSession {
         );
         let air = (plan.top, plan.bottom);
         self.project_view(pane, t);
-        let changes = self.live_git.as_ref().filter(|_| !zen);
+        let changes = self.live_git.as_ref().filter(|_| !zen && !self.original());
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
                 e.shell_page(lang, air);
@@ -168,6 +168,7 @@ impl FileEditSession {
                 )
             }
         };
+        self.paint_blame(buf, t, lang, pos.line);
         let stats = self.stats();
         let words = stats.words;
         let selected_words = stats.selected_words;

@@ -69,7 +69,8 @@ struct PendingScan {
     _live: std::sync::Arc<()>,
     rx: mpsc::Receiver<(u64, Option<Viewer>)>,
 }
-pub(super) struct Viewer {
+pub(in crate::commands::workspace_tui) struct Viewer {
+    pub blame_area: std::cell::Cell<Rect>,
     backing: Option<(std::path::PathBuf, Identity)>,
     generation: u64,
     pending: Option<PendingScan>,
@@ -152,7 +153,7 @@ impl Viewer {
     #[rustfmt::skip]
     fn new(title:String,total:u64,source:Box<dyn Source>)->Self{
         Self {backing:None, generation:0,pending:None,line_starts:vec![],title:sanitize(&title), total, source, base:0, first:1, scroll:0,
-            blame_enabled:false,blame_rows:Vec::new(),blame_eligible:false,blame_loading:false,blame_notice:None,blame_request_pending:false,blame_detail_pending:None,binary:false,
+            blame_area:Default::default(),blame_enabled:false,blame_rows:Vec::new(),blame_eligible:false,blame_loading:false,blame_notice:None,blame_request_pending:false,blame_detail_pending:None,binary:false,
             rows:vec![0], text:String::new(), hex_mode:false, wrap:false, lines:false,
             prompt:None, query:String::new(), found:None }
     }

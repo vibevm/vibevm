@@ -45,6 +45,7 @@ impl Viewer {
             t.context_primary(),
         );
         if self.blame_enabled {
+            self.blame_area.set(a);
             self.paint_blame_body(a, b, t);
         } else {
             let text = self

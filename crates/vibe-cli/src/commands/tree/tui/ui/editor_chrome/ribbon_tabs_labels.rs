@@ -15,6 +15,7 @@ pub(in super::super) fn short_label(lang: UiLang, name: &str) -> Option<&'static
         "review.base.disk" => ("Disk", "Диск"),
         "review.prev" => ("Prev.", "Пред."),
         "review.next" => ("Next", "След."),
+        "blame.toggle" => ("Who", "Кто"),
         "review.popup" => ("Hunk", "Пометка"),
         "review.accept" => ("Accept", "Принять"),
         "review.reject" => ("Reject", "Отклонить"),

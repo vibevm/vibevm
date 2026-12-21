@@ -150,6 +150,7 @@ impl EditorShellContribution for SourceEditor {
             },
             action: (i == 0).then_some("syntax.language"),
         })
+        .chain(self.review_chrome.caret.clone())
         .chain(self.review_chrome.segment.clone())
         .collect()
     }
@@ -238,6 +239,7 @@ impl SourceEditor {
         let plan = sheet::plan_with_panels(
             body,
             sheet::SheetSpec {
+                blame: self.review_chrome.blame,
                 code: self.show_line_numbers && !self.zen,
                 pad_left: if body.width <= 68 { 2 } else { 4 },
                 right_slot: slot,
@@ -349,6 +351,12 @@ impl SourceEditor {
             self.last_body_rect = body;
         }
         self.widget.draw(body, theme, buf);
+        if self.review_chrome.blame > 0 {
+            self.review_chrome.slot = change_plan.and_then(|p| p.blame);
+            self.review_chrome
+                .rows
+                .extend(self.widget.first_wrap_rows());
+        }
         if let Some(plan) = change_plan
             && let Some(provider) = self.changes()
         {

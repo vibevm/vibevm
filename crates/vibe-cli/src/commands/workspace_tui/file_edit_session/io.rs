@@ -68,6 +68,7 @@ impl FileEditSession {
             live: Default::default(),
             review_view: Default::default(),
             anchors: Default::default(),
+            blame: Default::default(),
             review_anchor: 0,
             review_settings: None,
             review: None,

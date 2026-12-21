@@ -42,6 +42,7 @@ pub(crate) fn format_blame_cell(row: &BlameGutterRow, width: u16, mono: bool) ->
     let label = if row.uncommitted {
         match row.author.as_str() {
             "" | "вы, не в коммите" if width < 16 => "вы",
+            "you, uncommitted" if width < 16 => "you",
             "" => "вы, не в коммите",
             label => label,
         }

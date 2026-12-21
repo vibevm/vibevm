@@ -62,6 +62,10 @@ impl SessionEditor {
         (
             p,
             SheetSpec {
+                blame: match self {
+                    Source(s) => s.review_chrome.blame,
+                    Markdown(m) => m.requested_blame(),
+                },
                 text_width,
                 fit_to_window,
                 code,

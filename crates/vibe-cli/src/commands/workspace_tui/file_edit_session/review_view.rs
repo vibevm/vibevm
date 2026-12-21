@@ -182,14 +182,18 @@ impl FileEditSession {
                     o.minimap_visible = s.minimap_visible;
                     o.minimap_width = s.minimap_width;
                     o.show_line_numbers = s.show_line_numbers();
-                    o.live_changes = s.live_changes.clone();
+                    o.live_changes = s.live_changes.as_ref().map(|_| {
+                        Arc::new(super::blame_view::OriginalLane) as Arc<dyn ChangeProvider>
+                    });
                     p.scroll_top = ReviewProjection::top(&s.widget);
                 }
                 (Markdown(o), Markdown(m)) => {
                     o.set_page(&m.page_prefs(), Some(&self.path), None);
                     o.column_width = m.column_width;
                     o.width_mode = m.width_mode;
-                    o.set_live_changes(self.live_git.clone().map(|g| g as Arc<dyn ChangeProvider>));
+                    o.set_live_changes(self.live_git.as_ref().map(|_| {
+                        Arc::new(super::blame_view::OriginalLane) as Arc<dyn ChangeProvider>
+                    }));
                 }
                 _ => unreachable!(),
             }
@@ -401,7 +405,12 @@ impl FileEditSession {
                 area.height -= 1;
             }
         }
-        let chrome = ReviewChrome { digits, segment };
+        let chrome = ReviewChrome {
+            digits,
+            segment,
+            blame: if self.blame_visible() { 20 } else { 0 },
+            ..Default::default()
+        };
         match &mut self.editor {
             Source(e) => e.review_chrome = chrome,
             Markdown(e) => e.set_review_chrome(chrome),

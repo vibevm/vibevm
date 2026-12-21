@@ -8,7 +8,7 @@ use ratatui_crossterm::crossterm::event::{
     KeyEvent, KeyModifiers as M, MouseButton, MouseEvent, MouseEventKind,
 };
 use vibe_wt::local_history::*;
-fn run(root: &std::path::Path, args: &[&str]) {
+pub(super) fn run(root: &std::path::Path, args: &[&str]) {
     assert!(
         std::process::Command::new("git")
             .current_dir(root)
@@ -18,7 +18,7 @@ fn run(root: &std::path::Path, args: &[&str]) {
             .success()
     );
 }
-fn setup(name: &str, old: &str, new: &str) -> (tempfile::TempDir, WorkspaceApp) {
+pub(super) fn setup(name: &str, old: &str, new: &str) -> (tempfile::TempDir, WorkspaceApp) {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let path = root.join(name);
@@ -47,22 +47,22 @@ fn setup(name: &str, old: &str, new: &str) -> (tempfile::TempDir, WorkspaceApp) 
     session(&mut app).refresh_line_map_now();
     (d, app)
 }
-fn session(a: &mut WorkspaceApp) -> &mut FileEditSession {
+pub(super) fn session(a: &mut WorkspaceApp) -> &mut FileEditSession {
     a.file_edit.as_mut().unwrap()
 }
-fn key(a: &mut WorkspaceApp, k: K, m: M) {
+pub(super) fn key(a: &mut WorkspaceApp, k: K, m: M) {
     a.edit_event(&Event::Key(KeyEvent::new(k, m)), false)
 }
-fn command(a: &mut WorkspaceApp, name: &str) {
+pub(super) fn command(a: &mut WorkspaceApp, name: &str) {
     a.invoke_editor_command(vibe_actions::ActionAddr::new("vibe.editor.shell", name).unwrap())
 }
-fn draw(a: &mut WorkspaceApp, w: u16, h: u16) -> Buffer {
+pub(super) fn draw(a: &mut WorkspaceApp, w: u16, h: u16) -> Buffer {
     let area = Rect::new(0, 0, w, h);
     let mut b = Buffer::empty(area);
     shell::draw(area, &mut b, a);
     b
 }
-fn lines(b: &Buffer) -> Vec<String> {
+pub(super) fn lines(b: &Buffer) -> Vec<String> {
     (0..b.area.height)
         .map(|y| (0..b.area.width).map(|x| b[(x, y)].symbol()).collect())
         .collect()

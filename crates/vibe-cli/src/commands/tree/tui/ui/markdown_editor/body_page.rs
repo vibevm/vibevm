@@ -471,6 +471,9 @@ impl MarkdownEditor {
                 }
             }
             let overflow = r.grid || !p.soft_wrap && (!reading || r.code);
+            if self.page.chrome.blame > 0 && r.first && !r.virtual_gap {
+                self.page.chrome.rows.push((y, r.source));
+            }
             PageRow {
                 number: (source && r.first).then_some(r.source + 1),
                 line: r.source,

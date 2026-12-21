@@ -282,6 +282,10 @@ pub(crate) fn heading_at(nodes: &[OutlineNode], line: usize) -> Option<(usize, u
 
 #[derive(Clone, Default)]
 pub(crate) struct ReviewChrome {
+    pub blame: u16,
+    pub caret: Option<StatusSegment>,
+    pub slot: Option<ratatui_core::layout::Rect>,
+    pub rows: Vec<(u16, usize)>,
     pub digits: u16,
     pub segment: Option<StatusSegment>,
 }

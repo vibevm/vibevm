@@ -447,7 +447,7 @@ impl WorkspaceApp {
                 _ => false,
             }
     }
-    fn active_pair(&mut self) -> Option<&mut PairViewer> {
+    pub(in crate::commands::workspace_tui) fn active_pair(&mut self) -> Option<&mut PairViewer> {
         match self.active {
             Screen::Files => self.files.pair_mut(),
             Screen::Branches => self.branches.comparison.pair_mut(),

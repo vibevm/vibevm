@@ -137,6 +137,10 @@ impl Drop for LogScreenState {
     }
 }
 impl LogScreenState {
+    pub(crate) fn jump_blame(&mut self, root: PathBuf, oid: String) {
+        self.activate(root);
+        self.enqueue(Request::JumpRef(oid));
+    }
     pub(crate) fn set_ctrl_shift_k(&mut self, confirmed: bool) {
         self.ctrl_shift_k = confirmed;
     }

@@ -226,6 +226,7 @@ impl EditorShellContribution for MarkdownEditor {
             drop_rank: drop_rank::MODES,
             action: None,
         });
+        segments.extend(self.page.chrome.caret.clone());
         segments.extend(self.page.chrome.segment.clone());
         segments
     }

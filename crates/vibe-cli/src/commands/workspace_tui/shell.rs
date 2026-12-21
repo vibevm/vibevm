@@ -28,6 +28,7 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 }
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
+    app.sync_blame();
     app.mouse.hits.clear();
     let editing = app.file_edit_open() && app.active != Screen::Settings;
     #[cfg(test)]
@@ -133,6 +134,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         spec.focused_button = usize::from(error.close_selected);
         tui::ui::system::modal::Modal::paint(area, &spec, &app.theme, buf);
     }
+    app.draw_blame(area, buf);
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
@@ -154,7 +156,11 @@ pub(super) fn handle_with_hint(
         app.branches.active_root_anchor().cloned(),
     );
     let revision = app.user_keymap.revision;
+    if app.blame_event(event) {
+        return Ok(Control::Changed);
+    }
     let action = handle_input(event, hint, app);
+    app.sync_blame();
     if revision != app.user_keymap.revision {
         super::actions_catalog::sync::sync_all_screen_keymaps(app);
     }
