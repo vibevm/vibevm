@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+mod frame;
 use super::*;
 use crate::commands::tree::tui::{
     settings::page_prefs::*,
@@ -105,23 +106,6 @@ impl FileEditSession {
             self.editor.restore_position(pos);
         }
     }
-    fn stats(&mut self) -> DocumentStats {
-        let rev = self.editor.revision();
-        let mut stats = match self.cached_stats {
-            Some((v, stats)) if v == rev => stats,
-            _ => {
-                let mut stats = DocumentStats::from_chunks(self.editor.stats_rope().chunks());
-                if let Markdown(e) = &self.editor {
-                    e.apply_prose_stats(&mut stats);
-                }
-                self.cached_stats = Some((rev, stats));
-                stats
-            }
-        };
-        stats.selected_words = self.editor.selected().map(|s| s.unicode_words().count());
-        stats
-    }
-
     pub(in super::super) fn apply_prefs(&mut self, p: EditorPrefs, t: &Theme) {
         match &mut self.editor {
             Markdown(e) => e.apply_defaults(&p.page, p.column_width),
@@ -133,150 +117,6 @@ impl FileEditSession {
         if width_changed {
             self.refresh_git_changes();
         }
-    }
-    pub(super) fn draw_shell(
-        &mut self,
-        area: Rect,
-        buf: &mut Buffer,
-        t: &Theme,
-        lang: UiLang,
-        user: &actions_catalog::user_keymap::UserKeymapState,
-        bundle: &actions_catalog::WorkspaceActionBundle,
-    ) {
-        let map = user.effective_keymap();
-        let zen = self.zen.is_some();
-        let (p, saved) = self.editor.geometry(t);
-        self.shell.refresh(p, saved);
-        // Paint the draft without touching document overrides or the persisted width.
-        let drag = self.shell.ruler.layout_drag();
-        self.shell.spec = drag.map_or(saved, |d| d.sheet(saved));
-        let spec = self.shell.spec;
-        let caret = match &self.editor {
-            Markdown(e) => e.position(),
-            Source(e) => e.position(),
-        };
-        self.editor.contribute(|c| {
-            self.shell.sync_problems(
-                c,
-                CaretContext {
-                    line: caret.line,
-                    byte_column: caret.col,
-                    selection: false,
-                },
-            )
-        });
-        let (body, plan) = self.shell.body(area, zen, self.editor.inner());
-        let docks = if zen {
-            Default::default()
-        } else {
-            self.shell.panels.resolve(area.width, plan.bottom_panel)
-        };
-        let pane = Rect::new(
-            body.x + docks.left,
-            body.y,
-            body.width - docks.left - docks.right,
-            body.height,
-        );
-        let air = (plan.top, plan.bottom);
-        let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
-            Markdown(e) => {
-                e.shell_page(lang, air);
-                let mode = e.width_mode;
-                if drag.is_some() {
-                    e.preview_sheet(spec);
-                }
-                e.render_with_keymap(pane, buf, t, Some(map));
-                if drag.is_some() {
-                    e.preview_sheet(saved);
-                    e.width_mode = mode;
-                }
-                (
-                    "vibe.markdown.editor",
-                    self.md_encoding,
-                    self.md_eol,
-                    e.position(),
-                    e.current_heading_index(),
-                    e.shell_char(),
-                    e.split_sheet(
-                        pane,
-                        SheetSpec {
-                            pad_top: plan.top,
-                            pad_bottom: plan.bottom,
-                            ..spec
-                        },
-                    ),
-                )
-            }
-            Source(e) => {
-                e.set_lang(lang);
-                e.dock_right(docks.right > 0);
-                e.widget.shell_air(air);
-                if drag.is_some() {
-                    e.widget.preview_sheet(spec);
-                }
-                e.render_live(pane, buf, t, &|_, k| k.into());
-                if drag.is_some() {
-                    e.widget.preview_sheet(saved);
-                }
-                let pos = e.position();
-                let doc = e.document();
-                (
-                    "vibe.editor",
-                    doc.encoding(),
-                    doc.eol(),
-                    pos,
-                    None,
-                    doc.line_text(pos.line).chars().nth(pos.col),
-                    None,
-                )
-            }
-        };
-        let stats = self.stats();
-        let words = stats.words;
-        let selected_words = stats.selected_words;
-        let label = |id: &str, n| {
-            let (group, id) = match n {
-                1 => ("core", "search"),
-                5 => ("vibe.editor.shell", "goto.open"),
-                9 => ("vibe.editor.shell", "ribbon.menu"),
-                _ => (group, id),
-            };
-            let addr = vibe_actions::ActionAddr::new(group, id).unwrap();
-            if map.primary_label(&addr) != bundle.keymap.primary_label(&addr) {
-                map.primary_label(&addr).unwrap_or_else(|| "—".into())
-            } else {
-                format!("F{n}")
-            }
-        };
-        let frame = Frame {
-            area,
-            body,
-            split_sheet,
-            toggles: self.editor.toggles(p, spec, zen),
-            read_only: matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
-            plan,
-            lang,
-            theme: t,
-            path: &self.path.to_string_lossy(),
-            filename: &self.path.file_name().unwrap_or_default().to_string_lossy(),
-            encoding: info.encoding.name(),
-            eol: eol.label(),
-            caret: CaretContext {
-                line: pos.line,
-                byte_column: pos.col,
-                selection: selected_words.is_some(),
-            },
-            column: pos.col,
-            heading,
-            words,
-            selected_words,
-            ch,
-            zen,
-            map,
-            label: &label,
-        };
-        self.editor.contribute(|c| self.shell.draw(frame, c, buf));
-        self.shell.spec = saved;
     }
 }
 impl WorkspaceApp {
