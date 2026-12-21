@@ -310,16 +310,40 @@ impl FileEditSession {
             .cloned()
             .map(git::HunkTarget::Key)
             .collect();
+        let n = if plan.immediate {
+            targets.len()
+        } else {
+            f.hunks.len()
+        };
+        let ru = match (n % 10, n % 100) {
+            (_, 11..=14) => "изменений",
+            (1, _) => "изменение",
+            (2..=4, _) => "изменения",
+            _ => "изменений",
+        };
+        let noun = l.tr(if n == 1 { "change" } else { "changes" }, ru);
+        let from_list = |name: &str| match l {
+            UiLang::Ru => format!("из списка «{name}»"),
+            UiLang::En => format!("from list \"{name}\""),
+        };
         let mut rows = vec![];
-        let title = if plan.immediate {
+        if plan.immediate {
             ensure!(
                 self.editor.selected().is_none(),
                 "Clear selected lines first / Снимите выделение строк"
             );
+            let list = if plan.mode == CommitMode::Changelists {
+                plan.list_breakdown
+                    .iter()
+                    .find(|list| list.active || !split)
+                    .map(|list| format!(" {}", from_list(&list.list_name)))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             rows.push(format!(
-                "{}: {}",
-                l.tr("Hunks in one commit", "Правок в одном коммите"),
-                targets.len()
+                "{}: {n} {noun}{list}.",
+                l.tr("One commit", "Один коммит")
             ));
             if let Some(first) = targets.first() {
                 let msg = git::resolve_accept_message(
@@ -331,47 +355,53 @@ impl FileEditSession {
                 )?;
                 rows.push(format!("{}: {}", l.tr("Message", "Сообщение"), msg.message));
             }
-            if split {
-                rows.push(l.tr("Active list only", "Только активный список").into());
-                for list in &plan.list_breakdown {
-                    rows.push(format!(
-                        "{} {}: {}",
-                        if list.active { "*" } else { " " },
-                        list.list_name,
-                        list.hunk_keys.len()
-                    ));
-                }
+        } else {
+            rows.push(format!("{}: {n} {noun}.", l.tr("Stage", "В индекс")));
+        }
+        let mut excluded = Vec::new();
+        if dirty > 0 {
+            let ru = if dirty % 10 == 1 && dirty % 100 != 11 {
+                "несохранённое"
+            } else {
+                "несохранённых"
+            };
+            excluded.push(match l {
+                UiLang::Ru => format!("  {dirty} {ru} — сначала сохраните"),
+                UiLang::En => format!("  {dirty} unsaved — save first"),
+            });
+        }
+        if split {
+            for list in plan
+                .list_breakdown
+                .iter()
+                .filter(|x| !x.active && !x.hunk_keys.is_empty())
+            {
+                excluded.push(format!(
+                    "  {} {}",
+                    list.hunk_keys.len(),
+                    from_list(&list.list_name)
+                ));
             }
+        }
+        if plan.immediate {
             let ambiguous = plan.excluded_ambiguous_count
                 + hunks
                     .iter()
                     .filter(|h| !h.dirty && h.saved.is_none())
                     .count();
-            rows.push(format!(
-                "{}: {ambiguous}",
-                l.tr("Ambiguous excluded", "Пропущено неоднозначных")
-            ));
-            l.tr("Accept all?", "Принять всё?")
-        } else {
-            rows.push(format!(
-                "{}: {}",
-                l.tr("Saved hunks", "Сохранённых правок"),
-                f.hunks.len()
-            ));
-            l.tr("Stage whole file?", "Весь файл в индекс?")
-        };
-        if dirty > 0 {
-            rows.push(format!(
-                "{}: {dirty}",
-                l.tr("Unsaved excluded", "Пропущено несохранённых")
-            ));
-            rows.push(
-                l.tr("S: Save and accept?", "S: Сохранить и принять?")
-                    .into(),
-            );
+            if ambiguous > 0 {
+                excluded.push(format!(
+                    "  {ambiguous} {}",
+                    l.tr("ambiguous", "неоднозначных")
+                ));
+            }
+        }
+        if !excluded.is_empty() {
+            rows.push(l.tr("Not included:", "Не войдут:").into());
+            rows.extend(excluded);
         }
         self.review = Some(Popup::new(
-            title,
+            l.tr("Accept file changes", "Принять изменения файла"),
             rows,
             Intent::Bulk {
                 plan,

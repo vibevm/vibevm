@@ -241,8 +241,12 @@ fn immediate_all_has_one_commit_and_preserves_foreign_index() {
     let s = session(&mut a);
     s.accept_all(UiLang::En).unwrap();
     let rows = s.review.as_ref().unwrap().rows.join(" ");
+    let screen = w4_review_view_tests::lines(&draw(&mut a, 120, 36)).join("\n");
+    assert!(screen.contains("Save and accept"), "{screen}");
+    key(&mut a, K::Tab, M::NONE);
+    key(&mut a, K::Left, M::NONE);
     assert!(
-        rows.contains("Later") && rows.contains("Unsaved excluded: 1"),
+        rows.contains("Later") && rows.contains("1 unsaved — save first"),
         "{rows}"
     );
     key(&mut a, K::Enter, M::NONE);
@@ -265,4 +269,51 @@ fn ribbon_review_live_state() {
     s.live.latest.as_mut().unwrap().base =
         crate::commands::tree::tui::ui::editor::CompareBase::Disk { sha256: [0; 32] };
     assert!(s.checked_file().is_err());
+}
+
+#[test]
+fn review_copy_and_bulk_cancel() {
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    for lists in [true, false] {
+        let (_d, mut a) = setup("code.rs", lists, UiLang::Ru);
+        draw(&mut a, 120, 36);
+        popup(&mut a);
+        let p = session(&mut a).review.as_ref().unwrap();
+        assert_eq!(p.title, "Изменение");
+        assert_eq!(
+            p.rows[0],
+            if lists {
+                "Строка 7 · список «Default» · вне индекса"
+            } else {
+                "Строка 7 · вне индекса"
+            }
+        );
+        assert!(p.rows.iter().any(|r| r == "Space: Принять · u: Отклонить"));
+        key(&mut a, K::Esc, M::NONE);
+        session(&mut a).accept_all(UiLang::Ru).unwrap();
+        let text = w4_review_view_tests::lines(&draw(&mut a, 120, 36));
+        let screen = text.join("\n");
+        assert!(screen.contains("Принять изменения файла"));
+        assert!(!screen.contains("Не войдут:") && !screen.contains("Сохранить и принять"));
+        let (y, row) = text
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.contains("Отмена"))
+            .unwrap();
+        let x = row.split("Отмена").next().unwrap().chars().count();
+        a.edit_event(
+            &Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: x as u16,
+                row: y as u16,
+                modifiers: M::NONE,
+            }),
+            false,
+        );
+        assert!(session(&mut a).review.is_none());
+        session(&mut a).accept_all(UiLang::Ru).unwrap();
+        key(&mut a, K::Right, M::NONE);
+        key(&mut a, K::Enter, M::NONE);
+        assert!(session(&mut a).review.is_none());
+    }
 }
