@@ -19,12 +19,13 @@ pub struct LineMapRequest {
 #[derive(Default)]
 struct Mailbox {
     generation: u64,
-    request: Option<LineMapRequest>,
+    request: Option<(LineMapRequest, Option<ropey::Rope>)>,
     result: Option<LineMap>,
 }
 pub struct LineMapService {
     debounce: Duration,
     pending: Option<(Instant, LineMapRequest)>,
+    snapshot: Option<ropey::Rope>,
     latest: Option<LineMapKey>,
     mailbox: Arc<Mutex<Mailbox>>,
     wake: Option<mpsc::SyncSender<()>>,
@@ -42,13 +43,16 @@ impl LineMapService {
         let (wake, rx) = mpsc::sync_channel(1);
         let worker = thread::spawn(move || {
             while rx.recv().is_ok() {
-                let (generation, req) = {
+                let (generation, (mut req, snapshot)) = {
                     let mut m = inbox.lock().unwrap();
                     let Some(req) = m.request.take() else {
                         continue;
                     };
                     (m.generation, req)
                 };
+                if let Some(snapshot) = snapshot {
+                    req.new_text = snapshot.to_string().into();
+                }
                 let result = LineMap::compute(
                     req.base,
                     req.key,
@@ -65,6 +69,7 @@ impl LineMapService {
         Self {
             debounce,
             pending: None,
+            snapshot: None,
             latest: None,
             mailbox,
             wake: Some(wake),
@@ -72,6 +77,7 @@ impl LineMapService {
         }
     }
     pub fn schedule(&mut self, req: LineMapRequest, now: Instant) {
+        self.snapshot = None;
         self.latest = Some(req.key.clone());
         self.pending = Some((now + self.debounce, req));
         // Invalidate immediately, even during debounce and on same-key retries
@@ -80,6 +86,11 @@ impl LineMapService {
         m.generation = m.generation.wrapping_add(1);
         m.request = None;
         m.result = None;
+    }
+    /// Keep a cheap persistent snapshot during typing, flatten only after the pause.
+    pub fn schedule_rope(&mut self, req: LineMapRequest, rope: ropey::Rope, now: Instant) {
+        self.schedule(req, now);
+        self.snapshot = Some(rope);
     }
     pub fn flush_due(&mut self, now: Instant) -> bool {
         if self.pending.as_ref().is_some_and(|(due, _)| now >= *due) {
@@ -94,7 +105,10 @@ impl LineMapService {
         self.dispatch();
     }
     fn dispatch(&mut self) {
-        self.mailbox.lock().unwrap().request = self.pending.take().map(|(_, req)| req);
+        self.mailbox.lock().unwrap().request = self
+            .pending
+            .take()
+            .map(|(_, req)| (req, self.snapshot.take()));
         // A full channel already has a wake queued for this mailbox.
         let _ = self.wake.as_ref().unwrap().try_send(());
     }

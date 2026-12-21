@@ -161,6 +161,13 @@ impl AnchorRegistry {
     pub fn get(&self, id: AnchorId) -> Option<&AnchorEntry> {
         self.entries.get(&id)
     }
+    pub fn retain(&mut self, mut keep: impl FnMut(AnchorId) -> bool) {
+        self.entries.retain(|id, _| keep(*id));
+    }
+    pub fn reset_document(&mut self, version: u64) {
+        self.entries.clear();
+        self.version = version;
+    }
     pub fn remove(&mut self, id: AnchorId) {
         self.entries.remove(&id);
     }

@@ -15,7 +15,7 @@ use crate::commands::tree::tui::{
     theme::Role,
     ui::editor::right_margin::{MarginMarker, MarkKind},
 };
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ChangeNavTarget {
     pub line: usize,
     pub kind: ChangeKind,
@@ -24,7 +24,8 @@ pub(crate) struct ChangeNavTarget {
 }
 #[derive(Default)]
 pub(crate) struct LiveGitChanges {
-    raw: Option<FileChanges>,
+    raw: Option<Arc<FileChanges>>,
+    live_targets: Option<Vec<ChangeNavTarget>>,
     marks: BTreeMap<usize, Arc<LineChangeMark>>,
     wide_ambiguous: bool,
 }
@@ -47,7 +48,7 @@ impl LiveGitChanges {
 
     pub(crate) fn from_file_changes(fc: &FileChanges, wide_ambiguous: bool) -> Self {
         let mut result = Self::default();
-        result.raw = Some(fc.clone());
+        result.raw = Some(Arc::new(fc.clone()));
         result.set_wide_ambiguous(wide_ambiguous);
         if !matches!(
             fc.availability,
@@ -109,8 +110,70 @@ impl LiveGitChanges {
         }
         result
     }
+    pub(super) fn project(
+        disk: Option<&Self>,
+        map: &crate::commands::tree::tui::ui::editor::LineMap,
+        matching: &BTreeMap<usize, usize>,
+        wide: bool,
+    ) -> Self {
+        use crate::commands::tree::tui::ui::editor::LineMapHunkKind as H;
+        let mut result = Self {
+            raw: disk.and_then(|d| d.raw.clone()),
+            wide_ambiguous: wide,
+            ..Default::default()
+        };
+        let mut targets = Vec::new();
+        for h in &map.hunks {
+            let (kind, glyph) = match h.kind {
+                H::Added => (ChangeKind::Added, "+"),
+                H::Modified => (ChangeKind::Modified, "~"),
+                H::DeletedBetween => (ChangeKind::DeletedBetween, "_"),
+                H::WhitespaceOnly => (ChangeKind::WhitespaceOnly, "."),
+            };
+            let start = h
+                .new_lines
+                .start
+                .saturating_sub(usize::from(h.new_lines.is_empty()));
+            let count = h.new_lines.len().max(1);
+            let mut staged = 0;
+            for line in start..start + count {
+                let m = matching
+                    .get(&line)
+                    .and_then(|i| disk?.marks.get(i))
+                    .filter(|m| (m.kind == ChangeKind::DeletedBetween) == h.new_lines.is_empty());
+                let stage = m.map_or(ChangeStage::Unstaged, |m| m.stage);
+                staged += usize::from(stage == ChangeStage::Staged);
+                result.marks.insert(
+                    line,
+                    Arc::new(LineChangeMark {
+                        kind,
+                        stage,
+                        changelist: m.and_then(|m| m.changelist.clone()),
+                    }),
+                );
+            }
+            let stage = if staged == count {
+                "staged"
+            } else if staged == 0 {
+                "unstaged"
+            } else {
+                "partial"
+            };
+            targets.push(ChangeNavTarget {
+                line: start,
+                kind,
+                staged: staged == count,
+                summary: format!("{}  {glyph}  {stage}", start + 1),
+            });
+        }
+        result.live_targets = Some(targets);
+        result
+    }
+    pub(super) fn marked_lines(&self) -> impl Iterator<Item = usize> + '_ {
+        self.marks.keys().copied()
+    }
     pub(crate) fn file_changes(&self) -> Option<&FileChanges> {
-        self.raw.as_ref()
+        self.raw.as_deref()
     }
     pub(crate) fn is_available(&self) -> bool {
         self.raw.as_ref().is_some_and(|fc| {
@@ -123,6 +186,9 @@ impl LiveGitChanges {
         })
     }
     pub(crate) fn hunk_targets(&self) -> Vec<ChangeNavTarget> {
+        if let Some(t) = &self.live_targets {
+            return t.clone();
+        }
         let Some(fc) = self.file_changes() else {
             return vec![];
         };

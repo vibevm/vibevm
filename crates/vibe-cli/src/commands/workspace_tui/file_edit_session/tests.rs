@@ -343,8 +343,12 @@ fn external_sha_and_l2_reload() -> Result<()> {
             Ok(())
         };
         replace("two\ntarget\n", s.snapshot.unwrap().1)?;
-        assert!(!a.poll_external_editor());
-        a.on_focus_gained();
+        a.poll_external_editor();
+        assert_eq!(
+            a.file_edit.as_ref().unwrap().saved_raw.as_deref(),
+            Some(b"one\ntarget\n".as_slice())
+        );
+        let _ = shell::handle(&Event::FocusGained, &mut a)?;
         let s = a.file_edit.as_mut().unwrap();
         assert_eq!(
             s.before_external_raw.as_deref(),
@@ -372,20 +376,25 @@ fn dirty_conflict_keep_compare_and_reload() -> Result<()> {
     key(&mut a, K::End);
     key(&mut a, K::Char(char::from(33)));
     fs::write(&path, "new")?;
-    a.on_focus_gained();
+    let _ = shell::handle(&Event::FocusGained, &mut a)?;
     assert!(a.file_edit.as_ref().unwrap().external_pending());
     key(&mut a, K::Enter);
-    a.on_focus_gained();
+    let _ = shell::handle(&Event::FocusGained, &mut a)?;
     assert!(!a.file_edit.as_ref().unwrap().external_pending());
     fs::write(&path, "two")?;
     a.notify_editor_changed();
     assert!(a.file_edit.as_ref().unwrap().external_pending());
     key(&mut a, K::Right);
     key(&mut a, K::Enter);
-    let compare = a.take_external_compare().unwrap();
-    assert_eq!(compare.path, path);
-    assert_eq!(&*compare.disk, b"two");
-    assert_eq!(&*compare.buffer, b"old!");
+    let view = a.file_edit.as_mut().unwrap().compare.as_mut().unwrap();
+    view.wait_ready();
+    let [disk, buffer] = view.external_spec().unwrap();
+    assert_eq!(disk.read(100).unwrap().bytes, b"two");
+    assert_eq!(buffer.read(100).unwrap().bytes, b"old!");
+    key(&mut a, K::F(8));
+    key(&mut a, K::Esc);
+    assert_eq!(fs::read(&path)?, b"two");
+    assert!(a.file_edit_is_dirty());
     key(&mut a, K::Right);
     key(&mut a, K::Enter);
     assert!(!a.file_edit_is_dirty());

@@ -55,6 +55,7 @@ impl<W: Write> TerminalGuard<W> {
         guard.mouse = true;
         guard.out.execute(EnableBracketedPaste)?;
         guard.paste = true;
+        guard.out.execute(event::EnableFocusChange)?;
         guard.out.execute(EnableBlinking)?;
         guard.blinking = true;
         guard.out.execute(SetCursorStyle::DefaultUserShape)?;
@@ -92,6 +93,7 @@ impl<W: Write> Drop for TerminalGuard<W> {
             let _ = self.out.execute(DisableBlinking);
         }
         if self.paste {
+            let _ = self.out.execute(event::DisableFocusChange);
             let _ = self.out.execute(DisableBracketedPaste);
         }
         if self.mouse {
@@ -449,6 +451,8 @@ mod tests {
             .execute(SetCursorStyle::DefaultUserShape)
             .unwrap()
             .execute(DisableBlinking)
+            .unwrap()
+            .execute(event::DisableFocusChange)
             .unwrap()
             .execute(DisableBracketedPaste)
             .unwrap()

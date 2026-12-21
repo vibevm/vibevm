@@ -417,6 +417,7 @@ impl ExternalDiffSide {
     fn from_spec(spec: DiffSideSpec) -> Result<Self, Error> {
         let suggested_name = match &spec {
             DiffSideSpec::File(path) => return Ok(Self::WorktreeFile(path.clone())),
+            DiffSideSpec::Snapshot { .. } => return Err(Error::PrepareFailed),
             DiffSideSpec::Empty { label } => label,
             DiffSideSpec::Revision { rel_path, .. } => rel_path,
         };

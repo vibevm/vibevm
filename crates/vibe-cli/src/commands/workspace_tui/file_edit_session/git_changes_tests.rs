@@ -176,7 +176,7 @@ fn real_source_and_markdown_shell_marks_and_status() {
     }
 }
 #[test]
-fn dirty_suspends_and_save_reloads() {
+fn dirty_keeps_changes_and_save_reloads() {
     for name in ["a.rs", "a.md"] {
         let (_d, mut app) = fixture(name);
         let _ = shell::handle(
@@ -187,7 +187,7 @@ fn dirty_suspends_and_save_reloads() {
         let s = app.file_edit.as_mut().unwrap();
         assert!(s.editor.is_dirty());
         s.editor
-            .contribute(|c| assert!(c.left_lanes().change && c.changes().is_none()));
+            .contribute(|c| assert!(c.left_lanes().change && c.changes().is_some()));
         s.save(false, app.history_sink.as_ref(), app.lang).unwrap();
         s.editor.contribute(|c| {
             let p = c.changes().unwrap();

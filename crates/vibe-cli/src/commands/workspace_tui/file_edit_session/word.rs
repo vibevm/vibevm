@@ -97,12 +97,12 @@ impl FileEditSession {
     pub(super) fn change_targets(&self) -> Vec<git_changes::ChangeNavTarget> {
         self.live_git
             .as_ref()
-            .filter(|_| !self.editor.is_dirty())
             .map(|g| g.hunk_targets())
             .unwrap_or_default()
     }
     fn jump_line(&mut self, line: usize) {
         let mut pos = self.location().position;
+        self.jump_from = Some(pos.clone());
         pos.line = line;
         pos.col = 0;
         pos.scroll_top = line.saturating_sub(usize::from(self.shell.text_height / 2));
@@ -117,7 +117,6 @@ impl FileEditSession {
         let changes = || {
             self.live_git
                 .as_ref()
-                .filter(|_| !self.editor.is_dirty())
                 .and_then(|g| g.next_change_line(line, forward))
         };
         let target = match self.goto_changes {

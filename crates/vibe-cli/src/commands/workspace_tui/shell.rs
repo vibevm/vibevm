@@ -217,6 +217,10 @@ fn handle_input(
     if !double_shift && matches!(event, Event::Key(k) if k.kind == KeyEventKind::Release) {
         return Ok(Control::Continue);
     }
+    if matches!(event, Event::FocusGained) && app.file_edit_open() {
+        app.on_focus_gained();
+        return Ok(Control::Changed);
+    }
     if matches!(event, Event::FocusGained | Event::FocusLost) {
         return Ok(Control::Continue);
     }

@@ -120,7 +120,7 @@ impl EditorShellContribution for MarkdownEditor {
         }
     }
     fn changes(&self) -> Option<&dyn ChangeProvider> {
-        if self.zen || self.is_dirty() {
+        if self.zen {
             None
         } else {
             self.page.live_changes.as_deref()

@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 mod io;
+mod live_map;
+mod navigation;
 pub(super) mod reload;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use reload::{ExternalCheckOutcome, ReloadTrigger};
@@ -41,6 +43,10 @@ pub(super) struct FileEditSession {
     origin: Origin,
     snapshot: Option<(u64, SystemTime)>,
     pub(super) live_git: Option<Arc<git_changes::LiveGitChanges>>,
+    live: live_map::LiveLineMap,
+    anchors: crate::commands::tree::tui::ui::editor::anchors::AnchorRegistry,
+    compare: Option<file_manager::PairViewer>,
+    jump_from: Option<EditorPosition>,
     goto_pick: Option<usize>,
     goto_changes: Option<bool>,
     saved_raw: Option<Arc<[u8]>>,
@@ -72,6 +78,10 @@ impl FileEditSession {
         let wide = self.shell.prefs.shell.ambiguous_width == AmbiguousWidth::Wide;
         self.goto_pick = None;
         self.live_git = git_changes::LiveGitChanges::load(&self.path, wide).map(Arc::new);
+        self.reset_map();
+        self.publish_changes();
+    }
+    fn publish_changes(&mut self) {
         let changes = self.live_git.clone().map(|c| c as Arc<dyn ChangeProvider>);
         match &mut self.editor {
             Markdown(e) => e.set_live_changes(changes),
@@ -145,8 +155,11 @@ impl WorkspaceApp {
         }
         match FileEditSession::open(path, origin, pos, self, md) {
             Ok(s) => {
-                if push && let Some(old) = &self.file_edit {
-                    self.editor_nav.push(old.location());
+                if let Some(old) = &mut self.file_edit {
+                    if push {
+                        old.push_nav(&mut self.editor_nav, old.location().position);
+                    }
+                    old.detach(&mut self.editor_nav);
                 }
                 self.file_edit = Some(s);
                 true
@@ -184,22 +197,17 @@ impl WorkspaceApp {
         // Stage cursor changes until the destination opens. Only confirmed deletions survive failure.
         let moved = loop {
             let target = match direction {
-                Outcome::NavigateBack => nav.pop_back_raw(),
-                Outcome::NavigateForward => nav.pop_forward_raw(),
+                Outcome::NavigateBack => nav.peek(true),
+                Outcome::NavigateForward => nav.peek(false),
                 Outcome::NavigateLastEdit => edits.step_back(&current),
                 _ => unreachable!(),
             };
             let Some(loc) = target else {
                 break false;
             };
-            if loc.path == current.path {
-                self.file_edit
-                    .as_mut()
-                    .unwrap()
-                    .editor
-                    .restore_position(loc.position);
-            } else if fs::symlink_metadata(&loc.path)
-                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            if loc.path != current.path
+                && fs::symlink_metadata(&loc.path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
             {
                 if direction == Outcome::NavigateLastEdit {
                     edits.remove_path(&loc.path);
@@ -216,20 +224,32 @@ impl WorkspaceApp {
                         .into_owned(),
                 );
                 continue;
-            } else {
-                let md = markdown(&loc.path);
-                if !self.install_editor(origin, loc.path, Some(loc.position), md, false) {
+            }
+            let s = self.file_edit.as_mut().unwrap();
+            let mut here = s.anchored(current.clone());
+            if loc.path != current.path {
+                s.detach(&mut nav);
+                here.anchor_id = None;
+                if !self.install_editor(origin, loc.path.clone(), None, markdown(&loc.path), false)
+                {
                     return false;
                 }
             }
-            match direction {
-                Outcome::NavigateBack => nav.push_forward_raw(current),
-                Outcome::NavigateForward => nav.push_back_raw(current),
-                _ => {
-                    self.edit_locations = edits;
-                    nav.push(current);
-                }
-            }
+            let s = self.file_edit.as_mut().unwrap();
+            let pos = if direction == Outcome::NavigateLastEdit {
+                self.edit_locations = edits;
+                nav.push_anchored(here.location, here.anchor_id, here.fingerprint);
+                loc.position
+            } else {
+                s.resolve_jump(
+                    &mut nav,
+                    here,
+                    direction == Outcome::NavigateBack,
+                    self.lang,
+                )
+            };
+            s.editor.restore_position(pos);
+            nav.retain_live(&mut s.anchors);
             self.editor_nav = nav;
             break true;
         };
@@ -260,10 +280,39 @@ impl WorkspaceApp {
             self.on_focus_gained();
             return;
         }
+        if let Some(view) = &mut s.compare {
+            match e {
+                Event::Key(k) if view.handle_key(*k) => s.compare = None,
+                Event::Mouse(m) => {
+                    view.mouse(*m);
+                }
+                _ => {}
+            }
+            return;
+        }
         if s.handle_external(e, self.history_sink.as_ref(), self.lang) {
+            if let Some(req) = self.take_external_compare() {
+                let side = |name: &str, bytes| file_manager::DiffSideSpec::Snapshot {
+                    label: format!(
+                        "{} · {}",
+                        req.path.file_name().unwrap_or_default().to_string_lossy(),
+                        name
+                    ),
+                    bytes,
+                };
+                self.file_edit.as_mut().unwrap().compare =
+                    Some(file_manager::PairViewer::start_pair(
+                        side(self.lang.tr("Disk", "Диск"), req.disk),
+                        side(self.lang.tr("Buffer", "Буфер"), req.buffer),
+                        Default::default(),
+                    ));
+            }
             return;
         }
         if s.handle_goto(e, &self.theme, &self.actions.keymap) {
+            if let Some(pos) = s.jump_from.take() {
+                s.push_nav(&mut self.editor_nav, pos);
+            }
             return;
         }
         s.shell.notice = None;
@@ -354,11 +403,9 @@ impl WorkspaceApp {
         }
         let (p, spec) = s.editor.geometry(&self.theme);
         s.shell.refresh(p, spec);
-        if let Some(position) = s.editor.take_nav_checkpoint() {
-            self.editor_nav.push(NavLocation {
-                path: s.path.clone(),
-                position,
-            });
+        s.poll_map();
+        if let Some(position) = s.editor.take_nav_checkpoint().or(s.jump_from.take()) {
+            s.push_nav(&mut self.editor_nav, position);
         }
         if s.editor.revision() != before_rev {
             self.edit_locations.record(s.location());
@@ -419,7 +466,8 @@ impl WorkspaceApp {
             Outcome::Cancel => {}
         }
         let embedded = matches!(s.origin, Origin::Embedded);
-        self.editor_nav.push(s.location());
+        s.push_nav(&mut self.editor_nav, s.location().position);
+        s.detach(&mut self.editor_nav);
         self.file_edit = None;
         if self.active == Screen::Log && self.return_to_previous_frame() {
             self.log.reload_diff();
@@ -438,6 +486,10 @@ impl WorkspaceApp {
         let t = &self.theme;
         let area = area.intersection(buf.area);
         if area.is_empty() {
+            return;
+        }
+        if let Some(view) = &s.compare {
+            view.draw(area, buf, t, &mut Default::default(), self.lang);
             return;
         }
         let area = s.zen_area(
@@ -466,3 +518,6 @@ mod w6_session_nav_encoding_tests;
 
 #[cfg(test)]
 mod word_shell_tests;
+
+#[cfg(test)]
+mod w2_integration_tests;

@@ -45,6 +45,22 @@ impl NavigationStack {
         self.back.retain(|loc| loc.location.path != path);
         self.forward.retain(|loc| loc.location.path != path);
     }
+    pub(crate) fn peek(&self, back: bool) -> Option<NavLocation> {
+        (if back {
+            self.back.back()
+        } else {
+            self.forward.last()
+        })
+        .map(|e| e.location.clone())
+    }
+    pub(crate) fn retain_live(&self, registry: &mut AnchorRegistry) {
+        registry.retain(|id| {
+            self.back
+                .iter()
+                .chain(&self.forward)
+                .any(|e| e.anchor_id == Some(id))
+        });
+    }
     pub(crate) fn pop_back_raw(&mut self) -> Option<NavLocation> {
         self.back.pop_back().map(|e| e.location)
     }

@@ -97,6 +97,7 @@ impl Manifest {
         };
         let read = |side| -> Result<git::RevisionBlob> {
             match side {
+                s @ DiffSideSpec::Snapshot { .. } => s.read(limit),
                 DiffSideSpec::Empty { .. } => Ok(git::RevisionBlob {
                     bytes: vec![],
                     truncated: false,

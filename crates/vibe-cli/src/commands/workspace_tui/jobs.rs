@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Workspace lifecycle for foreground login and in-place background jobs.
 use super::{
     result_view::{ResultEvent, ResultKind, ResultView},
@@ -125,6 +126,7 @@ impl WorkspaceApp {
                 && let Some((_, action)) = self.jobs.running.take()
             {
                 self.finish_job(action, result);
+                self.notify_editor_changed();
             }
             return true;
         }

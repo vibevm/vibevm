@@ -4,10 +4,15 @@ use super::*;
 impl WorkspaceApp {
     pub(in super::super::super) fn poll_external_editor(&mut self) -> bool {
         self.file_edit.as_mut().is_some_and(|s| {
+            if let Some(view) = &mut s.compare {
+                return view.poll();
+            }
+            let changed = s.poll_map();
             let pending = s.external_pending();
             let result =
                 s.check_external_change(ReloadTrigger::Poll, self.history_sink.as_ref(), self.lang);
-            pending != s.external_pending()
+            changed
+                || pending != s.external_pending()
                 || matches!(
                     result,
                     ExternalCheckOutcome::ReloadedClean | ExternalCheckOutcome::Unavailable(_)
@@ -76,10 +81,7 @@ impl FileEditSession {
             body.width - docks.left - docks.right,
             body.height,
         );
-        let changes = self
-            .live_git
-            .as_ref()
-            .filter(|_| !zen && !self.editor.is_dirty());
+        let changes = self.live_git.as_ref().filter(|_| !zen);
         let air = (plan.top, plan.bottom);
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
@@ -220,7 +222,14 @@ impl FileEditSession {
         let mut labels: Vec<_> = self
             .change_targets()
             .into_iter()
-            .map(|target| target.summary)
+            .map(|target| match lang {
+                UiLang::Ru => target
+                    .summary
+                    .replace("unstaged", "вне индекса")
+                    .replace("staged", "в индексе")
+                    .replace("partial", "частично"),
+                _ => target.summary,
+            })
             .collect();
         labels.push(lang.tr("Outline", "Структура").into());
         labels.push(lang.tr("Go to line", "К строке").into());

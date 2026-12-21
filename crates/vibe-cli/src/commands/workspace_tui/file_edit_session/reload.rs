@@ -286,6 +286,7 @@ impl FileEditSession {
         self.md_encoding = info;
         self.md_eol = eol;
         self.md_trailing_eol = trailing;
+        self.anchors.reset_document(editor.document().version());
         self.editor = editor;
         self.cached_stats = None;
         self.external_conflict = None;

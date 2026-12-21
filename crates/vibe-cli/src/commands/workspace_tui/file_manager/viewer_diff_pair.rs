@@ -15,6 +15,10 @@ mod revert;
 mod tests;
 #[derive(Clone)]
 pub enum DiffSideSpec {
+    Snapshot {
+        label: String,
+        bytes: Arc<[u8]>,
+    },
     File(PathBuf),
     Empty {
         label: String,
@@ -30,18 +34,27 @@ impl DiffSideSpec {
     fn label(&self) -> String {
         match self {
             Self::File(p) => sanitize(&p.to_string_lossy()),
-            Self::Empty { label } | Self::Revision { label, .. } => sanitize(label),
+            Self::Snapshot { label, .. } | Self::Empty { label } | Self::Revision { label, .. } => {
+                sanitize(label)
+            }
         }
     }
     fn path(&self) -> &Path {
         match self {
             Self::File(p) => p,
-            Self::Empty { label } => Path::new(label),
+            Self::Snapshot { label, .. } | Self::Empty { label } => Path::new(label),
             Self::Revision { rel_path, .. } => Path::new(rel_path),
         }
     }
     pub(crate) fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
         match self {
+            Self::Snapshot { bytes, .. } => Some(git::RevisionBlob {
+                bytes: bytes[..bytes.len().min(limit)].to_vec(),
+                truncated: bytes.len() > limit,
+                total_bytes: bytes.len() as u64,
+                is_binary: false,
+                is_protected_secret: false,
+            }),
             Self::Empty { .. } => Some(git::RevisionBlob {
                 bytes: vec![],
                 truncated: false,

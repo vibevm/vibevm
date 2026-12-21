@@ -62,7 +62,7 @@ impl EditorShellContribution for SourceEditor {
         nodes
     }
     fn changes(&self) -> Option<&dyn ChangeProvider> {
-        if self.zen || self.is_dirty() {
+        if self.zen {
             None
         } else {
             self.live_changes.as_deref()

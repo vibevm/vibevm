@@ -65,6 +65,10 @@ impl FileEditSession {
             goto_pick: None,
             goto_changes: None,
             live_git: None,
+            live: Default::default(),
+            anchors: Default::default(),
+            compare: None,
+            jump_from: None,
             saved_raw,
             before_external_raw: None,
             last_external_poll: Instant::now(),
@@ -119,6 +123,7 @@ impl FileEditSession {
         history::saved(sink, &self.path, bytes.clone());
         self.saved_sha256 = Some(reload::sha(&bytes));
         self.saved_raw = Some(bytes);
+        self.before_external_raw = None;
         self.external_conflict = None;
         self.snapshot = Some(regular(&fs::symlink_metadata(&self.path)?)?);
         match &mut self.editor {
