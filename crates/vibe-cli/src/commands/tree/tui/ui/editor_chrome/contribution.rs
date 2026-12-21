@@ -62,6 +62,7 @@ pub(crate) mod drop_rank {
     pub const MODES: u8 = 5;
     pub const PATH: u8 = 6;
     pub const POSITION: u8 = 7;
+    pub const REVIEW: u8 = NEVER;
     pub const NEVER: u8 = 255;
 }
 #[derive(Clone, Debug)]
@@ -277,4 +278,36 @@ pub(crate) fn heading_at(nodes: &[OutlineNode], line: usize) -> Option<(usize, u
         stack.extend(node.children.iter().rev());
     }
     (current > 0).then_some((current, count))
+}
+
+/// An empty base label denotes the document default (HEAD for tracked files).
+pub(crate) fn review_status_segment(
+    view_label: &str,
+    base_label: &str,
+    is_final: bool,
+    lang: crate::commands::tg_i18n::UiLang,
+) -> Option<StatusSegment> {
+    if is_final && matches!(base_label, "" | "HEAD") {
+        return None;
+    }
+    let view = if view_label.is_empty() {
+        lang.tr("Review", "Правки")
+    } else {
+        view_label
+    };
+    Some(StatusSegment {
+        id: status_id::REVIEW,
+        drop_rank: drop_rank::REVIEW,
+        label: if base_label.is_empty() {
+            view.into()
+        } else {
+            format!("{view} · {base_label}")
+        },
+        compact: Some(if is_final { base_label } else { view }.into()),
+        action: Some(if is_final {
+            "action://vibe.editor.shell/review.show.review"
+        } else {
+            "action://vibe.editor.shell/review.show.final"
+        }),
+    })
 }

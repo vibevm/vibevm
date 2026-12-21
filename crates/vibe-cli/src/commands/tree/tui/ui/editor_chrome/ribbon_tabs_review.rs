@@ -28,6 +28,14 @@ pub(crate) fn review_groups(lang: UiLang, state: ReviewState) -> Vec<Group> {
         group(t("Navigation", "Переход"), navigation),
         group(t("Change", "Правка"), change),
         group(t("File", "Файл"), file),
+        group(
+            t("View", "Показ"),
+            commands!("editor.shell"; 'F':"review.show.final",'V':"review.show.review",'O':"review.show.original"),
+        ),
+        group(
+            t("Base", "База"),
+            commands!("editor.shell"; 'G':"review.base.head",'I':"review.base.index",'T':"review.base.branch",'E':"review.base.revision",'S':"review.base.history",'K':"review.base.disk"),
+        ),
     ]
 }
 
@@ -35,7 +43,7 @@ pub(crate) fn review_groups(lang: UiLang, state: ReviewState) -> Vec<Group> {
 fn review_groups_gate_mutations_and_list_visibility() {
     let empty = review_groups(UiLang::En, ReviewState::default());
     assert!(
-        empty[1..]
+        empty[1..3]
             .iter()
             .flat_map(|g| &g.commands)
             .all(|c| c.disabled_reason.is_some())
@@ -53,7 +61,7 @@ fn review_groups_gate_mutations_and_list_visibility() {
             .action
             .ends_with("/review.move-changelist")
     );
-    for c in other[1..].iter().flat_map(|g| &g.commands) {
+    for c in other[1..3].iter().flat_map(|g| &g.commands) {
         assert_eq!(
             c.disabled_reason.is_none(),
             c.action.ends_with("/review.restore")
@@ -69,4 +77,51 @@ fn review_groups_gate_mutations_and_list_visibility() {
         assert!(tips.insert(c.keytip.ru));
     }
     assert_eq!(tip('R').ru, 'К');
+}
+
+#[test]
+fn review_core_commands_fit_full_ribbon() {
+    use super::super::{
+        glyphs::ChromeGlyphs, height_plan::plan, ribbon::RibbonHit, ribbon_render::RibbonView,
+        ribbon_tests,
+    };
+    use crate::commands::tree::tui::{
+        settings::page_prefs::{IconSet, KeyTipsMode, RibbonMode, RulerMode},
+        theme::{PaletteName, Theme, Tier},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let area = Rect::new(0, 0, 120, 36);
+    for lang in [UiLang::Ru, UiLang::En] {
+        let mut s = ribbon_tests::state();
+        s.tabs[0] = tab(
+            'R',
+            "Review",
+            review_groups(
+                lang,
+                ReviewState {
+                    indexable: true,
+                    has_changes: true,
+                    changelists: true,
+                },
+            ),
+        );
+        let mut buf = Buffer::empty(area);
+        RibbonView {
+            area,
+            plan: &plan(36, RibbonMode::Full, RulerMode::Off, 0, 0, false, false),
+            theme: &Theme::new(PaletteName::RosePine, Tier::T3),
+            glyphs: &ChromeGlyphs::for_config(Tier::T3, IconSet::Full, false),
+            lang,
+            filename: "doc.md",
+            tips: KeyTipsMode::Tabs,
+            macos_option_no: false,
+        }
+        .draw(&mut s, &mut buf);
+        for i in 0..11 {
+            assert!(
+                s.hits.iter().any(|(_, h)| *h == RibbonHit::Item(i)),
+                "missing {i}"
+            );
+        }
+    }
 }

@@ -193,3 +193,24 @@ fn review_tab_and_popup_are_distinct_remappable_defaults() {
         );
     }
 }
+
+#[test]
+fn review_views_and_bases_are_localized() {
+    let b = WorkspaceActionBundle::build();
+    for (name, ru) in [
+        ("review.show.final", "Показ: Итог"),
+        ("review.show.review", "Показ: Правки"),
+        ("review.show.original", "Показ: Как было"),
+        ("review.base.head", "Сравнить с: HEAD"),
+        ("review.base.index", "Сравнить с: Индекс"),
+        ("review.base.branch", "Сравнить с: Ветка..."),
+        ("review.base.revision", "Сравнить с: Ревизия..."),
+        ("review.base.history", "Сравнить с: Запись истории..."),
+        ("review.base.disk", "Сравнить с: Сохранённое"),
+    ] {
+        let addr = ActionAddr::new("vibe.editor.shell", name).unwrap();
+        let action = b.registry.get(&addr).unwrap();
+        assert_eq!(action.policy(), BindingPolicy::Rebindable);
+        assert_eq!(b.ru.lookup(action.presentation().name().key()), Some(ru));
+    }
+}

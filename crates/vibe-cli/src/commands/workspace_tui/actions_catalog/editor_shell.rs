@@ -35,6 +35,15 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "tab.view", "View tab", "Вкладка «Вид»", "Alt+W", Safe;
         "tab.review", "Review tab", "Вкладка «Рецензирование»", "Alt+R", Safe;
         "review.popup", "Hunk actions", "Окно пометки", "Alt+Shift+R", Safe;
+        "review.show.final", "Show: Final", "Показ: Итог", "", Safe;
+        "review.show.review", "Show: Review", "Показ: Правки", "", Safe;
+        "review.show.original", "Show: Original", "Показ: Как было", "", Safe;
+        "review.base.head", "Compare with: HEAD", "Сравнить с: HEAD", "", Safe;
+        "review.base.index", "Compare with: Index", "Сравнить с: Индекс", "", Safe;
+        "review.base.branch", "Compare with: Branch...", "Сравнить с: Ветка...", "", Safe;
+        "review.base.revision", "Compare with: Revision...", "Сравнить с: Ревизия...", "", Safe;
+        "review.base.history", "Compare with: History...", "Сравнить с: Запись истории...", "", Safe;
+        "review.base.disk", "Compare with: Saved", "Сравнить с: Сохранённое", "", Safe;
         "review.accept", "Accept change", "Принять изменение", "", Safe;
         "review.unstage", "Unstage change", "Снять с индекса", "", Safe;
         "review.reject", "Reject change", "Отклонить изменение", "", Safe;

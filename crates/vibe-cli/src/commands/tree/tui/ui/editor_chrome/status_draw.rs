@@ -56,6 +56,12 @@ pub(crate) fn draw_status_bar(
         return plan;
     }
     let mut segments = contribution.status_segments();
+    if let Some(i) = segments.iter().position(|s| s.id == status_id::REVIEW) {
+        segments.swap(0, i);
+        if theme.tier() == Tier::T0 || state.glyphs.ascii() {
+            segments[0].label = segments[0].label.replace(" · ", " | ");
+        }
+    }
     let mut combined = None;
     if !segments.iter().any(|s| s.id == status_id::CHANGELIST)
         && let Some(provider) = contribution.changes()
@@ -153,6 +159,15 @@ pub(crate) fn draw_status_bar(
             if left.width() + gap + right.width() > available {
                 if left.width() > available || segments.iter().any(|s| s.drop_rank == rank::NEVER) {
                     left = state.compact(&segments, contribution.prose());
+                }
+                if left.width() > available
+                    && let Some(s) = segments.iter().find(|s| s.id == status_id::REVIEW)
+                {
+                    left = Run::default();
+                    left.add(
+                        s.compact.as_ref().unwrap_or(&s.label).clone(),
+                        s.action.map(Target::CustomAction),
+                    );
                 }
                 right = Run::default();
             }
