@@ -40,6 +40,7 @@ pub(super) struct FileEditSession {
     pub(super) path: PathBuf,
     origin: Origin,
     snapshot: Option<(u64, SystemTime)>,
+    pub(super) live_git: Option<Arc<git_changes::LiveGitChanges>>,
     saved_raw: Option<Arc<[u8]>>,
     saved_sha256: Option<[u8; 32]>,
     pub(super) before_external_raw: Option<Arc<[u8]>>,
@@ -67,9 +68,8 @@ impl FileEditSession {
     pub(crate) fn refresh_git_changes(&mut self) {
         use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
         let wide = self.shell.prefs.shell.ambiguous_width == AmbiguousWidth::Wide;
-        let changes: Option<std::sync::Arc<dyn ChangeProvider>> =
-            git_changes::LiveGitChanges::load(&self.path, wide)
-                .map(|c| std::sync::Arc::new(c) as _);
+        self.live_git = git_changes::LiveGitChanges::load(&self.path, wide).map(Arc::new);
+        let changes = self.live_git.clone().map(|c| c as Arc<dyn ChangeProvider>);
         match &mut self.editor {
             Markdown(e) => e.set_live_changes(changes),
             Source(e) => e.live_changes = changes,

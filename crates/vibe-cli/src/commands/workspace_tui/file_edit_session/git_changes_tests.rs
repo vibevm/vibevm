@@ -51,7 +51,8 @@ fn fixture(name: &str) -> (tempfile::TempDir, WorkspaceApp) {
         }
         if layer == 0 {
             git(&["commit", "-qm", "base"]);
-            assert!(LiveGitChanges::load(&path, false).is_none());
+            let clean = LiveGitChanges::load(&path, false).unwrap();
+            assert!(clean.is_available() && !clean.has_marks());
         }
     }
     save_git_settings(&root.join(".git"), Some(CommitMode::Changelists)).unwrap();
@@ -186,7 +187,7 @@ fn dirty_suspends_and_save_reloads() {
         let s = app.file_edit.as_mut().unwrap();
         assert!(s.editor.is_dirty());
         s.editor
-            .contribute(|c| assert!(!c.left_lanes().change && c.changes().is_none()));
+            .contribute(|c| assert!(c.left_lanes().change && c.changes().is_none()));
         s.save(false, app.history_sink.as_ref(), app.lang).unwrap();
         s.editor.contribute(|c| {
             let p = c.changes().unwrap();
@@ -239,4 +240,26 @@ fn whole_hunk_fallback_and_gap_precedence() {
         fc.availability = state;
         assert!(!LiveGitChanges::from_file_changes(&fc, false).has_marks());
     }
+}
+
+#[test]
+fn raw_hunks_and_overview_survive_staging() {
+    use crate::commands::tree::tui::ui::editor::right_margin::MarkKind;
+    let (d, _) = fixture("a.rs");
+    let mut fc = file_changes(d.path(), "wt0", "a.rs").unwrap();
+    fc.mode = CommitMode::Staging;
+    let live = LiveGitChanges::from_file_changes(&fc, false);
+    assert_eq!(live.file_changes(), Some(&fc));
+    let targets = live.hunk_targets();
+    assert_eq!(targets.len(), 4);
+    assert!(targets.iter().all(|t| !t.summary.contains("Docs")));
+    assert!(
+        targets
+            .iter()
+            .any(|t| t.staged && t.kind == ChangeKind::Added)
+    );
+    assert_eq!(live.next_change_line(2, true), Some(12));
+    let markers = live.overview_markers();
+    assert!(!markers.is_empty());
+    assert!(markers.iter().all(|m| m.kind == MarkKind::Change));
 }

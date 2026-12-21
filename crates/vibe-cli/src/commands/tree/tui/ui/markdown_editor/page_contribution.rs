@@ -132,7 +132,7 @@ impl EditorShellContribution for MarkdownEditor {
         } else {
             LaneSet::default()
         };
-        lanes.change = self.changes().is_some();
+        lanes.change = !self.zen && self.page.live_changes.is_some();
         lanes
     }
     fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {

@@ -74,7 +74,7 @@ impl EditorShellContribution for SourceEditor {
         } else {
             LaneSet::default()
         };
-        lanes.change = self.changes().is_some();
+        lanes.change = !self.zen && self.live_changes.is_some();
         lanes
     }
     fn right_slot(&self, theme: &Theme) -> u16 {

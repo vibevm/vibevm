@@ -11,8 +11,20 @@ use vibe_wt::{
     },
 };
 
+use crate::commands::tree::tui::{
+    theme::Role,
+    ui::editor::right_margin::{MarginMarker, MarkKind},
+};
+#[derive(Debug)]
+pub(crate) struct ChangeNavTarget {
+    pub line: usize,
+    pub kind: ChangeKind,
+    pub staged: bool,
+    pub summary: String,
+}
 #[derive(Default)]
 pub(crate) struct LiveGitChanges {
+    raw: Option<FileChanges>,
     marks: BTreeMap<usize, Arc<LineChangeMark>>,
     wide_ambiguous: bool,
 }
@@ -30,11 +42,12 @@ impl LiveGitChanges {
         let place = resolve_place_id(&root, &repo.git_common_dir, None);
         let fc = git::file_changes(&root, &place, &rel).ok()?;
         let changes = Self::from_file_changes(&fc, wide_ambiguous);
-        changes.has_marks().then_some(changes)
+        changes.is_available().then_some(changes)
     }
 
     pub(crate) fn from_file_changes(fc: &FileChanges, wide_ambiguous: bool) -> Self {
         let mut result = Self::default();
+        result.raw = Some(fc.clone());
         result.set_wide_ambiguous(wide_ambiguous);
         if !matches!(
             fc.availability,
@@ -95,6 +108,78 @@ impl LiveGitChanges {
             }
         }
         result
+    }
+    pub(crate) fn file_changes(&self) -> Option<&FileChanges> {
+        self.raw.as_ref()
+    }
+    pub(crate) fn is_available(&self) -> bool {
+        self.raw.as_ref().is_some_and(|fc| {
+            matches!(
+                fc.availability,
+                ChangeAvailability::Clean
+                    | ChangeAvailability::Tracked
+                    | ChangeAvailability::UntrackedWholeFile
+            )
+        })
+    }
+    pub(crate) fn hunk_targets(&self) -> Vec<ChangeNavTarget> {
+        let Some(fc) = self.file_changes() else {
+            return vec![];
+        };
+        if !self.has_marks() {
+            return vec![];
+        }
+        let mut targets: Vec<_> = fc
+            .hunks
+            .iter()
+            .map(|h| {
+                let (kind, glyph, line) = match h.kind {
+                    git::ChangeKind::Added => (ChangeKind::Added, "+", h.disk.start),
+                    git::ChangeKind::Modified => (ChangeKind::Modified, "~", h.disk.start),
+                    git::ChangeKind::DeletedBetween => (
+                        ChangeKind::DeletedBetween,
+                        "_",
+                        h.disk.start.saturating_sub(1),
+                    ),
+                };
+                let staged = h.stage == git::ChangeStage::Staged;
+                let stage = match h.stage {
+                    git::ChangeStage::Staged => "staged",
+                    git::ChangeStage::Partial => "partial",
+                    git::ChangeStage::Unstaged => "unstaged",
+                };
+                ChangeNavTarget {
+                    line,
+                    kind,
+                    staged,
+                    summary: format!("{}  {glyph}  {stage}", line + 1),
+                }
+            })
+            .collect();
+        targets.sort_by_key(|t| t.line);
+        targets
+    }
+    pub(crate) fn next_change_line(&self, current_line: usize, forward: bool) -> Option<usize> {
+        let targets = self.hunk_targets();
+        let chosen = if forward {
+            targets
+                .iter()
+                .find(|t| t.line > current_line)
+                .or(targets.first())
+        } else {
+            targets
+                .iter()
+                .rev()
+                .find(|t| t.line < current_line)
+                .or(targets.last())
+        };
+        chosen.map(|t| t.line)
+    }
+    pub(crate) fn overview_markers(&self) -> Vec<MarginMarker> {
+        self.marks
+            .keys()
+            .map(|&line| MarginMarker::new(line, Role::Accent, MarkKind::Change))
+            .collect()
     }
     pub(crate) fn has_marks(&self) -> bool {
         !self.marks.is_empty()

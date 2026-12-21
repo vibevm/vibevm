@@ -76,6 +76,10 @@ impl FileEditSession {
             body.width - docks.left - docks.right,
             body.height,
         );
+        let changes = self
+            .live_git
+            .as_ref()
+            .filter(|_| !zen && !self.editor.is_dirty());
         let air = (plan.top, plan.bottom);
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
@@ -84,7 +88,27 @@ impl FileEditSession {
                 if drag.is_some() {
                     e.preview_sheet(spec);
                 }
-                e.render_with_keymap(pane, buf, t, Some(map));
+                let mut markdown_pane = pane;
+                if let Some(changes) = changes
+                    && pane.width > 1
+                    && pane.height > 0
+                {
+                    use crate::commands::tree::tui::ui::editor::right_margin::*;
+                    markdown_pane.width -= 1;
+                    OverviewRulerMargin {
+                        mode: RightMarginMode::Overview,
+                    }
+                    .render_column(
+                        Rect::new(markdown_pane.right(), pane.y, 1, pane.height),
+                        e.shell_rope().len_lines(),
+                        e.position().scroll_top,
+                        usize::from(pane.height),
+                        &changes.overview_markers(),
+                        t,
+                        buf,
+                    );
+                }
+                e.render_with_keymap(markdown_pane, buf, t, Some(map));
                 if drag.is_some() {
                     e.preview_sheet(saved);
                     e.width_mode = mode;
@@ -97,7 +121,7 @@ impl FileEditSession {
                     e.current_heading_index(),
                     e.shell_char(),
                     e.split_sheet(
-                        pane,
+                        markdown_pane,
                         SheetSpec {
                             pad_top: plan.top,
                             pad_bottom: plan.bottom,
@@ -112,6 +136,10 @@ impl FileEditSession {
                 e.widget.shell_air(air);
                 if drag.is_some() {
                     e.widget.preview_sheet(spec);
+                }
+                if e.search_hit_lines.is_empty() {
+                    e.widget
+                        .set_markers(changes.map(|c| c.overview_markers()).unwrap_or_default());
                 }
                 e.render_live(pane, buf, t, &|_, k| k.into());
                 if drag.is_some() {
