@@ -7,6 +7,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 mod accept;
 pub use accept::AcceptArgs;
 pub mod agent_forward;
+mod blame;
+pub use blame::BlameArgs;
+mod doctor;
+pub use doctor::DoctorArgs;
 mod dispatch;
 
 use std::path::PathBuf;
@@ -205,6 +209,8 @@ pub enum WtCommand {
     Changelist(ChangelistArgs),
     /// Stage or immediately commit one HEAD-to-worktree hunk.
     Accept(AcceptArgs),
+    /// Show line attribution for a committed file.
+    Blame(BlameArgs),
     /// Commit selected changes.
     Commit(CommitArgs),
     /// Add paths or one-based index-to-worktree edits to the index.
@@ -304,14 +310,6 @@ pub enum WtCommand {
     #[command(hide = true)]
     Internal(InternalArgs),
 }
-
-/// Filesystem and storage diagnostics; uses the global output and configuration options.
-#[derive(Debug, Clone, Args)]
-#[command(long_about = None)]
-#[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct DoctorArgs {}
 
 /// Arguments for `vwt init`.
 ///

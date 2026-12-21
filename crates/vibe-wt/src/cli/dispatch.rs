@@ -131,6 +131,9 @@ fn run(
         _ => None,
     };
     let quiet_hooks = matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet);
+    if let WtCommand::Blame(c) = &args.command {
+        return super::blame::run(&startup::resolve_readonly_cwd(&args)?, c, policy);
+    }
     if let WtCommand::Accept(c) = &args.command
         && c.dry_run
     {
@@ -181,6 +184,7 @@ fn dispatch(
         WtCommand::Tag(c) => super::log_tag::tag(&cwd, c, policy),
         WtCommand::Shelf(c) => super::shelf_conflicts::shelf(&cwd, c, policy),
         WtCommand::Conflicts(c) => super::shelf_conflicts::conflicts(&cwd, c, policy),
+        WtCommand::Blame(c) => super::blame::run(&cwd, &c, policy),
         WtCommand::Accept(c) => {
             super::accept::run(&cwd, &c, args.config.as_deref(), args.plain, policy)
         }
