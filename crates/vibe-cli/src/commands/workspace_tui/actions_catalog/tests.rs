@@ -135,6 +135,11 @@ fn exact_protected_actions() {
 #[test]
 fn editor_reservations_are_free() {
     let b = WorkspaceActionBundle::build();
+    assert!(
+        !editor_shell::RESERVED_EDITOR_SHELL_CHORDS
+            .iter()
+            .any(|(key, _)| *key == "Alt+B")
+    );
     for &(key, owner) in editor_shell::RESERVED_EDITOR_SHELL_CHORDS {
         let chord = parse_chord(key).unwrap();
         for addr in &b.order {

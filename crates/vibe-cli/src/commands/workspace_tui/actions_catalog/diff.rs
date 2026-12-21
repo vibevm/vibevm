@@ -24,6 +24,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "close", "Close comparison", "Закрыть сравнение", "Esc", Safe;
     }
     rows! {b,SCOPE_DIFF,"vibe.diff";
+        "blame.toggle", "Toggle line blame", "Авторство строк", "b", Safe;
         "up", "Move up", "Вверх", "Up,k", Safe;
         "down", "Move down", "Вниз", "Down,j", Safe;
         "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;

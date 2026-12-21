@@ -473,3 +473,29 @@ fn no_default_editor_shell_cross_scope_conflicts() {
         }
     }
 }
+
+#[test]
+fn blame_defaults_are_focus_local() {
+    let b = WorkspaceActionBundle::build();
+    for (group, key, scope) in [
+        ("vibe.editor.shell", "Alt+B", SCOPE_EDITOR_SHELL.id),
+        ("vibe.files.viewer", "b", SCOPE_FILES_VIEWER.id),
+        ("vibe.diff", "b", SCOPE_DIFF.id),
+    ] {
+        let addr = ActionAddr::new(group, "blame.toggle").unwrap();
+        let action = b.registry.get(&addr).unwrap();
+        assert_eq!(
+            b.ru.lookup(action.presentation().name().key()),
+            Some("Авторство строк")
+        );
+        let chord = parse_chord(key).unwrap();
+        assert!(
+            matches!(b.keymap.resolve(&chord,|a| b.registry.get(a).unwrap().scope().id==scope),vibe_actions::Match::Found(found,_) if found==addr)
+        );
+        assert_eq!(
+            b.keymap.resolve(&chord, |a| *a == addr
+                && matches!(b.registry.get(a).unwrap().scope().id, "files" | "log")),
+            vibe_actions::Match::NoMatch
+        );
+    }
+}

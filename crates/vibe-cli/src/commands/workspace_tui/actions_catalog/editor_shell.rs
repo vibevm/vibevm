@@ -5,12 +5,12 @@ pub const RESERVED_EDITOR_SHELL_CHORDS: &[(&str, &str)] = &[
     ("Alt+M", "editor.bookmark.toggle"),
     ("Ctrl+F11", "editor.bookmark.named"),
     ("Shift+F11", "editor.bookmark.list"),
-    ("Alt+B", "editor.review.blame"),
     ("Ctrl+Alt+Z", "editor.review.reject"),
 ];
 
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_EDITOR_SHELL,"vibe.editor.shell";
+        "blame.toggle", "Toggle line blame", "Авторство строк", "Alt+B", Safe;
         "goto.open", "Go to...", "Перейти…", "F5", Safe;
         "goto.next", "Next in list", "Следующее в списке", "Alt+PageDown", Safe;
         "goto.prev", "Previous in list", "Предыдущее в списке", "Alt+PageUp", Safe;

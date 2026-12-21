@@ -169,6 +169,7 @@ impl WorkspaceActionBundle {
             ("vibe.editor.shell", name) if name.starts_with("review.") => {
                 "review hunk view base рецензирование пометка показ база"
             }
+            (_, "blame.toggle") => "git blame annotate авторство аннотации",
             (_, "toggle.zen") => "editor zen дзен редактора",
             ("vibe.prefs", "keyboard.probe") => "diagnostics диагностика",
             ("vibe.prefs", "keyboard.assistant") => "layout раскладка",

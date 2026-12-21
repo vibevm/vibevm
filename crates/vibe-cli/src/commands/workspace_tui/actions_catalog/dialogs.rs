@@ -66,6 +66,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "cancel", "Cancel closing", "Отменить закрытие", "c,Esc", Safe;
     }
     rows! {b,SCOPE_FILES_VIEWER,"vibe.files.viewer";
+        "blame.toggle", "Toggle line blame", "Авторство строк", "b", Safe;
         "up", "Move up", "Вверх", "Up", Safe;
         "down", "Move down", "Вниз", "Down", Safe;
         "page.up", "Previous page", "Предыдущая страница", "PageUp", Safe;
