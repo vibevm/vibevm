@@ -11,7 +11,7 @@ use vibe_wt::{
     git_client::{file_changes::file_changes, move_to_changelist},
 };
 
-fn fixture(name: &str) -> (tempfile::TempDir, WorkspaceApp) {
+pub(super) fn fixture(name: &str) -> (tempfile::TempDir, WorkspaceApp) {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let git = |args: &[&str]| {

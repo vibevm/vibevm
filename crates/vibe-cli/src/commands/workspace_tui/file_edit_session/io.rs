@@ -62,6 +62,8 @@ impl FileEditSession {
             origin,
             snapshot,
             saved_sha256: saved_raw.as_deref().map(reload::sha),
+            goto_pick: None,
+            goto_changes: None,
             live_git: None,
             saved_raw,
             before_external_raw: None,

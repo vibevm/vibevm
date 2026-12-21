@@ -206,3 +206,49 @@ impl FileEditSession {
         self.shell.spec = saved;
     }
 }
+
+impl FileEditSession {
+    pub(in super::super) fn draw_goto(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        t: &Theme,
+        lang: UiLang,
+        i: usize,
+    ) {
+        use crate::commands::tree::tui::ui::system::modal::*;
+        let mut labels: Vec<_> = self
+            .change_targets()
+            .into_iter()
+            .map(|target| target.summary)
+            .collect();
+        labels.push(lang.tr("Outline", "Структура").into());
+        labels.push(lang.tr("Go to line", "К строке").into());
+        let rows = labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| ListRow {
+                label,
+                active: index == i,
+            })
+            .collect();
+        let spec = ModalSpec {
+            kind: ModalKind::List,
+            title: lang.tr("Changes", "Изменения"),
+            blocks: vec![ModalBlock::ListRows(rows)],
+            buttons: vec![],
+            focused_button: 0,
+            max_width: 54,
+            max_height: 24,
+            hint_entries: vec![],
+        };
+        let height = usize::from(Modal::measure(area, &spec, t).body.height);
+        Modal::paint_scrolled(
+            area,
+            &spec,
+            i.saturating_sub(height.saturating_sub(1)),
+            t,
+            buf,
+        );
+    }
+}

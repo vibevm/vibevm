@@ -94,17 +94,85 @@ impl SessionEditor {
     }
 }
 impl FileEditSession {
-    fn step_node(&mut self, forward: bool) {
+    pub(super) fn change_targets(&self) -> Vec<git_changes::ChangeNavTarget> {
+        self.live_git
+            .as_ref()
+            .filter(|_| !self.editor.is_dirty())
+            .map(|g| g.hunk_targets())
+            .unwrap_or_default()
+    }
+    fn jump_line(&mut self, line: usize) {
         let mut pos = self.location().position;
-        if let Some(line) = self
-            .editor
-            .contribute(|c| EditorShell::next_node(c, pos.line, forward))
-        {
-            pos.line = line;
-            pos.col = 0;
-            pos.scroll_top = line.saturating_sub(usize::from(self.shell.text_height / 2));
-            self.editor.restore_position(pos);
+        pos.line = line;
+        pos.col = 0;
+        pos.scroll_top = line.saturating_sub(usize::from(self.shell.text_height / 2));
+        self.editor.restore_position(pos);
+    }
+    fn step_node(&mut self, forward: bool) {
+        let line = self.location().position.line;
+        let outline = || {
+            self.editor
+                .contribute(|c| EditorShell::next_node(c, line, forward))
+        };
+        let changes = || {
+            self.live_git
+                .as_ref()
+                .filter(|_| !self.editor.is_dirty())
+                .and_then(|g| g.next_change_line(line, forward))
+        };
+        let target = match self.goto_changes {
+            Some(true) => changes().or_else(outline),
+            Some(false) => outline(),
+            None => outline().or_else(changes),
+        };
+        if let Some(line) = target {
+            self.jump_line(line);
         }
+    }
+    fn open_changes(&mut self) -> bool {
+        let targets = self.change_targets();
+        if targets.is_empty() {
+            return false;
+        }
+        let line = self.location().position.line;
+        self.goto_pick = Some(targets.iter().position(|t| t.line >= line).unwrap_or(0));
+        true
+    }
+    pub(super) fn handle_goto(&mut self, e: &Event, t: &Theme, map: &vibe_actions::Keymap) -> bool {
+        let Some(i) = self.goto_pick else {
+            return false;
+        };
+        let Event::Key(k) = e else {
+            return true;
+        };
+        let targets = self.change_targets();
+        let n = targets.len() + 2;
+        match k.code {
+            K::Esc => self.goto_pick = None,
+            K::Up | K::BackTab => self.goto_pick = Some((i + n - 1) % n),
+            K::Down | K::Tab => self.goto_pick = Some((i + 1) % n),
+            K::Home => self.goto_pick = Some(0),
+            K::End => self.goto_pick = Some(n - 1),
+            K::Enter => {
+                self.goto_pick = None;
+                if let Some(target) = targets.get(i) {
+                    self.goto_changes = Some(true);
+                    self.jump_line(target.line);
+                } else if i == n - 2 {
+                    self.goto_changes = Some(false);
+                    self.step_node(true);
+                } else {
+                    self.goto_changes = None;
+                    self.editor.input(
+                        &Event::Key(KeyEvent::new(K::Char('g'), KeyModifiers::CONTROL)),
+                        t,
+                        map,
+                    );
+                }
+            }
+            _ => {}
+        }
+        true
     }
     pub(in super::super) fn apply_prefs(&mut self, p: EditorPrefs, t: &Theme) {
         self.reload_prefs = p;
@@ -190,6 +258,7 @@ impl WorkspaceApp {
                 self.write_page(k, v);
                 return Outcome::Keep;
             }
+            A::Key(5) if s.open_changes() => {}
             A::Key(n) => key = Some(Event::Key(KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE))),
             A::Margins(d) => match &mut s.editor {
                 Markdown(e) => {
@@ -263,6 +332,7 @@ impl WorkspaceApp {
                                 .change_layout(Some(s.shell.ruler.preview()), &prefs.page, true)
                         }
                     },
+                    "goto.open" if s.open_changes() => {}
                     "goto.open" => {
                         key = Some(Event::Key(KeyEvent::new(
                             KeyCode::Char('g'),

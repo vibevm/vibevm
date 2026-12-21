@@ -41,6 +41,8 @@ pub(super) struct FileEditSession {
     origin: Origin,
     snapshot: Option<(u64, SystemTime)>,
     pub(super) live_git: Option<Arc<git_changes::LiveGitChanges>>,
+    goto_pick: Option<usize>,
+    goto_changes: Option<bool>,
     saved_raw: Option<Arc<[u8]>>,
     saved_sha256: Option<[u8; 32]>,
     pub(super) before_external_raw: Option<Arc<[u8]>>,
@@ -68,6 +70,7 @@ impl FileEditSession {
     pub(crate) fn refresh_git_changes(&mut self) {
         use crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth;
         let wide = self.shell.prefs.shell.ambiguous_width == AmbiguousWidth::Wide;
+        self.goto_pick = None;
         self.live_git = git_changes::LiveGitChanges::load(&self.path, wide).map(Arc::new);
         let changes = self.live_git.clone().map(|c| c as Arc<dyn ChangeProvider>);
         match &mut self.editor {
@@ -260,6 +263,9 @@ impl WorkspaceApp {
         if s.handle_external(e, self.history_sink.as_ref(), self.lang) {
             return;
         }
+        if s.handle_goto(e, &self.theme, &self.actions.keymap) {
+            return;
+        }
         s.shell.notice = None;
         let action = if s.prompt.is_none() && !s.editor.inner() {
             s.shell.handle(e)
@@ -445,6 +451,8 @@ impl WorkspaceApp {
         s.draw_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
         if s.external_pending() {
             s.draw_external(area, buf, t, self.lang);
+        } else if let Some(i) = s.goto_pick {
+            s.draw_goto(area, buf, t, self.lang, i);
         } else if let Some(i) = s.prompt {
             file_edit_prompt::draw_prompt(area, buf, t, self.lang, &s.path, i, &mut s.buttons);
         }

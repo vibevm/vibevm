@@ -493,3 +493,26 @@ fn code_ruler_lock_precedes_collapsed_overview() {
     assert_eq!(b[(78, 2)].symbol(), "◆");
     assert_eq!(b[(79, 3)].symbol(), "┃");
 }
+
+#[test]
+fn goto_changes_and_step_both_directions() {
+    for name in ["code.rs", "notes.md"] {
+        let (_d, mut app) = super::git_changes_tests::fixture(name);
+        draw(&mut app, 36);
+        send(&mut app, K::F(5), M::NONE);
+        let rows = draw(&mut app, 36);
+        assert!(rows.iter().any(|r| r.contains("Изменения")));
+        send(&mut app, K::Home, M::NONE);
+        send(&mut app, K::Enter, M::NONE);
+        let line = |a: &WorkspaceApp| a.file_edit.as_ref().unwrap().location().position.line;
+        assert_eq!(line(&app), 2);
+        send(&mut app, K::PageDown, M::ALT);
+        assert_eq!(line(&app), 12);
+        send(&mut app, K::PageUp, M::ALT);
+        assert_eq!(line(&app), 2);
+        send(&mut app, K::F(5), M::NONE);
+        send(&mut app, K::End, M::NONE);
+        send(&mut app, K::Enter, M::NONE);
+        assert!(app.file_edit.as_ref().unwrap().editor.inner());
+    }
+}
