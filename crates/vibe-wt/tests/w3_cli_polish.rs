@@ -266,6 +266,7 @@ fn split_list_matches_read_only_status_and_preview() {
     let status = json_cli(p, &["status"]);
     let stage = json_cli(p, &["stage", "--dry-run", "a"]);
     assert!(list["generation"].is_number());
+    assert_eq!(list["generation"], status["changelist_generation"]);
     assert_eq!(list["generation"], status["generation"]);
     for (i, j) in [(0, 1), (1, 0)] {
         let key = &list["lists"][i]["hunks"][0];

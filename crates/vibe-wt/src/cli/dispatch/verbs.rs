@@ -194,7 +194,12 @@ pub(super) fn status(
             let live = crate::git_client::live::Live::inspect(&repo, root, &tree)?;
             let mut output = super::report_value(&report)?;
             output["generation"] = serde_json::json!(live.view.revision);
-            output["files"] = serde_json::json!(live.files(&tree));
+            let files = live.files(&tree);
+            // Preserve the byte-stable clean status response.
+            if !files.is_empty() {
+                output["changelist_generation"] = output["generation"].clone();
+            }
+            output["files"] = serde_json::json!(files);
             super::print_json(&output)
         });
     }
