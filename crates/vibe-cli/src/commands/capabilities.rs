@@ -84,12 +84,17 @@ pub fn run(ctx: &crate::output::Context) -> anyhow::Result<()> {
 }
 
 #[test]
-fn capabilities_and_version_share_build_commit() {
-    let commit = report().unwrap().commit;
-    assert!(!commit.is_empty());
+fn capabilities_reports_build_commit_and_version_stays_semver() {
+    let report = report().unwrap();
+    assert!(!report.commit.is_empty());
+    assert_eq!(report.commit, env!("VIBE_BUILD_COMMIT"));
+    assert_eq!(report.version, env!("CARGO_PKG_VERSION"));
     let version = crate::cli::Cli::command()
         .try_get_matches_from(["vibe", "--version"])
         .unwrap_err();
     assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
-    assert!(version.to_string().contains(&format!("({commit})")));
+    assert_eq!(
+        version.to_string(),
+        format!("vibe {}\n", env!("CARGO_PKG_VERSION"))
+    );
 }

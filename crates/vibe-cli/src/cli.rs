@@ -140,7 +140,7 @@ pub use workspace::*;
 #[derive(Debug, Parser)]
 #[command(
     name = "vibe",
-    version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("VIBE_BUILD_COMMIT"), ")"),
+    version = env!("CARGO_PKG_VERSION"),
     about = "The disciplined runtime for spec-driven vibecoding.",
     long_about = "vibevm: a CLI software project manager for spec-driven AI-assisted development.\n\
                   Manages installable building blocks — flow, feat, stack, tool, mcp, lang, doc, app, remap, repo — and assembles\n\
