@@ -1,5 +1,5 @@
-//! Edit permissions and mappings between document lines and virtual rows.
 #![deny(unsafe_code)]
+//! Edit permissions and mappings between document lines and virtual rows.
 
 use std::ops::Range;
 

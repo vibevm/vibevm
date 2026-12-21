@@ -80,6 +80,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
         };
         vrow = vrow.saturating_add(1);
         let VirtualRow::DocLine(index) = row else {
+            skip = 0;
             let mut label = match (row, &w.block_renderer) {
                 (VirtualRow::Filler { label, .. }, _) => label,
                 (
@@ -263,7 +264,7 @@ pub(crate) fn draw_editor(w: &mut TextEditorWidget, area: Rect, theme: &Theme, b
     }
 }
 
-fn paint_row(
+pub(super) fn paint_row(
     buf: &mut Buffer,
     area: Rect,
     row: &VisualRow,
@@ -404,6 +405,15 @@ impl TextEditorWidget {
             let row = self.projection.row_at(total, vrow)?;
             vrow = vrow.checked_add(1)?;
             let VirtualRow::DocLine(line) = row else {
+                skip = 0;
+                if target == 0 && matches!(row, VirtualRow::BlockRow { .. }) {
+                    return Some(EditorPosition {
+                        line: self.projection.nearest_doc_line(total, vrow - 1)?,
+                        col: 0,
+                        scroll_top: self.scroll_top,
+                        view_mode: 0,
+                    });
+                }
                 target = target.checked_sub(1)?;
                 continue;
             };

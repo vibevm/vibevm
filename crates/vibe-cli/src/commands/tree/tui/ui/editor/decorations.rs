@@ -70,6 +70,7 @@ pub(crate) trait DecorationProvider: Send + Sync {
 
 #[derive(Default)]
 pub(crate) struct DecorationRegistry {
+    pub(super) review: Option<super::review_projection::ReviewDecorations>,
     providers: Vec<Box<dyn DecorationProvider>>,
 }
 
@@ -84,14 +85,15 @@ impl DecorationRegistry {
 
     pub(crate) fn clear(&mut self) {
         self.providers.clear();
+        self.review = None;
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.providers.is_empty()
+        self.providers.is_empty() && self.review.is_none()
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.providers.len()
+        self.providers.len() + usize::from(self.review.is_some())
     }
 
     pub(crate) fn collect_line(
@@ -101,6 +103,9 @@ impl DecorationRegistry {
         theme: &Theme,
     ) -> SmallVec<[DecorationSpan; 8]> {
         let mut spans = SmallVec::new();
+        if let Some(provider) = &self.review {
+            provider.decorate_line(rope, line, theme, &mut spans);
+        }
         for provider in &self.providers {
             provider.decorate_line(rope, line, theme, &mut spans);
         }

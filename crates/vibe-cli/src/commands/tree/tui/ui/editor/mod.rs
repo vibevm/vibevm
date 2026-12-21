@@ -49,6 +49,8 @@ pub(crate) mod nav_stack;
 #[allow(dead_code)]
 pub(crate) mod projection;
 #[allow(dead_code)]
+pub(crate) mod review_projection;
+#[allow(dead_code)]
 pub(crate) mod right_margin;
 #[allow(dead_code)]
 pub(crate) mod search;
@@ -101,6 +103,9 @@ pub(crate) use self::{
         VirtualRowProjection,
     },
     render::BlockRowRenderer,
+    review_projection::{
+        ReviewProjection, ReviewProjectionBuilder, ReviewViewMode, base_line_number_digits,
+    },
     right_margin::{MarginMarker, OverviewRulerMargin, RightMarginMode, RightMarginProvider},
     search::SearchOptions,
     search_bar::{SearchBarView, render_search_bar},

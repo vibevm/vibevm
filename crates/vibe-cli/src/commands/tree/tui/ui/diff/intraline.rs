@@ -184,7 +184,7 @@ mod paired_tests {
     use super::*;
     #[test]
     fn anchors_and_grammar() {
-        let raw = |a, b| paired_changed(a, b, WhitespaceMode::None, None, None);
+        let raw = |a: &str, b: &str| paired_changed(a, b, WhitespaceMode::None, None, None);
         assert_eq!(
             raw("fn_name:x\r\n", "fn_name\r\n"),
             [PairedChange {
