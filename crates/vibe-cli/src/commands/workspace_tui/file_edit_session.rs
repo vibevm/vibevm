@@ -17,6 +17,8 @@ mod w3_review_tests;
 mod w4_review_view_tests;
 #[cfg(test)]
 mod w5_blame_tests;
+#[cfg(test)]
+mod w6_release_perf_gate;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use reload::{ExternalCheckOutcome, ReloadTrigger};
 use std::{sync::Arc, time::Instant};
