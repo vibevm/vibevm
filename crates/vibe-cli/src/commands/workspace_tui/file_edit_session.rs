@@ -3,6 +3,7 @@ mod io;
 mod live_map;
 mod navigation;
 pub(super) mod reload;
+pub(crate) mod review_bases;
 mod review_checkboxes;
 pub(crate) mod review_ops;
 mod review_popup;

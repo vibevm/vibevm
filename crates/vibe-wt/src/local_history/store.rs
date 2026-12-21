@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use blobs::{Batch, digest};
 
@@ -313,5 +314,86 @@ impl LocalHistoryStore {
         .wt()?
         .collect::<rusqlite::Result<_>>()
         .wt()
+    }
+}
+
+/// Shared store lock pins the checkpoint and referenced packs. An immutable
+/// connection never creates SQLite sidecars; refuse uncheckpointed history
+/// rather than silently ignoring a WAL left behind after a crash.
+pub struct HistoryReader {
+    store: LocalHistoryStore,
+    db: Connection,
+    _guard: File,
+}
+impl HistoryReader {
+    pub fn open(root: &Path) -> WtResult<Self> {
+        use rusqlite::OpenFlags as Flags;
+        for dir in [root.to_owned(), root.join("blobs")] {
+            if !fs::symlink_metadata(&dir)
+                .map_err(|e| WtError::io(&dir, e))?
+                .is_dir()
+            {
+                return Err(invalid("expected history directory"));
+            }
+        }
+        let lock = root.join("store.lock");
+        let guard = schema::regular(&lock, OpenOptions::new().read(true))?;
+        guard.lock_shared().map_err(|e| WtError::io(&lock, e))?;
+        let wal = root.join("index.db-wal");
+        match fs::symlink_metadata(&wal) {
+            Ok(m) if m.is_file() && m.len() == 0 => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            _ => return Err(invalid("history needs checkpoint")),
+        }
+        let path = root.join("index.db");
+        schema::regular(&path, OpenOptions::new().read(true))?;
+        let mut uri = url::Url::from_file_path(&path)
+            .map_err(|_| invalid("expected absolute history path"))?;
+        uri.set_query(Some("immutable=1"));
+        let db = Connection::open_with_flags(
+            uri.as_str(),
+            Flags::SQLITE_OPEN_READ_ONLY | Flags::SQLITE_OPEN_URI | Flags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .wt()?;
+        db.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;",
+        )
+        .wt()?;
+        Ok(Self {
+            db,
+            _guard: guard,
+            store: LocalHistoryStore {
+                root: root.to_owned(),
+                prefs: HistoryPrefs::default(),
+                warnings: vec![],
+            },
+        })
+    }
+    pub fn list_file(&self, key: &str, rel: &Path) -> WtResult<FileHistoryView> {
+        LocalHistoryStore::view(&self.db, key, rel)
+    }
+    pub fn show_revision(
+        &self,
+        key: &str,
+        rel: &Path,
+        id: i64,
+        limit: u64,
+    ) -> WtResult<(HistoryEntry, Vec<u8>)> {
+        let item = self
+            .list_file(key, rel)?
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| invalid("no such revision"))?;
+        if item.byte_len > limit {
+            return Err(invalid("history revision exceeds size limit"));
+        }
+        let raw = self.store.read(
+            &self.db,
+            item.sha256
+                .as_deref()
+                .ok_or_else(|| invalid("marker has no contents"))?,
+        )?;
+        Ok((item, raw))
     }
 }

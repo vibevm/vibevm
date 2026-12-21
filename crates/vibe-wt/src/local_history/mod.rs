@@ -15,6 +15,7 @@ pub use hooks::{
 mod hooks_tests;
 mod schema;
 mod store;
+pub use store::HistoryReader;
 #[cfg(test)]
 mod tests;
 mod tree;
