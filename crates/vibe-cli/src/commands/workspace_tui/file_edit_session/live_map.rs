@@ -13,6 +13,7 @@ pub(super) struct LiveLineMap {
     pub(super) base: CompareBase,
     pub(super) base_text: Arc<str>,
     pub(super) base_tail: &'static str,
+    previous: Option<LineMap>,
     doc_epoch: u64,
     last_ver: u64,
     pub(super) latest: Option<LineMap>,
@@ -36,9 +37,27 @@ impl LiveLineMap {
         self.base_text = text;
         self.base_tail = tail;
         self.doc_epoch += 1;
-        self.latest = None;
-        self.service
-            .request_immediate(self.request(self.snapshot.to_string().into()));
+        // Only retain one exact, small, unedited comparison. The caller
+        // computes a miss synchronously; do not dispatch a duplicate diff.
+        let previous = self.previous.take();
+        self.previous = self.latest.take().filter(|m| {
+            m.key.doc_version == self.last_ver
+                && !m.has_stale()
+                && self.snapshot.len_bytes() <= 4 * 1024 * 1024
+                && matches!(
+                    m.base,
+                    CompareBase::Head { oid: Some(_) } | CompareBase::Index { digest: Some(_) }
+                )
+        });
+        let key = self.request(Arc::default()).key;
+        if let Some(mut map) = previous
+            && map.base == self.base
+            && map.key.doc_version == self.last_ver
+            && map.key.cl_revision == key.cl_revision
+        {
+            map.key = key;
+            self.latest = Some(map);
+        }
     }
     fn request(&self, new_text: Arc<str>) -> LineMapRequest {
         let revision = self
@@ -163,6 +182,7 @@ impl FileEditSession {
             .and_then(|b| self.base_text(b))
             .unwrap_or_default();
         let live = &mut self.live;
+        live.previous = None;
         live.doc_epoch += 1;
         live.last_ver = doc.version();
         live.disk = self.live_git.clone();
@@ -182,7 +202,7 @@ impl FileEditSession {
         live.service.request_immediate(live.request(text));
         self.sync_review_base();
     }
-    fn publish_map(&mut self) {
+    pub(super) fn publish_map(&mut self) {
         self.review_view.projection_rev += 1;
         let live = &self.live;
         let Some(map) = &live.latest else { return };
@@ -245,7 +265,11 @@ impl FileEditSession {
             );
         }
         live.service.flush_due(Instant::now());
-        if let Some(map) = live.service.poll() {
+        if let Some(map) = live
+            .service
+            .poll()
+            .filter(|m| m.key.doc_epoch == live.doc_epoch)
+        {
             if self.blame.map.is_none() {
                 self.blame.shifts.clear();
             }

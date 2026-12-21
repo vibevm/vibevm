@@ -208,7 +208,7 @@ impl FileEditSession {
                     short.into()
                 }),
                 drop_rank: 3,
-                action: None,
+                action: Some("action://vibe.editor.shell/blame.toggle"),
             });
         }
     }

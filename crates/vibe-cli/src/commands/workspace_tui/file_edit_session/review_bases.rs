@@ -96,6 +96,58 @@ pub(super) fn location(path: &Path) -> Result<(PathBuf, PathBuf, Option<PathBuf>
     let rel = file.strip_prefix(&root)?.to_owned();
     Ok((root, rel, common))
 }
+// Revalidate the snapshot on every switch, including changes made outside
+// the editor. Resolve relative to the file, avoiding worktree discovery.
+pub(super) fn git_snapshot(
+    path: &Path,
+    kind: &ReviewBaseKind,
+    lang: UiLang,
+    cached: &mut Option<(String, LoadedBase)>,
+) -> Result<LoadedBase> {
+    let dir = path.parent().context("missing parent")?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("invalid path")?;
+    let head = matches!(kind, ReviewBaseKind::Head);
+    let spec = if head {
+        "HEAD^{commit}".into()
+    } else {
+        format!(":./{name}")
+    };
+    let id = parse(dir, &["--verify", "--end-of-options", &spec])?;
+    let label = if head {
+        "HEAD"
+    } else {
+        lang.tr("Index", "Индекс")
+    };
+    if let Some((key, b)) = cached
+        && key == &id
+        && b.label == label
+    {
+        return Ok(b.clone());
+    }
+    let object = if head {
+        format!("{id}:./{name}")
+    } else {
+        id.clone()
+    };
+    let raw = git(dir, &["cat-file", "blob", &object])?;
+    let base = if head {
+        CompareBase::Head {
+            oid: Some(id.clone()),
+        }
+    } else {
+        CompareBase::Index {
+            digest: Some(reload::sha(&raw)),
+        }
+    };
+    let b = loaded(base, &raw, label.into())?;
+    if raw.len() <= 4 * 1024 * 1024 {
+        *cached = Some((id, b.clone()));
+    }
+    Ok(b)
+}
 fn history(path: &Path, env: &WtEnv) -> Result<(HistoryReader, String, PathBuf)> {
     ensure!(
         vibe_wt::config::load_user_prefs(env)?.history.enabled,

@@ -169,9 +169,14 @@ impl FileEditSession {
             }
         };
         self.paint_blame(buf, t, lang, pos.line);
-        let stats = self.stats();
-        let words = stats.words;
-        let selected_words = stats.selected_words;
+        // Source chrome needs selection state, not a Unicode census of the
+        // entire file on each keystroke. The stats dialog still computes it.
+        let (words, selected_words) = if matches!(self.editor, Source(_)) {
+            (0, self.editor.selected().map(|s| s.unicode_words().count()))
+        } else {
+            let stats = self.stats();
+            (stats.words, stats.selected_words)
+        };
         let label = |id: &str, n| {
             let (group, id) = match n {
                 1 => ("core", "search"),

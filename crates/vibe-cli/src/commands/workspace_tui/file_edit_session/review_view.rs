@@ -31,6 +31,7 @@ pub(super) struct ReviewViewState {
     pub original_editor: Option<SessionEditor>,
     pub projection_rev: u64,
     pub explicit: bool,
+    snapshots: [Option<(String, bases::LoadedBase)>; 2],
     default_kind: Base,
     base_lines: usize,
     original_start: EditorPosition,
@@ -48,6 +49,7 @@ impl Default for ReviewViewState {
             original_editor: None,
             projection_rev: 0,
             explicit: false,
+            snapshots: Default::default(),
             default_kind: Base::Disk,
             base_lines: 1,
             original_start: Default::default(),
@@ -102,14 +104,23 @@ impl FileEditSession {
         }
     }
     pub(super) fn select_base(&mut self, kind: Base, l: UiLang) -> Result<()> {
-        let mut b = bases::load_base(
-            &self.path,
-            &kind,
-            self.saved_raw.as_deref(),
-            self.before_external_raw.as_deref(),
-            &WtEnv::from_process(),
-            l,
-        )?;
+        let mut b = if matches!(kind, Base::Head | Base::Index) {
+            bases::git_snapshot(
+                &self.path,
+                &kind,
+                l,
+                &mut self.review_view.snapshots[usize::from(kind == Base::Index)],
+            )?
+        } else {
+            bases::load_base(
+                &self.path,
+                &kind,
+                self.saved_raw.as_deref(),
+                self.before_external_raw.as_deref(),
+                &WtEnv::from_process(),
+                l,
+            )?
+        };
         let mut tail = "";
         if matches!(self.editor, Markdown(_)) {
             let (text, _, _, end) = file_edit_prompt::read_markdown(b.text.as_bytes())?;
@@ -132,12 +143,18 @@ impl FileEditSession {
         state.base_indexable = b.indexable;
         state.base_lines = b.text.bytes().filter(|&b| b == b'\n').count() + 1;
         self.live.switch(b.base, b.text, tail);
-        self.refresh_line_map_now();
+        if self.live.latest.is_some() {
+            self.publish_map();
+        } else {
+            self.refresh_line_map_now();
+        }
         self.show_view(view, l)
     }
     fn show_view(&mut self, view: View, l: UiLang) -> Result<()> {
         self.poll_map();
-        if self.live.latest.is_none() || self.original() || view == View::Original {
+        if self.live.latest.is_none()
+            || ((self.original() || view == View::Original) && self.map_ready().is_err())
+        {
             self.refresh_line_map_now();
         }
         let map = self.live.latest.as_ref().unwrap();
