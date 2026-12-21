@@ -48,7 +48,16 @@ impl EditorShellContribution for MarkdownEditor {
                     p.review_state(),
                 )
             })
-            .unwrap_or_default()
+            .unwrap_or_else(|| {
+                if self.page.chrome.digits > 0 {
+                    super::super::super::editor_chrome::ribbon_tabs::review_groups(
+                        self.lang,
+                        Default::default(),
+                    )
+                } else {
+                    Vec::new()
+                }
+            })
     }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         super::super::super::editor_chrome::ribbon_tabs::markdown_view_groups(self.lang)
@@ -142,6 +151,9 @@ impl EditorShellContribution for MarkdownEditor {
         } else {
             LaneSet::default()
         };
+        if lanes.line_number_digits > 0 {
+            lanes.line_number_digits = lanes.line_number_digits.max(self.page.chrome.digits);
+        }
         lanes.change = !self.zen && self.page.live_changes.is_some();
         lanes.checkbox = lanes.change
             && !matches!(self.mode, PreviewMode::Reading)
@@ -223,6 +235,7 @@ impl EditorShellContribution for MarkdownEditor {
             drop_rank: drop_rank::MODES,
             action: None,
         });
+        segments.extend(self.page.chrome.segment.clone());
         segments
     }
     fn keybar_slots(&self) -> Vec<KeybarSlot> {

@@ -78,7 +78,7 @@ fn parse(dir: &Path, args: &[&str]) -> Result<String> {
     }
     Ok(String::from_utf8(bytes)?)
 }
-fn location(path: &Path) -> Result<(PathBuf, PathBuf, Option<PathBuf>)> {
+pub(super) fn location(path: &Path) -> Result<(PathBuf, PathBuf, Option<PathBuf>)> {
     let abs = std::path::absolute(path)?;
     let dir = abs.parent().context("missing parent")?.canonicalize()?;
     let file = dir.join(abs.file_name().context("missing name")?);

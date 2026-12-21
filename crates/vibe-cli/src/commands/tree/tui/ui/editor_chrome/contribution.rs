@@ -280,6 +280,11 @@ pub(crate) fn heading_at(nodes: &[OutlineNode], line: usize) -> Option<(usize, u
     (current > 0).then_some((current, count))
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct ReviewChrome {
+    pub digits: u16,
+    pub segment: Option<StatusSegment>,
+}
 /// An empty base label denotes the document default (HEAD for tracked files).
 pub(crate) fn review_status_segment(
     view_label: &str,

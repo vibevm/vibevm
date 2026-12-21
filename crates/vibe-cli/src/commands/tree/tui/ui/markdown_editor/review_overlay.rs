@@ -193,35 +193,22 @@ impl MdInlineReviewSpan {
 }
 // Match the unchanged byte runs between independent old/new token ranges.
 fn changes(old: &str, new: &str) -> Vec<MdInlineReviewSpan> {
-    let [removed, added] = intraline::changed(old, new, WhitespaceMode::None);
-    let old: Arc<str> = old.into();
     let mut result = Vec::new();
-    let mut a = removed.into_iter().peekable();
-    let mut b = added.into_iter().peekable();
-    let (mut i, mut j) = (0, 0);
-    while a.peek().is_some() || b.peek().is_some() {
-        let left = a.peek().map_or(usize::MAX, |r| r.start - i);
-        let right = b.peek().map_or(usize::MAX, |r| r.start - j);
-        let common = left.min(right);
-        i += common;
-        j += common;
-        let at = new[..j].chars().count();
-        if left == common {
-            let range = a.next().unwrap();
-            i = range.end;
-            if !range.is_empty() {
-                result.push(MdInlineReviewSpan::Deleted {
-                    at,
-                    old: old.clone(),
-                    chars: old[..range.start].chars().count()..old[..i].chars().count(),
-                });
-            }
+    let old: Arc<str> = old.into();
+    for pair in intraline::paired_changed(&old, new, WhitespaceMode::None, None, None) {
+        let at = new[..pair.new_bytes.start].chars().count();
+        let r = pair.old_bytes;
+        if !r.is_empty() {
+            result.push(MdInlineReviewSpan::Deleted {
+                at,
+                old: old.clone(),
+                chars: old[..r.start].chars().count()..old[..r.end].chars().count(),
+            });
         }
-        if right == common {
-            j = b.next().unwrap().end;
-            if new[..j].chars().count() > at {
-                result.push(MdInlineReviewSpan::Added(at..new[..j].chars().count()));
-            }
+        if !pair.new_bytes.is_empty() {
+            result.push(MdInlineReviewSpan::Added(
+                at..new[..pair.new_bytes.end].chars().count(),
+            ));
         }
     }
     result

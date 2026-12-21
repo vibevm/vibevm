@@ -8,8 +8,11 @@ mod review_checkboxes;
 pub(crate) mod review_ops;
 mod review_popup;
 mod review_reject;
+mod review_view;
 #[cfg(test)]
 mod w3_review_tests;
+#[cfg(test)]
+mod w4_review_view_tests;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use reload::{ExternalCheckOutcome, ReloadTrigger};
 use std::{sync::Arc, time::Instant};
@@ -51,6 +54,7 @@ pub(super) struct FileEditSession {
     snapshot: Option<(u64, SystemTime)>,
     pub(super) live_git: Option<Arc<git_changes::LiveGitChanges>>,
     live: live_map::LiveLineMap,
+    review_view: review_view::ReviewViewState,
     anchors: crate::commands::tree::tui::ui::editor::anchors::AnchorRegistry,
     review_anchor: usize,
     review_settings: Option<PathBuf>,
@@ -120,7 +124,11 @@ impl FileEditSession {
 }
 impl WorkspaceApp {
     pub(super) fn has_pending_syntax(&self) -> bool {
-        match self.file_edit.as_ref().map(|s| &s.editor) {
+        match self
+            .file_edit
+            .as_ref()
+            .map(|s| s.review_view.original_editor.as_ref().unwrap_or(&s.editor))
+        {
             Some(Source(e)) => e.has_pending_syntax(),
             Some(Markdown(e)) => e.has_pending_syntax(),
             None => false,
@@ -129,7 +137,12 @@ impl WorkspaceApp {
 
     pub(super) fn poll_syntax(&mut self) -> bool {
         self.poll_external_editor()
-            | match self.file_edit.as_mut().map(|s| &mut s.editor) {
+            | match self.file_edit.as_mut().map(|s| {
+                s.review_view
+                    .original_editor
+                    .as_mut()
+                    .unwrap_or(&mut s.editor)
+            }) {
                 Some(Source(e)) => e.poll_syntax(),
                 Some(Markdown(e)) => {
                     use std::time::{Duration, Instant};
@@ -318,7 +331,9 @@ impl WorkspaceApp {
             }
             return;
         }
-        if s.review_event(e, busy, self.history_sink.as_ref(), self.lang) {
+        if s.picker_event(e, self.lang)
+            || (!s.original() && s.review_event(e, busy, self.history_sink.as_ref(), self.lang))
+        {
             return;
         }
         if s.handle_goto(e, &self.theme, &self.actions.keymap) {
@@ -354,6 +369,23 @@ impl WorkspaceApp {
             A::Command(id) => *id,
             _ => "",
         };
+        let name = name
+            .strip_prefix("action://vibe.editor.shell/")
+            .unwrap_or(name);
+        if name.starts_with("review.show.") || name.starts_with("review.base.") {
+            s.review_command(name, self.lang);
+            return;
+        }
+        if s.original() && name != "tab.review" {
+            s.original_action(
+                action,
+                e,
+                &self.theme,
+                self.user_keymap.effective_keymap(),
+                self.lang,
+            );
+            return;
+        }
         if name.starts_with("review.") || name == "tab.review" {
             s.review_action(name, busy, self.lang);
             return;
@@ -524,7 +556,10 @@ impl WorkspaceApp {
         if let Some(g) = &s.live_git {
             g.hits.borrow_mut().clear();
         }
-        s.draw_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
+        s.draw_review_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
+        if s.draw_picker(area, buf, t, self.lang) {
+            return;
+        }
         if s.external_pending() {
             s.draw_external(area, buf, t, self.lang);
         } else if let Some(i) = s.goto_pick {

@@ -54,6 +54,7 @@ impl SourceEditor {
         let mut ed = Self {
             zen: false,
             live_changes: None,
+            review_chrome: Default::default(),
             widget,
             title,
             lang,

@@ -52,7 +52,11 @@ pub(super) fn pane(
     }
     let source = mode == PreviewMode::Source;
     let reading = mode == PreviewMode::Reading;
-    let digits = editor.line_count().to_string().len();
+    let digits = editor
+        .line_count()
+        .to_string()
+        .len()
+        .max(usize::from(editor.page.chrome.digits));
     let gutter = if editor.zen {
         0
     } else if source {

@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub(super) struct Page {
     live_changes: Option<std::sync::Arc<dyn ChangeProvider>>,
+    pub(super) chrome: super::super::editor_chrome::contribution::ReviewChrome,
     pub review: std::sync::Arc<super::review_overlay::MarkdownReviewOverlay>,
     enabled: bool,
     pub prefs: PagePrefs,
@@ -43,6 +44,7 @@ impl Clone for Page {
         Self {
             live_changes: self.live_changes.clone(),
             review: self.review.clone(),
+            chrome: self.chrome.clone(),
             enabled: self.enabled,
             prefs: self.prefs,
             configured: self.configured,
@@ -78,6 +80,12 @@ impl Page {
     }
 }
 impl MarkdownEditor {
+    pub(crate) fn set_review_chrome(
+        &mut self,
+        c: super::super::editor_chrome::contribution::ReviewChrome,
+    ) {
+        self.page.chrome = c;
+    }
     pub(crate) fn set_live_changes(&mut self, changes: Option<std::sync::Arc<dyn ChangeProvider>>) {
         self.page.live_changes = changes;
     }
@@ -133,6 +141,7 @@ impl MarkdownEditor {
         }
         self.page = Page {
             review: self.page.review.clone(),
+            chrome: self.page.chrome.clone(),
             enabled: true,
             live_changes: self.page.live_changes.take(),
             doc,
@@ -172,7 +181,9 @@ impl MarkdownEditor {
         (self.mode == PreviewMode::Split).then(|| self.split_pages(body, prose))
     }
     fn split_pages(&self, body: Rect, prose: SheetSpec) -> [sheet::SheetPlan; 2] {
-        let gutter = sheet::gutter_width(LaneSet::numbered(self.line_count()));
+        let mut lanes = LaneSet::numbered(self.line_count());
+        lanes.line_number_digits = lanes.line_number_digits.max(self.page.chrome.digits);
+        let gutter = sheet::gutter_width(lanes);
         sheet::split(
             body,
             body.width >= 120,

@@ -66,6 +66,7 @@ impl FileEditSession {
             goto_changes: None,
             live_git: None,
             live: Default::default(),
+            review_view: Default::default(),
             anchors: Default::default(),
             review_anchor: 0,
             review_settings: None,
@@ -89,10 +90,12 @@ impl FileEditSession {
             prompt: None,
             buttons: Default::default(),
         };
+        session.review_view.lang = Some(lang);
         session.refresh_git_changes();
         Ok(session)
     }
     pub(super) fn save(&mut self, busy: bool, sink: &dyn HistorySink, lang: UiLang) -> Result<()> {
+        ensure!(!self.original(), "Read-only");
         ensure!(!busy, "Worktree operation in progress; save refused");
         let bytes = self.buffer_bytes(lang)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;

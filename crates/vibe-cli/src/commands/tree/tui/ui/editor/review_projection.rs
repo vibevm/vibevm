@@ -68,6 +68,11 @@ pub(crate) struct ReviewProjection {
     pub renderer: BlockRenderer,
 }
 impl ReviewProjection {
+    pub(crate) fn top(w: &TextEditorWidget) -> usize {
+        w.projection
+            .nearest_doc_line(w.doc.len_lines(), w.scroll_top)
+            .unwrap_or(0)
+    }
     pub(crate) fn install(self, w: &mut TextEditorWidget) {
         let n = w.doc.len_lines();
         let line = w.projection.nearest_doc_line(n, w.scroll_top).unwrap_or(0);

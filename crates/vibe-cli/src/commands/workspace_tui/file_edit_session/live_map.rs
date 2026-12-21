@@ -31,6 +31,15 @@ impl SessionEditor {
     }
 }
 impl LiveLineMap {
+    pub(super) fn switch(&mut self, base: CompareBase, text: Arc<str>, tail: &'static str) {
+        self.base = base;
+        self.base_text = text;
+        self.base_tail = tail;
+        self.doc_epoch += 1;
+        self.latest = None;
+        self.service
+            .request_immediate(self.request(self.snapshot.to_string().into()));
+    }
     fn request(&self, new_text: Arc<str>) -> LineMapRequest {
         let revision = self
             .disk
@@ -162,8 +171,10 @@ impl FileEditSession {
         live.base_text = base_text;
         live.latest = None;
         live.service.request_immediate(live.request(text));
+        self.sync_review_base();
     }
     fn publish_map(&mut self) {
+        self.review_view.projection_rev += 1;
         let live = &self.live;
         let Some(map) = &live.latest else { return };
         let wide = self.shell.prefs.shell.ambiguous_width
@@ -171,7 +182,8 @@ impl FileEditSession {
         let mut changes =
             LiveGitChanges::project(live.disk.as_deref(), map, &live.matching(), wide);
         self.project_review(&mut changes);
-        self.live_git = (live.disk.is_some() || changes.has_marks()).then(|| Arc::new(changes));
+        self.live_git = (live.disk.is_some() || changes.has_marks() || self.review_view.explicit)
+            .then(|| Arc::new(changes));
         self.publish_changes();
     }
     pub(super) fn poll_map(&mut self) -> bool {

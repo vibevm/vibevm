@@ -57,6 +57,8 @@ pub(super) enum SourceOverlay {
 pub(super) struct SourceEditor {
     pub(super) widget: TextEditorWidget,
     pub(super) zen: bool,
+    pub(super) review_chrome:
+        crate::commands::tree::tui::ui::editor_chrome::contribution::ReviewChrome,
     pub(super) live_changes: Option<Arc<dyn ChangeProvider>>,
     title: String,
     pub(super) lang: UiLang,
@@ -79,7 +81,7 @@ pub(super) struct SourceEditor {
     last_match: Option<usize>,
     pending_nav_checkpoint: Option<EditorPosition>,
     pending_navigation: Option<SourceEditorOutcome>,
-    show_line_numbers: bool,
+    pub(super) show_line_numbers: bool,
     pub(super) viewport_restored: bool,
     key_hits: Vec<(Rect, KeyEvent)>,
     pub(super) last_body_rect: Rect,

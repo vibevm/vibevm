@@ -74,6 +74,9 @@ impl EditorShellContribution for SourceEditor {
         } else {
             LaneSet::default()
         };
+        if lanes.line_number_digits > 0 {
+            lanes.line_number_digits = lanes.line_number_digits.max(self.review_chrome.digits);
+        }
         lanes.change = !self.zen && self.live_changes.is_some();
         lanes.checkbox = lanes.change
             && self
@@ -103,7 +106,13 @@ impl EditorShellContribution for SourceEditor {
     fn review_groups(&self) -> Vec<RibbonGroupSpec> {
         self.changes()
             .map(|p| sheet_tabs::review_groups(self.lang, p.review_state()))
-            .unwrap_or_default()
+            .unwrap_or_else(|| {
+                if self.review_chrome.digits > 0 {
+                    sheet_tabs::review_groups(self.lang, Default::default())
+                } else {
+                    Vec::new()
+                }
+            })
     }
     fn view_groups(&self) -> Vec<RibbonGroupSpec> {
         let mut groups = sheet_tabs::source_view_groups(self.lang);
@@ -147,6 +156,7 @@ impl EditorShellContribution for SourceEditor {
             },
             action: (i == 0).then_some("syntax.language"),
         })
+        .chain(self.review_chrome.segment.clone())
         .collect()
     }
     fn ruler_markers(&self, caret: CaretContext) -> Vec<RulerMarker> {

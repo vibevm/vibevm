@@ -14,7 +14,7 @@ impl WorkspaceApp {
                 }
                 return ready;
             }
-            let changed = s.poll_map();
+            let changed = s.poll_picker(self.lang) | s.poll_map();
             let pending = s.external_pending();
             let result =
                 s.check_external_change(ReloadTrigger::Poll, self.history_sink.as_ref(), self.lang);
@@ -88,8 +88,9 @@ impl FileEditSession {
             body.width - docks.left - docks.right,
             body.height,
         );
-        let changes = self.live_git.as_ref().filter(|_| !zen);
         let air = (plan.top, plan.bottom);
+        self.project_view(pane, t);
+        let changes = self.live_git.as_ref().filter(|_| !zen);
         let (group, info, eol, pos, heading, ch, split_sheet) = match &mut self.editor {
             Markdown(e) => {
                 e.shell_page(lang, air);
@@ -189,7 +190,8 @@ impl FileEditSession {
             body,
             split_sheet,
             toggles: self.editor.toggles(p, spec, zen),
-            read_only: matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
+            read_only: self.original()
+                || matches!(&self.editor, Markdown(e) if e.mode() == PreviewMode::Reading),
             plan,
             lang,
             theme: t,
