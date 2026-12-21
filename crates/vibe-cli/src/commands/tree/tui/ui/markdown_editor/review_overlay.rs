@@ -59,7 +59,7 @@ impl MarkdownReviewOverlay {
                     if !spans.is_empty() {
                         result.inline_inserts.insert(j, spans);
                     }
-                } else {
+                } else if !before.trim().is_empty() {
                     result
                         .deleted_blocks
                         .entry(anchor)
@@ -314,6 +314,23 @@ mod tests {
         (0..b.area.height)
             .find(|&y| row(b, y).contains(text))
             .unwrap_or_else(|| panic!("missing {text}"))
+    }
+    #[test]
+    fn deleted_paragraph_omits_blank_separators() {
+        let new = "alpha\nbeta\n";
+        let old = "alpha\n\nRemoved paragraph\n  \t\n\nbeta\n";
+        for tier in [Tier::T3, Tier::T0] {
+            let mut e = editor(new);
+            let review = overlay(old, new);
+            assert_eq!(review.deleted_blocks[&Some(0)], ["Removed paragraph"]);
+            e.set_review_overlay(review);
+            let b = render(&mut e, tier);
+            let y = find(&b, "alpha");
+            assert_eq!(find(&b, "Removed paragraph"), y + 1);
+            assert_eq!(find(&b, "beta"), y + 2);
+            assert!(!row(&b, y + 1).contains("[- -]"));
+            assert!(!row(&b, y + 1).contains("—"));
+        }
     }
     #[test]
     fn deleted_rows_have_no_gutter_targets_or_caret_and_keep_sheet_geometry() {

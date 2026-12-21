@@ -291,9 +291,20 @@ impl<'a> ReviewProjectionBuilder<'a> {
                     continue;
                 }
                 let text = self.ink.deleted_text(old[a]);
+                let indent = text.chars().take_while(|c| c.is_whitespace()).count();
+                let indent_style = (indent > 0).then_some(DecorationSpan {
+                    char_range: 0..indent,
+                    kind: DecorationKind::Style(
+                        Style::new().remove_modifier(Modifier::CROSSED_OUT),
+                    ),
+                    priority: DecorationLayer::ReviewDelete.default_priority(),
+                    action: None,
+                    diagnostic: None,
+                    reveal_range: None,
+                });
                 let layout = LaidOutLine::build_page(
                     &text,
-                    &[],
+                    indent_style.as_slice(),
                     RevealPolicy::NeverReveal,
                     &[],
                     WrapMode::Word,

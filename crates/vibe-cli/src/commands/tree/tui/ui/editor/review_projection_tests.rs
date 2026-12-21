@@ -218,3 +218,20 @@ fn channel_winners_and_spanning_selection() {
     render::paint_row(&mut buf, area, row, 0, 0..2, &t, None);
     assert_eq!(buf[(1, 0)].bg, buf[(0, 0)].bg);
 }
+
+#[test]
+fn deleted_block_strikes_content_not_indentation() {
+    let line = "    archived: bool,";
+    for tier in [Tier::T1, Tier::T2, Tier::T3] {
+        let p = review(&format!("{line}\nkeep"), "keep", tier, 40);
+        let cells = &p.renderer.0[&0][0].cells;
+        assert_eq!(cells.len(), line.len());
+        for (i, cell) in cells.iter().enumerate() {
+            assert_eq!(
+                cell.style.add_modifier.contains(Modifier::CROSSED_OUT),
+                i >= 4,
+                "{tier:?} {i}"
+            );
+        }
+    }
+}
