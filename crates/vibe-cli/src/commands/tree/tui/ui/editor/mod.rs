@@ -92,7 +92,10 @@ pub(crate) use self::{
         MinimapCapabilities, MinimapConfig, MinimapProvider, MinimapStyle, MinimapWidth,
         effective_minimap_style,
     },
-    nav_stack::{EditLocationStack, NavLocation, NavigationStack},
+    nav_stack::{
+        AnchoredNavLocation, EditLocationStack, NavLocation, NavResolution, NavigationStack,
+        ResolvedNav,
+    },
     projection::{
         EditPolicy, FillerMapProjection, IdentityProjection, VirtualInsert, VirtualRow,
         VirtualRowProjection,

@@ -15,6 +15,7 @@ pub(crate) enum ChangeKind {
     Added,
     Modified,
     DeletedBetween,
+    WhitespaceOnly,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChangeStage {
@@ -35,6 +36,10 @@ pub(crate) struct LineChangeMark {
     pub changelist: Option<ChangeListRef>,
 }
 pub(crate) trait ChangeProvider {
+    /// Only the collapsed list selection owns inversion, never staging.
+    fn selection_in_change(&self, _line: usize) -> bool {
+        false
+    }
     fn wide_ambiguous(&self) -> bool {
         false
     }
@@ -82,16 +87,37 @@ pub(crate) fn paint_cell(
     theme: &Theme,
     wide: bool,
 ) {
+    paint_cell_with_selection(buf, x, y, mark, theme, wide, false);
+}
+
+pub(crate) fn paint_cell_with_selection(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    mark: &LineChangeMark,
+    theme: &Theme,
+    wide: bool,
+    selected_in_change: bool,
+) {
     use ChangeKind::*;
     use ChangeStage::*;
+    use ratatui_core::style::Modifier;
     let glyph = if theme.tier() == Tier::T0 {
         match (mark.kind, mark.stage) {
+            (WhitespaceOnly, Unstaged) => ".",
+            (WhitespaceOnly, Staged) => "W",
             (Added, Unstaged) => "+",
             (Modified, Unstaged) => "~",
             (DeletedBetween, Unstaged) => "_",
             (Added, Staged) => "A",
             (Modified, Staged) => "M",
             (DeletedBetween, Staged) => "D",
+        }
+    } else if mark.kind == WhitespaceOnly {
+        match mark.stage {
+            Staged => "W",
+            Unstaged if wide => ".",
+            Unstaged => "·",
         }
     } else if mark.kind == DeletedBetween {
         match mark.stage {
@@ -114,9 +140,14 @@ pub(crate) fn paint_cell(
         Some(list) => theme.changelist_style(list.color_slot, list.inactive),
         None => theme.page().fg(match mark.kind {
             Added => theme.change_added_color(),
-            Modified => theme.change_modified_color(),
+            Modified | WhitespaceOnly => theme.change_modified_color(),
             DeletedBetween => theme.change_deleted_color(),
         }),
+    };
+    let style = if selected_in_change {
+        style.add_modifier(Modifier::REVERSED)
+    } else {
+        style.remove_modifier(Modifier::REVERSED)
     };
     buf.set_stringn(x, y, glyph, 1, style);
 }
@@ -157,7 +188,15 @@ pub(crate) fn paint_column(
             && buf[(x, y)].symbol() == " "
             && let Some(mark) = provider.line_change(line)
         {
-            paint_cell(buf, x, y, &mark, theme, provider.wide_ambiguous());
+            paint_cell_with_selection(
+                buf,
+                x,
+                y,
+                &mark,
+                theme,
+                provider.wide_ambiguous(),
+                provider.selection_in_change(line),
+            );
         }
     }
 }
@@ -317,6 +356,61 @@ mod tests {
                         mark.changelist.as_mut().unwrap().color_slot = slot;
                         paint_cell(&mut buf, x, 0, &mark, &theme, false);
                         assert_eq!(buf[(x, 0)].fg, theme.changelist_color(slot));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn glyph_and_inversion_matrix() {
+        use ratatui_core::style::Modifier;
+        for (kind, stage, ascii, color) in [
+            (Added, Unstaged, "+", "▌"),
+            (Modified, Unstaged, "~", "▌"),
+            (DeletedBetween, Unstaged, "_", "▁"),
+            (WhitespaceOnly, Unstaged, ".", "·"),
+            (Added, Staged, "A", "▏"),
+            (Modified, Staged, "M", "▏"),
+            (DeletedBetween, Staged, "D", "D"),
+            (WhitespaceOnly, Staged, "W", "W"),
+        ] {
+            for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+                let theme = Theme::new(PaletteName::ALL[0], tier);
+                for wide in [false, true] {
+                    let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
+                    for selected in [true, false] {
+                        let mark = LineChangeMark {
+                            kind,
+                            stage,
+                            changelist: selected.then(|| ChangeListRef {
+                                name: "Docs".into(),
+                                color_slot: 2,
+                                inactive: false,
+                            }),
+                        };
+                        paint_cell_with_selection(&mut buf, 0, 0, &mark, &theme, wide, selected);
+                        let cell = &buf[(0, 0)];
+                        let fallback = wide && matches!(kind, WhitespaceOnly | DeletedBetween);
+                        assert_eq!(
+                            cell.symbol(),
+                            if tier == Tier::T0 || fallback {
+                                ascii
+                            } else {
+                                color
+                            }
+                        );
+                        assert_eq!(cell.modifier.contains(Modifier::REVERSED), selected);
+                        if kind == WhitespaceOnly {
+                            assert_eq!(
+                                cell.fg,
+                                if selected {
+                                    theme.changelist_color(2)
+                                } else {
+                                    theme.change_modified_color()
+                                }
+                            );
+                        }
                     }
                 }
             }
