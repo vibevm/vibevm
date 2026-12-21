@@ -205,13 +205,11 @@ fn provenance_and_revision_actions() {
     command(&mut a, "review.show.original");
     settle(&mut a);
     draw(&mut a, 120, 36);
-    assert!(
-        session(&mut a)
-            .blame_line(0, UiLang::Ru)
-            .unwrap()
-            .author
-            .starts_with("удалено после")
+    assert_eq!(
+        session(&mut a).blame_line(0, UiLang::Ru).unwrap().author,
+        "удалено после HEAD^"
     );
+    assert!(session(&mut a).blame_line(2, UiLang::Ru).is_none());
     click(&mut a, 0);
     assert!(a.blame.reverse.is_none());
     a.blame_event(&Event::Key(press(K::Enter)));

@@ -134,6 +134,7 @@ impl FileEditSession {
     }
     pub(super) fn blame_line(&self, n: usize, l: UiLang) -> Option<Row> {
         if self.original() {
+            let row = self.blame.rows.get(n)?;
             if self.blame_rev() != "HEAD"
                 && self
                     .live
@@ -144,10 +145,14 @@ impl FileEditSession {
                 return Some(local(&format!(
                     "{} {}",
                     l.tr("deleted after", "удалено после"),
-                    self.review_view.base_label
+                    match &self.live.base {
+                        CompareBase::Branch { name, .. } => name,
+                        CompareBase::Revision { spec, .. } => spec,
+                        _ => &self.review_view.base_label,
+                    }
                 )));
             }
-            return self.blame.rows.get(n)?.clone();
+            return row.clone();
         }
         let map = self.blame.map.as_ref().or(self.live.latest.as_ref())?;
         let mut mapped = Some(n);
