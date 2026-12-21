@@ -1,0 +1,145 @@
+#![deny(unsafe_code)]
+
+pub(super) const ROUTES: &str = r#"
+[editor.shell vibe.editor.shell]
+goto.open F5
+goto.next Alt+PageDown
+goto.prev Alt+PageUp
+markup.less Alt+-
+markup.more Alt+=
+[everywhere core]
+cycle 1,Alt+1
+return Alt+Backspace
+next F4
+containing Alt+W
+screen.projects Shift+1
+screen.bookmarks Shift+2
+screen.contributions Shift+3
+screen.files 2,Alt+2
+screen.commit 3,Alt+3
+screen.log 4,Alt+4
+screen.worktrees 5,Alt+5
+screen.branches 6,Alt+6
+screen.tree 7,Alt+7
+screen.repos 8,Alt+8
+screen.network 9,Alt+9
+screen.settings 0,Alt+0
+search F1,Ctrl+P,Ctrl+Shift+P,DoubleShift
+shortcuts ?
+settings F9
+zen F11,Ctrl+Shift+Z,Alt+Z,Alt+Shift+Z
+commit Ctrl+K
+subshell Ctrl+O
+cache C
+back Ctrl+W
+quit q,F10
+[everywhere.project core]
+picker Ctrl+O
+[files vibe.files]
+compare.branch Alt+B
+compare.revision Alt+R
+up Up,k
+down Down,j
+first Home
+last End
+page.up PageUp
+page.down PageDown
+open Enter
+parent Backspace,Ctrl+PageUp
+home ~
+pane Tab
+swap Ctrl+U
+sync Alt+I
+opposite Alt+O
+back Alt+Y
+forward Alt+U
+history Alt+H
+history.other Alt+Shift+H
+hotlist Ctrl+\
+project o
+worktree w
+more Alt+>
+less Alt+<
+view.mode Alt+T
+hidden .
+refresh Ctrl+R
+filter /
+quick Alt+S,Ctrl+S
+find Alt+?
+mark Space,Insert,Ctrl+T
+select +
+unselect -
+invert *
+size Ctrl+Space
+view F3
+edit F4
+new Shift+F4
+copy F5
+move F6
+rename Shift+F6
+mkdir F7
+delete F8,Shift+Delete
+user F2
+menu F9
+command :
+append Alt+Enter
+diff d
+compare =
+dual f
+agent a
+preview Ctrl+X q
+info Ctrl+X i
+chmod Ctrl+X c
+symlink Ctrl+X s
+link Ctrl+X l
+panelize Ctrl+X !
+quick.compare Ctrl+X d
+size.compare Ctrl+X z
+hash.compare Ctrl+X D
+quit F10,q
+[files.viewer vibe.files.viewer]
+up Up
+down Down
+page.up PageUp
+page.down PageDown
+goto F5
+find F7,/
+next n
+prev N
+wrap F2
+hex F4
+lines F8
+close F3,F10,Esc,q
+[files.diff vibe.files.diff]
+up Up
+down Down
+page.up PageUp
+page.down PageDown
+first Home
+last End
+next n,F7
+prev p,F6
+mode f,F2
+close Esc,F10,q
+[files.archive vibe.files.archive]
+up Up
+down Down
+open Enter
+view F3
+extract F5
+close Esc,F10
+[files.find vibe.files.find]
+up Up
+down Down
+field Tab,BackTab
+search F7
+open Enter
+view F3
+edit F4
+panel F5
+close Esc,F10
+[files.panelize vibe.files.panelize]
+run Enter
+save s
+delete Delete
+"#;
