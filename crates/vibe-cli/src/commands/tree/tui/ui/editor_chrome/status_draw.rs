@@ -57,9 +57,8 @@ pub(crate) fn draw_status_bar(
     }
     let mut segments = contribution.status_segments();
     if let Some(i) = segments.iter().position(|s| s.id == status_id::REVIEW) {
-        segments.swap(0, i);
         if theme.tier() == Tier::T0 || state.glyphs.ascii() {
-            segments[0].label = segments[0].label.replace(" · ", " | ");
+            segments[i].label = segments[i].label.replace(" · ", " | ");
         }
     }
     let mut combined = None;
