@@ -1,5 +1,5 @@
-//! Local, byte-exact snapshots. No repository objects or refs are modified.
 #![deny(unsafe_code)]
+//! Local, byte-exact snapshots. No repository objects or refs are modified.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 );
@@ -7,7 +7,10 @@ mod blobs;
 mod diff;
 mod gc;
 pub mod hooks;
-pub use hooks::{CapturedRevert, capture_before_reversible_revert};
+pub use hooks::{
+    CapturedRevert, RevertExcludeReason, RevertHistoryPreflight, capture_before_reversible_revert,
+    preflight_reversible_revert,
+};
 #[cfg(test)]
 mod hooks_tests;
 mod schema;
@@ -189,4 +192,44 @@ pub struct LocalHistoryStore {
 fn number(r: &rusqlite::Row, i: usize) -> rusqlite::Result<u64> {
     let n = r.get::<_, i64>(i)?;
     u64::try_from(n).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, n))
+}
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::*;
+    use RevertExcludeReason::*;
+    use RevertHistoryPreflight::*;
+
+    #[test]
+    fn policy_precedes_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut env = WtEnv::empty();
+        let file = root.join("config.toml");
+        env.config_path = Some(file.clone());
+        env.vibe_settings = Some(root.to_owned());
+        env.home = Some(root.to_owned());
+        let check = |path, bytes: &[u8], ignored| {
+            preflight_reversible_revert(root, &env, path, bytes, ignored)
+        };
+        assert_eq!(check(".env", b"x", false).unwrap(), Excluded(SecretPath));
+        assert_eq!(check("a", b"\0", false).unwrap(), Excluded(BinaryContent));
+        assert_eq!(check("a", b"x", true).unwrap(), Excluded(IgnoredPath));
+        fs::write(&file, "[history]\nenabled = false\n").unwrap();
+        assert_eq!(check("a", b"x", false).unwrap(), Excluded(Disabled));
+        fs::write(&file, "[history]\nmax_save_bytes = 1024\n").unwrap();
+        assert_eq!(
+            check("a", &[65; 1025], false).unwrap(),
+            Excluded(ExceedsMaxSize {
+                bytes: 1025,
+                limit: 1024
+            })
+        );
+        assert_eq!(check("a", b"x", false).unwrap(), WillCapture);
+        fs::write(&file, "[history").unwrap();
+        assert!(check("a", b"x", false).is_err());
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+        fs::remove_file(file).unwrap();
+        capture_before_reversible_revert(root, &env, "a", b"x", "reject", "review").unwrap();
+    }
 }

@@ -110,6 +110,58 @@ fn revert_path(rel: &str) -> WtResult<&Path> {
     Ok(path)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevertExcludeReason {
+    Disabled,
+    SecretPath,
+    BinaryContent,
+    ExceedsMaxSize { bytes: usize, limit: usize },
+    IgnoredPath,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevertHistoryPreflight {
+    WillCapture,
+    Excluded(RevertExcludeReason),
+}
+
+/// Policy only: never open a store or turn storage failures into consent.
+pub fn preflight_reversible_revert(
+    worktree_root: &Path,
+    env: &WtEnv,
+    rel_path: &str,
+    before_bytes: &[u8],
+    ignored_by_prefs: bool,
+) -> WtResult<RevertHistoryPreflight> {
+    use RevertExcludeReason::*;
+    use RevertHistoryPreflight::*;
+    let prefs = crate::config::load_user_prefs(env)?.history;
+    if is_secret_path(Path::new(rel_path)) {
+        return Ok(Excluded(SecretPath));
+    }
+    revert_path(rel_path)?;
+    if !fs::metadata(worktree_root)
+        .map_err(|e| WtError::io(worktree_root, e))?
+        .is_dir()
+    {
+        return Err(invalid("expected a worktree directory"));
+    }
+    Ok(if !prefs.enabled {
+        Excluded(Disabled)
+    } else if is_binary_head(before_bytes) {
+        Excluded(BinaryContent)
+    } else if before_bytes.len() as u64 > prefs.max_save_bytes {
+        Excluded(ExceedsMaxSize {
+            bytes: before_bytes.len(),
+            limit: prefs.max_save_bytes as usize,
+        })
+    } else if ignored_by_prefs {
+        Excluded(IgnoredPath)
+    } else {
+        WillCapture
+    })
+}
+
 /// Require an independently readable snapshot, never a marker or best-effort save.
 pub fn capture_before_reversible_revert(
     worktree_root: &Path,
