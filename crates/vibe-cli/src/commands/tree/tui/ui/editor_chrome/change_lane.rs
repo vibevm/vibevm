@@ -43,6 +43,10 @@ pub(crate) struct ReviewState {
     pub changelists: bool,
 }
 pub(crate) trait ChangeProvider {
+    fn checkbox(&self, _line: usize) -> Option<bool> {
+        None
+    }
+    fn register_mark(&self, _line: usize, _x: u16, _y: u16, _checkbox: Option<u16>) {}
     fn review_state(&self) -> ReviewState {
         ReviewState::default()
     }
@@ -198,6 +202,12 @@ pub(crate) fn paint_column(
             && buf[(x, y)].symbol() == " "
             && let Some(mark) = provider.line_change(line)
         {
+            let check = provider.checkbox(line).filter(|_| plan.lanes.checkbox);
+            let left = plan.gutter.x;
+            if let Some(on) = check {
+                buf.set_string(left, y, if on { "[x]" } else { "[ ]" }, buf[(x, y)].style());
+            }
+            provider.register_mark(line, x, y, check.map(|_| left));
             paint_cell_with_selection(
                 buf,
                 x,
@@ -205,7 +215,7 @@ pub(crate) fn paint_column(
                 &mark,
                 theme,
                 provider.wide_ambiguous(),
-                provider.selection_in_change(line),
+                plan.selection_in_change && provider.selection_in_change(line),
             );
         }
     }

@@ -24,6 +24,10 @@ pub(crate) struct ChangeNavTarget {
 }
 #[derive(Default)]
 pub(crate) struct LiveGitChanges {
+    pub(super) hits: std::cell::RefCell<Vec<(usize, u16, u16, Option<u16>)>>,
+    pub(super) checks: BTreeMap<usize, bool>,
+    pub(super) indexable: bool,
+    pub(super) selection: Option<vibe_wt::git_client::Selection>,
     raw: Option<Arc<FileChanges>>,
     live_targets: Option<Vec<ChangeNavTarget>>,
     marks: BTreeMap<usize, Arc<LineChangeMark>>,
@@ -42,7 +46,14 @@ impl LiveGitChanges {
             .replace(std::path::MAIN_SEPARATOR, "/");
         let place = resolve_place_id(&root, &repo.git_common_dir, None);
         let fc = git::file_changes(&root, &place, &rel).ok()?;
-        let changes = Self::from_file_changes(&fc, wide_ambiguous);
+        let mut changes = Self::from_file_changes(&fc, wide_ambiguous);
+        if fc.mode == CommitMode::Changelists {
+            changes.selection = vibe_wt::git_client::ChangelistStore::new(repo.git_common_dir)
+                .read_place(&place)
+                .ok()
+                .filter(|p| p.revision == fc.revision.store_revision)
+                .map(|p| p.selection);
+        }
         changes.is_available().then_some(changes)
     }
 
@@ -255,6 +266,26 @@ impl LiveGitChanges {
     }
 }
 impl ChangeProvider for LiveGitChanges {
+    fn register_mark(&self, line: usize, x: u16, y: u16, checkbox: Option<u16>) {
+        self.hits.borrow_mut().push((line, x, y, checkbox));
+    }
+    fn checkbox(&self, line: usize) -> Option<bool> {
+        self.checks.get(&line).copied()
+    }
+    fn selection_in_change(&self, line: usize) -> bool {
+        self.checkbox(line) == Some(true)
+    }
+    fn review_state(
+        &self,
+    ) -> crate::commands::tree::tui::ui::editor_chrome::change_lane::ReviewState {
+        crate::commands::tree::tui::ui::editor_chrome::change_lane::ReviewState {
+            has_changes: self.has_marks(),
+            indexable: self.indexable,
+            changelists: self
+                .file_changes()
+                .is_some_and(|f| f.mode == CommitMode::Changelists),
+        }
+    }
     fn wide_ambiguous(&self) -> bool {
         self.wide_ambiguous
     }

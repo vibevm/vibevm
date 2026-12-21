@@ -296,7 +296,7 @@ impl SourceEditor {
         });
         self.reveal_cursor();
     }
-    fn replace(&mut self, range: Range<usize>, text: &str) {
+    pub(super) fn replace(&mut self, range: Range<usize>, text: &str) {
         if self.document().roundtrip_lossy() {
             return;
         }

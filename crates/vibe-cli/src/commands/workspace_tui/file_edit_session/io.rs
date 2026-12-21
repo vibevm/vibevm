@@ -19,7 +19,7 @@ impl FileEditSession {
                 (Some(stamp), Some(raw))
             }
         };
-        let (mut editor, md_encoding, md_eol, md_trailing_eol) = reload::decode(
+        let (mut editor, md_encoding, md_eol, _) = reload::decode(
             &path,
             saved_raw.as_deref().unwrap_or_default(),
             markdown,
@@ -67,6 +67,9 @@ impl FileEditSession {
             live_git: None,
             live: Default::default(),
             anchors: Default::default(),
+            review_anchor: 0,
+            review_settings: None,
+            review: None,
             compare: None,
             jump_from: None,
             saved_raw,
@@ -78,7 +81,6 @@ impl FileEditSession {
             reload_prefs: app.editor_prefs,
             md_encoding,
             md_eol,
-            md_trailing_eol,
             zen: None,
             shell,
             cached_stats: None,

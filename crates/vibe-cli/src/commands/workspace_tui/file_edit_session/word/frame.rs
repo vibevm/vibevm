@@ -5,7 +5,14 @@ impl WorkspaceApp {
     pub(in super::super::super) fn poll_external_editor(&mut self) -> bool {
         self.file_edit.as_mut().is_some_and(|s| {
             if let Some(view) = &mut s.compare {
-                return view.poll();
+                let ready = view.poll();
+                if !view.busy() {
+                    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
+                    for _ in 0..std::mem::take(&mut s.review_anchor) {
+                        view.handle_key(KeyEvent::new(K::F(7), KeyModifiers::NONE));
+                    }
+                }
+                return ready;
             }
             let changed = s.poll_map();
             let pending = s.external_pending();

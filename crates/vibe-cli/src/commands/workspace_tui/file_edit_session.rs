@@ -3,6 +3,12 @@ mod io;
 mod live_map;
 mod navigation;
 pub(super) mod reload;
+mod review_checkboxes;
+pub(crate) mod review_ops;
+mod review_popup;
+mod review_reject;
+#[cfg(test)]
+mod w3_review_tests;
 use crate::commands::tree::tui::ui::editor_chrome::change_lane::ChangeProvider;
 use reload::{ExternalCheckOutcome, ReloadTrigger};
 use std::{sync::Arc, time::Instant};
@@ -45,6 +51,9 @@ pub(super) struct FileEditSession {
     pub(super) live_git: Option<Arc<git_changes::LiveGitChanges>>,
     live: live_map::LiveLineMap,
     anchors: crate::commands::tree::tui::ui::editor::anchors::AnchorRegistry,
+    review_anchor: usize,
+    review_settings: Option<PathBuf>,
+    review: Option<review_popup::Popup>,
     compare: Option<file_manager::PairViewer>,
     jump_from: Option<EditorPosition>,
     goto_pick: Option<usize>,
@@ -59,7 +68,6 @@ pub(super) struct FileEditSession {
     reload_prefs: EditorPrefs,
     md_encoding: EncodingInfo,
     md_eol: Eol,
-    md_trailing_eol: &'static str,
     prompt: Option<usize>,
     buttons: [Rect; 3],
     zen: Option<zen::EditorZenState>,
@@ -309,6 +317,9 @@ impl WorkspaceApp {
             }
             return;
         }
+        if s.review_event(e, busy, self.history_sink.as_ref(), self.lang) {
+            return;
+        }
         if s.handle_goto(e, &self.theme, &self.actions.keymap) {
             if let Some(pos) = s.jump_from.take() {
                 s.push_nav(&mut self.editor_nav, pos);
@@ -335,6 +346,15 @@ impl WorkspaceApp {
             return;
         };
         if s.external_pending() {
+            return;
+        }
+        let name = match &action {
+            A::Invoke(addr) => addr.name(),
+            A::Command(id) => *id,
+            _ => "",
+        };
+        if name.starts_with("review.") || name == "tab.review" {
+            s.review_action(name, busy, self.lang);
             return;
         }
         let closing = s.prompt.is_some();
@@ -500,11 +520,16 @@ impl WorkspaceApp {
             self.editor_prefs,
             self.user_keymap.effective_keymap(),
         );
+        if let Some(g) = &s.live_git {
+            g.hits.borrow_mut().clear();
+        }
         s.draw_shell(area, buf, t, self.lang, &self.user_keymap, &self.actions);
         if s.external_pending() {
             s.draw_external(area, buf, t, self.lang);
         } else if let Some(i) = s.goto_pick {
             s.draw_goto(area, buf, t, self.lang, i);
+        } else if s.review.is_some() {
+            s.draw_review(area, buf, t, self.lang);
         } else if let Some(i) = s.prompt {
             file_edit_prompt::draw_prompt(area, buf, t, self.lang, &s.path, i, &mut s.buttons);
         }

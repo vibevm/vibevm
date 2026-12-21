@@ -75,6 +75,11 @@ impl EditorShellContribution for SourceEditor {
             LaneSet::default()
         };
         lanes.change = !self.zen && self.live_changes.is_some();
+        lanes.checkbox = lanes.change
+            && self
+                .live_changes
+                .as_ref()
+                .is_some_and(|p| p.review_state().changelists);
         lanes
     }
     fn right_slot(&self, theme: &Theme) -> u16 {

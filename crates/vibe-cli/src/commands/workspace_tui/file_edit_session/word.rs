@@ -83,7 +83,7 @@ impl SessionEditor {
             Source(e) => e.document().rope(),
         }
     }
-    fn selected(&self) -> Option<String> {
+    pub(super) fn selected(&self) -> Option<String> {
         match self {
             Markdown(e) => e.shell_selection(),
             Source(e) => {
@@ -100,7 +100,7 @@ impl FileEditSession {
             .map(|g| g.hunk_targets())
             .unwrap_or_default()
     }
-    fn jump_line(&mut self, line: usize) {
+    pub(super) fn jump_line(&mut self, line: usize) {
         let mut pos = self.location().position;
         self.jump_from = Some(pos.clone());
         pos.line = line;

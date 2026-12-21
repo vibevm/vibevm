@@ -9,6 +9,7 @@ use std::ops::Range;
 // location that redo should restore, so capture it at replay time.
 #[derive(Clone, Debug)]
 pub(super) struct Location {
+    trailing: &'static str,
     caret: Pos,
     scroll: usize,
     rope: ropey::Rope,
@@ -30,6 +31,7 @@ impl MarkdownEditor {
 
     fn location(&self, range: Range<usize>, inserted: usize) -> Location {
         Location {
+            trailing: self.trailing,
             caret: (self.cursor_row, self.cursor_col),
             scroll: self.scroll_row,
             rope: self.doc.rope().clone(),
@@ -42,7 +44,7 @@ impl MarkdownEditor {
         self.doc.line_col_to_char(row, col)
     }
 
-    pub(super) fn apply_doc_edit(&mut self, range: Range<usize>, text: &str) {
+    pub(crate) fn apply_doc_edit(&mut self, range: Range<usize>, text: &str) {
         if self.doc.rope().slice(range.clone()) == text {
             self.begin_move(false);
             return;
@@ -110,6 +112,7 @@ impl MarkdownEditor {
         let old_words =
             DocumentMetrics::count_lines_words(&old, delta.start_line..=delta.old_end_line);
         let current = Location {
+            trailing: self.trailing,
             caret: (self.cursor_row, self.cursor_col),
             scroll: self.scroll_row,
             rope: old,
@@ -125,6 +128,7 @@ impl MarkdownEditor {
         }
         .expect("location history follows document history");
         (self.cursor_row, self.cursor_col) = prior.caret;
+        self.trailing = prior.trailing;
         self.scroll_row = prior.scroll;
         self.ensure_visible();
         self.finish_delta(delta, old_words);
@@ -218,6 +222,7 @@ impl Clone for MarkdownEditor {
             table_scroll: Default::default(),
             cached_manual_wrap_col: Default::default(),
             refreshed_revision: self.refreshed_revision,
+            trailing: self.trailing,
             undo: self.undo.clone(),
             redo: self.redo.clone(),
             width_mode: self.width_mode,

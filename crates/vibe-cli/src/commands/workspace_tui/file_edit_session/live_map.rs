@@ -10,14 +10,15 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct LiveLineMap {
     service: LineMapService,
-    base: CompareBase,
-    base_text: Arc<str>,
+    pub(super) base: CompareBase,
+    pub(super) base_text: Arc<str>,
+    pub(super) base_tail: &'static str,
     doc_epoch: u64,
     last_ver: u64,
-    latest: Option<LineMap>,
-    disk: Option<Arc<LiveGitChanges>>,
-    disk_rope: Rope,
-    snapshot: Rope,
+    pub(super) latest: Option<LineMap>,
+    pub(super) disk: Option<Arc<LiveGitChanges>>,
+    pub(super) disk_rope: Rope,
+    pub(super) snapshot: Rope,
     // Byte offsets in the current document paired with original disk rows.
     rows: Vec<(usize, usize)>,
 }
@@ -63,7 +64,7 @@ impl FileEditSession {
             Some(encoding::decode_bytes(bytes).0.into())
         }
     }
-    fn head(&self) -> Option<(CompareBase, Arc<str>)> {
+    fn head(&self) -> Option<(CompareBase, Arc<str>, &'static str)> {
         let fc = self.live_git.as_ref()?.file_changes()?;
         let oid = fc.revision.head_oid.clone();
         let empty_head = || {
@@ -71,7 +72,7 @@ impl FileEditSession {
                 fc.availability,
                 vibe_wt::git_client::file_changes::ChangeAvailability::Tracked
             )
-            .then(|| (CompareBase::Head { oid: oid.clone() }, Arc::from("")))
+            .then(|| (CompareBase::Head { oid: oid.clone() }, Arc::from(""), ""))
         };
         let Some(rev) = oid.as_deref() else {
             return empty_head();
@@ -94,14 +95,20 @@ impl FileEditSession {
         if blob.truncated || blob.is_binary || blob.is_protected_secret {
             return None;
         }
-        Some((CompareBase::Head { oid }, self.base_text(&blob.bytes)?))
+        Some((
+            CompareBase::Head { oid },
+            self.base_text(&blob.bytes)?,
+            file_edit_prompt::read_markdown(&blob.bytes[..])
+                .map(|v| v.3)
+                .unwrap_or_default(),
+        ))
     }
     pub(super) fn reset_map(&mut self) {
         let doc = self.editor.document();
         self.anchors.sync(doc);
         let rope = doc.rope();
         let text: Arc<str> = rope.to_string().into();
-        let (base, base_text) = self
+        let (base, base_text, tail) = self
             .head()
             .or_else(|| {
                 let raw = self.before_external_raw.as_deref()?;
@@ -111,6 +118,9 @@ impl FileEditSession {
                         sha256: reload::sha(raw),
                     },
                     self.base_text(raw)?,
+                    file_edit_prompt::read_markdown(raw)
+                        .map(|v| v.3)
+                        .unwrap_or_default(),
                 ))
             })
             .unwrap_or_else(|| {
@@ -118,22 +128,36 @@ impl FileEditSession {
                     CompareBase::Disk {
                         sha256: self.saved_sha256.unwrap_or_default(),
                     },
-                    text.clone(),
+                    self.saved_raw
+                        .as_deref()
+                        .and_then(|b| self.base_text(b))
+                        .unwrap_or_default(),
+                    self.saved_raw
+                        .as_deref()
+                        .and_then(|b| file_edit_prompt::read_markdown(b).ok())
+                        .map(|v| v.3)
+                        .unwrap_or_default(),
                 )
             });
+        let disk_text = self
+            .saved_raw
+            .as_deref()
+            .and_then(|b| self.base_text(b))
+            .unwrap_or_default();
         let live = &mut self.live;
         live.doc_epoch += 1;
         live.last_ver = doc.version();
         live.disk = self.live_git.clone();
-        live.disk_rope = rope.clone();
+        live.disk_rope = Rope::from_str(&disk_text);
         live.snapshot = rope.clone();
         live.rows = live
             .disk
             .iter()
             .flat_map(|d| d.marked_lines())
-            .filter(|&i| i < rope.len_lines())
+            .filter(|&i| i < rope.len_lines() && i < live.disk_rope.len_lines())
             .map(|i| (rope.line_to_byte(i), i))
             .collect();
+        live.base_tail = tail;
         live.base = base;
         live.base_text = base_text;
         live.latest = None;
@@ -144,7 +168,9 @@ impl FileEditSession {
         let Some(map) = &live.latest else { return };
         let wide = self.shell.prefs.shell.ambiguous_width
             == crate::commands::tree::tui::settings::page_prefs::AmbiguousWidth::Wide;
-        let changes = LiveGitChanges::project(live.disk.as_deref(), map, &live.matching(), wide);
+        let mut changes =
+            LiveGitChanges::project(live.disk.as_deref(), map, &live.matching(), wide);
+        self.project_review(&mut changes);
         self.live_git = (live.disk.is_some() || changes.has_marks()).then(|| Arc::new(changes));
         self.publish_changes();
     }
@@ -198,7 +224,6 @@ impl FileEditSession {
             changed
         }
     }
-    #[cfg(test)]
     pub(super) fn refresh_line_map_now(&mut self) {
         self.poll_map();
         let live = &mut self.live;

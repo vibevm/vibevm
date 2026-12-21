@@ -84,6 +84,7 @@ pub(super) fn decode(
         let (text, info, eol, trailing) = file_edit_prompt::read_markdown(raw)?;
         let config = MarkdownEditorConfig::document(title, lang).with_base_dir(parent(path)?);
         let mut editor = MarkdownEditor::with_config(&text, config);
+        editor.trailing = trailing;
         editor.file_session = true;
         editor.set_reading_locked(info.roundtrip_lossy);
         editor.column_width = prefs.column_width;
@@ -135,7 +136,7 @@ impl FileEditSession {
             }),
             Markdown(e) => {
                 let mut text = e.value();
-                text.push_str(self.md_trailing_eol);
+                text.push_str(e.trailing);
                 encoding::encode_text(&text, self.md_encoding, self.md_eol)
             }
         }
@@ -285,7 +286,10 @@ impl FileEditSession {
         self.snapshot = Some(stamp);
         self.md_encoding = info;
         self.md_eol = eol;
-        self.md_trailing_eol = trailing;
+        debug_assert!(
+            matches!(&self.editor, Source(_))
+                || matches!(&self.editor,Markdown(e) if e.trailing==trailing)
+        );
         self.anchors.reset_document(editor.document().version());
         self.editor = editor;
         self.cached_stats = None;

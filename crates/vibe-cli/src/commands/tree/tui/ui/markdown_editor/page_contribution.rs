@@ -143,6 +143,13 @@ impl EditorShellContribution for MarkdownEditor {
             LaneSet::default()
         };
         lanes.change = !self.zen && self.page.live_changes.is_some();
+        lanes.checkbox = lanes.change
+            && !matches!(self.mode, PreviewMode::Reading)
+            && self
+                .page
+                .live_changes
+                .as_ref()
+                .is_some_and(|p| p.review_state().changelists);
         lanes
     }
     fn markup_levels(&self) -> (Vec<MarkupLevel>, usize) {
