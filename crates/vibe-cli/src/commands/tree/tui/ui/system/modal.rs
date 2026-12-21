@@ -93,6 +93,17 @@ pub(crate) struct ModalLayout {
     labels: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ModalPlacement {
+    #[default]
+    Centered,
+    Anchored {
+        anchor_x: u16,
+        anchor_y: u16,
+        prefer_below: bool,
+    },
+}
+
 pub(crate) struct Modal;
 impl Modal {
     pub fn measure(viewport: Rect, spec: &ModalSpec<'_>, theme: &Theme) -> ModalLayout {
@@ -102,6 +113,15 @@ impl Modal {
         viewport: Rect,
         spec: &ModalSpec<'_>,
         scroll: usize,
+        theme: &Theme,
+    ) -> ModalLayout {
+        Self::measure_placed(viewport, spec, scroll, ModalPlacement::Centered, theme)
+    }
+    pub fn measure_placed(
+        viewport: Rect,
+        spec: &ModalSpec<'_>,
+        scroll: usize,
+        placement: ModalPlacement,
         theme: &Theme,
     ) -> ModalLayout {
         let s = SystemStyle(theme);
@@ -187,7 +207,25 @@ impl Modal {
         let air = ModalAir::for_inner(available, cells(n), cells(gaps), minimum);
         let height = cells(n + gaps * usize::from(air.block_gap) + 2 * usize::from(air.pad_y) + 2)
             .min(limit);
-        let outer = Window::popup_rect(viewport, width, height);
+        let outer = match placement {
+            ModalPlacement::Centered => Window::popup_rect(viewport, width, height),
+            ModalPlacement::Anchored {
+                anchor_x,
+                anchor_y,
+                prefer_below,
+            } => {
+                // Width and height already reserve one cell on each side.
+                let x = anchor_x.clamp(viewport.x + 1, viewport.right() - width - 1);
+                let last = viewport.bottom() - height - 1;
+                let below = anchor_y.saturating_add(1);
+                let y = if prefer_below && below <= last {
+                    below
+                } else {
+                    anchor_y.saturating_sub(height)
+                };
+                Rect::new(x, y.clamp(viewport.y + 1, last), width, height)
+            }
+        };
         let content = air.content_rect(Rect::new(outer.x + 1, outer.y + 1, width - 2, height - 2));
         let button_row = Rect {
             y: content.bottom().saturating_sub(controls as u16),
@@ -240,7 +278,17 @@ impl Modal {
         theme: &Theme,
         buf: &mut Buffer,
     ) -> ModalLayout {
-        Self::paint_rows(viewport, spec, scroll, theme, buf, true)
+        Self::paint_placed(viewport, spec, scroll, ModalPlacement::Centered, theme, buf)
+    }
+    pub fn paint_placed(
+        viewport: Rect,
+        spec: &ModalSpec<'_>,
+        scroll: usize,
+        placement: ModalPlacement,
+        theme: &Theme,
+        buf: &mut Buffer,
+    ) -> ModalLayout {
+        Self::paint_rows(viewport, spec, scroll, theme, buf, true, placement)
     }
     /// A caller painting a scroll footer supplies its own overflow cues.
     pub fn paint_with_scroll_footer(
@@ -250,7 +298,15 @@ impl Modal {
         theme: &Theme,
         buf: &mut Buffer,
     ) -> ModalLayout {
-        Self::paint_rows(viewport, spec, scroll, theme, buf, false)
+        Self::paint_rows(
+            viewport,
+            spec,
+            scroll,
+            theme,
+            buf,
+            false,
+            ModalPlacement::Centered,
+        )
     }
     fn paint_rows(
         viewport: Rect,
@@ -259,9 +315,10 @@ impl Modal {
         theme: &Theme,
         buf: &mut Buffer,
         edge_arrows: bool,
+        placement: ModalPlacement,
     ) -> ModalLayout {
         let viewport = viewport.intersection(buf.area);
-        let mut layout = Self::measure_at(viewport, spec, scroll, theme);
+        let mut layout = Self::measure_placed(viewport, spec, scroll, placement, theme);
         if layout.outer.is_empty() {
             return layout;
         }
@@ -351,5 +408,66 @@ impl Modal {
             );
         }
         layout
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+
+    fn popup(viewport: Rect, x: u16, y: u16, wide: bool) -> ModalLayout {
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+        let spec = ModalSpec {
+            kind: ModalKind::Menu, title:"Changes",
+            blocks: vec![ModalBlock::ListRows((0..10).map(|_| ListRow {
+                label: if wide { "A very long change description which exceeds the width of a narrow terminal" } else { "Accept" }, active:false,
+            }).collect())],
+            buttons:vec![ModalButton {label:"Close",destructive:false,enabled:true}],
+            focused_button:0,max_width:64,max_height:9,hint_entries:vec![],
+        };
+        let placement = ModalPlacement::Anchored {
+            anchor_x: x,
+            anchor_y: y,
+            prefer_below: true,
+        };
+        let measured = Modal::measure_placed(viewport, &spec, 2, placement, &theme);
+        let mut buf = Buffer::empty(viewport);
+        let painted = Modal::paint_placed(viewport, &spec, 2, placement, &theme, &mut buf);
+        assert_eq!(measured.outer, painted.outer);
+        painted
+    }
+    #[test]
+    fn below_and_flipped_above() {
+        let v = Rect::new(4, 6, 100, 36);
+        let below = popup(v, 19, 12, false).outer;
+        assert_eq!((below.x, below.y), (19, 13));
+        assert_eq!(popup(v, 19, 40, false).outer.bottom(), 40);
+    }
+    #[test]
+    fn right_edge_and_narrow_viewport() {
+        let v = Rect::new(5, 3, 100, 30);
+        assert_eq!(popup(v, 102, 7, false).outer.right(), v.right() - 1);
+        let narrow = popup(Rect::new(0, 0, 64, 24), 63, 23, true).outer;
+        assert_eq!((narrow.x, narrow.width, narrow.bottom()), (1, 62, 23));
+    }
+    #[test]
+    fn scrolled_hit_rects_follow_anchor() {
+        let p = popup(Rect::new(0, 0, 100, 36), 12, 8, false);
+        assert_eq!(p.offset, 2);
+        assert_eq!(
+            p.items[0],
+            (
+                2,
+                Rect {
+                    height: 1,
+                    ..p.body
+                }
+            )
+        );
+        let b = p.buttons[0];
+        assert!(!b.is_empty());
+        assert_eq!(b.intersection(p.button_row), b);
+        assert_eq!(p.button_row.intersection(p.outer), p.button_row);
     }
 }
