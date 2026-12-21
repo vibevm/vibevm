@@ -18,6 +18,24 @@ impl DiffLayout {
             _ => Self::UnifiedCompact,
         }
     }
+    pub fn blame_width(self, inner: u16, checks: u16) -> u16 {
+        match self {
+            Self::SideBySideFull if inner >= 116 => {
+                if checks > 0 {
+                    10
+                } else {
+                    20
+                }
+            }
+            Self::SideBySideFull | Self::SideBySideCompact => 0,
+            _ => match inner.saturating_sub(checks) {
+                72.. => 20,
+                24.. => 10,
+                3.. => 1,
+                _ => 0,
+            },
+        }
+    }
     pub fn split(self) -> bool {
         matches!(self, Self::SideBySideFull | Self::SideBySideCompact)
     }

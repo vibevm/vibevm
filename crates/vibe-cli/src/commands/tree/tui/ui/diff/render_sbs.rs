@@ -30,9 +30,22 @@ impl DiffViewState {
             return;
         };
         let (a, b) = doc.coordinates(p);
+        let slot = self.blame_slot(check.len() as u16);
+        let reserve = if slot.width > 0 { slot.width + 1 } else { 0 };
+        if slot.width > 0
+            && let Some(row) = self.blame_at(self.scroll + usize::from(rect.y - self.area.y))
+        {
+            painter.buf.set_stringn(
+                slot.x,
+                rect.y,
+                blame::format_blame_cell(row, slot.width, painter.pal.mono()),
+                slot.width as usize,
+                row.style(painter.pal.0),
+            );
+        }
         let code = self
             .layout
-            .code_each(rect.width.saturating_sub(check.len() as u16));
+            .code_each(rect.width.saturating_sub(check.len() as u16 + reserve));
         let spans = if self.prefs.word_diff && doc.pairs[id].kind == DiffKind::Modified {
             Some(self.words.get(doc, id))
         } else {
@@ -59,6 +72,15 @@ impl DiffViewState {
                 DiffLayout::UnifiedCompact => number(b.or(a)),
             };
             let check = if old || !split { check } else { "" };
+            let check = if reserve > 0 && (!split || old == self.blame_side_is_old) {
+                if !check.is_empty() {
+                    painter.gutter(Rect::new(x, rect.y, check.len() as u16, 1), check, kind);
+                }
+                x = slot.right() + 1;
+                ""
+            } else {
+                check
+            };
             let gutter = format!("{check}{nums}{}", sign(kind));
             let width = (gutter.len() as u16).min(rect.right() - x);
             painter.gutter(Rect::new(x, rect.y, width, 1), &gutter, kind);

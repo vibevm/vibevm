@@ -4,6 +4,7 @@
     dead_code,
     reason = "Shared API consumed incrementally by the migrating diff surfaces"
 )]
+pub(crate) mod blame;
 pub(crate) mod intraline;
 mod layout;
 mod model;
@@ -56,6 +57,11 @@ pub struct DiffViewState {
     pub cursor: usize,
     pub scroll: usize,
     pub pan: usize,
+    pub blame_enabled: bool,
+    pub blame_rows: Vec<Option<blame::BlameGutterRow>>,
+    pub blame_side_is_old: bool,
+    pub blame_notice: Option<String>,
+    blame_hidden: bool,
     area: Rect,
     folds: FoldableContext,
     overlay: Option<SelectionOverlay>,
@@ -73,6 +79,11 @@ impl DiffViewState {
             cursor: 0,
             scroll: 0,
             pan: 0,
+            blame_enabled: false,
+            blame_rows: Vec::new(),
+            blame_side_is_old: true,
+            blame_notice: None,
+            blame_hidden: false,
             area: Rect::default(),
             folds: FoldableContext::default(),
             overlay: None,
@@ -300,6 +311,7 @@ impl DiffViewState {
             DiffViewMode::SideBySide
         };
         self.set_viewport(self.area);
+        self.update_blame_notice(lang);
         None
     }
     pub fn click(&mut self, x: u16, y: u16) -> Option<DiffHit> {

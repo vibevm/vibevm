@@ -40,43 +40,47 @@ impl Viewer {
         b.set_stringn(
             a.x,
             a.y,
-            wrap::display(&status, t.tier()),
+            wrap::display(self.blame_status(l).unwrap_or(&status), t.tier()),
             a.width as usize,
             t.context_primary(),
         );
-        let text = self
-            .line_starts
-            .get(self.scroll as usize)
-            .map_or("", |&start| &self.text[start..]);
-        let rows = text
-            .lines()
-            .take(a.height as usize)
-            .enumerate()
-            .map(|(i, s)| {
-                let mut spans = Vec::new();
-                if self.lines {
-                    spans.push(Span::styled(
-                        format!("{:6} ", n + i as u64),
-                        t.editor_gutter(),
-                    ));
-                }
-                let mut start = 0;
-                if !self.query.is_empty() {
-                    for (j, m) in s.match_indices(&self.query) {
-                        spans.push(Span::raw(&s[start..j]));
-                        spans.push(Span::styled(m, t.selection()));
-                        start = j + m.len();
+        if self.blame_enabled {
+            self.paint_blame_body(a, b, t);
+        } else {
+            let text = self
+                .line_starts
+                .get(self.scroll as usize)
+                .map_or("", |&start| &self.text[start..]);
+            let rows = text
+                .lines()
+                .take(a.height as usize)
+                .enumerate()
+                .map(|(i, s)| {
+                    let mut spans = Vec::new();
+                    if self.lines {
+                        spans.push(Span::styled(
+                            format!("{:6} ", n + i as u64),
+                            t.editor_gutter(),
+                        ));
                     }
-                }
-                spans.push(Span::raw(&s[start..]));
-                Line::from(spans)
-            })
-            .collect::<Vec<_>>();
-        let mut body = Paragraph::new(rows).style(t.panel());
-        if self.wrap {
-            body = body.wrap(Wrap { trim: false });
+                    let mut start = 0;
+                    if !self.query.is_empty() {
+                        for (j, m) in s.match_indices(&self.query) {
+                            spans.push(Span::raw(&s[start..j]));
+                            spans.push(Span::styled(m, t.selection()));
+                            start = j + m.len();
+                        }
+                    }
+                    spans.push(Span::raw(&s[start..]));
+                    Line::from(spans)
+                })
+                .collect::<Vec<_>>();
+            let mut body = Paragraph::new(rows).style(t.panel());
+            if self.wrap {
+                body = body.wrap(Wrap { trim: false });
+            }
+            body.render(Rect::new(a.x, a.y + 1, a.width, a.height - 2), b);
         }
-        body.render(Rect::new(a.x, a.y + 1, a.width, a.height - 2), b);
         if let Some((goto, text)) = &self.prompt {
             let title = if *goto {
                 l.tr("Goto line/0x", "Перейти к строке/0x")

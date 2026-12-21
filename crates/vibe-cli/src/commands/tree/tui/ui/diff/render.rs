@@ -27,6 +27,7 @@ impl DiffViewState {
     ) {
         let area = inner.intersection(buf.area);
         self.set_viewport(area);
+        self.update_blame_notice(lang);
         if area.is_empty() {
             return;
         }
@@ -140,6 +141,16 @@ impl DiffViewState {
                 style
             } else {
                 Style::new()
+            };
+            let slot = self.blame_slot(check.len() as u16);
+            let label = if slot.width > 0 {
+                let prefix = label.strip_prefix(check).unwrap_or(&label);
+                format!(
+                    "{check}{}{prefix}",
+                    " ".repeat(usize::from(slot.right() - area.x + 1) - check.len())
+                )
+            } else {
+                label
             };
             buf.set_stringn(content.x, y, label, content.width as usize, ink);
         }

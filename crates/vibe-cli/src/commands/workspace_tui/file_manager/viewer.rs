@@ -82,6 +82,14 @@ pub(super) struct Viewer {
     base: u64,
     first: u64,
     rows: Vec<usize>,
+    pub blame_enabled: bool,
+    pub blame_rows: Vec<Option<BlameGutterRow>>,
+    pub blame_eligible: bool,
+    pub blame_loading: bool,
+    pub blame_notice: Option<String>,
+    pub blame_request_pending: bool,
+    pub blame_detail_pending: Option<usize>,
+    binary: bool,
     hex_mode: bool,
     wrap: bool,
     lines: bool,
@@ -103,6 +111,7 @@ impl Viewer {
         let file = Self::regular(path)?;
         let identity = Identity::read(&file)?;
         let mut v = Self::new(path.display().to_string(), identity.len, Box::new(file));
+        v.blame_eligible = true;
         v.backing = Some((path.into(), identity));
         v.load(0, true)?;
         Ok(v)
@@ -143,6 +152,7 @@ impl Viewer {
     #[rustfmt::skip]
     fn new(title:String,total:u64,source:Box<dyn Source>)->Self{
         Self {backing:None, generation:0,pending:None,line_starts:vec![],title:sanitize(&title), total, source, base:0, first:1, scroll:0,
+            blame_enabled:false,blame_rows:Vec::new(),blame_eligible:false,blame_loading:false,blame_notice:None,blame_request_pending:false,blame_detail_pending:None,binary:false,
             rows:vec![0], text:String::new(), hex_mode:false, wrap:false, lines:false,
             prompt:None, query:String::new(), found:None }
     }
@@ -167,7 +177,10 @@ impl Viewer {
         if let Err(e)=std::str::from_utf8(data) && e.error_len().is_none() && at+(bytes.len() as u64)<self.total {
             data=&data[..e.valid_up_to()];
         }
-        if auto && (bytes.contains(&0) || std::str::from_utf8(data).is_err()) { self.hex_mode=true; }
+        if bytes.contains(&0) || std::str::from_utf8(data).is_err() {
+            self.disable_binary_blame();
+            if auto { self.hex_mode=true; }
+        }
         self.scroll=0;
         self.base=at;
         self.rows=vec![0];
@@ -267,6 +280,9 @@ impl Viewer {
         {
             return false;
         }
+        if scan.binary {
+            self.disable_binary_blame();
+        }
         self.text = scan.text;
         self.line_starts = scan.line_starts;
         self.rows = scan.rows;
@@ -357,7 +373,9 @@ impl Viewer {
             K::F(3|10)|K::Esc|K::Char('q')=>return true,
             K::F(2)=>self.wrap^=true,
             K::F(8)=>self.lines^=true,
-            K::F(4)=>{self.hex_mode^=true; let _=self.scan(false,Some(&format!("0x{:x}",self.pos())));}
+            K::Char('b') if k.modifiers.is_empty()=>self.toggle_blame(),
+            K::Enter if self.blame_enabled=>self.request_blame_detail((self.first+self.scroll as u64) as usize),
+            K::F(4)=>{self.hex_mode^=true; self.reset_blame(); let _=self.scan(false,Some(&format!("0x{:x}",self.pos())));}
             K::F(5|7)|K::Char('/')=>self.prompt=Some((k.code==K::F(5),String::new())),
             K::Char(c @ ('n'|'N'))=>{self.search(c=='N');}
             K::Up=>self.scroll_by(-1), K::Down=>self.scroll_by(1),
@@ -373,8 +391,11 @@ impl Viewer {
         match k { MouseEventKind::ScrollUp=>self.scroll_by(-3), MouseEventKind::ScrollDown=>self.scroll_by(3), _=>{} }
     }
 }
+#[path = "viewer_blame.rs"]
+mod viewer_blame;
 #[path = "viewer_render.rs"]
 mod viewer_render;
+use crate::commands::tree::tui::ui::diff::blame::BlameGutterRow;
 use viewer_render::bar;
 fn sanitize(text: &str) -> String {
     let mut out = String::new();

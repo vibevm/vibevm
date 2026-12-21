@@ -295,3 +295,79 @@ fn mono_cursor_sign_and_clip_have_distinct_columns() {
         }
     }
 }
+
+fn blame_row() -> blame::BlameGutterRow {
+    blame::BlameGutterRow {
+        date: "01.01.26".into(),
+        author: "A 長長長長長長".into(),
+        oid: Some("abc".into()),
+        latest: true,
+        ..Default::default()
+    }
+}
+#[test]
+fn blame_cells_are_display_sized() {
+    use unicode_width::UnicodeWidthStr;
+    for w in [20, 10, 1] {
+        let s = blame::format_blame_cell(&blame_row(), w, true);
+        assert_eq!(s.width(), w as usize);
+        assert!(s.ends_with("*"));
+    }
+    let local = blame::BlameGutterRow {
+        uncommitted: true,
+        ..Default::default()
+    };
+    assert_eq!(blame::format_blame_cell(&local, 10, true).trim(), "вы");
+}
+#[test]
+fn blame_sbs_exact_boundary_and_checkbox_offsets() {
+    for checks in [0, 4] {
+        let mut v = view("old", "new");
+        if checks > 0 {
+            let mut overlay = SelectionOverlay::default();
+            overlay.hunks.insert(
+                0,
+                HunkCheckbox {
+                    state: CheckState::All,
+                    expanded: true,
+                    hunk_indices: vec![0],
+                },
+            );
+            v.attach_selection_overlay(overlay);
+        }
+        v.toggle_blame(UiLang::En);
+        v.blame_rows = vec![Some(blame_row())];
+        let b = paint(&mut v, 115, 4, Tier::T0);
+        assert!(!line(&b, 1).contains("01.01.26"));
+        assert!(v.blame_notice.take().unwrap().contains("Unified"));
+        paint(&mut v, 115, 4, Tier::T0);
+        assert!(v.blame_notice.is_none());
+        for old in [true, false] {
+            v.blame_side_is_old = old;
+            let b = paint(&mut v, 116, 4, Tier::T0);
+            let slot = v.blame_slot(checks);
+            assert_eq!(slot.width, if checks > 0 { 10 } else { 20 });
+            assert_eq!(
+                v.layout.code_each(116 - checks - slot.width - 1),
+                if checks > 0 { 44 } else { 41 }
+            );
+            assert_eq!(b[(slot.x, 1)].symbol(), "0");
+            assert!(v.blame_hit(slot.x, 1).is_some());
+            assert!(v.blame_hit(slot.x, 0).is_none());
+            assert!(v.blame_hit(slot.right(), 1).is_none());
+        }
+    }
+}
+#[test]
+fn unified_blame_uses_revision_coordinate() {
+    let mut v = view("same\n", "added\nsame\n");
+    v.blame_rows = vec![Some(blame_row())];
+    v.toggle_blame(UiLang::En);
+    for w in [45, 70] {
+        let b = paint(&mut v, w, 5, Tier::T3);
+        assert!(v.blame_at(1).is_none());
+        assert!(!line(&b, 1).contains("01.01.26"));
+        assert!(line(&b, 2).contains("01.01.26"));
+        assert_eq!(v.blame_at(2).unwrap().oid.as_deref(), Some("abc"));
+    }
+}
