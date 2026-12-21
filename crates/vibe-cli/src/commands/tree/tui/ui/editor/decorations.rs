@@ -16,8 +16,16 @@ use crate::commands::tree::tui::theme::Theme;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum DecorationKind {
     Style(Style),
+    Insert {
+        text: String,
+        style: Style,
+        order: u8,
+    },
     Conceal,
-    Replace { text: String, style: Style },
+    Replace {
+        text: String,
+        style: Style,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -166,7 +174,8 @@ impl DecorationLayer {
             Caret => (M::REVERSED | M::UNDERLINED, ""),
             Selection => (M::REVERSED, ""),
             ActiveMatch => (M::UNDERLINED | M::BOLD, ""),
-            Match | Link => (M::UNDERLINED, ""),
+            Link => (M::UNDERLINED | M::ITALIC, ""),
+            Match => (M::UNDERLINED, ""),
             ReviewInsert => (M::empty(), "{+ +}"),
             ReviewDelete => (M::empty(), "[- -]"),
             FoldPlaceholder => (M::empty(), "..."),
@@ -184,6 +193,7 @@ fn distinct_overlay_signatures() {
         Selection,
         ActiveMatch,
         Match,
+        Link,
         ReviewInsert,
         ReviewDelete,
         FoldPlaceholder,
@@ -194,4 +204,49 @@ fn distinct_overlay_signatures() {
             assert_ne!(a.t0_signature(), b.t0_signature(), "{a:?} {b:?}");
         }
     }
+}
+
+// Legacy spans carry numeric priorities, not layer tags. Resolve only channels
+// explicitly written by a patch; a virtual fill never participates here.
+pub(super) fn resolve_style(
+    spans: &[DecorationSpan],
+    at: usize,
+    base: Style,
+    above: Option<u8>,
+) -> Style {
+    use ratatui_core::style::Modifier;
+    let mut winners = [None; 4];
+    for span in spans {
+        let DecorationKind::Style(style) = span.kind else {
+            continue;
+        };
+        if !span.char_range.contains(&at) || above.is_some_and(|p| span.priority <= p) {
+            continue;
+        }
+        let m = style.add_modifier | style.sub_modifier;
+        let writes = [
+            style.bg.is_some(),
+            style.fg.is_some(),
+            m.contains(Modifier::UNDERLINED),
+            !(m - Modifier::UNDERLINED).is_empty(),
+        ];
+        for (winner, writes) in winners.iter_mut().zip(writes) {
+            if writes && winner.is_none_or(|(p, _)| span.priority >= p) {
+                *winner = Some((span.priority, style));
+            }
+        }
+    }
+    let mut patch = Style::new();
+    patch.bg = winners[0].and_then(|(_, s)| s.bg);
+    patch.fg = winners[1].and_then(|(_, s)| s.fg);
+    for (winner, mask) in [
+        (winners[2], Modifier::UNDERLINED),
+        (winners[3], Modifier::all() - Modifier::UNDERLINED),
+    ] {
+        if let Some((_, s)) = winner {
+            patch.add_modifier |= s.add_modifier & mask;
+            patch.sub_modifier |= s.sub_modifier & mask;
+        }
+    }
+    base.patch(patch)
 }

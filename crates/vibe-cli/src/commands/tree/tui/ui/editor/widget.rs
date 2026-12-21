@@ -43,6 +43,7 @@ pub(crate) struct TextEditorWidget {
     pub(super) show_status_bar: bool,
     pub(super) gutter: Box<dyn GutterProvider>,
     pub(super) right_margin: Box<dyn RightMarginProvider>,
+    pub(super) projection_rev: u64,
     pub(super) projection: Box<dyn VirtualRowProjection>,
     pub(super) decorations: DecorationRegistry,
     pub(super) layout_cache: LineLayoutCache,
@@ -93,6 +94,7 @@ impl TextEditorWidget {
             right_margin: Box::new(OverviewRulerMargin {
                 mode: RightMarginMode::Overview,
             }),
+            projection_rev: 0,
             projection: Box::new(IdentityProjection),
             decorations: DecorationRegistry::new(),
             layout_cache: LineLayoutCache::new(512),
@@ -154,6 +156,15 @@ impl TextEditorWidget {
     }
     pub(crate) fn set_projection(&mut self, proj: Box<dyn VirtualRowProjection>) {
         self.projection = proj;
+        self.set_projection_revision(self.projection_rev.wrapping_add(1));
+    }
+    pub(crate) fn set_projection_revision(&mut self, revision: u64) {
+        if self.projection_rev != revision {
+            self.projection_rev = revision;
+            self.layout_cache.invalidate_all();
+            self.page.geometry.invalidate_all();
+            self.page.goal = None;
+        }
     }
     pub(crate) fn set_gutter(&mut self, gutter: Box<dyn GutterProvider>) {
         self.gutter = gutter;

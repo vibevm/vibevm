@@ -52,8 +52,10 @@ fn collapsed_spans<'a>(
     let mut candidates: Vec<_> = spans
         .iter()
         .filter(|s| {
-            if matches!(s.kind, DecorationKind::Style(_))
-                || s.char_range.is_empty()
+            if matches!(
+                s.kind,
+                DecorationKind::Style(_) | DecorationKind::Insert { .. }
+            ) || s.char_range.is_empty()
                 || s.char_range.end > len
             {
                 return false;
@@ -126,24 +128,41 @@ impl LaidOutLine {
             .or_else(|| line_text.strip_suffix('\n'))
             .unwrap_or(line_text);
         let raw_char_len = clean.chars().count();
-        let mut collapsed = collapsed_spans(spans, raw_char_len, policy, active_ranges);
-        let mut styles: Vec<_> = spans
+        let mut inserts: Vec<_> = spans
             .iter()
-            .filter_map(|s| match s.kind {
-                DecorationKind::Style(style) => Some((s, style)),
-                _ => None,
+            .filter_map(|s| {
+                let DecorationKind::Insert { text, style, order } = &s.kind else {
+                    return None;
+                };
+                let p = s.char_range.start;
+                (p == s.char_range.end && p <= raw_char_len).then_some((p, *order, text, *style))
             })
             .collect();
-        styles.sort_by_key(|(s, _)| s.priority);
-        let style_at = |start: usize, mut style: Style, above: Option<u8>| {
-            for (span, patch) in &styles {
-                if span.char_range.contains(&start) && above.is_none_or(|p| span.priority > p) {
-                    style = style.patch(*patch);
+        let mut collapsed = collapsed_spans(spans, raw_char_len, policy, active_ranges);
+        if !inserts.is_empty() {
+            let mut exposed = vec![0];
+            let mut p = 0;
+            for g in clean.graphemes(true) {
+                p += g.chars().count();
+                if collapsed
+                    .range(..p)
+                    .next_back()
+                    .is_none_or(|(_, s)| s.char_range.end <= p)
+                {
+                    exposed.push(p);
                 }
             }
-            style
-        };
-
+            for (p, ..) in &mut inserts {
+                if let Err(i) = exposed.binary_search(p) {
+                    let (l, r) = (exposed[i - 1], exposed[i]);
+                    *p = if *p - l < r - *p { l } else { r };
+                }
+            }
+            inserts.sort_by_key(|&(p, order, ..)| (p, order));
+        }
+        let mut inserts = inserts.into_iter().peekable();
+        let style_at =
+            |start, base, above| super::decorations::resolve_style(spans, start, base, above);
         let mut cells = Vec::new();
         let mut offset = 0;
         let mut skip_until = 0;
@@ -151,7 +170,29 @@ impl LaidOutLine {
         let tab = usize::from(tab_width.max(1));
         // Split joined controls only when they occupy a visible cell.
         let mut rest = clean;
-        while !rest.is_empty() {
+        loop {
+            while let Some((p, _, text, style)) = inserts.next_if(|i| i.0 == offset) {
+                for g in text.graphemes(true) {
+                    let (grapheme, width) = if g == "\t" {
+                        let n = tab - column % tab;
+                        (" ".repeat(n), n)
+                    } else {
+                        (g.to_owned(), g.width())
+                    };
+                    cells.push(VisualCell {
+                        grapheme,
+                        width: width as u16,
+                        style,
+                        raw_char_start: p,
+                        raw_char_end: p,
+                    });
+                    column += width;
+                }
+            }
+            if rest.is_empty() {
+                break;
+            }
+
             let cluster = rest.graphemes(true).next().unwrap();
             let split = if show_hidden == Some(true) {
                 cluster

@@ -290,7 +290,11 @@ fn paint_row(
             && selected.start < cell.raw_char_end
             && cell.raw_char_start < selected.end;
         let mut style = if selected_cell {
-            cell.style.patch(theme.selection())
+            let mut selected_style = cell.style;
+            if cell.raw_char_start == cell.raw_char_end {
+                selected_style.bg = page.and_then(|s| s.bg);
+            }
+            selected_style.patch(theme.selection())
         } else {
             cell.style
         };

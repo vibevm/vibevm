@@ -307,6 +307,9 @@ pub(super) struct LineMarks {
 }
 impl LineMarks {
     pub(super) fn cell(&self, cell: &VisualCell) -> Option<(MarkGlyph, Style)> {
+        if cell.raw_char_start == cell.raw_char_end {
+            return None;
+        }
         let mut m = Mark::of(*self.chars.get(cell.raw_char_start)?)?;
         if m == Mark::Space && cell.raw_char_start >= self.trailing {
             m = Mark::TrailingSpace;
