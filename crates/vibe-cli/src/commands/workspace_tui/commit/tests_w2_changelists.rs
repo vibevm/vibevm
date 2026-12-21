@@ -137,3 +137,38 @@ fn ctrl_k_seeds_once_and_never_replaces_a_draft() {
     draft.restore_marks();
     assert_eq!(draft.message.text(), "draft");
 }
+
+#[test]
+fn split_headers_identify_both_owners_and_stage_at_eighty_columns() {
+    use crate::commands::tree::tui::theme::PaletteName;
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let dir = split();
+    let (mut s, _) = harness(dir.path());
+    super::tests_w2b::select(&mut s, "a.txt", None);
+    for tier in [Tier::T3, Tier::T0] {
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        s.draw(
+            area,
+            &mut buf,
+            &Theme::new(PaletteName::MisanthropicDark, tier),
+            UiLang::Ru,
+            "Ctrl+S",
+        );
+        let lines = (0..24)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for part in [
+            "[1] Изменения в индексе",
+            "[2] Docs в индексе",
+            "[1] акт.",
+            "F6: в список",
+        ] {
+            assert!(
+                lines.to_lowercase().contains(&part.to_lowercase()),
+                "missing {part}: {lines}"
+            );
+        }
+    }
+}

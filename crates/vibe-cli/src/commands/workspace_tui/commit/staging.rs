@@ -190,9 +190,14 @@ impl Counts {
                     l.tr("Files", "Файлов"),
                     self.listed
                 ),
+                if self.target == CommitMode::Staging {
+                    l.tr("Changelists will be hidden until you switch back; the index will not change.", "Списки скроются, пока не вернётесь; индекс не изменится.")
+                } else {
+                    l.tr(r#"Staged hunks will be marked "staged"; committing a changelist will not unstage them."#, "Куски из индекса будут помечены «в индексе»; коммит списка их не снимет.")
+                }.into(),
                 l.tr(
-                    "Repository setting only. Index and changelists stay intact.",
-                    "Только для репозитория. Индекс и списки не изменятся.",
+                    "Mode changes only for this repository.",
+                    "Режим сменится только в этом репозитории.",
                 )
                 .into(),
             ],
@@ -318,8 +323,11 @@ pub(super) fn response(result: WtResult<Reply>) -> Result<Reply, String> {
                 .conflicts
                 .iter()
                 .map(|c| {
-                    let range = c.range.map(|(a, b)| format!("{a}–{b}")).unwrap_or_default();
-                    format!("{} {range}: {}", clean_text(&c.path), clean_text(&c.reason))
+                    let range = c
+                        .range
+                        .map(|(a, b)| format!(": {a}-{b}"))
+                        .unwrap_or_default();
+                    format!("{}{range}", clean_text(&c.path))
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),

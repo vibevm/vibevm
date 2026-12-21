@@ -59,17 +59,12 @@ impl CommitScreenState {
             };
             EmptyState::paint(inner, empty, None, theme, buf);
         }
-        let mut legend = false;
+        let height = inner.height as usize;
         let start = self
             .cursor
-            .saturating_sub(inner.height.saturating_sub(2) as usize);
-        for (y, (i, row)) in rows
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(inner.height.saturating_sub(1) as usize)
-            .enumerate()
-        {
+            .saturating_sub(height.saturating_sub(1))
+            .min(rows.len().saturating_sub(height));
+        for (y, (i, row)) in rows.iter().enumerate().skip(start).take(height).enumerate() {
             let states: Vec<_> = if self.staging() {
                 vec![]
             } else {
@@ -182,21 +177,8 @@ impl CommitScreenState {
                 mark,
                 kind
             );
-            let active = if active {
-                lang.tr(" · active", " · активный")
-            } else {
-                ""
-            };
             let edited = header.is_some_and(|id| self.inactive_edit(id));
-            let mut suffix = if edited {
-                lang.tr(
-                    " · edited in inactive list",
-                    " · правка в неактивном списке",
-                )
-                .into()
-            } else {
-                format!("{active}{count}")
-            };
+            let mut suffix = count.clone();
             if row.category == 8
                 && self.snapshot.as_ref().is_some_and(|s| {
                     s.repo
@@ -207,28 +189,6 @@ impl CommitScreenState {
                 })
             {
                 suffix.push_str(lang.tr(" · both modified", " · изменён с обеих сторон"));
-            }
-            if !self.staging() && row.category != 8 && entry.is_some_and(|e| e.staged_outside_vwt) {
-                suffix = lang.tr(" · partly staged", " · часть в индексе").into();
-                if Line::raw(format!("{prefix}{name}{suffix}")).width() > inner.width as usize {
-                    suffix = lang.tr(" [P]", " [И]").into();
-                    legend = true;
-                }
-            }
-            let mut compact_split = None;
-            if let (Some(path), Some(id), Some(s)) = (&row.path, &row.list, &self.snapshot)
-                && let Some(edits) = s.files.get(path)
-            {
-                let n = edits.iter().filter(|e| &e.owner == id).count();
-                let total = edits.len();
-                if n < total {
-                    compact_split = Some(format!(" ({n}/{total}){suffix}"));
-                    suffix = format!(
-                        " ({n} {} {total} {}){suffix}",
-                        lang.tr("of", "из"),
-                        lang.tr("hunks", "кусков")
-                    );
-                }
             }
             let state = if i != self.cursor {
                 CursorState::None
@@ -244,42 +204,77 @@ impl CommitScreenState {
                 buf,
             );
             let width = row_area.width as usize;
-            let base = format!("{prefix}{name}");
-            if Line::raw(format!("{base}{suffix}")).width() > width {
-                if edited {
-                    let compact = lang.tr(" · inactive edit", " · неакт. правка");
-                    let reserve = Line::raw(&prefix).width() + Line::raw(&name).width().min(18);
-                    suffix = if reserve + Line::raw(compact).width() <= width {
-                        compact.into()
-                    } else {
-                        String::new()
-                    };
-                } else if let Some(short) = compact_split {
-                    suffix = short;
-                } else if !count.is_empty() {
-                    suffix = count;
+            let mut base = format!("{prefix}{name}");
+            if active {
+                let full = lang.tr("active", "активный");
+                let short = lang.tr("act.", "акт.");
+                let marker = if Line::raw(format!("{base} {full}{count}")).width() <= width {
+                    full
+                } else {
+                    short
+                };
+                base.insert_str(digit.len(), &format!("{marker} "));
+                if Line::raw(format!("{base}{count}")).width() > width {
+                    base = format!("{digit}{marker} {name}");
                 }
             }
-            let suffix = display(&suffix, theme.tier());
-            let label = if Line::raw(suffix.as_ref()).width() + Line::raw(&prefix).width() < width {
-                format!(
-                    "{}{suffix}",
-                    truncate_tail(
-                        &base,
-                        width - Line::raw(suffix.as_ref()).width(),
-                        theme.tier()
+            let mut candidates = vec![];
+            if edited {
+                candidates.push(
+                    lang.tr(
+                        " · edited in inactive list",
+                        " · правка в неактивном списке",
                     )
-                )
-            } else {
-                truncate_tail(&base, width, theme.tier())
-            };
+                    .to_owned(),
+                );
+            }
+            if row.path.is_some() && row.category == 0 {
+                let mut split = String::new();
+                let mut compact = String::new();
+                if let (Some(path), Some(id), Some(s)) = (&row.path, &row.list, &self.snapshot)
+                    && let Some(edits) = s.files.get(path)
+                {
+                    let n = edits.iter().filter(|e| &e.owner == id).count();
+                    let total = edits.len();
+                    if n < total {
+                        split = format!(
+                            " ({n} {} {total} {})",
+                            lang.tr("of", "из"),
+                            lang.tr("hunks", "кусков")
+                        );
+                        compact = format!(" ({n}/{total})");
+                    }
+                }
+                let partial = lang.tr(" · partial", " · часть");
+                if !self.staging() && entry.is_some_and(|e| e.staged_outside_vwt) {
+                    let badge = lang.tr(" · partly staged", " · часть в индексе");
+                    candidates.extend([
+                        format!("{split}{badge}"),
+                        format!("{compact}{badge}"),
+                        format!("{compact}{partial}"),
+                    ]);
+                } else if self.staging() && entry.is_some_and(|e| e.staged && e.unstaged) {
+                    candidates.push(partial.into());
+                } else {
+                    candidates.push(split);
+                }
+                candidates.push(compact);
+            }
+            candidates.push(suffix);
+            let label = candidates
+                .into_iter()
+                .map(|suffix| format!("{base}{}", display(&suffix, theme.tier())))
+                .find(|label| Line::raw(label.as_str()).width() <= width)
+                .unwrap_or_else(|| truncate_tail(&base, width, theme.tier()));
             let style = match state {
                 CursorState::Active => SystemStyle(theme).active(),
                 CursorState::Inactive => SystemStyle(theme).inactive(),
                 _ => theme.text(),
             };
             let style = match slot {
-                Some(n) if theme.tier() != Tier::T0 => style.fg(theme.changelist_color(n)),
+                Some(n) if state == CursorState::None && theme.tier() != Tier::T0 => {
+                    style.fg(theme.changelist_color(n))
+                }
                 _ => style,
             };
             buf.set_stringn(row_area.x, row_area.y, label, width, style);
@@ -290,13 +285,22 @@ impl CommitScreenState {
                 }
             }
         }
-        if legend && inner.height > 0 {
-            Paragraph::new(lang.tr(
-                "[P] Partly staged outside vwt",
-                "[И] Часть в индексе вне vwt",
-            ))
-            .style(theme.dim())
-            .render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
+        if rows.len() > height && !inner.is_empty() {
+            let below = rows.len() - start - height;
+            let indicator = match (below, theme.tier()) {
+                (0, Tier::T0) => format!("^ +{start}"),
+                (0, _) => format!("↑ +{start}"),
+                (_, Tier::T0) => format!("v +{below}"),
+                _ => format!("↓ +{below}"),
+            };
+            let w = Line::raw(&indicator).width().min(inner.width as usize);
+            buf.set_stringn(
+                inner.right() - w as u16,
+                inner.bottom(),
+                indicator,
+                w,
+                theme.text(),
+            );
         }
         let count = self.message.subject_len();
         let title = format!(

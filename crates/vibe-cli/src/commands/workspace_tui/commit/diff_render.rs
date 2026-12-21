@@ -132,15 +132,80 @@ impl CommitScreenState {
                     buf,
                 );
             }
-            diff.view.borrow_mut().draw(
+            let mut view = diff.view.borrow_mut();
+            view.draw(
                 area,
                 self.focus == CommitFocus::Diff && self.overlay.is_none(),
                 lang,
                 theme,
                 buf,
             );
+            if !self.staging() && !area.is_empty() {
+                self.draw_owners(&view, area, buf, theme, lang);
+            }
         } else if self.diff_path.is_some() {
             EmptyState::paint(area, lang.tr("Loading…", "Загрузка…"), None, theme, buf);
+        }
+    }
+    // Keep the shared diff checkbox and cursor columns intact. Join visible
+    // changes to verified HEAD ranges, including hunks outside the selected list.
+    fn draw_owners(
+        &self,
+        view: &dv::DiffViewState,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        l: UiLang,
+    ) {
+        let (Some(key), Some(s), Some(doc)) = (&self.diff_key, &self.snapshot, view.document())
+        else {
+            return;
+        };
+        let offset = 4 + u16::from(
+            theme.tier() == Tier::T0 && self.focus == CommitFocus::Diff && self.overlay.is_none(),
+        );
+        for (y, i) in (area.y..area.bottom()).zip(view.scroll..view.projection.rows.len()) {
+            let dv::DiffRow::HunkHeader(h) = view.projection.rows[i] else {
+                continue;
+            };
+            let c = &doc.changes[h];
+            let start = c.start_old.saturating_sub(usize::from(c.old_count != 0)) as u64;
+            let j = key
+                .edits
+                .partition_point(|e| e.key.anchor.old_start0 <= start)
+                .saturating_sub(1);
+            let edit = key.edits.get(j);
+            let Some(id) = edit.map(|e| &e.owner).or(key.list.as_ref()) else {
+                continue;
+            };
+            let Some(list) = s.lists.lists.iter().find(|list| &list.id == id) else {
+                continue;
+            };
+            let Some(slot) = self.list_slot(id) else {
+                continue;
+            };
+            let stage = match edit {
+                Some(e) if e.staged => l.tr(" staged", " в индексе"),
+                Some(e) if e.partially_staged => l.tr(" partially staged", " частично в индексе"),
+                _ => "",
+            };
+            let x = area.x + if i == view.cursor { offset } else { 4 };
+            let width = area.right().saturating_sub(x) as usize;
+            if width == 0 {
+                continue;
+            }
+            let name = clean_text(list.display_name(l == UiLang::Ru));
+            let name = crate::commands::tree::tui::ui::system::wrap::truncate_tail(
+                &name,
+                width.saturating_sub(4 + Line::raw(stage).width()),
+                theme.tier(),
+            );
+            let label = format!(
+                "[{slot}] {name}{stage} @@ -{},{} +{},{} @@",
+                c.start_old, c.old_count, c.start_new, c.new_count
+            );
+            let style = buf[(x, y)].style();
+            buf.set_stringn(x, y, label, width, style);
         }
     }
 }

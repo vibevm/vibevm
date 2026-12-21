@@ -254,7 +254,8 @@ fn six_roles_and_ascii_slots() {
     for i in 2..=6 {
         store.create(&id, &format!("List {i}")).unwrap();
     }
-    let (s, _) = harness(root);
+    let (mut s, _) = harness(root);
+    s.cursor = 1;
     let area = Rect::new(0, 0, 180, 48);
     for tier in [Tier::T3, Tier::T2, Tier::T1, Tier::T0] {
         let theme = Theme::new(PaletteName::MisanthropicDark, tier);
@@ -314,7 +315,7 @@ fn inactive_edit_is_inline_only() {
     assert!(s.overlay.is_none());
 }
 #[test]
-fn split_cursor_keeps_path_and_move_footer_is_unfocused() {
+fn split_cursor_keeps_path_and_move_is_default() {
     use super::tests::git;
     use crate::commands::tree::tui::theme::PaletteName;
     use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -366,9 +367,12 @@ fn split_cursor_keeps_path_and_move_footer_is_unfocused() {
     let layout = s.modal_layout.borrow();
     let buttons = &layout.as_ref().unwrap().buttons;
     assert_eq!(buttons.len(), 2);
-    for rect in buttons {
+    for (i, rect) in buttons.iter().enumerate() {
         for x in rect.x..rect.right() {
-            assert_ne!(Some(buf[(x, rect.y)].bg), theme.button_focused().bg);
+            assert_eq!(
+                Some(buf[(x, rect.y)].bg) == theme.button_focused().bg,
+                i == 1
+            );
         }
     }
 }
@@ -408,4 +412,48 @@ fn banner_uses_report_not_hook_stdout() {
         s.status_notice(status, UiLang::Ru),
         "Коммит 1234567890ab · 2 файл. · индекс сохранён"
     );
+}
+
+#[test]
+fn focused_list_contrast_across_palettes() {
+    use crate::commands::tree::tui::theme::{PaletteName, Rgb, tier::indexed_rgb};
+    use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
+    fn luminance(c: Color) -> f64 {
+        let Rgb(r, g, b) = match c {
+            Color::Rgb(r, g, b) => Rgb(r, g, b),
+            Color::Indexed(i) => indexed_rgb(i),
+            _ => panic!("unexpected {c:?}"),
+        };
+        let linear = |v: u8| {
+            let v = f64::from(v) / 255.;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+    let d = fixture();
+    let (mut s, _) = harness(d.path());
+    s.cursor = 0;
+    s.focus = CommitFocus::Tree;
+    let area = Rect::new(0, 0, 80, 24);
+    for name in PaletteName::ALL {
+        for tier in [Tier::T3, Tier::T2] {
+            let theme = Theme::new(name, tier);
+            let mut buf = Buffer::empty(area);
+            s.draw(area, &mut buf, &theme, UiLang::En, "Ctrl+S");
+            let pos = area
+                .positions()
+                .find(|p| buf[*p].symbol() == "[" && buf[(p.x + 1, p.y)].symbol() == "1")
+                .unwrap();
+            let cell = &buf[pos];
+            let (f, b) = (luminance(cell.fg), luminance(cell.bg));
+            assert!(
+                (f.max(b) + 0.05) / (f.min(b) + 0.05) >= 3.,
+                "{name:?} {tier:?}"
+            );
+        }
+    }
 }

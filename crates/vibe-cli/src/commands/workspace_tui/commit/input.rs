@@ -320,6 +320,15 @@ impl CommitScreenState {
         }
         if !self.amend
             && self.staging()
+            && self
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.repo.changes.entries.is_empty())
+        {
+            return Some(lang.tr("Nothing to commit", "Нечего коммитить"));
+        }
+        if !self.amend
+            && self.staging()
             && !self
                 .snapshot
                 .as_ref()
@@ -334,22 +343,6 @@ impl CommitScreenState {
                 "Index is empty — press Space to stage",
                 "Индекс пуст — добавьте правки клавишей Space",
             ));
-        }
-        if !self.amend
-            && !self.staging()
-            && self.snapshot.as_ref().is_some_and(|s| {
-                s.lists
-                    .lists
-                    .iter()
-                    .any(|list| list.id == s.lists.active_id && list.paths.is_empty())
-                    && !s.repo.changes.entries.is_empty()
-            })
-            && self
-                .selection
-                .resolve_selected_paths(&self.all_paths())
-                .is_empty()
-        {
-            return Some(lang.tr("Active changelist is empty", "Активный список пуст"));
         }
         if !self.amend
             && !self.staging()

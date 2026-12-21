@@ -322,7 +322,7 @@ fn lock_and_merge_refusals_are_acknowledgement_only() {
     drain(&mut s, &rx);
     let modal = text(&s, 100);
     assert!(
-        modal.contains("index.lock") && modal.contains("OK"),
+        modal.contains("Lock file: .git/index.lock") && modal.contains("OK"),
         "{modal}"
     );
     hit(&mut s, K::Enter);
@@ -350,7 +350,7 @@ fn lock_and_merge_refusals_are_acknowledgement_only() {
     });
     let modal = text(&s, 100);
     assert!(
-        modal.contains("a.txt 2–4") && modal.contains("OK"),
+        modal.contains("a.txt: 2-4") && modal.contains("OK"),
         "{modal}"
     );
     hit(&mut s, K::Enter);
@@ -366,7 +366,11 @@ fn clean_and_amend_only() {
         fs::remove_file(root.join(path)).unwrap();
     }
     let (mut s, rx) = harness(root);
-    assert!(text(&s, 80).contains("No local changes"));
+    let clean = text(&s, 80);
+    for expected in ["No local changes", "Nothing to commit", "Alt+I: mode"] {
+        assert!(clean.contains(expected), "{clean}");
+    }
+    assert!(!clean.contains("Space:"));
     key(&mut s, K::Char('m'), M::ALT);
     drain(&mut s, &rx);
     assert_eq!(s.disabled_reason(UiLang::En), None);

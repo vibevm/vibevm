@@ -284,14 +284,14 @@ fn tracked_repo() -> tempfile::TempDir {
 }
 
 #[test]
-fn empty_default_changelist_is_hidden_clean_filtered_and_shelf_only() {
+fn empty_default_changelist_is_visible_unless_filtered() {
     let dir = tracked_repo();
     let root = dir.path();
     let (mut s, _rx) = harness(root);
     let clean = screen(&s);
-    assert!(s.rows().is_empty());
-    assert!(!clean.contains("(0 files)") && clean.contains("No local changes"));
-    assert!(render(&s, UiLang::Ru, 160, 38, "Ctrl+S").contains("Нет локальных изменений"));
+    assert!(s.rows().iter().any(|r| r.category == 2));
+    assert!(clean.contains("(0 files)"));
+    assert!(render(&s, UiLang::Ru, 160, 38, "Ctrl+S").contains("0 файлов"));
     s.snapshot = None;
     assert!(!screen(&s).contains("No local changes"));
 
@@ -311,7 +311,7 @@ fn empty_default_changelist_is_hidden_clean_filtered_and_shelf_only() {
     s.load_sync_for_test(root);
     let stash = screen(&s);
     assert!(stash.contains("Shelf (0)") && stash.contains("git stash (1)"));
-    assert!(!stash.contains("(0 files)") && !stash.contains("No local changes"));
+    assert!(stash.contains("(0 files)") && !stash.contains("No local changes"));
 
     let shelf_dir = tracked_repo();
     let root = shelf_dir.path();
@@ -332,7 +332,7 @@ fn empty_default_changelist_is_hidden_clean_filtered_and_shelf_only() {
     let (s, _rx) = harness(root);
     let shelf = screen(&s);
     assert!(shelf.contains("Shelf (1)") && !shelf.contains("git stash"));
-    assert!(!shelf.contains("(0 files)") && !shelf.contains("No local changes"));
+    assert!(shelf.contains("(0 files)") && !shelf.contains("No local changes"));
 }
 
 #[test]

@@ -172,21 +172,6 @@ impl CommitScreenState {
             return;
         }
         let hint = match category {
-            Some(2 | 3) if !self.staging() => lang
-                .tr("s: set active · F2: menu", "s: сделать активным · F2: меню")
-                .into(),
-            Some(5 | 6 | 9 | 10) if self.staging() => {
-                lang.tr("Shelf: read only", "Полка: только просмотр").into()
-            }
-            Some(0 | 2..=4) if self.staging() => lang
-                .tr(
-                    "Space: stage/unstage · Enter: diff · Alt+I: mode",
-                    "Пробел: в индекс/из индекса · Enter: дифф · Alt+I: режим",
-                )
-                .into(),
-            Some(8) => lang
-                .tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
-                .into(),
             _ if self.focus != CommitFocus::Message
                 && interactive.is_some_and(super::super::log::rebase_modal::halted) =>
             {
@@ -196,6 +181,21 @@ impl CommitScreenState {
                 )
                 .into()
             }
+            Some(2 | 3) if !self.staging() => lang
+                .tr("s: set active · F2: menu", "s: сделать активным · F2: меню")
+                .into(),
+            Some(5 | 6 | 9 | 10) if self.staging() => {
+                lang.tr("Shelf: read only", "Полка: только просмотр").into()
+            }
+            Some(0 | 2..=4) if self.staging() => lang
+                .tr(
+                    "Space: stage/unstage · Alt+I: mode · Enter: diff",
+                    "Пробел: в индекс/из индекса · Alt+I: режим · Enter: дифф",
+                )
+                .into(),
+            Some(1 | 8 | 11) => lang
+                .tr("Enter: resolve · F2: menu", "Enter: решить · F2: меню")
+                .into(),
             Some(6) => lang
                 .tr(
                     "Enter: unshelve · Del: delete · F2: menu · Tab: diff · Esc: back",
@@ -223,6 +223,12 @@ impl CommitScreenState {
                     "Tab: следующая панель · F2: меню · F8: ⚠ Откат · Esc: назад",
                 )
                 .into(),
+            _ if self.staging() => lang
+                .tr(
+                    "Tab: next pane · F2: menu",
+                    "Tab: следующая панель · F2: меню",
+                )
+                .into(),
             _ => format!(
                 "{} · {} · {}",
                 lang.tr("Space: check", "Пробел: отметить"),
@@ -239,6 +245,25 @@ impl CommitScreenState {
             self.diff_hint(lang)
         } else {
             self.live_hint(hint, category)
+        };
+        let hint = if self.staging() && !matches!(category, Some(0 | 2..=4)) {
+            format!(
+                "{} · {hint}",
+                self.live_hint(lang.tr("Alt+I: mode", "Alt+I: режим").into(), category)
+            )
+        } else if area.width >= 80
+            && !self.staging()
+            && !self.preview_focused()
+            && matches!(category, Some(0 | 2 | 3) | None)
+            && matches!(self.focus, CommitFocus::Tree | CommitFocus::Diff)
+        {
+            format!(
+                "{}: {} · {hint}",
+                self.shortcut("move", "F6"),
+                lang.tr("move", "в список")
+            )
+        } else {
+            hint
         };
         let mut entries = hint_entries(&hint);
         let a = areas[3];

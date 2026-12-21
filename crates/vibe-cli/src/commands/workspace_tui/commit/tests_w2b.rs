@@ -134,8 +134,8 @@ fn g2b_raw_hunk_line_checkboxes_close_edits_rename_sbs_and_partial_commit() {
     s.diff_prefs.view_mode = dv::DiffViewMode::Unified;
     s.diff.as_mut().unwrap().view.get_mut().prefs.view_mode = dv::DiffViewMode::Unified;
     let initial = diff_text(&s, 100);
-    assert!(initial.contains("[ ] @@ -2,1 +2,1 @@"));
-    assert!(initial.contains("[ ] @@ -5,1 +5,1 @@"));
+    assert!(initial.contains("[ ] [1] Changes @@ -2,1 +2,1 @@"));
+    assert!(initial.contains("[ ] [1] Changes @@ -5,1 +5,1 @@"));
     s.focus = CommitFocus::Diff;
     key(&mut s, K::Char(']'), M::NONE);
     key(&mut s, K::Char(' '), M::NONE);
@@ -150,13 +150,15 @@ fn g2b_raw_hunk_line_checkboxes_close_edits_rename_sbs_and_partial_commit() {
             .any(|l| l.contains("[-]") && l.contains("M a.txt")),
         "{tree}"
     );
-    assert!(diff_text(&s, 100).contains("[ ] @@ -5,1 +5,1 @@"));
+    assert!(diff_text(&s, 100).contains("[ ] [1] Changes @@ -5,1 +5,1 @@"));
     key(&mut s, K::Char('s'), M::NONE);
     key(&mut s, K::Down, M::NONE);
     key(&mut s, K::Char(' '), M::NONE);
     let text = diff_text(&s, 100);
     assert!(
-        text.contains("[-] @@ -2,1 +2,1 @@") && text.contains("-two") && text.contains("[ ]"),
+        text.contains("[-] [1] Changes @@ -2,1 +2,1 @@")
+            && text.contains("-two")
+            && text.contains("[ ]"),
         "{text}"
     );
     key(&mut s, K::Char('v'), M::NONE);

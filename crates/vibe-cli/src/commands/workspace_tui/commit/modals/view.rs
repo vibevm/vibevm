@@ -89,22 +89,62 @@ impl CommitScreenState {
                 spec.blocks = vec![BlockContent::Paragraph(&body)];
                 spec.buttons = vec![cancel, button(verb, !switch, true)];
                 spec.focused_button = c.confirm_focused as usize;
-                spec.hint_entries = hint_entries(l.tr(
-                    "Left/Right: choose · Enter: confirm · Esc: cancel",
-                    "←/→: выбор · Enter: подтвердить · Esc: отмена",
-                ));
+                spec.hint_entries = hint_entries(match (switch, c.confirm_focused) {
+                    (true, true) => l.tr(
+                        "Left/Right: choose · Enter: switch · Esc: cancel",
+                        "←/→: выбор · Enter: переключить · Esc: отмена",
+                    ),
+                    (true, false) => l.tr(
+                        "Left/Right: choose · Enter: cancel · Esc: cancel",
+                        "←/→: выбор · Enter: отмена · Esc: отмена",
+                    ),
+                    _ => l.tr(
+                        "Left/Right: choose · Enter: confirm · Esc: cancel",
+                        "←/→: выбор · Enter: подтвердить · Esc: отмена",
+                    ),
+                });
             }
             Overlay::IndexRefusal(error, offset) => {
                 spec.title = l.tr("Index unchanged", "Индекс не изменён");
-                body = if matches!(l, UiLang::Ru) && !error.starts_with("index.lock:") {
-                    let paths = error
-                        .lines()
-                        .map(|line| line.rsplit_once(": ").map_or(line, |(path, _)| path))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    format!("Пересечение правок:\n{paths}\nСнимите с индекса или измените отбор.")
+                body = if let Some(path) = error.strip_prefix("index.lock: ") {
+                    use crate::commands::tree::tui::ui::system::wrap::truncate_head;
+                    let path = Path::new(path);
+                    let path = self
+                        .root
+                        .as_ref()
+                        .and_then(|root| path.strip_prefix(root).ok())
+                        .unwrap_or(path);
+                    let path = path.to_string_lossy();
+                    let budget = (area.width as usize).saturating_sub(30).min(60);
+                    let path = if Line::raw(path.as_ref()).width() > budget && budget >= 20 {
+                        let prefix = super::super::render::cells(&path, (budget / 3) as u16);
+                        format!(
+                            "{prefix}{}",
+                            truncate_head(&path, budget - Line::raw(&prefix).width(), theme.tier())
+                        )
+                    } else {
+                        truncate_head(&path, budget, theme.tier())
+                    };
+                    format!("{}\n{}: {path}\n{}",
+                        l.tr("Git index is locked by another git process.","Индекс занят другим процессом git."),
+                        l.tr("Lock file", "Файл блокировки"),
+                        l.tr("Wait for it to finish; if no git process is running, remove the stale lock file.","Подождите завершения; если процесса git нет, удалите старый файл блокировки."))
                 } else {
-                    error.clone()
+                    format!(
+                        "{}\n{}\n{error}\n{}",
+                        l.tr(
+                            "Commit not created. Index unchanged.",
+                            "Коммит не создан. Индекс не изменён."
+                        ),
+                        l.tr(
+                            "Staged edit and selected edit overlap:",
+                            "Пересеклись правка в индексе и выбранная для коммита:"
+                        ),
+                        l.tr(
+                            "Unstage the hunk or adjust marked selection.",
+                            "Снимите кусок с индекса или измените отбор."
+                        )
+                    )
                 };
                 spec.blocks = vec![BlockContent::Warning(&body)];
                 spec.buttons = vec![button(l.tr("OK", "Понятно"), false, true)];
@@ -233,16 +273,23 @@ impl CommitScreenState {
                     labels = self.history().iter().map(|s| clean_text(s)).collect();
                 } else {
                     spec.title = l.tr("Move to changelist", "Перенести в список");
+                    let Overlay::Move(_, target) = overlay else {
+                        unreachable!()
+                    };
+                    body = target.description(l);
+                    spec.blocks.push(BlockContent::Paragraph(&body));
+                    let rows = self.rows();
+                    let owner = rows.get(self.cursor).and_then(|r| r.list.as_ref());
                     labels = self
                         .snapshot
                         .iter()
                         .flat_map(|s| &s.lists.lists)
                         .map(|c| {
-                            if c.id == DEFAULT_CHANGELIST_ID {
-                                l.tr("Changes", "Изменения").into()
-                            } else {
-                                clean_text(&c.name)
+                            let mut name = clean_text(c.display_name(l == UiLang::Ru));
+                            if owner == Some(&c.id) {
+                                name.push_str(l.tr(" (current)", " (текущий)"));
                             }
+                            name
                         })
                         .collect();
                     labels.push(
@@ -273,12 +320,17 @@ impl CommitScreenState {
                     ),
                 ];
                 if !history {
-                    spec.focused_button = spec.buttons.len();
+                    spec.focused_button = 1;
                 }
                 spec.hint_entries = hint_entries(if history {
                     l.tr(
                         "Up/Down: select · Enter: insert · Esc: close",
                         "↑/↓: выбрать · Enter: вставить · Esc: закрыть",
+                    )
+                } else if theme.tier() == Tier::T0 {
+                    l.tr(
+                        "Up/Down: choose · Enter: move · Esc: cancel",
+                        "вверх/вниз: выбор · Enter: перенести · Esc: отмена",
                     )
                 } else {
                     l.tr(
@@ -353,6 +405,18 @@ impl CommitScreenState {
                     )
                 });
                 HintBar::gate_submit(&mut spec.hint_entries, "Enter", enabled);
+            }
+        }
+        if theme.tier() == Tier::T0 && matches!(overlay, Overlay::Move(..)) {
+            let outer = Modal::measure(area, &spec, theme).outer;
+            let clear = Rect::new(
+                outer.x.saturating_sub(1),
+                outer.y.saturating_sub(1),
+                outer.width.saturating_add(2),
+                outer.height.saturating_add(2),
+            );
+            for pos in clear.intersection(area).intersection(buf.area).positions() {
+                buf[pos].reset();
             }
         }
         *hits = Some(Modal::paint_scrolled(area, &spec, scroll, theme, buf));

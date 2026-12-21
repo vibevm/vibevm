@@ -108,7 +108,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
             "M a.txt",
             "A added.rs",
             "R auth.rs → new.rs",
-            lang.tr("Auth · active (2 files)", "Auth · активный (2 файла)"),
+            lang.tr("[2] active [ ] ▾ Auth (2 files)", "[2] активный [ ] ▾ Auth (2 файла)"),
             lang.tr("Changes (1 file)", "Изменения (1 файл)"),
             lang.tr("HEAD → working files", "HEAD → рабочие файлы"),
             lang.tr("Undo last operation", "отменить операцию"),
@@ -177,7 +177,7 @@ fn g2a_remarks_1_to_9_en_and_ru_rendering() {
     let narrow = render(&state, UiLang::En, 80, 24, "Ctrl+S");
     let row = narrow.lines().find(|line| line.contains("a_very")).unwrap();
     assert!(
-        row.contains("… [P]") && narrow.contains("[P] Partly staged outside vwt"),
+        row.contains("…") && !narrow.contains("[P]"),
         "{narrow}"
     );
     assert_eq!(state.message_height(34), 7);

@@ -470,8 +470,19 @@ pub(super) fn button_lines(
             theme.text()
         }
     };
-    let first = Span::styled(format!("[ {action} ({key}) ]"), style(0));
+    let unavailable = disabled.is_some() && theme.tier() == Tier::T0;
+    let first = Span::styled(
+        if unavailable {
+            format!("({action}: {})", l.tr("unavailable", "недоступно"))
+        } else {
+            format!("[ {action} ({key}) ]")
+        },
+        style(0),
+    );
     let mut second = format!("[ {} ]", l.tr("Commit and Push", "Коммит и отправка"));
+    if unavailable {
+        second = format!("({})", l.tr("Commit and Push", "Коммит и отправка"));
+    }
     let first_w = first.width();
     let cols = width as usize;
     let hint = &format!(" ({})", s.shortcut("push", "Ctrl+Shift+K"));

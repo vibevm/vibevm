@@ -10,6 +10,28 @@ pub(crate) enum Target {
     Files(Vec<String>),
     Changes(Vec<SelectionKey>),
 }
+impl Target {
+    pub(super) fn description(&self, l: UiLang) -> String {
+        let what = match self {
+            Self::Files(paths) if paths.len() == 1 => {
+                format!("{} {}", l.tr("file", "файл"), clean_text(&paths[0]))
+            }
+            Self::Files(paths) => super::super::changes::plural_files_for(paths.len(), l),
+            Self::Changes(keys) if keys.len() == 1 => {
+                let a = &keys[0].anchor;
+                format!(
+                    "{} @{} {} {}",
+                    l.tr("hunk", "кусок"),
+                    a.old_start0 + 1,
+                    l.tr("from", "из"),
+                    clean_text(&String::from_utf8_lossy(&a.path))
+                )
+            }
+            Self::Changes(keys) => format!("{}: {}", l.tr("hunks", "кусков"), keys.len()),
+        };
+        format!("{}: {what}", l.tr("Moving", "Переносится"))
+    }
+}
 pub(crate) enum Destination {
     Existing(String),
     New { name: String, comment: String },

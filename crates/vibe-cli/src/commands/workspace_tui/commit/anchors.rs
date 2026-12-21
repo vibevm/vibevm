@@ -5,7 +5,7 @@ use vibe_wt::{
     RepoContext, WtError, WtResult,
     git_client::{
         self as git,
-        file_changes::{ChangeStage, file_changes},
+        file_changes::{ChangeStage, RunStage, file_changes},
         hunk_key::{Fingerprint, Layer, SelectionKey},
     },
 };
@@ -15,6 +15,7 @@ pub(super) struct Edit {
     pub owner: String,
     pub key: SelectionKey,
     pub staged: bool,
+    pub partially_staged: bool,
     pub edited_while_inactive: bool,
 }
 pub(super) type Files = BTreeMap<String, Vec<Edit>>;
@@ -58,6 +59,8 @@ pub(super) fn project(
                 },
                 edited_while_inactive: h.edited_while_inactive,
                 staged: h.stage == ChangeStage::Staged,
+                partially_staged: h.stage != ChangeStage::Staged
+                    && h.runs.iter().any(|r| r.stage == RunStage::Staged),
             });
         }
         edits.sort_by_key(|e| e.key.anchor.old_start0);

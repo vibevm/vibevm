@@ -106,7 +106,10 @@ impl CommitScreenState {
         };
         let filter = self.filter.to_lowercase();
         paths.retain(|p| p.to_lowercase().contains(&filter));
-        if (matches!(category, 2 | 4) || self.staging() && category == 3) && paths.is_empty() {
+        if paths.is_empty()
+            && (category == 4
+                || matches!(category, 2 | 3) && (self.staging() || !filter.is_empty()))
+        {
             return;
         }
         paths.sort_by(|a, b| a.split('/').cmp(b.split('/')));
