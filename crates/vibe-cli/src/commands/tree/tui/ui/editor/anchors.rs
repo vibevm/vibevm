@@ -134,6 +134,8 @@ pub(crate) struct AnchorRegistry {
     next: u64,
     version: u64,
 }
+pub(crate) type AnchorSet = AnchorRegistry;
+
 impl AnchorRegistry {
     pub fn new(version: u64) -> Self {
         Self {

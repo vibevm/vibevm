@@ -9,6 +9,151 @@ use ropey::Rope;
 use std::ops::Range;
 
 const INNER: (Bias, Bias) = (Right, Left);
+
+#[test]
+fn edit_constructor_matches_three_field_seam() {
+    let mut d = doc("abcd");
+    replace(&mut d, 1..3, "");
+    let edit = Edit::new(d.edits_since(0).unwrap()[0].rec);
+    let Edit {
+        rec,
+        undo_of,
+        moved,
+    } = edit;
+    assert!(std::ptr::eq(rec, edit.rec) && undo_of.is_none() && moved.is_none());
+    assert_eq!(shift(3..4, Chars, INNER, &edit), Live(1..2));
+    assert_eq!(
+        shift(1..3, Chars, INNER, &edit),
+        Deleted { at: 1, version: 1 }
+    );
+}
+
+#[test]
+fn durable_marks_reopen_after_external_edits_and_rename() {
+    use super::anchors_store::*;
+    use std::{fs, process::Command};
+    use vibe_wt::{
+        WtEnv,
+        marks::{DocKey, MarkId, PersistentMarkStore, StoredMarkKind, StoredMarkRecord},
+    };
+    for git in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let mut env = WtEnv::empty();
+        env.xdg_data_home = Some(root.join("data"));
+        let json = if git {
+            assert!(
+                Command::new("git")
+                    .args(["init", "-q"])
+                    .current_dir(&root)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            root.join(".git/vwt/marks/marks.json")
+        } else {
+            env.vwt_data_dir().unwrap().join("marks/nogit/marks.json")
+        };
+        let key = |name: &str| {
+            if git {
+                DocKey::Git {
+                    place_id: "main".into(),
+                    rel_path: name.into(),
+                }
+            } else {
+                DocKey::Standalone {
+                    canonical_path: root.join(name).to_str().unwrap().into(),
+                }
+            }
+        };
+        let path = root.join("notes.txt");
+        let old = key("notes.txt");
+        let new = key("renamed.txt");
+        let before = "obsolete\ncontext\nЯ TOKEN=private🚀\nfollowing\nend\n";
+        let after = "first\nsecond\ncontext\nЯ TOKEN=private🚀\nfollowing\nlast\nextra\n";
+        let target = "private🚀";
+        fs::write(&path, before).unwrap();
+        let original = doc(&fs::read_to_string(&path).unwrap());
+        let start = before.find(target).unwrap();
+        let mut fingerprint =
+            stored_fingerprint(original.rope(), start..start + target.len(), Bytes, INNER);
+        fingerprint.snippet = Some(target.into());
+        fingerprint.struct_path = "TOKEN".into();
+        let id = MarkId::generate().unwrap();
+        let store = PersistentMarkStore::discover_for_path(&path, &env).unwrap();
+        MarkStore::put(
+            &store,
+            StoredMarkRecord {
+                id: id.clone(),
+                doc: old.clone(),
+                kind: StoredMarkKind::Bookmark,
+                fingerprint,
+                note: Some(r#"{"slot":2}"#.into()),
+                updated_epoch_ms: 42,
+            },
+        )
+        .unwrap();
+        let check_disk = || {
+            let raw = fs::read_to_string(&json).unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&raw).unwrap()["schema"],
+                1
+            );
+            for token in ["private", "TOKEN", "context", "following", "🚀"] {
+                assert!(!raw.contains(token));
+            }
+        };
+        check_disk();
+        fs::write(&path, after).unwrap();
+        let current = doc(&fs::read_to_string(&path).unwrap());
+        let store = PersistentMarkStore::discover_for_path(&path, &env).unwrap();
+        let p = after.find(target).unwrap();
+        for (base, unit, expected) in [
+            (None, Bytes, p..p + target.len()),
+            (
+                Some(original.rope()),
+                Chars,
+                after[..p].chars().count()..after[..p].chars().count() + target.chars().count(),
+            ),
+        ] {
+            let mut set = AnchorSet::new(current.version());
+            let mark = restore_marks(&store, &old, current.rope(), base, unit, &mut set)
+                .unwrap()
+                .pop()
+                .unwrap();
+            assert_eq!(mark.record.id, id);
+            assert_eq!(mark.resolution, ResolvedAnchor::Shifted(expected.clone()));
+            let entry = set.get(mark.handle.unwrap()).unwrap();
+            assert_eq!(
+                (&entry.range, entry.unit, entry.bias),
+                (&expected, unit, INNER)
+            );
+            if base.is_some() {
+                assert!(
+                    store
+                        .update_fingerprint(&id, mark.refresh.unwrap())
+                        .unwrap()
+                );
+            }
+        }
+        fs::rename(&path, root.join("renamed.txt")).unwrap();
+        assert_eq!(rename_doc_marks(&store, &old, &new).unwrap(), 1);
+        assert!(store.list(&old).unwrap().is_empty());
+        let mut set = AnchorSet::new(current.version());
+        let restored = restore_marks(&store, &new, current.rope(), None, Bytes, &mut set).unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(
+            restored[0].resolution,
+            ResolvedAnchor::Exact(p..p + target.len())
+        );
+        assert!(restored[0].refresh.is_none());
+        assert_eq!(restored[0].record.note.as_deref(), Some(r#"{"slot":2}"#));
+        assert_eq!(restored[0].record.kind, StoredMarkKind::Bookmark);
+        check_disk();
+        MarkStore::remove(&store, &id).unwrap();
+        assert!(store.list(&new).unwrap().is_empty());
+    }
+}
 fn doc(s: &str) -> TextDocument {
     TextDocument::from_verbatim_str(s, Some("notes".into()), 100)
 }
