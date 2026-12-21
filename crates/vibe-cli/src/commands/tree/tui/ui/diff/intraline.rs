@@ -81,3 +81,138 @@ pub(crate) fn changed(old: &str, new: &str, mode: WhitespaceMode) -> [Spans; 2] 
     }
     out
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PairedChange {
+    pub old_bytes: Range<usize>,
+    pub new_bytes: Range<usize>,
+}
+
+fn lexical<'a>(
+    text: &'a str,
+    mode: WhitespaceMode,
+    runs: Option<&[Range<usize>]>,
+) -> Vec<(usize, &'a str)> {
+    let Some(runs) = runs else {
+        return tokens(text, mode);
+    };
+    let mut pos = 0;
+    let mut out = Vec::new();
+    let limit = if mode == WhitespaceMode::Trailing {
+        text.trim_end().len()
+    } else {
+        text.len()
+    };
+    let gap_mode = if mode == WhitespaceMode::All {
+        mode
+    } else {
+        WhitespaceMode::None
+    };
+    let gap = |start, end| {
+        tokens(&text[start..end], gap_mode)
+            .into_iter()
+            .map(move |(i, t)| (start + i, t))
+    };
+    for r in runs {
+        if r.is_empty() || r.start < pos || text.get(r.clone()).is_none() {
+            return tokens(text, mode);
+        }
+        out.extend(gap(pos.min(limit), r.start.min(limit)));
+        if r.start < limit {
+            let t = &text[r.start..r.end.min(limit)];
+            if mode == WhitespaceMode::All && t.contains(char::is_whitespace) {
+                out.extend(gap(r.start, r.end));
+            } else {
+                out.push((r.start, t));
+            }
+        }
+        pos = r.end;
+    }
+    out.extend(gap(pos.min(limit), limit));
+    out
+}
+
+pub(crate) fn paired_changed(
+    old: &str,
+    new: &str,
+    mode: WhitespaceMode,
+    old_tokens: Option<&[Range<usize>]>,
+    new_tokens: Option<&[Range<usize>]>,
+) -> Vec<PairedChange> {
+    if old.len().max(new.len()) > 16384 {
+        return vec![PairedChange {
+            old_bytes: 0..old.len(),
+            new_bytes: 0..new.len(),
+        }];
+    }
+    let a = lexical(old, mode, old_tokens);
+    let b = lexical(new, mode, new_tokens);
+    let keys = |v: &[(usize, &str)]| v.iter().map(|t| t.1.to_owned()).collect::<Vec<_>>();
+    let matches = if a.len().max(b.len()) > 1024 {
+        vec![]
+    } else {
+        myers::matches(&keys(&a), &keys(&b))
+    };
+    let gap = |v: &[(usize, &str)], start: usize, end: usize| {
+        let stop = if end == 0 {
+            0
+        } else {
+            v[end - 1].0 + v[end - 1].1.len()
+        };
+        if start == end {
+            stop..stop
+        } else {
+            v[start].0..stop
+        }
+    };
+    let mut out = Vec::new();
+    let (mut x, mut y) = (0, 0);
+    for (i, j) in matches.into_iter().chain([(a.len(), b.len())]) {
+        if i != x || j != y {
+            out.push(PairedChange {
+                old_bytes: gap(&a, x, i),
+                new_bytes: gap(&b, y, j),
+            });
+        }
+        (x, y) = (i + 1, j + 1);
+    }
+    out
+}
+
+#[cfg(test)]
+mod paired_tests {
+    use super::*;
+    #[test]
+    fn anchors_and_grammar() {
+        let raw = |a, b| paired_changed(a, b, WhitespaceMode::None, None, None);
+        assert_eq!(
+            raw("fn_name:x\r\n", "fn_name\r\n"),
+            [PairedChange {
+                old_bytes: 7..9,
+                new_bytes: 7..7
+            }]
+        );
+        assert_eq!(raw("a", "😀a")[0].old_bytes, 0..0);
+        assert_eq!(raw("e\u{301}", "e")[0].old_bytes, 1..3);
+        let run = [0..5];
+        assert_eq!(
+            paired_changed(
+                "&amp; x",
+                "&alt; x",
+                WhitespaceMode::None,
+                Some(&run),
+                Some(&run)
+            )[0]
+            .new_bytes,
+            0..5
+        );
+        for bad in [vec![1..2], vec![0..99], vec![0..4, 0..4]] {
+            assert_eq!(
+                paired_changed("😀a", "a", WhitespaceMode::None, Some(&bad), None),
+                raw("😀a", "a")
+            );
+        }
+        assert_eq!(raw(&"a".repeat(16385), "a")[0].new_bytes, 0..1);
+        assert_eq!(raw(&"a ".repeat(513), "a")[0].old_bytes, 0..1026);
+    }
+}
