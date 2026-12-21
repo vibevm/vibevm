@@ -257,32 +257,47 @@ fn monochrome_keytips_not_marks_are_reversed() {
 }
 
 #[test]
-fn blame_contrast_on_both_surfaces() {
-    let mut minimum = f64::INFINITY;
-    let mut count = 0;
+fn blame_age_separation_and_contrast() {
+    let mut pairs = 0;
+    let mut cells = 0;
     for name in PaletteName::ALL {
         for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
             let t = Theme::new(name, tier);
-            for surface in [t.page(), t.canvas()] {
-                let age = |i| t.blame_age_style(i, surface);
-                assert_eq!(age(0), age(1));
-                assert_eq!(age(255), age(5));
-                for style in (1..=5).map(age).chain([t.blame_uncommitted_style(surface)]) {
-                    assert!(!style.add_modifier.contains(Modifier::DIM));
-                    assert_eq!(surface.bg, style.bg);
-                    if tier == Tier::T0 {
-                        assert!(style.add_modifier.is_empty());
-                    }
-                    if tier >= Tier::T2 {
-                        let ratio = contrast_of(style);
-                        assert!(ratio >= 4.5, "{name:?} {tier:?} {style:?}: {ratio}");
-                        minimum = minimum.min(ratio);
-                        count += 1;
-                    }
+            let age = |i| t.blame_age_style(i, t.canvas());
+            assert_eq!(age(0), age(1));
+            assert_eq!(age(255), age(5));
+            let ages = [1, 2, 3, 4, 5].map(age);
+            let local = t.blame_uncommitted_style(t.canvas());
+            assert_eq!(local, t.blame_uncommitted_style(t.page()));
+            for i in 1..=5 {
+                assert_eq!(age(i), t.blame_age_style(i, t.page()));
+            }
+            for style in ages.into_iter().chain([local]) {
+                assert!(!style.add_modifier.contains(Modifier::DIM));
+                if tier == Tier::T0 {
+                    assert_eq!(style, Style::new());
+                }
+                if tier < Tier::T2 {
+                    assert_eq!(style.bg, None);
+                    continue;
+                }
+                assert_eq!(style.fg, ages[0].fg);
+                let ratio = contrast_of(style);
+                assert!(ratio >= 4.5, "{name:?} {tier:?} {style:?}: {ratio}");
+                cells += 1;
+            }
+            if tier >= Tier::T2 {
+                let bg = |style: Style| lab(rgb(style.bg));
+                for pair in ages.windows(2) {
+                    let distance = de00(bg(pair[0]), bg(pair[1]));
+                    assert!(distance >= 5., "{name:?} {tier:?} {pair:?}: {distance}");
+                    pairs += 1;
+                }
+                for style in ages {
+                    assert!(de00(bg(style), bg(local)) >= 5.);
                 }
             }
         }
     }
-    assert_eq!(count, 192);
-    assert!(minimum >= 4.61, "{minimum}");
+    assert_eq!((pairs, cells), (64, 96));
 }

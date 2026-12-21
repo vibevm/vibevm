@@ -307,45 +307,57 @@ fn muted_keytips_use_marker_contrast() {
     }
 }
 
+impl PaletteName {
+    // Newest to oldest. Tune indexed stops independently: nearest-color
+    // rounding can collapse neighboring ages on the xterm cube.
+    #[rustfmt::skip]
+    fn blame_age_bg(self) -> [Ink; 5] {
+        use PaletteName::*;
+        match self {
+            MisanthropicDark   => [Ink(0x306abd, 26), Ink(0x295590, 25), Ink(0x253f68, 24), Ink(0x212d43, 239), Ink(0x141413, 233)],
+            MisanthropicLight  => [Ink(0x77ace0, 75), Ink(0x99bfe6, 111), Ink(0xbad3eb, 153), Ink(0xdbe7f0, 189), Ink(0xfaf9f5, 231)],
+            RosePine           => [Ink(0x7554aa, 62), Ink(0x5a4386, 61), Ink(0x423367, 60), Ink(0x2d2546, 239), Ink(0x191724, 234)],
+            Mocha              => [Ink(0x306abd, 26), Ink(0x295590, 25), Ink(0x253f68, 24), Ink(0x212d43, 239), Ink(0x1e1e2e, 235)],
+            Macchiato          => [Ink(0x4865bc, 62), Ink(0x3d5298, 61), Ink(0x343f73, 60), Ink(0x2b3252, 239), Ink(0x24273a, 236)],
+            Frappe             => [Ink(0x406bc8, 62), Ink(0x3a59a1, 61), Ink(0x37487d, 60), Ink(0x333e60, 239), Ink(0x303446, 237)],
+            Latte              => [Ink(0x75abed, 75), Ink(0x95bef2, 111), Ink(0xb6d2f3, 153), Ink(0xd7e5f4, 189), Ink(0xeff1f5, 255)],
+            Midnight           => [Ink(0x1871cd, 26), Ink(0x1059bf, 25), Ink(0x0a41ac, 20), Ink(0x05269b, 19), Ink(0x000087, 18)],
+        }
+    }
+}
+
 impl Theme {
-    /// blame.age.1 through blame.age.5; age changes ink, never opacity.
-    pub(crate) fn blame_age_style(&self, bucket: u8, surface: Style) -> Style {
-        self.blame_style(bucket.clamp(1, 5), surface)
-    }
-    pub(crate) fn blame_uncommitted_style(&self, surface: Style) -> Style {
-        self.blame_style(6, surface)
-    }
-    fn blame_style(&self, role: u8, mut surface: Style) -> Style {
-        surface.add_modifier = Modifier::empty();
+    pub(crate) fn blame_age_style(&self, bucket: u8, _surface: Style) -> Style {
         match self.tier {
-            Tier::T0 => surface,
-            Tier::T1 => match role {
-                1 => surface.fg(Color::White).add_modifier(Modifier::BOLD),
-                6 => surface.fg(Color::Yellow).add_modifier(Modifier::BOLD),
-                _ => surface.fg(Color::Reset),
-            },
+            Tier::T0 => Style::new(),
+            Tier::T1 if bucket <= 1 => Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+            Tier::T1 => Style::new().fg(Color::Reset),
             Tier::T2 | Tier::T3 => {
-                let inks = if self.is_light() {
-                    [
-                        Ink(0x080808, 232),
-                        Ink(0x121212, 233),
-                        Ink(0x1c1c1c, 234),
-                        Ink(0x262626, 235),
-                        Ink(0x303030, 236),
-                        Ink(0x00005f, 17),
-                    ]
-                } else {
-                    [
-                        Ink(0xffffff, 231),
-                        Ink(0xeeeeee, 255),
-                        Ink(0xe4e4e4, 254),
-                        Ink(0xdadada, 253),
-                        Ink(0xd0d0d0, 252),
-                        Ink(0xffffaf, 229),
-                    ]
-                };
-                surface.fg(self.ink(inks[usize::from(role - 1)], Color::Reset))
+                self.blame_tint(self.name.blame_age_bg()[usize::from(bucket.clamp(1, 5) - 1)])
             }
         }
+    }
+
+    pub(crate) fn blame_uncommitted_style(&self, _surface: Style) -> Style {
+        match self.tier {
+            Tier::T0 => Style::new(),
+            Tier::T1 => Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            Tier::T2 | Tier::T3 => self.blame_tint(if self.is_light() {
+                Ink(0xffdfab, 223)
+            } else {
+                Ink(0x674121, 58)
+            }),
+        }
+    }
+
+    fn blame_tint(&self, bg: Ink) -> Style {
+        let fg = if self.is_light() {
+            Ink(0x080808, 232)
+        } else {
+            Ink(0xffffff, 231)
+        };
+        Style::new()
+            .fg(self.ink(fg, Color::Reset))
+            .bg(self.ink(bg, Color::Reset))
     }
 }
