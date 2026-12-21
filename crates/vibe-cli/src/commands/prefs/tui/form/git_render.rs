@@ -106,15 +106,31 @@ fn rows(form: &Form, l: UiLang, width: usize) -> Vec<Row> {
                 );
             }
         } else if let Some(b) = v.as_bool() {
-            push(
-                i,
-                Some(0),
-                format!(
-                    "  [{}] {}",
-                    if b { "x" } else { " " },
-                    l.tr("User", "У вас")
+            let action = match i {
+                1 => l.tr("commit hunk immediately", "сразу коммитит кусок"),
+                3 => l.tr("run hooks", "запускать"),
+                4 => l.tr(
+                    "delete when inactive",
+                    "удалять, когда перестаёт быть активным",
                 ),
-            );
+                _ => unreachable!(),
+            };
+            let storage = l.tr("stored: user", "хранится: у вас");
+            let check = format!("  [{}] {action}", if b { "x" } else { " " });
+            let gap = width
+                .min(76)
+                .saturating_sub(check.width() + storage.width());
+            if gap >= 2 {
+                push(i, Some(0), format!("{check}{}{storage}", " ".repeat(gap)));
+            } else {
+                for line in crate::commands::tree::tui::ui::system::wrap::wrap_text(
+                    &check,
+                    width.min(76).max(1),
+                ) {
+                    push(i, Some(0), line);
+                }
+                push(i, None, format!("      {storage}"));
+            }
         } else {
             push(
                 i,

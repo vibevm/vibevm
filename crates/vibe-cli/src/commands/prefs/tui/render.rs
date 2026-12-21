@@ -140,6 +140,20 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
         return;
     }
 
+    if app.form_focused
+        && app.open_page.as_deref() == Some(super::settings::git::ID)
+        && let Some(index) = app
+            .rows
+            .iter()
+            .position(|row| row.id == super::settings::git::ID)
+    {
+        app.table.select(Some(index));
+        let offset = app
+            .table
+            .row_offset()
+            .clamp((index + 1).saturating_sub(inner.height as usize), index);
+        app.table.set_row_offset(offset);
+    }
     let rows = build_rows(app, inner.width);
     let table = Table::default()
         .rows(rows)
@@ -191,7 +205,15 @@ fn build_rows(app: &PrefsApp, width: u16) -> Vec<Row<'static>> {
 /// themed titled panel frames the per-type edit form (built in
 /// [`PrefsApp::open_selected`]); when none, a hint nudges the user to open one.
 fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
-    let inner = Panel::paint(area, &open_title(app), app.form_focused, &app.theme, buf);
+    let mut title = open_title(app);
+    if let Some(repo) = app.form.as_ref().and_then(|form| form.git_repo_name()) {
+        title = truncate_tail(
+            &format!("{title} · {repo}"),
+            usize::from(area.width.saturating_sub(6).min(76)),
+            app.theme.tier(),
+        );
+    }
+    let inner = Panel::paint(area, &title, app.form_focused, &app.theme, buf);
     if inner.width == 0 || inner.height == 0 {
         return;
     }

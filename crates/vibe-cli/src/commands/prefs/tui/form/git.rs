@@ -128,6 +128,12 @@ impl Form {
             self.refresh_git();
         }
     }
+    pub(in crate::commands::prefs::tui) fn git_repo_name(&self) -> Option<String> {
+        self.git
+            .as_ref()?
+            .repo_name()
+            .map(|name| name.replace(char::is_control, " "))
+    }
     pub(crate) fn saved_git_mode(&self) -> Option<&str> {
         self.git.as_ref()?;
         self.fields.first()?.baseline.as_str()

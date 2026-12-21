@@ -14,16 +14,13 @@ pub(crate) const KEYS: [&str; 5] = [
 pub(crate) fn label(i: usize, l: UiLang) -> &'static str {
     match i {
         0 => l.tr("Prepare commit", "Как готовить коммит"),
-        1 => l.tr("Accept: commit hunk now", "Принять: сразу коммитить кусок"),
+        1 => l.tr("Accept on hunk", "«Принять» на куске"),
         2 => l.tr(
             "Accept-now message template",
             "Шаблон сообщения «Принять сразу»",
         ),
-        3 => l.tr("Run hooks on accept-now", "Хуки при «Принять сразу»"),
-        4 => l.tr(
-            "Delete empty inactive changelist",
-            "Удалять пустой неактивный список",
-        ),
+        3 => l.tr("Hooks on immediate accept", "Хуки при «Принять сразу»"),
+        4 => l.tr("Empty changelist", "Пустой список изменений"),
         _ => unreachable!(),
     }
 }

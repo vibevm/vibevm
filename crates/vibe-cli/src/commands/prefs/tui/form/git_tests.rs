@@ -131,3 +131,46 @@ fn git_rows_fit_both_locales_and_mono_at_narrow_widths() {
         }
     }
 }
+
+#[test]
+fn git_page_scrolls_into_view_and_names_actions_and_repository() {
+    let (_tmp, mut app, _) = fixture();
+    let area = Rect::new(0, 0, 80, 24);
+    for l in [UiLang::Ru, UiLang::En] {
+        app.lang = l;
+        app.table.set_row_offset(0);
+        let mut buf = Buffer::empty(area);
+        crate::commands::prefs::tui::render::draw_with_hits(
+            area,
+            &mut buf,
+            &mut app,
+            &mut Default::default(),
+        );
+        let pane = |xs: std::ops::Range<u16>| {
+            (0..24)
+                .map(|y| xs.clone().map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let left = pane(0..26);
+        assert!(left.contains("Git"), "{left}");
+        let right = pane(26..80);
+        for expected in [
+            "Git · 界",
+            l.tr("[ ] commit hunk immediately", "[ ] сразу коммитит кусок"),
+            l.tr("[x] run hooks", "[x] запускать"),
+            l.tr(
+                "[x] delete when inactive",
+                "[x] удалять, когда перестаёт быть активным",
+            ),
+        ] {
+            assert!(right.contains(expected), "missing {expected}: {right}");
+        }
+        assert_eq!(
+            right
+                .matches(l.tr("stored: user", "хранится: у вас"))
+                .count(),
+            3
+        );
+    }
+}
