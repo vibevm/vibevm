@@ -382,8 +382,8 @@ fn git_app(root: &Path, screen: Screen, term: &mut MeasuredTerminal) -> Workspac
         app.log.load_sync_for_test(root);
     }
     if screen == Screen::Branches {
-        app.active = Screen::Log;
-        measure_event_and_frame(term, &alt('6'), &mut app);
+        app.active = Screen::Worktrees;
+        measure_event_and_frame(term, &alt(Screen::Branches.digit()), &mut app);
         wait(|| {
             app.branches.poll();
             !app.branches.is_loading()
@@ -440,11 +440,11 @@ fn git_screens(report: &mut Report, root: &Path) {
         measure_frame(&mut term, &mut app);
         measure_event_and_frame(&mut term, &key(K::Char('a')), &mut app)
     });
-    for (from, to, digit, before) in [
-        (Screen::Files, Screen::Commit, '3', "0.203/0.224"),
-        (Screen::Commit, Screen::Log, '4', "0.281/0.338"),
-        (Screen::Log, Screen::Branches, '6', "248.865/249.879"),
-        (Screen::Branches, Screen::Files, '2', "0.286/0.348"),
+    for (from, to, before) in [
+        (Screen::Files, Screen::Commit, "0.203/0.224"),
+        (Screen::Commit, Screen::Log, "0.281/0.338"),
+        (Screen::Worktrees, Screen::Branches, "248.865/249.879"),
+        (Screen::Branches, Screen::Files, "0.286/0.348"),
     ] {
         point(
             report,
@@ -453,7 +453,7 @@ fn git_screens(report: &mut Report, root: &Path) {
             Tab(from, to),
             || {
                 let mut app = git_app(root, from, &mut term);
-                let m = measure_event_and_frame(&mut term, &alt(digit), &mut app);
+                let m = measure_event_and_frame(&mut term, &alt(to.digit()), &mut app);
                 assert_eq!(app.active, to);
                 if to == Screen::Branches {
                     assert!(app.branches.is_loading());
