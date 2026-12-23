@@ -22,3 +22,4 @@ pub mod sets;
 
 pub mod state_api;
 pub mod term;
+pub mod daemon;
