@@ -3,13 +3,15 @@ use super::copy::Selection;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
 };
 use ratatui_crossterm::crossterm::event::{
     KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
 };
 use serde::{Deserialize, Serialize};
-use vibe_agents::term::{Color as Ink, Terminal, input::Key};
+#[cfg(test)]
+use vibe_agents::term::Color as Ink;
+use vibe_agents::term::{Terminal, input::Key};
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Appearance {
     pub inactive_dim: bool,
@@ -42,13 +44,9 @@ pub struct Display {
     pub selection: Option<Selection>,
     pub scroll: usize,
 }
-fn color(c: Ink) -> Color {
-    match c {
-        Ink::Default => Color::Reset,
-        Ink::Indexed(n) => Color::Indexed(n),
-        Ink::Rgb(r, g, b) => Color::Rgb(r, g, b),
-    }
-}
+use crate::commands::tree::tui::snapshot::{
+    TERMINAL_DIM, TERMINAL_IMAGE, TERMINAL_NOTICE, terminal_ink,
+};
 impl Display {
     pub fn draw(
         &self,
@@ -91,7 +89,7 @@ impl Display {
                 r.y,
                 text,
                 r.width as usize,
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(TERMINAL_NOTICE),
             );
             r.y += 1;
             r.height -= 1;
@@ -110,20 +108,11 @@ impl Display {
                     continue;
                 }
                 let s = c.style;
-                let mut fg = color(s.fg);
-                if s.bold
-                    && appearance.bright == Some(true)
-                    && let Color::Indexed(n @ 0..=7) = fg
-                {
-                    fg = Color::Indexed(n + 8)
-                }
-                let mut style = Style::default().fg(fg).bg(color(s.bg));
+                let fg = terminal_ink(s.fg, s.bold && appearance.bright == Some(true));
+                let mut style = Style::default().fg(fg).bg(terminal_ink(s.bg, false));
                 for (flag, on) in [
                     (Modifier::BOLD, s.bold),
-                    (
-                        Modifier::DIM,
-                        s.dim || (!focused && appearance.inactive_dim),
-                    ),
+                    (TERMINAL_DIM, s.dim || (!focused && appearance.inactive_dim)),
                     (Modifier::ITALIC, s.italic),
                     (Modifier::UNDERLINED, s.underline),
                     (Modifier::CROSSED_OUT, s.strike),
@@ -184,7 +173,7 @@ impl Display {
                     r.y + y,
                     label,
                     (r.width - x) as usize,
-                    Style::default().fg(Color::Cyan),
+                    Style::default().fg(TERMINAL_IMAGE),
                 );
             }
         }
@@ -273,9 +262,9 @@ fn render_and_encode() {
     let r = Rect::new(1, 2, 40, 8);
     let mut b = Buffer::empty(r);
     Display::default().draw(&t, &mut b, r, &Appearance::default(), false, false, false);
-    assert_eq!(b[(1, 2)].fg, Color::Rgb(1, 2, 3));
-    assert_eq!(b[(3, 2)].fg, Color::Indexed(123));
-    assert!(b[(3, 2)].modifier.contains(Modifier::DIM));
+    assert_eq!(b[(1, 2)].fg, terminal_ink(Ink::Rgb(1, 2, 3), false));
+    assert_eq!(b[(3, 2)].fg, terminal_ink(Ink::Indexed(123), false));
+    assert!(b[(3, 2)].modifier.contains(TERMINAL_DIM));
     assert_eq!(encode(&t, KeyEvent::new(K::Left, M::ALT)), "\x1b[1;3D");
     assert_eq!(encode(&t, KeyEvent::new(K::F(8), M::NONE)), "\x1b[19~")
 }

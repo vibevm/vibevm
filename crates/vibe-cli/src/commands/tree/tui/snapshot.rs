@@ -305,3 +305,18 @@ mod tests {
         }
     }
 }
+
+/// Decode the guest terminal palette without projecting it through the outer UI theme.
+pub(crate) fn terminal_ink(ink: vibe_agents::term::Color, bright: bool) -> Color {
+    use vibe_agents::term::Color as Ink;
+    match ink {
+        Ink::Default => Color::Reset,
+        Ink::Indexed(i @ 0..=7) if bright => Color::Indexed(i + 8),
+        Ink::Indexed(i) => Color::Indexed(i),
+        Ink::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
+}
+pub(crate) const TERMINAL_DIM: Modifier = Modifier::DIM;
+
+pub(crate) const TERMINAL_NOTICE: Color = Color::Yellow;
+pub(crate) const TERMINAL_IMAGE: Color = Color::Cyan;

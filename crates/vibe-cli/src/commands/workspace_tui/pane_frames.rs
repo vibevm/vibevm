@@ -252,11 +252,13 @@ fn pane_replay_frames() -> Result<()> {
                 );
                 save("ctrl-click-link-editor", &mut editor)?;
                 let profile = tempfile::tempdir()?;
-                let mut p = Profile::open(profile.path(), "local")?;
+                let dir = profile.path().join("profile");
+                let mut p = Profile::open(&dir, "local")?;
+                p.commit(0, [("ui".into(), Some("1".into()))].into())?;
                 p.rotate(1700000000)?;
                 drop(p);
-                std::fs::write(profile.path().join("profile.db"), b"broken")?;
-                let Err(Error::Recovery(plan)) = Profile::open(profile.path(), "local") else {
+                std::fs::write(dir.join("profile.db"), b"broken")?;
+                let Err(Error::Recovery(plan)) = Profile::open(&dir, "local") else {
                     panic!("expected recovery")
                 };
                 a.roster.pult.stage.recovery = Some(Recovery::new(plan));
