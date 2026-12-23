@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Binding, Key, Keymap, format_chord};
 use crate::{ActionAddr, ActionScope, Registry};
 
@@ -67,5 +68,20 @@ impl Keymap {
                 })
             })
             .collect()
+    }
+}
+
+impl Keymap {
+    /// Resolve a contextual override without swallowing an ineligible global fallback.
+    pub fn scoped_stroke(
+        &self,
+        key: Key,
+        group: &str,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Option<ActionAddr> {
+        match self.resolve(&[key], |a| a.group() == group && eligible(a.name())) {
+            super::Match::Found(a, _) => Some(a),
+            _ => None,
+        }
     }
 }

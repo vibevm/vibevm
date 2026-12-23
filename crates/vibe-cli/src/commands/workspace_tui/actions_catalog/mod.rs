@@ -7,6 +7,7 @@ use vibe_actions::{
     parse_chord,
 };
 mod scopes;
+mod stage;
 pub use scopes::*;
 mod context;
 mod dispatch;
@@ -94,6 +95,7 @@ impl WorkspaceActionBundle {
             "Коммит: изменения индекса",
         );
         global::register(&mut b);
+        stage::register(&mut b);
         source::register(&mut b);
         files::register(&mut b);
         editor_shell::register(&mut b);
@@ -122,7 +124,8 @@ impl WorkspaceActionBundle {
             ("vibe.files", _) if keys.starts_with("Ctrl+X ") => BindingPolicy::ReadOnly,
             _ if matches!(
                 scope.id,
-                "files"
+                "agents"
+                    | "files"
                     | "commit"
                     | "commit.staging"
                     | "commit.diff.staging"
