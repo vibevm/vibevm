@@ -7,7 +7,12 @@ use std::{
     io,
     sync::{Arc, Mutex},
 };
+pub mod admission;
+pub mod service;
 pub trait Session: Send {
+    fn foreground(&self) -> io::Result<Option<String>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     fn write(&mut self, data: &[u8]) -> io::Result<usize>;
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()>;
     fn exited(&mut self) -> io::Result<bool>;

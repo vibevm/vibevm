@@ -202,6 +202,9 @@ impl Pty {
     }
 }
 impl Session for Pty {
+    fn foreground(&self) -> io::Result<Option<String>> {
+        Pty::foreground(self)
+    }
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.master.write(data)
     }
