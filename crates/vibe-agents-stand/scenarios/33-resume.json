@@ -1,0 +1,10 @@
+{
+  "slug": "resume",
+  "expected": "WI",
+  "seed": 33,
+  "steps": [
+    {
+      "op": "recall"
+    }
+  ]
+}

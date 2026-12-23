@@ -1,0 +1,19 @@
+{
+  "slug": "subagent",
+  "expected": "WI",
+  "seed": 20,
+  "steps": [
+    {
+      "op": "call",
+      "action": "spawn-subagent",
+      "args": {
+        "description": "Check",
+        "prompt": "[[stand:plain]] Reply OK."
+      }
+    },
+    {
+      "op": "text",
+      "text": "Child finished."
+    }
+  ]
+}

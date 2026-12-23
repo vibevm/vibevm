@@ -1,0 +1,22 @@
+{
+  "slug": "rate-limit",
+  "expected": "WI",
+  "seed": 22,
+  "steps": [
+    {
+      "op": "error",
+      "codes": [
+        429
+      ],
+      "message": "Retry later",
+      "headers": {
+        "Retry-After": "5"
+      },
+      "recover": true
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

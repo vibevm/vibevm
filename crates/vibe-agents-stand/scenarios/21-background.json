@@ -1,0 +1,19 @@
+{
+  "slug": "background",
+  "expected": "WI",
+  "seed": 21,
+  "steps": [
+    {
+      "op": "call",
+      "action": "background-command",
+      "args": {
+        "command": "sleep 2; printf done",
+        "run_in_background": true
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

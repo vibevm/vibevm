@@ -1,0 +1,38 @@
+{
+  "slug": "ask-user",
+  "expected": "WAWI",
+  "seed": 8,
+  "steps": [
+    {
+      "op": "call",
+      "action": "ask-user",
+      "args": {
+        "questions": [
+          {
+            "header": "Color",
+            "question": "Choose a color",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Red",
+                "description": "Use Red"
+              },
+              {
+                "label": "Blue",
+                "description": "Use Blue"
+              }
+            ]
+          }
+        ]
+      },
+      "branches": {
+        "answer": "You chose {answer}",
+        "denied": "Skipped."
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

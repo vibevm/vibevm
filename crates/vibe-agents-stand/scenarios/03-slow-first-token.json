@@ -1,0 +1,15 @@
+{
+  "slug": "slow-first-token",
+  "expected": "WI",
+  "seed": 3,
+  "steps": [
+    {
+      "op": "think",
+      "seconds": 45
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

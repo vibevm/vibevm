@@ -1,0 +1,14 @@
+{
+  "slug": "auth-fail",
+  "expected": "WF",
+  "seed": 24,
+  "steps": [
+    {
+      "op": "error",
+      "codes": [
+        401
+      ],
+      "message": "Login required"
+    }
+  ]
+}

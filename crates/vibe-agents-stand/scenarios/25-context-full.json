@@ -1,0 +1,14 @@
+{
+  "slug": "context-full",
+  "expected": "WF",
+  "seed": 25,
+  "steps": [
+    {
+      "op": "error",
+      "codes": [
+        400
+      ],
+      "message": "Maximum context length exceeded"
+    }
+  ]
+}

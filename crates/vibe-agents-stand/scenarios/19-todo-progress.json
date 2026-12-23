@@ -1,0 +1,37 @@
+{
+  "slug": "todo-progress",
+  "expected": "WI",
+  "seed": 19,
+  "steps": [
+    {
+      "op": "call",
+      "action": "update-plan",
+      "args": {
+        "todos": [
+          {
+            "content": "Check fixture",
+            "activeForm": "Checking fixture",
+            "status": "in_progress"
+          }
+        ]
+      }
+    },
+    {
+      "op": "call",
+      "action": "update-plan",
+      "args": {
+        "todos": [
+          {
+            "content": "Check fixture",
+            "activeForm": "Checking fixture",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "slug": "echo",
+  "expected": "WI",
+  "seed": 35,
+  "steps": [
+    {
+      "op": "echo"
+    }
+  ]
+}

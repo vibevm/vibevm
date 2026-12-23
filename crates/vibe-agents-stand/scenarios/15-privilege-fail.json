@@ -1,0 +1,18 @@
+{
+  "slug": "privilege-fail",
+  "expected": "WI",
+  "seed": 15,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "mkdir -p restricted && chmod 000 restricted && touch restricted/test; chmod 700 restricted"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Check the permission failure."
+    }
+  ]
+}

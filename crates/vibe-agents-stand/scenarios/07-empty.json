@@ -1,0 +1,11 @@
+{
+  "slug": "empty",
+  "expected": "WI",
+  "seed": 7,
+  "steps": [
+    {
+      "op": "text",
+      "text": " "
+    }
+  ]
+}

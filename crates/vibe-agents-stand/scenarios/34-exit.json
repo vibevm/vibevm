@@ -1,0 +1,11 @@
+{
+  "slug": "exit",
+  "expected": "WE",
+  "seed": 34,
+  "steps": [
+    {
+      "op": "text",
+      "text": "Goodbye."
+    }
+  ]
+}

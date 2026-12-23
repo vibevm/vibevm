@@ -1,0 +1,15 @@
+{
+  "slug": "stall",
+  "expected": "WU",
+  "seed": 27,
+  "steps": [
+    {
+      "op": "stall",
+      "seconds": 600
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

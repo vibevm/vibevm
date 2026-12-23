@@ -1,0 +1,15 @@
+{
+  "slug": "max-tokens",
+  "expected": "WI",
+  "seed": 29,
+  "steps": [
+    {
+      "op": "text",
+      "text": "The next step is"
+    },
+    {
+      "op": "stop",
+      "reason": "max_tokens"
+    }
+  ]
+}

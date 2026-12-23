@@ -1,0 +1,18 @@
+{
+  "slug": "mcp-call",
+  "expected": "WI",
+  "seed": 36,
+  "steps": [
+    {
+      "op": "call",
+      "action": "mcp-tool:mail",
+      "args": {
+        "message": "stand"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}
