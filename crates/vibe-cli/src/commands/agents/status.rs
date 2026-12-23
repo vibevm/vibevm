@@ -9,7 +9,7 @@ use vibe_agents::{
     status::store::Store,
 };
 
-pub(super) struct State {
+pub(crate) struct State {
     pub engine: StatusEngine,
     pub store: Store,
     pub marks: ActivityMarksStore,

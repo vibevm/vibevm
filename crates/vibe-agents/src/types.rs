@@ -20,7 +20,7 @@ pub enum $id {$($v),*}
 values! {
 BaseState{Working,Blocked,Waiting,Done}
 AskKind{Question,Permission,Input}
-TurnOutcome{Success,Failure,Interruption}
+TurnOutcome{Success,Failure,Interruption,Refusal,OutputLimit,UsageLimit}
 AttentionState{Asking,Failed,Review,Working,Unknown,Idle,Exited}
 RailGroup{WaitingForYou,ReadyForReview,Working,Finished}
 SignalSource{ManagedHook,Osc7501,CorrelatedNotify,Osc9Hint,ScreenHint,ProcessActivity,ProcessExit}
@@ -247,6 +247,21 @@ impl AgentStatusRecord {
             Failed if self.outcome == Some(TurnOutcome::Interruption) => {
                 ("прерван", "interrupted", '×', G::WaitingForYou)
             }
+            Failed if self.outcome == Some(TurnOutcome::Refusal) => {
+                ("отказ модели", "model refusal", '×', G::WaitingForYou)
+            }
+            Failed if self.outcome == Some(TurnOutcome::OutputLimit) => (
+                "упёрся в лимит ответа",
+                "hit output limit",
+                '×',
+                G::WaitingForYou,
+            ),
+            Failed if self.outcome == Some(TurnOutcome::UsageLimit) => (
+                "лимит аккаунта",
+                "account usage limit",
+                '×',
+                G::WaitingForYou,
+            ),
             Failed => ("упал", "failed", '×', G::WaitingForYou),
             Review => (
                 "готов к проверке",

@@ -46,7 +46,13 @@ pub fn derive_attention(r: &AgentStatusRecord) -> AttentionState {
         Blocked | Waiting => A::Asking,
         Working => A::Working,
         Done => match r.outcome {
-            Some(TurnOutcome::Failure | TurnOutcome::Interruption) => A::Failed,
+            Some(
+                TurnOutcome::Failure
+                | TurnOutcome::Interruption
+                | TurnOutcome::Refusal
+                | TurnOutcome::OutputLimit
+                | TurnOutcome::UsageLimit,
+            ) => A::Failed,
             Some(TurnOutcome::Success) if r.unseen || r.changed_files && !r.checked => A::Review,
             _ => A::Idle,
         },

@@ -4,12 +4,18 @@ use serde_json::{Value, json};
 use vibe_mcp::{McpTool, ServerContext, ToolAnnotations, ToolDescriptor, ToolError, ToolOutput};
 
 enum Tool {
+    Sets,
+    Preflight,
+    Ls,
     Status,
     Hooks,
     Mark,
 }
 pub(crate) fn tools() -> Vec<Box<dyn McpTool>> {
     vec![
+        Box::new(Tool::Sets),
+        Box::new(Tool::Preflight),
+        Box::new(Tool::Ls),
         Box::new(Tool::Status),
         Box::new(Tool::Hooks),
         Box::new(Tool::Mark),
@@ -18,6 +24,12 @@ pub(crate) fn tools() -> Vec<Box<dyn McpTool>> {
 impl McpTool for Tool {
     fn descriptor(&self) -> ToolDescriptor {
         let (name, description) = match self {
+            Self::Sets => (
+                "vibe_agents_sets",
+                "List named sets and host-qualified members",
+            ),
+            Self::Preflight => ("vibe_agents_preflight", "Read local readiness checks"),
+            Self::Ls => ("vibe_agents_ls", "List local providers and launch options"),
             Self::Status => (
                 "vibe_agents_status",
                 "Read session status, attention labels, badges and inbox event IDs",
@@ -58,6 +70,11 @@ impl McpTool for Tool {
             return Err(ToolError::InvalidArguments("expected no parameters".into()));
         }
         let result = match self {
+            Self::Sets => super::set_cmd::list(),
+            Self::Ls => super::ls_cmd::run(),
+            Self::Preflight => {
+                super::preflight_cmd::run(super::preflight_cmd::Options { refresh: false })
+            }
             Self::Status => super::status::read(),
             Self::Hooks => super::hooks::status(),
             Self::Mark => {
