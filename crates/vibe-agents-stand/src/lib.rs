@@ -315,7 +315,14 @@ fn play(s: &Scenario, t: &Turn, req: &V, cli: &str, attempt: usize) -> Reply {
                 }
                 match resolve(action, req, cli) {
                     Ok(n) => {
-                        let a = arguments(&n, args.clone());
+                        let mut a = arguments(&n, args.clone());
+                        if n == "exec_command"
+                            && (s.slug.starts_with("permission-") && s.slug != "permission-auto"
+                                || s.slug == "interrupt-in-prompt")
+                        {
+                            a["sandbox_permissions"] = json!("require_escalated");
+                            a["justification"] = json!("Allow the fixture write?");
+                        }
                         r.tool = Some((n, a, *invalid));
                         r.stop = "tool_use".into()
                     }
@@ -330,3 +337,6 @@ fn play(s: &Scenario, t: &Turn, req: &V, cli: &str, attempt: usize) -> Reply {
     }
     r
 }
+
+#[cfg(target_os = "linux")]
+pub mod pty_driver;

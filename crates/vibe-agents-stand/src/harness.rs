@@ -89,7 +89,7 @@ impl Sandbox {
         cmd.env(self.key(), stand.token());
         self.spawn(cmd)
     }
-    fn key(&self) -> &'static str {
+    pub(crate) fn key(&self) -> &'static str {
         if self.provider == Tier1Agent::Claude {
             "ANTHROPIC_AUTH_TOKEN"
         } else {
@@ -98,16 +98,9 @@ impl Sandbox {
     }
     /// Only the owner-selected launcher defines the destination. Never execute it.
     pub fn live(&self, exe: &Path, real_home: &Path, prompt: &str) -> io::Result<Run<'_>> {
-        let script = fs::read_to_string(real_home.join("opt/bin/claude-codex.sh"))?;
-        let re = regex::Regex::new(
-            r#"(?m)^export ANTHROPIC_BASE_URL=['"](https://[a-zA-Z0-9.:-]+)['"]\s*$"#,
-        )
-        .unwrap();
-        let captures = re
-            .captures(&script)
-            .ok_or_else(|| io::Error::other("missing proxy origin"))?;
-        let mut cmd = self.configure(exe, &captures[1], "gpt-6-luna", prompt)?;
-        cmd.env("NO_PROXY", &captures[1][8..]);
+        let url = origin(real_home)?;
+        let mut cmd = self.configure(exe, &url, "gpt-6-luna", prompt)?;
+        cmd.env("NO_PROXY", &url[8..]);
         let credential = fs::read_to_string(real_home.join(".vibe/codex.api.token"))?;
         if credential.trim().is_empty() {
             return Err(io::Error::other("empty credential"));
@@ -115,7 +108,13 @@ impl Sandbox {
         cmd.env(self.key(), credential.trim());
         self.spawn(cmd)
     }
-    fn configure(&self, exe: &Path, url: &str, model: &str, prompt: &str) -> io::Result<Command> {
+    pub(crate) fn configure(
+        &self,
+        exe: &Path,
+        url: &str,
+        model: &str,
+        prompt: &str,
+    ) -> io::Result<Command> {
         use Tier1Agent::*;
         let mut c = self.command(exe);
         let api = format!("{url}/v1");
@@ -195,7 +194,7 @@ impl Sandbox {
         }
         Ok(c)
     }
-    fn spawn(&self, mut c: Command) -> io::Result<Run<'_>> {
+    pub(crate) fn spawn(&self, mut c: Command) -> io::Result<Run<'_>> {
         Ok(Run {
             child: c.spawn()?,
             _sandbox: self,
@@ -321,4 +320,16 @@ pub fn snapshot(home: &Path) -> io::Result<Snapshot> {
         }
     }
     Ok(out)
+}
+
+pub(crate) fn origin(real_home: &Path) -> io::Result<String> {
+    let script = fs::read_to_string(real_home.join("opt/bin/claude-codex.sh"))?;
+    let re = regex::Regex::new(
+        r#"(?m)^export ANTHROPIC_BASE_URL=['"](https://[a-zA-Z0-9.:-]+)['"]\s*$"#,
+    )
+    .unwrap();
+    let captures = re
+        .captures(&script)
+        .ok_or_else(|| io::Error::other("missing proxy origin"))?;
+    Ok(captures[1].into())
 }
