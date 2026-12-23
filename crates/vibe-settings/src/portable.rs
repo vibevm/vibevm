@@ -309,5 +309,58 @@ impl LayerFile {
         Ok(self.status != last)
     }
 }
+/// Register the portable namespace in the ordinary three-layer resolver.
+pub fn register(schema: &mut crate::schema::Schema) -> Result<(), crate::schema::SchemaError> {
+    use crate::schema::{KeyMeta, KeyType, Scope};
+    for (key, value) in defaults() {
+        let kind = match value {
+            Value::Boolean(_) => KeyType::Bool,
+            Value::Integer(_) => KeyType::Int,
+            Value::Array(_) => KeyType::Array,
+            _ => KeyType::String,
+        };
+        schema.register(
+            KeyMeta::new(
+                format!("agents.{key}"),
+                kind,
+                Scope::User,
+                format!("Portable terminal preference: {key}"),
+            )?
+            .with_default(value),
+        )?;
+    }
+    Ok(())
+}
+/// Poll the parent as well as the leaf, so atomic replacement and deletion are visible.
+/// Dropping the stop sender terminates the watcher. No process-global paths are read.
+pub fn watch(
+    mut layer: LayerFile,
+    mut changed: impl FnMut(&LayerFile) + Send + 'static,
+) -> (
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<io::Result<()>>,
+) {
+    use std::sync::mpsc;
+    let (stop, rx) = mpsc::channel();
+    let join = std::thread::spawn(move || {
+        changed(&layer);
+        while matches!(
+            rx.recv_timeout(std::time::Duration::from_millis(250)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ) {
+            let stamp = layer
+                .status
+                .path
+                .parent()
+                .and_then(|p| p.metadata().ok()?.modified().ok());
+            let parent_changed = stamp != layer.dir_stamp;
+            if layer.poll()? || parent_changed {
+                changed(&layer)
+            }
+        }
+        Ok(())
+    });
+    (stop, join)
+}
 #[cfg(test)]
 mod tests;
