@@ -1,0 +1,23 @@
+[package]
+name = "vibe-agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Agent status, terminal observations and process execution contracts"
+
+[dependencies]
+base64.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specmark.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.30.1", features = ["signal"] }

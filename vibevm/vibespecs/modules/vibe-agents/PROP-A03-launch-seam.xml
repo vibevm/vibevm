@@ -1,0 +1,3 @@
+<proposal id="PROP-A03">
+<section id="executor">R-SEAM: launch and probe through ProcessExecutor only. Specify host, argv, sanitized environment, working directory, stdio and launch token. Only explicit argument or stdin prompts are allowed. The returned handle owns streams, liveness, exit, resize and termination. Local execution must reject unsupported targets and PTY geometry rather than silently substitute pipes.</section>
+</proposal>

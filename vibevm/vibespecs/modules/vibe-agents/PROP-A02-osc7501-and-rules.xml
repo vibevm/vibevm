@@ -1,0 +1,4 @@
+<proposal id="PROP-A02">
+<section id="wire">Observe OSC 7501 passively, never reply or process replay. Limit frames to 4096 bytes and records to 256. Reject malformed identifiers and unsafe text. Retire live children at prompt boundaries and expire child holds after 30 minutes. Facets are live only.</section>
+<section id="rules">Resolve bundled rules then user then repository .vibe/agents/rules overlays by identifier. Validate bounded files atomically. No polling. Evaluate visible tail anchors in order and rules by stable descending priority. Holds prevent premature idle. Evidence is advisory only.</section>
+</proposal>
