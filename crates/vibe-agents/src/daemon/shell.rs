@@ -174,15 +174,13 @@ fn rc_preserved() {
         let exe = Path::new(bin);
         let mut cmd = prepare(shell, exe, home, &state, "tree", None).unwrap();
         if exe.exists() {
-            let out = cmd
-                .current_dir(home)
-                .args([
-                    "-c",
-                    r#"test "$CHAINED" = yes && test "$HISTFILE" = "$VIBE_HISTORY""#,
-                ])
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{out:?}")
+            cmd.current_dir(home).args([
+                "-c",
+                r#"test "$CHAINED" = yes && test "$HISTFILE" = "$VIBE_HISTORY""#,
+            ]);
+            let mut pty = super::unix::Pty::spawn(cmd, 80, 24, 200).unwrap();
+            let status = pty.wait().unwrap();
+            assert!(status.success(), "{status:?}")
         }
         assert_eq!(std::fs::read(p).unwrap(), body)
     }
