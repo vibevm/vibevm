@@ -80,13 +80,18 @@ impl ConsentModal {
             );
             lines.push(batch.notice.clone());
             for r in &batch.results {
-                lines.push(format!(
-                    "{} {} {}: {}",
-                    r.provider.slug(),
-                    r.config_path.display(),
-                    r.state,
-                    r.detail
-                ))
+                let state = match r.state {
+                    "skipped" => p.tr("skipped", "пропущено"),
+                    "error" => p.tr("error", "ошибка"),
+                    "installed" => p.tr("installed", "установлено"),
+                    other => other,
+                };
+                let mut line = format!("{} {} {state}", r.provider.slug(), r.config_path.display());
+                if !r.detail.trim().is_empty() {
+                    line.push_str(": ");
+                    line.push_str(&r.detail);
+                }
+                lines.push(line)
             }
             if failed {
                 p.tr("R Retry   Esc Dismiss", "R Повторить   Esc Закрыть")

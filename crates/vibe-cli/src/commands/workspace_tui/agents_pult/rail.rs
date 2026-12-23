@@ -146,23 +146,29 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 let secs = s.now_ms.saturating_sub(r.state_started_ms) / 1000;
                 let cli = r.owner.provider.map_or("", Tier1Agent::slug);
                 let mark = if r.unseen { p.glyph("*", "●") } else { "" };
-                let suffix = if r.attention_state == AttentionState::Failed {
+                let failed = r.attention_state == AttentionState::Failed;
+                let suffix = if failed && !wide {
                     state
+                } else if cli.eq_ignore_ascii_case(name) {
+                    ""
                 } else {
                     cli
                 };
-                text = format!(
-                    "{glyph}{mark} {text} {suffix} {}:{:02}",
-                    secs / 60,
-                    secs % 60
-                );
-                detail = d
-                    .interactive_prompt
-                    .as_ref()
-                    .or(d.last_assistant_message.as_ref())
-                    .or(d.prompt.as_ref())
-                    .map_or(state, String::as_str)
-                    .to_owned();
+                if !suffix.is_empty() {
+                    text.push(' ');
+                    text.push_str(suffix);
+                }
+                text = format!("{glyph}{mark} {text} {}:{:02}", secs / 60, secs % 60);
+                detail = if failed {
+                    state.to_owned()
+                } else {
+                    d.interactive_prompt
+                        .as_ref()
+                        .or(d.last_assistant_message.as_ref())
+                        .or(d.prompt.as_ref())
+                        .map_or(state, String::as_str)
+                        .to_owned()
+                };
             } else {
                 text = format!(
                     "{} {text}",

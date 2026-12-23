@@ -99,16 +99,16 @@ fn identity(r: &AgentStatusRecord, p: &Placement) -> Identity {
         session: r.owner.session_id.clone(),
     }
 }
-pub(crate) fn age(now: u64, last: u64) -> Option<String> {
+pub(crate) fn age(now: u64, last: u64, l: UiLang) -> Option<String> {
     if last == 0 {
         return None;
     }
     let mins = now.checked_sub(last)? / 60_000;
     Some(match mins {
-        0 => "<1m".into(),
-        1..=59 => format!("{mins}m"),
-        60..=2879 => format!("{}h", mins / 60),
-        _ => format!("{}d", mins / 1440),
+        0 => format!("{}{}", (now - last) / 1000, l.tr("s", "с")),
+        1..=59 => format!("{mins}{}", l.tr("m", "м")),
+        60..=1439 => format!("{}{}", mins / 60, l.tr("h", "ч")),
+        _ => format!("{}{}", mins / 1440, l.tr("d", "д")),
     })
 }
 fn latest(r: &AgentStatusRecord, p: &Placement, now: u64) -> u64 {
@@ -135,13 +135,15 @@ fn subtitle(r: &AgentStatusRecord, p: &Placement, now: u64, l: UiLang) -> String
     if r.unseen {
         parts.push("●".into())
     }
-    if let Some(token) = age(now, latest(r, p, now)) {
+    if let Some(token) = age(now, latest(r, p, now), l) {
         parts.push(token)
     }
     if let Some(provider) = r.owner.provider {
         parts.push(provider.slug().into())
     }
-    parts.push(format!("[{}]", r.owner.workspace.host.0));
+    if r.owner.workspace.host.0 != "local" {
+        parts.push(format!("[{}]", r.owner.workspace.host.0));
+    }
     if !p.repo.is_empty() {
         parts.push(format!("[{}]", p.repo))
     }

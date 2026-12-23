@@ -177,6 +177,15 @@ use vibe_agents::{
     attention::{ActivityItem, EventId},
     sets::{SetMember, View},
 };
+fn provenance(r: &mut vibe_agents::AgentStatusRecord) {
+    use vibe_agents::{Confidence as C, SignalSource as S};
+    (r.source, r.confidence) = match r.attention_state {
+        State::Unknown => (None, C::Low),
+        State::Exited => (Some(S::ProcessExit), C::High),
+        _ if r.owner.provider == Some(Tier1Agent::Codex) => (Some(S::Osc7501), C::Medium),
+        _ => (Some(S::ManagedHook), C::High),
+    };
+}
 fn roster(root: &std::path::Path, n: usize) -> WorkspaceApp {
     let mut app = WorkspaceApp::new(Screen::Agents, None, root.into(), None, true);
     app.lang = UiLang::Ru;
@@ -224,6 +233,7 @@ fn roster(root: &std::path::Path, n: usize) -> WorkspaceApp {
         .unwrap_or(State::Working);
         r.unseen = true;
         r.fresh = true;
+        provenance(r);
         r.state_started_ms = 1000 + i as u64 * 100;
         r.received_ms = r.state_started_ms;
         if r.attention_state == State::Failed {
@@ -460,11 +470,11 @@ fn wave_one_frames() -> Result<()> {
                 let mut a = make(7);
                 for r in &mut a.roster.snapshot.rows {
                     let slug = r.owner.provider.unwrap().slug();
-                    let state = evidence
+                    let sample = evidence
                         .as_ref()
                         .and_then(|v| v["snapshots"].as_array())
-                        .and_then(|rows| rows.iter().find(|x| x["provider"] == slug))
-                        .and_then(|v| v["attention_state"].as_str());
+                        .and_then(|rows| rows.iter().find(|x| x["provider"] == slug));
+                    let state = sample.and_then(|v| v["attention_state"].as_str());
                     r.attention_state = match state {
                         Some("Working") => State::Working,
                         Some("Exited") => State::Exited,
@@ -477,8 +487,20 @@ fn wave_one_frames() -> Result<()> {
                     r.outcome =
                         (r.attention_state == State::Failed).then_some(TurnOutcome::Interruption);
                     r.ask_kind = (slug == "qwen").then_some(vibe_agents::AskKind::Permission);
+                    provenance(r);
+                    r.lead.details.interactive_prompt = None;
                     if slug == "qwen" {
-                        r.lead.details.interactive_prompt = Some("PermissionRequest".into());
+                        let prompt = sample
+                            .and_then(|s| s["prompt"].as_str())
+                            .unwrap_or("Allow execution of printf?");
+                        r.lead.details.interactive_prompt = Some(
+                            if prompt == "Allow execution of printf?" {
+                                lang.tr(prompt, "Разрешить выполнение printf?")
+                            } else {
+                                prompt
+                            }
+                            .into(),
+                        );
                         a.roster.pult.select(SetMember::agent(r));
                     }
                 }

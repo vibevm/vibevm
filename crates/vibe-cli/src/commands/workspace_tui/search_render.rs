@@ -344,6 +344,30 @@ fn draw_results(
     }
 }
 
+fn fit_agent_detail(text: String, cap: usize, ascii: bool) -> String {
+    if Span::raw(&text).width() <= cap {
+        return text;
+    }
+    let dots = if ascii { "..." } else { "…" };
+    let sep = if ascii { "  |  " } else { "  ·  " };
+    let mut out = String::new();
+    for part in text.split(sep) {
+        let next = if out.is_empty() {
+            part.to_owned()
+        } else {
+            format!("{out}{sep}{part}")
+        };
+        if Span::raw(&next).width() + 1 + dots.chars().count() > cap {
+            break;
+        }
+        out = next;
+    }
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out.extend(dots.chars().take(cap));
+    out
+}
 fn draw_hit(
     area: Rect,
     buf: &mut Buffer,
@@ -404,6 +428,15 @@ fn draw_hit(
         title_area.width.saturating_sub(COL_GAP)
     } else {
         title_area.width / 2
+    };
+    let secondary = if hit.item.category == Category::Agents {
+        fit_agent_detail(
+            secondary,
+            cap.into(),
+            theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
+        )
+    } else {
+        secondary
     };
     let secondary_width = Span::raw(&secondary).width().min(usize::from(cap)) as u16;
     let [title, _, subtitle] = Layout::horizontal([

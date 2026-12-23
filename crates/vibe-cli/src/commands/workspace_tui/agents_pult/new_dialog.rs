@@ -244,7 +244,21 @@ impl NewDialog {
         }
         let (badge, style) = match self.check() {
             Some(c) => (
-                format!("[{}] {}", if c.ready { "OK" } else { "!" }, c.detail),
+                if c.ready {
+                    p.tr("[OK] ready", "[OK] готово").into()
+                } else {
+                    match c.detail.as_str() {
+                        "Missing" => p.tr("[!] not installed", "[!] не установлен"),
+                        "CwdAccessDenied" => {
+                            p.tr("[!] directory inaccessible", "[!] каталог недоступен")
+                        }
+                        "TooOld" => p.tr("[!] update needed", "[!] нужно обновление"),
+                        "Unknown" => p.tr("[!] unknown version", "[!] неизвестная версия"),
+                        "checking" => p.tr("[?] checking", "[?] проверка"),
+                        _ => p.tr("[!] check failed", "[!] ошибка проверки"),
+                    }
+                    .to_owned()
+                },
                 if c.ready {
                     p.theme.success()
                 } else {

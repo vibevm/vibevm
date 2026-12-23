@@ -395,14 +395,22 @@ fn agents_search_quality_chips_and_folding() {
 fn agents_search_age_and_linger() {
     use search::*;
     for (ms, token) in [
-        (45000, "<1m"),
+        (45000, "45s"),
         (300000, "5m"),
         (10800000, "3h"),
         (172800000, "2d"),
     ] {
-        assert_eq!(age(ms + 1, 1).unwrap(), token)
+        assert_eq!(age(ms + 1, 1, En).unwrap(), token)
     }
-    assert_eq!(age(100, 0), None);
+    assert_eq!(age(100, 0, En), None);
+    for (ms, token) in [
+        (1000, "1с"),
+        (60000, "1м"),
+        (3600000, "1ч"),
+        (86400000, "1д"),
+    ] {
+        assert_eq!(age(ms + 1, 1, Ru).as_deref(), Some(token));
+    }
     let (_, mut s, _) = fixture();
     let mut live = LiveRows::default();
     live.hits = rank(&s, "retry", &Chips::default(), place, 100, En);

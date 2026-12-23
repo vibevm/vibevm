@@ -396,3 +396,16 @@ fn roster_hint_tracks_screen_digit() {
         );
     }
 }
+
+#[test]
+fn agent_chips_are_never_cut_in_half() {
+    for (ascii, sep, dots) in [(true, "  |  ", "..."), (false, "  ·  ", "…")] {
+        let full = format!("1м{sep}[remote]{sep}[project]");
+        for cap in 3..30 {
+            let detail = fit_agent_detail(full.clone(), cap, ascii);
+            assert!(Span::raw(&detail).width() <= cap);
+            assert_eq!(detail.matches('[').count(), detail.matches(']').count());
+            assert!(detail == full || detail.ends_with(dots));
+        }
+    }
+}

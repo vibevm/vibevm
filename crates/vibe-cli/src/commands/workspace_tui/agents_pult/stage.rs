@@ -54,9 +54,23 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord])
         a,
         5,
         format!(
-            "{} · {:?}",
-            r.source.map_or("-".into(), |x| format!("{x:?}")),
-            r.confidence
+            "{} · {}",
+            match r.source {
+                Some(SignalSource::ManagedHook) => p.tr("hook", "хук"),
+                Some(SignalSource::Osc7501) => "OSC 7501",
+                Some(SignalSource::CorrelatedNotify) => p.tr("notification", "уведомление"),
+                Some(SignalSource::Osc9Hint) => "OSC 9",
+                Some(SignalSource::ScreenHint) => p.tr("screen", "экран"),
+                Some(SignalSource::ProcessActivity) =>
+                    p.tr("process activity", "активность процесса"),
+                Some(SignalSource::ProcessExit) => p.tr("process exit", "выход процесса"),
+                None => p.tr("no signal", "нет сигнала"),
+            },
+            match r.confidence {
+                Confidence::High => p.tr("high", "высокая"),
+                Confidence::Medium => p.tr("medium", "средняя"),
+                Confidence::Low => p.tr("low", "низкая"),
+            }
         ),
         p.theme.dim(),
     );
