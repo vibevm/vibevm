@@ -52,7 +52,11 @@ fn digest(data: impl AsRef<[u8]>) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(data))
 }
+pub mod activity;
 pub mod cache;
+pub mod catalog;
+pub mod events;
 pub mod rpc;
+pub mod topology;
 pub mod transport;
 pub mod writer;
