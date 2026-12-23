@@ -1,0 +1,313 @@
+#![deny(unsafe_code)]
+//! One instance per layer. Call poll on focus and on the host's periodic tick.
+use crate::persist::patch::{self, Revision};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, io, path::PathBuf};
+use toml::{Table, Value};
+
+pub fn defaults() -> Table {
+    toml::from_str(
+        r#"
+shell="default"
+scrollback=10000
+scrollSpeed=1
+cursorStyle="block"
+cursorBlink=true
+inactiveDim=20
+boldBright=true
+copyOnSelect=false
+trimGutter=true
+rightClickPaste=false
+middleClickPaste=false
+focusFollowsMouse=false
+wordSeparators=" ,:;()[]{}"
+linkOpenMode="ask"
+closeGuard=true
+keepAwake=false
+hibernation="off"
+terminalLimit=256
+terminalFontSize=14
+theme="system"
+paneTheme="system"
+newMenuOrder=[]
+newMenuHidden=[]
+quickCommands=[]
+"#,
+    )
+    .expect("static defaults")
+}
+/// Quick commands reference built-in actions, never shell text.
+pub fn valid(key: &str, v: &Value) -> bool {
+    let range = |a, b| v.as_integer().is_some_and(|n| (a..=b).contains(&n));
+    let one = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
+    match key {
+        "shell" => one(&[
+            "default",
+            "bash",
+            "zsh",
+            "fish",
+            "sh",
+            "pwsh",
+            "cmd",
+            "powershell",
+        ]),
+        "scrollback" => range(0, 1_000_000),
+        "scrollSpeed" => range(1, 100),
+        "terminalLimit" => range(1, 4096),
+        "terminalFontSize" => range(6, 96),
+        "inactiveDim" => range(0, 100),
+        "cursorStyle" => one(&["block", "bar", "underline"]),
+        "theme" | "paneTheme" => one(&["light", "dark", "system"]),
+        "hibernation" => one(&["off"]) || range(1, 1440),
+        "linkOpenMode" => one(&["ask", "external", "internal", "off"]),
+        "wordSeparators" => v.as_str().is_some_and(|s| {
+            s.len() <= 64
+                && s.chars().all(|c| {
+                    c == ' ' || c.is_ascii_punctuation() && !matches!(c, '/' | '\\' | '$' | '`')
+                })
+        }),
+        "newMenuOrder" | "newMenuHidden" | "quickCommands" => v.as_array().is_some_and(|a| {
+            a.len() <= 32
+                && a.iter().all(|x| {
+                    matches!(
+                        x.as_str(),
+                        Some(
+                            "terminal"
+                                | "agent"
+                                | "editor"
+                                | "browser"
+                                | "split"
+                                | "copy"
+                                | "paste"
+                                | "clear"
+                                | "search"
+                        )
+                    )
+                })
+        }),
+        "boldBright" | "copyOnSelect" | "trimGutter" | "rightClickPaste" | "middleClickPaste"
+        | "focusFollowsMouse" | "closeGuard" | "keepAwake" | "cursorBlink" => v.is_bool(),
+        _ => false,
+    }
+}
+#[derive(Default, Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub path: PathBuf,
+    pub state: String,
+    pub present: bool,
+    pub writable: bool,
+    pub unsafe_path: bool,
+    pub last_good_revision: u64,
+    pub pending_count: usize,
+    pub pending_keys: Vec<String>,
+    pub ignored_keys: Vec<String>,
+    pub invalid_keys: Vec<String>,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+    pub read_error: Option<String>,
+    pub write_error: Option<String>,
+}
+impl Status {
+    pub fn messages(&self) -> Vec<String> {
+        let mut out = vec![];
+        if self.read_error.is_some() {
+            out.push(match self.line {
+                Some(n) => format!("настройки не прочитаны: ошибка в строке {n}"),
+                None => "настройки не прочитаны".into(),
+            });
+        }
+        if self.pending_count > 0 && self.write_error.is_some() {
+            out.push("настройки не записаны: файл только для чтения".into())
+        }
+        out
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Pending {
+    value: Value,
+    base: Option<Value>,
+    unknown_base: bool,
+}
+pub struct LayerFile {
+    status: Status,
+    queue: PathBuf,
+    revision: Option<Revision>,
+    pending: BTreeMap<String, Pending>,
+    values: Table,
+    observed: Table,
+    dir_stamp: Option<std::time::SystemTime>,
+}
+impl LayerFile {
+    /// Queue must be a distinct private path in the state directory for each layer.
+    pub fn open(path: PathBuf, queue: PathBuf) -> io::Result<Self> {
+        if path == queue {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let pending: BTreeMap<String, Pending> =
+            toml::from_str(patch::read(&queue)?.0.as_deref().unwrap_or_default())
+                .map_err(io::Error::other)?;
+        if pending
+            .iter()
+            .any(|(k, p)| !valid(k, &p.value) || p.base.as_ref().is_some_and(|v| !valid(k, v)))
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut this = Self {
+            status: Status {
+                path,
+                ..Status::default()
+            },
+            queue,
+            pending,
+            revision: None,
+            values: Table::new(),
+            observed: Table::new(),
+            dir_stamp: None,
+        };
+        this.poll()?;
+        Ok(this)
+    }
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+    pub fn resolve(layers: &[&Self]) -> Table {
+        let mut result = defaults();
+        for l in layers {
+            result.extend(l.values.clone());
+        }
+        result
+    }
+    fn save_queue(&mut self) -> io::Result<()> {
+        self.status.pending_count = self.pending.len();
+        self.status.pending_keys = self.pending.keys().cloned().collect();
+        let rev = patch::read(&self.queue)?;
+        if self.pending.is_empty() && rev.0.is_none() {
+            return Ok(());
+        }
+        let text = toml::to_string(&self.pending).map_err(io::Error::other)?;
+        if rev.0.as_ref() != Some(&text) {
+            patch::install(&self.queue, &rev, text)?;
+        }
+        Ok(())
+    }
+    pub fn set(&mut self, key: &str, value: Value) -> io::Result<()> {
+        if !valid(key, &value) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let base = self.observed.get(key).filter(|v| valid(key, v)).cloned();
+        self.pending.insert(
+            key.into(),
+            Pending {
+                value,
+                base,
+                unknown_base: self.status.read_error.is_some()
+                    || self.status.invalid_keys.iter().any(|k| k == key),
+            },
+        );
+        self.save_queue()?;
+        self.refresh(true)?;
+        Ok(())
+    }
+    pub fn poll(&mut self) -> io::Result<bool> {
+        self.refresh(false)
+    }
+    fn refresh(&mut self, explicit: bool) -> io::Result<bool> {
+        let last = self.status.clone();
+        let path = &last.path;
+        self.dir_stamp = path
+            .parent()
+            .and_then(|d| d.metadata().ok()?.modified().ok());
+        let mut s = Status {
+            path: path.clone(),
+            present: path.symlink_metadata().is_ok(),
+            unsafe_path: patch::check(path).is_err(),
+            last_good_revision: last.last_good_revision,
+            ..Status::default()
+        };
+        let input = patch::read(path).and_then(|rev| {
+            let text = rev.0.as_deref().unwrap_or_default();
+            let parsed = toml::from_str::<Table>(text).map_err(|e| {
+                (s.line, s.column) = crate::error::location(text, &e);
+                io::Error::new(io::ErrorKind::InvalidData, "invalid TOML")
+            })?;
+            Ok((rev, parsed))
+        });
+        match input {
+            Err(e) => {
+                s.state = "unreadable".into();
+                s.read_error = Some(e.to_string());
+                if !self.pending.is_empty() {
+                    s.write_error = s.read_error.clone();
+                }
+            }
+            Ok((rev, parsed)) => {
+                let missing = rev.0.as_deref().is_none_or(|t| t.trim().is_empty());
+                s.state = if missing { "missing" } else { "ok" }.into();
+                s.writable = path.metadata().map_or_else(
+                    |_| {
+                        path.parent().is_some_and(|d| {
+                            d.metadata().is_ok_and(|m| !m.permissions().readonly())
+                        })
+                    },
+                    |m| !m.permissions().readonly(),
+                );
+                if self.revision.as_ref() != Some(&rev) {
+                    s.last_good_revision += 1;
+                }
+                self.observed = parsed
+                    .get("agents")
+                    .and_then(Value::as_table)
+                    .cloned()
+                    .unwrap_or_default();
+                if !missing {
+                    self.values.retain(|k, _| self.observed.contains_key(k));
+                    let keys = defaults();
+                    for (k, v) in &self.observed {
+                        if !keys.contains_key(k) {
+                            s.ignored_keys.push(k.clone())
+                        } else if !valid(k, v) {
+                            s.invalid_keys.push(k.clone())
+                        } else {
+                            self.values.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+                self.pending.retain(|k, p| {
+                    (!missing || explicit)
+                        && (p.unknown_base || self.observed.get(k) == p.base.as_ref())
+                        && self.observed.get(k) != Some(&p.value)
+                });
+                self.revision = Some(rev);
+                if !self.pending.is_empty() {
+                    let changes = self
+                        .pending
+                        .iter()
+                        .map(|(k, p)| (k.clone(), p.value.clone()))
+                        .collect::<Table>();
+                    match patch::patch(path, self.revision.as_ref().unwrap(), "agents", &changes) {
+                        Ok(next) => {
+                            self.revision = Some(next);
+                            s.last_good_revision += 1;
+                            s.present = true;
+                            s.writable = true;
+                            s.state = "ok".into();
+                            self.values.extend(changes.clone());
+                            self.observed.extend(changes);
+                            self.pending.clear();
+                        }
+                        Err(e) => s.write_error = Some(e.to_string()),
+                    }
+                }
+            }
+        }
+        for (k, p) in &self.pending {
+            self.values.insert(k.clone(), p.value.clone());
+        }
+        self.status = s;
+        self.save_queue()?;
+        Ok(self.status != last)
+    }
+}
+#[cfg(test)]
+mod tests;

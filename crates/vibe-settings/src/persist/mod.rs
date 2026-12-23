@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Persistence for settings layers — write only non-default values, and write
 //! them without clobbering an operator's comments (PROP-040 §6
 //! `#diff-from-default`, §3 `#role-marker`).
@@ -283,3 +284,5 @@ mod tests {
         assert!(diff.contains_key("tags"));
     }
 }
+
+pub mod patch;

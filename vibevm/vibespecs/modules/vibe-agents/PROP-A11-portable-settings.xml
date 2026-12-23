@@ -1,0 +1,4 @@
+<proposal id="PROP-A11">
+<section id="portable">W2-PLD-04. Resolve validated agents keys in user, shared and local TOML layers over defaults. Quick actions and shells are closed identifiers. Unknown keys remain on disk. A deletion keeps the running view but resets the next startup.</section>
+<section id="persistence">W2-PLD-05. Compare exact revisions under a sibling lock. Refuse links, malformed input and read-only files. Keep only pending edits and their base in private runtime state. External edits supersede pending keys. Surface parse positions and pending keys through layer status.</section>
+</proposal>

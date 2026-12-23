@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Typed errors for the settings loaders (PROP-040 §3 `#missing-is-default`).
 //!
 //! A missing file is **never** an error — [`crate::loader::load_layer`] maps a
@@ -67,6 +68,10 @@ pub enum SettingsError {
           fix: repair the TOML at the reported location)"
     )]
     Parse {
+        /// One-based Unicode line.
+        line: Option<usize>,
+        /// One-based Unicode column.
+        column: Option<usize>,
         /// The layer the file belongs to (mechanically classified, §9).
         layer: Layer,
         /// The file that failed to parse.
@@ -74,4 +79,22 @@ pub enum SettingsError {
         #[source]
         source: toml::de::Error,
     },
+}
+
+pub fn location(body: &str, error: &toml::de::Error) -> (Option<usize>, Option<usize>) {
+    let Some(prefix) = error.span().and_then(|span| body.get(..span.start)) else {
+        return (None, None);
+    };
+    (
+        Some(prefix.matches("\n").count() + 1),
+        Some(
+            prefix
+                .rsplit("\n")
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .count()
+                + 1,
+        ),
+    )
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The three settings loaders + the path classifier (PROP-040 §3 `#locations`,
 //! §9 `#path-classifier`).
 //!
@@ -249,6 +250,8 @@ pub fn load_layer(path: &Path) -> Result<toml::Table, SettingsError> {
         source,
     })?;
     let table: toml::Table = toml::from_str(&body).map_err(|source| SettingsError::Parse {
+        line: crate::error::location(&body, &source).0,
+        column: crate::error::location(&body, &source).1,
         layer,
         path: path.to_path_buf(),
         source,

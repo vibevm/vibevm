@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe-settings` — application/user preferences for vibevm (PROP-040).
 //!
 //! A three-level, schema-first, introspectable store for how vibevm's surfaces
@@ -34,3 +35,5 @@ pub mod loader;
 pub mod persist;
 pub mod resolver;
 pub mod schema;
+
+pub mod portable;
