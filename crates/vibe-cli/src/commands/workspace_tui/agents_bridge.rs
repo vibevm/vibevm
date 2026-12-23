@@ -289,6 +289,38 @@ impl WorkspaceApp {
         Some(Control::Changed)
     }
 }
+pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
+    let (event, text) = raw.trim().split_once(':').unwrap_or((raw.trim(), ""));
+    let text = text.trim();
+    if event.eq_ignore_ascii_case("PermissionRequest") {
+        let label = lang.tr("permission", "разрешение");
+        let command = text.strip_suffix('?').unwrap_or(text).trim_end();
+        return if command.is_empty() {
+            label.into()
+        } else {
+            format!("{label}: {command}")
+        };
+    }
+    if [
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "AskUserQuestion",
+        "Notification",
+        "UserPromptSubmit",
+        "SessionStart",
+        "SessionEnd",
+        "SubagentStart",
+        "SubagentStop",
+    ]
+    .iter()
+    .any(|name| event.eq_ignore_ascii_case(name))
+    {
+        return text.into();
+    }
+    raw.into()
+}
+
 pub(super) fn ascii_chrome(buf: &mut Buffer) {
     for cell in &mut buf.content {
         let replacement = match cell.symbol() {
@@ -297,7 +329,9 @@ pub(super) fn ascii_chrome(buf: &mut Buffer) {
             "◆" | "★" | "●" | "•" => "*",
             "▲" | "↑" => "^",
             "▼" | "↓" => "v",
-            "→" | "▶" | "▸" => ">",
+            "→" | "▶" => ">",
+            "▸" => "+",
+            "▾" => "-",
             "←" | "◀" => "<",
             "…" => ".",
             "×" => "x",

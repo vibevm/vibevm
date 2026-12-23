@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+use super::super::agents_bridge::format_agent_detail;
 use super::*;
 pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord]) {
     let iris = p.style(Role::Iris);
@@ -22,7 +23,11 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord])
         .map(|i| i.name.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(&k.id);
-    p.line(a, 0, format!("{name} · {}", k.host.0), iris);
+    if k.host.0.is_empty() || k.host.0 == "local" {
+        p.line(a, 0, name, iris);
+    } else {
+        p.line(a, 0, format!("{name} · {}", k.host.0), iris);
+    }
     let Some(r) = rows.iter().find(|r| &SetMember::agent(r) == m) else {
         return;
     };
@@ -95,7 +100,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord])
     .into_iter()
     .flatten()
     {
-        for line in msg.lines() {
+        for line in format_agent_detail(msg, p.lang).lines() {
             for chunk in line
                 .chars()
                 .collect::<Vec<_>>()

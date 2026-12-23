@@ -21,23 +21,27 @@ fn io_error(error: anyhow::Error) -> io::Error {
 }
 
 pub(super) fn validate_path(path: &Path) -> io::Result<()> {
+    use std::path::Prefix;
+    let raw = path.as_os_str().to_string_lossy();
+    let verbatim_drive = raw.strip_prefix(r"\\?\").is_some_and(
+        |rest| matches!(rest.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()),
+    );
     if !path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-        || path.as_os_str().to_string_lossy().contains('\0')
+        || raw.starts_with("//")
+        || (raw.starts_with(r"\\") && !verbatim_drive)
+        || path.components().any(|c| match c {
+            Component::Prefix(p) => !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+            Component::ParentDir | Component::CurDir => true,
+            _ => false,
+        })
+        || raw.contains('\0')
     {
         return Err(invalid(
             "TUI store requires an absolute, traversal-free path",
         ));
     }
     // Components normalizes embedded '.' away, so check the spelling as well.
-    if path
-        .as_os_str()
-        .to_string_lossy()
-        .split(['/', '\\'])
-        .any(|s| s == "." || s == "..")
-    {
+    if raw.split(['/', '\\']).any(|s| s == "." || s == "..") {
         return Err(invalid("TUI store path contains traversal components"));
     }
     Ok(())

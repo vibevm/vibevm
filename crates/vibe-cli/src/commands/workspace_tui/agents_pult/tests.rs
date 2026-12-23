@@ -73,7 +73,11 @@ fn group_order_interrupt_and_density() {
                         "ГОТОВ К ПРОВЕРКЕ",
                         "РАБОТАЮТ",
                         "? item3",
-                        "> ЗАВЕРШЕНЫ 1",
+                        if t == Tier::T0 {
+                            "+ ЗАВЕРШЕНЫ 1"
+                        } else {
+                            "▸ ЗАВЕРШЕНЫ 1"
+                        },
                     ]
                 } else {
                     [
@@ -83,7 +87,11 @@ fn group_order_interrupt_and_density() {
                         "READY FOR REVIEW",
                         "WORKING",
                         "? item3",
-                        "> FINISHED 1",
+                        if t == Tier::T0 {
+                            "+ FINISHED 1"
+                        } else {
+                            "▸ FINISHED 1"
+                        },
                     ]
                 };
                 let mut text = f.as_str();

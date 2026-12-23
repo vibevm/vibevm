@@ -255,7 +255,7 @@ fn roster(root: &std::path::Path, n: usize) -> WorkspaceApp {
         roster.pult.info.insert(
             SetMember::agent(r),
             agents_pult::CardInfo {
-                repo: "engine".into(),
+                repo: "vibevm".into(),
                 branch: "feature/search".into(),
                 name: r.owner.id.0.clone(),
                 ..Default::default()
@@ -363,6 +363,80 @@ fn roster_identity_activation() -> Result<()> {
     Ok(())
 }
 
+fn readonly_consent(
+    a: &mut WorkspaceApp,
+    root: &std::path::Path,
+) -> Result<(PathBuf, std::fs::Permissions)> {
+    let state = root.join("state");
+    std::fs::create_dir_all(&state)?;
+    let path = state.join("qwen-settings.json");
+    std::fs::write(&path, "{}")?;
+    let original = std::fs::metadata(&path)?.permissions();
+    let mut perms = original.clone();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&path, perms)?;
+    a.roster.pult.consent = Some(agents_pult::consent_modal::ConsentModal::new(
+        vibe_agents::hooks::installer::plan_install(root, &state, &[Tier1Agent::Qwen]),
+    ));
+    Ok((path, original))
+}
+
+#[test]
+fn roster_detail_and_hook_results() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for lang in [UiLang::Ru, UiLang::En] {
+        for tier in [Tier::T0, Tier::T3] {
+            let mut a = roster(tmp.path(), 7);
+            a.lang = lang;
+            a.theme = Theme::new(PaletteName::RosePine, tier);
+            let render = |a: &mut WorkspaceApp| {
+                frame(a, 160, 36)
+                    .content
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+            };
+            let rich = tier == Tier::T3;
+            let rail = render(&mut a);
+            let prompt = lang.tr("permission: cargo test", "разрешение: cargo test");
+            assert!(
+                rail.contains(prompt)
+                    && !rail.contains("local")
+                    && !rail.contains("PermissionRequest")
+            );
+            assert!(rail.contains(&format!(
+                "{} {}",
+                if rich { "▾" } else { "-" },
+                lang.tr("WAITING FOR YOU", "ЖДУТ ВАС")
+            )));
+            assert!(rail.contains(&format!(
+                "{} {}",
+                if rich { "▸" } else { "+" },
+                lang.tr("FINISHED", "ЗАВЕРШЕНЫ")
+            )));
+            assert_eq!(rail.chars().step_by(160).filter(|c| *c == '>').count(), 1);
+            a.roster.inbox_active = true;
+            let inbox = render(&mut a);
+            assert!(inbox.contains(prompt) && !inbox.contains("PermissionRequest"));
+            a.roster.snapshot.rows.clear();
+            assert!(!render(&mut a).contains("local"));
+            a.roster.inbox_active = false;
+            let (path, original) = readonly_consent(&mut a, tmp.path())?;
+            send_key(&mut a, KeyCode::Enter, M::NONE);
+            let result = render(&mut a);
+            std::fs::set_permissions(&path, original)?;
+            let reason = lang.tr("error: no write permission", "ошибка: нет прав на запись");
+            assert!(
+                result.contains(&format!("qwen  {reason} {}", if rich { "—" } else { "-" })),
+                "{result}"
+            );
+            assert_eq!(result.matches("qwen-settings.json").count(), 1);
+            assert!(!result.contains("Qwen Code"));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn wave_one_frames() -> Result<()> {
     let Some(dir) = std::env::var_os("VIBE_W1_CAPTURES").map(PathBuf::from) else {
@@ -383,7 +457,7 @@ fn wave_one_frames() -> Result<()> {
                     a.lang = lang;
                     a.theme = Theme::new(PaletteName::RosePine, tier);
                     for row in &mut a.roster.snapshot.rows {
-                        row.owner.workspace.worktree_id = "engine".into();
+                        row.owner.workspace.worktree_id = "vibevm".into();
                     }
                     a
                 };
@@ -401,7 +475,7 @@ fn wave_one_frames() -> Result<()> {
                 send_key(&mut many, KeyCode::End, M::NONE);
                 save("pult-overflow-200", &mut many)?;
                 press(&mut many, '/', M::NONE)?;
-                many.roster.pult.query = "repo:engine".into();
+                many.roster.pult.query = "repo:vibevm".into();
                 save("pult-overflow-200-search", &mut many)?;
                 for from in [Screen::Files, Screen::Log, Screen::Settings] {
                     a.active = from;
@@ -457,21 +531,7 @@ fn wave_one_frames() -> Result<()> {
                 a.roster.pult.new_dialog = Some(d);
                 save("new-agent-m6", &mut a)?;
                 let mut a = make(7);
-                let state = tmp.path().join("state");
-                std::fs::create_dir_all(&state)?;
-                let path = state.join("qwen-settings.json");
-                std::fs::write(&path, "{}")?;
-                let original = std::fs::metadata(&path)?.permissions();
-                let mut perms = original.clone();
-                perms.set_readonly(true);
-                std::fs::set_permissions(&path, perms)?;
-                a.roster.pult.consent = Some(agents_pult::consent_modal::ConsentModal::new(
-                    vibe_agents::hooks::installer::plan_install(
-                        tmp.path(),
-                        &state,
-                        &[Tier1Agent::Qwen],
-                    ),
-                ));
+                let (path, original) = readonly_consent(&mut a, tmp.path())?;
                 save("hook-consent", &mut a)?;
                 send_key(&mut a, KeyCode::Enter, M::NONE);
                 save("hook-readonly-error", &mut a)?;

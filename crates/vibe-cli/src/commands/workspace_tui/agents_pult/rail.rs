@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+use super::super::agents_bridge::format_agent_detail;
 use super::*;
 use RailGroup::*;
 fn color(g: RailGroup) -> Role {
@@ -45,11 +46,19 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         ),
         p.theme.title(),
     );
+    let marker = |folded| {
+        if folded {
+            p.glyph("+", "▸")
+        } else {
+            p.glyph("-", "▾")
+        }
+    };
     let mut sections = vec![];
     for b in &v.bands {
         sections.push((
             format!(
-                "★ {}  {} · {} {}",
+                "{} ★ {}  {} · {} {}",
+                marker(b.set.collapsed),
                 b.set.title(ru).to_uppercase(),
                 b.rows.len(),
                 b.waiting,
@@ -77,7 +86,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             let items = v.groups.get(&g).map(Vec::as_slice).unwrap_or_default();
             let folded = g == Finished && !s.finished && s.query.is_empty();
             sections.push((
-                format!("{} {title} {}", if folded { ">" } else { "-" }, items.len()),
+                format!("{} {title} {}", marker(folded), items.len()),
                 color(g),
                 folded,
                 items,
@@ -162,12 +171,14 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 detail = if failed {
                     state.to_owned()
                 } else {
-                    d.interactive_prompt
-                        .as_ref()
-                        .or(d.last_assistant_message.as_ref())
-                        .or(d.prompt.as_ref())
-                        .map_or(state, String::as_str)
-                        .to_owned()
+                    format_agent_detail(
+                        d.interactive_prompt
+                            .as_ref()
+                            .or(d.last_assistant_message.as_ref())
+                            .or(d.prompt.as_ref())
+                            .map_or(state, String::as_str),
+                        p.lang,
+                    )
                 };
             } else {
                 text = format!(
@@ -282,7 +293,16 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             p.line(a, y + i, &l.text, stripe)
         } else {
             p.line(a, y + i, format!("  {}", l.text), style);
-            p.line(a, y + i, if l.selected { ">" } else { "▌" }, stripe)
+            p.line(
+                a,
+                y + i,
+                if l.selected && start + i == focus {
+                    ">"
+                } else {
+                    "▌"
+                },
+                stripe,
+            )
         }
     }
     if overflow && cap > 0 {
@@ -310,8 +330,15 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         }
     }
     let foot = if s.view == View::All {
-        p.tr("* Pin  s Sets  f Finished", "* Закрепить  s Подборки  f >")
-            .to_owned()
+        p.tr(
+            "* Pin  s Sets  f Finished",
+            if a.width >= 35 {
+                "* Закрепить  s Подборки  f Заверш."
+            } else {
+                "* Закрепить  s Подборки"
+            },
+        )
+        .to_owned()
     } else {
         format!(
             "{}: {} {} · {}",

@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#inbox"
 );
+use super::super::agents_bridge::format_agent_detail;
 use super::*;
 use crate::commands::tree::tui::theme::{Role, Tier};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
@@ -9,7 +10,10 @@ use vibe_agents::TurnOutcome;
 
 fn detail(r: &Row) -> &str {
     let Some(live) = &r.live else {
-        return &r.item.host_id.0;
+        return match r.item.host_id.0.as_str() {
+            "local" => "",
+            host => host,
+        };
     };
     let d = &live.lead.details;
     d.interactive_prompt
@@ -131,13 +135,17 @@ pub(crate) fn draw(
             style,
         ));
         if !inbox.filter.compact {
-            lines.push((format!("   {}", detail(r)), theme.dim()))
+            lines.push((
+                format!("   {}", format_agent_detail(detail(r), l)),
+                theme.dim(),
+            ))
         }
     }
     if !inbox.filter.expand_read {
         lines.push((
             format!(
-                "> {} ({})",
+                "{} {} ({})",
+                if ascii { "+" } else { "▸" },
                 l.tr("Read today", "Прочитано сегодня"),
                 inbox.collapsed
             ),
@@ -166,7 +174,7 @@ pub(crate) fn draw(
             .filter(|(id, _)| *id == &i.event_id && r.live.is_some())
             .map(|p| p.1)
             .unwrap_or_else(|| detail(r));
-        for (n, s) in text
+        for (n, s) in format_agent_detail(text, l)
             .lines()
             .take(usize::from(height.saturating_sub(py + 2)))
             .enumerate()
@@ -189,7 +197,11 @@ pub(crate) fn draw(
         area.width,
         l.tr(
             "J/K Move  Enter Open  U Read  E/Backspace Clear",
-            "J/K Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать",
+            if ascii {
+                "Up/Dn Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+            } else {
+                "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+            },
         ),
         theme.text(),
     );

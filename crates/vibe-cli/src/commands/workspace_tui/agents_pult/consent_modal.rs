@@ -24,7 +24,7 @@ impl ConsentModal {
             K::Esc => return false,
             K::PageUp => self.scroll = self.scroll.saturating_sub(5),
             K::PageDown => self.scroll = self.scroll.saturating_add(5),
-            K::Char('r' | 'R') if self.batch.is_some() => {
+            K::Char('r' | 'R' | 'к' | 'К') if self.batch.is_some() => {
                 if let Some(batch) = self.plan.retry(self.batch.as_ref().unwrap()) {
                     self.batch = Some(batch);
                     self.scroll = 0
@@ -78,23 +78,42 @@ impl ConsentModal {
                 p.tr("Hook installation", "Установка хуков"),
                 if failed { p.theme.danger() } else { iris },
             );
-            lines.push(batch.notice.clone());
             for r in &batch.results {
                 let state = match r.state {
-                    "skipped" => p.tr("skipped", "пропущено"),
-                    "error" => p.tr("error", "ошибка"),
-                    "installed" => p.tr("installed", "установлено"),
-                    other => other,
+                    "error" => {
+                        let reason = match r.failure_kind {
+                            Some("parse") => {
+                                p.tr("parse or symlink error", "ошибка разбора или симлинк")
+                            }
+                            Some("write") if r.detail.contains("Free disk space") => {
+                                p.tr("disk full", "нет места на диске")
+                            }
+                            Some("write") if r.detail.contains("Check configuration and retry") => {
+                                p.tr("write failed", "ошибка записи")
+                            }
+                            Some("write") => p.tr("no write permission", "нет прав на запись"),
+                            Some("read") => p.tr(
+                                "cannot read configuration",
+                                "не удалось прочитать настройки",
+                            ),
+                            Some("race") => p.tr("concurrent edit", "одновременное изменение"),
+                            _ => p.tr("installation failed", "не удалось установить хуки"),
+                        };
+                        format!("{}: {reason}", p.tr("error", "ошибка"))
+                    }
+                    "skipped" => p.tr("skipped", "пропущено").into(),
+                    "installed" => p.tr("installed", "установлено").into(),
+                    other => other.into(),
                 };
-                let mut line = format!("{} {} {state}", r.provider.slug(), r.config_path.display());
-                if !r.detail.trim().is_empty() {
-                    line.push_str(": ");
-                    line.push_str(&r.detail);
-                }
-                lines.push(line)
+                lines.push(format!(
+                    "{}  {state} {} {}",
+                    r.provider.slug(),
+                    p.glyph("-", "—"),
+                    r.config_path.display()
+                ));
             }
             if failed {
-                p.tr("R Retry   Esc Dismiss", "R Повторить   Esc Закрыть")
+                p.tr("R Retry   Esc Dismiss", "К Повторить   Esc Закрыть")
             } else {
                 p.tr("Esc Dismiss", "Esc Закрыть")
             }
