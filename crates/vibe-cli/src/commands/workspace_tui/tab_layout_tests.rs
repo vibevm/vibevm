@@ -580,3 +580,6 @@ fn wave_one_frames() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "pane_frames.rs"]
+mod pane_frames;
