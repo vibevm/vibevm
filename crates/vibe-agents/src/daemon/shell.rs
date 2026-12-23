@@ -30,12 +30,19 @@ pub enum Shell {
     Cmd,
 }
 pub fn teardown(process: &str) -> String {
+    close_prompt(process, true)
+}
+pub fn close_prompt(process: &str, ru: bool) -> String {
     let name: String = process
         .chars()
         .filter(|c| !c.is_control())
         .take(128)
         .collect();
-    format!("В терминале идёт работа: {name}. Enter — остановить · Esc — оставить")
+    if ru {
+        format!("В терминале идёт работа: {name} · 1 Остановить · 3 Отмена")
+    } else {
+        format!("Command running in terminal: {name} · 1 Stop · 3 Cancel")
+    }
 }
 /// Build with an explicit environment, not the long-lived service's pane identity.
 pub fn prepare(

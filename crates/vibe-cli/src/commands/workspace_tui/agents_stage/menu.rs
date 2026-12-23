@@ -44,6 +44,7 @@ pub enum Item {
     Rename(Target),
 }
 pub struct Dialog {
+    pub guard: Option<Target>,
     pub title: String,
     pub rows: Vec<(String, Item)>,
     pub index: usize,
@@ -53,6 +54,7 @@ impl Dialog {
     pub fn new(title: &str) -> Self {
         Self {
             title: title.into(),
+            guard: None,
             rows: vec![],
             index: 0,
             rename: None,
@@ -156,6 +158,15 @@ impl Stage {
             self.requests.push_back(Request::Stop(self.target(id)));
             return;
         }
+        if session.shell
+            && !sleep
+            && let Some(process) = &session.running
+        {
+            let mut d = Dialog::new(&vibe_agents::daemon::shell::close_prompt(process, self.ru));
+            d.guard = Some(self.target(id));
+            self.dialog = Some(d);
+            return;
+        }
         let targets: Vec<_> = self
             .order
             .iter()
@@ -254,6 +265,16 @@ impl Stage {
             return;
         };
         if k.code == K::Esc {
+            return;
+        }
+        if let Some(t) = &d.guard {
+            match k.code {
+                K::Char('1') if k.modifiers.is_empty() => {
+                    self.perform(Item::Stop(vec![t.clone()], false))
+                }
+                K::Enter | K::Char('3') => (),
+                _ => self.dialog = Some(d),
+            }
             return;
         }
         if let Some(text) = &mut d.rename {

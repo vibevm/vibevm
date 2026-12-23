@@ -134,6 +134,12 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         p.line(r, r.height.saturating_sub(1) as usize, status, iris)
     }
     if let Some(d) = &st.dialog {
+        if d.guard.is_some() {
+            let y = all.height.saturating_sub(1);
+            p.clear(Rect::new(all.x, all.y + y, all.width, 1));
+            p.line(all, y as usize, &d.title, iris);
+            return;
+        }
         let rows = d
             .rows
             .iter()

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <spec xmlns="https://vibevm.org/spec/1">
   <title>PROP-106 — vibevm-agentic</title>
+  <p>Terminal contracts (modules/vibe-agents): PROP-A10 state API, PROP-A11 portable settings, PROP-A12 emulator, PROP-A13 daemon PTY, PROP-A14 runtime, PROP-A15 stage layout and PROP-A16 pane interaction.</p>
   <component title="1. Contract and surfaces">
     <p><MODE fact="true">Agents / Агенты is workspace tab 1 and the user-facing name of vibevm-agentic. Reserve vibe agents, .vibe/agents/ and VIBE_AGENTS_ for this mode, distinct from PROP-018.</MODE></p>
     <p><R-API fact="true">crates/vibe-agents owns operations and the event stream. TUI, CLI, MCP tools, relay, phone and future GUI consume that one contract.</R-API></p>

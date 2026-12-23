@@ -171,3 +171,29 @@ fn recent_release_and_rail_stop() {
     s.perform(dialog.rows[2].1.clone());
     assert!(matches!(s.dialog.unwrap().rows[0].1, Item::Cancel))
 }
+
+#[test]
+fn shell_guard_requires_explicit_stop() {
+    let (mut s, id, _) = stage();
+    s.sessions.get_mut(&id).unwrap().shell = true;
+    s.confirm(&id, false);
+    assert!(matches!(s.requests.pop_front(), Some(Request::Stop(_))));
+    s.sessions.get_mut(&id).unwrap().running = Some("cargo test".into());
+    for key in [K::Enter, K::Esc, K::Char('3')] {
+        s.confirm(&id, false);
+        assert_eq!(
+            s.dialog.as_ref().unwrap().title,
+            "В терминале идёт работа: cargo test · 1 Остановить · 3 Отмена"
+        );
+        s.modal(KeyEvent::new(key, M::NONE), false);
+        assert!(s.requests.is_empty() && s.dialog.is_none());
+    }
+    s.ru = false;
+    s.confirm(&id, false);
+    assert_eq!(
+        s.dialog.as_ref().unwrap().title,
+        "Command running in terminal: cargo test · 1 Stop · 3 Cancel"
+    );
+    s.modal(KeyEvent::new(K::Char('1'), M::NONE), false);
+    assert!(matches!(s.requests.pop_front(), Some(Request::Stop(_))));
+}
