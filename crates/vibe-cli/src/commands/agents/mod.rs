@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#s
 pub mod hook_emit;
 mod hooks;
 mod marks;
+pub(crate) mod mcp;
 mod process_id;
 mod status;
 use anyhow::{Context, Result, ensure};

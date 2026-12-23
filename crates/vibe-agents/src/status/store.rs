@@ -51,7 +51,11 @@ impl Store {
                 .read(true)
                 .write(true)
                 .open(path.with_added_extension("lock"))?;
-            lock.try_lock()?;
+            if projection {
+                lock.lock()?;
+            } else {
+                lock.try_lock()?;
+            }
             let data = match File::open(path) {
                 Ok(f) => serde_json::from_reader(f)?,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],

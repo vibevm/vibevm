@@ -50,8 +50,12 @@ const DISPOSITION_RULES: &[DispositionRule] = &[
     rule("agent", DestructiveOrPrivilegedAdmin),
     rule("agents hooks", DestructiveOrPrivilegedAdmin),
     rule("agents hook-emit", LocalFilesystemOrTransportPlumbing),
-    rule("agents status", DiagnosticOrMetaCliOnly),
-    rule("agents mark", LocalFilesystemOrTransportPlumbing),
+    rule("agents status", ServedViaMcp("vibe_agents_status")),
+    rule(
+        "agents hooks status",
+        ServedViaMcp("vibe_agents_hooks_status"),
+    ),
+    rule("agents mark", ServedViaMcp("vibe_agents_mark")),
     rule("agentic explain", ServedViaMcp("agentic_explain")),
     rule("ai", DestructiveOrPrivilegedAdmin),
     rule("aiui", InteractiveTuiOrShell),
@@ -295,6 +299,7 @@ fn every_visible_cli_leaf_is_classified_with_zero_dead_rules() {
 fn every_mcp_tool_is_mapped_with_zero_orphans_or_dangling_names() {
     let actual_tools: BTreeSet<String> = vibe_mcp::default_tools()
         .into_iter()
+        .chain(crate::commands::agents::mcp::tools())
         .map(|tool| tool.descriptor().name)
         .collect();
     assert!(!actual_tools.is_empty());

@@ -1,0 +1,258 @@
+#![deny(unsafe_code)]
+//! One live reducer per private state directory. Clients acquire its projection
+//! lock only for one read or edit; the listener retains the live reducer.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+use crate::{
+    attention::*,
+    hooks::{normalize::Normalizer, server::HookServer},
+    status::store::Store,
+    *,
+};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+fn wall() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+struct Live {
+    engine: StatusEngine,
+    normalizer: Normalizer,
+    router: Router,
+    sync: BTreeMap<HostId, DirectSync>,
+    revisions: BTreeMap<EventId, u64>,
+    contexts: BTreeMap<AgentId, Context>,
+    deliveries: Vec<Delivery>,
+    dir: PathBuf,
+    started: Instant,
+    epoch: u64,
+    serial: u64,
+    current: BTreeMap<AgentId, (AttentionState, Option<TurnId>, u64, EventId)>,
+    _lease: File,
+}
+impl Live {
+    fn transaction<T>(
+        &mut self,
+        apply: impl FnOnce(&mut StatusEngine, &mut Normalizer, u64) -> T,
+    ) -> io::Result<T> {
+        let t = wall();
+        let (mut store, disk) = Store::projection(&self.dir.join("status.json"), t);
+        if store.disabled() {
+            return Err(io::Error::other("status projection busy or invalid"));
+        }
+        let path = self.dir.join("marks.json");
+        let mut marks = if path.try_exists()? {
+            ActivityMarksStore::load(&path)?
+        } else {
+            ActivityMarksStore::default()
+        };
+        let now = self.started.elapsed().as_millis() as u64;
+        // Observe edits from short-lived CLI/MCP clients before the next turn.
+        for row in disk.snapshot().rows {
+            let id = &row.owner.id;
+            if row.checked
+                && self.engine.get(id).is_some_and(|r| {
+                    !r.checked
+                        && r.owner.launch_token == row.owner.launch_token
+                        && r.turn_id == row.turn_id
+                })
+            {
+                mark_agent_checked(&mut self.engine, id, now)
+            }
+        }
+        for item in marks.snapshot(None).items.into_values().flatten() {
+            if self
+                .revisions
+                .insert(item.event_id.clone(), item.revision)
+                .unwrap_or(0)
+                < item.revision
+            {
+                self.sync
+                    .entry(item.host_id.clone())
+                    .or_insert_with(|| DirectSync::new(item.host_id.clone()))
+                    .enqueue(item.patch(), now);
+            }
+        }
+        let result = apply(&mut self.engine, &mut self.normalizer, now);
+        for event in self.engine.drain_events() {
+            let StatusEvent::Upsert(row) = &event else {
+                if let StatusEvent::Removed(id) = &event {
+                    self.current.remove(id);
+                    self.contexts.remove(id);
+                    self.normalizer.forget(id);
+                }
+                self.router.event(&event, Context::default(), false, t);
+                continue;
+            };
+            let id = &row.owner.id;
+            let key = self
+                .current
+                .entry(id.clone())
+                .or_insert_with(|| (AttentionState::Unknown, None, 0, EventId(String::new())));
+            if key.3.0.is_empty()
+                || key.0 != row.attention_state
+                || key.1 != row.turn_id
+                || key.2 != row.state_started_ms
+            {
+                self.serial += 1;
+                *key = (
+                    row.attention_state,
+                    row.turn_id.clone(),
+                    row.state_started_ms,
+                    EventId(format!(
+                        "{}-{}-{}",
+                        row.owner.workspace.host.0, self.epoch, self.serial
+                    )),
+                );
+            }
+            let context = self.contexts.get(id).copied().unwrap_or_default();
+            let delivery =
+                marks.record_event(&mut self.router, &event, key.3.clone(), context, t, &path)?;
+            if delivery.unread
+                || delivery.bell.is_some()
+                || delivery.osc.is_some()
+                || delivery.phone.is_some()
+            {
+                self.deliveries.push(delivery)
+            }
+        }
+        if !store.flush(&self.engine, t) {
+            return Err(io::Error::other("status projection write failed"));
+        }
+        Ok(result)
+    }
+}
+
+/// Host-facing facade. Register verified owners before opening ingress. Keep
+/// endpoint private; only supply it to consented launch overlays.
+pub struct AgentsService {
+    server: HookServer,
+    live: Arc<Mutex<Live>>,
+}
+impl AgentsService {
+    pub fn held(dir: PathBuf, owners: impl IntoIterator<Item = PaneOwner>) -> io::Result<Self> {
+        std::fs::create_dir_all(&dir)?;
+        let lease = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("host.lock"))?;
+        lease.try_lock()?;
+        let t = wall();
+        let (mut store, mut engine) = Store::open(&dir.join("status.json"), t, |_| false);
+        if store.disabled() {
+            return Err(io::Error::other("status cache busy or invalid"));
+        }
+        let mut router = Router::default();
+        router.seed(&engine.snapshot(), t);
+        for owner in owners {
+            if engine
+                .get(&owner.id)
+                .is_some_and(|r| r.owner == owner && !r.ended)
+            {
+                continue;
+            }
+            if !engine.register(owner, 0) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+        }
+        if !store.flush(&engine, t) {
+            return Err(io::Error::other("initial status write failed"));
+        }
+        drop(store);
+        engine.drain_events();
+        let server = HookServer::held(dir.clone());
+        let live = Arc::new(Mutex::new(Live {
+            engine,
+            router,
+            dir,
+            normalizer: Normalizer::default(),
+            started: Instant::now(),
+            epoch: t,
+            serial: 0,
+            current: BTreeMap::new(),
+            deliveries: vec![],
+            contexts: BTreeMap::new(),
+            sync: BTreeMap::new(),
+            revisions: BTreeMap::new(),
+            _lease: lease,
+        }));
+        let sink = live.clone();
+        server.attach(move |e| {
+            sink.lock().is_ok_and(|mut l| {
+                l.transaction(|engine, n, now| n.ingest(engine, e, now))
+                    .unwrap_or(false)
+            })
+        })?;
+        Ok(Self { server, live })
+    }
+    fn lock(&self) -> io::Result<std::sync::MutexGuard<'_, Live>> {
+        self.live
+            .lock()
+            .map_err(|_| io::Error::other("status service unavailable"))
+    }
+    pub fn open(&mut self) -> io::Result<()> {
+        self.server.open()
+    }
+    pub fn endpoint(&self) -> Option<&hooks::server::Endpoint> {
+        self.server.endpoint()
+    }
+    /// Apply host observations, including cancel intent and passive OSC frames.
+    pub fn update<T>(&self, f: impl FnOnce(&mut StatusEngine, u64) -> T) -> io::Result<T> {
+        self.lock()?.transaction(|e, _, now| f(e, now))
+    }
+    pub fn tick(&self) -> io::Result<()> {
+        self.update(StatusEngine::tick)
+    }
+    pub fn configure(
+        &self,
+        config: DeliveryConfig,
+        contexts: BTreeMap<AgentId, Context>,
+    ) -> io::Result<()> {
+        let mut l = self.lock()?;
+        l.router.config = config;
+        l.contexts = contexts;
+        Ok(())
+    }
+    pub fn deliveries(&self) -> io::Result<Vec<Delivery>> {
+        Ok(std::mem::take(&mut self.lock()?.deliveries))
+    }
+    pub fn sync<T>(
+        &self,
+        host: HostId,
+        f: impl FnOnce(&mut DirectSync, u64) -> T,
+    ) -> io::Result<T> {
+        let mut l = self.lock()?;
+        let now = l.started.elapsed().as_millis() as u64;
+        Ok(f(
+            l.sync
+                .entry(host.clone())
+                .or_insert_with(|| DirectSync::new(host)),
+            now,
+        ))
+    }
+    pub fn snapshot(&self) -> io::Result<(StatusSnapshot, BadgeSummary)> {
+        let l = self.lock()?;
+        let (store, disk) = Store::projection(&l.dir.join("status.json"), wall());
+        if store.disabled() {
+            return Err(io::Error::other("invalid status projection"));
+        }
+        let snap = disk.snapshot();
+        let path = l.dir.join("marks.json");
+        let marks = if path.try_exists()? {
+            ActivityMarksStore::load(&path)?
+        } else {
+            ActivityMarksStore::default()
+        };
+        let counts = BadgeSummary::compute(&snap, &marks, None, wall());
+        Ok((snap, counts))
+    }
+}
