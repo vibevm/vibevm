@@ -131,8 +131,21 @@ impl WorkspaceApp {
             self.roster.pult.view = View::All;
         }
         self.roster.pult.query.clear();
-        self.roster.pult.select(member);
-        if enter {
+        self.roster.pult.select(member.clone());
+        let st = &mut self.roster.pult.stage;
+        st.sync(&self.roster.snapshot.rows);
+        st.place(member, st.layout.view.focus, enter);
+        if enter
+            && self
+                .roster
+                .pult
+                .stage
+                .layout
+                .current()
+                .and_then(|i| self.roster.pult.stage.sessions.get(i))
+                .is_some_and(|s| s.terminal.is_none() && !s.sleeping)
+        {
+            self.roster.pult.stage.agent = false;
             return self.request_foreground(ForegroundRequest::Agent(path));
         }
         Control::Changed
@@ -143,6 +156,7 @@ impl WorkspaceApp {
         }
         self.roster.inbox_active = false;
         let mut dialog = NewDialog::default();
+        dialog.choices = self.roster.pult.stage.settings.providers();
         dialog.provider = provider;
         for check in Search::local().inventory(&LocalProcessExecutor, &self.root) {
             dialog.preflight.insert(
@@ -178,6 +192,10 @@ impl WorkspaceApp {
         }
     }
     pub(super) fn agent_input(&mut self, k: KeyEvent, captures: bool) -> Option<Control<AppEvent>> {
+        if let Some(result) = self.stage_event(&ratatui_crossterm::crossterm::event::Event::Key(k))
+        {
+            return Some(result);
+        }
         if let Some(step) = agents_nav::direction(k, !captures) {
             return Some(self.waiting(step));
         }
@@ -198,7 +216,14 @@ impl WorkspaceApp {
                 {
                     r.inbox_active = !r.inbox_active
                 }
-                (K::F(2), M::NONE) => self.open_new_agent(0),
+                (K::F(2), M::NONE) => {
+                    if let Some(provider) = r.pult.stage.settings.providers().first() {
+                        self.open_new_agent(*provider)
+                    } else {
+                        let selected = r.pult.selected().cloned();
+                        r.pult.stage.action("agents.shell.new", selected)
+                    }
+                }
                 (K::F(6), M::NONE) if !r.inbox_active => {
                     let home = dirs::home_dir()?;
                     let dir = state_dir().ok()?;
@@ -347,6 +372,8 @@ use search_everywhere::{Activation, Category, Match, Target};
 pub(super) struct Provider {
     snapshot: StatusSnapshot,
     live: ag::LiveRows,
+    recent: Vec<SetMember>,
+    highlight: bool,
     query: String,
     now: u64,
     lang: Option<UiLang>,
@@ -368,6 +395,7 @@ impl Provider {
     pub fn init(&mut self, roster: &Roster, lang: UiLang) {
         self.snapshot = roster.snapshot.clone();
         self.now = roster.pult.now_ms;
+        self.recent = roster.pult.stage.layout.recent.clone();
         self.lang = Some(lang);
         self.live = Default::default();
     }
@@ -382,6 +410,15 @@ impl Provider {
             self.now,
             lang,
         );
+        self.highlight = q.is_empty() && self.recent.len() > 1;
+        if q.is_empty() {
+            self.live.hits.sort_by_key(|h| {
+                self.recent
+                    .iter()
+                    .position(|m| m.key().host == h.id.host && m.key().id == h.id.agent.0)
+                    .unwrap_or(usize::MAX)
+            });
+        }
         self.live
             .hits
             .iter()
@@ -400,6 +437,13 @@ impl WorkspaceApp {
     pub(super) fn sync_agent_hits(&mut self) {
         let s = &mut self.omni.search;
         let p = &mut s.agents;
+        if p.highlight && s.tabs.get(s.tab_idx) == Some(&Some(Category::Agents)) {
+            p.highlight = false;
+            s.matches.sort_by_key(|m| std::cmp::Reverse(m.score));
+            if s.matches.len() > 1 {
+                s.selected = 1
+            }
+        }
         let changed = p.snapshot != self.roster.snapshot;
         if changed {
             p.snapshot = self.roster.snapshot.clone();

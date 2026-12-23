@@ -1,6 +1,285 @@
 #![deny(unsafe_code)]
+//! Client-side stage. Host messages carry stable identities, never transient row indices.
 #![allow(dead_code)]
+specmark::scope!(
+    "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#input"
+);
+mod actions;
+mod bridge;
 pub mod copy;
+mod input;
 pub mod layout;
 pub mod links;
+pub mod menu;
 pub mod pane;
+pub mod recovery;
+pub mod settings;
+use layout::{Layout, Preset, SlotId};
+use menu::{Dialog, Item};
+use ratatui_core::layout::Rect;
+use ratatui_crossterm::crossterm::event::{
+    Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
+};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use vibe_agents::{AgentStatusRecord, Tier1Agent, sets::SetMember as Id, term::Terminal};
+#[derive(Default)]
+pub struct Session {
+    pub terminal: Option<Arc<Mutex<Terminal>>>,
+    pub display: pane::Display,
+    pub shell: bool,
+    pub running: Option<String>,
+    pub sleeping: bool,
+    pub resumable: bool,
+    pub ended: bool,
+    pub generation: String,
+    pub session_id: String,
+    pub title: String,
+    pub cwd: PathBuf,
+    pub root: PathBuf,
+    pub project: String,
+    pub interrupt: Vec<u8>,
+    pub provider: Option<Tier1Agent>,
+    pub queued: bool,
+    pub new: bool,
+    pub local: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target(pub Id, pub String);
+#[derive(Debug)]
+pub enum Request {
+    Attach(Target),
+    Write(Target, Vec<Vec<u8>>),
+    TakeSize(Target, Rect),
+    Shell(Target, SlotId),
+    Stop(Target),
+    Sleep(Vec<Target>),
+    Wake(Target),
+    Restart(Target, bool),
+    Rename(Target, String),
+    Navigate(links::Target),
+    Clipboard(Target, bool),
+    OpenImage(Target, u16, u16),
+    Refresh,
+    SaveSettings,
+    ResumeAutomation,
+    Recovery(recovery::Decision),
+}
+#[derive(Default)]
+pub struct Stage {
+    pub clipboard: Option<String>,
+    pub fork: Option<(Tier1Agent, String, String)>,
+    pub layout: Layout,
+    pub sessions: BTreeMap<Id, Session>,
+    pub order: Vec<Id>,
+    pub agent: bool,
+    pub activated: bool,
+    pub requests: VecDeque<Request>,
+    pub dialog: Option<Dialog>,
+    pub settings: settings::Settings,
+    pub page: Option<settings::Page>,
+    pub recovery: Option<recovery::Recovery>,
+    pub commands: Vec<menu::Quick>,
+    pub status: String,
+    pub paused: Option<String>,
+    pub used: usize,
+    pub settings_resume: Vec<String>,
+    pub last_selection: String,
+    pub files: Vec<tempfile::NamedTempFile>,
+    pub sizes: BTreeMap<Id, Rect>,
+    pub ru: bool,
+}
+impl Stage {
+    pub fn sync(&mut self, rows: &[AgentStatusRecord]) {
+        self.order.clear();
+        for row in rows {
+            let id = Id::agent(row);
+            self.order.push(id.clone());
+            let p = self.sessions.entry(id).or_default();
+            if !p.generation.is_empty() && p.generation != row.owner.launch_token {
+                *p = Session::default()
+            }
+            p.generation = row.owner.launch_token.clone();
+            p.session_id = row
+                .owner
+                .session_id
+                .as_ref()
+                .map(|s| s.0.clone())
+                .unwrap_or_default();
+            p.local = row.owner.local;
+            p.provider = row.owner.provider;
+            p.ended = row.ended;
+            if row.resume_kept {
+                p.resumable = row.resume_retired != Some(true)
+            }
+            if p.cwd.as_os_str().is_empty() {
+                p.cwd = row.owner.workspace.worktree_id.clone().into();
+                p.root = p.cwd.clone()
+            }
+        }
+        self.order.extend(
+            self.sessions
+                .iter()
+                .filter(|(_, s)| s.shell)
+                .map(|(i, _)| i.clone()),
+        );
+        if self.agent && !self.layout.current().is_some_and(|id| self.live(id)) {
+            self.agent = false
+        }
+    }
+    pub fn captures(&self) -> bool {
+        self.agent || self.dialog.is_some() || self.page.is_some() || self.recovery.is_some()
+    }
+    pub fn live(&self, id: &Id) -> bool {
+        self.order.contains(id)
+            && self
+                .sessions
+                .get(id)
+                .is_some_and(|s| !s.ended && !s.sleeping)
+    }
+    pub fn target(&self, id: &Id) -> Target {
+        Target(
+            id.clone(),
+            self.sessions
+                .get(id)
+                .map(|s| s.generation.clone())
+                .unwrap_or_default(),
+        )
+    }
+    pub fn valid(&self, t: &Target) -> bool {
+        self.live(&t.0) && self.target(&t.0) == *t
+    }
+    pub fn place(&mut self, id: Id, slot: SlotId, enter: bool) {
+        self.activated = true;
+        if self.sessions.get(&id).is_some_and(|s| s.sleeping) {
+            self.dialog = Some(Dialog::wake(self.target(&id), self.ru));
+            return;
+        }
+        self.layout.place(slot, id.clone());
+        if self.live(&id) {
+            self.requests.push_back(Request::Attach(self.target(&id)));
+            if enter {
+                self.enter()
+            }
+        } else {
+            self.exit_card(&id)
+        }
+    }
+    pub fn exit_card(&mut self, id: &Id) {
+        let Some(s) = self.sessions.get(id) else {
+            return;
+        };
+        self.dialog = Some(if s.sleeping {
+            Dialog::wake(self.target(id), self.ru)
+        } else {
+            Dialog::exit(self.target(id), s.resumable, self.ru)
+        })
+    }
+    pub fn enter(&mut self) {
+        let Some(id) = self.layout.current().cloned() else {
+            return;
+        };
+        if !self.live(&id) {
+            self.exit_card(&id);
+            return;
+        }
+        self.agent = true;
+        self.layout.rail = false;
+        self.take_size(&id)
+    }
+    pub fn take_size(&mut self, id: &Id) {
+        if let Some(r) = self.sizes.get(id) {
+            self.requests
+                .push_back(Request::TakeSize(self.target(id), *r))
+        }
+    }
+    pub fn write(&mut self, id: &Id, bytes: Vec<Vec<u8>>) {
+        if !self.live(id) || bytes.iter().all(Vec::is_empty) {
+            return;
+        }
+        if self.requests.len() >= 1024 {
+            self.status = "Очередь ввода заполнена".into();
+            return;
+        }
+        let s = self.sessions.get_mut(id).unwrap();
+        s.display.selection = None;
+        s.display.scroll = 0;
+        self.requests
+            .push_back(Request::Write(self.target(id), bytes))
+    }
+    pub fn paste(&mut self, s: &str, forced: bool) {
+        if !self.agent {
+            self.status = if self.ru {
+                "Чтобы вставить в агента, войдите в него: Enter"
+            } else {
+                "Press Enter to enter the agent before pasting"
+            }
+            .into();
+            return;
+        }
+        let Some(id) = self.layout.current().cloned() else {
+            return;
+        };
+        let Some(t) = self.sessions[&id].terminal.clone() else {
+            return;
+        };
+        let Ok(t) = t.lock() else { return };
+        match copy::paste(&t, s, forced) {
+            Ok(bytes) => self.write(&id, bytes),
+            Err(e) => self.status = e.into(),
+        }
+    }
+    pub fn image(&mut self, target: &Target, png: &[u8], wsl: bool) -> std::io::Result<()> {
+        if !self.agent
+            || !self.valid(target)
+            || self.layout.current() != Some(&target.0)
+            || !self.sessions[&target.0].local
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let (f, path) = copy::image(png, wsl)?;
+        self.files.push(f);
+        self.paste(&path, true);
+        Ok(())
+    }
+    pub fn recent(&mut self, step: isize) {
+        let mut ids = self.order.clone();
+        ids.retain(|i| self.live(i));
+        let mut seen = std::collections::BTreeSet::new();
+        ids.retain(|i| seen.insert(i.clone()));
+        if !self.settings.sequential {
+            ids.sort_by_key(|i| {
+                self.layout
+                    .recent
+                    .iter()
+                    .position(|m| m == i)
+                    .unwrap_or(usize::MAX)
+            })
+        }
+        if ids.is_empty() {
+            return;
+        }
+        let pos = ids.iter().position(|i| Some(i) == self.layout.current());
+        let index = pos.map_or(0, |i| {
+            (i as isize + step).rem_euclid(ids.len() as isize) as usize
+        });
+        self.dialog = Some(Dialog::recent(ids, index, self.ru))
+    }
+    pub fn status_line(&self) -> String {
+        let mut segments = vec![self.status.clone()];
+        if let Some(w) = self.settings.limit().warning(self.used) {
+            segments.push(w)
+        }
+        if let Some(reason) = &self.paused {
+            segments.push(format!("Автоматика на паузе: {reason} · Продолжить"))
+        }
+        segments.retain(|s| !s.is_empty());
+        segments.join(" · ")
+    }
+}
+
+#[cfg(test)]
+mod tests;

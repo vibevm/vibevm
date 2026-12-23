@@ -14,6 +14,7 @@ pub struct NewDialog {
     pub effort: String,
     pub preflight: BTreeMap<Tier1Agent, Preflight>,
     pub(crate) provider: usize,
+    pub(crate) choices: Vec<usize>,
     source: usize,
     mode: usize,
     field: usize,
@@ -152,6 +153,17 @@ impl NewDialog {
                     5 => {
                         self.model.clear();
                         self.effort.clear();
+                        if !self.choices.is_empty() {
+                            let n = self.choices.len();
+                            let i = self
+                                .choices
+                                .iter()
+                                .position(|p| *p == self.provider)
+                                .unwrap_or(0);
+                            self.provider =
+                                self.choices[(i + if k.code == K::Left { n - 1 } else { 1 }) % n];
+                            return (true, A::None);
+                        }
                         (&mut self.provider, 7)
                     }
                     8 => (&mut self.mode, 5),

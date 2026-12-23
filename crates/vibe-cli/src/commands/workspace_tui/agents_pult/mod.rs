@@ -5,6 +5,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pul
 pub mod consent_modal;
 mod filter;
 pub mod new_dialog;
+mod panels;
 mod rail;
 mod sets_ui;
 mod stage;
@@ -34,6 +35,7 @@ pub struct CardInfo {
 }
 #[derive(Default)]
 pub struct Pult {
+    pub stage: super::agents_stage::Stage,
     pub sets: SetStore,
     pub view: View,
     pub info: BTreeMap<SetMember, CardInfo>,
@@ -121,6 +123,9 @@ impl Pult {
         self.selection.as_ref()
     }
     pub fn captures(&self) -> bool {
+        self.stage.captures() || self.other_modal()
+    }
+    pub fn other_modal(&self) -> bool {
         self.search || self.manager.is_some() || self.new_dialog.is_some() || self.consent.is_some()
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
@@ -181,7 +186,7 @@ impl Pult {
         let left = Rect::new(a.x, a.y, w, a.height);
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         rail::draw(self, &mut p, left, rows, wide);
-        stage::draw(self, &mut p, right, rows);
+        panels::draw(self, &mut p, right, a, rows);
         if let Some(d) = &self.new_dialog {
             d.draw(&mut p, a)
         }

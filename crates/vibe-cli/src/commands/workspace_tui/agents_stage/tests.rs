@@ -1,0 +1,155 @@
+#![deny(unsafe_code)]
+use super::super::actions_catalog::WorkspaceActionBundle;
+use super::*;
+use vibe_agents::sets::HostQualifiedId;
+fn stage() -> (Stage, Id, Id) {
+    let mut s = Stage {
+        ru: true,
+        ..Default::default()
+    };
+    s.layout.area = Rect::new(0, 0, 120, 32);
+    for name in ["one", "two"] {
+        let id = Id::Agent(HostQualifiedId {
+            host: "local".into(),
+            id: name.into(),
+        });
+        let mut t = Terminal::new(40, 8, 1);
+        t.feed(b"hello");
+        s.sessions.insert(
+            id.clone(),
+            Session {
+                generation: name.into(),
+                terminal: Some(Arc::new(Mutex::new(t))),
+                interrupt: vec![27],
+                ..Default::default()
+            },
+        );
+        s.order.push(id)
+    }
+    let a = s.order[0].clone();
+    let b = s.order[1].clone();
+    (s, a, b)
+}
+#[test]
+fn agent_boundary() {
+    let (mut s, a, _) = stage();
+    let km = WorkspaceActionBundle::build().keymap;
+    s.paste("test", false);
+    assert!(s.requests.is_empty());
+    assert!(s.status.contains("Enter"));
+    assert!(s.key(KeyEvent::new(K::Enter, M::NONE), &km, Some(a.clone())));
+    assert!(!s.agent);
+    assert!(s.key(KeyEvent::new(K::Enter, M::NONE), &km, None));
+    assert!(s.agent);
+    s.requests.clear();
+    s.sessions.get_mut(&a).unwrap().display.selection = Some(copy::Selection((0, 0), (0, 4)));
+    let ctrl = KeyEvent::new(K::Char('c'), M::CONTROL);
+    s.key(ctrl, &km, None);
+    assert_eq!(s.clipboard.as_deref(), Some("hello"));
+    assert!(s.requests.is_empty());
+    s.key(ctrl, &km, None);
+    assert!(matches!(s.requests.pop_front(),Some(Request::Write(_,v))if v.concat()==[3]));
+    s.key(KeyEvent::new(K::Char(']'), M::CONTROL), &km, None);
+    assert!(!s.agent);
+    s.key(KeyEvent::new(K::F(8), M::NONE), &km, None);
+    assert!(matches!(s.requests.pop_front(),Some(Request::Write(_,v))if v.concat()==[27]));
+    assert!(s.live(&a))
+}
+#[test]
+fn removal_is_view_only() {
+    let (mut s, a, b) = stage();
+    let km = WorkspaceActionBundle::build().keymap;
+    let remove = KeyEvent::new(K::Char('w'), M::CONTROL);
+    assert!(!s.key(remove, &km, None));
+    s.place(a.clone(), 1, false);
+    s.place(b.clone(), 1, false);
+    s.requests.clear();
+    s.key(remove, &km, None);
+    assert_eq!(s.layout.current(), Some(&a));
+    assert!(s.requests.is_empty());
+    assert!(s.live(&b));
+    s.sessions.get_mut(&b).unwrap().ended = true;
+    s.key(KeyEvent::new(K::Char('z'), M::CONTROL), &km, None);
+    assert_eq!(s.layout.current(), Some(&b));
+    s.enter();
+    assert!(!s.agent);
+    assert!(matches!(
+        s.dialog.unwrap().rows[0].1,
+        Item::Restart(_, false)
+    ))
+}
+#[test]
+fn confirmation_rechecks_generation() {
+    let (mut s, a, _) = stage();
+    s.confirm(&a, false);
+    let d = s.dialog.take().unwrap();
+    assert_eq!(d.index, 0);
+    assert!(matches!(d.rows[0].1, Item::Cancel));
+    s.sessions.get_mut(&a).unwrap().generation = "changed".into();
+    s.perform(d.rows[1].1.clone());
+    assert!(s.requests.is_empty());
+    assert!(s.status.ends_with('1'));
+    s.confirm(&a, false);
+    let d = s.dialog.take().unwrap();
+    s.perform(d.rows[1].1.clone());
+    assert!(matches!(s.requests.pop_front(), Some(Request::Stop(_))))
+}
+#[test]
+fn recent_and_modal_keys() {
+    let (mut s, a, b) = stage();
+    let km = WorkspaceActionBundle::build().keymap;
+    s.place(a.clone(), 1, false);
+    s.place(b.clone(), 1, false);
+    s.recent(1);
+    assert_eq!(s.dialog.as_ref().unwrap().index, 1);
+    s.key(KeyEvent::new(K::Enter, M::NONE), &km, None);
+    assert_eq!(s.layout.current(), Some(&a));
+    s.action("stage.layout.cycle", None);
+    assert_eq!(s.layout.geometry().len(), 2);
+    s.action("stage.pane.place", None);
+    s.key(KeyEvent::new(K::Char('2'), M::NONE), &km, None);
+    assert_eq!(s.layout.view.focus, 2);
+    s.action("stage.focus.up", None);
+    assert_eq!(s.layout.view.focus, 1);
+    s.action("stage.focus.left", None);
+    assert!(s.layout.rail)
+}
+#[test]
+fn sleeping_and_quick_guard() {
+    let (mut s, a, _) = stage();
+    let p = s.sessions.get_mut(&a).unwrap();
+    p.sleeping = true;
+    let q = menu::Quick {
+        id: "a".into(),
+        label: "list".into(),
+        project: None,
+        text: "ls".into(),
+        enter: true,
+    };
+    assert!(q.bytes(p).is_none());
+    p.shell = true;
+    assert_eq!(q.bytes(p).unwrap(), b"ls\r");
+    s.place(a.clone(), 1, true);
+    assert!(!s.agent && s.requests.is_empty());
+    let d = s.dialog.take().unwrap();
+    s.perform(d.rows[0].1.clone());
+    assert!(matches!(s.requests.pop_front(), Some(Request::Wake(_))))
+}
+#[test]
+fn preferences() {
+    let mut s = settings::Settings::default();
+    assert_eq!(s.sleep, 0);
+    assert!(s.trim && s.guard && s.appearance.inactive_dim && !s.copy_on_select);
+    s.launch = vec![("shell".into(), false), ("shell".into(), true)];
+    s.normalize();
+    assert_eq!(s.launch[0], ("shell".into(), true));
+    assert_eq!(s.launch.len(), 8);
+    let mut page = settings::Page::default();
+    page.key(K::Tab, &mut s);
+    page.key(K::Right, &mut s);
+    assert_eq!(s.sleep, 30);
+    let mut stage = Stage::default();
+    stage.used = 231;
+    stage.paused = Some("pressure".into());
+    assert!(stage.status_line().contains("pressure"))
+}

@@ -1,0 +1,241 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::tree::tui::keymap_bridge::event_to_key;
+use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
+impl Stage {
+    pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
+        if k.kind == KeyEventKind::Release && !self.agent {
+            return self.captures();
+        }
+        if let Some(r) = &mut self.recovery {
+            match r.key(k.code) {
+                recovery::Decision::Stay => (),
+                recovery::Decision::Copy(s) => self.copy_text(s),
+                a => self.requests.push_back(Request::Recovery(a)),
+            }
+            return true;
+        }
+        if let Some(page) = &mut self.page {
+            if !page.key(k.code, &mut self.settings) {
+                self.page = None;
+                self.requests.push_back(Request::SaveSettings)
+            }
+            return true;
+        }
+        let id = self.layout.current().cloned();
+        let selected_text = id
+            .as_ref()
+            .and_then(|i| self.sessions.get(i))
+            .is_some_and(|s| s.display.selection.is_some());
+        let mut press = k;
+        press.kind = KeyEventKind::Press;
+        if !self.agent
+            && selected_text
+            && matches!(press.code, K::Char('C' | 'c'))
+            && (press.modifiers == M::SHIFT
+                || press.code == K::Char('C') && press.modifiers == M::NONE)
+        {
+            press.code = K::Char('C');
+            press.modifiers = M::SHIFT
+        }
+        let action = event_to_key(&Event::Key(press)).and_then(|key| {
+            km.scoped_stroke(key, "vibe.agents", |name| match name {
+                "agents.mode.exit" => self.agent,
+                "stage.pane.remove" => !self.layout.view.slots.is_empty(),
+                "pane.copy.clean" | "pane.copy.screen" => selected_text,
+                _ => true,
+            })
+        });
+        let name = action.as_ref().map(|a| a.name());
+        if self.dialog.is_some() {
+            self.modal(k, name == Some("agents.recent"));
+            return true;
+        }
+        if self.agent {
+            if name == Some("agents.mode.exit") {
+                self.agent = false;
+                return true;
+            }
+            if selected_text
+                && k.modifiers.contains(M::CONTROL)
+                && matches!(k.code, K::Char('c' | 'C'))
+            {
+                self.action("pane.copy.clean", None);
+                return true;
+            }
+            if let Some(id) = id
+                && let Some(t) = self.sessions.get(&id).and_then(|s| s.terminal.clone())
+                && let Ok(t) = t.lock()
+            {
+                self.write(&id, vec![pane::encode(&t, k).into_bytes()])
+            }
+            return true;
+        }
+        if let Some(name) = name {
+            self.action(name, selected);
+            return true;
+        }
+        match (k.code, k.modifiers) {
+            (K::Enter, M::NONE | M::ALT) if self.layout.rail => {
+                let Some(i) = selected else { return false };
+                self.place(i, self.layout.view.focus, k.modifiers == M::ALT)
+            }
+            (K::Enter, M::NONE) => self.enter(),
+            (K::Esc, M::NONE) if self.layout.zoomed() => self.layout.zoom(true),
+            (K::F(10), M::SHIFT) if !self.layout.rail => self.action("pane.menu", None),
+            (K::Char('v'), M::NONE) => self.action("stage.layout.choose", None),
+            (K::Left | K::Right | K::Up | K::Down, M::NONE) if !self.layout.rail => self.action(
+                match k.code {
+                    K::Left => "stage.focus.left",
+                    K::Right => "stage.focus.right",
+                    K::Up => "stage.focus.up",
+                    _ => "stage.focus.down",
+                },
+                None,
+            ),
+            _ => return false,
+        }
+        true
+    }
+    pub fn mouse(&mut self, m: MouseEvent) -> bool {
+        if self.dialog.is_some() || self.page.is_some() || self.recovery.is_some() {
+            return true;
+        }
+        let Some((slot, r)) = self
+            .layout
+            .geometry()
+            .into_iter()
+            .find(|(_, r)| r.contains((m.column, m.row).into()))
+        else {
+            return false;
+        };
+        let Some(id) = self.layout.view.slots.get(&slot).cloned() else {
+            if m.kind == Mouse::Down(B::Left) && !self.agent {
+                self.layout.focus(slot)
+            }
+            return true;
+        };
+        let Some(s) = self.sessions.get(&id) else {
+            return true;
+        };
+        let ctrl = m.modifiers.contains(M::CONTROL);
+        let x = m.column - r.x;
+        let y = m.row - r.y;
+        if m.kind == Mouse::Down(B::Right) && ctrl {
+            self.layout.focus(slot);
+            self.action("pane.menu", None);
+            return true;
+        }
+        if y == 1 && s.display.cropped && m.kind == Mouse::Down(B::Left) {
+            self.take_size(&id);
+            return true;
+        }
+        let Some(term) = s.terminal.clone() else {
+            return true;
+        };
+        let Ok(t) = term.lock() else { return true };
+        let y = y.saturating_sub(
+            1 + u16::from(s.display.cropped || !matches!(s.display.notice, pane::Notice::None)),
+        );
+        if m.kind == Mouse::Down(B::Left)
+            && (ctrl || self.settings.plain_links)
+            && let Some(raw) = links::at(t.grid(), x as usize, y as usize)
+            && let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot)
+        {
+            self.requests.push_back(Request::Navigate(link));
+            return true;
+        }
+        if m.modifiers.is_empty()
+            && t.modes().mouse != 0
+            && self.agent
+            && self.layout.current() == Some(&id)
+        {
+            let button = match m.kind {
+                Mouse::Down(b) | Mouse::Up(b) | Mouse::Drag(b) => {
+                    (match b {
+                        B::Left => 0,
+                        B::Middle => 1,
+                        B::Right => 2,
+                    }) + if matches!(m.kind, Mouse::Drag(_)) {
+                        32
+                    } else {
+                        0
+                    }
+                }
+                Mouse::ScrollUp => 64,
+                Mouse::ScrollDown => 65,
+                _ => return true,
+            };
+            if let Some(bytes) = t.mouse(button, x, y, matches!(m.kind, Mouse::Up(_))) {
+                self.write(&id, vec![bytes.into_bytes()])
+            }
+            return true;
+        }
+        match m.kind {
+            Mouse::Moved if self.settings.follow && !self.agent => self.layout.focus(slot),
+            Mouse::Down(B::Right) if !self.settings.right => {
+                self.layout.focus(slot);
+                self.action("pane.menu", None)
+            }
+            Mouse::Down(B::Middle | B::Right) => {
+                if !self.agent || self.layout.current() != Some(&id) {
+                    self.paste_hint()
+                } else if m.kind == Mouse::Down(B::Middle) {
+                    if cfg!(target_os = "linux") && s.local && self.settings.middle {
+                        self.requests
+                            .push_back(Request::Clipboard(self.target(&id), true))
+                    } else if !cfg!(target_os = "linux") || !s.local {
+                        drop(t);
+                        self.paste(&self.last_selection.clone(), false)
+                    }
+                } else {
+                    self.requests
+                        .push_back(Request::Clipboard(self.target(&id), false))
+                }
+            }
+            Mouse::Down(B::Left) => {
+                if !self.agent && !m.modifiers.contains(M::SHIFT) {
+                    self.layout.focus(slot)
+                }
+                let pos = (y as usize, x as usize);
+                self.sessions.get_mut(&id).unwrap().display.selection =
+                    Some(copy::Selection(pos, pos))
+            }
+            Mouse::Drag(B::Left) | Mouse::Up(B::Left) => {
+                if let Some(sel) = &mut self.sessions.get_mut(&id).unwrap().display.selection {
+                    sel.1 = (y as usize, x as usize);
+                    if m.kind == Mouse::Up(B::Left)
+                        && let Some(text) = sel.text(t.grid(), false, false)
+                    {
+                        if text.chars().count() <= 65536 {
+                            self.last_selection = text.clone()
+                        }
+                        if self.settings.copy_on_select {
+                            self.copy_text(text)
+                        }
+                    }
+                }
+            }
+            Mouse::ScrollUp | Mouse::ScrollDown => {
+                let d = &mut self.sessions.get_mut(&id).unwrap().display;
+                d.scroll = if m.kind == Mouse::ScrollUp {
+                    d.scroll
+                        .saturating_add(self.settings.speed)
+                        .min(t.grid().history.len())
+                } else {
+                    d.scroll.saturating_sub(self.settings.speed)
+                }
+            }
+            _ => (),
+        }
+        true
+    }
+    pub fn paste_hint(&mut self) {
+        self.status = if self.ru {
+            "Чтобы вставить в агента, войдите в него: Enter"
+        } else {
+            "Press Enter to enter the agent before pasting"
+        }
+        .into()
+    }
+}

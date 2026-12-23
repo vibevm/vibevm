@@ -127,6 +127,15 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 format!("@{} ", m.key().host.0)
             };
             let mut text = format!("{host}{name}");
+            if let Some(session) = s.stage.sessions.get(m) {
+                if session.sleeping {
+                    text.push_str(p.tr(" · sleeping", " · спит"))
+                } else if session.queued {
+                    text.push_str(p.tr(" · queued", " · в очереди · предел автоматики"))
+                } else if session.new {
+                    text.push_str(p.tr(" · new", " · новый"))
+                }
+            }
             let mut role = Role::Iris;
             let mut dim = false;
             let mut detail = String::new();

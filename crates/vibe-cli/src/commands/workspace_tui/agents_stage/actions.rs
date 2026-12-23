@@ -1,0 +1,220 @@
+#![deny(unsafe_code)]
+use super::*;
+impl Stage {
+    pub fn copy_text(&mut self, text: String) {
+        if text.len() > copy::MAX {
+            self.status = "text-too-large".into()
+        } else if !text.is_empty() {
+            self.clipboard = Some(text)
+        }
+    }
+    pub fn action(&mut self, name: &str, selected: Option<Id>) {
+        use Preset::*;
+        use layout::Axis::*;
+        let current = self.layout.current().cloned();
+        let target = if self.layout.rail {
+            selected.or(current.clone())
+        } else {
+            current.clone()
+        };
+        match name {
+            "stage.layout.cycle" => {
+                self.activated = true;
+                self.layout.cycle()
+            }
+            "stage.layout.choose" => {
+                let mut d = Dialog::new("Вид");
+                for (label, p) in [
+                    ("Фокус", Focus),
+                    ("Пара · рядом", Pair(Some(Across))),
+                    ("Пара · стопкой", Pair(Some(Down))),
+                    ("Главный", Main(3)),
+                    ("Сетка 2×2", Grid(2)),
+                    ("Сетка 3×3", Grid(3)),
+                ] {
+                    if p.compile(self.layout.area).is_some() {
+                        d.add(label, Item::Layout(p))
+                    }
+                }
+                d.add("Выровнять", Item::Action("stage.equalize"));
+                if self.paused.is_some() {
+                    d.add("Продолжить", Item::Action("resume"))
+                }
+                self.dialog = Some(d);
+                self.activated = true
+            }
+            "resume" => self.requests.push_back(Request::ResumeAutomation),
+            "stage.pane.shrink" => self.layout.resize(-0.02),
+            "stage.pane.grow" => self.layout.resize(0.02),
+            "stage.equalize" => self.layout.equalize(),
+            "stage.pane.zoom" => self.layout.zoom(false),
+            "stage.undo" | "stage.redo" => self.layout.history(name == "stage.redo"),
+            "stage.pane.remove" => {
+                let order = &self.order;
+                let sessions = &self.sessions;
+                self.layout.remove(|i| {
+                    order.contains(i) && sessions.get(i).is_some_and(|s| !s.ended && !s.sleeping)
+                })
+            }
+            "stage.focus.next" | "stage.focus.prev" => {
+                let cells = self.layout.geometry();
+                let n = cells.len();
+                let i = cells
+                    .iter()
+                    .position(|(i, _)| *i == self.layout.view.focus)
+                    .unwrap_or(0);
+                self.layout
+                    .focus(cells[(i + if name.ends_with("prev") { n - 1 } else { 1 }) % n].0)
+            }
+            "stage.focus.left" => self.layout.direction(-1, 0),
+            "stage.focus.right" if self.layout.rail => self.layout.focus(self.layout.view.focus),
+            "stage.focus.right" => self.layout.direction(1, 0),
+            "stage.focus.up" => self.layout.direction(0, -1),
+            "stage.focus.down" => self.layout.direction(0, 1),
+            "agents.recent" => self.recent(1),
+            "agents.stop" | "agents.sleep" => {
+                if let Some(id) = target {
+                    self.confirm(&id, name == "agents.sleep")
+                }
+            }
+            "stage.pane.place" => {
+                if let Some(id) = target {
+                    let mut d = Dialog::new("Поставить в панель…");
+                    for (i, (slot, _)) in self.layout.geometry().into_iter().take(9).enumerate() {
+                        let label = self
+                            .layout
+                            .view
+                            .slots
+                            .get(&slot)
+                            .map_or("—", |m| m.key().id.as_str());
+                        d.add(
+                            format!("{} · {label}", i + 1),
+                            Item::Place(id.clone(), slot),
+                        )
+                    }
+                    self.dialog = Some(d)
+                }
+            }
+            "agents.shell.new" => {
+                let Some(id) = target else { return };
+                let limit = self.settings.limit().count;
+                if self.used >= limit {
+                    self.status = format!(
+                        "Нельзя запустить: занято {} из {limit} терминалов. Предел — 0 Настройки ▸ Агенты ▸ Лимиты",
+                        self.used
+                    );
+                    return;
+                }
+                let free = |l: &Layout| {
+                    l.geometry()
+                        .into_iter()
+                        .find(|(i, _)| !l.view.slots.contains_key(i))
+                };
+                if free(&self.layout).is_none() && self.layout.view.preset == Focus {
+                    self.layout.preset(Pair(None));
+                }
+                if let Some((slot, _)) = free(&self.layout) {
+                    self.requests
+                        .push_back(Request::Shell(self.target(&id), slot))
+                } else {
+                    self.status = "Нет свободной панели".into()
+                }
+            }
+            "agents.interrupt" => {
+                if let Some(id) = target
+                    && let Some(s) = self.sessions.get(&id)
+                {
+                    let bytes = if s.interrupt.is_empty() {
+                        vec![3]
+                    } else {
+                        s.interrupt.clone()
+                    };
+                    self.write(&id, vec![bytes])
+                }
+            }
+            _ => {
+                let Some(id) = current else { return };
+                let Some(s) = self.sessions.get(&id) else {
+                    return;
+                };
+                let target = self.target(&id);
+                match name {
+                    "pane.menu" => self.dialog = Some(Dialog::pane(s, self.ru)),
+                    "agent" => self.copy_text(id.key().id.clone()),
+                    "session" => self.copy_text(s.session_id.clone()),
+                    "slot" => self.copy_text(self.layout.view.focus.to_string()),
+                    "paste" => {
+                        if self.agent {
+                            self.requests.push_back(Request::Clipboard(target, false))
+                        } else {
+                            self.paste_hint()
+                        }
+                    }
+                    "quick" if s.shell => {
+                        let mut d = Dialog::new("Быстрые команды");
+                        for q in &self.commands {
+                            if q.bytes(s).is_some() {
+                                d.add(q.label.clone(), Item::Run(target.clone(), q.clone()))
+                            }
+                        }
+                        self.dialog = Some(d)
+                    }
+                    "rename" => {
+                        let mut d = Dialog::new("Переименовать");
+                        d.rename = Some(s.title.clone());
+                        d.add("", Item::Rename(target));
+                        self.dialog = Some(d)
+                    }
+                    _ => {
+                        let Some(term) = s.terminal.clone() else {
+                            return;
+                        };
+                        let Ok(mut t) = term.lock() else { return };
+                        match name {
+                            "pane.clear" => t.replay(b"\x1b[2J\x1b[H"),
+                            "reset" => {
+                                let g = t.grid();
+                                *t = Terminal::new(g.cols, g.rows.len(), self.settings.scrollback)
+                            }
+                            "context" | "fork" => {
+                                let text = t.grid().clean_copy();
+                                if text.trim().is_empty() {
+                                    self.status = "Нет контекста".into()
+                                } else if name == "fork" {
+                                    if let Some(cli) = s.provider {
+                                        let slug = id
+                                            .key()
+                                            .id
+                                            .chars()
+                                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                            .take(60)
+                                            .collect::<String>();
+                                        self.fork = Some((cli, format!("{slug}-fork"), text))
+                                    }
+                                } else {
+                                    self.copy_text(text)
+                                }
+                            }
+                            "pane.copy.clean" | "pane.copy.screen" => {
+                                if let Some(sel) =
+                                    self.sessions.get_mut(&id).unwrap().display.selection.take()
+                                {
+                                    if let Some(text) = sel.text(
+                                        t.grid(),
+                                        name == "pane.copy.screen",
+                                        self.settings.trim,
+                                    ) {
+                                        self.copy_text(text)
+                                    } else {
+                                        self.status = "text-too-large".into()
+                                    }
+                                }
+                            }
+                            _ => (),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

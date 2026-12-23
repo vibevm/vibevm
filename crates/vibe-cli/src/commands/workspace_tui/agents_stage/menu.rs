@@ -1,0 +1,297 @@
+#![deny(unsafe_code)]
+use super::*;
+#[derive(Clone, Debug)]
+pub struct Quick {
+    pub id: String,
+    pub project: Option<String>,
+    pub label: String,
+    pub text: String,
+    pub enter: bool,
+}
+impl Quick {
+    pub fn bytes(&self, session: &Session) -> Option<Vec<u8>> {
+        if !session.shell
+            || session.terminal.is_none()
+            || self.project.as_ref().is_some_and(|p| p != &session.project)
+            || self.text.trim().is_empty()
+            || self.text.encode_utf16().count() > 4000
+        {
+            return None;
+        }
+        let mut s = self
+            .text
+            .trim_end()
+            .replace("\r\n", " ")
+            .replace(['\r', '\n'], " ");
+        if self.enter {
+            s.push('\r')
+        }
+        Some(s.into_bytes())
+    }
+}
+#[derive(Clone, Debug)]
+pub enum Item {
+    Cancel,
+    Pick(Id),
+    Place(Id, SlotId),
+    Stop(Vec<Target>, bool),
+    Wake(Target),
+    Restart(Target, bool),
+    Run(Target, Quick),
+    Action(&'static str),
+    Layout(Preset),
+    Rename(Target),
+}
+pub struct Dialog {
+    pub title: String,
+    pub rows: Vec<(String, Item)>,
+    pub index: usize,
+    pub rename: Option<String>,
+}
+impl Dialog {
+    pub fn new(title: &str) -> Self {
+        Self {
+            title: title.into(),
+            rows: vec![],
+            index: 0,
+            rename: None,
+        }
+    }
+    pub fn add(&mut self, label: impl Into<String>, item: Item) {
+        self.rows.push((label.into(), item))
+    }
+    pub fn wake(t: Target, ru: bool) -> Self {
+        let mut d = Self::new(if ru {
+            "Агент спит · Enter — разбудить и продолжить сессию"
+        } else {
+            "Sleeping · Enter to wake and resume"
+        });
+        d.add(t.0.key().id.clone(), Item::Wake(t));
+        d
+    }
+    pub fn exit(t: Target, resume: bool, ru: bool) -> Self {
+        let mut d = Self::new(&t.0.key().id);
+        d.add(
+            if ru {
+                "Перезапустить"
+            } else {
+                "Restart"
+            },
+            Item::Restart(t.clone(), false),
+        );
+        if resume {
+            d.add(
+                if ru {
+                    "Продолжить сессию"
+                } else {
+                    "Resume session"
+                },
+                Item::Restart(t, true),
+            )
+        }
+        d
+    }
+    pub fn recent(ids: Vec<Id>, index: usize, ru: bool) -> Self {
+        let mut d = Self::new(if ru {
+            "Недавние агенты"
+        } else {
+            "Recent agents"
+        });
+        d.index = index;
+        for id in ids {
+            d.add(
+                format!("{} · {}", id.key().id, id.key().host.0),
+                Item::Pick(id),
+            )
+        }
+        d
+    }
+    pub fn pane(s: &Session, ru: bool) -> Self {
+        let mut d = Self::new(if ru { "Панель" } else { "Pane" });
+        for (id, en, label) in [
+            ("pane.copy.clean", "Copy", "Копировать"),
+            (
+                "pane.copy.screen",
+                "Copy as displayed",
+                "Копировать как на экране",
+            ),
+            ("paste", "Paste", "Вставить"),
+            ("quick", "Quick commands", "Быстрые команды"),
+            ("context", "Copy context", "Копировать контекст"),
+            ("fork", "Fork to new worktree…", "Ответвить в новое дерево…"),
+            ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
+            ("stage.pane.zoom", "Zoom", "Развернуть"),
+            ("stage.pane.remove", "Remove from stage", "Убрать с панели"),
+            ("rename", "Rename", "Переименовать"),
+            ("session", "Copy session ID", "Копировать ID сессии"),
+            ("agent", "Copy agent ID", "Копировать ID агента"),
+            ("slot", "Copy pane ID", "Копировать ID панели"),
+            ("pane.clear", "Clear screen", "Очистить экран"),
+            ("reset", "Reset terminal", "Сбросить терминал"),
+            ("agents.interrupt", "Interrupt", "Прервать"),
+            ("agents.stop", "Stop…", "Остановить…"),
+        ] {
+            if id == "quick" && !s.shell
+                || id == "fork" && s.provider.is_none()
+                || id == "session" && s.session_id.is_empty()
+                || id == "agent" && s.shell
+            {
+                continue;
+            }
+            d.add(if ru { label } else { en }, Item::Action(id))
+        }
+        d
+    }
+}
+impl Stage {
+    pub fn confirm(&mut self, id: &Id, sleep: bool) {
+        let Some(session) = self.sessions.get(id) else {
+            return;
+        };
+        if !self.live(id) {
+            return;
+        }
+        if !sleep && session.shell && (!self.settings.guard || session.running.is_none()) {
+            self.requests.push_back(Request::Stop(self.target(id)));
+            return;
+        }
+        let targets: Vec<_> = self
+            .order
+            .iter()
+            .filter(|m| {
+                self.live(m)
+                    && if sleep {
+                        m.key().host == id.key().host
+                            && self.sessions[*m].root == session.root
+                            && (self.sessions[*m].shell || self.sessions[*m].resumable)
+                    } else {
+                        *m == id
+                    }
+            })
+            .map(|m| self.target(m))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let label = match (sleep, self.ru) {
+            (true, true) => "Усыпить дерево…",
+            (true, false) => "Sleep worktree…",
+            (false, true) => "Остановить…",
+            _ => "Stop…",
+        };
+        let mut d = Dialog::new(label);
+        d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+        d.add(label, Item::Stop(targets.clone(), sleep));
+        for t in targets {
+            let s = &self.sessions[&t.0];
+            d.add(
+                format!(
+                    "{} · {}",
+                    t.0.key().id,
+                    s.running.as_deref().unwrap_or(&s.title)
+                ),
+                Item::Cancel,
+            )
+        }
+        self.dialog = Some(d)
+    }
+    pub fn perform(&mut self, item: Item) {
+        match item {
+            Item::Cancel => (),
+            Item::Pick(id) if self.live(&id) => self.place(id, self.layout.view.focus, false),
+            Item::Place(id, slot) => self.place(id, slot, false),
+            Item::Layout(p) => {
+                self.layout.preset(p);
+            }
+            Item::Stop(mut targets, sleep) => {
+                let n = targets.len();
+                targets.retain(|t| {
+                    self.valid(t)
+                        && (!sleep || self.sessions[&t.0].shell || self.sessions[&t.0].resumable)
+                });
+                if n != targets.len() {
+                    self.status = format!("Уже завершились или недоступны: {}", n - targets.len())
+                }
+                if !targets.is_empty() {
+                    if sleep {
+                        self.requests.push_back(Request::Sleep(targets))
+                    } else {
+                        for t in targets {
+                            self.requests.push_back(Request::Stop(t))
+                        }
+                    }
+                }
+            }
+            Item::Wake(t)
+                if self.target(&t.0) == t
+                    && self.sessions.get(&t.0).is_some_and(|s| s.sleeping) =>
+            {
+                self.requests.push_back(Request::Wake(t))
+            }
+            Item::Restart(t, resume)
+                if self.target(&t.0) == t
+                    && self
+                        .sessions
+                        .get(&t.0)
+                        .is_some_and(|s| s.ended && (!resume || s.resumable)) =>
+            {
+                self.requests.push_back(Request::Restart(t, resume))
+            }
+            Item::Run(t, q) if self.valid(&t) => {
+                if let Some(bytes) = q.bytes(&self.sessions[&t.0]) {
+                    self.write(&t.0, vec![bytes]);
+                    self.layout.rail = false
+                }
+            }
+            Item::Action(name) => self.action(name, None),
+            _ => (),
+        }
+    }
+    pub fn modal(&mut self, k: KeyEvent, recent: bool) {
+        let Some(mut d) = self.dialog.take() else {
+            return;
+        };
+        if k.code == K::Esc {
+            return;
+        }
+        if let Some(text) = &mut d.rename {
+            match k.code {
+                K::Char(c) if !c.is_control() && text.len() < 256 => text.push(c),
+                K::Backspace => {
+                    text.pop();
+                }
+                K::Enter => {
+                    if let Some((_, Item::Rename(t))) = d.rows.first()
+                        && self.valid(t)
+                    {
+                        self.sessions.get_mut(&t.0).unwrap().title = text.clone();
+                        self.requests
+                            .push_back(Request::Rename(t.clone(), text.clone()))
+                    }
+                    return;
+                }
+                _ => (),
+            }
+        } else if !d.rows.is_empty() {
+            let n = d.rows.len();
+            match k.code {
+                K::Up => d.index = (d.index + n - 1) % n,
+                K::Down => d.index = (d.index + 1) % n,
+                _ if recent => d.index = (d.index + 1) % n,
+                K::Enter => {
+                    self.perform(d.rows[d.index].1.clone());
+                    return;
+                }
+                K::Char(c @ '1'..='9') => {
+                    if let Some((_, item @ Item::Place(..))) = d.rows.get(c as usize - '1' as usize)
+                    {
+                        self.perform(item.clone());
+                        return;
+                    }
+                }
+                _ => (),
+            }
+        }
+        self.dialog = Some(d)
+    }
+}

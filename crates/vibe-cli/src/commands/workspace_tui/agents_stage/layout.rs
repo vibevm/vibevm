@@ -182,7 +182,6 @@ impl Default for View {
         }
     }
 }
-#[derive(Default)]
 pub struct Layout {
     pub view: View,
     pub area: Rect,
@@ -190,6 +189,18 @@ pub struct Layout {
     pub recent: Vec<SetMember>,
     undo: VecDeque<View>,
     redo: Vec<View>,
+}
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            view: Default::default(),
+            area: Default::default(),
+            rail: true,
+            recent: vec![],
+            undo: Default::default(),
+            redo: vec![],
+        }
+    }
 }
 impl Layout {
     fn change(&mut self, f: impl FnOnce(&mut View)) {

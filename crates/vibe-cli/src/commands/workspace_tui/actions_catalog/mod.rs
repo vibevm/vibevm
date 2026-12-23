@@ -7,7 +7,6 @@ use vibe_actions::{
     parse_chord,
 };
 mod scopes;
-mod stage;
 pub use scopes::*;
 mod context;
 mod dispatch;
@@ -80,6 +79,7 @@ pub static SCOPE_COMMIT_DIFF_STAGING: std::sync::LazyLock<ActionScope> =
 mod global;
 mod packages;
 mod source;
+mod stage;
 impl WorkspaceActionBundle {
     pub fn build() -> Self {
         let mut b = Self {

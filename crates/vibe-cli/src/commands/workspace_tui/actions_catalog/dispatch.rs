@@ -59,6 +59,22 @@ impl WorkspaceApp {
             let Event::Key(k) = event else { return None };
             command_key(*k)?
         };
+        let stage = &self.roster.pult.stage;
+        if self.active == Screen::Agents
+            && !self.roster.inbox_active
+            && !self.navigation_open()
+            && !self.is_selector()
+            && !self.roster.pult.other_modal()
+            && (stage.captures()
+                || (!stage.layout.view.slots.is_empty()
+                    && self
+                        .user_keymap
+                        .effective_keymap()
+                        .scoped_stroke(key, "vibe.agents", |n| n == "stage.pane.remove")
+                        .is_some()))
+        {
+            return None;
+        }
         self.global_key(key)
     }
     fn global_key(&self, key: Key) -> Option<ActionAddr> {

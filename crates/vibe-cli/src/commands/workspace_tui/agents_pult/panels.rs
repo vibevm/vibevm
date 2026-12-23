@@ -1,0 +1,168 @@
+#![deny(unsafe_code)]
+use super::super::agents_stage::{Request, layout::Preset, menu::Item};
+use super::*;
+pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
+    let st = &mut s.stage;
+    st.ru = matches!(p.lang, UiLang::Ru);
+    st.sync(rows);
+    st.layout.area = Rect::new(
+        r.x,
+        r.y.saturating_add(1),
+        r.width,
+        r.height.saturating_sub(2),
+    );
+    let iris = p.style(Role::Iris);
+    let normal = p.theme.text();
+    if let Some(recovery) = &st.recovery {
+        overlay(
+            p,
+            all,
+            "Восстановление профиля",
+            recovery.rows(),
+            recovery.index,
+        );
+        return;
+    }
+    if let Some(page) = &st.page {
+        overlay(p, all, &page.title(), page.rows(&st.settings), page.row);
+        return;
+    }
+    if st.activated || !st.layout.view.slots.is_empty() {
+        let label = match st.layout.view.preset {
+            Preset::Focus => p.tr("Focus", "Фокус"),
+            Preset::Pair(_) => p.tr("Pair · beside / stacked", "Пара · рядом / стопкой"),
+            Preset::Main(_) => p.tr("Main", "Главный"),
+            Preset::Grid(_) => p.tr("Grid", "Сетка"),
+            Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
+        };
+        let mode = if st.agent {
+            p.tr("Agent · Ctrl+]", "Агент · Ctrl+]")
+        } else {
+            p.tr("Console · V View", "Пульт · V Вид")
+        };
+        p.line(
+            r,
+            0,
+            format!("{label} · {mode} · Ctrl+E · Z · Shift+F10"),
+            iris,
+        );
+        let previous = std::mem::take(&mut st.sizes);
+        for (slot, cell) in st.layout.geometry() {
+            if cell.is_empty() {
+                continue;
+            }
+            let focus = slot == st.layout.view.focus && !st.layout.rail;
+            let style = if focus { iris } else { p.theme.dim() };
+            let marker = if focus { ">" } else { " " };
+            let Some(id) = st.layout.view.slots.get(&slot) else {
+                p.line(
+                    cell,
+                    0,
+                    format!(
+                        "{marker}{slot} · {}",
+                        p.tr(
+                            "Empty · Enter in roster to place here",
+                            "Пусто · Enter в «Составе» — поставить сюда"
+                        )
+                    ),
+                    style,
+                );
+                continue;
+            };
+            let Some(session) = st.sessions.get(id) else {
+                p.line(cell, 0, &id.key().id, style);
+                continue;
+            };
+            let title = if session.title.is_empty() {
+                &id.key().id
+            } else {
+                &session.title
+            };
+            p.line(cell, 0, format!("{marker}{slot} · {title}"), style);
+            if session.sleeping {
+                p.line(
+                    cell,
+                    1,
+                    p.tr(
+                        "Sleeping · Enter to wake",
+                        "Агент спит · Enter — разбудить и продолжить сессию",
+                    ),
+                    normal,
+                );
+                continue;
+            }
+            if !st.live(id) {
+                p.line(cell, 1, p.tr("Restart", "Перезапустить"), normal);
+                if session.resumable {
+                    p.line(cell, 2, p.tr("Resume session", "Продолжить сессию"), normal)
+                }
+                continue;
+            }
+            let body = Rect::new(cell.x, cell.y + 1, cell.width, cell.height - 1);
+            st.sizes.insert(id.clone(), body);
+            if let Some(term) = &session.terminal
+                && let Ok(t) = term.lock()
+            {
+                if !session.display.cropped && previous.get(id) != Some(&body) && body.height >= 2 {
+                    st.requests
+                        .push_back(Request::TakeSize(st.target(id), body))
+                }
+                session.display.draw(
+                    &t,
+                    p.buf,
+                    body,
+                    &st.settings.appearance,
+                    focus,
+                    p.ascii,
+                    st.ru,
+                )
+            } else {
+                p.line(
+                    cell,
+                    1,
+                    p.tr("Waiting for terminal", "Ожидание терминала"),
+                    p.theme.dim(),
+                )
+            }
+        }
+    } else {
+        stage::draw(s, p, r, rows)
+    }
+    let st = &s.stage;
+    let status = st.status_line();
+    if !status.is_empty() {
+        p.line(r, r.height.saturating_sub(1) as usize, status, iris)
+    }
+    if let Some(d) = &st.dialog {
+        let rows = d
+            .rows
+            .iter()
+            .map(|(label, item)| match item {
+                Item::Pick(id) if s.sets.sets().iter().any(|set| set.members.contains(id)) => {
+                    format!("★ {label}")
+                }
+                Item::Rename(_) => format!("{}▏", d.rename.as_deref().unwrap_or_default()),
+                _ => label.clone(),
+            })
+            .collect();
+        overlay(p, all, &d.title, rows, d.index)
+    }
+}
+fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize) {
+    p.clear(r);
+    p.line(r, 0, title, p.style(Role::Iris));
+    let start = index.saturating_sub(r.height.saturating_sub(2) as usize);
+    for (i, row) in rows.iter().enumerate().skip(start) {
+        let marker = if i == index { ">" } else { " " };
+        p.line(
+            r,
+            i - start + 1,
+            format!("{marker} {row}"),
+            if i == index {
+                p.style(Role::Iris).add_modifier(Modifier::REVERSED)
+            } else {
+                p.theme.text()
+            },
+        )
+    }
+}
