@@ -10,6 +10,7 @@ repository.workspace = true
 description = "Agent status, terminal observations and process execution contracts"
 
 [dependencies]
+rusqlite.workspace = true
 getrandom.workspace = true
 sha2.workspace = true
 subtle = "2.6.1"
@@ -23,4 +24,8 @@ thiserror.workspace = true
 toml.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.30.1", features = ["signal"] }
+nix = { version = "0.30.1", features = ["signal", "user"] }
+peer = {package="nix",version="0.29",features=["socket","user"]}
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {workspace=true, features=["Win32_Foundation","Win32_Security_Authorization","Win32_System_Threading","Win32_System_Pipes","Win32_Storage_FileSystem","Win32_System_IO"]}

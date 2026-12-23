@@ -19,3 +19,5 @@ pub use service::AgentsService;
 
 pub mod catalog;
 pub mod sets;
+
+pub mod state_api;
