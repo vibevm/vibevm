@@ -264,3 +264,6 @@ impl Inbox {
         marks.mark_all_visible_read(&[i.event_id], now) > 0
     }
 }
+
+#[cfg(test)]
+mod tests;
