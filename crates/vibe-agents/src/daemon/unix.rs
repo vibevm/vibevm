@@ -40,7 +40,7 @@ fn session(cmd: &mut Command) {
     // SAFETY: fd zero is the duplicated slave. No locks, allocations or borrowed state in child.
     unsafe {
         cmd.pre_exec(|| {
-            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY.into(), 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
@@ -54,7 +54,7 @@ fn session(cmd: &mut Command) {
 #[allow(unsafe_code)]
 fn resize(file: &File, w: Winsize) -> io::Result<()> {
     // SAFETY: ioctl borrows the initialized dimensions only for this call.
-    if unsafe { libc::ioctl(file.as_raw_fd(), libc::TIOCSWINSZ, &w) } < 0 {
+    if unsafe { libc::ioctl(file.as_raw_fd(), libc::TIOCSWINSZ.into(), &w) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

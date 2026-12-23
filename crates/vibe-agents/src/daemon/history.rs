@@ -96,7 +96,7 @@ pub fn decode(bytes: &[u8]) -> io::Result<Replay> {
     Ok(replay)
 }
 pub(super) fn private(dir: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = &mut fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -128,7 +128,7 @@ pub(super) fn publish(dir: &Path, name: &str, data: &[u8]) -> io::Result<File> {
 }
 pub struct Log {
     dir: PathBuf,
-    file: File,
+    file: Option<File>,
     generation: u32,
     seq: u32,
     size: usize,
@@ -144,7 +144,7 @@ impl Log {
         let file = f.persist_noclobber(dir.join("output.log"))?;
         Ok(Self {
             dir: dir.into(),
-            file,
+            file: Some(file),
             generation: 0,
             seq: 0,
             size: 9,
@@ -182,7 +182,9 @@ impl Log {
             let mut h = header(generation);
             h.extend(encode(0, &Frame::Checkpoint(digest.into()))?);
             publish(&self.dir, &format!("checkpoint-{generation}"), &seed)?;
-            self.file = publish(&self.dir, "output.log", &h)?;
+            // Windows requires closing the destination before replacing it.
+            self.file = None;
+            self.file = Some(publish(&self.dir, "output.log", &h)?);
             self.size = h.len();
             self.seq = 1;
             self.generation = generation;
@@ -191,14 +193,14 @@ impl Log {
                 let _ = fs::remove_file(self.dir.join(format!("checkpoint-{}", generation - 1)));
             }
         }
-        self.file.write_all(&b)?;
+        self.file.as_mut().ok_or(BAD)?.write_all(&b)?;
         self.failed = false;
         self.seq += 1;
         self.size += b.len();
         Ok(())
     }
     pub fn sync(&self) -> io::Result<()> {
-        self.file.sync_data()
+        self.file.as_ref().ok_or(BAD)?.sync_data()
     }
 }
 fn bounded(path: &Path, cap: usize) -> io::Result<Vec<u8>> {
@@ -253,7 +255,7 @@ fn freeze_prefix() {
             ),
             _ => {
                 log.cap = CAP;
-                log.file = File::open(&file).unwrap();
+                log.file = Some(File::open(&file).unwrap());
                 assert!(log.append(Frame::Clear, Vec::new).is_err());
             }
         }

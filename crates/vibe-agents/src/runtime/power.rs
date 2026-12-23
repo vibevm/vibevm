@@ -1,16 +1,20 @@
 #![deny(unsafe_code)]
 use super::lifecycle::Assertion;
+use std::io;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::{
-    io,
     process::{Child, Command, Stdio},
     time::Duration,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct Inhibitor(Child);
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Assertion for Inhibitor {
     fn held(&mut self) -> bool {
         matches!(self.0.try_wait(), Ok(None))
     }
 }
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for Inhibitor {
     fn drop(&mut self) {
         drop(self.0.stdin.take());
