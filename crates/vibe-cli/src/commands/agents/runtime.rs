@@ -1,0 +1,205 @@
+#![deny(unsafe_code)]
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    io::{self, IsTerminal},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+use vibe_agents::{
+    daemon::admission::Limit,
+    runtime::{lifecycle::Confirmation, local},
+};
+#[derive(Debug, clap::Args)]
+pub struct Daemon {
+    #[arg(long)]
+    socket: Option<PathBuf>,
+    #[arg(long, group = "operation")]
+    status: bool,
+    #[arg(long, group = "operation")]
+    stop: bool,
+    #[arg(long, group = "operation")]
+    handover: bool,
+}
+#[derive(Debug, clap::Args)]
+pub struct Launch {
+    provider_or_shell: String,
+    #[arg(long)]
+    cwd: Option<PathBuf>,
+    #[arg(long)]
+    name: Option<String>,
+    #[arg(long)]
+    automated: bool,
+}
+#[derive(Debug, clap::Args)]
+pub struct Stop {
+    #[arg(long, required_unless_present = "id", conflicts_with = "id")]
+    all: bool,
+    #[arg(long)]
+    id: Option<String>,
+    #[arg(long)]
+    yes: bool,
+}
+#[derive(Debug, clap::Subcommand)]
+pub enum Automation {
+    Resume,
+}
+fn root() -> Result<PathBuf> {
+    Ok(super::state_dir()?.join("runtime"))
+}
+pub fn request(method: &str, p: Value) -> Result<Value> {
+    Ok(local::call(&root()?, None, method, p)?)
+}
+fn health(socket: Option<&Path>) -> Result<Value> {
+    let dir = root()?;
+    match local::call(&dir, socket, "daemon.status", json!({})) {
+        Ok(v) => Ok(v),
+        Err(e) => Ok(
+            json!({"running":false,"reason":e.to_string(),"count":0,"ceiling":Limit::environment()?.count,"recovery":local::recovery(&dir)}),
+        ),
+    }
+}
+pub fn daemon(o: Daemon) -> Result<Value> {
+    let dir = root()?;
+    let socket = o.socket.as_deref();
+    if o.status {
+        return health(socket);
+    }
+    if o.stop || o.handover {
+        return Ok(local::call(
+            &dir,
+            socket,
+            if o.stop {
+                "daemon.stop"
+            } else {
+                "daemon.handover"
+            },
+            json!({}),
+        )?);
+    }
+    local::serve(&dir, socket)?;
+    Ok(json!({"running":false}))
+}
+fn ensure_running() -> Result<()> {
+    let dir = root()?;
+    match local::call(&dir, None, "daemon.status", json!({})) {
+        Ok(_) => return Ok(()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
+            ()
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.args(["agents", "daemon"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000008);
+    }
+    let mut child = cmd.spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if local::call(&dir, None, "daemon.status", json!({})).is_ok() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            anyhow::bail!("Daemon unavailable: {}", local::recovery(&dir))
+        }
+        let _ = child.try_wait()?;
+        std::thread::sleep(Duration::from_millis(40))
+    }
+}
+pub fn launch(o: Launch) -> Result<Value> {
+    let cwd = o.cwd.unwrap_or(std::env::current_dir()?).canonicalize()?;
+    ensure!(cwd.is_dir(), "not a directory");
+    ensure_running()?;
+    let v = request(
+        "terminal.create",
+        json!({"cwd":cwd,"provider":o.provider_or_shell,"name":o.name,"automated":o.automated}),
+    )?;
+    ensure!(v["refused"] != true, "{}", v["message"]);
+    Ok(v)
+}
+pub fn stop(o: Stop) -> Result<Value> {
+    let rows = request("terminal.list", json!({}))?;
+    let ids: Vec<_> = rows
+        .as_array()
+        .context("missing roster")?
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .filter(|id| o.all || Some(*id) == o.id.as_deref())
+        .collect();
+    ensure!(o.all || !ids.is_empty(), "terminal_not_found");
+    if !o.yes && !ids.is_empty() {
+        ensure!(
+            io::stdin().is_terminal(),
+            "Stopping {} local sessions requires --yes",
+            ids.len()
+        );
+        eprintln!("{} [y/N]", Confirmation::quit(ids.len(), false).text);
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        if !matches!(line.trim(), "y" | "Y" | "да") {
+            return Ok(json!({"cancelled":true}));
+        }
+    }
+    request("terminal.stop", json!({"ids":ids,"confirmed":true}))
+}
+pub fn doctor() -> Result<Value> {
+    let global = vibe_core::settings::settings_dir().context("missing settings directory")?;
+    let cwd = std::env::current_dir()?;
+    let project = cwd
+        .ancestors()
+        .find(|p| p.join(".git").exists() || p.join("vibe.toml").exists())
+        .unwrap_or(&cwd)
+        .join(".vibe");
+    let state = super::state_dir()?;
+    let mut layers = vec![];
+    for (key, path) in [
+        ("user", global.join("settings.toml")),
+        ("repository", project.join("settings.toml")),
+        ("local", project.join("settings.local.toml")),
+    ] {
+        let queue = state.join(format!("{key}.pending.toml"));
+        // Opening a real queue can reconcile edits. Diagnostics must never do so.
+        let scratch = tempfile::tempdir()?;
+        let mut status = match vibe_settings::portable::LayerFile::open(
+            path.clone(),
+            scratch.path().join("empty.toml"),
+        ) {
+            Ok(l) => json!(l.status()),
+            Err(e) => json!({"path":path,"readError":e.to_string()}),
+        };
+        if let Ok(meta) = queue.symlink_metadata() {
+            if meta.is_file()
+                && meta.len() <= 1_048_576
+                && let Ok(text) = std::fs::read_to_string(queue)
+                && let Ok(table) = toml::from_str::<toml::Table>(&text)
+            {
+                status["pendingKeys"] = json!(table.keys().collect::<Vec<_>>());
+                status["pendingCount"] = json!(table.len());
+            } else {
+                status["queueError"] = json!("unreadable pending settings");
+            }
+        }
+        status["layer"] = json!(key);
+        layers.push(status)
+    }
+    let mut result = health(None)?;
+    result["layers"] = Value::Array(layers);
+    Ok(result)
+}

@@ -8,6 +8,7 @@ pub(crate) mod mcp;
 mod new_cmd;
 mod preflight_cmd;
 mod process_id;
+mod runtime;
 mod set_cmd;
 pub(crate) mod status;
 use anyhow::{Context, Result, ensure};
@@ -20,6 +21,21 @@ pub struct Args {
 }
 #[derive(Debug, clap::Subcommand)]
 enum Command {
+    /// Serve local sessions, inspect health or request shutdown.
+    Daemon(runtime::Daemon),
+    /// Start an external terminal without taking focus.
+    Launch(runtime::Launch),
+    /// Show a live terminal target and snapshot.
+    Attach {
+        id: String,
+    },
+    /// Stop confirmed local sessions.
+    Stop(runtime::Stop),
+    /// Control automatic admission.
+    #[command(subcommand)]
+    Automation(runtime::Automation),
+    /// Inspect portable settings and daemon health.
+    Doctor,
     New(new_cmd::Options),
     Ls,
     Preflight(preflight_cmd::Options),
@@ -56,7 +72,23 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
             return Ok(());
         }
         Command::New(o) => new_cmd::run(o, ctx.is_json())?,
-        Command::Ls => ls_cmd::run()?,
+        Command::Ls => {
+            let mut v = ls_cmd::run()?;
+            if let Ok(rows) = runtime::request("terminal.list", serde_json::json!({})) {
+                v["terminals"] = rows
+            }
+            v
+        }
+        Command::Daemon(o) => runtime::daemon(o)?,
+        Command::Launch(o) => runtime::launch(o)?,
+        Command::Attach { id } => {
+            runtime::request("terminal.attach", serde_json::json!({"id":id}))?
+        }
+        Command::Stop(o) => runtime::stop(o)?,
+        Command::Automation(runtime::Automation::Resume) => {
+            runtime::request("automation.resume", serde_json::json!({}))?
+        }
+        Command::Doctor => runtime::doctor()?,
         Command::Preflight(o) => preflight_cmd::run(o)?,
         Command::Set(o) => set_cmd::run(o)?,
         Command::Status => status::read()?,
