@@ -230,6 +230,9 @@ fn handle_input(
     if let Some(result) = app.lifecycle_event(event) {
         return Ok(result);
     }
+    if let Some(result) = app.stage_event(event) {
+        return Ok(result);
+    }
     let double_shift = app.shift.observe(event, std::time::Instant::now());
     if !double_shift && matches!(event, Event::Key(k) if k.kind == KeyEventKind::Release) {
         return Ok(Control::Continue);

@@ -128,12 +128,18 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             };
             let mut text = format!("{host}{name}");
             if let Some(session) = s.stage.sessions.get(m) {
+                if session.hosted {
+                    text = session.title.clone();
+                }
+                if session.shell {
+                    text.push_str(p.tr(" · shell", " · оболочка"));
+                }
                 if session.sleeping {
                     text.push_str(p.tr(" · sleeping", " · спит"))
                 } else if session.queued {
                     text.push_str(p.tr(" · queued", " · в очереди · предел автоматики"))
                 } else if session.new {
-                    text.push_str(p.tr(" · new", " · новый"))
+                    text.push_str(p.tr(" · started outside vibevm", " · запущен вне vibevm"))
                 }
             }
             let mut role = Role::Iris;

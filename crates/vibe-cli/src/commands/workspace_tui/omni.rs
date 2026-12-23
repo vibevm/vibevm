@@ -217,6 +217,18 @@ impl WorkspaceApp {
                     return Ok(Some(self.activate_agent(id, activation)));
                 }
                 if let Target::Action(search_everywhere::Action::Catalog(entry)) = &target {
+                    if entry.addr.group() == "vibe.agents" && !self.is_selector() && !entry.disabled
+                    {
+                        self.omni.search.accept(target.clone());
+                        if self.navigate(Screen::Agents, super::NavIntent::Plain) {
+                            self.roster.inbox_active = false;
+                            let p = &mut self.roster.pult;
+                            let selected = p.selected().cloned();
+                            p.stage.sync(&self.roster.snapshot.rows);
+                            p.stage.action(entry.addr.name(), selected);
+                        }
+                        return Ok(Some(Control::Changed));
+                    }
                     if entry.addr.group() == "core"
                         && entry.addr.name().starts_with("agents.")
                         && !self.is_selector()

@@ -36,6 +36,14 @@ impl Stage {
                         d.add(label, Item::Layout(p))
                     }
                 }
+                d.add(
+                    if self.ru {
+                        "Выйти и остановить агентов…"
+                    } else {
+                        "Quit and stop agents…"
+                    },
+                    Item::Action("quit.stop"),
+                );
                 d.add("Выровнять", Item::Action("stage.equalize"));
                 if self.paused.is_some() {
                     d.add("Продолжить", Item::Action("resume"))
@@ -43,6 +51,7 @@ impl Stage {
                 self.dialog = Some(d);
                 self.activated = true
             }
+            "quit.stop" => self.quit_prompt(),
             "resume" => self.requests.push_back(Request::ResumeAutomation),
             "stage.pane.shrink" => self.layout.resize(-0.02),
             "stage.pane.grow" => self.layout.resize(0.02),
@@ -96,13 +105,24 @@ impl Stage {
                 }
             }
             "agents.shell.new" => {
-                let Some(id) = target else { return };
+                let id = target.unwrap_or_else(|| {
+                    Id::Worktree(vibe_agents::sets::HostQualifiedId {
+                        host: "local".into(),
+                        id: String::new(),
+                    })
+                });
                 let limit = self.settings.limit().count;
                 if self.used >= limit {
                     self.status = format!(
                         "Нельзя запустить: занято {} из {limit} терминалов. Предел — 0 Настройки ▸ Агенты ▸ Лимиты",
                         self.used
                     );
+                    if !self.ru {
+                        self.status = format!(
+                            "Cannot launch: {} of {limit} terminals in use. Limit: 0 Settings ▸ Agents ▸ Limits",
+                            self.used
+                        );
+                    }
                     return;
                 }
                 let free = |l: &Layout| {

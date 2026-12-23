@@ -45,7 +45,7 @@ pub struct Stop {
 pub enum Automation {
     Resume,
 }
-fn root() -> Result<PathBuf> {
+pub(crate) fn root() -> Result<PathBuf> {
     Ok(super::state_dir()?.join("runtime"))
 }
 pub fn request(method: &str, p: Value) -> Result<Value> {
@@ -81,7 +81,7 @@ pub fn daemon(o: Daemon) -> Result<Value> {
     local::serve(&dir, socket)?;
     Ok(json!({"running":false}))
 }
-fn ensure_running() -> Result<()> {
+pub(crate) fn ensure_running() -> Result<()> {
     let dir = root()?;
     match local::call(&dir, None, "daemon.status", json!({})) {
         Ok(_) => return Ok(()),

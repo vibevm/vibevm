@@ -111,11 +111,17 @@ pub(super) fn run_session(app: &mut WorkspaceApp) -> Result<()> {
     {
         let writer = BufWriter::with_capacity(64 * 1024, io::stdout());
         let mut terminal = Terminal::new(CrosstermBackend::new(writer))?;
-        let result = run_loop(&mut terminal, app);
+        let Some(mut host) = super::agents_host::Host::start(&mut terminal, app)? else {
+            return Ok(());
+        };
+        let result = run_loop(&mut terminal, app, &mut host);
+        host.detach();
         let flushed = Write::flush(terminal.backend_mut());
         drop(terminal);
         result?;
         flushed?;
+        drop(_guard);
+        host.summary();
     }
     Ok(())
 }
@@ -143,12 +149,14 @@ pub(super) fn draw_framed_csi2026<W: Write>(
 fn run_loop<W: Write>(
     terminal: &mut Terminal<CrosstermBackend<W>>,
     app: &mut WorkspaceApp,
+    host: &mut super::agents_host::Host,
 ) -> Result<()> {
+    host.refresh(app);
     draw_framed_csi2026(terminal, app)?;
     let tick_interval = Duration::from_millis(100);
     let mut next_tick = Instant::now() + tick_interval;
     loop {
-        let mut dirty = false;
+        let mut dirty = host.drain(app);
         let mut wait = next_tick.saturating_duration_since(Instant::now());
         if app.blame.pending() || app.has_pending_syntax() {
             wait = wait.min(Duration::from_millis(4));
@@ -174,12 +182,17 @@ fn run_loop<W: Write>(
                 return Ok(());
             }
         }
+        dirty |= host.drain(app);
+        if host.quit {
+            return Ok(());
+        }
         dirty |= app.poll_syntax();
         let now = Instant::now();
         dirty |= app.expire_zen_hint(now);
         if now >= next_tick {
             next_tick = now + tick_interval;
             dirty |= poll_tick(app);
+            dirty |= host.refresh(app);
         }
         if dirty {
             draw_framed_csi2026(terminal, app)?;

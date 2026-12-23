@@ -42,7 +42,21 @@ impl Roster {
             return;
         }
         if let Ok(s) = State::open() {
-            self.snapshot = s.engine.snapshot();
+            let mut snapshot = s.engine.snapshot();
+            snapshot.rows.extend(
+                self.snapshot
+                    .rows
+                    .iter()
+                    .filter(|r| {
+                        self.pult
+                            .stage
+                            .sessions
+                            .get(&SetMember::agent(r))
+                            .is_some_and(|s| s.hosted)
+                    })
+                    .cloned(),
+            );
+            self.snapshot = snapshot;
             self.marks = s.marks;
             self.pult.now_ms = s.now;
         }
@@ -98,6 +112,16 @@ impl Roster {
                 ))
             });
             agents_inbox::draw(area, buf, &self.inbox, theme, lang, preview);
+            let st = &self.pult.stage;
+            if st.paused.is_some() && area.height > 1 {
+                buf.set_stringn(
+                    area.x,
+                    area.bottom() - 1,
+                    format!("R · {}", st.status_line()),
+                    area.width as usize,
+                    theme.text(),
+                );
+            }
         } else {
             self.pult
                 .render(buf, area, theme, lang, &self.snapshot.rows)

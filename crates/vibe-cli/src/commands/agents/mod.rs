@@ -8,7 +8,7 @@ pub(crate) mod mcp;
 mod new_cmd;
 mod preflight_cmd;
 mod process_id;
-mod runtime;
+pub(crate) mod runtime;
 mod set_cmd;
 pub(crate) mod status;
 use anyhow::{Context, Result, ensure};

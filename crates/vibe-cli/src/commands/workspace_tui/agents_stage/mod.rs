@@ -32,6 +32,7 @@ use vibe_agents::{AgentStatusRecord, Tier1Agent, sets::SetMember as Id, term::Te
 pub struct Session {
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
+    pub hosted: bool,
     pub shell: bool,
     pub running: Option<String>,
     pub sleeping: bool,
@@ -68,6 +69,7 @@ pub enum Request {
     Refresh,
     SaveSettings,
     ResumeAutomation,
+    Quit(Vec<Target>),
     Recovery(recovery::Decision),
 }
 #[derive(Default)]
@@ -87,6 +89,7 @@ pub struct Stage {
     pub commands: Vec<menu::Quick>,
     pub status: String,
     pub paused: Option<String>,
+    pub notices: Vec<String>,
     pub used: usize,
     pub settings_resume: Vec<String>,
     pub last_selection: String,
@@ -122,12 +125,13 @@ impl Stage {
                 p.root = p.cwd.clone()
             }
         }
-        self.order.extend(
-            self.sessions
-                .iter()
-                .filter(|(_, s)| s.shell)
-                .map(|(i, _)| i.clone()),
-        );
+        let more: Vec<_> = (self
+            .sessions
+            .iter()
+            .filter(|(i, s)| s.shell && !self.order.contains(i))
+            .map(|(i, _)| i.clone()))
+        .collect();
+        self.order.extend(more);
         if self.agent && !self.layout.current().is_some_and(|id| self.live(id)) {
             self.agent = false
         }
@@ -273,11 +277,20 @@ impl Stage {
     pub fn status_line(&self) -> String {
         let mut segments = vec![self.status.clone()];
         if let Some(w) = self.settings.limit().warning(self.used) {
-            segments.push(w)
+            segments.push(if self.ru {
+                w
+            } else {
+                w.replace("терминалы", "terminals")
+            })
         }
         if let Some(reason) = &self.paused {
-            segments.push(format!("Автоматика на паузе: {reason} · Продолжить"))
+            segments.push(if self.ru {
+                format!("Автоматика на паузе: {reason} · Продолжить")
+            } else {
+                format!("Automation paused: {reason} · Resume")
+            })
         }
+        segments.extend(self.notices.clone());
         segments.retain(|s| !s.is_empty());
         segments.join(" · ")
     }

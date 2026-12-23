@@ -17,14 +17,15 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         overlay(
             p,
             all,
-            "Восстановление профиля",
-            recovery.rows(),
+            p.tr("Profile recovery", "Восстановление профиля"),
+            recovery.localized(st.ru),
             recovery.index,
         );
         return;
     }
     if let Some(page) = &st.page {
-        overlay(p, all, &page.title(), page.rows(&st.settings), page.row);
+        let (title, rows) = page.localized(&st.settings, st.ru);
+        overlay(p, all, &title, rows, page.row);
         return;
     }
     if st.activated || !st.layout.view.slots.is_empty() {
@@ -131,7 +132,17 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     let st = &s.stage;
     let status = st.status_line();
     if !status.is_empty() {
-        p.line(r, r.height.saturating_sub(1) as usize, status, iris)
+        let lines: Vec<_> = status
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(all.width.max(1) as usize)
+            .map(|c| c.iter().collect::<String>())
+            .collect();
+        let y = all.height.saturating_sub(lines.len() as u16);
+        p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
+        for (i, line) in lines.iter().enumerate() {
+            p.line(all, y as usize + i, line, iris);
+        }
     }
     if let Some(d) = &st.dialog {
         if d.guard.is_some() {

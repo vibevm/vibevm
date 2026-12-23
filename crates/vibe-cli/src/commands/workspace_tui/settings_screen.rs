@@ -49,6 +49,16 @@ pub(super) fn open_external_diff_setting(app: &mut WorkspaceApp) -> Result<()> {
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    if !app.is_selector()
+        && matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && k.code==KeyCode::Char('a') && k.modifiers==KeyModifiers::ALT)
+        && app
+            .settings
+            .as_ref()
+            .is_some_and(|s| !s.captures_keys() && !s.has_unsaved_changes())
+    {
+        app.open_agent_settings();
+        return Ok(Control::Changed);
+    }
     let keyboard = app.local_action(event, "settings.keyboard");
     if app.settings.as_ref().is_some_and(|s| {
         s.form_focused

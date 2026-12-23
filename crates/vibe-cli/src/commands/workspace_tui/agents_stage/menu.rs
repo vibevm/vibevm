@@ -32,6 +32,7 @@ impl Quick {
 #[derive(Clone, Debug)]
 pub enum Item {
     Cancel,
+    Quit(Vec<Target>),
     Pick(Id),
     Rail(&'static str, Target),
     Place(Id, SlotId),
@@ -147,6 +148,31 @@ impl Dialog {
     }
 }
 impl Stage {
+    pub fn quit_prompt(&mut self) {
+        let targets: Vec<_> = self
+            .order
+            .iter()
+            .filter(|id| {
+                self.live(id)
+                    && self.sessions[*id].hosted
+                    && self.sessions[*id].local
+                    && !self.sessions[*id].shell
+            })
+            .map(|id| self.target(id))
+            .collect();
+        let prompt = vibe_agents::runtime::lifecycle::Confirmation::quit(targets.len(), !self.ru);
+        let mut d = Dialog::new(&prompt.text);
+        d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+        d.add(
+            if self.ru {
+                "Выйти и остановить агентов"
+            } else {
+                "Quit and stop agents"
+            },
+            Item::Quit(targets),
+        );
+        self.dialog = Some(d);
+    }
     pub fn confirm(&mut self, id: &Id, sleep: bool) {
         let Some(session) = self.sessions.get(id) else {
             return;
@@ -210,6 +236,10 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Quit(mut targets) => {
+                targets.retain(|t| self.valid(t));
+                self.requests.push_back(Request::Quit(targets));
+            }
             Item::Rail(action, t) if self.valid(&t) => self.action(action, Some(t.0)),
             Item::Pick(id) if self.live(&id) => self.place(id, self.layout.view.focus, false),
             Item::Place(id, slot) => self.place(id, slot, false),

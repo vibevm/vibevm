@@ -158,8 +158,6 @@ impl Page {
                     "Спрашивать перед остановкой оболочки с работающей командой: {}",
                     on(s.guard)
                 ),
-                "Тема: Как в терминале".into(),
-                "Импорт Ghostty / Kitty / Warp · не используется в терминальном интерфейсе".into(),
                 #[cfg(target_os = "linux")]
                 format!("СКМ вставляет: {}", on(s.middle)),
                 #[cfg(windows)]
@@ -212,6 +210,85 @@ impl Page {
         }
         rows
     }
+    pub fn localized(&self, s: &Settings, ru: bool) -> (String, Vec<String>) {
+        let rows = self.rows(s);
+        if ru {
+            return (self.title(), rows);
+        }
+        let title = format!(
+            "0 Settings ▸ Agents ▸ {}   Tab →   Enter · Esc",
+            ["Terminal", "Sleep", "Power", "Limits", "Launch"][self.tab]
+        );
+        let labels: &[&str] = match self.tab {
+            0 => &[
+                "Shell",
+                "Shell arguments",
+                "Separate history per worktree",
+                "Scrollback",
+                "Scroll speed",
+                "Default cursor",
+                "Blink cursor",
+                "Dim inactive panes",
+                "Bold as bright",
+                "Copy on select",
+                "Trim common gutter",
+                "Right click pastes",
+                "Focus follows mouse",
+                "Word separators",
+                "Open links",
+                "Confirm before stopping a busy shell",
+                if cfg!(windows) {
+                    "Windows shell"
+                } else {
+                    "Middle click pastes"
+                },
+                "PowerShell version",
+            ],
+            1 => &["Hibernate completed agents", "", "Resume supported by"],
+            2 => &["Prevent sleep", "Keep display on"],
+            3 => &["Terminal limit"],
+            _ => &[],
+        };
+        let lines = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| {
+                if self.edit.is_some() && self.row == i {
+                    return r;
+                }
+                if self.tab == 1 && i == 1 {
+                    return "← → off · 30 min · 1 h · 4 h · Enter custom".into();
+                }
+                if self.tab == 4 {
+                    return r.replace("Оболочка · закреплено", "Shell · pinned");
+                }
+                let val = r.split_once(": ").map_or("", |(_, v)| v);
+                let translated = match val {
+                    "да" => "yes",
+                    "нет" => "no",
+                    "как в терминале" => "terminal default",
+                    "блок" => "block",
+                    "черта" => "bar",
+                    "подчёркивание" => "underline",
+                    "щелчок" => "click",
+                    "Ctrl+щелчок" => "Ctrl+click",
+                    "всегда" => "always",
+                    "пока агенты работают" => "while agents work",
+                    v => v,
+                };
+                format!(
+                    "{}: {}",
+                    labels[i],
+                    translated
+                        .replace("своё", "custom")
+                        .replace("через ", "after ")
+                        .replace(" мин", " min")
+                        .replace(" ч", " h")
+                )
+            })
+            .collect();
+        (title, lines)
+    }
     pub fn key(&mut self, k: K, s: &mut Settings) -> bool {
         if let Some(text) = &mut self.edit {
             match k {
@@ -226,8 +303,8 @@ impl Page {
                         (0, 0) => s.shell = text.clone(),
                         (0, 1) => s.args = text.clone(),
                         (0, 13) => s.separators = text.clone(),
-                        (0, 18) => s.windows = text.clone(),
-                        (0, 19) => s.powershell = text.clone(),
+                        (0, 16) => s.windows = text.clone(),
+                        (0, 17) => s.powershell = text.clone(),
                         (0, 3) => s.scrollback = num.unwrap_or(s.scrollback).clamp(1, 100000),
                         (1, 0) => s.sleep = num.unwrap_or(s.sleep),
                         (3, 0) if s.limit().editable => {
@@ -279,9 +356,9 @@ impl Page {
                 (0, 13) => self.edit = Some(s.separators.clone()),
                 (0, 14) => s.plain_links = !s.plain_links,
                 (0, 15) => s.guard = !s.guard,
-                (0, 18) if cfg!(target_os = "linux") => s.middle = !s.middle,
-                (0, 18) => self.edit = Some(s.windows.clone()),
-                (0, 19) => self.edit = Some(s.powershell.clone()),
+                (0, 16) if cfg!(target_os = "linux") => s.middle = !s.middle,
+                (0, 16) => self.edit = Some(s.windows.clone()),
+                (0, 17) => self.edit = Some(s.powershell.clone()),
                 (1, 0) if k == K::Enter => self.edit = Some(String::new()),
                 (1, 0) => s.sleep = next(&[0, 30, 60, 240], s.sleep),
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),

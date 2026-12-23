@@ -96,6 +96,14 @@ pub(super) fn draw_active_screen(
                     &|n, k| label("vibe.prefs", n, k),
                 );
                 super::settings_screen::draw_shortcuts(content, buf, app);
+                if !app.is_selector() && content.width > 22 && content.height > 0 {
+                    buf.set_string(
+                        content.right() - 20,
+                        content.top(),
+                        app.lang.tr("Alt+A Agents", "Alt+A Агенты"),
+                        app.theme.text(),
+                    );
+                }
             }
         }
     }

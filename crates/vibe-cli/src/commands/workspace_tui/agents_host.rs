@@ -1,0 +1,416 @@
+#![deny(unsafe_code)]
+use super::{
+    EditorPosition, NavIntent, Screen, UiLang, WorkspaceApp,
+    agents_stage::{
+        Request, Session, Target, links,
+        recovery::{Decision, Recovery},
+    },
+    files_bridge,
+};
+use crate::commands::agents::runtime::{ensure_running, request, root};
+use anyhow::{Result, ensure};
+use ratatui_core::terminal::Terminal;
+use ratatui_crossterm::{
+    CrosstermBackend,
+    crossterm::event::{self, Event, KeyEventKind},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    io::Write,
+    sync::{Arc, Mutex},
+};
+use vibe_agents::{
+    AttentionState, PaneOwner, StatusEngine, Tier1Agent, WorkspaceRef,
+    runtime::{lifecycle::*, power},
+    sets::SetMember as Id,
+    state_api::store::{Error, Profile},
+};
+mod preferences;
+pub(super) struct Host {
+    pub quit: bool,
+    client: String,
+    en: bool,
+    attached: BTreeSet<String>,
+    awake: Awake,
+    prefs: preferences::Preferences,
+}
+impl Host {
+    pub fn start<W: Write>(
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        app: &mut WorkspaceApp,
+    ) -> Result<Option<Self>> {
+        let en = !matches!(app.lang, UiLang::Ru);
+        if !app.is_selector() && request("daemon.status", json!({})).is_err() {
+            match Profile::open(&root()?, "local") {
+                Ok(_) => (),
+                Err(Error::Recovery(plan)) => {
+                    let mut r = Recovery::new(plan);
+                    let mut inspection: Option<Vec<String>> = None;
+                    loop {
+                        terminal.draw(|frame| {
+                            let a = frame.area();
+                            let buf = frame.buffer_mut();
+                            let title = if en {
+                                "Profile recovery"
+                            } else {
+                                "Восстановление профиля"
+                            };
+                            buf.set_stringn(0, 0, title, a.width as usize, app.theme.text());
+                            let rows = inspection.as_ref().unwrap_or(&r.localized(!en)).clone();
+                            for (i, line) in rows
+                                .iter()
+                                .take(a.height.saturating_sub(1) as usize)
+                                .enumerate()
+                            {
+                                buf.set_stringn(
+                                    0,
+                                    i as u16 + 1,
+                                    format!("{} {line}", if i == r.index { ">" } else { " " }),
+                                    a.width as usize,
+                                    app.theme.text(),
+                                );
+                            }
+                        })?;
+                        let Event::Key(k) = event::read()? else {
+                            continue;
+                        };
+                        if k.kind != KeyEventKind::Press {
+                            continue;
+                        }
+                        if inspection.is_some() {
+                            if k.code == event::KeyCode::Esc {
+                                return Ok(None);
+                            }
+                            continue;
+                        }
+                        match r.key(k.code) {
+                            Decision::Stay => (),
+                            Decision::Exit => return Ok(None),
+                            Decision::Copy(text) => {
+                                let _ =
+                                    arboard::Clipboard::new().and_then(|mut c| c.set_text(text));
+                            }
+                            Decision::Open {
+                                snapshot,
+                                read_only,
+                            } => {
+                                if !read_only {
+                                    break;
+                                }
+                                let mut lines = vec![if en {
+                                    "Read only · Esc".into()
+                                } else {
+                                    "Только чтение · Esc".into()
+                                }];
+                                lines.extend(snapshot.sections.keys().cloned());
+                                inspection = Some(lines);
+                            }
+                        }
+                    }
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        app.roster.pult.stage.settings_resume = RESUMABLE
+            .iter()
+            .map(|a| a.display_name().to_owned())
+            .collect();
+        Ok(Some(Self {
+            quit: false,
+            client: format!("local-{}", std::process::id()),
+            en,
+            attached: Default::default(),
+            awake: Default::default(),
+            prefs: preferences::Preferences::open(app)?,
+        }))
+    }
+    pub fn detach(&mut self) {
+        for id in std::mem::take(&mut self.attached) {
+            let _ = request("terminal.detach", json!({"id":id,"client":self.client}));
+        }
+    }
+    pub fn summary(&self) {
+        if let Ok(rows) = request("terminal.list", json!({}))
+            && let Some(list) = rows.as_array()
+            && let Some(line) = plain_exit(
+                list.iter().filter(|v| v["kind"] == "agent").count(),
+                self.en,
+            )
+        {
+            println!("{line}");
+        }
+    }
+    fn register(app: &mut WorkspaceApp, v: &Value) -> Option<Id> {
+        let key = v["id"].as_str()?;
+        let mut engine = StatusEngine::default();
+        let provider = Tier1Agent::ALL
+            .into_iter()
+            .find(|a| v["provider"] == a.slug());
+        let cwd = v["cwd"].as_str()?.to_owned();
+        engine.register(
+            PaneOwner {
+                id: key.into(),
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: cwd.clone(),
+                },
+                provider,
+                pid: None,
+                session_id: None,
+                launch_token: key.into(),
+                structured: false,
+                local: true,
+            },
+            app.roster.pult.now_ms,
+        );
+        let mut row = engine.snapshot().rows.pop()?;
+        row.attention_state = AttentionState::Working;
+        let id = Id::agent(&row);
+        let st = &mut app.roster.pult.stage;
+        let s = st.sessions.entry(id.clone()).or_insert_with(|| Session {
+            hosted: true,
+            local: true,
+            shell: v["kind"] == "shell",
+            generation: key.into(),
+            provider,
+            root: cwd.clone().into(),
+            cwd: cwd.into(),
+            interrupt: if v["provider"] == "claude" {
+                vec![27]
+            } else {
+                vec![3]
+            },
+            ..Default::default()
+        });
+        if !s.hosted {
+            return None;
+        }
+        s.title = v["name"].as_str().unwrap_or(key).into();
+        s.new = v["badge"].is_string();
+        if !app.roster.snapshot.rows.iter().any(|r| Id::agent(r) == id) {
+            app.roster.snapshot.rows.push(row);
+        }
+        Some(id)
+    }
+    pub fn refresh(&mut self, app: &mut WorkspaceApp) -> bool {
+        if app.is_selector() {
+            return false;
+        }
+        let visible = app.active == Screen::Agents && !app.roster.inbox_active;
+        let st = &mut app.roster.pult.stage;
+        st.notices = self.prefs.messages();
+        let Ok(status) = request("daemon.status", json!({})) else {
+            return false;
+        };
+        st.used = status["count"].as_u64().unwrap_or(0) as usize;
+        st.paused = status["paused"].as_str().map(String::from);
+        if let Some(msg) = status["notice"].as_str() {
+            st.notices.push(msg.into());
+        }
+        let settings = &st.settings;
+        let p = Power {
+            mode: match settings.awake {
+                1 => Mode::WhileWorking,
+                2 => Mode::Always,
+                _ => Mode::Off,
+            },
+            prevent_display_sleep: settings.screen,
+            team_block: false,
+        };
+        let _ = self.awake.reconcile(&p, st.used > 0, power::acquire);
+        if let Some(b) = self.awake.badge(self.en) {
+            st.notices.push(b.into());
+        }
+        let Ok(Value::Array(rows)) =
+            request("terminal.list", json!({"roster":visible,"en":self.en}))
+        else {
+            return false;
+        };
+        let live: BTreeSet<_> = rows.iter().filter_map(|v| Self::register(app, v)).collect();
+        let st = &mut app.roster.pult.stage;
+        for row in &mut app.roster.snapshot.rows {
+            let id = Id::agent(row);
+            if let Some(s) = st.sessions.get_mut(&id)
+                && s.hosted
+                && !live.contains(&id)
+            {
+                s.ended = true;
+                row.ended = true;
+            }
+        }
+        st.sync(&app.roster.snapshot.rows);
+        let mut keep = BTreeSet::new();
+        if visible {
+            for id in st.layout.view.slots.values().filter(|id| live.contains(id)) {
+                let key = &id.key().id;
+                keep.insert(key.clone());
+                if let Ok(v) = request(
+                    "terminal.attach",
+                    json!({"id":key,"frame":true,"client":self.client}),
+                ) && let Some(frame) = v["frame"].as_str()
+                {
+                    let s = st.sessions.get_mut(id).unwrap();
+                    s.running = v["process"].as_str().map(String::from);
+                    s.display.images =
+                        serde_json::from_value::<(u16, u16, u32, u32)>(v["image"].clone())
+                            .ok()
+                            .into_iter()
+                            .collect();
+                    s.display.cropped = v["cropped"] == true;
+                    let mut term = vibe_agents::term::Terminal::new(
+                        v["cols"].as_u64().unwrap_or(80) as usize,
+                        v["rows"].as_u64().unwrap_or(24) as usize,
+                        st.settings.scrollback,
+                    );
+                    term.replay(frame.as_bytes());
+                    s.terminal = Some(Arc::new(Mutex::new(term)));
+                }
+            }
+        }
+        for id in self.attached.difference(&keep) {
+            let _ = request("terminal.detach", json!({"client":self.client,"id":id}));
+        }
+        self.attached = keep;
+        visible || st.paused.is_some()
+    }
+    pub fn drain(&mut self, app: &mut WorkspaceApp) -> bool {
+        let mut changed = false;
+        while let Some(r) = app.roster.pult.stage.requests.pop_front() {
+            changed = true;
+            if let Err(e) = self.apply(app, r) {
+                app.roster.pult.stage.status = e.to_string();
+            }
+        }
+        changed
+    }
+    fn apply(&mut self, app: &mut WorkspaceApp, r: Request) -> Result<()> {
+        let st = &mut app.roster.pult.stage;
+        let checked = |t: &Target| -> Result<String> {
+            ensure!(
+                st.valid(t) && st.sessions[&t.0].hosted,
+                "Terminal unavailable"
+            );
+            Ok(t.0.key().id.clone())
+        };
+        match r {
+            Request::Attach(t) => {
+                checked(&t)?;
+                st.sizes.remove(&t.0);
+                self.refresh(app);
+            }
+            Request::Refresh => {
+                self.refresh(app);
+            }
+            Request::Write(t, chunks) => {
+                let id = checked(&t)?;
+                let rect = st.sizes.get(&t.0).copied().unwrap_or(st.layout.area);
+                for chunk in chunks {
+                    let text = String::from_utf8(chunk)?;
+                    let result = request(
+                        "terminal.write",
+                        json!({"client":self.client,"id":id,"cols":rect.width,"rows":rect.height,"text":text}),
+                    )?;
+                    ensure!(result["written"] == text.len(), "Incomplete terminal write");
+                }
+            }
+            Request::TakeSize(t, rect) => {
+                let id = checked(&t)?;
+                request(
+                    "terminal.resize",
+                    json!({"client":self.client,"id":id,"action":"take","cols":rect.width,"rows":rect.height}),
+                )?;
+                self.attached.insert(id);
+            }
+            Request::Stop(t) => {
+                let id = checked(&t)?;
+                let s = &st.sessions[&t.0];
+                let idle = s.shell && st.settings.guard && s.running.is_none();
+                request(
+                    "terminal.stop",
+                    json!({"ids":[id],"confirmed":true,"idleOnly":idle}),
+                )?;
+                self.refresh(app);
+            }
+            Request::Rename(t, name) => {
+                request("terminal.rename", json!({"id":checked(&t)?,"name":name}))?;
+            }
+            Request::Shell(t, slot) => {
+                ensure!(st.target(&t.0) == t, "Session changed");
+                let cwd = st
+                    .sessions
+                    .get(&t.0)
+                    .map(|s| &s.cwd)
+                    .filter(|p| p.is_dir())
+                    .unwrap_or(&app.root);
+                let shell = match st.settings.shell.as_str() {
+                    "" | "default" => "shell",
+                    other => other,
+                };
+                ensure_running()?;
+                let v = request(
+                    "terminal.create",
+                    json!({"provider":shell,"client":self.client,"cwd":cwd}),
+                )?;
+                ensure!(v["refused"] != true, "{}", v["message"]);
+                if let Some(id) = Self::register(app, &v) {
+                    let st = &mut app.roster.pult.stage;
+                    st.sync(&app.roster.snapshot.rows);
+                    st.place(id, slot, false);
+                }
+            }
+            Request::Quit(targets) => {
+                let ids: Vec<_> = targets.iter().map(checked).collect::<Result<_>>()?;
+                if !ids.is_empty() {
+                    request("terminal.stop", json!({"ids":ids,"confirmed":true}))?;
+                }
+                self.quit = true;
+            }
+            Request::ResumeAutomation => {
+                request("automation.resume", json!({}))?;
+                st.paused = None;
+            }
+            Request::SaveSettings => self.prefs.save(&st.settings)?,
+            Request::Navigate(links::Target::Editor {
+                path, line, column, ..
+            }) => {
+                st.agent = false;
+                if app.navigate(Screen::Files, NavIntent::SingleFiles(path.clone())) {
+                    let line = line.saturating_sub(1);
+                    let _ = app.open_at(
+                        files_bridge::Origin::Files,
+                        path,
+                        Some(EditorPosition {
+                            line,
+                            col: column.saturating_sub(1),
+                            scroll_top: line.saturating_sub(5),
+                            ..Default::default()
+                        }),
+                    );
+                }
+            }
+            Request::Navigate(links::Target::Browser(url)) => {
+                ensure!(
+                    url.starts_with("https://") || url.starts_with("http://"),
+                    "Invalid URL"
+                );
+                let opener = if cfg!(windows) {
+                    "explorer.exe"
+                } else if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                std::process::Command::new(opener).arg(url).spawn()?;
+            }
+            Request::Sleep(_) | Request::Wake(_) | Request::Restart(..) => {
+                anyhow::bail!("Verified resume locator unavailable")
+            }
+            Request::OpenImage(t, x, y) => {
+                request("terminal.image", json!({"id":checked(&t)?,"x":x,"y":y}))?;
+            }
+            Request::Recovery(_) => anyhow::bail!("Profile already open"),
+        }
+        Ok(())
+    }
+}

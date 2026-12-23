@@ -182,7 +182,13 @@ impl Pult {
         p.clear(a);
         self.sync(rows);
         let wide = a.width >= 100;
-        let w = a.width.min(if wide { 35 } else { 30 });
+        let w = if a.width >= 180 {
+            20
+        } else if a.width < 75 {
+            a.width.saturating_sub(40)
+        } else {
+            a.width.min(if wide { 35 } else { 30 })
+        };
         let left = Rect::new(a.x, a.y, w, a.height);
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         rail::draw(self, &mut p, left, rows, wide);

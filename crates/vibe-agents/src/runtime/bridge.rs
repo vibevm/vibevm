@@ -46,12 +46,15 @@ impl Bridge {
             "terminal.preview",
             "terminal.resize",
             "terminal.detach",
+            "terminal.image",
+            "terminal.rename",
             "terminal.write",
             "terminal.stop",
             "pairing.admin",
         ] {
             let scope = match name {
                 "pairing.admin" => Scope::PairingAdmin,
+                "terminal.image" => Scope::HostAdmin,
                 "daemon.stop" | "daemon.handover" | "automation.resume" => Scope::HostAdmin,
                 _ => Scope::Workspace,
             };
@@ -154,6 +157,17 @@ impl Bridge {
                         skipped += 1;
                         continue;
                     }
+                    if p["idleOnly"] == true
+                        && self
+                            .host
+                            .session(&id)
+                            .ok_or("terminal_not_found")?
+                            .foreground()
+                            .map_err(|_| "unverifiable")?
+                            .is_some()
+                    {
+                        return Err("command_running");
+                    }
                     self.host.close(&id, true).map_err(|_| "stop_failed")?;
                     stopped += 1
                 }
@@ -167,10 +181,44 @@ impl Bridge {
                 let id = p["id"].as_str().ok_or("invalid_argument")?;
                 let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
                 let s = self.host.session(id).ok_or("terminal_not_found")?;
+                if method == "terminal.image" {
+                    let (x, y): (u16, u16) = serde_json::from_value(json!([p["x"], p["y"]]))
+                        .map_err(|_| "invalid_argument")?;
+                    s.screen()
+                        .lock()
+                        .map_err(|_| "runtime_unavailable")?
+                        .open_image(x, y)
+                        .map_err(|_| "image_unavailable")?;
+                    return Ok(json!({"opened":true}));
+                }
+                if method == "terminal.rename" {
+                    let name = p["name"]
+                        .as_str()
+                        .filter(|n| {
+                            !n.trim().is_empty()
+                                && n.len() <= 256
+                                && !n.chars().any(char::is_control)
+                        })
+                        .ok_or("invalid_name")?;
+                    e.row["name"] = json!(name);
+                    return Ok(e.row.clone());
+                }
                 if method == "terminal.attach" || method == "terminal.preview" {
+                    let interactive = method == "terminal.attach" && p["frame"] == true;
+                    let process = if interactive && e.row["kind"] == "shell" {
+                        s.foreground().unwrap_or_else(|_| Some("?".into()))
+                    } else {
+                        None
+                    };
                     let screen = s.screen();
                     let t = screen.lock().map_err(|_| "runtime_unavailable")?;
                     let g = t.grid();
+                    if interactive {
+                        let client = p["client"].as_str().ok_or("invalid_argument")?;
+                        return Ok(
+                            json!({"image":t.image(),"frame":t.frame(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
+                        );
+                    }
                     let size = if method == "terminal.preview" {
                         dimensions(p)?
                     } else {
@@ -255,14 +303,14 @@ impl Bridge {
                 _ => Err("launch_failed"),
             };
         }
-        let row = json!({"id":id,"provider":provider,"name":title,"external":true,"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        let row = json!({"id":id,"provider":provider,"name":title,"cwd":cwd,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
         self.live.insert(
             id,
             Entry {
                 row: row.clone(),
                 token,
                 size: Ownership::default(),
-                announced: false,
+                announced: !p["client"].is_null(),
             },
         );
         Ok(row)

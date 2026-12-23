@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A12-term-emulator#grid");
+mod frame;
 mod grid;
 use crate::osc7501::{self, Frame};
 pub use grid::*;
@@ -32,6 +33,8 @@ pub struct Terminal {
     state: State,
 }
 struct State {
+    images: crate::runtime::images::Decoder,
+    image_pos: Option<(u16, u16)>,
     grid: Grid,
     other: Grid,
     alt: bool,
@@ -51,6 +54,8 @@ impl Terminal {
         Self {
             parser: Parser::new(),
             state: State {
+                images: Default::default(),
+                image_pos: None,
                 grid: Grid::new(w, h, scrollback),
                 other: Grid::new(w, h, 0),
                 alt: false,
@@ -65,6 +70,26 @@ impl Terminal {
                 colors: [[255; 3], [0; 3]],
             },
         }
+    }
+    pub fn image(&self) -> Option<(u16, u16, u32, u32)> {
+        let (x, y) = self.state.image_pos?;
+        let (w, h) = self.state.images.latest()?.dimensions();
+        Some((x, y, w, h))
+    }
+    pub fn open_image(&self, x: u16, y: u16) -> std::io::Result<()> {
+        if self.state.image_pos != Some((x, y)) {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        let mut child = self
+            .state
+            .images
+            .latest()
+            .ok_or(std::io::ErrorKind::NotFound)?
+            .open()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
     }
     pub fn grid(&self) -> &Grid {
         &self.state.grid
@@ -217,6 +242,17 @@ impl Perform for State {
             return;
         };
         if body.chars().any(char::is_control) {
+            return;
+        }
+        if code == "1337"
+            && !self.replay
+            && body.starts_with("File=")
+            && let Some((_, data)) = body.split_once(':')
+        {
+            self.images.push(data.as_bytes());
+            if let Ok(Some(_)) = self.images.finish_png() {
+                self.image_pos = Some((self.grid.x as u16, self.grid.y as u16));
+            }
             return;
         }
         match code{

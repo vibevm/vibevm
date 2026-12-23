@@ -17,6 +17,20 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents
+            && self.roster.inbox_active
+            && self.roster.pult.stage.paused.is_some()
+            && !self.navigation_open()
+            && !self.is_selector()
+            && matches!(event,Event::Key(k) if k.code==K::Char('r') && k.modifiers==M::NONE && k.kind==KeyEventKind::Press)
+        {
+            self.roster
+                .pult
+                .stage
+                .requests
+                .push_back(Request::ResumeAutomation);
+            return Some(Control::Changed);
+        }
         if self.active != Screen::Agents
             || self.roster.inbox_active
             || self.navigation_open()

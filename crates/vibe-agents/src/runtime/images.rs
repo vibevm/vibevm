@@ -22,6 +22,9 @@ pub struct Image {
     charge: usize,
 }
 impl Image {
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
     pub fn label(&self, en: bool) -> String {
         let (w, h) = (self.width, self.height);
         if en {
@@ -58,6 +61,9 @@ impl Image {
     }
 }
 impl Decoder {
+    pub(crate) fn latest(&self) -> Option<&Image> {
+        self.records.back()
+    }
     /// Feed the encoded body only. Once oversized, drain until the protocol terminator.
     pub fn push(&mut self, chunk: &[u8]) {
         if self.discard {

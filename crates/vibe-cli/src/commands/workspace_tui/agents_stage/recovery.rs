@@ -47,6 +47,22 @@ impl Recovery {
         rows.push(self.error.clone());
         rows
     }
+    pub fn localized(&self, ru: bool) -> Vec<String> {
+        let rows = self.rows();
+        if ru {
+            return rows;
+        }
+        rows.into_iter()
+            .map(|r| {
+                r.replace("Починить разделы", "Repair sections")
+                    .replace("Вернуть копию от", "Restore backup from")
+                    .replace("Открыть только для чтения", "Open read-only")
+                    .replace("Выйти", "Exit")
+                    .replace("нет копии", "no backup")
+                    .replace(" Б", " B")
+            })
+            .collect()
+    }
     pub fn key(&mut self, k: K) -> Decision {
         let last = self.plan.backups.len() + 2;
         match k {
