@@ -1,0 +1,202 @@
+#![deny(unsafe_code)]
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io,
+    os::windows::{
+        ffi::OsStrExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
+    ptr::null_mut,
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Security::{Authorization::*, *},
+    Storage::FileSystem::*,
+    System::{Pipes::*, Threading::*},
+};
+fn refused() -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, "pipe DACL not verified")
+}
+fn wide(s: &OsStr) -> io::Result<Vec<u16>> {
+    let mut v: Vec<_> = s.encode_wide().collect();
+    if v.contains(&0) {
+        return Err(refused());
+    }
+    v.push(0);
+    Ok(v)
+}
+struct Allocation(*mut core::ffi::c_void);
+impl Drop for Allocation {
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: release one Windows local allocation returned by a security API (PROP-A10#transport)"
+    )]
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: owns exactly one allocation returned by a LocalAlloc-based security API.
+        unsafe {
+            LocalFree(self.0);
+        }
+    }
+}
+struct User {
+    storage: Vec<usize>,
+}
+impl User {
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: retain aligned length-checked token storage for the SID (PROP-A10#transport)"
+    )]
+    #[allow(unsafe_code)]
+    fn current() -> io::Result<Self> {
+        // SAFETY: queried size is capped, storage is pointer-aligned and retained for all SID uses.
+        unsafe {
+            let mut h = null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let handle = OwnedHandle::from_raw_handle(h);
+            let mut size = 0;
+            GetTokenInformation(handle.as_raw_handle(), TokenUser, null_mut(), 0, &mut size);
+            if size < (size_of::<TOKEN_USER>() as u32) || size > 65536 {
+                return Err(refused());
+            }
+            let mut storage = vec![0usize; (size as usize).div_ceil(size_of::<usize>())];
+            if GetTokenInformation(
+                handle.as_raw_handle(),
+                TokenUser,
+                storage.as_mut_ptr().cast(),
+                size,
+                &mut size,
+            ) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self { storage })
+        }
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: borrow the SID from the live TokenUser buffer (PROP-A10#transport)"
+    )]
+    #[allow(unsafe_code)]
+    fn sid(&self) -> PSID {
+        // SAFETY: GetTokenInformation initialized TOKEN_USER in this live allocation.
+        unsafe { (*self.storage.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: convert owned Windows SID and security descriptor allocations (PROP-A10#transport)"
+    )]
+    #[allow(unsafe_code)]
+    fn descriptor(&self) -> io::Result<Allocation> {
+        // SAFETY: both conversions return owned, NUL-terminated/length-checked Windows allocations.
+        unsafe {
+            let mut text = null_mut();
+            if ConvertSidToStringSidW(self.sid(), &mut text) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let _sid = Allocation(text.cast());
+            let mut n = 0;
+            while *text.add(n) != 0 {
+                n += 1
+            }
+            let sid =
+                String::from_utf16(std::slice::from_raw_parts(text, n)).map_err(|_| refused())?;
+            let sddl = wide(OsStr::new(&format!("D:P(A;;GA;;;{sid})")))?;
+            let mut sd = null_mut();
+            if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                null_mut(),
+            ) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Allocation(sd))
+        }
+    }
+}
+pub struct Listener {
+    pub endpoint: std::path::PathBuf,
+    pipe: File,
+}
+impl Listener {
+    pub fn bind(root: &std::path::Path, id: &str) -> io::Result<Self> {
+        crate::state_api::private(root)?;
+        let endpoint = std::path::PathBuf::from(format!(
+            r"\\.\pipe\vibe-{}-{}",
+            std::process::id(),
+            super::suffix(id)
+        ));
+        let pipe = create(&endpoint, true)?;
+        Ok(Self { endpoint, pipe })
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: synchronous connection on owned pipe handle"
+    )]
+    #[allow(unsafe_code)]
+    pub fn accept(&mut self) -> io::Result<File> {
+        // SAFETY: synchronous pipe handle remains owned for the duration of the call.
+        if unsafe { ConnectNamedPipe(self.pipe.as_raw_handle(), null_mut()) } == 0 {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32) {
+                return Err(e);
+            }
+        }
+        let next = create(&self.endpoint, false)?;
+        Ok(std::mem::replace(&mut self.pipe, next))
+    }
+    pub fn connect(path: &std::path::Path) -> io::Result<File> {
+        let s = path
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\.\pipe\vibe-"))
+            .ok_or_else(refused)?;
+        if !s
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(refused());
+        }
+        File::options().read(true).write(true).open(path)
+    }
+}
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: install protected owner DACL during pipe creation"
+)]
+#[allow(unsafe_code)]
+fn create(path: &std::path::Path, first: bool) -> io::Result<File> {
+    let name = wide(path.as_os_str())?;
+    let sd = User::current()?.descriptor()?;
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: 0,
+    };
+    // SAFETY: both name and descriptor outlive creation; transfer the new handle once.
+    unsafe {
+        let h = CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_DUPLEX
+                | if first {
+                    FILE_FLAG_FIRST_PIPE_INSTANCE
+                } else {
+                    0
+                },
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            49,
+            65536,
+            65536,
+            30000,
+            &sa,
+        );
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(File::from_raw_handle(h))
+    }
+}
