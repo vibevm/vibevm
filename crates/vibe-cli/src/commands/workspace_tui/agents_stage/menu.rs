@@ -33,6 +33,7 @@ impl Quick {
 pub enum Item {
     Cancel,
     Pick(Id),
+    Rail(&'static str, Target),
     Place(Id, SlotId),
     Stop(Vec<Target>, bool),
     Wake(Target),
@@ -198,6 +199,7 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Rail(action, t) if self.valid(&t) => self.action(action, Some(t.0)),
             Item::Pick(id) if self.live(&id) => self.place(id, self.layout.view.focus, false),
             Item::Place(id, slot) => self.place(id, slot, false),
             Item::Layout(p) => {

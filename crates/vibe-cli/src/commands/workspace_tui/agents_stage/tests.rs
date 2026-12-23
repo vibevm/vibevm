@@ -153,3 +153,21 @@ fn preferences() {
     stage.paused = Some("pressure".into());
     assert!(stage.status_line().contains("pressure"))
 }
+#[test]
+fn recent_release_and_rail_stop() {
+    use ratatui_crossterm::crossterm::event::ModifierKeyCode;
+    let (mut s, a, b) = stage();
+    let km = WorkspaceActionBundle::build().keymap;
+    s.place(a.clone(), 1, false);
+    s.place(b, 1, false);
+    s.recent(1);
+    let mut key = KeyEvent::new(K::Modifier(ModifierKeyCode::LeftControl), M::NONE);
+    key.kind = KeyEventKind::Release;
+    assert!(s.key(key, &km, None));
+    assert_eq!(s.layout.current(), Some(&a));
+    s.layout.rail = true;
+    assert!(s.key(KeyEvent::new(K::F(10), M::SHIFT), &km, Some(a)));
+    let dialog = s.dialog.take().unwrap();
+    s.perform(dialog.rows[2].1.clone());
+    assert!(matches!(s.dialog.unwrap().rows[0].1, Item::Cancel))
+}

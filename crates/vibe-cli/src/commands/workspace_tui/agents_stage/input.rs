@@ -4,7 +4,23 @@ use crate::commands::tree::tui::keymap_bridge::event_to_key;
 use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
 impl Stage {
     pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
-        if k.kind == KeyEventKind::Release && !self.agent {
+        if k.kind == KeyEventKind::Release
+            && matches!(
+                k.code,
+                K::Modifier(
+                    ratatui_crossterm::crossterm::event::ModifierKeyCode::LeftControl
+                        | ratatui_crossterm::crossterm::event::ModifierKeyCode::RightControl
+                )
+            )
+            && self
+                .dialog
+                .as_ref()
+                .is_some_and(|d| matches!(d.rows.first(), Some((_, Item::Pick(_)))))
+        {
+            self.modal(KeyEvent::new(K::Enter, M::NONE), false);
+            return true;
+        }
+        if k.kind == KeyEventKind::Release && (!self.agent || self.dialog.is_some()) {
             return self.captures();
         }
         if let Some(r) = &mut self.recovery {
@@ -83,6 +99,21 @@ impl Stage {
             (K::Enter, M::NONE) => self.enter(),
             (K::Esc, M::NONE) if self.layout.zoomed() => self.layout.zoom(true),
             (K::F(10), M::SHIFT) if !self.layout.rail => self.action("pane.menu", None),
+            (K::F(10), M::SHIFT) if self.layout.rail && selected.is_some() => {
+                let mut d = Dialog::new(if self.ru { "Состав" } else { "Roster" });
+                let id = selected.unwrap();
+                for (name, en, ru) in [
+                    ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
+                    ("agents.sleep", "Sleep worktree…", "Усыпить дерево…"),
+                    ("agents.stop", "Stop…", "Остановить…"),
+                ] {
+                    d.add(
+                        if self.ru { ru } else { en },
+                        Item::Rail(name, self.target(&id)),
+                    )
+                }
+                self.dialog = Some(d)
+            }
             (K::Char('v'), M::NONE) => self.action("stage.layout.choose", None),
             (K::Left | K::Right | K::Up | K::Down, M::NONE) if !self.layout.rail => self.action(
                 match k.code {
@@ -121,6 +152,9 @@ impl Stage {
         let ctrl = m.modifiers.contains(M::CONTROL);
         let x = m.column - r.x;
         let y = m.row - r.y;
+        if self.agent && self.layout.current() != Some(&id) {
+            return true;
+        }
         if m.kind == Mouse::Down(B::Right) && ctrl {
             self.layout.focus(slot);
             self.action("pane.menu", None);
