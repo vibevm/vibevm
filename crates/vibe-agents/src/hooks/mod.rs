@@ -95,3 +95,7 @@ fn private_dir(dir: &Path) -> io::Result<()> {
 
 pub mod normalize;
 mod providers;
+
+mod config;
+pub mod installer;
+pub mod win_hook;
