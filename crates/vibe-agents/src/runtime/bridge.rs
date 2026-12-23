@@ -1,0 +1,343 @@
+#![deny(unsafe_code)]
+use super::panes::*;
+use crate::{
+    daemon::{
+        Session,
+        admission::{Intent, Limit, Refusal},
+        service::{DECLINED, Daemon, LaunchError},
+    },
+    state_api::rpc::*,
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, io, path::Path, sync::atomic::AtomicBool, time::Instant};
+pub(super) fn nonce() -> io::Result<String> {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).map_err(|_| io::Error::other("entropy unavailable"))?;
+    Ok(b.iter().map(|v| format!("{v:02x}")).collect())
+}
+struct Entry {
+    row: Value,
+    token: String,
+    size: Ownership,
+    announced: bool,
+}
+pub struct Bridge {
+    rpc: Dispatcher,
+    host: Daemon,
+    live: BTreeMap<String, Entry>,
+    pub(super) stopping: bool,
+}
+impl Bridge {
+    pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
+        let mut rpc = Dispatcher::default();
+        rpc.runtime_id = nonce()?;
+        rpc.source_id = Some("local".into());
+        rpc.tokens
+            .register(owner, Caller::Owner)
+            .map_err(io::Error::other)?;
+        for name in [
+            "daemon.status",
+            "daemon.stop",
+            "daemon.handover",
+            "automation.resume",
+            "terminal.create",
+            "terminal.list",
+            "terminal.attach",
+            "terminal.preview",
+            "terminal.resize",
+            "terminal.detach",
+            "terminal.write",
+            "terminal.stop",
+            "pairing.admin",
+        ] {
+            let scope = match name {
+                "pairing.admin" => Scope::PairingAdmin,
+                "daemon.stop" | "daemon.handover" | "automation.resume" => Scope::HostAdmin,
+                _ => Scope::Workspace,
+            };
+            rpc.register(
+                name,
+                Method {
+                    scope,
+                    mobile: false,
+                    streaming: false,
+                    phases: vec![Phase::UnshownPlacement],
+                },
+            )
+            .map_err(io::Error::other)?;
+        }
+        rpc.gates.open(Phase::Accounts);
+        rpc.gates.open(Phase::UnshownPlacement);
+        Ok(Self {
+            rpc,
+            host: Daemon::new(Instant::now(), limit),
+            live: BTreeMap::new(),
+            stopping: false,
+        })
+    }
+    pub fn reap(&mut self) {
+        self.host.reap();
+        self.live.retain(|id, item| {
+            if self.host.session(id).is_some() {
+                true
+            } else {
+                self.rpc.tokens.revoke(&item.token);
+                false
+            }
+        })
+    }
+    pub fn dispatch(&mut self, r: Request) -> Value {
+        let result = self.handle(&r);
+        reply(&r.id, &self.rpc.runtime_id, result, false)
+    }
+    fn handle(&mut self, r: &Request) -> Result<Value, Code> {
+        self.rpc.admit(
+            r,
+            false,
+            false,
+            &AtomicBool::new(false),
+            |_| true,
+            |_, _| {},
+        )?;
+        self.reap();
+        let p = &r.params;
+        let n = self.live.len();
+        let limit = self.host.admission.limit;
+        match r.method.as_str() {
+            "daemon.status" => Ok(
+                json!({"running":true,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
+            ),
+            "daemon.stop" => {
+                if n != 0 {
+                    return Err("stop_live_sessions_first");
+                }
+                self.stopping = true;
+                Ok(json!({"running":false}))
+            }
+            "daemon.handover" => Ok(json!({"accepted":false,"notice":DECLINED,"count":n})),
+            "automation.resume" => {
+                Ok(json!({"previous":self.host.admission.resume(),"paused":false}))
+            }
+            "terminal.list" => {
+                let mut rows = vec![];
+                for e in self.live.values_mut() {
+                    let mut row = e.row.clone();
+                    if p["roster"] == true && !e.announced {
+                        row["badge"] = json!(if p["en"] == true {
+                            "started outside vibevm"
+                        } else {
+                            "запущен вне vibevm"
+                        });
+                        e.announced = true
+                    }
+                    rows.push(row)
+                }
+                Ok(json!(rows))
+            }
+            "terminal.create" => self.launch(p),
+            "terminal.stop" => {
+                let ids: Vec<String> =
+                    serde_json::from_value(p["ids"].clone()).map_err(|_| "invalid_argument")?;
+                if p["confirmed"] != true {
+                    return Err("confirmation_required");
+                }
+                let mut skipped = 0;
+                let mut stopped = 0;
+                for id in ids {
+                    self.reap();
+                    if !self.live.contains_key(&id) {
+                        skipped += 1;
+                        continue;
+                    }
+                    self.host.close(&id, true).map_err(|_| "stop_failed")?;
+                    stopped += 1
+                }
+                self.reap();
+                Ok(
+                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{format!("{skipped} агента уже завершились")}else{String::new()}}),
+                )
+            }
+            "pairing.admin" => Err("method_not_supported"),
+            method => {
+                let id = p["id"].as_str().ok_or("invalid_argument")?;
+                let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
+                let s = self.host.session(id).ok_or("terminal_not_found")?;
+                if method == "terminal.attach" || method == "terminal.preview" {
+                    let screen = s.screen();
+                    let t = screen.lock().map_err(|_| "runtime_unavailable")?;
+                    let g = t.grid();
+                    let size = if method == "terminal.preview" {
+                        dimensions(p)?
+                    } else {
+                        Size(g.cols as u16, g.rows.len() as u16)
+                    };
+                    return Ok(
+                        json!({"target":e.row,"screen":crop(g,size),"cols":g.cols,"rows":g.rows.len()}),
+                    );
+                }
+                let client = p["client"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && s.len() <= 128)
+                    .ok_or("invalid_argument")?;
+                let mut next = e.size.clone();
+                let resize = if method == "terminal.detach" {
+                    next.detach(client)
+                } else {
+                    let action = if method == "terminal.write" {
+                        Action::Key
+                    } else {
+                        match p["action"].as_str() {
+                            Some("place") => Action::Place,
+                            Some("enter") => Action::Enter,
+                            Some("take") => Action::Take,
+                            _ => Action::Layout,
+                        }
+                    };
+                    next.update(client, Surface::Local, action, dimensions(p)?)
+                };
+                if let Some(Size(w, h)) = resize {
+                    s.resize(w, h).map_err(|_| "resize_failed")?
+                }
+                e.size = next;
+                if method == "terminal.write" {
+                    let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
+                    return Ok(json!({"written":s.write(bytes).map_err(|_|"write_failed")?}));
+                }
+                Ok(json!({"banner":e.size.banner(client,p["en"]==true)}))
+            }
+        }
+    }
+    fn launch(&mut self, p: &Value) -> Result<Value, Code> {
+        let provider = p["provider"].as_str().ok_or("invalid_argument")?;
+        let cwd = Path::new(p["cwd"].as_str().ok_or("invalid_argument")?);
+        if !cwd.is_absolute() || !cwd.is_dir() {
+            return Err("invalid_directory");
+        }
+        let shell = matches!(
+            provider,
+            "shell" | "sh" | "bash" | "zsh" | "fish" | "pwsh" | "cmd"
+        );
+        if !shell && !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider) {
+            return Err("unknown_provider");
+        }
+        let id = nonce().map_err(|_| "entropy_unavailable")?;
+        let token = nonce().map_err(|_| "entropy_unavailable")?;
+        let intent = if p["automated"] == true {
+            Intent::Automation
+        } else {
+            Intent::Interactive
+        };
+        let title = p["name"].as_str().unwrap_or(provider);
+        if title.len() > 256 || title.chars().any(char::is_control) {
+            return Err("invalid_name");
+        }
+        self.rpc.tokens.launched(&token)?;
+        if let Err(err) = self
+            .host
+            .attach_or_spawn(&id, intent, !shell, || spawn(provider, cwd, &token))
+        {
+            self.rpc.tokens.revoke(&token);
+            return match err {
+                LaunchError::Refused(Refusal::Deferred(msg)) => {
+                    Ok(json!({"deferred":true,"message":msg}))
+                }
+                LaunchError::Refused(Refusal::Full(msg)) => {
+                    Ok(json!({"refused":true,"message":msg}))
+                }
+                _ => Err("launch_failed"),
+            };
+        }
+        let row = json!({"id":id,"provider":provider,"name":title,"external":true,"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        self.live.insert(
+            id,
+            Entry {
+                row: row.clone(),
+                token,
+                size: Ownership::default(),
+                announced: false,
+            },
+        );
+        Ok(row)
+    }
+}
+fn dimensions(p: &Value) -> Result<Size, Code> {
+    let [w, h]: [u16; 2] =
+        serde_json::from_value(json!([p["cols"], p["rows"]])).map_err(|_| "invalid_argument")?;
+    if w == 0 || h == 0 || usize::from(w) * usize::from(h) > 250_000 {
+        return Err("invalid_argument");
+    }
+    Ok(Size(w, h))
+}
+fn spawn(provider: &str, cwd: &Path, token: &str) -> io::Result<Box<dyn Session>> {
+    let name = if provider == "shell" {
+        if cfg!(windows) { "cmd" } else { "sh" }
+    } else {
+        provider
+    };
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    let exe = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(&file))
+        .find(|p| p.is_file())
+        .ok_or(io::ErrorKind::NotFound)?;
+    #[cfg(unix)]
+    {
+        use crate::{daemon::launch::TerminalExecutor, launch_seam::*};
+        let keys = [
+            "PATH",
+            "HOME",
+            "USER",
+            "SHELL",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "XDG_CONFIG_HOME",
+            "XDG_RUNTIME_DIR",
+            "SSH_AUTH_SOCK",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+            "https_proxy",
+            "http_proxy",
+            "no_proxy",
+        ];
+        let spec = LaunchSpec {
+            program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
+            args: vec![],
+            env: Default::default(),
+            policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
+            cwd: cwd.into(),
+            launch_token: token.into(),
+            host_target: "local".into(),
+            prompt: PromptChannel::None,
+            stdio: StdioMode::Pty {
+                rows: 24,
+                cols: 80,
+                encoding: "utf-8".into(),
+            },
+        };
+        Ok(Box::new(
+            TerminalExecutor { scrollback: 2000 }
+                .open(spec)
+                .map_err(io::Error::other)?,
+        ))
+    }
+    #[cfg(windows)]
+    {
+        let _ = token;
+        if cwd != std::env::current_dir()? {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(Box::new(crate::daemon::windows::Pty::spawn(
+            &exe,
+            &format!("\"{}\"", exe.display()),
+            80,
+            24,
+            2000,
+        )?))
+    }
+}

@@ -4,3 +4,5 @@ pub mod images;
 pub mod lifecycle;
 pub mod panes;
 pub mod theme;
+pub mod bridge;
+pub mod local;
