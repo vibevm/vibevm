@@ -8,3 +8,6 @@ pub mod sync;
 pub use badge::*;
 pub use marks::*;
 pub use sync::*;
+
+#[cfg(test)]
+mod tests;
