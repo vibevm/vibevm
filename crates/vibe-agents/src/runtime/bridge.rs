@@ -91,6 +91,7 @@ impl Bridge {
         reply(&r.id, &self.rpc.runtime_id, result, false)
     }
     fn handle(&mut self, r: &Request) -> Result<Value, Code> {
+        self.reap();
         self.rpc.admit(
             r,
             false,
@@ -99,7 +100,6 @@ impl Bridge {
             |_| true,
             |_, _| {},
         )?;
-        self.reap();
         let p = &r.params;
         let n = self.live.len();
         let limit = self.host.admission.limit;
@@ -141,6 +141,11 @@ impl Bridge {
                 if p["confirmed"] != true {
                     return Err("confirmation_required");
                 }
+                if ids.len() > 4096
+                    || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != ids.len()
+                {
+                    return Err("invalid_argument");
+                }
                 let mut skipped = 0;
                 let mut stopped = 0;
                 for id in ids {
@@ -179,6 +184,9 @@ impl Bridge {
                     .as_str()
                     .filter(|s| !s.is_empty() && s.len() <= 128)
                     .ok_or("invalid_argument")?;
+                if method == "terminal.write" && !p["text"].is_string() {
+                    return Err("invalid_argument");
+                }
                 let mut next = e.size.clone();
                 let resize = if method == "terminal.detach" {
                     next.detach(client)
@@ -340,4 +348,34 @@ fn spawn(provider: &str, cwd: &Path, token: &str) -> io::Result<Box<dyn Session>
             2000,
         )?))
     }
+}
+
+#[test]
+fn authorization_and_stale_stop() {
+    let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();
+    b.rpc.tokens.launched("child").unwrap();
+    let call = |method: &str, token: &str, params: Value| {
+        serde_json::from_value(
+            json!({"id":"a","method":method,"authToken":token,"params":params,"caller":"owner"}),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        b.handle(&call("pairing.admin", "child", json!({}))),
+        Err("forbidden")
+    );
+    assert_eq!(
+        b.handle(&call("daemon.stop", "unknown", json!({}))),
+        Err("unauthorized")
+    );
+    assert!(!b.stopping);
+    assert_eq!(
+        b.handle(&call(
+            "terminal.stop",
+            "owner",
+            json!({"ids":["gone","gone2"],"confirmed":true})
+        ))
+        .unwrap()["notice"],
+        "2 агента уже завершились"
+    );
 }
