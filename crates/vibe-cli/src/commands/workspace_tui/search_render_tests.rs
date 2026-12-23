@@ -385,3 +385,14 @@ fn editor_paths_use_remaining_cells_at_64_columns() {
         );
     }
 }
+
+#[test]
+fn roster_hint_tracks_screen_digit() {
+    for lang in [UiLang::Ru, UiLang::En] {
+        assert_eq!(Category::Agents.screen(), Some(Screen::Agents));
+        assert!(
+            super::super::agents_search::hint(lang)
+                .contains(&format!("[{}]", Screen::Agents.digit()))
+        );
+    }
+}

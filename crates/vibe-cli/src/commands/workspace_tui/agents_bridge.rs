@@ -181,7 +181,8 @@ impl WorkspaceApp {
         if let Some(step) = agents_nav::direction(k, !captures) {
             return Some(self.waiting(step));
         }
-        if self.active != Screen::Agents {
+        if self.active != Screen::Agents || !captures && k.modifiers.intersects(M::CONTROL | M::ALT)
+        {
             return None;
         }
         let r = &mut self.roster;

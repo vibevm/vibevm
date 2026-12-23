@@ -35,7 +35,15 @@ impl Rig {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_vibe"));
         let home = self.root().join("home");
         cmd.env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HERMES_HOME", home.join("hermes"))
+            .env(
+                "PATH",
+                if self.root().join("bin").is_dir() {
+                    self.root().join("bin").into_os_string()
+                } else {
+                    std::env::var_os("PATH").unwrap_or_default()
+                },
+            )
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("VIBE_SETTINGS", home.join(".vibe"))
@@ -301,4 +309,66 @@ fn read_only_feedback() {
     assert_eq!(v["ok"], false);
     assert!(v["results"].to_string().contains("permissions"));
     assert_eq!(fs::read_to_string(path).unwrap(), "{}");
+}
+
+#[cfg(unix)]
+#[test]
+fn local_catalog_and_sets_round_trip() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Rig::new();
+    let bin = r.root().join("bin");
+    fs::create_dir(&bin).unwrap();
+    for name in Tier1Agent::ALL
+        .map(|a| a.slug())
+        .into_iter()
+        .chain(["gh", "glab", "git"])
+    {
+        let p = bin.join(name);
+        fs::write(&p, "#!/bin/sh\nprintf '3.2.1 --model\\n'\n").unwrap();
+        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut service = AgentsService::held(r.root().join("state"), [owner(Qwen)]).unwrap();
+    service.open().unwrap();
+    r.emit(
+        &service,
+        Qwen,
+        json!({"hook_event_name":"PermissionRequest","session_id":"root"}),
+    );
+    assert_eq!(
+        r.json(&["new", "--agent", "qwen", "--dry-run"])["dryRun"],
+        true
+    );
+    for name in ["ls", "preflight"] {
+        let result = r.json(&[name]);
+        assert_eq!(result["agents"].as_array().unwrap().len(), 7);
+        let m = r.mcp(&format!("vibe_agents_{name}"), json!({}));
+        assert_eq!(m["agents"].as_array().unwrap().len(), 7);
+        assert!(!m.to_string().contains("private-launch"));
+    }
+    r.json(&["set", "new", "Review"]);
+    r.json(&["set", "add", "set-1", "tab:qwen", "--host", "local"]);
+    let before = r.json(&["set", "ls"]);
+    assert_eq!(before["sets"][1]["members"].as_array().unwrap().len(), 1);
+    assert_eq!(before, r.mcp("vibe_agents_sets", json!({})));
+    assert!(
+        !r.cmd()
+            .args([
+                "agents", "set", "rm", "set-1", "tab:qwen", "--host", "other"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(r.json(&["set", "ls"]), before);
+    r.json(&["set", "mv", "set-1", "tab:qwen", "0"]);
+    r.json(&["set", "rm", "set-1", "tab:qwen"]);
+    r.json(&["set", "rename", "set-1", "Done"]);
+    assert_eq!(
+        r.json(&["set", "delete", "set-1"])["sets"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }

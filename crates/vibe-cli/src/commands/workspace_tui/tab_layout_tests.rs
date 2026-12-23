@@ -170,3 +170,176 @@ fn five_block_frames() -> Result<()> {
     }
     Ok(())
 }
+
+use vibe_agents::{
+    AgentId, AttentionState as State, PaneOwner, StatusEngine, Tier1Agent, TurnOutcome,
+    WorkspaceRef,
+    attention::{ActivityItem, EventId},
+    sets::{SetMember, View},
+};
+fn roster(root: &std::path::Path, n: usize) -> WorkspaceApp {
+    let mut app = WorkspaceApp::new(Screen::Agents, None, root.into(), None, true);
+    app.lang = UiLang::Ru;
+    let roster = &mut app.roster;
+    roster.fixture = true;
+    roster.pult.now_ms = 90000;
+    let mut engine = StatusEngine::default();
+    for i in 0..n {
+        let provider = Tier1Agent::ALL[i % 7];
+        let id: AgentId = if n == 7 {
+            provider.slug().into()
+        } else {
+            format!("project-{i:03}").into()
+        };
+        engine.register(
+            PaneOwner {
+                id,
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: root.display().to_string(),
+                },
+                provider: Some(provider),
+                pid: None,
+                session_id: None,
+                launch_token: "fixture".into(),
+                local: true,
+                structured: true,
+            },
+            100 + i as u64,
+        );
+    }
+    roster.snapshot = engine.snapshot();
+    for (i, r) in roster.snapshot.rows.iter_mut().enumerate() {
+        r.attention_state = [
+            State::Working,
+            State::Failed,
+            State::Review,
+            State::Asking,
+            State::Unknown,
+            State::Idle,
+            State::Asking,
+        ]
+        .get(i)
+        .copied()
+        .unwrap_or(State::Working);
+        r.unseen = true;
+        r.fresh = true;
+        r.state_started_ms = 1000 + i as u64 * 100;
+        r.received_ms = r.state_started_ms;
+        if r.attention_state == State::Failed {
+            r.outcome = Some(TurnOutcome::Interruption)
+        }
+        if r.attention_state == State::Asking {
+            r.ask_kind = Some(vibe_agents::AskKind::Permission);
+            r.lead.details.interactive_prompt = Some("PermissionRequest: cargo test?".into());
+        }
+        roster.pult.info.insert(
+            SetMember::agent(r),
+            agents_pult::CardInfo {
+                repo: "engine".into(),
+                branch: "feature/search".into(),
+                name: r.owner.id.0.clone(),
+                ..Default::default()
+            },
+        );
+        if matches!(
+            r.attention_state,
+            State::Asking | State::Review | State::Failed
+        ) {
+            roster.marks.insert(ActivityItem::new(
+                EventId(format!("event-{i}")),
+                r,
+                r.received_ms,
+            ));
+        }
+    }
+    app
+}
+fn frame(app: &mut WorkspaceApp, w: u16, h: u16) -> Buffer {
+    let area = Rect::new(0, 0, w, h);
+    let mut b = Buffer::empty(area);
+    shell::draw(area, &mut b, app);
+    b
+}
+fn send_key(app: &mut WorkspaceApp, k: KeyCode, m: M) {
+    let _ = shell::handle(&Event::Key(KeyEvent::new(k, m)), app).unwrap();
+}
+fn search_agents(app: &mut WorkspaceApp) {
+    send_key(app, KeyCode::F(1), M::NONE);
+    let s = &mut app.omni.search;
+    assert!(s.is_open());
+    let tab = s
+        .tabs
+        .iter()
+        .position(|v| *v == Some(search_everywhere::Category::Agents))
+        .unwrap();
+    s.mouse_tab(tab);
+    assert!(!s.matches.is_empty());
+}
+#[test]
+fn roster_navigation_and_localized_chrome() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut a = roster(tmp.path(), 7);
+    a.theme = Theme::new(PaletteName::RosePine, Tier::T0);
+    for (screen, key) in [
+        (Screen::Files, '`'),
+        (Screen::Log, 'ё'),
+        (Screen::Settings, '`'),
+    ] {
+        a.active = screen;
+        press(&mut a, key, M::NONE)?;
+        assert_eq!(a.active, Screen::Agents);
+        assert_eq!(
+            a.roster.pult.selected(),
+            Some(&SetMember::agent(&a.roster.snapshot.rows[3]))
+        );
+    }
+    press(&mut a, '1', M::NONE)?;
+    assert!(a.roster.inbox_active);
+    press(&mut a, '1', M::NONE)?;
+    assert!(!a.roster.inbox_active);
+    for (key, title) in [('2', "Входящие"), ('1', "ЖДУТ ВАС")] {
+        press(&mut a, key, M::SHIFT)?;
+        assert_eq!(a.roster.inbox_active, key == '2');
+        let b = frame(&mut a, 120, 36);
+        let text = ansi(&b);
+        assert!(text.contains(title), "{text}");
+        assert!(
+            text.chars()
+                .all(|c| c.is_ascii() || matches!(c, 'А'..='я' | 'ё' | 'Ё')),
+            "{text}"
+        );
+    }
+    a.roster.pult.view = View::OnlySet("pinned".into());
+    a.active = Screen::Files;
+    press(&mut a, 'ё', M::NONE)?;
+    assert_eq!(a.active, Screen::Files);
+    assert!(ansi(&frame(&mut a, 120, 36)).contains("вне подборки"));
+    Ok(())
+}
+#[test]
+fn roster_identity_activation() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for mode in [M::NONE, M::ALT, M::SHIFT] {
+        let mut a = roster(tmp.path(), 7);
+        a.active = Screen::Files;
+        search_agents(&mut a);
+        if mode == M::SHIFT {
+            for r in &mut a.roster.snapshot.rows {
+                r.ended = true;
+                r.resume_retired = Some(true);
+            }
+            send_key(&mut a, KeyCode::Enter, M::NONE);
+            assert!(a.omni.search.is_open());
+            assert!(ansi(&frame(&mut a, 120, 36)).contains("Агент уже закрыт"));
+        } else {
+            send_key(&mut a, KeyCode::Enter, mode);
+            assert_eq!(a.active, Screen::Agents);
+            assert_eq!(
+                matches!(a.foreground, Some(ForegroundRequest::Agent(_))),
+                mode == M::ALT
+            );
+        }
+    }
+    Ok(())
+}
