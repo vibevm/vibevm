@@ -59,6 +59,16 @@ impl Pty {
     )]
     #[allow(unsafe_code)]
     pub fn spawn(exe: &Path, line: &str, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+        Self::spawn_in_dir(exe, line, cols, rows, limit, None)
+    }
+    pub fn spawn_in_dir(
+        exe: &Path,
+        line: &str,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        cwd: Option<&Path>,
+    ) -> io::Result<Self> {
         if !exe.is_absolute()
             || !exe
                 .extension()
@@ -66,6 +76,15 @@ impl Pty {
             || line.contains('\0')
             || exe.as_os_str().encode_wide().any(|u| u == 0)
         {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let cwd = cwd.map(|path| {
+            path.as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect::<Vec<_>>()
+        });
+        if cwd.as_ref().is_some_and(|s| s[..s.len() - 1].contains(&0)) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let app: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
@@ -150,7 +169,7 @@ impl Pty {
                     0,
                     EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
                     null(),
-                    null(),
+                    cwd.as_ref().map_or(null(), |s| s.as_ptr()),
                     &startup.StartupInfo,
                     &mut pi,
                 ))

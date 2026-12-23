@@ -154,8 +154,9 @@ impl Grid {
             self.rows.remove(self.bottom);
             self.rows.insert(self.top, Row::default())
         } else {
+            let full_screen = self.top == 0 && self.bottom + 1 == self.rows.len();
             let row = self.rows.remove(self.top);
-            if self.top == 0 && self.bottom + 1 == self.rows.len() && self.limit > 0 {
+            if full_screen && self.limit > 0 {
                 self.history.push_back(row);
                 if self.history.len() > self.limit {
                     self.history.pop_front();

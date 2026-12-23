@@ -90,8 +90,18 @@ impl Hibernate {
         checkpoint_and_stop: impl FnOnce() -> io::Result<()>,
         rollback: impl FnOnce(),
     ) -> io::Result<bool> {
+        if !policy.due(c.idle) {
+            return Ok(false);
+        }
+        self.park_now(c, checkpoint_and_stop, rollback)
+    }
+    pub(super) fn park_now(
+        &mut self,
+        c: &Candidate,
+        checkpoint_and_stop: impl FnOnce() -> io::Result<()>,
+        rollback: impl FnOnce(),
+    ) -> io::Result<bool> {
         if self.0.is_some()
-            || !policy.due(c.idle)
             || !c.completed
             || !RESUMABLE.contains(&c.provider)
             || c.verified_locator.trim().is_empty()

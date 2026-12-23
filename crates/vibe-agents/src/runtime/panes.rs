@@ -55,6 +55,9 @@ impl Ownership {
         let size = self.recent.front()?.2;
         (self.last.replace(size) != Some(size)).then_some(size)
     }
+    pub(super) fn attached(&self) -> bool {
+        !self.recent.is_empty()
+    }
     pub fn detach(&mut self, id: &str) -> Option<Size> {
         self.recent.retain(|r| r.0 != id);
         self.changed()

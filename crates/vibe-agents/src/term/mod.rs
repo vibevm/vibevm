@@ -33,6 +33,7 @@ pub struct Terminal {
     state: State,
 }
 struct State {
+    line_count: u64,
     images: crate::runtime::images::Decoder,
     image_pos: Option<(u16, u16)>,
     grid: Grid,
@@ -54,6 +55,7 @@ impl Terminal {
         Self {
             parser: Parser::new(),
             state: State {
+                line_count: 0,
                 images: Default::default(),
                 image_pos: None,
                 grid: Grid::new(w, h, scrollback),
@@ -118,6 +120,9 @@ impl Terminal {
         self.state.sync.is_some_and(|(t, n)| {
             now.saturating_duration_since(t) < Duration::from_millis(150) && n < 2097152
         })
+    }
+    pub fn line_count(&self) -> u64 {
+        self.state.line_count
     }
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         for chunk in bytes.chunks(4096) {
@@ -213,7 +218,10 @@ impl Perform for State {
             7 => self.emit(Event::Bell),
             8 => g.x = g.x.saturating_sub(1),
             9 => g.x = ((g.x / 8 + 1) * 8).min(g.cols - 1),
-            10..=12 => g.newline(),
+            10..=12 => {
+                self.line_count = self.line_count.saturating_add(1);
+                g.newline()
+            }
             13 => g.x = 0,
             _ => (),
         }

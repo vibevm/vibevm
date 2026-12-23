@@ -154,14 +154,28 @@ impl Log {
     }
     /// Snapshot describes the state immediately before this record.
     pub fn append(&mut self, frame: Frame, snapshot: impl FnOnce() -> Vec<u8>) -> io::Result<()> {
-        if self.failed || matches!(frame, Frame::Checkpoint(_)) {
+        self.append_at(self.seq, frame, snapshot)
+    }
+    fn append_at(
+        &mut self,
+        sequence: u32,
+        frame: Frame,
+        snapshot: impl FnOnce() -> Vec<u8>,
+    ) -> io::Result<()> {
+        if self.failed {
+            return Err(BAD.into());
+        }
+        // Freeze the valid prefix on any gap, including a rejected checkpoint.
+        self.failed = true;
+        if sequence != self.seq || matches!(frame, Frame::Checkpoint(_)) {
             return Err(BAD.into());
         }
         let mut b = encode(self.seq, &frame)?;
         if self.size + b.len() > self.cap {
             let generation = self.generation.checked_add(1).ok_or(BAD)?;
             let seed = snapshot();
-            if seed.len() > MAX_SEED || b.len() + 50 > self.cap {
+            if (self.seq > 0 && seed.is_empty()) || seed.len() > MAX_SEED || b.len() + 50 > self.cap
+            {
                 return Err(BAD.into());
             }
             let digest = Sha256::digest(&seed);
@@ -177,7 +191,6 @@ impl Log {
                 let _ = fs::remove_file(self.dir.join(format!("checkpoint-{}", generation - 1)));
             }
         }
-        self.failed = true;
         self.file.write_all(&b)?;
         self.failed = false;
         self.seq += 1;
@@ -219,6 +232,37 @@ pub fn restore(dir: &Path) -> io::Result<(Vec<u8>, Replay)> {
         _ => return Err(BAD.into()),
     };
     Ok((seed, r))
+}
+#[test]
+fn freeze_prefix() {
+    for failure in 0..3 {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("session");
+        let mut log = Log::create(&dir).unwrap();
+        log.cap = 100;
+        log.append(Frame::Output(vec![42; 80]), Vec::new).unwrap();
+        let file = dir.join("output.log");
+        let before = fs::read(&file).unwrap();
+        match failure {
+            0 => assert_eq!(log.append(Frame::Clear, Vec::new).unwrap_err().kind(), BAD),
+            1 => assert_eq!(
+                log.append_at(2, Frame::Clear, || vec![1])
+                    .unwrap_err()
+                    .kind(),
+                BAD
+            ),
+            _ => {
+                log.cap = CAP;
+                log.file = File::open(&file).unwrap();
+                assert!(log.append(Frame::Clear, Vec::new).is_err());
+            }
+        }
+        assert_eq!(
+            log.append(Frame::Clear, || vec![1]).unwrap_err().kind(),
+            BAD
+        );
+        assert_eq!(fs::read(file).unwrap(), before);
+    }
 }
 #[test]
 fn rollover() {

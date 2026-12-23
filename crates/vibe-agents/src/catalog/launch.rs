@@ -73,7 +73,12 @@ pub struct Resume {
 fn locator(s: &str) -> bool {
     !s.trim().is_empty() && !s.starts_with('-') && !s.chars().any(char::is_control)
 }
-fn resume(a: Agent, r: &Resume, fork: bool, args: &mut Vec<String>) -> Result<(), &'static str> {
+pub(crate) fn resume(
+    a: Agent,
+    r: &Resume,
+    fork: bool,
+    args: &mut Vec<String>,
+) -> Result<(), &'static str> {
     if !r.owner_verified
         || !locator(&r.session_id)
         || r.session_key

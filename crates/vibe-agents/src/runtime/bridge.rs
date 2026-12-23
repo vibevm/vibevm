@@ -15,7 +15,9 @@ pub(super) fn nonce() -> io::Result<String> {
     getrandom::fill(&mut b).map_err(|_| io::Error::other("entropy unavailable"))?;
     Ok(b.iter().map(|v| format!("{v:02x}")).collect())
 }
+mod dormant;
 struct Entry {
+    line_count: u64,
     row: Value,
     token: String,
     size: Ownership,
@@ -25,6 +27,8 @@ pub struct Bridge {
     rpc: Dispatcher,
     host: Daemon,
     live: BTreeMap<String, Entry>,
+    sleeping: BTreeMap<String, dormant::Saved>,
+    launch_session: fn(&str, &Path, &str, Vec<String>) -> io::Result<Box<dyn Session>>,
     pub(super) stopping: bool,
 }
 impl Bridge {
@@ -41,6 +45,8 @@ impl Bridge {
             "daemon.handover",
             "automation.resume",
             "terminal.create",
+            "terminal.park",
+            "terminal.wake",
             "terminal.list",
             "terminal.attach",
             "terminal.preview",
@@ -75,6 +81,8 @@ impl Bridge {
             rpc,
             host: Daemon::new(Instant::now(), limit),
             live: BTreeMap::new(),
+            sleeping: BTreeMap::new(),
+            launch_session: spawn,
             stopping: false,
         })
     }
@@ -91,11 +99,15 @@ impl Bridge {
     }
     pub fn dispatch(&mut self, r: Request) -> Value {
         let result = self.handle(&r);
-        reply(&r.id, &self.rpc.runtime_id, result, false)
+        let mut response = reply(&r.id, &self.rpc.runtime_id, result, false);
+        if response["error"]["code"] == "sleeping" && r.params["en"] != true {
+            response["error"]["message"] = json!("спит");
+        }
+        response
     }
     fn handle(&mut self, r: &Request) -> Result<Value, Code> {
         self.reap();
-        self.rpc.admit(
+        let caller = self.rpc.admit(
             r,
             false,
             false,
@@ -103,6 +115,10 @@ impl Bridge {
             |_| true,
             |_, _| {},
         )?;
+        if matches!(r.method.as_str(), "terminal.park" | "terminal.wake") && caller != Caller::Owner
+        {
+            return Err("forbidden");
+        }
         let p = &r.params;
         let n = self.live.len();
         let limit = self.host.admission.limit;
@@ -135,6 +151,7 @@ impl Bridge {
                     }
                     rows.push(row)
                 }
+                rows.extend(self.sleeping.values().map(|s| s.row(p)));
                 Ok(json!(rows))
             }
             "terminal.create" => self.launch(p),
@@ -179,6 +196,15 @@ impl Bridge {
             "pairing.admin" => Err("method_not_supported"),
             method => {
                 let id = p["id"].as_str().ok_or("invalid_argument")?;
+                if method == "terminal.park" {
+                    return self.park(id, p);
+                }
+                if method == "terminal.wake" {
+                    return self.wake(id);
+                }
+                if let Some(saved) = self.sleeping.get(id) {
+                    return saved.read(method, p);
+                }
                 let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
                 let s = self.host.session(id).ok_or("terminal_not_found")?;
                 if method == "terminal.image" {
@@ -213,10 +239,11 @@ impl Bridge {
                     let screen = s.screen();
                     let t = screen.lock().map_err(|_| "runtime_unavailable")?;
                     let g = t.grid();
+                    let lines = e.line_count.saturating_add(t.line_count());
                     if interactive {
                         let client = p["client"].as_str().ok_or("invalid_argument")?;
                         return Ok(
-                            json!({"image":t.image(),"frame":t.frame(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
+                            json!({"lineCount":lines,"image":t.image(),"frame":t.frame(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
                         );
                     }
                     let size = if method == "terminal.preview" {
@@ -225,7 +252,7 @@ impl Bridge {
                         Size(g.cols as u16, g.rows.len() as u16)
                     };
                     return Ok(
-                        json!({"target":e.row,"screen":crop(g,size),"cols":g.cols,"rows":g.rows.len()}),
+                        json!({"lineCount":lines,"target":e.row,"screen":crop(g,size),"cols":g.cols,"rows":g.rows.len()}),
                     );
                 }
                 let client = p["client"]
@@ -288,10 +315,9 @@ impl Bridge {
             return Err("invalid_name");
         }
         self.rpc.tokens.launched(&token)?;
-        if let Err(err) = self
-            .host
-            .attach_or_spawn(&id, intent, !shell, || spawn(provider, cwd, &token))
-        {
+        if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
+            (self.launch_session)(provider, cwd, &token, vec![])
+        }) {
             self.rpc.tokens.revoke(&token);
             return match err {
                 LaunchError::Refused(Refusal::Deferred(msg)) => {
@@ -308,6 +334,7 @@ impl Bridge {
             id,
             Entry {
                 row: row.clone(),
+                line_count: 0,
                 token,
                 size: Ownership::default(),
                 announced: !p["client"].is_null(),
@@ -324,7 +351,12 @@ fn dimensions(p: &Value) -> Result<Size, Code> {
     }
     Ok(Size(w, h))
 }
-fn spawn(provider: &str, cwd: &Path, token: &str) -> io::Result<Box<dyn Session>> {
+fn spawn(
+    provider: &str,
+    cwd: &Path,
+    token: &str,
+    args: Vec<String>,
+) -> io::Result<Box<dyn Session>> {
     let name = if provider == "shell" {
         if cfg!(windows) { "cmd" } else { "sh" }
     } else {
@@ -363,7 +395,7 @@ fn spawn(provider: &str, cwd: &Path, token: &str) -> io::Result<Box<dyn Session>
         ];
         let spec = LaunchSpec {
             program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
-            args: vec![],
+            args,
             env: Default::default(),
             policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
             cwd: cwd.into(),
@@ -385,15 +417,20 @@ fn spawn(provider: &str, cwd: &Path, token: &str) -> io::Result<Box<dyn Session>
     #[cfg(windows)]
     {
         let _ = token;
-        if cwd != std::env::current_dir()? {
-            return Err(io::ErrorKind::Unsupported.into());
+        let mut line = format!("\"{}\"", exe.display());
+        for arg in args {
+            if arg.contains('"') || arg.ends_with('\\') {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            line.push_str(&format!(" \"{arg}\""));
         }
-        Ok(Box::new(crate::daemon::windows::Pty::spawn(
+        Ok(Box::new(crate::daemon::windows::Pty::spawn_in_dir(
             &exe,
-            &format!("\"{}\"", exe.display()),
+            &line,
             80,
             24,
             2000,
+            Some(cwd),
         )?))
     }
 }
