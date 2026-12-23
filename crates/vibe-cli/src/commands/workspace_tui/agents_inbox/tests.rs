@@ -75,6 +75,31 @@ fn ids(i: &Inbox) -> String {
     i.rows.iter().map(|r| r.item.agent_id.0.as_str()).collect()
 }
 #[test]
+fn cards_skip_missing_and_blank_details() {
+    let (_, mut snapshot, _) = fixture();
+    for r in &mut snapshot.rows {
+        r.owner.workspace.worktree_id = "vibevm".into();
+    }
+    snapshot.rows[1].lead.details.prompt = Some("   ".into());
+    snapshot.rows[2].lead.details.prompt = Some("Review changes".into());
+    let mut inbox = Inbox::default();
+    inbox.filter.compact = false;
+    inbox.refresh(&snapshot, &store(&snapshot), None, 100);
+    let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    let area = Rect::new(0, 0, 64, 24);
+    let mut buf = Buffer::empty(area);
+    draw(area, &mut buf, &inbox, &theme, En, None);
+    let lines: Vec<String> = buf
+        .content()
+        .chunks(64)
+        .map(|line| line.iter().map(|c| c.symbol()).collect())
+        .collect();
+    assert!(!lines.iter().any(|line| line.contains("vibevm")));
+    assert_eq!(lines[3].trim(), "Failures");
+    assert_eq!(lines[5].trim(), "Done");
+    assert_eq!(lines[7].trim(), "Review changes");
+}
+#[test]
 fn split_and_stacked_preview_bilingual() {
     let (i, _, _) = fixture();
     for (w, h) in [(120, 36), (64, 24)] {

@@ -37,11 +37,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord])
     p.line(
         a,
         1,
-        format!(
-            "{} · {}",
-            r.owner.provider.map_or("-", Tier1Agent::display_name),
-            r.owner.workspace.worktree_id
-        ),
+        r.owner.provider.map_or("-", Tier1Agent::display_name),
         text,
     );
     p.line(a, 2, i.map_or("", |i| &i.branch), p.theme.dim());

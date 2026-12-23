@@ -21,7 +21,7 @@ fn detail(r: &Row) -> &str {
         .or(d.tool_input.as_deref())
         .or(d.last_assistant_message.as_deref())
         .or(d.prompt.as_deref())
-        .unwrap_or(&live.owner.workspace.worktree_id)
+        .unwrap_or("")
 }
 fn label(r: &Row, l: UiLang) -> String {
     if let Some(live) = &r.live {
@@ -135,10 +135,13 @@ pub(crate) fn draw(
             style,
         ));
         if !inbox.filter.compact {
-            lines.push((
-                format!("   {}", format_agent_detail(detail(r), l)),
-                theme.dim(),
-            ))
+            let detail = detail(r);
+            if !detail.trim().is_empty() {
+                lines.push((
+                    format!("   {}", format_agent_detail(detail, l)),
+                    theme.dim(),
+                ))
+            }
         }
     }
     if !inbox.filter.expand_read {

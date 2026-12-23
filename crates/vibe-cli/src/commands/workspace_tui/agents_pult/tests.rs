@@ -57,6 +57,18 @@ fn key(s: &mut Pult, r: &[AgentStatusRecord], k: K) -> A {
     s.key(KeyEvent::new(k, M::NONE), r)
 }
 #[test]
+fn stage_shows_provider_without_worktree() {
+    let mut r = rows(1);
+    r[0].owner.provider = Some(Tier1Agent::Hermes);
+    r[0].owner.workspace.worktree_id = "vibevm".into();
+    let f = frame(&mut Pult::default(), &r, 120, Tier::T3, UiLang::En);
+    assert!(
+        f.lines().any(|line| line.trim_end().ends_with("│ Hermes")),
+        "{f}"
+    );
+    assert!(!f.contains("· vibevm"), "{f}");
+}
+#[test]
 fn group_order_interrupt_and_density() {
     let r = rows(6);
     for w in [64, 120] {
@@ -260,11 +272,10 @@ fn consent_cancel_and_readonly_batch() {
     s.consent = Some(modal());
     key(&mut s, &[], K::Enter);
     let f = frame(&mut s, &[], 120, Tier::T3, UiLang::En);
+    let joined: String = f.lines().map(str::trim_end).collect();
+    assert!(joined.contains("qwen-settings.json"), "{f}");
     assert!(
-        f.contains("Retry")
-            && f.contains("Dismiss")
-            && f.contains("qwen-settings.json")
-            && f.contains("error"),
+        f.contains("Retry") && f.contains("Dismiss") && f.contains("error"),
         "{f}"
     );
     fs::set_permissions(&path, original).unwrap();
