@@ -2,6 +2,7 @@
 //! Shared shell for the project tree and repository browser.
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
+mod agents_bridge;
 pub(crate) mod agents_inbox;
 pub(crate) mod agents_nav;
 pub(crate) mod agents_pult;
@@ -111,6 +112,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    roster: agents_bridge::Roster,
     pub(super) user_keymap: actions_catalog::user_keymap::UserKeymapState,
     pub(crate) actions: actions_catalog::WorkspaceActionBundle,
     pub(super) log: log::LogScreenState,
@@ -303,6 +305,7 @@ impl WorkspaceApp {
             repos,
             theme,
             lang: current_lang(),
+            roster: Default::default(),
             omni: Default::default(),
             flash: None,
             mouse: Default::default(),

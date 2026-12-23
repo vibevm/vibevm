@@ -84,7 +84,7 @@ impl Paint<'_> {
             .map(|c| {
                 if c.is_control() {
                     ' '
-                } else if self.ascii && !c.is_ascii() {
+                } else if self.ascii && !c.is_ascii() && !matches!(c, 'А'..='я' | 'ё' | 'Ё') {
                     match c {
                         '·' | '─' | '—' => '-',
                         '★' => '*',
@@ -168,7 +168,7 @@ impl Pult {
             buf,
             theme,
             ascii,
-            lang: if ascii { UiLang::En } else { lang },
+            lang: lang,
         };
         let a = area.intersection(p.buf.area);
         if a.is_empty() {

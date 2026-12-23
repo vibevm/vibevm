@@ -28,6 +28,10 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 }
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
+    app.roster.refresh();
+    if app.omni.search.is_open() {
+        app.sync_agent_hits();
+    }
     app.sync_blame();
     app.mouse.hits.clear();
     let editing = app.file_edit_open() && app.active != Screen::Settings;
@@ -135,6 +139,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         tui::ui::system::modal::Modal::paint(area, &spec, &app.theme, buf);
     }
     app.draw_blame(area, buf);
+    if app.tree.as_ref().map_or(&app.theme, |t| &t.theme).tier() == tui::theme::Tier::T0 {
+        super::agents_bridge::ascii_chrome(buf);
+    }
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
@@ -160,6 +167,10 @@ pub(super) fn handle_with_hint(
         return Ok(Control::Changed);
     }
     let action = handle_input(event, hint, app);
+    app.roster.refresh();
+    if app.omni.search.is_open() {
+        app.sync_agent_hits();
+    }
     app.sync_blame();
     if revision != app.user_keymap.revision {
         super::actions_catalog::sync::sync_all_screen_keymaps(app);
@@ -423,6 +434,14 @@ fn handle_input(
         }
     }
     let captures = super::shell_dispatch::captures(app);
+    if !app.navigation_open()
+        && !app.is_selector()
+        && let Event::Key(k) = event
+        && k.kind == KeyEventKind::Press
+        && let Some(control) = app.agent_input(*k, captures)
+    {
+        return Ok(control);
+    }
     // Modal editors and search fields retain literal input. Only the command layer uses physical keys.
     let command_event;
     let event = if !captures

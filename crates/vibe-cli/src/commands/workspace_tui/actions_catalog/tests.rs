@@ -11,7 +11,12 @@ fn catalogue_gates() {
     for binding in b.keymap.bindings() {
         for key in &binding.chord {
             assert!(
-                !matches!(key.code, vibe_actions::KeyCode::Char('`' | 'ё' | '~' | 'Ё')),
+                !matches!(key.code, vibe_actions::KeyCode::Char('`' | 'ё' | '~' | 'Ё'))
+                    || binding.addr.group() == "core"
+                        && matches!(
+                            binding.addr.name(),
+                            "agents.next-waiting" | "agents.prev-waiting"
+                        ),
                 "{}",
                 binding.addr
             );

@@ -9,7 +9,7 @@ impl WorkspaceApp {
     pub(super) fn chrome_height(&self) -> u16 {
         if self.mode == ShellMode::FullScreen {
             0
-        } else if !self.active.subtabs().is_empty() {
+        } else if self.active == Screen::Agents || !self.active.subtabs().is_empty() {
             3
         } else {
             2
@@ -227,6 +227,12 @@ impl WorkspaceApp {
             } else {
                 format!("{} {}", digit, label(screen, compact))
             };
+            let n = self.roster.badges().waiting_count;
+            let text = if screen == Screen::Agents && n > 0 {
+                format!("{text} {}", n.min(99))
+            } else {
+                text
+            };
             let text = if active && ascii {
                 format!("[{text}]")
             } else {
@@ -255,6 +261,38 @@ impl WorkspaceApp {
             return;
         }
         x = bar.x.saturating_add(2).min(bar.right());
+        if self.active == Screen::Agents {
+            let b = self.roster.badges();
+            let n = b.unread_inbox_count.max(b.waiting_count);
+            for (i, name) in [l.tr("Pult", "Пульт"), l.tr("Inbox", "Входящие")]
+                .iter()
+                .enumerate()
+            {
+                let active = self.roster.inbox_active == (i == 1);
+                let mut text = format!("{}{} {}", if ascii { "Shift+" } else { "⇧" }, i + 1, name);
+                if i == 1 && n > 0 {
+                    text.push_str(&format!(" {n}"))
+                }
+                if ascii && active {
+                    text = format!("[{text}]")
+                };
+                let end = buf
+                    .set_stringn(
+                        x,
+                        bar.y + 2,
+                        text,
+                        bar.right().saturating_sub(x) as usize,
+                        theme.tab_block(1, active),
+                    )
+                    .0;
+                self.mouse.hits.push(
+                    Rect::new(x, bar.y + 2, end.saturating_sub(x), 1),
+                    HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
+                );
+                x = (end + 3).min(bar.right());
+            }
+            return;
+        }
         for (i, &screen) in self.active.subtabs().iter().enumerate() {
             let (badge, hit) = binding(
                 match screen {

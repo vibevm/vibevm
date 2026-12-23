@@ -18,6 +18,7 @@ pub(super) enum ForegroundRequest {
     EditorAt(PathBuf, usize),
     Subshell(PathBuf),
     Agent(PathBuf),
+    NewSession(PathBuf, Vec<String>),
 }
 impl ForegroundRequest {
     pub fn run(self, app: &mut WorkspaceApp) -> Result<()> {
@@ -41,6 +42,11 @@ impl ForegroundRequest {
             Self::Login(action) => {
                 tg::executor::execute(&action, &app.root, app.offline).map(|_| ())
             }
+            Self::NewSession(path, args) => run_command(
+                Command::new(std::env::current_exe()?)
+                    .current_dir(path)
+                    .args(args),
+            ),
             Self::Agent(path) => {
                 let ctx = crate::output::Context::from_flags(
                     false,

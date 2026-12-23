@@ -48,7 +48,7 @@ fn frame(s: &mut Pult, r: &[AgentStatusRecord], w: u16, t: Tier, l: UiLang) -> S
         .map(|line| line.iter().map(|c| c.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    if t == Tier::T0 {
+    if t == Tier::T0 && l == UiLang::En {
         assert!(text.is_ascii())
     }
     text
@@ -64,7 +64,7 @@ fn group_order_interrupt_and_density() {
             for l in [UiLang::En, UiLang::Ru] {
                 let mut s = Pult::default();
                 let f = frame(&mut s, &r, w, t, l);
-                let ru = l == UiLang::Ru && t == Tier::T3;
+                let ru = l == UiLang::Ru;
                 let labels = if ru {
                     [
                         "ЖДУТ ВАС",
@@ -187,7 +187,7 @@ fn launch_copy_and_focus() {
     }
     let f = frame(&mut s, &[], 120, Tier::T3, UiLang::Ru);
     assert!(f.contains("Модель: в настройках Hermes") && f.contains("F7 Команда"));
-    assert!(frame(&mut s, &[], 64, Tier::T0, UiLang::Ru).contains("F7 Command"));
+    assert!(frame(&mut s, &[], 64, Tier::T0, UiLang::Ru).contains("F7 Команда"));
     let A::CopyCommand(cmd) = key(&mut s, &[], K::F(7)) else {
         panic!()
     };

@@ -284,6 +284,7 @@ fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
         Some(Category::Setting) => lang.tr("Settings", "Настройки"),
         Some(Category::Contrib) => lang.tr("Contribute", "Контрибьютор"),
         Some(Category::Tree) => lang.tr("Tree", "Дерево"),
+        Some(Category::Agents) => lang.tr("Agents", "Агенты"),
         Some(Category::Action) => lang.tr("Actions", "Действия"),
     }
 }
@@ -474,6 +475,7 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
                 .unwrap_or_default()
         ),
         Target::Tree(_) => open(Screen::Tree, "select node in", "выбрать узел в"),
+        Target::Agent(_) => super::agents_search::hint(lang),
         Target::Action(_) => lang
             .tr("Enter: run action", "Enter: выполнить действие")
             .to_owned(),

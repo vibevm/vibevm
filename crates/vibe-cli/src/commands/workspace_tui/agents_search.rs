@@ -21,7 +21,7 @@ pub(crate) fn hint(l: UiLang) -> String {
         l.tr("enter agent", "войти в агента")
     )
 }
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Identity {
     pub host: HostId,
     pub worktree: String,

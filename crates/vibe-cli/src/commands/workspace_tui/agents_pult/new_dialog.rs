@@ -13,7 +13,7 @@ pub struct NewDialog {
     pub model: String,
     pub effort: String,
     pub preflight: BTreeMap<Tier1Agent, Preflight>,
-    provider: usize,
+    pub(crate) provider: usize,
     source: usize,
     mode: usize,
     field: usize,
@@ -62,21 +62,18 @@ impl NewDialog {
             "--permission-mode".into(),
             MODES[self.mode].into(),
         ];
-        if self.source == 4 {
-            a.push("--here".into())
-        } else {
-            for (flag, value) in [
-                (
-                    ["--from", "--branch", "--pr", "--from-task"][self.source],
-                    self.from.as_str(),
-                ),
-                ("--branch", if self.source == 1 { "" } else { &branch }),
-                ("--worktree", &self.tree),
-            ] {
-                if !value.is_empty() {
-                    a.extend([flag.into(), value.into()])
-                }
-            }
+        let from = match self.source {
+            1 => format!("branch:{}", self.from),
+            2 if !self.from.starts_with("https://") => format!("pr:{}", self.from),
+            3 => format!("task:{}", self.from),
+            4 => "current".into(),
+            _ => self.from.clone(),
+        };
+        if !from.is_empty() {
+            a.extend(["--from".into(), from]);
+        }
+        if !matches!(self.source, 1 | 4) && !branch.is_empty() {
+            a.extend(["--branch".into(), branch]);
         }
         for (flag, value) in [
             (
@@ -88,7 +85,7 @@ impl NewDialog {
                 },
             ),
             ("--effort", self.effort.as_str()),
-            ("--task", &self.task),
+            ("--prompt", &self.task),
         ] {
             if !value.is_empty() {
                 a.extend([flag.into(), value.into()])

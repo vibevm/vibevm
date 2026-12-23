@@ -2,6 +2,17 @@
 use super::*;
 use crate::commands::{prefs::tui::catalogue::PREFS_ACTIONS, tree::tui::input::TREE_ACTIONS};
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
+    rows! {b,SCOPE_EVERYWHERE,"core";
+    "agents.next-waiting","Next waiting agent","Следующий ждущий","`,ё",Safe;
+    "agents.prev-waiting","Previous waiting agent","Предыдущий ждущий","~,Ё",Safe;
+    "agents.launch.claude","Launch Claude","Запустить Claude","",Safe;
+    "agents.launch.codex","Launch Codex","Запустить Codex","",Safe;
+    "agents.launch.opencode","Launch OpenCode","Запустить OpenCode","",Safe;
+    "agents.launch.qwen","Launch Qwen","Запустить Qwen","",Safe;
+    "agents.launch.hermes","Launch Hermes","Запустить Hermes","",Safe;
+    "agents.launch.pi","Launch Pi","Запустить Pi","",Safe;
+    "agents.launch.agy","Launch Agy","Запустить Agy","",Safe;
+    }
     for (screen, id, en, ru) in [
         (
             Screen::Agents,

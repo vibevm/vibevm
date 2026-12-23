@@ -53,6 +53,7 @@ fn permitted(t: &Target) -> bool {
         }
         // Area names and local paths can contain private information; keep these session-only.
         Target::Contrib { .. } | Target::Dir { .. } | Target::Worktree { .. } => false,
+        Target::Agent(_) => false,
         Target::Action(_) => true,
     }
 }

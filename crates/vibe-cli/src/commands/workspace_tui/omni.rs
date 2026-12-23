@@ -213,7 +213,17 @@ impl WorkspaceApp {
                 return Ok(Some(Control::Changed));
             }
             if let SearchOutcome::Selected { target, activation } = self.omni.search.handle(*k) {
+                if let Target::Agent(id) = &target {
+                    return Ok(Some(self.activate_agent(id, activation)));
+                }
                 if let Target::Action(search_everywhere::Action::Catalog(entry)) = &target {
+                    if entry.addr.group() == "core"
+                        && entry.addr.name().starts_with("agents.")
+                        && !self.is_selector()
+                    {
+                        self.omni.search.accept(target.clone());
+                        return Ok(Some(self.agent_action(entry.addr.name())));
+                    }
                     if activation == Activation::Alternate || entry.disabled {
                         return Ok(Some(Control::Changed));
                     }
@@ -368,6 +378,7 @@ impl WorkspaceApp {
         let (items, _) = self.search_items();
         let state = &mut self.omni.search;
         state.editor_context = self.file_edit.is_some();
+        state.agents.init(&self.roster, self.lang);
         state.open(self.active, self.tree.is_some(), items);
         if actions
             && let Some(i) = state
@@ -386,6 +397,7 @@ impl WorkspaceApp {
             Target::Setting { .. } => Screen::Settings,
             Target::Contrib { .. } => Screen::Contribute,
             Target::Tree(_) => Screen::Tree,
+            Target::Agent(_) => return Ok(Control::Continue),
             Target::Action(action) => return quick_actions::run(self, action.clone()),
         };
         self.navigate(screen, super::NavIntent::Select(target));

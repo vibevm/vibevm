@@ -48,6 +48,11 @@ use DispositionReason::*;
 const DISPOSITION_RULES: &[DispositionRule] = &[
     // Top-level groups and single-leaf commands
     rule("agent", DestructiveOrPrivilegedAdmin),
+    rule("agents new", LocalFilesystemOrTransportPlumbing),
+    rule("agents ls", ServedViaMcp("vibe_agents_ls")),
+    rule("agents preflight", ServedViaMcp("vibe_agents_preflight")),
+    rule("agents set", LocalFilesystemOrTransportPlumbing),
+    rule("agents set ls", ServedViaMcp("vibe_agents_sets")),
     rule("agents hooks", DestructiveOrPrivilegedAdmin),
     rule("agents hook-emit", LocalFilesystemOrTransportPlumbing),
     rule("agents status", ServedViaMcp("vibe_agents_status")),

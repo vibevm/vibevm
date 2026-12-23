@@ -174,6 +174,9 @@ impl WorkspaceApp {
     }
     pub(super) fn navigate(&mut self, target: Screen, intent: NavIntent) -> bool {
         let cross = self.active != target;
+        if cross && target == Screen::Agents {
+            self.roster.inbox_active = false;
+        }
         let project = matches!(intent, NavIntent::OpenProject(_));
         if (project || cross && self.active == Screen::Settings)
             && self

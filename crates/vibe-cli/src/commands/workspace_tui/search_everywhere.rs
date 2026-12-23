@@ -71,6 +71,7 @@ impl PartialEq for Action {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "target", rename_all = "snake_case")]
 pub(crate) enum Target {
+    Agent(super::agents_search::Identity),
     Repo {
         repo: String,
         scope: String,
@@ -108,6 +109,7 @@ pub(crate) enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Category {
+    Agents,
     Worktree,
     Dir,
     Package,
@@ -122,6 +124,7 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) fn screen(self) -> Option<Screen> {
         match self {
+            Self::Agents => Some(Screen::Agents),
             Self::Worktree => Some(Screen::Worktrees),
             Self::Dir => Some(Screen::Files),
             Self::Package | Self::Repo => Some(Screen::Repos),
@@ -135,6 +138,7 @@ impl Category {
 
     pub(crate) const fn badge(self) -> &'static str {
         match self {
+            Self::Agents => super::agents_search::BADGE,
             Self::Worktree => "WT",
             Self::Dir => "DIR",
             Self::Package => "PKG",
@@ -185,6 +189,7 @@ pub(crate) enum SearchOutcome {
 
 pub(crate) struct SearchState {
     pub is_open: bool,
+    pub(super) agents: super::agents_bridge::Provider,
     pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     pub query: String,
     pub(super) palette_session: u64,
@@ -206,6 +211,7 @@ impl Default for SearchState {
     fn default() -> Self {
         Self {
             is_open: false,
+            agents: Default::default(),
             checkouts: Default::default(),
             query: String::new(),
             palette_session: 0,
@@ -247,6 +253,7 @@ impl SearchState {
         if has_tree {
             self.tabs.push(Some(Category::Tree));
         }
+        self.tabs.push(Some(Category::Agents));
         self.tabs.push(Some(Category::Action));
         self.is_open = true;
         self.refresh();
@@ -392,6 +399,9 @@ impl SearchState {
                 })
             })
             .collect();
+        if scope.is_none_or(|s| s == Category::Agents) {
+            self.matches.extend(self.agents.rank(&self.query));
+        }
         let context = self.context;
         let recents = &self.recents;
         let editor = self.editor_context;

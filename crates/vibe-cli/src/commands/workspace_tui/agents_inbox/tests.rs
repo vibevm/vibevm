@@ -93,8 +93,8 @@ fn split_and_stacked_preview_bilingual() {
                 );
                 let text: String = buf.content().iter().map(|c| c.symbol()).collect();
                 assert!(text.contains("latest"));
-                assert_eq!(text.is_ascii(), tier == Tier::T0);
-                let ru = matches!(l, Ru) && tier == Tier::T3;
+                assert_eq!(text.is_ascii(), tier == Tier::T0 && !matches!(l, Ru));
+                let ru = matches!(l, Ru);
                 for expected in if ru {
                     [
                         "Нужен ответ",

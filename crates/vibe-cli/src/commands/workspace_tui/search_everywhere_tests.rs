@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 
 fn item(title: &str, category: Category) -> Item {
@@ -29,6 +30,7 @@ fn item(title: &str, category: Category) -> Item {
             area: title.into(),
             package: None,
         },
+        Category::Agents => unreachable!(),
         Category::Action => Target::Action(Action::Refresh),
     };
     Item {
@@ -63,10 +65,10 @@ fn opens_with_context_for_every_screen_and_hides_absent_tree_tab() {
         state.open(screen, false, vec![]);
         assert!(state.is_open());
         assert_eq!(state.context, screen);
-        assert_eq!(state.tabs.len(), 9);
+        assert_eq!(state.tabs.len(), 10);
         assert!(!state.tabs.contains(&Some(Category::Tree)));
         state.open(screen, true, vec![]);
-        assert_eq!(state.tabs.len(), 10);
+        assert_eq!(state.tabs.len(), 11);
     }
 }
 

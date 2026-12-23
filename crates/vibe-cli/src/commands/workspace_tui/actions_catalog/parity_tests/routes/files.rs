@@ -10,6 +10,15 @@ markup.less Alt+-
 markup.more Alt+=
 [everywhere core]
 screen.agents 1,Alt+1
+agents.next-waiting `,ё
+agents.prev-waiting ~,Ё
+agents.launch.claude unbound
+agents.launch.codex unbound
+agents.launch.opencode unbound
+agents.launch.qwen unbound
+agents.launch.hermes unbound
+agents.launch.pi unbound
+agents.launch.agy unbound
 cycle 9,Alt+9
 return Alt+Backspace
 next F4

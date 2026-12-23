@@ -47,7 +47,7 @@ pub(crate) fn draw(
         return;
     }
     let ascii = theme.tier() == Tier::T0;
-    let l = if ascii { UiLang::En } else { lang };
+    let l = lang;
     let iris = theme.text().fg(theme.color(Role::Iris));
     let stacked = area.width < 90;
     let width = if stacked {
@@ -71,7 +71,7 @@ pub(crate) fn draw(
             .map(|c| {
                 if c.is_control() {
                     ' '
-                } else if ascii && !c.is_ascii() {
+                } else if ascii && !c.is_ascii() && !matches!(c, 'А'..='я' | 'ё' | 'Ё') {
                     '?'
                 } else {
                     c

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `PROP-068#coverage`: every place the workspace reads an HTTP response
 //! or runs `git clone|fetch` goes through the transfer wrapper or is named
 //! here with the reason it does not. A new reader fails this test until it
@@ -22,6 +23,16 @@ enum Reader {
 
 /// The readers that are not transfers, one line of why each.
 const EXEMPT: &[(&str, Reader, &str)] = &[
+    (
+        "vibe-agents/src/catalog/source.rs",
+        Reader::Git,
+        "Base-ref resolution delegates user worktree fetches to the supplied Git client, not an asset download",
+    ),
+    (
+        "vibe-cli/src/commands/agents/new_cmd.rs",
+        Reader::Git,
+        "Explicit review checkout fetch into the user repository, like worktree review (PROP-068#coverage-git)",
+    ),
     (
         "vibe-core/src/git_source/fixture.rs",
         Reader::Git,
