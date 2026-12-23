@@ -81,6 +81,13 @@ impl Paint<'_> {
             return;
         }
         let text = text.as_ref();
+        let expanded;
+        let text = if self.ascii && text.contains('…') {
+            expanded = text.replace('…', "...");
+            expanded.as_str()
+        } else {
+            text
+        };
         let clean: String = text
             .chars()
             .map(|c| {
@@ -90,7 +97,9 @@ impl Paint<'_> {
                     match c {
                         '·' | '─' | '—' => '-',
                         '★' => '*',
-                        '▲' => '^',
+                        '▲' | '↑' => '^',
+                        '↓' => 'v',
+                        '▸' => '>',
                         '│' | '▌' => '|',
                         '→' => '>',
                         _ => '?',
@@ -189,7 +198,13 @@ impl Pult {
         } else {
             a.width.min(if wide { 35 } else { 30 })
         };
-        let left = Rect::new(a.x, a.y, w, a.height);
+        let left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
+        if w > 0 {
+            for y in a.y..a.bottom() {
+                p.buf
+                    .set_string(left.right(), y, p.glyph("|", "│"), theme.dim());
+            }
+        }
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         rail::draw(self, &mut p, left, rows, wide);
         panels::draw(self, &mut p, right, a, rows);

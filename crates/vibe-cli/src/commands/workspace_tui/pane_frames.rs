@@ -15,15 +15,18 @@ fn pane_replay_frames() -> Result<()> {
         return Ok(());
     };
     let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("vibevm");
+    std::fs::create_dir(&root)?;
     for (locale, lang) in [("ru", UiLang::Ru), ("en", UiLang::En)] {
         let ru = locale == "ru";
         for tier in [Tier::T0, Tier::T3] {
             for (w, h) in [(120, 36), (64, 24), (180, 36)] {
-                let mut a = roster(tmp.path(), 4);
+                let mut a = roster(root.as_path(), 4);
                 a.lang = lang;
                 a.theme = Theme::new(PaletteName::RosePine, tier);
                 for (i, r) in a.roster.snapshot.rows.iter_mut().enumerate() {
                     r.attention_state = State::Working;
+                    r.owner.session_id = Some(format!("session-{i:03}").into());
                     r.owner.workspace.worktree_id =
                         if i % 2 == 0 { "main" } else { "feature/search" }.into();
                     r.lead.details.interactive_prompt = None;
@@ -110,7 +113,11 @@ fn pane_replay_frames() -> Result<()> {
                 save("inline-image-placeholder", &mut a)?;
                 let st = &mut a.roster.pult.stage;
                 st.sessions.get_mut(&ids[0]).unwrap().display.images.clear();
-                st.dialog = Some(Dialog::pane(&st.sessions[&ids[0]], ru));
+                let shell = st.sessions.get_mut(&ids[0]).unwrap();
+                shell.shell = true;
+                shell.provider = None;
+                st.dialog = Some(Dialog::pane(shell, ru));
+                shell.shell = false;
                 save("pane-menu-and-paste-hints-menu", &mut a)?;
                 let st = &mut a.roster.pult.stage;
                 st.dialog = None;
@@ -122,7 +129,9 @@ fn pane_replay_frames() -> Result<()> {
                 st.sessions.get_mut(&ids[0]).unwrap().display.selection =
                     Some(Selection((2, 0), (3, 22)));
                 save("agent-mode-ctrl-c-selection", &mut a)?;
-                send_key(&mut a, KeyCode::Char('c'), M::CONTROL);
+                let st = &mut a.roster.pult.stage;
+                st.action("pane.copy.clean", None);
+                assert!(st.clipboard.take().is_some());
                 send_key(&mut a, KeyCode::Char('c'), M::CONTROL);
                 send_key(&mut a, KeyCode::Char(']'), M::CONTROL);
                 send_key(&mut a, KeyCode::F(8), M::NONE);
@@ -130,6 +139,8 @@ fn pane_replay_frames() -> Result<()> {
                 let st = &mut a.roster.pult.stage;
                 let s = st.sessions.get_mut(&ids[0]).unwrap();
                 s.shell = true;
+                s.hosted = true;
+                s.title = "zsh".into();
                 s.running = Some("cargo test".into());
                 st.confirm(&ids[0], false);
                 save("f8-interrupt-and-close-guard", &mut a)?;
@@ -157,6 +168,7 @@ fn pane_replay_frames() -> Result<()> {
                     save(&format!("settings-{name}"), &mut a)?;
                 }
                 a.roster.pult.stage.page = None;
+                a.roster.pult.stage.status.clear();
                 a.roster.inbox_active = true;
                 a.roster.pult.stage.paused =
                     Some(lang.tr("memory pressure", "нехватка памяти").into());
@@ -200,7 +212,7 @@ fn pane_replay_frames() -> Result<()> {
                 }
                 save("pane-menu-and-paste-hints-image", &mut a)?;
                 a.roster.pult.stage.agent = false;
-                let mut inbox = roster(tmp.path(), 4);
+                let mut inbox = roster(root.as_path(), 4);
                 inbox.lang = lang;
                 inbox.theme = Theme::new(PaletteName::RosePine, tier);
                 inbox.roster.inbox_active = true;
@@ -222,12 +234,12 @@ fn pane_replay_frames() -> Result<()> {
                 let clean = sel.text(terminal.grid(), false, true).unwrap();
                 let screen = sel.text(terminal.grid(), true, true).unwrap();
                 drop(terminal);
-                let source = tmp.path().join("src/main.rs");
+                let source = root.as_path().join("src/main.rs");
                 std::fs::create_dir_all(source.parent().unwrap())?;
-                let mut editor = roster(tmp.path(), 1);
+                let mut editor = roster(root.as_path(), 1);
                 editor.lang = lang;
                 editor.theme = Theme::new(PaletteName::RosePine, tier);
-                let copies = tmp.path().join("copies.txt");
+                let copies = root.as_path().join("copies.txt");
                 std::fs::write(&copies, format!("C\n{clean}\n\nShift+C\n{screen}"))?;
                 editor.navigate(Screen::Files, NavIntent::SingleFiles(copies.clone()));
                 let _ = editor.open_at(files_bridge::Origin::Files, copies, None);
@@ -236,7 +248,7 @@ fn pane_replay_frames() -> Result<()> {
                     &source,
                     format!("{}    run_checks();\n", "// source line\n".repeat(87)),
                 )?;
-                let mut editor = roster(tmp.path(), 1);
+                let mut editor = roster(root.as_path(), 1);
                 editor.lang = lang;
                 editor.theme = Theme::new(PaletteName::RosePine, tier);
                 editor.navigate(Screen::Files, NavIntent::SingleFiles(source.clone()));

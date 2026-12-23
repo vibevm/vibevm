@@ -325,7 +325,10 @@ impl WorkspaceApp {
             }
             A::CopyCommand(text) => {
                 if clipboard::copy(&text, clipboard::ClipboardMode::current()).is_err() {
-                    self.worktree_notice("Clipboard unavailable")
+                    self.worktree_notice(
+                        self.lang
+                            .tr("Clipboard unavailable", "Буфер обмена недоступен"),
+                    )
                 }
             }
             A::Launch { args, .. } => {

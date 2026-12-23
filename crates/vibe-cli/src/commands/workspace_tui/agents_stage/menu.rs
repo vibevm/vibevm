@@ -104,7 +104,15 @@ impl Dialog {
         d.index = index;
         for id in ids {
             d.add(
-                format!("{} · {}", id.key().id, id.key().host.0),
+                format!(
+                    "{} · {}",
+                    id.key().id,
+                    if ru && id.key().host.0 == "local" {
+                        "локально"
+                    } else {
+                        &id.key().host.0
+                    }
+                ),
                 Item::Pick(id),
             )
         }

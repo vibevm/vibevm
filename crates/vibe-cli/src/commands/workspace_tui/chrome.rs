@@ -215,7 +215,13 @@ impl WorkspaceApp {
             if x >= bar.right() {
                 break;
             }
-            let active = screen.digit() == self.active.digit();
+            let selected = if self.active == Screen::Agents && self.roster.pult.stage.page.is_some()
+            {
+                Screen::Settings
+            } else {
+                self.active
+            };
+            let active = screen.digit() == selected.digit();
             let name = if screen == Screen::Projects {
                 "cycle".to_owned()
             } else {
@@ -261,6 +267,9 @@ impl WorkspaceApp {
             return;
         }
         x = bar.x.saturating_add(2).min(bar.right());
+        if self.active == Screen::Agents && self.roster.pult.stage.page.is_some() {
+            return;
+        }
         if self.active == Screen::Agents {
             let b = self.roster.badges();
             let n = b.unread_inbox_count.max(b.waiting_count);

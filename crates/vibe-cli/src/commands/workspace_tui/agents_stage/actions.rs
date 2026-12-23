@@ -171,7 +171,11 @@ impl Stage {
                         }
                     }
                     "quick" if s.shell => {
-                        let mut d = Dialog::new("Быстрые команды");
+                        let mut d = Dialog::new(if self.ru {
+                            "Быстрые команды"
+                        } else {
+                            "Quick commands"
+                        });
                         for q in &self.commands {
                             if q.bytes(s).is_some() {
                                 d.add(q.label.clone(), Item::Run(target.clone(), q.clone()))

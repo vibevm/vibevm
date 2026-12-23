@@ -172,7 +172,7 @@ impl Confirmation {
             .collect::<Vec<_>>();
         Self {
             text: format!(
-                "Усыпить дерево… Агенты: {}. Оболочки будут остановлены: {}. Отмена",
+                "Усыпить дерево… Агенты: {}. Оболочки будут остановлены: {}.",
                 agents.join(", "),
                 names.join(", ")
             ),
@@ -182,10 +182,10 @@ impl Confirmation {
     pub fn quit(n: usize, en: bool) -> Self {
         Self {
             text: if en {
-                format!("Quit and stop {n} local agents? Remote sessions keep running. Cancel")
+                format!("Quit and stop {n} local agents? Remote sessions keep running.")
             } else {
                 format!(
-                    "Выйти и остановить агентов… Локальных агентов: {n}. Сеансы на удалённых хостах продолжат работу. Отмена"
+                    "Выйти и остановить агентов… Локальных агентов: {n}. Сеансы на удалённых хостах продолжат работу."
                 )
             },
             choice: Choice::default(),

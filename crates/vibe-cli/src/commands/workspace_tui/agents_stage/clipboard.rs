@@ -36,6 +36,14 @@ fn png(w: usize, h: usize, rgba: &[u8]) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 impl Stage {
+    pub(super) fn clipboard_error(&self) -> String {
+        if self.ru {
+            "Буфер обмена недоступен"
+        } else {
+            "Clipboard unavailable"
+        }
+        .into()
+    }
     pub fn read_clipboard(&mut self, primary: bool) {
         if !self.agent {
             self.paste_hint();
@@ -46,11 +54,11 @@ impl Stage {
         };
         let target = self.target(&id);
         if ClipboardMode::current() != ClipboardMode::Local {
-            self.status = "Clipboard unavailable".into();
+            self.status = self.clipboard_error();
             return;
         }
         let Ok(mut c) = arboard::Clipboard::new() else {
-            self.status = "Clipboard unavailable".into();
+            self.status = self.clipboard_error();
             return;
         };
         #[cfg(target_os = "linux")]
@@ -84,7 +92,7 @@ impl Stage {
                 self.status = "source-host-mismatch".into()
             }
         } else {
-            self.status = "Clipboard unavailable".into()
+            self.status = self.clipboard_error()
         }
     }
 }

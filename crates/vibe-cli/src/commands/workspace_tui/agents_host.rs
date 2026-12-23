@@ -60,7 +60,7 @@ impl Host {
                             let rows = inspection.as_ref().unwrap_or(&r.localized(!en)).clone();
                             for (i, line) in rows
                                 .iter()
-                                .take(a.height.saturating_sub(1) as usize)
+                                .take(a.height.saturating_sub(2) as usize)
                                 .enumerate()
                             {
                                 buf.set_stringn(
@@ -71,6 +71,7 @@ impl Host {
                                     app.theme.text(),
                                 );
                             }
+                            if !a.is_empty(){let hint=if inspection.is_some(){app.lang.tr(" Esc Back"," Esc Назад")}else{app.lang.tr(" Up/Down Select   Enter Confirm   C Copy command   Esc Exit"," Вверх/вниз Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти")};buf.set_stringn(0,a.bottom()-1,format!("{hint:<width$}",width=a.width as usize),a.width as usize,app.theme.status_bar());}
                         })?;
                         let Event::Key(k) = event::read()? else {
                             continue;
@@ -187,7 +188,8 @@ impl Host {
             return None;
         }
         s.title = v["name"].as_str().unwrap_or(key).into();
-        s.new = v["badge"].is_string();
+        s.sleeping = v["sleeping"] == true;
+        s.new = !s.sleeping && v["badge"].is_string();
         if !app.roster.snapshot.rows.iter().any(|r| Id::agent(r) == id) {
             app.roster.snapshot.rows.push(row);
         }
@@ -403,7 +405,20 @@ impl Host {
                 };
                 std::process::Command::new(opener).arg(url).spawn()?;
             }
-            Request::Sleep(_) | Request::Wake(_) | Request::Restart(..) => {
+            Request::Wake(t) => {
+                ensure!(
+                    st.target(&t.0) == t
+                        && st
+                            .sessions
+                            .get(&t.0)
+                            .is_some_and(|s| s.hosted && s.sleeping),
+                    "Terminal unavailable"
+                );
+                request("terminal.wake", json!({"id":t.0.key().id}))?;
+                st.sessions.get_mut(&t.0).unwrap().sleeping = false;
+                st.place(t.0, st.layout.view.focus, true);
+            }
+            Request::Sleep(_) | Request::Restart(..) => {
                 anyhow::bail!("Verified resume locator unavailable")
             }
             Request::OpenImage(t, x, y) => {

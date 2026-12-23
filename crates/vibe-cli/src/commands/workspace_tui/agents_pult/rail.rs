@@ -168,7 +168,11 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 let d = &r.lead.details;
                 let state = p.tr(&label.en, &label.ru);
                 let secs = s.now_ms.saturating_sub(r.state_started_ms) / 1000;
-                let cli = r.owner.provider.map_or("", Tier1Agent::slug);
+                let cli = if s.stage.sessions.get(m).is_some_and(|s| s.shell) {
+                    ""
+                } else {
+                    r.owner.provider.map_or("", Tier1Agent::slug)
+                };
                 let mark = if r.unseen { p.glyph("*", "●") } else { "" };
                 let failed = r.attention_state == AttentionState::Failed;
                 let suffix = if failed && !wide {

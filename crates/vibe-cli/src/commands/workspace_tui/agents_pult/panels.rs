@@ -48,7 +48,23 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             iris,
         );
         let previous = std::mem::take(&mut st.sizes);
-        for (slot, cell) in st.layout.geometry() {
+        for (slot, mut cell) in st.layout.geometry() {
+            if cell.right() < st.layout.area.right() && cell.width > 0 {
+                cell.width -= 1;
+                for y in cell.y..cell.bottom() {
+                    p.buf
+                        .set_string(cell.right(), y, p.glyph("|", "│"), p.theme.dim());
+                }
+            }
+            if cell.bottom() < st.layout.area.bottom() && cell.height > 0 {
+                cell.height -= 1;
+                p.buf.set_string(
+                    cell.x,
+                    cell.bottom(),
+                    p.glyph("-", "─").repeat(cell.width as usize),
+                    p.theme.dim(),
+                );
+            }
             if cell.is_empty() {
                 continue;
             }
@@ -166,15 +182,34 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     }
 }
 fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize) {
+    use unicode_width::UnicodeWidthStr;
+    if r.is_empty() {
+        return;
+    }
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            p.buf[(x, y)].reset();
+        }
+    }
     p.clear(r);
     p.line(r, 0, title, p.style(Role::Iris));
-    let start = index.saturating_sub(r.height.saturating_sub(2) as usize);
-    for (i, row) in rows.iter().enumerate().skip(start) {
+    let capacity = r.height.saturating_sub(2) as usize;
+    let start = (index + 1).saturating_sub(capacity);
+    for (i, row) in rows.iter().enumerate().skip(start).take(capacity) {
         let marker = if i == index { ">" } else { " " };
+        let line = format!("{marker} {row}");
+        let width = if p.ascii {
+            line.replace('…', "...").width()
+        } else {
+            line.width()
+        };
         p.line(
-            r,
+            Rect {
+                width: width.min(r.width as usize) as u16,
+                ..r
+            },
             i - start + 1,
-            format!("{marker} {row}"),
+            line,
             if i == index {
                 p.style(Role::Iris).add_modifier(Modifier::REVERSED)
             } else {
@@ -182,4 +217,22 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
             },
         )
     }
+    let footer = if title == "Profile recovery" || title == "Восстановление профиля"
+    {
+        p.tr(
+            " ↑/↓ Select   Enter Confirm   C Copy command   Esc Exit",
+            " ↑/↓ Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти",
+        )
+    } else {
+        p.tr(
+            " ↑/↓ Select   Enter Confirm   Esc Close",
+            " ↑/↓ Выбор   Enter Подтвердить   Esc Закрыть",
+        )
+    };
+    p.line(
+        r,
+        r.height as usize - 1,
+        format!("{footer:<width$}", width = r.width as usize),
+        p.theme.status_bar(),
+    );
 }

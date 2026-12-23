@@ -13,6 +13,15 @@ pub enum Decision {
     Exit,
     Open { snapshot: Snapshot, read_only: bool },
 }
+fn date(timestamp: u64) -> String {
+    i64::try_from(timestamp)
+        .ok()
+        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+        .map_or_else(
+            || "-".into(),
+            |dt| dt.format("%Y-%m-%d %H:%M UTC").to_string(),
+        )
+}
 impl Recovery {
     pub fn new(plan: Box<RecoveryPlan>) -> Self {
         Self {
@@ -25,7 +34,11 @@ impl Recovery {
         let p = &self.plan;
         let mut rows = vec!["Починить разделы".to_string()];
         for b in &p.backups {
-            rows.push(format!("Вернуть копию от {} · {} Б", b.timestamp, b.bytes))
+            rows.push(format!(
+                "Вернуть копию от {} · {} Б",
+                date(b.timestamp),
+                b.bytes
+            ))
         }
         rows.extend(["Открыть только для чтения".into(), "Выйти".into()]);
         for section in &p.damaged {
@@ -39,7 +52,7 @@ impl Recovery {
                 "{section}: {}",
                 backup.map_or_else(
                     || "нет копии".into(),
-                    |b| format!("{} · {} Б", b.timestamp, b.bytes)
+                    |b| format!("{} · {} Б", date(b.timestamp), b.bytes)
                 )
             ))
         }

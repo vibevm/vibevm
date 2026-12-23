@@ -60,6 +60,7 @@ impl Display {
     ) {
         let mut r = r.intersection(buf.area);
         let g = t.grid();
+        buf.set_style(r, Style::reset());
         let banner = if self.cropped {
             Some(if ru {
                 "Размер задаёт другое окно · взять"
@@ -127,13 +128,7 @@ impl Display {
                         style = style.remove_modifier(flag)
                     }
                 }
-                let mut symbol = if c.text.is_empty() {
-                    " "
-                } else if ascii && !c.text.is_ascii() {
-                    "?"
-                } else {
-                    &c.text
-                };
+                let mut symbol = if c.text.is_empty() { " " } else { &c.text };
                 if x + 1 == r.width as usize && row.cells.get(x + 1).is_some_and(|c| c.continuation)
                 {
                     symbol = " "

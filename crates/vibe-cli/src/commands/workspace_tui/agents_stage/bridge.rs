@@ -76,7 +76,7 @@ impl WorkspaceApp {
                 mode => clipboard::copy(&text, mode).is_err(),
             }
         {
-            stage.status = "Clipboard unavailable".into()
+            stage.status = stage.clipboard_error()
         }
         if let Some((cli, branch, context)) = stage.fork.take()
             && let Some(i) = Tier1Agent::ALL.iter().position(|a| *a == cli)
