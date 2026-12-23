@@ -53,14 +53,14 @@ pub struct Pty {
 }
 impl Pty {
     /// Absolute native executable and an already quoted Windows command line including argv[0].
+    pub fn spawn(exe: &Path, line: &str, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+        Self::spawn_in_dir(exe, line, cols, rows, limit, None)
+    }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
         reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
     )]
     #[allow(unsafe_code)]
-    pub fn spawn(exe: &Path, line: &str, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
-        Self::spawn_in_dir(exe, line, cols, rows, limit, None)
-    }
     pub fn spawn_in_dir(
         exe: &Path,
         line: &str,
