@@ -75,7 +75,8 @@ fn every_default_has_metadata_and_round_trips() {
                 BindingPolicy::Protected
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
-            "files"
+            "agents"
+            | "files"
             | "files.compare"
             | "commit"
             | "commit.staging"

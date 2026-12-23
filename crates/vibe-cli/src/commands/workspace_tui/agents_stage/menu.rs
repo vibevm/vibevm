@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Quick {
     pub id: String,
     pub project: Option<String>,

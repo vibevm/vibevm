@@ -145,7 +145,7 @@ impl Stage {
                     "slot" => self.copy_text(self.layout.view.focus.to_string()),
                     "paste" => {
                         if self.agent {
-                            self.requests.push_back(Request::Clipboard(target, false))
+                            self.read_clipboard(false)
                         } else {
                             self.paste_hint()
                         }

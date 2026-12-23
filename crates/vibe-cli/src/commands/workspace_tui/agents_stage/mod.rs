@@ -6,12 +6,14 @@ specmark::scope!(
 );
 mod actions;
 mod bridge;
+mod clipboard;
 pub mod copy;
 mod input;
 pub mod layout;
 pub mod links;
 pub mod menu;
 pub mod pane;
+mod quick;
 pub mod recovery;
 pub mod settings;
 use layout::{Layout, Preset, SlotId};
@@ -46,6 +48,7 @@ pub struct Session {
     pub queued: bool,
     pub new: bool,
     pub local: bool,
+    pub wsl: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target(pub Id, pub String);
@@ -61,7 +64,6 @@ pub enum Request {
     Restart(Target, bool),
     Rename(Target, String),
     Navigate(links::Target),
-    Clipboard(Target, bool),
     OpenImage(Target, u16, u16),
     Refresh,
     SaveSettings,

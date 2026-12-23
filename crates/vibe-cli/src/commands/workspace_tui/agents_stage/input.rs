@@ -138,6 +138,16 @@ impl Stage {
             1 + u16::from(s.display.cropped || !matches!(s.display.notice, pane::Notice::None)),
         );
         if m.kind == Mouse::Down(B::Left)
+            && let Some((left, top, _, _)) =
+                s.display.images.iter().find(|(left, top, _, _)| {
+                    *top == y && x >= *left && x < left.saturating_add(32)
+                })
+        {
+            self.requests
+                .push_back(Request::OpenImage(self.target(&id), *left, *top));
+            return true;
+        }
+        if m.kind == Mouse::Down(B::Left)
             && (ctrl || self.settings.plain_links)
             && let Some(raw) = links::at(t.grid(), x as usize, y as usize)
             && let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot)
@@ -182,15 +192,15 @@ impl Stage {
                     self.paste_hint()
                 } else if m.kind == Mouse::Down(B::Middle) {
                     if cfg!(target_os = "linux") && s.local && self.settings.middle {
-                        self.requests
-                            .push_back(Request::Clipboard(self.target(&id), true))
+                        drop(t);
+                        self.read_clipboard(true)
                     } else if !cfg!(target_os = "linux") || !s.local {
                         drop(t);
                         self.paste(&self.last_selection.clone(), false)
                     }
                 } else {
-                    self.requests
-                        .push_back(Request::Clipboard(self.target(&id), false))
+                    drop(t);
+                    self.read_clipboard(false)
                 }
             }
             Mouse::Down(B::Left) => {
