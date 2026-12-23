@@ -155,7 +155,7 @@ fn multiple_layouts_custom_precedence_and_badges() {
         assert_eq!(map.resolve_shift_digit(c), Some(d));
     }
     for d in 1..=3 {
-        assert_eq!(map.badge_for_projects_tab(d), format!("⇧{d}"));
+        assert_eq!(map.badge_for_subtab(d), format!("⇧{d}"));
     }
     for ids in [["us", "fr-azerty"], ["fr-azerty", "us"]] {
         let map = EffectiveLayoutMap::from_ids(&ids.map(String::from), None);
@@ -170,14 +170,14 @@ fn multiple_layouts_custom_precedence_and_badges() {
     }
     let fr = EffectiveLayoutMap::from_ids(&["fr-azerty".into()], None);
     for (d, badge) in [(1, "&"), (2, "é"), (3, "\"")] {
-        assert_eq!(fr.badge_for_projects_tab(d), badge);
+        assert_eq!(fr.badge_for_subtab(d), badge);
     }
     let custom = EffectiveLayoutMap::from_ids(&["ru".into()], Some(['"', 'x', 'y']));
     assert_eq!(custom.resolve_shift_digit('"'), Some(1));
     assert_eq!(custom.resolve_shift_digit('№'), Some(3));
-    assert_eq!(custom.badge_for_projects_tab(1), "\"");
-    assert_eq!(custom.badge_for_projects_tab(0), "");
-    assert_eq!(custom.badge_for_projects_tab(4), "");
+    assert_eq!(custom.badge_for_subtab(1), "\"");
+    assert_eq!(custom.badge_for_subtab(0), "");
+    assert_eq!(custom.badge_for_subtab(4), "");
     assert_eq!(
         EffectiveLayoutMap::from_ids(&[], None).resolve_shift_digit('@'),
         Some(2)

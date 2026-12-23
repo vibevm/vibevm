@@ -3,6 +3,20 @@ use super::*;
 #[test]
 fn catalogue_gates() {
     let b = WorkspaceActionBundle::build();
+    assert!(
+        b.registry
+            .get(&ActionAddr::new("core", "screen.agents").unwrap())
+            .is_some()
+    );
+    for binding in b.keymap.bindings() {
+        for key in &binding.chord {
+            assert!(
+                !matches!(key.code, vibe_actions::KeyCode::Char('`' | 'ё' | '~' | 'Ё')),
+                "{}",
+                binding.addr
+            );
+        }
+    }
     let chords: Vec<_> = b.order.iter().filter(|a| b.is_two_key_chord(a)).collect();
     assert_eq!(chords.len(), 9);
     assert!(

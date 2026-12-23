@@ -172,7 +172,7 @@ fn focus_and_severity_are_independent() {
         assert_eq!(t.button_danger(true), t.button_focused());
         assert_eq!(t.button_danger(false), t.status_danger());
         assert_eq!(t.button_focused(), t.cursor_active());
-        for block in 1..=4 {
+        for block in 1..=5 {
             assert_eq!(t.tab_block(block, true), t.cursor_active());
         }
         for style in [
@@ -196,7 +196,7 @@ fn low_tier_codebook() {
         let ansi = Theme::new(name, Tier::T1);
         assert_eq!(ansi.danger().fg, Some(Color::Red));
         assert_eq!(ansi.panel_border(false).fg, Some(Color::DarkGray));
-        assert_eq!(ansi.tab_block(4, false).fg, Some(Color::Gray));
+        assert_eq!(ansi.tab_block(5, false).fg, Some(Color::Gray));
         assert_eq!(
             ansi.tab_block(3, false).fg,
             Some(if ansi.is_light() {
@@ -415,5 +415,36 @@ fn print_diff_removed_metrics() {
             wcag_contrast(m, rgb(t.panel().bg)),
             wcag_contrast(m, rgb(Some(t.diff_removed_bg())))
         );
+    }
+}
+
+#[test]
+fn iris_contrast_all_palettes_and_tiers() {
+    for name in PaletteName::ALL {
+        for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+            let t = Theme::new(name, tier);
+            let iris = t.color(Role::Iris);
+            assert_eq!(t.tab_block(1, false).fg, Some(iris));
+            if tier == Tier::T0 {
+                assert_eq!(iris, Color::Reset);
+                assert_eq!(t.color(Role::Base), Color::Reset);
+                assert!(t.tab_block(1, true).add_modifier.contains(Modifier::BOLD));
+                continue;
+            }
+            for other in [Role::Gold, Role::Foam, Role::Accent, Role::Rose] {
+                assert_ne!(iris, t.color(other), "{name:?} {tier:?} {other:?}");
+            }
+            // Standard ANSI reference colors; terminal users can override them.
+            let reference = |c| match c {
+                Color::Black => Rgb(0, 0, 0),
+                Color::White => Rgb(255, 255, 255),
+                Color::Blue => Rgb(0, 0, 128),
+                Color::LightCyan => Rgb(0, 255, 255),
+                _ => rgb(Some(c)),
+            };
+            let ratio = wcag_contrast(reference(iris), reference(t.color(Role::Base)));
+            eprintln!("iris {name:?} {tier:?} {ratio:.3}");
+            assert!(ratio >= 4.5, "{name:?} {tier:?}: {ratio}");
+        }
     }
 }

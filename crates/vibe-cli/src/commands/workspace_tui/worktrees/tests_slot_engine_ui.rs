@@ -373,7 +373,7 @@ fn files_host_slot_engine_columns_narrow_fallback_unified_menu_and_danger_modal(
         press(&mut w, K::Down, M::NONE);
     }
     press(&mut w, K::Enter, M::NONE);
-    assert!(draw(&mut w, 120).contains("Shift+1"));
+    assert!(draw(&mut w, 120).contains("Projects"));
     assert!(matches!(
         press(&mut w, K::Enter, M::NONE),
         Some(FileManagerAction::DispatchShellKey(K::Char('1'), M::SHIFT))
@@ -409,7 +409,7 @@ fn worktrees_f2_f9_unified_menu_virtual_places_history_undo_and_selector_gating(
         let mut b = Buffer::empty(r);
         a.draw_slot_overlay(r, &mut b);
         let text = text(b);
-        assert!(text.contains("Shift+1"));
+        assert!(text.contains("Projects"));
         assert!(text.contains("Unavailable in selector mode"));
         press(&mut a, K::Esc, M::NONE);
     }

@@ -9,7 +9,8 @@ goto.prev Alt+PageUp
 markup.less Alt+-
 markup.more Alt+=
 [everywhere core]
-cycle 1,Alt+1
+screen.agents 1,Alt+1
+cycle 9,Alt+9
 return Alt+Backspace
 next F4
 containing Alt+W
@@ -20,10 +21,9 @@ screen.files 2,Alt+2
 screen.commit 3,Alt+3
 screen.log 4,Alt+4
 screen.worktrees 5,Alt+5
-screen.branches 6,Alt+6
-screen.tree 7,Alt+7
-screen.repos 8,Alt+8
-screen.network 9,Alt+9
+screen.tree 6,Alt+6
+screen.repos 7,Alt+7
+screen.network 8,Alt+8
 screen.settings 0,Alt+0
 search F1,Ctrl+P,Ctrl+Shift+P,DoubleShift
 shortcuts ?
@@ -34,6 +34,9 @@ subshell Ctrl+O
 cache C
 back Ctrl+W
 quit q,F10
+[everywhere.worktree_tabs core]
+subtab.worktrees Shift+1
+screen.branches Shift+2
 [everywhere.project core]
 picker Ctrl+O
 [files vibe.files]
@@ -47,7 +50,7 @@ page.up PageUp
 page.down PageDown
 open Enter
 parent Backspace,Ctrl+PageUp
-home ~
+home Alt+Home
 pane Tab
 swap Ctrl+U
 sync Alt+I

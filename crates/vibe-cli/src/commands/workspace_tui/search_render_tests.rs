@@ -172,11 +172,35 @@ fn preview_distinguishes_all_target_kinds() {
             path: "/root".into(),
         },
         Target::Tree("root".into()),
-        Target::Action(Action::Publish),
+        Target::Torrent {
+            info_hash: "hash".into(),
+        },
+        Target::Contrib {
+            area: "area".into(),
+            package: None,
+        },
     ];
-    for target in targets {
-        assert!(target_hint(&target, UiLang::En).starts_with("Enter:"));
-        assert!(target_hint(&target, UiLang::Ru).starts_with("Enter:"));
+    let screens = [
+        Screen::Repos,
+        Screen::Repos,
+        Screen::Network,
+        Screen::Settings,
+        Screen::Files,
+        Screen::Worktrees,
+        Screen::Tree,
+        Screen::Network,
+        Screen::Contribute,
+    ];
+    for lang in [UiLang::En, UiLang::Ru] {
+        for (target, screen) in targets.iter().zip(screens) {
+            let hint = target_hint(target, lang);
+            assert!(
+                hint.starts_with("Enter:") && hint.contains(&format!("[{}]", screen.digit())),
+                "{hint}"
+            );
+        }
+        let action = target_hint(&Target::Action(Action::Publish), lang);
+        assert!(action.starts_with("Enter:") && !action.contains('['));
     }
 }
 
