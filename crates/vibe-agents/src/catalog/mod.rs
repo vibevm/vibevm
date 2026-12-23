@@ -7,4 +7,5 @@ pub mod launch;
 pub mod options;
 pub mod preflight;
 mod probe;
+pub mod rename;
 pub mod source;
