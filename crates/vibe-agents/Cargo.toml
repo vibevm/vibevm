@@ -10,6 +10,9 @@ repository.workspace = true
 description = "Agent status, terminal observations and process execution contracts"
 
 [dependencies]
+getrandom.workspace = true
+sha2.workspace = true
+subtle = "2.6.1"
 base64.workspace = true
 regex.workspace = true
 serde.workspace = true
