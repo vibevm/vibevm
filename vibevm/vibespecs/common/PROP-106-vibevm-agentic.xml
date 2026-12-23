@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>PROP-106 — vibevm-agentic</title>
+  <component title="1. Contract and surfaces">
+    <p><MODE fact="true">Agents / Агенты is workspace tab 1 and the user-facing name of vibevm-agentic. Reserve vibe agents, .vibe/agents/ and VIBE_AGENTS_ for this mode, distinct from PROP-018.</MODE></p>
+    <p><R-API fact="true">crates/vibe-agents owns operations and the event stream. TUI, CLI, MCP tools, relay, phone and future GUI consume that one contract.</R-API></p>
+    <p><R-DIRECT fact="true">Connect directly first. All operations must work without a relay.</R-DIRECT></p>
+    <p><R-SEAM fact="true">One launch interface takes a process request, environment and streams and returns a handle, exit status and output streams. A cluster executor can replace local spawning behind it.</R-SEAM></p>
+    <p><R-PHONE fact="true">Each requirement declares phone capabilities (view, answer, approve, launch or none). Design behavior, data, events and pairing in the MVP; ship the phone client afterwards.</R-PHONE></p>
+    <p><R-PARITY fact="true">Require full user-visible functionality including configuration, layouts, shortcuts, text handling and clipboard behavior.</R-PARITY></p>
+    <p><R-TEXT fact="true">Test moving text between views and agents through Fragment, Pocket, Message composer and hypertext links.</R-TEXT></p>
+    <p><R-PLUGINS fact="true">Keep extension points open; defer a plugin platform built on the ontology until after the MVP.</R-PLUGINS></p>
+  </component>
+  <layout title="2. Workspace navigation">
+    <p><D-001 fact="true">Supersede PROP-074 layer (2) header numbering. Render five PROP-037 blocks: 1 Agents (Iris) │ 2 Files  3 Commit  4 Log  5 Worktrees (Foam) │ 6 Tree  7 Repos  8 Network (Accent) │ 9 Projects (Gold) │ 0 Settings (Rose). Keep startup unchanged while Agents is a placeholder. Preserve action names and add screen.agents. Screen::digit() supplies all tab numbers including search hints and return links. Repeat 5 to cycle Worktrees and Branches; repeat 9 to cycle Projects, Bookmarks and Contributions. Keep the parent label fixed. Show only that parent’s sub-tabs on line three; Shift+N selects its Nth child and otherwise does nothing. Restore branches by name. Phone: none.</D-001></p>
+  </layout>
+  <waves title="3. Delivery sequence">
+    <p><W1 fact="true">D-001, status and hooks for seven initial integrations, attention and unread state, Пульт rail, cards, detail stage and Enter handoff. Add New Agent and vibe agents new through R-SEAM, Inbox, next waiting, F1 AGT, named Sets (Подборки) and auto-rename. Phone: view, answer, approve, launch.</W1></p>
+    <p><W2 fact="true">PTY host and terminal daemon, panes, Пульт and Агент input modes with exit chord, transcript copy, Focus, Pair, Grid and background execution. Phone: view.</W2></p>
+    <p><W3 fact="true">Delivery readiness, Fragment provenance, Pocket ring and pins, state-gated Message composer, log links, hint mode and F1 LOG/CLIP. Phone: view and answer.</W3></p>
+    <p><W4 fact="true">Mail, ask/reply, delegation, decision gates, task DAG, crew and remaining CLI commands; lineage, multi-repository folders, project groups, MCP host catalog and skill discovery and installation. Phone: view, answer, approve, launch.</W4></p>
+    <p><W5 fact="true">Structured Conversation and local review: combined diff, line notes and comparison of two or three variants. Phone: view and answer.</W5></p>
+    <p><W6 fact="true">Settings, keymap, attention priorities, quiet hours, digests and escalation, smart sets and additional integrations. Phone: view.</W6></p>
+    <p><W7 fact="true">Embed a standalone text-graphic browser in a terminal pane, support DevTools and MCP control and element capture to Pocket, OS window control and Android/iOS emulators. Phone: none.</W7></p>
+    <p><W8 fact="true">Forge pull requests, checks, CI, issues and projects for GitHub and GitLab. Phone: view.</W8></p>
+    <p><W9 fact="true">Remote hosts, pairing and mobile contract before the optional self-hosted relay console utility. Phone: view, answer, approve, launch.</W9></p>
+    <p><W10 fact="true">Automations and first-party bots. Phone: view and launch.</W10></p>
+  </waves>
+</spec>
