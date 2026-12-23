@@ -343,3 +343,149 @@ fn roster_identity_activation() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn wave_one_frames() -> Result<()> {
+    let Some(dir) = std::env::var_os("VIBE_W1_CAPTURES").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let stand = dir.join("../../impl/W1/stand-w1-states.json");
+    let evidence: Option<serde_json::Value> = if stand.exists() {
+        Some(serde_json::from_slice(&std::fs::read(stand)?)?)
+    } else {
+        None
+    };
+    let tmp = tempfile::tempdir()?;
+    for (locale, lang) in [("ru", UiLang::Ru), ("en", UiLang::En)] {
+        for tier in [Tier::T0, Tier::T3] {
+            for (w, h) in [(120, 36), (64, 24)] {
+                let make = |n| {
+                    let mut a = roster(tmp.path(), n);
+                    a.lang = lang;
+                    a.theme = Theme::new(PaletteName::RosePine, tier);
+                    for row in &mut a.roster.snapshot.rows {
+                        row.owner.workspace.worktree_id = "engine".into();
+                    }
+                    a
+                };
+                let save = |name: &str, a: &mut WorkspaceApp| {
+                    let text = ansi(&frame(a, w, h))
+                        .replace(&tmp.path().display().to_string(), "/tmp/demo");
+                    std::fs::write(
+                        dir.join(format!("{name}-{locale}-{tier:?}-{w}x{h}.ansi")),
+                        text,
+                    )
+                };
+                let mut a = make(7);
+                save("pult-rail", &mut a)?;
+                let mut many = make(200);
+                send_key(&mut many, KeyCode::End, M::NONE);
+                save("pult-overflow-200", &mut many)?;
+                press(&mut many, '/', M::NONE)?;
+                many.roster.pult.query = "repo:engine".into();
+                save("pult-overflow-200-search", &mut many)?;
+                for from in [Screen::Files, Screen::Log, Screen::Settings] {
+                    a.active = from;
+                    press(&mut a, '`', M::NONE)?;
+                    save(&format!("next-waiting-{}", from.digit()), &mut a)?;
+                }
+                let r = &mut a.roster;
+                let set = r
+                    .pult
+                    .sets
+                    .create(lang.tr("Architects", "Архитекторы"))
+                    .unwrap();
+                for (id, i) in [("pinned", 3), (set.as_str(), 0)] {
+                    r.pult
+                        .sets
+                        .add(id, SetMember::agent(&r.snapshot.rows[i]))
+                        .unwrap();
+                }
+                save("sets-podborki-all", &mut a)?;
+                a.roster.pult.view = View::OnlySet(set);
+                save("sets-podborki-scoped", &mut a)?;
+                press(&mut a, 'ё', M::NONE)?;
+                save("next-waiting-scoped", &mut a)?;
+                let mut a = make(7);
+                search_agents(&mut a);
+                save("f1-agents", &mut a)?;
+                for row in &mut a.roster.snapshot.rows {
+                    row.ended = true;
+                    row.resume_retired = Some(true);
+                }
+                send_key(&mut a, KeyCode::Enter, M::NONE);
+                save("f1-agents-closed", &mut a)?;
+                let mut a = make(7);
+                press(&mut a, '2', M::SHIFT)?;
+                save("inbox", &mut a)?;
+                press(&mut a, 'u', M::NONE)?;
+                save("inbox-read", &mut a)?;
+                let mut a = make(7);
+                let mut d = agents_pult::new_dialog::NewDialog::default();
+                d.provider = Tier1Agent::ALL
+                    .iter()
+                    .position(|v| *v == Tier1Agent::Hermes)
+                    .unwrap();
+                d.task = "Review navigation".into();
+                d.preflight.insert(
+                    Tier1Agent::Hermes,
+                    agents_pult::new_dialog::Preflight {
+                        ready: true,
+                        model_flag: false,
+                        detail: "ready".into(),
+                    },
+                );
+                a.roster.pult.new_dialog = Some(d);
+                save("new-agent-m6", &mut a)?;
+                let mut a = make(7);
+                let state = tmp.path().join("state");
+                std::fs::create_dir_all(&state)?;
+                let path = state.join("qwen-settings.json");
+                std::fs::write(&path, "{}")?;
+                let original = std::fs::metadata(&path)?.permissions();
+                let mut perms = original.clone();
+                perms.set_readonly(true);
+                std::fs::set_permissions(&path, perms)?;
+                a.roster.pult.consent = Some(agents_pult::consent_modal::ConsentModal::new(
+                    vibe_agents::hooks::installer::plan_install(
+                        tmp.path(),
+                        &state,
+                        &[Tier1Agent::Qwen],
+                    ),
+                ));
+                save("hook-consent", &mut a)?;
+                send_key(&mut a, KeyCode::Enter, M::NONE);
+                save("hook-readonly-error", &mut a)?;
+                std::fs::set_permissions(&path, original)?;
+                let mut a = make(7);
+                for r in &mut a.roster.snapshot.rows {
+                    let slug = r.owner.provider.unwrap().slug();
+                    let state = evidence
+                        .as_ref()
+                        .and_then(|v| v["snapshots"].as_array())
+                        .and_then(|rows| rows.iter().find(|x| x["provider"] == slug))
+                        .and_then(|v| v["attention_state"].as_str());
+                    r.attention_state = match state {
+                        Some("Working") => State::Working,
+                        Some("Exited") => State::Exited,
+                        Some("Idle") => State::Idle,
+                        Some("Failed") => State::Failed,
+                        Some("Asking") => State::Asking,
+                        _ if slug == "qwen" => State::Asking,
+                        _ => State::Unknown,
+                    };
+                    r.outcome =
+                        (r.attention_state == State::Failed).then_some(TurnOutcome::Interruption);
+                    r.ask_kind = (slug == "qwen").then_some(vibe_agents::AskKind::Permission);
+                    if slug == "qwen" {
+                        r.lead.details.interactive_prompt = Some("PermissionRequest".into());
+                        a.roster.pult.select(SetMember::agent(r));
+                    }
+                }
+                press(&mut a, 'f', M::NONE)?;
+                save("tier1-seven-agents", &mut a)?;
+            }
+        }
+    }
+    Ok(())
+}
