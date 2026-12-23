@@ -154,3 +154,23 @@ pub fn verify(
         _ => (seq == script.expected, ""),
     }
 }
+
+/// A reset is scheduled only by an opted-in caller. A transient 429 has no reset.
+pub fn account_limit(
+    error: &serde_json::Value,
+    auto_continue: bool,
+) -> Option<(&'static str, String)> {
+    let e = &error["error"];
+    if e["code"] != "usage_limit_reached" {
+        return None;
+    }
+    let reset = e["message"].as_str()?.split_once(" until ")?.1;
+    if reset.is_empty() {
+        return None;
+    }
+    Some(if auto_continue {
+        ("stop", format!("продолжит в {reset}"))
+    } else {
+        ("failure", format!("usage-limit: лимит аккаунта до {reset}"))
+    })
+}

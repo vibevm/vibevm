@@ -1,0 +1,14 @@
+{
+  "slug": "usage-limit",
+  "expected": "WF",
+  "seed": 37,
+  "steps": [
+    {
+      "op": "error",
+      "codes": [429],
+      "headers": {"X-RateLimit-Reset": "2030-01-01T00:00:00Z"},
+      "message": "Account usage limit exhausted until 2030-01-01T00:00:00Z",
+      "recover": false
+    }
+  ]
+}

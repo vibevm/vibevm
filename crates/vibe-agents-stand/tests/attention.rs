@@ -12,9 +12,8 @@ fn synthetic_attention() {
             "permission-approve" | "permission-deny" | "permission-session" | "plan-reject"
             | "sandbox-escalation" => &["permission", "resume", "stop"],
             "plan-approve" => &["permission", "resume", "changed", "stop"],
-            "overloaded" | "auth-fail" | "context-full" | "stream-cut" | "bad-tool-args" => {
-                &["failure"]
-            }
+            "usage-limit" | "overloaded" | "auth-fail" | "context-full" | "stream-cut"
+            | "bad-tool-args" => &["failure"],
             "interrupt" => &["interrupt"],
             "interrupt-in-prompt" => &["permission", "interrupt"],
             "stall" => &["stale"],

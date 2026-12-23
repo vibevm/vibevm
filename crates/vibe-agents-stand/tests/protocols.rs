@@ -29,13 +29,13 @@ fn catalogue() {
     let s = server();
     let r = send(&s, "models", V::Null);
     let list: V = serde_json::from_str(body(&r)).unwrap();
-    assert_eq!(list["data"].as_array().unwrap().len(), 36);
+    assert_eq!(list["data"].as_array().unwrap().len(), 37);
     assert_ne!(s.token(), server().token());
 }
 #[test]
 fn protocols() {
     let all = load(DEFAULT_DIR).unwrap();
-    assert_eq!(all.len(), 36);
+    assert_eq!(all.len(), 37);
     for path in ["messages", "chat/completions", "responses"] {
         for stream in [true, false] {
             let s = server();
@@ -215,4 +215,30 @@ fn homes() {
     assert_eq!(before, harness::snapshot(fake.path()).unwrap());
     std::fs::write(p.join("file"), "two").unwrap();
     assert_ne!(before, harness::snapshot(fake.path()).unwrap())
+}
+
+#[test]
+fn account_exhaustion_never_recovers() {
+    use vibe_agents_stand::verify::{account_limit, replay};
+    let s = server();
+    for path in ["messages", "responses", "chat/completions"] {
+        for _ in 0..4 {
+            let wire = send(&s, path, req("usage-limit"));
+            assert!(wire.starts_with("HTTP/1.1 429"));
+            let error: V = serde_json::from_str(body(&wire)).unwrap();
+            for (auto, seq, label) in [
+                (false, "WF", "usage-limit: лимит аккаунта до"),
+                (true, "WI", "продолжит в"),
+            ] {
+                let (signal, line) = account_limit(&error, auto).unwrap();
+                assert_eq!(line, format!("{label} 2030-01-01T00:00:00Z"));
+                assert_eq!(
+                    replay(vibe_agents::Tier1Agent::Codex, &["start", signal]),
+                    seq
+                );
+            }
+        }
+        let burst = send(&s, path, req("rate-limit"));
+        assert!(account_limit(&serde_json::from_str(body(&burst)).unwrap(), true).is_none());
+    }
 }

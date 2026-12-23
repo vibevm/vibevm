@@ -185,6 +185,7 @@ impl State {
                         extra += &format!("{k}: {v}\r\n")
                     }
                     let kind = match status {
+                        429 if headers.contains_key("X-RateLimit-Reset") => "usage_limit_reached",
                         401 => "authentication_error",
                         429 => "rate_limit_error",
                         400 => "invalid_request_error",
