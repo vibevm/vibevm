@@ -152,9 +152,18 @@ impl HookServer {
                 {
                     let (q, on, key, done) =
                         (queue.clone(), enabled.clone(), secret.clone(), stop.clone());
-                    handles.push(thread::spawn(move||{
- if let Ok(code)=wire::request(&mut socket,&key,on.load(Ordering::Acquire),|e|{if !done.load(Ordering::Acquire)&&on.load(Ordering::Acquire)&&let Ok(mut q)=q.lock(){q.deliver(e);}}){let _=socket.set_write_timeout(Some(Duration::from_millis(200)));let _=write!(socket,"HTTP/1.1 {code} {}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",match code{204=>"No Content",403=>"Forbidden",_=>"Not Found"});}
- }));
+                    handles.push(thread::spawn(move || {
+                        let receive = |e| {
+                            if !done.load(Ordering::Acquire) && on.load(Ordering::Acquire) && let Ok(mut q) = q.lock() {
+                                q.deliver(e);
+                            }
+                        };
+                        if let Ok(code) = wire::request(&mut socket, &key, on.load(Ordering::Acquire), receive) {
+                            let _ = socket.set_write_timeout(Some(Duration::from_millis(200)));
+                            let reason = match code {204 => "No Content",403 => "Forbidden",_ => "Not Found"};
+                            let _ = write!(socket, "HTTP/1.1 {code} {reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                        }
+                    }));
                 } else {
                     thread::sleep(Duration::from_millis(3))
                 }

@@ -136,15 +136,67 @@ fn read_value(mut stdin: impl Read + Send + 'static) -> Option<serde_json::Value
         }
     }
 }
-fn post(port: u16, token: &str, body: &[u8], notify: bool) -> io::Result<()> {
+#[cfg(any(windows, test))]
+pub(super) fn form_body(e: &Envelope, env: &Environment) -> Option<Vec<u8>> {
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    let mut bytes = Vec::new();
+    let mut add = |key: &str, value: &str| -> Option<()> {
+        if !bytes.is_empty() {
+            bytes.push(b'&')
+        }
+        bytes.extend(key.bytes());
+        bytes.push(b'=');
+        for b in value.bytes() {
+            match b {
+                b' ' => bytes.push(b'+'),
+                b'*' | b'-' | b'_' | b'.' | b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => {
+                    bytes.push(b)
+                }
+                _ => bytes.extend([b'%', HEX[usize::from(b / 16)], HEX[usize::from(b % 16)]]),
+            }
+            if bytes.len() > LIMIT {
+                return None;
+            }
+        }
+        Some(())
+    };
+    add("paneKey", &e.pane_key)?;
+    add("tabId", &e.tab_id)?;
+    add("launchToken", &e.launch_token)?;
+    for (field, key) in [
+        ("worktreeId", "VIBE_WORKTREE_ID"),
+        ("env", "VIBE_ENV"),
+        ("version", "VIBE_VERSION"),
+        ("hook_event_name", "VIBE_HOOK_EVENT"),
+    ] {
+        if let Some(value) = env.get(key) {
+            add(field, value)?
+        }
+    }
+    add("payload", &e.payload.to_string())?;
+    if let Some(process) = &e.agent_process {
+        add("agentProcess", &serde_json::to_string(process).ok()?)?
+    }
+    Some(bytes)
+}
+fn post(port: u16, token: &str, body: &[u8], e: &Envelope) -> io::Result<()> {
     let mut s = TcpStream::connect_timeout(
         &(Ipv4Addr::LOCALHOST, port).into(),
         Duration::from_millis(500),
     )?;
     let end = Instant::now() + Duration::from_millis(1500);
-    let route = if notify { "notify" } else { "hook" };
+    let (route, content) = if e.notify {
+        (String::from("v1/notify"), "application/json")
+    } else if cfg!(windows) {
+        (
+            format!("hook/{}", e.provider.slug()),
+            "application/x-www-form-urlencoded",
+        )
+    } else {
+        (String::from("v1/hook"), "application/json")
+    };
     let header = format!(
-        "POST /v1/{route} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Vibe-Agents-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /{route} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Vibe-Agents-Token: {token}\r\nContent-Type: {content}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     for mut part in [header.as_bytes(), body] {
@@ -255,7 +307,9 @@ fn emit(
     if bytes.len() > LIMIT {
         return None;
     }
-    if post(port, &token, &bytes, notify).is_err() && path.is_absolute() && regular(path).is_ok() {
+    #[cfg(windows)]
+    let bytes = if notify { bytes } else { form_body(&e, env)? };
+    if post(port, &token, &bytes, &e).is_err() && path.is_absolute() && regular(path).is_ok() {
         spool::append(&path.parent()?.join("spool"), e).ok()?
     }
     Some(())

@@ -99,3 +99,8 @@ mod providers;
 mod config;
 pub mod installer;
 pub mod win_hook;
+
+#[cfg(test)]
+mod scenarios;
+#[cfg(test)]
+mod tests;

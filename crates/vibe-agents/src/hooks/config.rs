@@ -35,7 +35,7 @@ fn end(b: &[u8], mut i: usize) -> io::Result<usize> {
                     return Ok(i);
                 }
             }
-            b',' | b']' | b'}' => return Ok(i - 1),
+            b',' | b']' | b'}' if depth == 0 => return Ok(i - 1),
             _ => (),
         }
     }
