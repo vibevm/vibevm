@@ -1,0 +1,13 @@
+{
+  "id":"unknown-pane", "engineVersion":1, "profile":{"screenSource":"live"},
+  "anchors":[
+    {"id":"dialog","region":"text","state":"blocked","regex":"permission required|sign in|trust this|approve|update available|требуется разрешение|войти|ваш ответ|your answer"},
+    {"id":"composer","region":"text","state":"idle","regex":"^> *$"},
+    {"id":"busy","region":"text","state":"hold","regex":"esc to interrupt|esc для прерывания"}
+  ],
+  "rules":[
+    {"id":"compaction_in_progress","region":"screen","priority":100,"state":"hold","literal":"Compacting conversation history"},
+    {"id":"empty_composer","region":"screen","priority":10,"state":"idle","regex":"(?m)^> *\\n─+$","strength":"strong"},
+    {"id":"tail_prompt","region":"text","state":"idle","anchor":"composer","strength":"weak","requiresQuiet":true}
+  ]
+}
