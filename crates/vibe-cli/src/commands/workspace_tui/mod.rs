@@ -2,6 +2,7 @@
 //! Shared shell for the project tree and repository browser.
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
+pub(crate) mod agents_inbox;
 pub(crate) mod branch_tree;
 mod branches;
 mod cache_bridge;
