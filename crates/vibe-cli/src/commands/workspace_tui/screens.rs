@@ -6,6 +6,7 @@ use crate::commands::tree::tui::settings::keyboard_layout::EffectiveLayoutMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Screen {
+    Agents,
     Tree,
     Worktrees,
     Files,
@@ -22,6 +23,7 @@ pub(crate) enum Screen {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScreenBlock {
+    Agents,
     Projects,
     Worktrees,
     Packages,
@@ -30,18 +32,17 @@ pub(crate) enum ScreenBlock {
 impl ScreenBlock {
     pub(crate) fn tab_number(self) -> u8 {
         match self {
-            Self::Projects => 1,
+            Self::Agents => 1,
+            Self::Projects => 4,
             Self::Worktrees => 2,
             Self::Packages => 3,
-            Self::Settings => 4,
+            Self::Settings => 5,
         }
     }
 }
 impl Screen {
-    pub const ORDER: [Self; 12] = [
-        Self::Projects,
-        Self::Bookmarks,
-        Self::Contribute,
+    pub const ORDER: [Self; 13] = [
+        Self::Agents,
         Self::Files,
         Self::Commit,
         Self::Log,
@@ -50,10 +51,14 @@ impl Screen {
         Self::Tree,
         Self::Repos,
         Self::Network,
+        Self::Projects,
+        Self::Bookmarks,
+        Self::Contribute,
         Self::Settings,
     ];
     pub fn block(self) -> ScreenBlock {
         match self {
+            Self::Agents => ScreenBlock::Agents,
             Self::Projects | Self::Bookmarks | Self::Contribute => ScreenBlock::Projects,
             Self::Files | Self::Commit | Self::Log | Self::Worktrees | Self::Branches => {
                 ScreenBlock::Worktrees
@@ -63,7 +68,7 @@ impl Screen {
         }
     }
     pub fn is_stub(self) -> bool {
-        matches!(self, Self::Projects | Self::Bookmarks)
+        matches!(self, Self::Agents | Self::Projects | Self::Bookmarks)
     }
     pub fn is_slot_screen(self) -> bool {
         matches!(
@@ -73,46 +78,54 @@ impl Screen {
     }
     pub fn digit(self) -> char {
         match self {
-            Self::Projects | Self::Bookmarks | Self::Contribute => '1',
+            Self::Projects | Self::Bookmarks | Self::Contribute => '9',
+            Self::Agents => '1',
             Self::Files => '2',
             Self::Commit => '3',
             Self::Log => '4',
-            Self::Worktrees => '5',
-            Self::Branches => '6',
-            Self::Tree => '7',
-            Self::Repos => '8',
-            Self::Network => '9',
+            Self::Worktrees | Self::Branches => '5',
+            Self::Tree => '6',
+            Self::Repos => '7',
+            Self::Network => '8',
             Self::Settings => '0',
         }
     }
-    pub fn from_unshifted_digit(c: char, active: Self) -> Option<Self> {
-        if c == '1' {
-            return Some(match active {
-                Self::Contribute => Self::Projects,
-                Self::Projects => Self::Bookmarks,
-                _ => Self::Contribute,
-            });
+    pub fn subtabs(self) -> &'static [Self] {
+        match self {
+            Self::Worktrees | Self::Branches => &[Self::Worktrees, Self::Branches],
+            Self::Projects | Self::Bookmarks | Self::Contribute => {
+                &[Self::Projects, Self::Bookmarks, Self::Contribute]
+            }
+            _ => &[],
         }
-        Self::ORDER.iter().copied().find(|s| s.digit() == c)
     }
-    pub fn from_shift_digit(digit: u8) -> Option<Self> {
-        match digit {
-            1 => Some(Self::Projects),
-            2 => Some(Self::Bookmarks),
-            3 => Some(Self::Contribute),
-            _ => None,
+    pub fn from_unshifted_digit(c: char, active: Self) -> Option<Self> {
+        let tabs = active.subtabs();
+        if c == active.digit()
+            && let Some(i) = tabs.iter().position(|&s| s == active)
+        {
+            return Some(tabs[(i + 1) % tabs.len()]);
         }
+        Self::ORDER.into_iter().find(|s| s.digit() == c)
+    }
+    pub fn from_shift_digit(digit: u8, active: Self) -> Option<Self> {
+        active
+            .subtabs()
+            .get(usize::from(digit.checked_sub(1)?))
+            .copied()
+    }
+    pub fn numbered(self, l: UiLang) -> String {
+        format!("[{}] {}", self.digit(), self.label(l, false))
     }
     pub fn key_badge(self, layout: &EffectiveLayoutMap) -> String {
-        match self {
-            Self::Projects => layout.badge_for_projects_tab(1),
-            Self::Bookmarks => layout.badge_for_projects_tab(2),
-            Self::Contribute => layout.badge_for_projects_tab(3),
-            _ => self.digit().to_string(),
-        }
+        self.subtabs().iter().position(|&s| s == self).map_or_else(
+            || self.digit().to_string(),
+            |i| layout.badge_for_subtab(i as u8 + 1),
+        )
     }
     pub fn stub_description(self, l: UiLang) -> Option<&'static str> {
         Some(match self {
+            Self::Agents => l.tr("Agents — not available yet", "Агенты — пока недоступно"),
             Self::Projects => l.tr("Projects — not available yet", "Проекты — пока недоступно"),
             Self::Bookmarks => l.tr(
                 "Bookmarks — not available yet",
@@ -139,6 +152,7 @@ impl Screen {
     }
     pub fn label(self, l: UiLang, short: bool) -> &'static str {
         match (self, short) {
+            (Self::Agents, _) => l.tr("Agents", "Агенты"),
             (Self::Tree, true) => l.tr("Tree", "Дерево"),
             (Self::Tree, false) => l.tr("Project Tree", "Дерево проекта"),
             (Self::Worktrees, _) => l.tr("Worktrees", "Рабочие деревья"),

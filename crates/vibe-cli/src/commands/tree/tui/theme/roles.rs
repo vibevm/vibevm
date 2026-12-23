@@ -1,5 +1,5 @@
-//! Semantic foregrounds pair sRGB with an explicit, contrast-checked xterm index.
 #![deny(unsafe_code)]
+//! Semantic foregrounds pair sRGB with an explicit, contrast-checked xterm index.
 
 use super::{Color, Modifier, PaletteName, Rgb, Role, Style, Theme, Tier};
 
@@ -94,7 +94,8 @@ impl Theme {
             return self.cursor_active();
         }
         match block {
-            1 => self.status_warn(),
+            1 => Style::new().fg(self.color(Role::Iris)),
+            4 => self.status_warn(),
             2 => self.status_ok(),
             3 => self.block3_tab(),
             _ => self.settings_tab(),

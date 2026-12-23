@@ -359,6 +359,11 @@ impl FileManagerWidget {
             (_, K::Enter) if k.modifiers.contains(M::ALT) => self.append_name(),
             (_, K::Char(':')) => self.cmdline_active = true,
             (M::ALT, K::Char(c @ ('b' | 'r'))) => self.pick_revision(c == 'b'),
+            (M::ALT, K::Home) => {
+                if let Some(home) = dirs::home_dir() {
+                    self.panes[self.focus].enter(home)
+                }
+            }
             (M::ALT, K::Char('t')) => {
                 p.view = match p.view {
                     Full => Brief,
@@ -434,11 +439,6 @@ impl FileManagerWidget {
             K::Backspace => {
                 if let Some(root) = p.root.parent() {
                     p.enter(root.into())
-                }
-            }
-            K::Char('~') => {
-                if let Some(home) = dirs::home_dir() {
-                    p.enter(home)
                 }
             }
             K::Char('/') => self.modal = Modal::Filter,

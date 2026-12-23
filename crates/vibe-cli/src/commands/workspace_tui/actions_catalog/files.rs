@@ -12,7 +12,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "page.down", "Next page", "Следующая страница", "PageDown", Safe;
         "open", "Open entry", "Открыть запись", "Enter", Safe;
         "parent", "Parent directory", "Родительский каталог", "Backspace,Ctrl+PageUp", Safe;
-        "home", "Home directory", "Домашний каталог", "~", Safe;
+        "home", "Home directory", "Домашний каталог", "Alt+Home", Safe;
         "pane", "Switch pane", "Сменить панель", "Tab", Safe;
         "swap", "Swap panes", "Поменять панели местами", "Ctrl+U", Safe;
         "sync", "Synchronize opposite pane", "Синхронизировать соседнюю панель", "Alt+I", Safe;

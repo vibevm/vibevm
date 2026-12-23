@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Persist only navigational identities; localized labels come from current providers.
 use super::{
     Screen, WorkspaceApp,
@@ -75,6 +76,10 @@ impl WorkspaceApp {
             self.last_screen = shell.last_screen;
         }
         // Explicit commands (`tg`, `repo`, `tree`, `prefs ui`) retain their entry screen.
+        // Only resume a child of the requested tab. Never override an unrelated launch.
+        if self.active == Screen::Worktrees && self.last_screen == Some(Screen::Branches) {
+            self.navigate(Screen::Branches, super::NavIntent::Plain);
+        }
         self.repos.restore_ui(layout);
         self.tg.restore_ui(layout);
         self.repos.restore_packs(layout);

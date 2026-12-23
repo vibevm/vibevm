@@ -263,20 +263,20 @@ pub(super) fn resolve_header_screen(
     }) {
         app.physical_supported = true;
         if let Some(d) = resolve_shift_digit_layer1(hint) {
-            return Screen::from_shift_digit(d);
+            return Screen::from_shift_digit(d, app.active);
         }
     }
     let KeyCode::Char(c) = key.code else {
         return None;
     };
     if key.modifiers == M::SHIFT && ('1'..='3').contains(&c) {
-        return Screen::from_shift_digit(c as u8 - b'0');
+        return Screen::from_shift_digit(c as u8 - b'0', app.active);
     }
     if key.modifiers.is_empty() && c.is_ascii_digit() {
-        return Screen::from_unshifted_digit(c, app.active);
+        return None;
     }
     if let Some(d) = app.layout_map.resolve_shift_digit(c) {
-        return Screen::from_shift_digit(d);
+        return Screen::from_shift_digit(d, app.active);
     }
     if app.layout_map.detect_foreign_shift_punctuation(
         c,

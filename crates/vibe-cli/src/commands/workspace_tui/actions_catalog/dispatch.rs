@@ -65,6 +65,18 @@ impl WorkspaceApp {
         match self.user_keymap.effective_keymap().resolve(&[key], |a| {
             a.group() == "core"
                 && match a.name() {
+                    "subtab.worktrees" | "screen.branches"
+                        if key.mods == KeyModifiers::SHIFT
+                            && matches!(key.code, KeyCode::Char('1'..='3')) =>
+                    {
+                        self.active.digit() == Screen::Worktrees.digit()
+                    }
+                    "screen.projects" | "screen.bookmarks" | "screen.contributions"
+                        if key.mods == KeyModifiers::SHIFT
+                            && matches!(key.code, KeyCode::Char('1'..='3')) =>
+                    {
+                        self.active.digit() == Screen::Projects.digit()
+                    }
                     "picker" => matches!(
                         self.active,
                         Screen::Tree | Screen::Repos | Screen::Contribute
@@ -83,18 +95,18 @@ impl WorkspaceApp {
         action: Option<&str>,
     ) -> Option<Screen> {
         // The physical/layout resolver takes precedence over the printed character.
-        let shifted = layout.and_then(|screen| match screen {
-            Screen::Projects => Some('1'),
-            Screen::Bookmarks => Some('2'),
-            Screen::Contribute => Some('3'),
-            _ => None,
-        });
-        let physical = shifted
-            .filter(|_| action != Some("cycle"))
-            .and_then(|d| self.global_key(Key::char(d).with_mods(KeyModifiers::SHIFT)));
+        let shifted = layout
+            .and_then(|screen| screen.subtabs().iter().position(|&s| s == screen))
+            .and_then(|i| char::from_digit(i as u32 + 1, 10));
+        let physical =
+            shifted.and_then(|d| self.global_key(Key::char(d).with_mods(KeyModifiers::SHIFT)));
         let name = physical.as_ref().map(ActionAddr::name).or(action)?;
         match name {
-            "cycle" => Screen::from_unshifted_digit('1', self.active),
+            "cycle" => Screen::from_unshifted_digit(Screen::Projects.digit(), self.active),
+            "screen.worktrees" => {
+                Screen::from_unshifted_digit(Screen::Worktrees.digit(), self.active)
+            }
+            "subtab.worktrees" => Some(Screen::Worktrees),
             "next" if !self.active.is_slot_screen() && !self.embedded_focused() => {
                 Some(self.active.next(self.tree.is_some()))
             }

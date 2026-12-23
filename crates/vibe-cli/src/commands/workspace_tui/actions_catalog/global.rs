@@ -2,29 +2,92 @@
 use super::*;
 use crate::commands::{prefs::tui::catalogue::PREFS_ACTIONS, tree::tui::input::TREE_ACTIONS};
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
+    for (screen, id, en, ru) in [
+        (
+            Screen::Agents,
+            "screen.agents",
+            "Open Agents",
+            "Открыть агентов",
+        ),
+        (
+            Screen::Projects,
+            "cycle",
+            "Cycle project screens",
+            "Сменить экран проектов",
+        ),
+        (Screen::Files, "screen.files", "Open Files", "Открыть файлы"),
+        (
+            Screen::Commit,
+            "screen.commit",
+            "Open Commit screen",
+            "Открыть экран коммита",
+        ),
+        (
+            Screen::Log,
+            "screen.log",
+            "Open Git Log",
+            "Открыть историю Git",
+        ),
+        (
+            Screen::Worktrees,
+            "screen.worktrees",
+            "Open Worktrees",
+            "Открыть рабочие деревья",
+        ),
+        (
+            Screen::Tree,
+            "screen.tree",
+            "Open Project Tree",
+            "Открыть дерево проекта",
+        ),
+        (
+            Screen::Repos,
+            "screen.repos",
+            "Open Repositories",
+            "Открыть репозитории",
+        ),
+        (
+            Screen::Network,
+            "screen.network",
+            "Open Network",
+            "Открыть сеть",
+        ),
+        (
+            Screen::Settings,
+            "screen.settings",
+            "Open Settings screen",
+            "Открыть экран настроек",
+        ),
+    ] {
+        let d = screen.digit();
+        let keys = format!("{d},Alt+{d}");
+        b.add(
+            &SCOPE_EVERYWHERE,
+            "core",
+            id,
+            en,
+            ru,
+            &keys,
+            Capability::Safe,
+        );
+    }
     rows! {b,SCOPE_EVERYWHERE,"core";
-    "cycle","Cycle project screens","Сменить экран проектов","1,Alt+1",Safe;
     "return","Return to previous screen","Вернуться на предыдущий экран","Alt+Backspace",Safe;
     "next","Next screen","Следующий экран","F4",Safe;
     "containing","Jump to containing worktree","Перейти к содержащему рабочему дереву","Alt+W",Safe;
     "screen.projects","Open Projects","Открыть проекты","Shift+1",Safe;
     "screen.bookmarks","Open Bookmarks","Открыть закладки","Shift+2",Safe;
     "screen.contributions","Open Contributions","Открыть публикации","Shift+3",Safe;
-    "screen.files","Open Files","Открыть файлы","2,Alt+2",Safe;
-    "screen.commit","Open Commit screen","Открыть экран коммита","3,Alt+3",Safe;
-    "screen.log","Open Git Log","Открыть историю Git","4,Alt+4",Safe;
-    "screen.worktrees","Open Worktrees","Открыть рабочие деревья","5,Alt+5",Safe;
-    "screen.branches","Open Branches","Открыть ветки","6,Alt+6",Safe;
-    "screen.tree","Open Project Tree","Открыть дерево проекта","7,Alt+7",Safe;
-    "screen.repos","Open Repositories","Открыть репозитории","8,Alt+8",Safe;
-    "screen.network","Open Network","Открыть сеть","9,Alt+9",Safe;
-    "screen.settings","Open Settings screen","Открыть экран настроек","0,Alt+0",Safe;
     "search","Search Everywhere","Поиск везде","F1,Ctrl+P,Ctrl+Shift+P,DoubleShift",Safe;
     "shortcuts","Keyboard Shortcuts","Сочетания клавиш","?",Safe;
     "settings","Open Settings","Открыть настройки","F9",Safe;
     "zen","Toggle workspace full screen","Переключить полноэкранный режим рабочей области","F11,Ctrl+Shift+Z,Alt+Z,Alt+Shift+Z",Safe;
     "commit","Open Commit or focus message","Открыть коммит или перейти к сообщению","Ctrl+K",Safe;
     "subshell","Launch subshell","Открыть командную оболочку","Ctrl+O",Safe;
+    }
+    rows! {b,SCOPE_WORKTREE_TABS,"core";
+    "subtab.worktrees","Select Worktrees","Выбрать рабочие деревья","Shift+1",Safe;
+    "screen.branches","Open Branches","Открыть ветки","Shift+2",Safe;
     }
     rows! {b,SCOPE_PICKER,"core";
     "picker","Open project picker","Выбрать проект","Ctrl+O",Safe;

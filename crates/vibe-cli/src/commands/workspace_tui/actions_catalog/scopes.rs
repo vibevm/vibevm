@@ -10,6 +10,7 @@ macro_rules! scopes {
 }
 scopes! {
     SCOPE_EVERYWHERE, global, "everywhere", "Everywhere", "Везде";
+    SCOPE_WORKTREE_TABS, global, "everywhere.worktree_tabs", "Worktree tabs", "Вкладки рабочих деревьев";
     SCOPE_PICKER, global, "everywhere.project", "Project screens", "Экраны проектов";
     SCOPE_DIFF, screen, "diff", "Diff viewer", "Просмотр различий";
     SCOPE_FILES, screen, "files", "Files", "Файлы";
@@ -26,6 +27,7 @@ scopes! {
     SCOPE_SOURCE_EDITOR, text_input, "editor.source", "Source Editor", "Редактор кода";
     SCOPE_MARKDOWN_EDITOR, text_input, "editor.markdown", "Markdown Editor", "Редактор Markdown";
     SCOPE_MODALS, screen, "modals", "Dialogs & Modals", "Окна и диалоги";
+    SCOPE_AGENTS, screen, "agents", "Agents", "Агенты";
     SCOPE_PROJECTS, screen, "projects", "Projects", "Проекты";
     SCOPE_BOOKMARKS, screen, "bookmarks", "Bookmarks", "Закладки";
     SCOPE_LOG_BRANCHES, screen, "log.branches", "Log: branches", "История: ветки";
@@ -68,6 +70,7 @@ pub fn scope_for_screen(screen: Screen, edit_mode: Option<ActiveEditorKind>) -> 
         Some(ActiveEditorKind::Source) => SCOPE_SOURCE_EDITOR.id,
         Some(ActiveEditorKind::Markdown) => SCOPE_MARKDOWN_EDITOR.id,
         None => match screen {
+            Screen::Agents => SCOPE_AGENTS.id,
             Screen::Projects => SCOPE_PROJECTS.id,
             Screen::Bookmarks => SCOPE_BOOKMARKS.id,
             Screen::Contribute => SCOPE_CONTRIB.id,

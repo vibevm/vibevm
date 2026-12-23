@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The four **Catppuccin** palettes (PROP-037 §2.2.1 `#palette-tokens`): Mocha,
 //! Macchiato, and Frappé are dark; Latte is the light variant. The hex values
 //! are the canonical Catppuccin colours (`accent`←mauve, `love`←red,
@@ -24,7 +25,7 @@ pub struct Frappe;
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Latte;
 
-const MOCHA: [(Role, Rgb); 17] = [
+const MOCHA: [(Role, Rgb); 18] = [
     (Role::Base, Rgb(30, 30, 46)),       // #1e1e2e
     (Role::Surface0, Rgb(49, 50, 68)),   // #313244
     (Role::Surface1, Rgb(69, 71, 90)),   // #45475a
@@ -33,9 +34,10 @@ const MOCHA: [(Role, Rgb); 17] = [
     (Role::Text, Rgb(205, 214, 244)),    // #cdd6f4
     (Role::Accent, Rgb(203, 166, 247)),  // #cba6f7  (mauve)
     (Role::Love, Rgb(243, 139, 168)),    // #f38ba8  (red)
-    (Role::Gold, Rgb(249, 226, 175)),    // #f9e2af  (yellow)
-    (Role::Foam, Rgb(148, 226, 213)),    // #94e2d5  (teal)
-    (Role::Rose, Rgb(245, 194, 231)),    // #f5c2e7  (pink)
+    (Role::Iris, Rgb(175, 175, 255)),
+    (Role::Gold, Rgb(249, 226, 175)), // #f9e2af  (yellow)
+    (Role::Foam, Rgb(148, 226, 213)), // #94e2d5  (teal)
+    (Role::Rose, Rgb(245, 194, 231)), // #f5c2e7  (pink)
     (Role::Selection, Rgb(203, 166, 247)),
     (Role::Border, Rgb(108, 112, 134)),
     (Role::Paper, Rgb(49, 50, 68)),
@@ -44,7 +46,7 @@ const MOCHA: [(Role, Rgb); 17] = [
     (Role::VibeOrange, Rgb::hex(0xfab387)),
 ];
 
-const MACCHIATO: [(Role, Rgb); 17] = [
+const MACCHIATO: [(Role, Rgb); 18] = [
     (Role::Base, Rgb(36, 39, 58)),       // #24273a
     (Role::Surface0, Rgb(54, 58, 79)),   // #363a4f
     (Role::Surface1, Rgb(73, 77, 100)),  // #494d64
@@ -53,9 +55,10 @@ const MACCHIATO: [(Role, Rgb); 17] = [
     (Role::Text, Rgb(202, 211, 245)),    // #cad3f5
     (Role::Accent, Rgb(198, 160, 246)),  // #c6a0f6
     (Role::Love, Rgb(237, 135, 150)),    // #ed8796
-    (Role::Gold, Rgb(238, 212, 159)),    // #eed49f
-    (Role::Foam, Rgb(139, 213, 202)),    // #8bd5ca
-    (Role::Rose, Rgb(245, 189, 230)),    // #f5bde6
+    (Role::Iris, Rgb(175, 175, 255)),
+    (Role::Gold, Rgb(238, 212, 159)), // #eed49f
+    (Role::Foam, Rgb(139, 213, 202)), // #8bd5ca
+    (Role::Rose, Rgb(245, 189, 230)), // #f5bde6
     (Role::Selection, Rgb(198, 160, 246)),
     (Role::Border, Rgb(110, 115, 141)),
     (Role::Paper, Rgb(54, 58, 79)),
@@ -64,7 +67,7 @@ const MACCHIATO: [(Role, Rgb); 17] = [
     (Role::VibeOrange, Rgb::hex(0xf5a97f)),
 ];
 
-const FRAPPE: [(Role, Rgb); 17] = [
+const FRAPPE: [(Role, Rgb); 18] = [
     (Role::Base, Rgb(48, 52, 70)),       // #303446
     (Role::Surface0, Rgb(65, 69, 89)),   // #414559
     (Role::Surface1, Rgb(81, 87, 109)),  // #51576d
@@ -73,9 +76,10 @@ const FRAPPE: [(Role, Rgb); 17] = [
     (Role::Text, Rgb(198, 208, 245)),    // #c6d0f5
     (Role::Accent, Rgb(202, 158, 230)),  // #ca9ee6
     (Role::Love, Rgb(231, 130, 132)),    // #e78284
-    (Role::Gold, Rgb(229, 200, 144)),    // #e5c890
-    (Role::Foam, Rgb(129, 200, 190)),    // #81c8be
-    (Role::Rose, Rgb(244, 184, 228)),    // #f4b8e4
+    (Role::Iris, Rgb(175, 175, 255)),
+    (Role::Gold, Rgb(229, 200, 144)), // #e5c890
+    (Role::Foam, Rgb(129, 200, 190)), // #81c8be
+    (Role::Rose, Rgb(244, 184, 228)), // #f4b8e4
     (Role::Selection, Rgb(202, 158, 230)),
     (Role::Border, Rgb(115, 121, 148)),
     (Role::Paper, Rgb(65, 69, 89)),
@@ -84,7 +88,7 @@ const FRAPPE: [(Role, Rgb); 17] = [
     (Role::VibeOrange, Rgb::hex(0xef9f76)),
 ];
 
-const LATTE: [(Role, Rgb); 17] = [
+const LATTE: [(Role, Rgb); 18] = [
     (Role::Base, Rgb(239, 241, 245)),     // #eff1f5
     (Role::Surface0, Rgb(204, 208, 218)), // #ccd0da
     (Role::Surface1, Rgb(188, 192, 204)), // #bcc0cc
@@ -93,9 +97,10 @@ const LATTE: [(Role, Rgb); 17] = [
     (Role::Text, Rgb(76, 79, 105)),       // #4c4f69
     (Role::Accent, Rgb(136, 57, 239)),    // #8839ef  (mauve)
     (Role::Love, Rgb(210, 15, 57)),       // #d20f39  (red)
-    (Role::Gold, Rgb(223, 142, 29)),      // #df8e1d  (yellow)
-    (Role::Foam, Rgb(23, 146, 153)),      // #179299  (teal)
-    (Role::Rose, Rgb(234, 118, 203)),     // #ea76cb  (pink)
+    (Role::Iris, Rgb(55, 0, 175)),
+    (Role::Gold, Rgb(223, 142, 29)),  // #df8e1d  (yellow)
+    (Role::Foam, Rgb(23, 146, 153)),  // #179299  (teal)
+    (Role::Rose, Rgb(234, 118, 203)), // #ea76cb  (pink)
     (Role::Selection, Rgb(136, 57, 239)),
     (Role::Border, Rgb(156, 160, 176)),
     (Role::Paper, Rgb(204, 208, 218)),
@@ -106,7 +111,7 @@ const LATTE: [(Role, Rgb); 17] = [
 
 /// Look up a role in a Catppuccin table. Total over `Role`; falls back to the
 /// base rather than panicking (domain logic never unwinds).
-fn lookup(table: &[(Role, Rgb); 17], role: Role) -> Rgb {
+fn lookup(table: &[(Role, Rgb); 18], role: Role) -> Rgb {
     for (r, rgb) in table.iter() {
         if *r == role {
             return *rgb;
@@ -269,6 +274,7 @@ mod tests {
             Role::Accent,
             Role::Love,
             Role::Gold,
+            Role::Iris,
             Role::Foam,
             Role::Rose,
             Role::Selection,

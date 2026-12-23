@@ -9,7 +9,7 @@ impl WorkspaceApp {
     pub(super) fn chrome_height(&self) -> u16 {
         if self.mode == ShellMode::FullScreen {
             0
-        } else if self.active.block() == ScreenBlock::Projects {
+        } else if !self.active.subtabs().is_empty() {
             3
         } else {
             2
@@ -97,7 +97,7 @@ impl WorkspaceApp {
             right = right.saturating_sub(1);
         }
         let free = right.saturating_sub(bar.x);
-        let coord_width = if self.active == Screen::Tree {
+        let coord_width = if self.active == Screen::Tree || !self.return_stack.is_empty() {
             free / 2
         } else {
             free
@@ -114,28 +114,39 @@ impl WorkspaceApp {
             theme.status_value(),
         );
         let mut x = end.saturating_add(1);
-        if self.active == Screen::Tree && x < right {
-            if let Some(origin) = &self.tree_origin {
-                let (screen, key, mods) = match origin {
-                    TreeOrigin::Contribute => (Screen::Contribute, '3', M::SHIFT),
-                    TreeOrigin::Worktrees { .. } => (Screen::Worktrees, '5', M::ALT),
-                };
-                let label = format!(
-                    "{} [{}] {}",
-                    if ascii { "<-" } else { "←" },
-                    screen.key_badge(&self.layout_map),
-                    screen.label(l, false)
+        let origin = self
+            .return_stack
+            .peek()
+            .map(|frame| frame.screen)
+            .or_else(|| {
+                (self.active == Screen::Tree)
+                    .then_some(self.tree_origin.as_ref())
+                    .flatten()
+                    .map(|origin| match origin {
+                        TreeOrigin::Contribute => Screen::Contribute,
+                        TreeOrigin::Worktrees { .. } => Screen::Worktrees,
+                    })
+            });
+        if let Some(screen) = origin {
+            let label = format!("{} {}", if ascii { "<-" } else { "←" }, screen.numbered(l));
+            let width = Span::raw(&label).width() as u16;
+            if width < right.saturating_sub(x) {
+                buf.set_stringn(x, bar.y, label, width as usize, theme.dim());
+                self.mouse.hits.push(
+                    Rect::new(x, bar.y, width, 1),
+                    if screen == Screen::Worktrees
+                        && self.active == Screen::Tree
+                        && matches!(self.tree_origin, Some(TreeOrigin::Worktrees { .. }))
+                    {
+                        HitTarget::Key(KeyCode::Char(screen.digit()), M::ALT)
+                    } else {
+                        HitTarget::Key(KeyCode::Backspace, M::ALT)
+                    },
                 );
-                let width = Span::raw(&label).width() as u16;
-                if width < right - x {
-                    buf.set_stringn(x, bar.y, label, width as usize, theme.dim());
-                    self.mouse.hits.push(
-                        Rect::new(x, bar.y, width, 1),
-                        HitTarget::Key(KeyCode::Char(key), mods),
-                    );
-                    x += width + 1;
-                }
+                x += width + 1;
             }
+        }
+        if self.active == Screen::Tree && x < right {
             if let Some(row) = &self.header_coords.tree_badge {
                 let free = right.saturating_sub(x);
                 if free >= 9 {
@@ -165,37 +176,25 @@ impl WorkspaceApp {
         if bar.height < 2 {
             return;
         }
-        let tabs = [
-            Screen::Projects,
-            Screen::Files,
-            Screen::Commit,
-            Screen::Log,
-            Screen::Worktrees,
-            Screen::Branches,
-            Screen::Tree,
-            Screen::Repos,
-            Screen::Network,
-            Screen::Settings,
-        ];
+        let tabs = Screen::ORDER
+            .into_iter()
+            .filter(|s| s.subtabs().first().is_none_or(|first| first == s));
         let label = |s: Screen, compact| match s {
             Screen::Tree => l.tr("Tree", "Дерево"),
             Screen::Repos => l.tr("Repos", "Репо"),
             _ => s.label(l, compact),
         };
-        let full_width = tabs
-            .iter()
-            .map(|s| Span::raw(label(*s, false)).width() + 4)
-            .sum::<usize>()
-            + 9;
-        let compact = full_width > bar.width as usize;
-        let narrow = tabs
-            .iter()
-            .map(|s| Span::raw(label(*s, true)).width() + 4)
-            .sum::<usize>()
-            + 9
-            > bar.width as usize;
+        let width = |compact| {
+            tabs.clone()
+                .map(|s| Span::raw(label(s, compact)).width() + 4)
+                .sum::<usize>()
+                + 10
+                + usize::from(ascii) * 2
+        };
+        let compact = width(false) > bar.width as usize;
+        let narrow = width(true) > bar.width as usize;
         x = bar.x;
-        let mut block = ScreenBlock::Projects;
+        let mut block = ScreenBlock::Agents;
         for screen in tabs {
             if screen.block() != block {
                 let (end, _) = buf.set_stringn(
@@ -216,21 +215,13 @@ impl WorkspaceApp {
             if x >= bar.right() {
                 break;
             }
-            let active = screen == self.active
-                || screen == Screen::Projects && self.active.block() == ScreenBlock::Projects;
-            let name = [
-                "screen.settings",
-                "cycle",
-                "screen.files",
-                "screen.commit",
-                "screen.log",
-                "screen.worktrees",
-                "screen.branches",
-                "screen.tree",
-                "screen.repos",
-                "screen.network",
-            ][screen.digit().to_digit(10).unwrap() as usize];
-            let (digit, hit) = binding(name, &screen.digit().to_string());
+            let active = screen.digit() == self.active.digit();
+            let name = if screen == Screen::Projects {
+                "cycle".to_owned()
+            } else {
+                format!("screen.{}", actions_catalog::scope_for_screen(screen, None))
+            };
+            let (digit, hit) = binding(&name, &screen.digit().to_string());
             let text = if narrow && !active {
                 digit
             } else {
@@ -260,25 +251,25 @@ impl WorkspaceApp {
                 .saturating_add(if narrow { 1 } else { 2 })
                 .min(bar.right());
         }
-        if bar.height < 3 || self.active.block() != ScreenBlock::Projects {
+        if bar.height < 3 {
             return;
         }
         x = bar.x.saturating_add(2).min(bar.right());
-        for (i, screen) in [Screen::Projects, Screen::Bookmarks, Screen::Contribute]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, &screen) in self.active.subtabs().iter().enumerate() {
             let (badge, hit) = binding(
-                [
-                    "screen.projects",
-                    "screen.bookmarks",
-                    "screen.contributions",
-                ][i],
+                match screen {
+                    Screen::Worktrees => "subtab.worktrees",
+                    Screen::Branches => "screen.branches",
+                    _ => [
+                        "screen.projects",
+                        "screen.bookmarks",
+                        "screen.contributions",
+                    ][i],
+                },
                 &screen.key_badge(&self.layout_map),
             );
             let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
-            let mut style =
-                theme.tab_block(ScreenBlock::Projects.tab_number(), self.active == screen);
+            let mut style = theme.tab_block(screen.block().tab_number(), self.active == screen);
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }
@@ -288,6 +279,11 @@ impl WorkspaceApp {
                 badge
             };
             let text = format!("{} {}", badge, screen.label(l, false));
+            let text = if ascii && self.active == screen {
+                format!("[{text}]")
+            } else {
+                text
+            };
             let (end, _) = buf.set_stringn(
                 x,
                 bar.y + 2,

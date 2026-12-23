@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Rendering tiers + colour projection (PROP-037 §2.2.3 `#rendering-tiers`).
 //!
 //! The TUI degrades through four tiers — **3** truecolour, **2** 256-colour,
@@ -7,8 +8,6 @@
 //! projects it onto the detected tier, so one [`Theme`](super::Theme) is built
 //! and many projections flow from it — never bespoke per-tier rendering in a
 //! component.
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#rendering-tiers");
 
@@ -238,6 +237,13 @@ pub(crate) fn ansi_16(role: Role, is_light: bool) -> Color {
                 Color::Red
             } else {
                 Color::LightYellow
+            }
+        }
+        Role::Iris => {
+            if is_light {
+                Color::Blue
+            } else {
+                Color::LightCyan
             }
         }
         Role::Gold => Color::Yellow,

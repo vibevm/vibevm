@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The semantic colour vocabulary (PROP-037 §2.2.1 `#palette-tokens`).
 //!
 //! Colour reaches a component only through a [`Palette`] — a data-driven
@@ -6,8 +7,6 @@
 //! active palette resolves the role to a value. This is the indirection that
 //! lets one restyle the whole TUI by swapping the palette (PROP-037 §1.4 — the
 //! theme is the TUI's "CSS").
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
@@ -42,6 +41,8 @@ pub enum Role {
     Love,
     /// A warm accent — a badge, a highlight.
     Gold,
+    /// Workspace Agents foreground.
+    Iris,
     /// A cool accent — static load, links.
     Foam,
     /// A soft rose — a secondary badge.

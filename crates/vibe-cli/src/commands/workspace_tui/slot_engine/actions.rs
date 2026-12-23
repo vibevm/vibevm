@@ -104,9 +104,9 @@ macro_rules! catalogue {
 }
 
 catalogue!(
-    (SwitchProjects, "Shift+1", "Projects", "Проекты"),
-    (SwitchBookmarks, "Shift+2", "Bookmarks", "Закладки"),
-    (SwitchContributions, "Shift+3", "Contributions", "Вклад"),
+    (SwitchProjects, "—", "Projects", "Проекты"),
+    (SwitchBookmarks, "—", "Bookmarks", "Закладки"),
+    (SwitchContributions, "—", "Contributions", "Вклад"),
     (Search, "F1 / Shift+Shift", "Search", "Поиск"),
     (Menu, "F2 / F9", "Menu", "Меню"),
     (

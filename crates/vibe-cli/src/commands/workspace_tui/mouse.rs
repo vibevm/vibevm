@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Mouse input uses only the last rendered frame; keyboard handlers own actions.
 
 use super::{AppEvent, Screen, WorkspaceApp};
@@ -310,6 +311,7 @@ fn focus(app: &mut WorkspaceApp, pane: u8) -> bool {
     match app.active {
         Screen::Files
         | Screen::Worktrees
+        | Screen::Agents
         | Screen::Projects
         | Screen::Bookmarks
         | Screen::Commit
@@ -353,6 +355,7 @@ fn select(app: &mut WorkspaceApp, pane: u8, index: usize) -> bool {
     match app.active {
         Screen::Files
         | Screen::Worktrees
+        | Screen::Agents
         | Screen::Projects
         | Screen::Bookmarks
         | Screen::Commit

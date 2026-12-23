@@ -545,6 +545,12 @@ fn handle_input(
                 return Ok(Control::Changed);
             }
             let layout = super::keyboard_modal::resolve_header_screen(app, *key, hint);
+            if layout.is_none()
+                && key.modifiers == KeyModifiers::SHIFT
+                && matches!(key.code, KeyCode::Char('0'..='9'))
+            {
+                return Ok(Control::Changed);
+            }
             let target = app.header_target(layout, action);
             if let Some(target) = target {
                 app.navigate(target, super::NavIntent::Plain);

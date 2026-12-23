@@ -435,57 +435,45 @@ fn draw_hit(
 }
 
 fn target_hint(target: &Target, lang: UiLang) -> String {
+    let open =
+        |screen: Screen, en, ru| format!("Enter: {} {}", lang.tr(en, ru), screen.numbered(lang));
     match target {
-        Target::Worktree { .. } => lang
-            .tr(
-                "Enter: Worktrees · Alt+Enter: project tree",
-                "Enter: рабочие деревья · Alt+Enter: дерево проекта",
-            )
-            .into(),
-        Target::Dir { .. } => lang
-            .tr(
-                "Enter: Files · Alt+Enter: Vibe project",
-                "Enter: файлы · Alt+Enter: проект Vibe",
-            )
-            .into(),
-        Target::Package { .. } => lang
-            .tr(
-                "Enter: open Package Card in [4] Repositories",
-                "Enter: открыть карточку пакета в [4] Репозитории",
-            )
-            .to_owned(),
-        Target::Repo { .. } => lang
-            .tr(
-                "Enter: select repository in [4] Repositories",
-                "Enter: выбрать репозиторий в [4] Репозитории",
-            )
-            .to_owned(),
-        Target::Telegram { .. } | Target::Torrent { .. } => lang
-            .tr(
-                "Enter: open target in [5] Network",
-                "Enter: открыть в [5] Сеть",
-            )
-            .to_owned(),
-        Target::Contrib { .. } => lang
-            .tr(
-                "Enter: open in [6] Contribute",
-                "Enter: открыть в [6] Контрибьютор",
-            )
-            .to_owned(),
+        Target::Worktree { .. } => format!(
+            "Enter: {} · Alt+Enter: {}",
+            Screen::Worktrees.numbered(lang),
+            Screen::Tree.numbered(lang)
+        ),
+        Target::Dir { .. } => format!(
+            "Enter: {} · Alt+Enter: {}",
+            Screen::Files.numbered(lang),
+            lang.tr("Vibe project", "проект Vibe")
+        ),
+        Target::Package { .. } => open(
+            Screen::Repos,
+            "open Package Card in",
+            "открыть карточку пакета в",
+        ),
+        Target::Repo { .. } => open(
+            Screen::Repos,
+            "select repository in",
+            "выбрать репозиторий в",
+        ),
+        Target::Telegram { .. } | Target::Torrent { .. } => {
+            open(Screen::Network, "open target in", "открыть в")
+        }
+        Target::Contrib { .. } => open(Screen::Contribute, "open in", "открыть в"),
         Target::Setting { page, key } => format!(
-            "{} {}{}",
-            lang.tr("Enter: jump to setting", "Enter: перейти к настройке"),
-            page,
+            "{} · {page}{}",
+            open(
+                Screen::Settings,
+                "jump to setting in",
+                "перейти к настройке в"
+            ),
             key.as_ref()
                 .map(|key| format!(" · {key}"))
                 .unwrap_or_default()
         ),
-        Target::Tree(_) => lang
-            .tr(
-                "Enter: select node in [1] Project Tree",
-                "Enter: выбрать узел в [1] Дерево проекта",
-            )
-            .to_owned(),
+        Target::Tree(_) => open(Screen::Tree, "select node in", "выбрать узел в"),
         Target::Action(_) => lang
             .tr("Enter: run action", "Enter: выполнить действие")
             .to_owned(),

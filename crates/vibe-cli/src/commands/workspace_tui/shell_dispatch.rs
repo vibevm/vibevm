@@ -37,7 +37,7 @@ pub(super) fn draw_active_screen(
             app.log.draw(content, buf, theme, app.lang);
             app.log.comparison.draw(content, buf, theme, app.lang);
         }
-        Screen::Projects | Screen::Bookmarks => {
+        Screen::Agents | Screen::Projects | Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
         Screen::Branches => {
@@ -274,7 +274,7 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
         Screen::Commit => app.commit.captures(),
         Screen::Log => app.log.captures(),
-        Screen::Projects | Screen::Bookmarks => false,
+        Screen::Agents | Screen::Projects | Screen::Bookmarks => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
         Screen::Branches => app.branches.captures(),
         Screen::Files => app.files.captures(),

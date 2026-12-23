@@ -151,6 +151,7 @@ impl WorkspaceActionBundle {
                     | "editor.markdown"
                     | "editor.shell"
                     | "everywhere"
+                    | "everywhere.worktree_tabs"
                     | "everywhere.project"
                     | "tree"
                     | "settings"
@@ -260,11 +261,11 @@ impl WorkspaceActionBundle {
                 "In editors Alt+W opens View",
                 "В редакторах Alt+W открывает вкладку «Вид»",
             ),
-            ("core", "screen.log" | "screen.worktrees" | "screen.branches") => (
+            ("core", "screen.log" | "screen.worktrees" | "screen.tree") => (
                 "In Markdown Alt+4–6 apply heading levels",
                 "В Markdown Alt+4–6 задают уровни заголовков",
             ),
-            ("core", "screen.repos") => (
+            ("core", "screen.network") => (
                 "In editors Alt+8 toggles formatting marks",
                 "В редакторах Alt+8 переключает знаки форматирования",
             ),

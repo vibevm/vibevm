@@ -149,6 +149,9 @@ pub(super) fn evaluate(ctx: &Ctx, scope: &str, addr: &ActionAddr, cap: Capabilit
     }
     if scope.starts_with("everywhere") {
         match id {
+            "subtab.worktrees" if c.screen.digit() != Screen::Worktrees.digit() => {
+                return disabled("Open Worktrees first", "Сначала откройте рабочие деревья");
+            }
             "search" if c.screen == Screen::Settings && c.dirty_settings => {
                 return disabled(
                     "Save or reset settings first",
