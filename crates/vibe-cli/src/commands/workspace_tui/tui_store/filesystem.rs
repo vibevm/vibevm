@@ -118,8 +118,11 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // The pinned capability prevents ancestor-swap redirection. Safefs rejects
     // unsafe final occupants, syncs its owned sibling stage, then renames and
     // reports directory durability. A restrictive file mode is explicit here.
+    // Non-secret TUI preferences use restrictive 0600 on Unix and ordinary
+    // inherited permissions on Windows; exact Unix mode requests remain strict in safefs.
+    let mode = if cfg!(unix) { Some(0o600) } else { None };
     project
-        .write_atomic_durable_in_with_mode(&directory, name, bytes, Some(0o600))
+        .write_atomic_durable_in_with_mode(&directory, name, bytes, mode)
         .map(|_| ())
         .map_err(|error| io_error(error.into_report()))
 }
