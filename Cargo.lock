@@ -6947,6 +6947,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibe-agents-stand"
+version = "1.0.16"
+dependencies = [
+ "core-ai-native-specmark",
+ "getrandom 0.3.4",
+ "nix 0.30.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.18",
+ "vibe-agents",
+]
+
+[[package]]
 name = "vibe-app"
 version = "1.0.16"
 dependencies = [
