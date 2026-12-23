@@ -1,0 +1,279 @@
+#![deny(unsafe_code)]
+//! Workspace tab content. The shell owns status snapshots, persistence and handoff.
+#![allow(dead_code)]
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+mod filter;
+mod rail;
+mod sets_ui;
+mod stage;
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::theme::{Role, Theme, Tier},
+};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
+use ratatui_crossterm::crossterm::event::{
+    KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
+};
+use std::collections::BTreeMap;
+use vibe_agents::{sets::*, *};
+#[derive(Default)]
+pub struct CardInfo {
+    pub name: String,
+    pub repo: String,
+    pub branch: String,
+    pub status: String,
+    pub pr: String,
+    pub changes: String,
+    pub extra: String,
+}
+#[derive(Default)]
+pub struct Pult {
+    pub sets: SetStore,
+    pub view: View,
+    pub info: BTreeMap<SetMember, CardInfo>,
+    pub query: String,
+    pub now_ms: u64,
+    search: bool,
+    finished: bool,
+    selection: Option<SetMember>,
+    cursor: usize,
+    manager: Option<sets_ui::Manager>,
+}
+#[derive(Debug, PartialEq)]
+pub enum PultAction {
+    None,
+    Unhandled,
+    EnterForeground(AgentId),
+    Checked(AgentId),
+    SetsChanged,
+    ViewChanged,
+}
+struct Paint<'a> {
+    buf: &'a mut Buffer,
+    theme: &'a Theme,
+    lang: UiLang,
+    ascii: bool,
+}
+impl Paint<'_> {
+    fn tr<'a>(&self, en: &'a str, ru: &'a str) -> &'a str {
+        self.lang.tr(en, ru)
+    }
+    fn glyph<'a>(&self, ascii: &'a str, rich: &'a str) -> &'a str {
+        if self.ascii { ascii } else { rich }
+    }
+    fn style(&self, r: Role) -> Style {
+        self.theme.text().fg(self.theme.color(r))
+    }
+    fn line(&mut self, a: Rect, y: usize, text: impl AsRef<str>, style: Style) {
+        if y >= a.height as usize || a.width == 0 {
+            return;
+        }
+        let text = text.as_ref();
+        let clean: String = text
+            .chars()
+            .map(|c| {
+                if c.is_control() {
+                    ' '
+                } else if self.ascii && !c.is_ascii() {
+                    match c {
+                        '·' | '─' | '—' => '-',
+                        '★' => '*',
+                        '▲' => '^',
+                        '│' | '▌' => '|',
+                        '→' => '>',
+                        _ => '?',
+                    }
+                } else {
+                    c
+                }
+            })
+            .collect();
+        self.buf
+            .set_stringn(a.x, a.y + y as u16, clean, a.width as usize, style);
+    }
+    fn clear(&mut self, a: Rect) {
+        for y in 0..a.height {
+            self.line(
+                a,
+                y as usize,
+                " ".repeat(a.width as usize),
+                self.theme.panel(),
+            )
+        }
+    }
+}
+impl Pult {
+    pub fn select(&mut self, m: SetMember) {
+        self.selection = Some(m);
+        self.cursor = 0;
+    }
+    pub fn selected(&self) -> Option<&SetMember> {
+        self.selection.as_ref()
+    }
+    pub fn captures(&self) -> bool {
+        self.search || self.manager.is_some()
+    }
+    fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
+        let matches = filter::matches(&self.query, rows, &self.info);
+        self.sets
+            .resolve_visible_groups(&self.view, rows, |m| matches(m))
+    }
+    fn sync(&mut self, rows: &[AgentStatusRecord]) -> Vec<SetMember> {
+        let v = self.project(rows);
+        let items: Vec<_> = v
+            .bands
+            .iter()
+            .filter(|b| !b.set.collapsed)
+            .flat_map(|b| b.rows.iter())
+            .chain(
+                v.groups
+                    .iter()
+                    .filter(|(g, _)| {
+                        **g != RailGroup::Finished || self.finished || !self.query.is_empty()
+                    })
+                    .flat_map(|(_, m)| m),
+            )
+            .cloned()
+            .collect();
+        if self.selection.as_ref() != items.get(self.cursor) {
+            self.cursor = self
+                .selection
+                .as_ref()
+                .and_then(|m| items.iter().position(|x| x == m))
+                .unwrap_or(0)
+        }
+        self.selection = items.get(self.cursor).cloned();
+        items
+    }
+    pub fn render(
+        &mut self,
+        buf: &mut Buffer,
+        area: Rect,
+        theme: &Theme,
+        lang: UiLang,
+        rows: &[AgentStatusRecord],
+    ) {
+        let ascii = theme.tier() == Tier::T0;
+        let mut p = Paint {
+            buf,
+            theme,
+            ascii,
+            lang: if ascii { UiLang::En } else { lang },
+        };
+        let a = area.intersection(p.buf.area);
+        if a.is_empty() {
+            return;
+        }
+        p.clear(a);
+        self.sync(rows);
+        let wide = a.width >= 100;
+        let w = a.width.min(if wide { 35 } else { 30 });
+        let left = Rect::new(a.x, a.y, w, a.height);
+        let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
+        rail::draw(self, &mut p, left, rows, wide);
+        stage::draw(self, &mut p, right, rows);
+        if let Some(m) = &self.manager {
+            m.draw(self, &mut p, a)
+        }
+    }
+    fn cycle(&mut self, back: bool) {
+        let sets = self.sets.sets();
+        let i = sets
+            .iter()
+            .position(|s| self.view == View::OnlySet(s.id.clone()))
+            .map_or(0, |i| i + 1);
+        let n = sets.len() + 1;
+        let i = (i + if back { n - 1 } else { 1 }) % n;
+        self.view = if i == 0 {
+            View::All
+        } else {
+            View::OnlySet(sets[i - 1].id.clone())
+        };
+        self.selection = None;
+        self.cursor = 0;
+    }
+    pub fn key(&mut self, k: KeyEvent, rows: &[AgentStatusRecord]) -> PultAction {
+        use PultAction as A;
+        if k.kind == KeyEventKind::Release {
+            return A::None;
+        }
+        if k.modifiers.contains(M::CONTROL) && k.code == K::Char('k') {
+            return A::Unhandled;
+        }
+        if let Some(mut m) = self.manager.take() {
+            let (keep, action) = m.key(self, k);
+            if keep {
+                self.manager = Some(m)
+            }
+            return action;
+        }
+        if self.search {
+            match k.code {
+                K::Esc => {
+                    self.search = false;
+                    self.query.clear()
+                }
+                K::Enter => self.search = false,
+                K::Tab => filter::complete(&mut self.query, &self.info),
+                K::Backspace => {
+                    self.query.pop();
+                }
+                K::Char(c) => self.query.push(c),
+                _ => {}
+            }
+            self.sync(rows);
+            return A::None;
+        }
+        let items = self.sync(rows);
+        match k.code {
+            K::Esc => self.query.clear(),
+            K::Char('/') => self.search = true,
+            K::Char('[' | ']') | K::Tab => {
+                self.cycle(k.code == K::Char('['));
+                return A::ViewChanged;
+            }
+            K::Char('a') if self.view != View::All => {
+                self.view = View::All;
+                self.query.clear();
+                return A::ViewChanged;
+            }
+            K::Char('f') => self.finished = !self.finished,
+            K::Char('s') | K::F(10) if k.code == K::Char('s') || k.modifiers.contains(M::SHIFT) => {
+                self.manager = Some(sets_ui::Manager::new(self))
+            }
+            K::Char('*') => {
+                let id = match &self.view {
+                    View::All => PINNED.to_string(),
+                    View::OnlySet(id) => id.clone(),
+                };
+                return sets_ui::toggle(self, &id);
+            }
+            K::Up | K::Down | K::Home | K::End => {
+                let last = items.len().saturating_sub(1);
+                self.cursor = match k.code {
+                    K::Home => 0,
+                    K::End => last,
+                    K::Up => self.cursor.saturating_sub(1),
+                    _ => (self.cursor + 1).min(last),
+                };
+                self.selection = items.get(self.cursor).cloned()
+            }
+            K::Enter | K::Char('п' | 'П' | 'p') => {
+                if let Some(SetMember::Agent(m)) = &self.selection {
+                    let id = AgentId(m.id.clone());
+                    return if k.code == K::Enter {
+                        A::EnterForeground(id)
+                    } else {
+                        A::Checked(id)
+                    };
+                }
+            }
+            _ => return A::Unhandled,
+        }
+        A::None
+    }
+}

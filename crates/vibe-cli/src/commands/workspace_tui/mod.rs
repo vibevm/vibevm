@@ -4,6 +4,7 @@ pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
 pub(crate) mod agents_inbox;
 pub(crate) mod agents_nav;
+pub(crate) mod agents_pult;
 pub(crate) mod agents_search;
 pub(crate) mod branch_tree;
 mod branches;
