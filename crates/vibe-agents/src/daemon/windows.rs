@@ -1,0 +1,244 @@
+#![deny(unsafe_code)]
+use super::Session;
+use crate::term::Terminal;
+use std::{
+    io::{self, Read, Write},
+    os::windows::{
+        ffi::OsStrExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
+    path::Path,
+    ptr::{null, null_mut},
+    sync::{Arc, Mutex},
+    thread::{self, JoinHandle},
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    System::{Console::*, JobObjects::*, Threading::*},
+};
+fn check(ok: i32) -> io::Result<()> {
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+fn dims(c: u16, r: u16) -> io::Result<COORD> {
+    if !(2..=4096).contains(&c) || !(1..=4096).contains(&r) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(COORD {
+        X: c as i16,
+        Y: r as i16,
+    })
+}
+struct Console(HPCON);
+impl Drop for Console {
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: close the unique pseudoconsole while its drain thread is live"
+    )]
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        unsafe { ClosePseudoConsole(self.0) }
+    }
+}
+pub struct Pty {
+    process: OwnedHandle,
+    job: Option<OwnedHandle>,
+    console: Option<Console>,
+    input: std::io::PipeWriter,
+    reader: Option<JoinHandle<io::Result<()>>>,
+    terminal: Arc<Mutex<Terminal>>,
+}
+impl Pty {
+    /// Absolute native executable and an already quoted Windows command line including argv[0].
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
+    )]
+    #[allow(unsafe_code)]
+    pub fn spawn(exe: &Path, line: &str, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+        if !exe.is_absolute()
+            || !exe
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+            || line.contains('\0')
+            || exe.as_os_str().encode_wide().any(|u| u == 0)
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let app: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
+        let mut command: Vec<_> = line.encode_utf16().chain([0]).collect();
+        let (read, input) = io::pipe()?;
+        let (mut output, write) = io::pipe()?;
+        let mut handle = 0;
+        // SAFETY: handles remain owned until each call returns. Attribute storage is pointer-aligned and outlives startup.
+        unsafe {
+            let hr = CreatePseudoConsole(
+                dims(cols, rows)?,
+                read.as_raw_handle(),
+                write.as_raw_handle(),
+                0,
+                &mut handle,
+            );
+            if hr < 0 {
+                return Err(io::Error::from_raw_os_error(hr));
+            }
+        }
+        let console = Console(handle);
+        drop(read);
+        drop(write);
+        let terminal = Arc::new(Mutex::new(Terminal::new(cols.into(), rows.into(), limit)));
+        let screen = terminal.clone();
+        let mut reply = input.try_clone()?;
+        let reader = thread::Builder::new().spawn(move || {
+            let mut buf = [0; 8192];
+            loop {
+                let n = output.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                let bytes = screen
+                    .lock()
+                    .map_err(|_| io::ErrorKind::Other)?
+                    .feed(&buf[..n]);
+                if !bytes.is_empty() {
+                    let _ = reply.write_all(&bytes);
+                }
+            }
+            Ok(())
+        })?;
+        unsafe {
+            let raw = CreateJobObjectW(null(), null());
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let job = OwnedHandle::from_raw_handle(raw);
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            check(SetInformationJobObject(
+                raw,
+                JobObjectExtendedLimitInformation,
+                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                size_of_val(&limits) as u32,
+            ))?;
+            let mut bytes = 0;
+            InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut bytes);
+            let mut buf = vec![0usize; bytes.div_ceil(size_of::<usize>())];
+            let attrs = buf.as_mut_ptr().cast();
+            check(InitializeProcThreadAttributeList(attrs, 1, 0, &mut bytes))?;
+            let mut startup = STARTUPINFOEXW::default();
+            startup.StartupInfo.cb = size_of_val(&startup) as u32;
+            startup.lpAttributeList = attrs;
+            let mut pi = PROCESS_INFORMATION::default();
+            let result = check(UpdateProcThreadAttribute(
+                attrs,
+                0,
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
+                handle as *const _,
+                size_of::<HPCON>(),
+                null_mut(),
+                null(),
+            ))
+            .and_then(|_| {
+                check(CreateProcessW(
+                    app.as_ptr(),
+                    command.as_mut_ptr(),
+                    null(),
+                    null(),
+                    0,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+                    null(),
+                    null(),
+                    &startup.StartupInfo,
+                    &mut pi,
+                ))
+            });
+            DeleteProcThreadAttributeList(attrs);
+            result?;
+            let process = OwnedHandle::from_raw_handle(pi.hProcess);
+            let _thread = OwnedHandle::from_raw_handle(pi.hThread);
+            if AssignProcessToJobObject(raw, pi.hProcess) == 0
+                || ResumeThread(pi.hThread) == u32::MAX
+            {
+                let e = io::Error::last_os_error();
+                TerminateProcess(pi.hProcess, 1);
+                return Err(e);
+            }
+            Ok(Self {
+                process,
+                job: Some(job),
+                console: Some(console),
+                reader: Some(reader),
+                input,
+                terminal,
+            })
+        }
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: observe the owned process handle independently of pipe EOF"
+    )]
+    #[allow(unsafe_code)]
+    fn status(&self, timeout: u32) -> io::Result<Option<u32>> {
+        let p = self.process.as_raw_handle();
+        unsafe {
+            match WaitForSingleObject(p, timeout) {
+                WAIT_OBJECT_0 => {
+                    let mut code = 0;
+                    check(GetExitCodeProcess(p, &mut code))?;
+                    Ok(Some(code))
+                }
+                WAIT_TIMEOUT => Ok(None),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
+    }
+    pub fn wait(&mut self) -> io::Result<u32> {
+        let code = self.status(INFINITE)?.ok_or(io::ErrorKind::TimedOut)?;
+        self.finish()?;
+        Ok(code)
+    }
+    fn finish(&mut self) -> io::Result<()> {
+        drop(self.job.take());
+        drop(self.console.take());
+        if let Some(reader) = self.reader.take() {
+            reader.join().map_err(|_| io::ErrorKind::Other)??
+        }
+        Ok(())
+    }
+}
+impl Drop for Pty {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
+}
+impl Session for Pty {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.input.write(data)
+    }
+    fn exited(&mut self) -> io::Result<bool> {
+        Ok(self.status(0)?.is_some())
+    }
+    fn screen(&self) -> Arc<Mutex<Terminal>> {
+        self.terminal.clone()
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: resize the exclusively borrowed pseudoconsole"
+    )]
+    #[allow(unsafe_code)]
+    fn resize(&mut self, c: u16, r: u16) -> io::Result<()> {
+        let console = self.console.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
+        let hr = unsafe { ResizePseudoConsole(console.0, dims(c, r)?) };
+        if hr < 0 {
+            return Err(io::Error::from_raw_os_error(hr));
+        }
+        self.terminal
+            .lock()
+            .map_err(|_| io::ErrorKind::Other)?
+            .resize(c.into(), r.into(), true);
+        Ok(())
+    }
+}

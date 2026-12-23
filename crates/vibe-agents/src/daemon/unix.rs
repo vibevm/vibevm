@@ -1,0 +1,241 @@
+#![deny(unsafe_code)]
+use super::Session;
+use crate::term::Terminal;
+use nix::{
+    fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
+    libc,
+    pty::{Winsize, openpty},
+    sys::signal::{Signal, killpg},
+    unistd::{Pid, tcgetpgrp},
+};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    os::{fd::AsRawFd, unix::process::CommandExt},
+    process::{Child, Command, ExitStatus},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+fn size(cols: u16, rows: u16) -> io::Result<Winsize> {
+    if !(2..=4096).contains(&cols) || !(1..=4096).contains(&rows) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(Winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    })
+}
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: establish a controlling terminal using only async signal safe calls before exec"
+)]
+#[allow(unsafe_code)]
+fn session(cmd: &mut Command) {
+    // SAFETY: fd zero is the duplicated slave. No locks, allocations or borrowed state in child.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: set terminal dimensions through a live master descriptor"
+)]
+#[allow(unsafe_code)]
+fn resize(file: &File, w: Winsize) -> io::Result<()> {
+    // SAFETY: ioctl borrows the initialized dimensions only for this call.
+    if unsafe { libc::ioctl(file.as_raw_fd(), libc::TIOCSWINSZ, &w) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+pub struct Pty {
+    master: File,
+    child: Child,
+    pub terminal: Arc<Mutex<Terminal>>,
+    done: Arc<AtomicBool>,
+    reader: Option<JoinHandle<io::Result<()>>>,
+}
+impl Pty {
+    pub fn spawn(mut cmd: Command, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+        let pair = openpty(Some(&size(cols, rows)?), None)?;
+        for fd in [&pair.master, &pair.slave] {
+            fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
+        }
+        fcntl(&pair.master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+        let master = File::from(pair.master);
+        let mut stream = master.try_clone()?;
+        cmd.stdin(pair.slave.try_clone()?)
+            .stdout(pair.slave.try_clone()?)
+            .stderr(pair.slave);
+        session(&mut cmd);
+        let mut child = cmd.spawn()?;
+        drop(cmd);
+        let terminal = Arc::new(Mutex::new(Terminal::new(cols.into(), rows.into(), limit)));
+        let grid = terminal.clone();
+        let done = Arc::new(AtomicBool::new(false));
+        let closing = done.clone();
+        let reader = thread::Builder::new().spawn(move || {
+            let mut buf = [0; 8192];
+            let mut drain = None;
+            let mut idle = Instant::now();
+            let mut pending = Vec::new();
+            loop {
+                if closing.load(Ordering::Acquire)
+                    && (drain.get_or_insert_with(Instant::now).elapsed()
+                        >= Duration::from_millis(500)
+                        || idle.elapsed() >= Duration::from_millis(50))
+                {
+                    break;
+                }
+                let mut progress = false;
+                match stream.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        idle = Instant::now();
+                        progress = true;
+                        pending.extend(
+                            grid.lock()
+                                .map_err(|_| io::ErrorKind::Other)?
+                                .feed(&buf[..n]),
+                        );
+                        if pending.len() > 1048576 {
+                            return Err(io::ErrorKind::OutOfMemory.into());
+                        }
+                    }
+                    Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                        ) =>
+                    {
+                        ()
+                    }
+                    Err(e) => return Err(e),
+                }
+                if !pending.is_empty() {
+                    match stream.write(&pending) {
+                        Ok(n) => {
+                            pending.drain(..n);
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                        Err(e) => return Err(e),
+                    }
+                }
+                if !progress {
+                    thread::sleep(Duration::from_micros(250))
+                }
+            }
+            Ok(())
+        });
+        match reader {
+            Ok(reader) => Ok(Self {
+                master,
+                child,
+                terminal,
+                done,
+                reader: Some(reader),
+            }),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(e)
+            }
+        }
+    }
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+    pub fn wait(&mut self) -> io::Result<ExitStatus> {
+        let status = self.child.wait()?;
+        self.done.store(true, Ordering::Release);
+        if let Some(reader) = self.reader.take() {
+            reader.join().map_err(|_| io::ErrorKind::Other)??
+        }
+        Ok(status)
+    }
+    pub fn foreground(&self) -> io::Result<Option<String>> {
+        let group = tcgetpgrp(&self.master)?.as_raw();
+        if group < 1 {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if group as u32 == self.pid() {
+            return Ok(None);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let name = std::fs::read_to_string(format!("/proc/{group}/comm"))?;
+            Ok(Some(
+                name.trim().chars().filter(|c| !c.is_control()).collect(),
+            ))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(Some(format!("PID {group}")))
+        }
+    }
+    pub fn stop(&mut self) -> io::Result<ExitStatus> {
+        if self.child.try_wait()?.is_none() {
+            let group = Pid::from_raw(self.pid() as i32);
+            let _ = killpg(group, Signal::SIGHUP);
+            let start = Instant::now();
+            while self.child.try_wait()?.is_none() {
+                if start.elapsed() >= Duration::from_millis(300) {
+                    killpg(group, Signal::SIGKILL)?;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5))
+            }
+        }
+        self.wait()
+    }
+}
+impl Session for Pty {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.master.write(data)
+    }
+    fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+        let mut grid = self.terminal.lock().map_err(|_| io::ErrorKind::Other)?;
+        resize(&self.master, size(cols, rows)?)?;
+        grid.resize(cols.into(), rows.into(), false);
+        Ok(())
+    }
+    fn exited(&mut self) -> io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+    fn screen(&self) -> Arc<Mutex<Terminal>> {
+        self.terminal.clone()
+    }
+}
+impl Drop for Pty {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+#[test]
+fn live_pty() {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear().env("PATH","/bin:/usr/bin").args(["-c",r#"stty raw -echo min 0 time 15; printf '\033[6n'; got=$(dd bs=6 count=1 2>/dev/null); test "$got" = "$(printf '\033[1;1R')" || exit 1; stty size; exit 17"#]);
+    let mut p = Pty::spawn(cmd, 80, 24, 100).unwrap();
+    p.resize(99, 31).unwrap();
+    assert_eq!(p.wait().unwrap().code(), Some(17));
+    assert!(
+        p.terminal
+            .lock()
+            .unwrap()
+            .grid()
+            .clean_copy()
+            .contains("31 99")
+    )
+}
