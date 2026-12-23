@@ -18,7 +18,18 @@ pub trait Session: Send {
     fn exited(&mut self) -> io::Result<bool>;
     fn screen(&self) -> Arc<Mutex<Terminal>>;
 }
+#[cfg(unix)]
+pub mod endpoint;
+#[cfg(unix)]
+pub mod launch;
+pub mod observe;
+pub mod record;
+#[cfg(unix)]
+pub mod runtime;
+#[cfg(all(test, unix))]
+mod runtime_tests;
 pub mod shell;
+pub mod transport;
 #[cfg(unix)]
 pub mod unix;
 #[cfg(windows)]

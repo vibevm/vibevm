@@ -61,13 +61,24 @@ fn resize(file: &File, w: Winsize) -> io::Result<()> {
 }
 pub struct Pty {
     master: File,
+    sink: Option<super::record::Sink>,
     child: Child,
     pub terminal: Arc<Mutex<Terminal>>,
     done: Arc<AtomicBool>,
     reader: Option<JoinHandle<io::Result<()>>>,
 }
 impl Pty {
-    pub fn spawn(mut cmd: Command, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+    pub fn spawn(cmd: Command, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
+        Self::recorded(cmd, cols, rows, limit, None)
+    }
+    pub fn recorded(
+        mut cmd: Command,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        sink: Option<super::record::Sink>,
+    ) -> io::Result<Self> {
+        let output = sink.clone();
         let pair = openpty(Some(&size(cols, rows)?), None)?;
         for fd in [&pair.master, &pair.slave] {
             fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
@@ -104,11 +115,11 @@ impl Pty {
                     Ok(n) => {
                         idle = Instant::now();
                         progress = true;
-                        pending.extend(
-                            grid.lock()
-                                .map_err(|_| io::ErrorKind::Other)?
-                                .feed(&buf[..n]),
-                        );
+                        let mut t = grid.lock().map_err(|_| io::ErrorKind::Other)?;
+                        pending.extend(t.feed(&buf[..n]));
+                        if let Some(log) = &output {
+                            log.submit(super::history::Frame::Output(buf[..n].to_vec()))
+                        }
                         if pending.len() > 1048576 {
                             return Err(io::ErrorKind::OutOfMemory.into());
                         }
@@ -142,6 +153,7 @@ impl Pty {
         match reader {
             Ok(reader) => Ok(Self {
                 master,
+                sink,
                 child,
                 terminal,
                 done,
@@ -170,19 +182,13 @@ impl Pty {
         if group < 1 {
             return Err(io::ErrorKind::NotFound.into());
         }
-        if group as u32 == self.pid() {
-            return Ok(None);
-        }
         #[cfg(target_os = "linux")]
         {
-            let name = std::fs::read_to_string(format!("/proc/{group}/comm"))?;
-            Ok(Some(
-                name.trim().chars().filter(|c| !c.is_control()).collect(),
-            ))
+            super::observe::Table::capture()?.work(self.pid())
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Ok(Some(format!("PID {group}")))
+            Ok((group as u32 != self.pid()).then(|| format!("PID {group}")))
         }
     }
     pub fn stop(&mut self) -> io::Result<ExitStatus> {
@@ -212,6 +218,9 @@ impl Session for Pty {
         let mut grid = self.terminal.lock().map_err(|_| io::ErrorKind::Other)?;
         resize(&self.master, size(cols, rows)?)?;
         grid.resize(cols.into(), rows.into(), false);
+        if let Some(log) = &self.sink {
+            log.submit(super::history::Frame::Resize(cols, rows))
+        }
         Ok(())
     }
     fn exited(&mut self) -> io::Result<bool> {

@@ -18,8 +18,8 @@ mod service;
 pub use service::AgentsService;
 
 pub mod catalog;
+pub mod daemon;
 pub mod sets;
 
 pub mod state_api;
 pub mod term;
-pub mod daemon;
