@@ -1,0 +1,5 @@
+<proposal id="PROP-A15">
+<section id="tree">Each client owns a binary split tree, slots keyed by host and session, focus, zoom layers and recency. Focus, Pair, Main and Grid compile to the same representation as custom trees. Clamp fractions to 0.1–0.9 and reserve 40 columns and 8 rows per leaf. Below minimum size show the focused leaf without changing stored ratios. Offer nine cells only at 180 by 48 or larger.</section>
+<section id="history">Removing an occupant never terminates it. Retain thirty reversible edits locally, independent of host session lifetime. Refresh status when restoring a slot. Only explicit stop can retire automatic resume. Confirm against a frozen identity and recheck eligibility.</section>
+<section id="keys">Resolve scoped commands before global back and cache only when occupied or selecting respectively. Recent sessions include all live hosts regardless of set visibility.</section>
+</proposal>
