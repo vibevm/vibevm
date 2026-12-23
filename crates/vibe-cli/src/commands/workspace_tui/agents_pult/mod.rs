@@ -2,7 +2,9 @@
 //! Workspace tab content. The shell owns status snapshots, persistence and handoff.
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+pub mod consent_modal;
 mod filter;
+pub mod new_dialog;
 mod rail;
 mod sets_ui;
 mod stage;
@@ -41,12 +43,16 @@ pub struct Pult {
     finished: bool,
     selection: Option<SetMember>,
     cursor: usize,
+    pub new_dialog: Option<new_dialog::NewDialog>,
+    pub consent: Option<consent_modal::ConsentModal>,
     manager: Option<sets_ui::Manager>,
 }
 #[derive(Debug, PartialEq)]
 pub enum PultAction {
     None,
     Unhandled,
+    CopyCommand(String),
+    Launch { args: Vec<String>, enter: bool },
     EnterForeground(AgentId),
     Checked(AgentId),
     SetsChanged,
@@ -115,7 +121,7 @@ impl Pult {
         self.selection.as_ref()
     }
     pub fn captures(&self) -> bool {
-        self.search || self.manager.is_some()
+        self.search || self.manager.is_some() || self.new_dialog.is_some() || self.consent.is_some()
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
         let matches = filter::matches(&self.query, rows, &self.info);
@@ -176,6 +182,12 @@ impl Pult {
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         rail::draw(self, &mut p, left, rows, wide);
         stage::draw(self, &mut p, right, rows);
+        if let Some(d) = &self.new_dialog {
+            d.draw(&mut p, a)
+        }
+        if let Some(c) = &self.consent {
+            c.draw(&mut p, a)
+        }
         if let Some(m) = &self.manager {
             m.draw(self, &mut p, a)
         }
@@ -210,6 +222,23 @@ impl Pult {
                 self.manager = Some(m)
             }
             return action;
+        }
+        if let Some(c) = &mut self.consent {
+            if !c.key(k) {
+                self.consent = None
+            }
+            return A::None;
+        }
+        if let Some(d) = &mut self.new_dialog {
+            let (keep, action) = d.key(k);
+            if !keep {
+                self.new_dialog = None
+            }
+            return action;
+        }
+        if k.code == K::F(2) {
+            self.new_dialog = Some(Default::default());
+            return A::None;
         }
         if self.search {
             match k.code {

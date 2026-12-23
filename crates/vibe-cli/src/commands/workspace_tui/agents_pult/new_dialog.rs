@@ -1,0 +1,292 @@
+#![deny(unsafe_code)]
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#launch");
+use super::*;
+const MODES: [&str; 5] = ["ask", "accept-edits", "auto", "full-access", "default"];
+const SOURCES: [&str; 5] = ["New branch", "Branch", "PR/MR", "From task", "This tree"];
+const RU: [&str; 5] = ["Новая ветка", "Ветка", "PR/MR", "Из задачи", "Это дерево"];
+#[derive(Default)]
+pub struct NewDialog {
+    pub task: String,
+    pub from: String,
+    pub branch: String,
+    pub tree: String,
+    pub model: String,
+    pub effort: String,
+    pub preflight: BTreeMap<Tier1Agent, Preflight>,
+    provider: usize,
+    source: usize,
+    mode: usize,
+    field: usize,
+}
+pub struct Preflight {
+    pub model_flag: bool,
+    pub ready: bool,
+    pub detail: String,
+}
+impl NewDialog {
+    pub fn agent(&self) -> Tier1Agent {
+        Tier1Agent::ALL[self.provider]
+    }
+    fn check(&self) -> Option<&Preflight> {
+        self.preflight.get(&self.agent())
+    }
+    fn model_enabled(&self) -> bool {
+        self.agent() != Tier1Agent::Hermes || self.check().is_some_and(|c| c.model_flag)
+    }
+    fn branch(&self) -> String {
+        if self.source == 0 && self.branch.is_empty() {
+            let name = self
+                .task
+                .split_whitespace()
+                .take(5)
+                .collect::<Vec<_>>()
+                .join("-")
+                .to_lowercase();
+            format!(
+                "agent/{}",
+                name.chars()
+                    .filter(|c| c.is_alphanumeric() || *c == '-')
+                    .collect::<String>()
+            )
+        } else {
+            self.branch.clone()
+        }
+    }
+    pub fn args(&self) -> Vec<String> {
+        let branch = self.branch();
+        let mut a = vec![
+            "agents".into(),
+            "new".into(),
+            "--agent".into(),
+            self.agent().slug().into(),
+            "--permission-mode".into(),
+            MODES[self.mode].into(),
+        ];
+        if self.source == 4 {
+            a.push("--here".into())
+        } else {
+            for (flag, value) in [
+                (
+                    ["--from", "--branch", "--pr", "--from-task"][self.source],
+                    self.from.as_str(),
+                ),
+                ("--branch", if self.source == 1 { "" } else { &branch }),
+                ("--worktree", &self.tree),
+            ] {
+                if !value.is_empty() {
+                    a.extend([flag.into(), value.into()])
+                }
+            }
+        }
+        for (flag, value) in [
+            (
+                "--model",
+                if self.model_enabled() {
+                    &self.model
+                } else {
+                    ""
+                },
+            ),
+            ("--effort", self.effort.as_str()),
+            ("--task", &self.task),
+        ] {
+            if !value.is_empty() {
+                a.extend([flag.into(), value.into()])
+            }
+        }
+        a
+    }
+    pub fn command(&self) -> String {
+        let mut cmd = "vibe".to_string();
+        for arg in self.args() {
+            cmd.push(' ');
+            if arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_/.:".contains(c))
+            {
+                cmd.push_str(&arg)
+            } else {
+                cmd.push_str(&format!("'{}'", arg.replace('\'', "'\\''")))
+            }
+        }
+        cmd
+    }
+    fn allowed(&self) -> bool {
+        match self.field {
+            2 | 4 => self.source != 4,
+            3 => !matches!(self.source, 1 | 4),
+            6 => self.model_enabled(),
+            _ => true,
+        }
+    }
+    pub(super) fn key(&mut self, k: KeyEvent) -> (bool, PultAction) {
+        use PultAction as A;
+        match k.code {
+            K::Esc => return (false, A::None),
+            K::F(7) => return (true, A::CopyCommand(self.command())),
+            K::Enter
+                if k.modifiers.intersects(M::CONTROL | M::ALT)
+                    && self.check().is_some_and(|c| c.ready)
+                    && !self.task.trim().is_empty() =>
+            {
+                return (
+                    false,
+                    A::Launch {
+                        args: self.args(),
+                        enter: k.modifiers.contains(M::ALT),
+                    },
+                );
+            }
+            K::Tab | K::BackTab | K::Up | K::Down => loop {
+                self.field = (self.field
+                    + if matches!(k.code, K::Up | K::BackTab) {
+                        8
+                    } else {
+                        1
+                    })
+                    % 9;
+                if self.allowed() {
+                    break;
+                }
+            },
+            K::Left | K::Right => {
+                let (idx, n) = match self.field {
+                    1 => (&mut self.source, 5),
+                    5 => {
+                        self.model.clear();
+                        self.effort.clear();
+                        (&mut self.provider, 7)
+                    }
+                    8 => (&mut self.mode, 5),
+                    _ => return (true, A::None),
+                };
+                *idx = (*idx + if k.code == K::Left { n - 1 } else { 1 }) % n
+            }
+            _ => {
+                let value = match self.field {
+                    0 => &mut self.task,
+                    2 => &mut self.from,
+                    3 => &mut self.branch,
+                    4 => &mut self.tree,
+                    6 => &mut self.model,
+                    7 => &mut self.effort,
+                    _ => return (true, A::None),
+                };
+                match k.code {
+                    K::Char(c) => value.push(c),
+                    K::Backspace => {
+                        value.pop();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (true, A::None)
+    }
+    pub(super) fn draw(&self, p: &mut Paint, a: Rect) {
+        p.clear(a);
+        let iris = p.style(Role::Iris);
+        p.line(a, 0, p.tr("New agent", "Новый агент"), iris);
+        let wide = a.width >= 100;
+        let w = if wide { a.width / 2 } else { a.width };
+        let h = a.height as usize;
+        let source = p.tr(SOURCES[self.source], RU[self.source]);
+        let branch = self.branch();
+        let mode = if self.mode == 0 {
+            p.tr("ask permissions", "спрашивать разрешения")
+        } else {
+            MODES[self.mode]
+        };
+        for (i, (title, value)) in [
+            (p.tr("Task", "Задача"), self.task.as_str()),
+            (p.tr("Source", "Откуда"), source),
+            (p.tr("From / ID", "От / ID"), &self.from),
+            (
+                p.tr("Branch", "Ветка"),
+                if self.source == 1 {
+                    &self.from
+                } else if self.source == 4 {
+                    "-"
+                } else {
+                    &branch
+                },
+            ),
+            (
+                p.tr("Worktree", "Дерево"),
+                if self.source == 4 { "." } else { &self.tree },
+            ),
+            (p.tr("Agent", "Агент"), self.agent().display_name()),
+            (
+                p.tr("Model", "Модель"),
+                if self.model_enabled() {
+                    &self.model
+                } else {
+                    p.tr("in Hermes settings", "в настройках Hermes")
+                },
+            ),
+            (p.tr("Effort", "Усилие"), &self.effort),
+            (p.tr("Mode", "Режим"), mode),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let right = wide && i >= 5;
+            let r = Rect::new(a.x + if right { w } else { 0 }, a.y, w, a.height);
+            let y = if wide { 2 + i % 5 * 2 } else { 2 + i };
+            let marker = if i == self.field { ">" } else { " " };
+            p.line(
+                r,
+                y,
+                format!("{marker} {title}: {value}"),
+                if i == self.field {
+                    iris
+                } else {
+                    p.theme.text()
+                },
+            )
+        }
+        let (badge, style) = match self.check() {
+            Some(c) => (
+                format!("[{}] {}", if c.ready { "OK" } else { "!" }, c.detail),
+                if c.ready {
+                    p.theme.success()
+                } else {
+                    p.theme.danger()
+                },
+            ),
+            None => (
+                p.tr("[?] Preflight needed", "[?] Нужна проверка").into(),
+                p.theme.warning(),
+            ),
+        };
+        p.line(a, 11, badge, style);
+        for (i, chunk) in self
+            .command()
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(a.width as usize)
+            .take(h.saturating_sub(15))
+            .enumerate()
+        {
+            p.line(a, 13 + i, chunk.iter().collect::<String>(), p.theme.dim())
+        }
+        p.line(
+            a,
+            h.saturating_sub(2),
+            p.tr(
+                "Ctrl+Enter Launch   Alt+Enter Launch and enter",
+                "Ctrl+Enter Запустить   Alt+Enter Запустить и войти",
+            ),
+            iris,
+        );
+        p.line(
+            a,
+            h - 1,
+            p.tr(
+                "F7 Command   Tab Field   Left/Right Choose   Esc Cancel",
+                "F7 Команда   Tab Поле   ←/→ Выбор   Esc Отмена",
+            ),
+            p.theme.text(),
+        )
+    }
+}
