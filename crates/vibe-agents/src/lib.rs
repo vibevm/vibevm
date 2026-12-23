@@ -21,3 +21,4 @@ pub mod catalog;
 pub mod sets;
 
 pub mod state_api;
+pub mod term;

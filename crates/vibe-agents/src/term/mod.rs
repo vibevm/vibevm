@@ -1,0 +1,350 @@
+#![deny(unsafe_code)]
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A12-term-emulator#grid");
+mod grid;
+use crate::osc7501::{self, Frame};
+pub use grid::*;
+use std::{
+    collections::VecDeque,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use vte::{Params, Parser, Perform};
+#[derive(Default, Clone, Debug)]
+pub struct Modes {
+    pub bracketed_paste: bool,
+    pub focus_events: bool,
+    pub application_cursor: bool,
+    pub mouse: u16,
+    pub sgr_mouse: bool,
+    pub win32_input_mode: bool,
+    pub cursor_shape: u16,
+    pub cursor_hidden: bool,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    Bell,
+    ClipboardStore(String),
+    Notification(String),
+    Status(Frame),
+}
+pub struct Terminal {
+    parser: Parser,
+    state: State,
+}
+struct State {
+    grid: Grid,
+    other: Grid,
+    alt: bool,
+    modes: Modes,
+    title: String,
+    events: VecDeque<Event>,
+    reply: Vec<u8>,
+    replay: bool,
+    link: Option<Arc<str>>,
+    links: Vec<Arc<str>>,
+    sync: Option<(Instant, usize)>,
+    colors: [[u8; 3]; 2],
+}
+impl Terminal {
+    pub fn new(cols: usize, rows: usize, scrollback: usize) -> Self {
+        let (w, h) = (cols.clamp(2, 4096), rows.clamp(1, 4096));
+        Self {
+            parser: Parser::new(),
+            state: State {
+                grid: Grid::new(w, h, scrollback),
+                other: Grid::new(w, h, 0),
+                alt: false,
+                modes: Modes::default(),
+                title: String::new(),
+                events: VecDeque::new(),
+                reply: Vec::new(),
+                replay: false,
+                link: None,
+                links: Vec::new(),
+                sync: None,
+                colors: [[255; 3], [0; 3]],
+            },
+        }
+    }
+    pub fn grid(&self) -> &Grid {
+        &self.state.grid
+    }
+    pub fn modes(&self) -> &Modes {
+        &self.state.modes
+    }
+    pub fn title(&self) -> &str {
+        &self.state.title
+    }
+    pub fn alternate(&self) -> bool {
+        self.state.alt
+    }
+    pub fn events(&mut self) -> impl Iterator<Item = Event> + '_ {
+        self.state.events.drain(..)
+    }
+    pub fn colors(&mut self, fg: [u8; 3], bg: [u8; 3]) {
+        self.state.colors = [fg, bg]
+    }
+    pub fn resize(&mut self, cols: usize, rows: usize, conpty: bool) {
+        let (w, h) = (cols.clamp(2, 4096), rows.clamp(1, 4096));
+        self.state.grid.resize(w, h, !conpty && !self.state.alt);
+        self.state.other.resize(w, h, !conpty && self.state.alt)
+    }
+    pub fn synchronized(&self, now: Instant) -> bool {
+        self.state.sync.is_some_and(|(t, n)| {
+            now.saturating_duration_since(t) < Duration::from_millis(150) && n < 2097152
+        })
+    }
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        for chunk in bytes.chunks(4096) {
+            self.parser.advance(&mut self.state, chunk);
+            if let Some((_, n)) = &mut self.state.sync {
+                *n += chunk.len();
+                if !self.synchronized(Instant::now()) {
+                    self.state.sync = None
+                }
+            }
+        }
+        std::mem::take(&mut self.state.reply)
+    }
+    pub fn replay(&mut self, bytes: &[u8]) {
+        self.state.replay = true;
+        self.feed(bytes);
+        self.state.replay = false
+    }
+}
+impl State {
+    fn send(&mut self, s: &str) {
+        if !self.replay {
+            self.reply.extend_from_slice(s.as_bytes())
+        }
+    }
+    fn emit(&mut self, e: Event) {
+        if !self.replay {
+            if self.events.len() == 256 {
+                self.events.pop_front();
+            }
+            self.events.push_back(e)
+        }
+    }
+    fn mode(&mut self, n: u16, on: bool) {
+        match n {
+            1 => self.modes.application_cursor = on,
+            25 => self.modes.cursor_hidden = !on,
+            1000 | 1002 | 1003 => self.modes.mouse = if on { n } else { 0 },
+            1006 => self.modes.sgr_mouse = on,
+            1004 => self.modes.focus_events = on,
+            2004 => self.modes.bracketed_paste = on,
+            9001 => self.modes.win32_input_mode = on,
+            2026 => {
+                if on {
+                    self.sync.get_or_insert((Instant::now(), 0));
+                } else {
+                    self.sync = None
+                }
+            }
+            47 | 1047 | 1049 if on != self.alt => {
+                self.alt = on;
+                std::mem::swap(&mut self.grid, &mut self.other);
+                if on && n == 1049 {
+                    self.grid = Grid::new(self.grid.cols, self.grid.rows.len(), 0)
+                }
+            }
+            _ => (),
+        }
+    }
+    fn hyperlink(&mut self, url: &str) {
+        self.link = None;
+        if url.len() > 2048
+            || url.chars().any(|c| c.is_control() || c.is_whitespace())
+            || !["https://", "http://", "file://", "mailto:"]
+                .iter()
+                .any(|p| url.starts_with(p))
+        {
+            return;
+        }
+        if let Some(link) = self.links.iter().find(|l| l.as_ref() == url) {
+            self.link = Some(link.clone());
+            return;
+        }
+        if self.links.len() >= 1024 {
+            self.links.retain(|l| Arc::strong_count(l) > 1)
+        }
+        if self.links.len() < 1024 {
+            let link: Arc<str> = url.into();
+            self.links.push(link.clone());
+            self.link = Some(link)
+        }
+    }
+}
+impl Perform for State {
+    fn print(&mut self, c: char) {
+        if !c.is_control() {
+            self.grid.put(c, self.link.clone())
+        }
+    }
+    fn execute(&mut self, b: u8) {
+        let g = &mut self.grid;
+        match b {
+            7 => self.emit(Event::Bell),
+            8 => g.x = g.x.saturating_sub(1),
+            9 => g.x = ((g.x / 8 + 1) * 8).min(g.cols - 1),
+            10..=12 => g.newline(),
+            13 => g.x = 0,
+            _ => (),
+        }
+    }
+    fn esc_dispatch(&mut self, _: &[u8], _: bool, b: u8) {
+        let g = &mut self.grid;
+        match b {
+            b'7' => g.save(),
+            b'8' => g.restore(),
+            b'D' => g.newline(),
+            b'M' if g.y == g.top => g.scroll(true),
+            b'M' => g.y = g.y.saturating_sub(1),
+            b'E' => {
+                g.x = 0;
+                g.newline()
+            }
+            _ => (),
+        }
+    }
+    fn osc_dispatch(&mut self, p: &[&[u8]], bell: bool) {
+        let raw = p.join(&b';');
+        let Ok(s) = std::str::from_utf8(&raw) else {
+            return;
+        };
+        let Some((code, body)) = s.split_once(';') else {
+            return;
+        };
+        if body.chars().any(char::is_control) {
+            return;
+        }
+        match code{
+ "0"|"2"=>self.title=osc7501::display_text(body,512),"8"=>self.hyperlink(body.split_once(';').map_or("",|x|x.1)),"52"=>if let Some((_,data))=body.split_once(';')&&data!="?"{self.emit(Event::ClipboardStore(data.into()))},"9"|"777"|"99"=>self.emit(Event::Notification(s.into())),
+ "7501"=>match osc7501::parse(body){Some(Frame::Query)=>self.send("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07"),Some(f)=>self.emit(Event::Status(f)),None=>()},
+ "10"|"11" if body=="?"=>{let [r,g,b]=self.colors[usize::from(code=="11")].map(|x|u16::from(x)*257);let end=if bell{"\x07"}else{"\x1b\\"};self.send(&format!("\x1b]{code};rgb:{r:04x}/{g:04x}/{b:04x}{end}"))},_=>()}
+    }
+    fn csi_dispatch(&mut self, p: &Params, i: &[u8], ignore: bool, c: char) {
+        if ignore {
+            return;
+        }
+        let args: Vec<_> = p.iter().map(|a| a[0]).collect();
+        let n = args.first().copied().unwrap_or(0);
+        let k = n.max(1) as usize;
+        let g = &mut self.grid;
+        let h = g.rows.len();
+        let col = args.get(1).copied().unwrap_or(0).max(1) as usize;
+        match (i, c) {
+            (b">", 'q') if n == 0 => self.send("\x1bP>|vibe(1)\x1b\\"),
+            (b"", 'c') if n == 0 => self.send("\x1b[?1;2c"),
+            (b"?", 'u') => {
+                let f = g.flags();
+                self.send(&format!("\x1b[?{f}u"))
+            }
+            (b"", 'n') if n == 6 => {
+                let (r, x) = (g.y + 1, (g.x + 1).min(g.cols));
+                self.send(&format!("\x1b[{r};{x}R"))
+            }
+            (b"?$", 'p') => {
+                let v = if n != 2026 {
+                    0
+                } else if self
+                    .sync
+                    .is_some_and(|(t, _)| t.elapsed() < Duration::from_millis(150))
+                {
+                    1
+                } else {
+                    2
+                };
+                self.send(&format!("\x1b[?{n};{v}$y"))
+            }
+            (b"?", 'h' | 'l') => {
+                for a in args {
+                    self.mode(a, c == 'h')
+                }
+            }
+            (b" ", 'q') => self.modes.cursor_shape = n,
+            (b">", 'u') => {
+                if g.keyboard.len() == 32 {
+                    g.keyboard.remove(1);
+                }
+                g.keyboard.push(n)
+            }
+            (b"<", 'u') => g
+                .keyboard
+                .truncate(g.keyboard.len().saturating_sub(k).max(1)),
+            (b"", 'H' | 'f') => {
+                g.y = k.min(h) - 1;
+                g.x = col.min(g.cols) - 1
+            }
+            (b"", 'G' | '`') => g.x = k.min(g.cols) - 1,
+            (b"", 'd') => g.y = k.min(h) - 1,
+            (b"", 'A') => g.y = g.y.saturating_sub(k),
+            (b"", 'B') => g.y = (g.y + k).min(h - 1),
+            (b"", 'C') => g.x = (g.x + k).min(g.cols - 1),
+            (b"", 'D') => g.x = g.x.saturating_sub(k),
+            (b"", 's') => g.save(),
+            (b"", 'u') => g.restore(),
+            (b"", 'J' | 'K') => g.erase(c == 'J', n as usize),
+            (b"", 'r') => {
+                let bottom = args.get(1).filter(|x| **x != 0).map_or(h, |x| *x as usize);
+                if k < bottom && bottom <= h {
+                    g.top = k - 1;
+                    g.bottom = bottom - 1;
+                    g.x = 0;
+                    g.y = 0
+                }
+            }
+            (b"", 'S' | 'T') => {
+                for _ in 0..k.min(h) {
+                    g.scroll(c == 'T')
+                }
+            }
+            (b"", 'm') => sgr(&mut g.style, &args),
+            _ => (),
+        }
+    }
+}
+fn sgr(s: &mut Style, args: &[u16]) {
+    let mut a = args.iter().copied();
+    while let Some(n) = a.next() {
+        match n {
+            0 => *s = Style::default(),
+            1 => s.bold = true,
+            2 => s.dim = true,
+            3 | 23 => s.italic = n == 3,
+            4 | 24 => s.underline = n == 4,
+            7 | 27 => s.reverse = n == 7,
+            9 | 29 => s.strike = n == 9,
+            22 => {
+                s.bold = false;
+                s.dim = false
+            }
+            39 => s.fg = Color::Default,
+            49 => s.bg = Color::Default,
+            30..=37 | 90..=97 => s.fg = Color::Indexed(if n < 90 { n - 30 } else { n - 82 } as u8),
+            40..=47 | 100..=107 => {
+                s.bg = Color::Indexed(if n < 100 { n - 40 } else { n - 92 } as u8)
+            }
+            38 | 48 => {
+                let color = match a.next() {
+                    Some(5) => a.next().map(|v| Color::Indexed(v as u8)),
+                    Some(2) => match (a.next(), a.next(), a.next()) {
+                        (Some(r), Some(g), Some(b)) => Some(Color::Rgb(r as u8, g as u8, b as u8)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(color) = color {
+                    if n == 38 { s.fg = color } else { s.bg = color }
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+pub mod input;
+pub mod pace;
+#[cfg(test)]
+mod tests;

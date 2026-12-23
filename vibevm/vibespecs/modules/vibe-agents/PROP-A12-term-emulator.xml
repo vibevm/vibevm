@@ -1,0 +1,5 @@
+<proposal id="PROP-A12">
+<section id="grid">Own both screens, margins, attributes and bounded primary history. Repack soft-wrapped rows by grapheme on width changes; continuation columns never contribute duplicate text. Keep link destinations with their cells. Copy logical text separately from drawn rows.</section>
+<section id="wire">Reply at parse time, never during replay. Advertise text capabilities only. Clipboard stores are events, never clipboard reads. End synchronized presentation holds after 150 ms or 2 MiB. Keep keyboard flags per screen.</section>
+<section id="pace">Compare the latest projection against acknowledged cell writes. Budget 3300 bytes per 33 ms, reserving 2400 for focus and rotating the remaining 900 among background panes. Input and terminal replies bypass rendering.</section>
+</proposal>
