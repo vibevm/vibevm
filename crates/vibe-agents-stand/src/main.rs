@@ -7,6 +7,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cli = String::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--control" => {
+                let secs = args.next().ok_or("missing interval")?.parse()?;
+                vibe_agents_stand::coexistence::monitor(
+                    std::path::Path::new(&std::env::var_os("HOME").ok_or("no home")?),
+                    std::time::Duration::from_secs(secs),
+                )?;
+                return Ok(());
+            }
             "--dir" => dir = args.next().ok_or("missing directory")?,
             "--time-scale" => scale = args.next().ok_or("missing scale")?.parse()?,
             "--cli" => cli = args.next().ok_or("missing CLI")?,

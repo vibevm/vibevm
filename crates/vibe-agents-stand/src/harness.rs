@@ -312,15 +312,7 @@ pub fn snapshot(home: &Path) -> io::Result<Snapshot> {
         Ok(())
     }
     let mut out = Snapshot::new();
-    for name in [
-        ".claude",
-        ".codex",
-        ".hermes",
-        ".config/opencode/opencode.json",
-        ".qwen",
-        ".pi",
-        ".agy",
-    ] {
+    for name in crate::coexistence::HOMES {
         let p = home.join(name);
         match fs::symlink_metadata(&p) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,

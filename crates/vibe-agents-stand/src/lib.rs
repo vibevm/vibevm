@@ -1,7 +1,9 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A06-model-stand#scripts");
+pub mod coexistence;
 pub mod harness;
 mod http;
+pub mod verify;
 mod wire;
 pub use http::{Exchange, Stand};
 use serde::Deserialize;
