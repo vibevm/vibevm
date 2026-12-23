@@ -7094,6 +7094,7 @@ dependencies = [
  "unicode-width",
  "vibe-actions",
  "vibe-agent-projection",
+ "vibe-agents",
  "vibe-app",
  "vibe-bootstrap",
  "vibe-check",

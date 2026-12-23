@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-060#COMMAND-COVERAGE");
 
 /// Every top-level Clap command, used by the policy-inventory regression.
@@ -5,6 +6,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-060#COMMAND-COVERAGE
 pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "agent",
     "agentic",
+    "agents",
     "ai",
     "aiui",
     "app",

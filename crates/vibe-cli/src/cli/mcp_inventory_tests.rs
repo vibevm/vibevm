@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Exhaustive CLI↔MCP disposition inventory over `Cli::command()` and
 //! `vibe_mcp::default_tools()`.
 //!
@@ -47,6 +48,10 @@ use DispositionReason::*;
 const DISPOSITION_RULES: &[DispositionRule] = &[
     // Top-level groups and single-leaf commands
     rule("agent", DestructiveOrPrivilegedAdmin),
+    rule("agents hooks", DestructiveOrPrivilegedAdmin),
+    rule("agents hook-emit", LocalFilesystemOrTransportPlumbing),
+    rule("agents status", DiagnosticOrMetaCliOnly),
+    rule("agents mark", LocalFilesystemOrTransportPlumbing),
     rule("agentic explain", ServedViaMcp("agentic_explain")),
     rule("ai", DestructiveOrPrivilegedAdmin),
     rule("aiui", InteractiveTuiOrShell),

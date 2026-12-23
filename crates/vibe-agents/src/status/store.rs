@@ -25,6 +25,19 @@ impl Store {
         wall_ms: u64,
         placed: impl Fn(&AgentId) -> bool,
     ) -> (Self, StatusEngine) {
+        Self::load(path, wall_ms, placed, false)
+    }
+    /// A short-lived client of a running host. Preserve its projection rather
+    /// than simulating a host restart. Never use to resume reducer processing.
+    pub fn projection(path: &Path, wall_ms: u64) -> (Self, StatusEngine) {
+        Self::load(path, wall_ms, |_| true, true)
+    }
+    fn load(
+        path: &Path,
+        wall_ms: u64,
+        placed: impl Fn(&AgentId) -> bool,
+        projection: bool,
+    ) -> (Self, StatusEngine) {
         let mut engine = StatusEngine::default();
         let mut store = Self {
             path: path.into(),
@@ -58,12 +71,14 @@ impl Store {
                     continue;
                 }
                 store.ages.insert(id.clone(), saved);
-                row.program_status = None;
-                row.restored_unconfirmed = row.base_state != Done;
-                row.fresh = !row.restored_unconfirmed && row.source.is_some();
-                row.received_ms = 0;
-                row.state_started_ms = 0;
-                row.attention_state = derive_attention(&row);
+                if !projection {
+                    row.program_status = None;
+                    row.restored_unconfirmed = row.base_state != Done;
+                    row.fresh = !row.restored_unconfirmed && row.source.is_some();
+                    row.received_ms = 0;
+                    row.state_started_ms = 0;
+                    row.attention_state = derive_attention(&row);
+                }
                 let mut slot = Slot::new(row);
                 slot.hidden = slot.row.ended;
                 engine.slots.insert(id, slot);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Sub-command implementations. Each module keeps `pub fn run(&Context, args) -> anyhow::Result<()>`.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface");
@@ -27,6 +28,7 @@ pub(crate) fn resolve_project_root(path: &Path) -> Result<PathBuf> {
 
 pub mod agent;
 pub mod agentic;
+pub mod agents;
 pub mod ai;
 pub mod aiui;
 pub mod app;
