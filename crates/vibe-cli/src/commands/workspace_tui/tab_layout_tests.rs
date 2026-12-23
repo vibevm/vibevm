@@ -37,9 +37,18 @@ fn scoped_navigation_and_persisted_branches() -> Result<()> {
     }
     press(&mut app, '2', M::SHIFT)?;
     assert_eq!(app.active, Branches);
-    let layout = tui_store::TuiStoreLayout::from_settings_dir(root.path());
+    let settings = root.path().canonicalize()?.join("settings");
+    let layout = tui_store::TuiStoreLayout::from_settings_dir(&settings);
     app.save_ui(&layout);
-    assert!(std::fs::read_to_string(layout.shell_file())?.contains("last_screen = \"branches\""));
+    let shell_path = layout.shell_file();
+    if !shell_path.exists() {
+        let probe = layout.write_toml(&shell_path, &toml::value::Table::new());
+        anyhow::bail!(
+            "save_ui did not create {}: probe={probe:?}",
+            shell_path.display()
+        );
+    }
+    assert!(std::fs::read_to_string(&shell_path)?.contains("last_screen = \"branches\""));
     let mut restored = WorkspaceApp::new(Worktrees, None, root.path().into(), None, true);
     restored.restore_ui(&layout);
     assert_eq!(restored.last_screen, Some(Branches));

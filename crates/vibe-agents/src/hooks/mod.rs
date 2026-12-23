@@ -63,6 +63,10 @@ fn invalid() -> io::Error {
 }
 fn regular(path: &Path) -> io::Result<()> {
     for p in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+        #[cfg(target_os = "macos")]
+        if p == Path::new("/tmp") || p == Path::new("/var") {
+            continue;
+        }
         match fs::symlink_metadata(p) {
             Ok(m) if m.is_symlink() || p == path && !m.is_file() => return Err(invalid()),
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),

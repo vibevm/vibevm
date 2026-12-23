@@ -14,6 +14,11 @@ pub fn early() -> bool {
     {
         return false;
     }
+    let remaining: Vec<_> = args.collect();
+    if !should_handle_early(&remaining) {
+        return false;
+    }
+    let mut args = remaining.into_iter();
     let provider = args
         .next()
         .unwrap_or_default()
@@ -56,4 +61,32 @@ pub fn emit(provider: String, payload: Option<String>) {
         _ => Box::new(io::stdin()),
     };
     run_with_identity(input, io::stdout(), &vars, || super::process_id::probe(p?));
+}
+
+fn should_handle_early(args: &[std::ffi::OsString]) -> bool {
+    args.first()
+        .is_some_and(|p| !p.as_encoded_bytes().starts_with(b"-"))
+        && !args
+            .iter()
+            .any(|arg| matches!(arg.to_str(), Some("-h" | "--help" | "-V" | "--version")))
+}
+
+#[test]
+fn hook_emit_defers_options_to_clap() {
+    let handles = |args: &[&str]| {
+        should_handle_early(
+            &args
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert!(!handles(&[]));
+    assert!(!handles(&["--unknown"]));
+    for flag in ["-h", "--help", "-V", "--version"] {
+        assert!(!handles(&[flag]));
+        assert!(!handles(&["claude", flag]));
+    }
+    assert!(handles(&["claude"]));
+    assert!(handles(&["codex", "{}"]));
 }

@@ -15,10 +15,17 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tempfile::TempDir;
+
+fn temp_root() -> (TempDir, std::path::PathBuf) {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    (tmp, root)
+}
+
 #[test]
 fn coexistence() {
-    let tmp = TempDir::new().unwrap();
-    let home = tmp.path();
+    let (_tmp, root) = temp_root();
+    let home = root.as_path();
     let path = home.join(".claude/settings.json");
     fs::create_dir(path.parent().unwrap()).unwrap();
     let orig = "\u{feff}{\n // pinned\n \"theme\":\"dark\",\"hooks\":{\"Stop\":[{\"matcher\":\"\",\"hooks\":[{\"type\":\"command\",\"command\":\"vibe agents hook-emit claude; echo user\"}]}, {\"command\":\"foreign --notify\"}],\"custom\":[]},\n}";
@@ -51,8 +58,8 @@ fn coexistence() {
 }
 #[test]
 fn recovery_and_notices() {
-    let tmp = TempDir::new().unwrap();
-    let home = tmp.path();
+    let (_tmp, root) = temp_root();
+    let home = root.as_path();
     let mut p = plan_install(home, &home.join("state"), &[Claude, Codex]);
     for t in &p.targets()[..2] {
         fs::create_dir(t.path.parent().unwrap()).unwrap();
@@ -76,8 +83,8 @@ fn recovery_and_notices() {
 #[test]
 fn permissions() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let tmp = TempDir::new().unwrap();
-    let h = tmp.path();
+    let (_tmp, root) = temp_root();
+    let h = root.as_path();
     let mut p = plan_install(h, &h.join("state"), &[Claude, Codex]);
     let path = p.targets()[0].path.clone();
     fs::create_dir(path.parent().unwrap()).unwrap();
@@ -96,8 +103,8 @@ fn permissions() {
 }
 #[test]
 fn extensions_and_launch() {
-    let tmp = TempDir::new().unwrap();
-    let home = tmp.path();
+    let (_tmp, root) = temp_root();
+    let home = root.as_path();
     let state = home.join("state");
     let mut p = plan_install(home, &state, &Tier1Agent::ALL);
     let path = p
@@ -143,8 +150,8 @@ fn http(ep: &Endpoint, method: &str, path: &str, key: &str, body: &str, len: usi
 }
 #[test]
 fn http_contract() {
-    let tmp = TempDir::new().unwrap();
-    let mut s = HookServer::held(tmp.path().join("state"));
+    let (_tmp, root) = temp_root();
+    let mut s = HookServer::held(root.join("state"));
     s.open().unwrap();
     let ep = s.endpoint().unwrap();
     #[cfg(unix)]
@@ -174,8 +181,8 @@ fn http_contract() {
 }
 #[test]
 fn end_to_end() {
-    let tmp = TempDir::new().unwrap();
-    let state = tmp.path().join("state");
+    let (_tmp, root) = temp_root();
+    let state = root.join("state");
     let mut srv = HookServer::held(state.clone());
     assert!(!state.exists());
     srv.open().unwrap();
@@ -226,8 +233,8 @@ fn end_to_end() {
 }
 #[test]
 fn drain_order_tail_retry() {
-    let tmp = TempDir::new().unwrap();
-    let d = tmp.path();
+    let (_tmp, root) = temp_root();
+    let d = root.as_path();
     let add = |n| spool::append(d, event(Claude, json!({"n":n}))).unwrap();
     add(1);
     add(2);
@@ -301,8 +308,8 @@ fn windows_guard_and_identity() {
 #[test]
 fn packed_and_form_delivery() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let tmp = TempDir::new().unwrap();
-    let mut srv = HookServer::held(tmp.path().join("state"));
+    let (_tmp, root) = temp_root();
+    let mut srv = HookServer::held(root.join("state"));
     let (tx, rx) = std::sync::mpsc::channel();
     srv.attach(move |e| tx.send(e).is_ok()).unwrap();
     srv.open().unwrap();
@@ -333,8 +340,8 @@ fn packed_and_form_delivery() {
 }
 #[test]
 fn stale_replay() {
-    let tmp = TempDir::new().unwrap();
-    let dir = tmp.path();
+    let (_tmp, root) = temp_root();
+    let dir = root.as_path();
     let mut s = engine(Claude);
     let mut n = normalize::Normalizer::default();
     let mut e = event(Claude, json!({"hook_event_name":"Stop"}));
@@ -349,8 +356,8 @@ fn stale_replay() {
 }
 #[test]
 fn concurrent_plans() {
-    let tmp = TempDir::new().unwrap();
-    let h = tmp.path();
+    let (_tmp, root) = temp_root();
+    let h = root.as_path();
     let plan = || plan_install(h, &h.join("state"), &[Claude]);
     std::thread::scope(|scope| {
         for _ in 0..4 {
