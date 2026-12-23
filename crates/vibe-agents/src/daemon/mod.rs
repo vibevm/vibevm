@@ -13,6 +13,7 @@ pub trait Session: Send {
     fn exited(&mut self) -> io::Result<bool>;
     fn screen(&self) -> Arc<Mutex<Terminal>>;
 }
+pub mod shell;
 #[cfg(unix)]
 pub mod unix;
 #[cfg(windows)]
