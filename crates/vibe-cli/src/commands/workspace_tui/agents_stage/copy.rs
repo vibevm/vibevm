@@ -1,0 +1,136 @@
+#![deny(unsafe_code)]
+use std::io::{self, Write};
+use vibe_agents::term::{Grid, Terminal};
+pub const MAX: usize = 16 * 1024 * 1024;
+#[derive(Clone, Copy, Debug)]
+pub struct Selection(pub (usize, usize), pub (usize, usize));
+impl Selection {
+    pub fn contains(self, y: usize, x: usize) -> bool {
+        (self.0.min(self.1)..=self.0.max(self.1)).contains(&(y, x))
+    }
+    pub fn text(self, g: &Grid, screen: bool, trim: bool) -> Option<String> {
+        let mut lines = vec![];
+        let mut total = 0;
+        let mut gutter = usize::MAX;
+        for (y, r) in g.rows.iter().enumerate() {
+            if y < self.0.min(self.1).0 || y > self.0.max(self.1).0 {
+                continue;
+            }
+            let mut s = String::new();
+            for (x, c) in r.cells.iter().enumerate() {
+                if self.contains(y, x) && !c.continuation {
+                    if c.text.is_empty() {
+                        s.push(' ')
+                    } else {
+                        s.push_str(&c.text)
+                    }
+                }
+            }
+            s.truncate(s.trim_end().len());
+            total += s.len() + usize::from(!lines.is_empty());
+            if total > MAX {
+                return None;
+            }
+            if !s.is_empty() {
+                gutter = gutter.min(s.len() - s.trim_start_matches(' ').len())
+            }
+            lines.push((s, r.wrapped));
+        }
+        let mut out = String::new();
+        let mut join = true;
+        for (s, wrapped) in lines {
+            if !join {
+                out.push('\n')
+            }
+            out.push_str(if screen && trim {
+                &s[gutter.min(s.len())..]
+            } else {
+                &s
+            });
+            join = !screen && wrapped
+        }
+        Some(out)
+    }
+}
+pub fn paste(t: &Terminal, s: &str, forced: bool) -> Result<Vec<Vec<u8>>, &'static str> {
+    if s.len() > MAX {
+        return Err("text-too-large");
+    }
+    let s = s
+        .replace(['\x1b', '\u{9b}'], "␛")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let mut payload = if t.modes().win32_input_mode {
+        s.replace('\n', "\x1b\r")
+    } else {
+        s.replace('\n', "\r")
+    };
+    if forced || t.modes().bracketed_paste {
+        payload = format!("\x1b[200~{payload}\x1b[201~")
+    }
+    if payload.len() <= 65536 {
+        return Ok(vec![payload.into_bytes()]);
+    }
+    let mut chunks = vec![];
+    let mut rest = payload.as_str();
+    while !rest.is_empty() {
+        let mut n = rest.floor_char_boundary(16384.min(rest.len()));
+        if rest[..n].ends_with('\x1b') {
+            n -= 1
+        }
+        chunks.push(rest.as_bytes()[..n].to_vec());
+        rest = &rest[n..]
+    }
+    Ok(chunks)
+}
+pub fn image(bytes: &[u8], wsl: bool) -> io::Result<(tempfile::NamedTempFile, String)> {
+    if bytes.len() > MAX || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut f = tempfile::Builder::new().suffix(".png").tempfile()?;
+    f.write_all(bytes)?;
+    f.flush()?;
+    let path = quote(f.path().to_str().ok_or(io::ErrorKind::InvalidData)?, wsl)?;
+    Ok((f, path))
+}
+pub fn quote(s: &str, wsl: bool) -> io::Result<String> {
+    if s.chars().any(char::is_control) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut s = s.to_string();
+    if wsl {
+        s = s.replace('\\', "/");
+        if s.as_bytes().get(1) == Some(&b':') && s.as_bytes()[0].is_ascii_alphabetic() {
+            s = format!("/mnt/{}{}", s[..1].to_lowercase(), &s[2..])
+        } else if let Some(t) = s
+            .strip_prefix("//wsl.localhost/")
+            .or_else(|| s.strip_prefix("//wsl$/"))
+        {
+            s = format!(
+                "/{}",
+                t.split_once('/').ok_or(io::ErrorKind::InvalidInput)?.1
+            )
+        }
+    }
+    Ok(format!(
+        "'{}' ",
+        s.replace('\'', if cfg!(windows) && !wsl { "''" } else { "'\\''" })
+    ))
+}
+#[test]
+fn clipboard() {
+    let mut t = Terminal::new(8, 3, 10);
+    t.feed(b"  abcdef  gh\r\n  kl\x1b[?2004h");
+    let s = Selection((0, 0), (2, 7));
+    assert_eq!(s.text(t.grid(), true, true).unwrap(), "abcdef\ngh\nkl");
+    assert_eq!(s.text(t.grid(), false, true).unwrap(), "  abcdef  gh\n  kl");
+    let p = paste(&t, "a\r\nb\x1b[201~", false).unwrap();
+    assert_eq!(p.concat(), "\x1b[200~a\rb␛[201~\x1b[201~".as_bytes());
+    assert!(
+        paste(&t, &"我".repeat(30000), false)
+            .unwrap()
+            .iter()
+            .all(|c| c.len() <= 16384 && std::str::from_utf8(c).is_ok())
+    );
+    assert_eq!(quote(r"C:\dir a\b", true).unwrap(), "'/mnt/c/dir a/b' ")
+}
