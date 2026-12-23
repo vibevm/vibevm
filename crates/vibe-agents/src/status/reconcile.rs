@@ -17,6 +17,9 @@ impl Slot {
         let (base, _, mode) = fold(&h.lead);
         let target = fold(&p.lead).0;
         let newer = p.facet.observed_at_ms > *t;
+        if now.saturating_sub(p.facet.observed_at_ms) >= LIVE_MS && target != Done {
+            return;
+        }
         let elapsed = now.saturating_sub(*t);
         let adopt = match h.provider {
             Tier1Agent::Claude

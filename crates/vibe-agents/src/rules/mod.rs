@@ -223,6 +223,20 @@ impl Default for Catalog {
     }
 }
 impl Catalog {
+    /// Resolve conventional local layers without consulting the process environment.
+    pub fn reload_local(&mut self, home: &Path, repo: &Path) -> Option<Activation> {
+        let dirs = [
+            home.join(".vibe/agents/rules"),
+            repo.join(".vibe/agents/rules"),
+        ];
+        self.reload(
+            &dirs
+                .iter()
+                .filter(|p| !matches!(p.try_exists(), Ok(false)))
+                .map(|p| p.as_path())
+                .collect::<Vec<_>>(),
+        )
+    }
     /// Supply user then repository rules directories (or explicit bundle paths).
     pub fn reload(&mut self, paths: &[&Path]) -> Option<Activation> {
         let mut next = Self::default();
@@ -303,3 +317,6 @@ fn read(path: &Path) -> Result<Bundle, String> {
         serde_json::from_str(&s).map_err(|e| e.to_string())?
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -184,6 +184,9 @@ impl StatusEngine {
             return false;
         }
         s.row.owner.session_id = e.session_id.clone();
+        if s.row.owner.pid.is_none() {
+            s.row.owner.pid = e.pid;
+        }
         s.row.owner.provider = Some(e.provider);
         if matches!(e.edge, Quit | SessionEnd) {
             return self.exit(
@@ -255,6 +258,14 @@ impl StatusEngine {
         }
         obs.lead.normalize();
         let cancel = s.cancel.is_some();
+        if s.cancel
+            .is_some_and(|intent| obs.facet.observed_at_ms < intent)
+        {
+            return false;
+        }
+        if cancel {
+            s.hook = None;
+        }
         s.confirm();
         let state = obs.facet.state;
         if cancel && matches!(state, ProgramState::Done | ProgramState::Idle) {
@@ -268,7 +279,8 @@ impl StatusEngine {
         {
             obs.lead = old.lead.clone()
         } else if state == ProgramState::Idle
-            && old.owner.provider == Some(Tier1Agent::OpenCode)
+            && (old.owner.provider == Some(Tier1Agent::OpenCode)
+                || obs.lead.details.agent_type.as_deref() == Some("opencode"))
             && old.base_state == Working
         {
             obs.lead.details.session_boundary = false;
@@ -278,7 +290,13 @@ impl StatusEngine {
         s.row.child_hold_lapsed = obs.child_hold_lapsed;
         s.program = Some(obs);
         if cancel || s.hook.is_none() || s.row.source == Some(Osc7501) {
-            s.choose_program(now)
+            s.choose_program(
+                if s.program.as_ref().is_some_and(|p| p.lead.state != Done) {
+                    s.row.program_status.as_ref().unwrap().observed_at_ms
+                } else {
+                    now
+                },
+            )
         } else {
             s.reconcile(now)
         }
@@ -344,6 +362,7 @@ impl StatusEngine {
             return false;
         }
         s.confirm();
+        s.hook = None;
         let mut lead = LeadStatus::new(Done);
         lead.details.outcome = Some(TurnOutcome::Success);
         s.select(lead, CorrelatedNotify, now);
@@ -380,3 +399,6 @@ impl StatusEngine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

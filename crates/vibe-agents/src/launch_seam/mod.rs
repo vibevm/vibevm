@@ -268,3 +268,6 @@ impl ProcessHandle for Stub {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
