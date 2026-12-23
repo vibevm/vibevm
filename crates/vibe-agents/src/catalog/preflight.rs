@@ -42,7 +42,7 @@ pub struct Search {
     pub overrides: BTreeMap<Agent, String>,
     pub floors: BTreeMap<Agent, Vec<[u32; 3]>>,
 }
-fn local(path: &Path) -> bool {
+pub(super) fn local(path: &Path) -> bool {
     let s = path
         .to_string_lossy()
         .to_ascii_lowercase()
@@ -107,7 +107,12 @@ impl Search {
             .and_then(|s| std::env::home_dir().map(|h| h.join(s)))
             .unwrap_or_else(|| PathBuf::from(name));
         let mut result = vec![];
-        for dir in &self.dirs {
+        for dir in self
+            .dirs
+            .iter()
+            .map(PathBuf::as_path)
+            .chain(path.is_absolute().then_some(Path::new("")))
+        {
             let path = dir.join(&path);
             for ext in if cfg!(windows) {
                 &["", "com", "exe"][..]

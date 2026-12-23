@@ -154,7 +154,13 @@ fn checkout(cwd: &Path, r: &Request, agent: Tier1Agent) -> Result<PathBuf> {
         fs::create_dir_all(&state)?;
         let id = repo.git_checked(&dir, &["rev-parse", "--absolute-git-dir"])?;
         use sha2::{Digest, Sha256};
-        let path = state.join(format!("{:x}.json", Sha256::digest(id.trim())));
+        let path = state.join(
+            Sha256::digest(id.trim())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                + ".json",
+        );
         if let Source::FromTask(task) = &r.source {
             naming.title = task.clone()
         }

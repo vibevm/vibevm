@@ -7,5 +7,9 @@ pub mod launch;
 pub mod options;
 pub mod preflight;
 mod probe;
+#[cfg(all(test, unix))]
+mod probe_tests;
 pub mod rename;
 pub mod source;
+#[cfg(test)]
+mod tests;

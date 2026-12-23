@@ -69,6 +69,30 @@ pub(super) fn run(
         "QWEN_CODE_SYSTEM_SETTINGS_PATH".into(),
         format!("{home}/qwen.json"),
     );
+    // Only the verified forge executable receives its own auth context.
+    if matches!(args.first(), Some(&"auth" | &"config")) {
+        let lab = path.file_stem()?.to_str()?.eq_ignore_ascii_case("glab");
+        let keys = if lab {
+            ["GITLAB_TOKEN", "GLAB_TOKEN", "GLAB_CONFIG_DIR"]
+        } else {
+            ["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"]
+        };
+        for k in keys {
+            if let Ok(v) = std::env::var(k) {
+                env.insert(k.into(), v);
+            }
+        }
+        if let Some(base) = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::home_dir().map(|h| h.join(".config")))
+        {
+            let config = base.join(if lab { "glab-cli" } else { "gh" });
+            if config.is_absolute() && super::preflight::local(&config) && config.is_dir() {
+                env.entry(keys[2].into())
+                    .or_insert_with(|| config.display().to_string());
+            }
+        }
+    }
     let mut argv = Vec::new();
     if hermes {
         argv.push("--ignore-user-config".into())

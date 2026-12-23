@@ -355,7 +355,8 @@ pub fn plan_with_catalog(
     let root = r.is_root
         && a == Claude
         && !env.contains_key("IS_SANDBOX")
-        && !env.contains_key("CLAUDE_CODE_BUBBLEWRAP");
+        && !env.contains_key("CLAUDE_CODE_BUBBLEWRAP")
+        && std::env::var_os("CLAUDE_CODE_BUBBLEWRAP").is_none();
     let restricted = r.policy.full_access_restricted;
     if restricted {
         env.retain(|k, _| {
@@ -384,7 +385,8 @@ pub fn plan_with_catalog(
                 true,
                 true,
             )?;
-            user.extend(parsed.args)
+            user.extend(parsed.args);
+            user.extend(parsed.tail)
         } else {
             user.extend(session.recorded_args.clone())
         }
@@ -422,6 +424,7 @@ pub fn plan_with_catalog(
     if let Some(session) = &r.resume {
         resume(a, session, r.fork, &mut args)?
     }
+    let terminated = !parsed.tail.is_empty();
     args.extend(parsed.tail);
     let prompt = match &r.prompt {
         None => PromptChannel::None,
@@ -431,7 +434,7 @@ pub fn plan_with_catalog(
         Some(text) => {
             let flag = match a {
                 Claude | Codex => {
-                    if !args.iter().any(|v| v == "--") {
+                    if !terminated {
                         args.push("--".into())
                     }
                     None
