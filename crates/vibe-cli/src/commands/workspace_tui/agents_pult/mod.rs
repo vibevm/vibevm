@@ -306,3 +306,6 @@ impl Pult {
         A::None
     }
 }
+
+#[cfg(test)]
+mod tests;

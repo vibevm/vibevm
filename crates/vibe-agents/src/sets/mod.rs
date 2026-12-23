@@ -159,3 +159,6 @@ impl SetStore {
         out
     }
 }
+
+#[cfg(test)]
+mod tests;
