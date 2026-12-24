@@ -11,9 +11,20 @@ pub(super) struct Preferences {
 }
 fn values(s: &Settings) -> Table {
     let mut t = Table::new();
+    t.insert(
+        "keepAwake".into(),
+        V::String(
+            match s.awake {
+                1 => "while-working",
+                2 => "always",
+                _ => "off",
+            }
+            .into(),
+        ),
+    );
     for (k, v) in [
         ("closeGuard", s.guard),
-        ("keepAwake", s.awake != 0),
+        ("keepDisplayOn", s.screen),
         ("copyOnSelect", s.copy_on_select),
         ("trimGutter", s.trim),
         ("rightClickPaste", s.right),
@@ -126,7 +137,8 @@ impl Preferences {
             }
         }
         s.shell = t["shell"].as_str().unwrap_or_default().into();
-        s.awake = usize::from(t["keepAwake"].as_bool() == Some(true));
+        s.awake = awake(t.get("keepAwake"));
+        s.screen = t.get("keepDisplayOn").and_then(V::as_bool).unwrap_or(false);
         s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
         s.appearance.cursor = match t["cursorStyle"].as_str() {
             Some("bar") => 6,
@@ -221,4 +233,26 @@ fn delivery(s: &Settings) -> Table {
             )])),
         ),
     ])
+}
+
+fn awake(v: Option<&V>) -> usize {
+    match v.and_then(V::as_str) {
+        Some("always") => 2,
+        Some("while-working") => 1,
+        _ => usize::from(v.and_then(V::as_bool) == Some(true)),
+    }
+}
+#[test]
+fn power_roundtrip() {
+    for i in 0..3 {
+        let mut settings = Settings::default();
+        settings.awake = i;
+        settings.screen = true;
+        let t = values(&settings);
+        assert_eq!(awake(t.get("keepAwake")), i);
+        assert_eq!(t["keepDisplayOn"].as_bool(), Some(true));
+    }
+    for b in [true, false] {
+        assert_eq!(awake(Some(&V::Boolean(b))), usize::from(b));
+    }
 }

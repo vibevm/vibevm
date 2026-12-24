@@ -12,7 +12,7 @@ use std::{
 use vibe_agents::{
     Tier1Agent,
     catalog::{launch::*, options::*, preflight::Search, rename::Naming, source},
-    launch_seam::{LocalProcessExecutor, ProcessExecutor, StdioMode},
+    launch_seam::{LocalProcessExecutor, PromptChannel},
 };
 use vibe_wt::git::{RepoContext, run_git_with_timeout};
 #[derive(Debug, clap::Args)]
@@ -36,6 +36,9 @@ pub struct Options {
     pub prompt: Option<String>,
     #[arg(long)]
     pub dry_run: bool,
+    /// Allow inline status hooks for this provider (or pass =false to decline).
+    #[arg(long,num_args=0..=1,default_missing_value="true")]
+    pub hooks_consent: Option<bool>,
 }
 fn copy_ignored(root: &Path, target: &Path, linked: &[PathBuf]) -> Result<()> {
     let files = source::includes(root, linked, |args| {
@@ -173,11 +176,18 @@ fn checkout(cwd: &Path, r: &Request, agent: Tier1Agent) -> Result<PathBuf> {
     Ok(dir)
 }
 pub fn run(options: Options, json_mode: bool) -> Result<Value> {
+    start(options, json_mode, None)
+}
+pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> Result<Value> {
+    use super::runtime;
+    use std::io::IsTerminal;
     let a = Tier1Agent::ALL
         .into_iter()
         .find(|a| a.slug() == options.agent)
         .ok_or_else(|| anyhow!("unknown agent"))?;
-    let cwd = std::env::current_dir()?;
+    let cwd = root
+        .map(Path::to_path_buf)
+        .unwrap_or(std::env::current_dir()?);
     let source = Source::parse(options.from.as_deref(), options.branch.as_deref());
     let r = Request {
         source,
@@ -212,7 +222,7 @@ pub fn run(options: Options, json_mode: bool) -> Result<Value> {
         check.version,
         check.minimum_version
     );
-    let mut launch = plan(&check, cwd.clone(), &r, None).map_err(anyhow::Error::msg)?;
+    let launch = plan(&check, cwd.clone(), &r, None).map_err(anyhow::Error::msg)?;
     for message in &launch.notices {
         eprintln!("{message}")
     }
@@ -234,15 +244,53 @@ pub fn run(options: Options, json_mode: bool) -> Result<Value> {
             json!({"command":command,"source":launch.source,"dryRun":true,"notices":launch.notices}),
         );
     }
-    let target = checkout(&cwd, &r, a)?;
-    launch.spec.cwd = target.clone();
-    if json_mode {
-        launch.spec.stdio = StdioMode::Null
+    let installed = runtime::installed(a)?;
+    let mut decision = runtime::hooks(a, options.hooks_consent)?;
+    if !installed
+        && decision.is_none()
+        && root.is_none()
+        && !json_mode
+        && std::io::stdin().is_terminal()
+    {
+        eprintln!("Allow inline status hooks for {}? [y/N]", a.slug());
+        let mut answer = String::new();
+        if std::io::stdin().read_line(&mut answer)? > 0 {
+            decision = runtime::hooks(
+                a,
+                Some(matches!(
+                    answer.trim().to_lowercase().as_str(),
+                    "y" | "yes" | "да" | "д"
+                )),
+            )?;
+        }
     }
-    let mut handle = exec.spawn(launch.spec)?;
-    let exit = handle.wait()?;
-    ensure!(exit.code == Some(0), "session exited with {:?}", exit.code);
-    Ok(json!({"agent":a,"cwd":target,"exit":exit.code}))
+    runtime::ensure_running()?;
+    let target = checkout(&cwd, &r, a)?;
+    let spec = launch.spec;
+    let mut prompt = vec![];
+    if let PromptChannel::Argument { flag, text } = spec.prompt {
+        prompt.extend(flag);
+        prompt.push(text);
+    }
+    let env: std::collections::BTreeMap<_, _> = spec
+        .env
+        .into_iter()
+        .filter(|(k, _)| {
+            matches!(
+                k.as_str(),
+                "DISABLE_AUTOUPDATER"
+                    | "OPENCODE_DISABLE_AUTOUPDATE"
+                    | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                    | "PI_SKIP_VERSION_CHECK"
+            )
+        })
+        .collect();
+    let row = runtime::request(
+        "pty.open",
+        json!({"provider":a.slug(),"cwd":target,"args":spec.args,"env":env,"prompt":prompt,"consented":decision==Some(true) || installed,"installed":installed,"client":root.map(|_|"stage")}),
+    )?;
+    ensure!(row["id"].is_string(), "{}", row["message"]);
+    Ok(row)
 }
 #[cfg(unix)]
 fn is_root() -> bool {

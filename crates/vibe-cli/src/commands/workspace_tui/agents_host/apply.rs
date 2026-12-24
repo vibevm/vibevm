@@ -61,7 +61,7 @@ impl Host {
                 request("pty.ack", json!({"id":checked(&t)?}))?;
             }
             Request::Attach(t) => {
-                checked(&t)?;
+                request("pty.ack", json!({"id":checked(&t)?}))?;
                 st.sizes.remove(&t.0);
                 self.refresh(app);
             }

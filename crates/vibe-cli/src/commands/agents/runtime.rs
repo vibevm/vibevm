@@ -305,3 +305,43 @@ fn localized_refusals() {
         assert_ne!(refusal(code, UiLang::En), code);
     }
 }
+
+pub(crate) fn launch_dialog(root: &Path, args: Vec<String>) -> Result<Value> {
+    use clap::{Args, FromArgMatches};
+    let matches = super::new_cmd::Options::augment_args(clap::Command::new("new"))
+        .try_get_matches_from(args.into_iter().skip(1))?;
+    super::new_cmd::start(
+        super::new_cmd::Options::from_arg_matches(&matches)?,
+        false,
+        Some(root),
+    )
+}
+
+pub(crate) fn hooks(provider: vibe_agents::Tier1Agent, save: Option<bool>) -> Result<Option<bool>> {
+    let dir = super::state_dir()?;
+    let path = dir.join("hooks-consent.json");
+    let mut choices = if path.try_exists()? {
+        serde_json::from_slice::<Value>(&std::fs::read(&path)?)?
+    } else {
+        json!({})
+    };
+    ensure!(choices.is_object(), "Invalid hook preferences");
+    if let Some(value) = save {
+        std::fs::create_dir_all(&dir)?;
+        choices[provider.slug()] = json!(value);
+        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        serde_json::to_writer(&mut file, &choices)?;
+        file.persist(path)?;
+    }
+    Ok(choices[provider.slug()].as_bool())
+}
+pub(crate) fn installed(provider: vibe_agents::Tier1Agent) -> Result<bool> {
+    let home = dirs::home_dir().context("Missing home directory")?;
+    let mut plan =
+        vibe_agents::hooks::installer::plan_install(&home, &super::state_dir()?, &[provider]);
+    Ok(plan
+        .inspect()
+        .results
+        .iter()
+        .any(|r| r.provider == provider && r.managed_hooks_present))
+}

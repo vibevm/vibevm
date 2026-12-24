@@ -23,7 +23,8 @@ pub(super) struct Roster {
     pub inbox_active: bool,
     pub snapshot: StatusSnapshot,
     pub marks: ActivityMarksStore,
-    last: Option<Instant>,
+    pending_launch: Option<(Vec<String>, bool, Tier1Agent)>,
+    pub(super) last: Option<Instant>,
     #[cfg(test)]
     pub fixture: bool,
 }
@@ -43,6 +44,8 @@ impl Roster {
         }
         if let Ok(s) = State::open() {
             let mut snapshot = s.engine.snapshot();
+            let ids: std::collections::BTreeSet<_> =
+                snapshot.rows.iter().map(SetMember::agent).collect();
             snapshot.rows.extend(
                 self.snapshot
                     .rows
@@ -52,7 +55,8 @@ impl Roster {
                             .stage
                             .sessions
                             .get(&SetMember::agent(r))
-                            .is_some_and(|s| s.hosted)
+                            .is_some_and(|s| s.hosted && s.shell)
+                            && !ids.contains(&SetMember::agent(r))
                     })
                     .cloned(),
             );

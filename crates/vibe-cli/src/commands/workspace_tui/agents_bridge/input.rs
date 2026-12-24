@@ -39,7 +39,7 @@ impl WorkspaceApp {
                 .layout
                 .current()
                 .and_then(|i| self.roster.pult.stage.sessions.get(i))
-                .is_some_and(|s| s.terminal.is_none() && !s.sleeping)
+                .is_some_and(|s| !s.hosted && s.terminal.is_none() && !s.sleeping)
         {
             self.roster.pult.stage.agent = false;
             return self.request_foreground(ForegroundRequest::Agent(path));
@@ -207,13 +207,49 @@ impl WorkspaceApp {
                     )
                 }
             }
-            A::Launch { args, .. } => {
-                return Some(
-                    self.request_foreground(ForegroundRequest::NewSession(self.root.clone(), args)),
-                );
+            A::Launch { args, enter } => {
+                if let Err(e) = self.new_hosted(args, enter) {
+                    self.worktree_notice(&e.to_string());
+                }
+                return Some(Control::Changed);
             }
             A::ViewChanged | A::None => {}
         }
+        if r.pult.consent.is_none()
+            && let Some((args, enter, provider)) = r.pending_launch.take()
+        {
+            use crate::commands::agents::runtime;
+            let result = runtime::installed(provider)
+                .and_then(|accepted| runtime::hooks(provider, Some(accepted)))
+                .and_then(|_| self.new_hosted(args, enter));
+            if let Err(e) = result {
+                self.worktree_notice(&e.to_string());
+            }
+        }
         Some(Control::Changed)
+    }
+    fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
+        use crate::commands::agents::runtime;
+        let provider = args
+            .windows(2)
+            .find(|a| a[0] == "--agent")
+            .and_then(|a| Tier1Agent::from_app(&a[1]))
+            .ok_or_else(|| anyhow::anyhow!("Unknown agent"))?;
+        if runtime::hooks(provider, None)?.is_none() && !runtime::installed(provider)? {
+            let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Missing home directory"))?;
+            self.roster.pult.consent = Some(agents_pult::consent_modal::ConsentModal::new(
+                vibe_agents::hooks::installer::plan_install(&home, &state_dir()?, &[provider]),
+            ));
+            self.roster.pending_launch = Some((args, enter, provider));
+            return Ok(());
+        }
+        let row = runtime::launch_dialog(&self.root, args)?;
+        self.roster.last = None;
+        self.roster.refresh();
+        let id = agents_host::Host::register(self, &row)
+            .ok_or_else(|| anyhow::anyhow!("Agent status unavailable"))?;
+        self.roster.pult.stage.agent = false;
+        self.focus_agent(id.key().id.as_str().into(), enter);
+        Ok(())
     }
 }

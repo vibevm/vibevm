@@ -80,6 +80,15 @@ impl Bridge {
             return Ok(json!({"links":results,"overflow":false}));
         }
         if method == "pty.ack" {
+            if e.row["kind"] == "agent"
+                && let Some(service) = &self.service
+            {
+                service
+                    .update(|engine, now| {
+                        crate::attention::mark_agent_opened(engine, &id.into(), now)
+                    })
+                    .map_err(|_| "status_busy")?;
+            }
             e.announced = true;
             meta.unacknowledged = false;
             return Ok(json!({"acknowledged":true}));
@@ -224,6 +233,47 @@ impl Bridge {
         if title.len() > 256 || title.chars().any(char::is_control) {
             return Err("invalid_name");
         }
+        let mut args = Vec::new();
+        let mut env = BTreeMap::new();
+        if let Some(agent) = crate::Tier1Agent::from_app(provider)
+            && !shell
+        {
+            for key in ["args", "prompt"] {
+                if let Some(values) = p.get(key) {
+                    args.extend(
+                        serde_json::from_value::<Vec<String>>(values.clone())
+                            .map_err(|_| "invalid_argument")?,
+                    );
+                }
+            }
+            if let Some(values) = p.get("env") {
+                env = serde_json::from_value::<BTreeMap<String, String>>(values.clone())
+                    .map_err(|_| "invalid_argument")?;
+                if env.keys().any(|k| {
+                    !matches!(
+                        k.as_str(),
+                        "DISABLE_AUTOUPDATER"
+                            | "OPENCODE_DISABLE_AUTOUPDATE"
+                            | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                            | "PI_SKIP_VERSION_CHECK"
+                    )
+                }) {
+                    return Err("invalid_argument");
+                }
+            }
+            if p["consented"] == true {
+                let ep = self
+                    .service
+                    .as_ref()
+                    .and_then(|s| s.endpoint())
+                    .ok_or("hooks_unavailable")?;
+                let overlay = crate::hooks::installer::launch_hook_overlay(agent, ep, &token);
+                if p["installed"] != true {
+                    args.splice(0..0, overlay.args);
+                }
+                env.extend(overlay.env);
+            }
+        }
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
         let signals = signals::Signals::default();
@@ -245,17 +295,16 @@ impl Bridge {
                 if !live.update(|e, now| e.register(owner, now))? {
                     return Err(io::ErrorKind::AlreadyExists.into());
                 }
-                #[cfg(unix)]
                 return super::spawn_agent(
                     provider,
                     cwd,
                     &token,
-                    vec![],
+                    args,
                     PaneContext {
                         service: &service,
                         pane: &id,
                     },
-                    Default::default(),
+                    env,
                     signals.exit.clone(),
                 );
             }

@@ -1,48 +1,57 @@
 #![deny(unsafe_code)]
 use super::*;
 impl Host {
-    pub(super) fn register(app: &mut WorkspaceApp, v: &Value) -> Option<Id> {
+    pub(in super::super) fn register(app: &mut WorkspaceApp, v: &Value) -> Option<Id> {
         let key = v["id"].as_str()?;
-        let mut engine = StatusEngine::default();
         let provider = Tier1Agent::ALL
             .into_iter()
             .find(|a| v["provider"] == a.slug());
         let cwd = v["cwd"].as_str()?.to_owned();
-        engine.register(
-            PaneOwner {
-                id: key.into(),
-                workspace: WorkspaceRef {
-                    host: "local".into(),
-                    worktree_id: cwd.clone(),
+        let row = if v["kind"] == "agent" {
+            app.roster
+                .snapshot
+                .rows
+                .iter()
+                .find(|r| r.owner.id.0 == key && r.owner.workspace.host.0 == "local")?
+                .clone()
+        } else {
+            let mut engine = StatusEngine::default();
+            engine.register(
+                PaneOwner {
+                    id: key.into(),
+                    workspace: WorkspaceRef {
+                        host: "local".into(),
+                        worktree_id: cwd.clone(),
+                    },
+                    provider,
+                    pid: None,
+                    session_id: None,
+                    launch_token: key.into(),
+                    structured: false,
+                    local: true,
                 },
-                provider,
-                pid: None,
-                session_id: None,
-                launch_token: key.into(),
-                structured: false,
-                local: true,
-            },
-            v["startedAt"]
-                .as_u64()
-                .filter(|s| *s > 0)
-                .and_then(|s| s.checked_mul(1000))
-                .unwrap_or_else(|| {
-                    std::time::UNIX_EPOCH
-                        .elapsed()
-                        .unwrap_or_default()
-                        .as_millis() as u64
-                }),
-        );
-        let mut row = engine.snapshot().rows.pop()?;
-        row.resume_kept = false;
-        row.attention_state = AttentionState::Working;
+                v["startedAt"]
+                    .as_u64()
+                    .filter(|s| *s > 0)
+                    .and_then(|s| s.checked_mul(1000))
+                    .unwrap_or_else(|| {
+                        std::time::UNIX_EPOCH
+                            .elapsed()
+                            .unwrap_or_default()
+                            .as_millis() as u64
+                    }),
+            );
+            let mut row = engine.snapshot().rows.pop()?;
+            row.resume_kept = false;
+            row
+        };
         let id = Id::agent(&row);
         let st = &mut app.roster.pult.stage;
         let s = st.sessions.entry(id.clone()).or_insert_with(|| Session {
             hosted: true,
             local: true,
-            shell: v["kind"] == "shell",
-            generation: key.into(),
+            shell: v["kind"] != "agent",
+            generation: row.owner.launch_token.clone(),
             provider,
             root: cwd.clone().into(),
             cwd: cwd.into(),
@@ -53,9 +62,7 @@ impl Host {
             },
             ..Default::default()
         });
-        if !s.hosted {
-            return None;
-        }
+        s.hosted = true;
         s.title = v["name"]
             .as_str()
             .filter(|n| !n.is_empty() && *n != key)
@@ -133,6 +140,7 @@ impl Host {
         else {
             return false;
         };
+        app.roster.refresh();
         let live: BTreeSet<_> = rows.iter().filter_map(|v| Self::register(app, v)).collect();
         let st = &mut app.roster.pult.stage;
         for row in &mut app.roster.snapshot.rows {
