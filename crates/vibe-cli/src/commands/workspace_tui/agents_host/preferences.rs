@@ -91,6 +91,7 @@ impl Preferences {
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
         let stage = &mut app.roster.pult.stage;
+        stage.slots = projection.presets;
         stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
         let s = &mut stage.settings;
         s.threshold = projection.large_text_threshold_bytes;

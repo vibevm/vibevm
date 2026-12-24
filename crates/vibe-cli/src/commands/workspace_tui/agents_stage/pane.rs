@@ -43,6 +43,7 @@ pub struct Display {
     pub images: Vec<(u16, i32, u32, u32)>,
     pub selection: Option<Selection>,
     pub scroll: usize,
+    pub global: Option<vibe_agents::term::PaneSearch>,
     pub find: Option<vibe_agents::term::PaneSearch>,
 }
 use crate::commands::tree::tui::snapshot::{
@@ -129,7 +130,7 @@ impl Display {
                         style = style.remove_modifier(flag)
                     }
                 }
-                if let Some(find) = &self.find {
+                if let Some(find) = self.find.as_ref().or(self.global.as_ref()) {
                     let i = find.matches.partition_point(|&(line, _, end)| {
                         line < skip + y || line == skip + y && end <= x
                     });

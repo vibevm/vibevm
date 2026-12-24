@@ -114,6 +114,29 @@ impl Stage {
         if !self.agent && self.dialog.is_none() && (self.hint_key(k) || self.link_key(k)) {
             return true;
         }
+        if !self.agent && self.dialog.is_none() && !self.layout.rail {
+            if self.prefix {
+                self.prefix = false;
+                if let K::Char(c) = k.code
+                    && let Some(slot) = vibe_agents::transfer::presets::slot_key(c)
+                {
+                    self.run_slot(slot);
+                }
+                return true;
+            }
+            if matches!(k.code, K::Char('"' | 'Э'))
+                || k.code == K::Char('\u{27}') && k.modifiers == M::SHIFT
+            {
+                self.prefix = true;
+                self.status = if self.ru {
+                    "Заготовки · буква · Esc отмена"
+                } else {
+                    "Presets · letter · Esc cancel"
+                }
+                .into();
+                return true;
+            }
+        }
         let selected_text = id
             .as_ref()
             .and_then(|i| self.sessions.get(i))

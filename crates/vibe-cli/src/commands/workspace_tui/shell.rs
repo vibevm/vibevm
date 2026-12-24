@@ -29,6 +29,7 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.roster.refresh();
+    app.sync_stage_search();
     if app.omni.search.is_open() {
         app.sync_agent_hits();
     }
@@ -41,6 +42,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     }
     if editing {
         app.draw_edit(area, buf);
+        app.draw_pane_origin(area, buf);
     } else {
         if app.active == Screen::Repos {
             app.repos.set_return_hint(

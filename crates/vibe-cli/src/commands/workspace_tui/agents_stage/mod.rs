@@ -20,6 +20,7 @@ pub mod menu;
 pub mod pane;
 mod quick;
 pub mod recovery;
+mod search;
 pub mod settings;
 use layout::{Layout, Preset, SlotId};
 use menu::{Dialog, Item};
@@ -87,6 +88,8 @@ pub enum Request {
 }
 #[derive(Default)]
 pub struct Stage {
+    pub slots: BTreeMap<char, vibe_settings::agents::Preset>,
+    pub prefix: bool,
     pub hints: Option<hint_mode::Hints>,
     pub link: Option<hint_mode::Hit>,
     pub link_popup: bool,
@@ -444,10 +447,6 @@ mod tests;
 
 pub(super) fn sentence(error: &str, ru: bool) -> String {
     let (r, e) = match error {
-        "cyclic_attach" => (
-            "Нельзя подключиться к панели, в которой запущен этот клиент.",
-            "Cannot attach to a pane containing this client.",
-        ),
         "text-too-large" => (
             "Текст слишком большой для буфера обмена.",
             "The text is too large for the clipboard.",

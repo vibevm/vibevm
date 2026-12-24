@@ -73,6 +73,11 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 p.tr("Console · V View", "Пульт · V Вид")
             )
         };
+        let header = if !st.agent {
+            format!("{header} · {}", p.tr("Presets", "Заготовки"))
+        } else {
+            header
+        };
         p.line(r, 0, header, iris);
         let previous = std::mem::take(&mut st.sizes);
         for (slot, mut cell) in st.layout.render_cells() {

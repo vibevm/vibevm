@@ -208,12 +208,26 @@ impl Stage {
                             self.paste_hint()
                         }
                     }
-                    "quick" if s.shell => {
+                    "quick" => {
                         let mut d = Dialog::new(if self.ru {
                             "Быстрые команды"
                         } else {
                             "Quick commands"
                         });
+                        for (&key, preset) in &self.slots {
+                            if self.slot_allowed(preset, s) {
+                                let source =
+                                    if preset.origin == vibe_settings::agents::Origin::Project {
+                                        tr("project", "проект")
+                                    } else {
+                                        tr("user", "личная")
+                                    };
+                                d.add(
+                                    format!("[{key}] {} · {source}", preset.label),
+                                    Item::Slot(key),
+                                );
+                            }
+                        }
                         for q in &self.commands {
                             if q.bytes(s).is_some() {
                                 d.add(q.label.clone(), Item::Run(target.clone(), q.clone()))

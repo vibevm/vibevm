@@ -50,6 +50,18 @@ impl WorkspaceApp {
         let stage = &mut p.stage;
         stage.ru = matches!(self.lang, super::super::UiLang::Ru);
         stage.sync(&self.roster.snapshot.rows);
+        if matches!(event,Event::Key(k) if k.code==K::Esc)
+            && !stage.captures()
+            && !stage.link_popup
+            && stage.hints.is_none()
+            && !self.omni.search.content.highlights.is_empty()
+        {
+            self.omni.search.content.clear();
+            for session in stage.sessions.values_mut() {
+                session.display.global = None;
+            }
+            return Some(Control::Changed);
+        }
         let opening = stage.dialog.is_none();
         let handled = match event {
             Event::Key(k) => stage.key(*k, self.user_keymap.effective_keymap(), selected),

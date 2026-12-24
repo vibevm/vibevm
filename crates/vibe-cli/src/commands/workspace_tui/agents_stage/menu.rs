@@ -35,6 +35,7 @@ pub enum Item {
     Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
     Consent(Target, u64, &'static str),
+    Slot(char),
     Pocket(usize),
     Pick(Id),
     Rail(&'static str, Target),
@@ -175,7 +176,6 @@ impl Dialog {
             ("agents.stop", "Stop…", "Остановить…"),
         ] {
             if id == "restart" && !(s.local && s.hosted)
-                || id == "quick" && !s.shell
                 || id == "fork" && s.provider.is_none()
                 || id == "session" && s.session_id.is_empty()
                 || id == "agent" && s.shell
@@ -307,6 +307,7 @@ impl Stage {
         match item {
             Item::Cancel => (),
             Item::Consent(t, n, key) => self.consent_choice = Some((t, n, key)),
+            Item::Slot(slot) => self.run_slot(slot),
             Item::Pocket(index) => {
                 let text = self
                     .pocket
