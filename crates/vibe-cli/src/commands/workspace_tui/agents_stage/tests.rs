@@ -427,3 +427,59 @@ fn missing_reply() {
         "The terminal is no longer available."
     );
 }
+
+#[test]
+fn nested_passthrough_and_one_shot() {
+    let (mut s, id, _) = stage();
+    let km = WorkspaceActionBundle::build().keymap;
+    s.place(id.clone(), 1, true);
+    s.requests.clear();
+    for (key, mods) in [
+        (K::F(12), M::NONE),
+        (K::Char(']'), M::CONTROL),
+        (K::F(1), M::NONE),
+        (K::F(10), M::SHIFT),
+        (K::Char('1'), M::ALT),
+    ] {
+        assert!(s.key(KeyEvent::new(key, mods), &km, None));
+    }
+    assert!(s.pass_all && s.agent);
+    assert_eq!(s.requests.len(), 4);
+    assert!(matches!(s.requests.front(),Some(Request::Write(_,bytes)) if bytes.concat()==[29]));
+    s.key(KeyEvent::new(K::F(12), M::NONE), &km, None);
+    assert!(!s.pass_all);
+    s.agent = false;
+    s.action("send-exit", None);
+    assert!(matches!(s.requests.back(),Some(Request::Write(_,bytes)) if bytes.concat()==[29]));
+}
+#[test]
+fn unknown_message_needs_confirmation() {
+    let (mut s, id, _) = stage();
+    s.place(id, 1, false);
+    s.requests.clear();
+    s.compose(None);
+    s.message.as_mut().unwrap().draft = "hello".into();
+    let send = KeyEvent::new(K::F(2), M::NONE);
+    s.compose_key(send);
+    assert!(s.message.as_ref().unwrap().confirm);
+    assert!(s.requests.is_empty());
+    s.compose_key(send);
+    assert!(
+        matches!(s.requests.front(),Some(Request::Delivery(_,"delivery.send",p)) if p["confirm"]==true && p["submit"]==false)
+    );
+}
+#[test]
+fn pane_find_keeps_row_zero_and_steps() {
+    let (mut s, id, _) = stage();
+    s.place(id.clone(), 1, false);
+    s.layout.rail = false;
+    let km = WorkspaceActionBundle::build().keymap;
+    for code in [K::F(7), K::Char('l'), K::F(3)] {
+        assert!(s.key(KeyEvent::new(code, M::NONE), &km, None));
+    }
+    let find = s.sessions[&id].display.find.as_ref().unwrap();
+    assert_eq!(find.matches, [(0, 2, 3), (0, 3, 4)]);
+    assert_eq!(find.active, Some(1));
+    s.key(KeyEvent::new(K::Esc, M::NONE), &km, None);
+    assert!(s.sessions[&id].display.find.is_none());
+}

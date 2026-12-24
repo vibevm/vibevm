@@ -37,6 +37,7 @@ use vibe_agents::{AgentStatusRecord, Tier1Agent, sets::SetMember as Id, term::Te
 #[derive(Default)]
 pub struct Session {
     pub attention: Option<vibe_agents::AttentionState>,
+    pub last_delivery_state: Option<vibe_agents::AttentionState>,
     pub queue: Vec<String>,
     pub delivery_notice: String,
     pub terminal: Option<Arc<Mutex<Terminal>>>,

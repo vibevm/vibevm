@@ -26,6 +26,12 @@ impl Host {
             Request::Delivery(t, method, mut data) => {
                 let id = checked(&t)?;
                 data["id"] = json!(id);
+                let session = &st.sessions[&t.0];
+                let state = session.attention.unwrap_or(AttentionState::Unknown);
+                if state != AttentionState::Unknown || data["confirm"] != true {
+                    data["state"] = json!(state);
+                }
+
                 let result = request(method, data)?;
                 let s = st.sessions.get_mut(&t.0).unwrap();
                 s.queue = result["queue"]

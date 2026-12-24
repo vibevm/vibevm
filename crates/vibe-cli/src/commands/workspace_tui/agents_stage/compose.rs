@@ -56,7 +56,7 @@ impl Stage {
                 self.message = Some(m);
                 return;
             }
-            let data = serde_json::json!({"text":m.body(),"file":m.mode==2,"submit":m.mode==1,"human":true,"threshold":self.settings.threshold,"index":m.edit,"state":if state==A::Unknown&&m.confirm{A::Idle}else{state}});
+            let data = serde_json::json!({"text":m.body(),"file":m.mode==2,"submit":m.mode==1,"human":true,"threshold":self.settings.threshold,"index":m.edit,"confirm":m.confirm,"state":if state==A::Unknown&&m.confirm{A::Idle}else{state}});
             self.requests.push_back(Request::Delivery(
                 target,
                 if m.edit.is_some() {

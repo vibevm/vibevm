@@ -217,6 +217,17 @@ impl Host {
                             };
                         }
                     }
+                    if !s.queue.is_empty()
+                        && s.attention == Some(AttentionState::Idle)
+                        && s.last_delivery_state != s.attention
+                    {
+                        st.requests.push_back(Request::Delivery(
+                            Target(id.clone(), s.generation.clone()),
+                            "delivery.observe",
+                            json!({"state":s.attention}),
+                        ));
+                    }
+                    s.last_delivery_state = s.attention;
                     s.running = v["process"].as_str().map(String::from);
                     s.display.images =
                         serde_json::from_value::<(u16, i32, u32, u32)>(v["image"].clone())
