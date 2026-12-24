@@ -241,10 +241,10 @@ fn w3_replay() -> Result<()> {
             assert!(a.file_edit_open());
             save("origin-editor", &mut a)?;
             use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-            for row in 2..18 {
+            for row in 6..10 {
                 let m = MouseEvent {
                     kind: MouseEventKind::Down(MouseButton::Left),
-                    column: 1,
+                    column: 4,
                     row,
                     modifiers: M::NONE,
                 };
@@ -305,7 +305,12 @@ fn w3_replay() -> Result<()> {
                 false,
             );
             if md.omni.search.content.message.is_some() {
+                md.edit_event(&Event::Key(KeyEvent::new(KeyCode::F(10), M::NONE)), false);
                 md.navigate(Screen::Agents, NavIntent::Plain);
+                let st = &mut md.roster.pult.stage;
+                st.sync(&md.roster.snapshot.rows);
+                let id = st.order[0].clone();
+                st.place(id, 1, false);
                 save("reading-quote", &mut md)?;
             }
         }
