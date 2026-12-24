@@ -2,7 +2,7 @@
 //! Local profile authority. Keep the profile lease until every write has drained.
 mod recovery;
 pub mod store;
-pub use recovery::{Action, Backup, RecoveryPlan};
+pub use recovery::{Action, Backup, RecoveryOutcome, RecoveryPlan};
 use std::{fs, io, path::Path};
 pub(crate) use vibe_mux::private;
 fn sync_dir(_path: &Path) -> io::Result<()> {

@@ -266,10 +266,26 @@ pub fn recover(o: Recover) -> Result<Value> {
             .context("Unknown backup")?;
         Action::Rollback(b.timestamp)
     };
-    let snapshot = plan.confirmed(action)?;
-    Ok(
-        json!({"readOnly":o.read_only,"revision":snapshot.revision,"sections":snapshot.sections.keys().collect::<Vec<_>>(),"damaged":snapshot.damaged}),
-    )
+    Ok(recovery_result(plan.confirmed(action)?))
+}
+fn recovery_result(outcome: vibe_agents::state_api::RecoveryOutcome) -> Value {
+    let snapshot = outcome.snapshot;
+    let quarantine = outcome.quarantine.map(|path| path.display().to_string());
+
+    json!({"readOnly":quarantine.is_none(),"quarantine":quarantine,"revision":snapshot.revision,"sections":snapshot.sections.keys().collect::<Vec<_>>(),"damaged":snapshot.damaged})
+}
+#[test]
+fn recovery_output_includes_quarantine() {
+    let value = recovery_result(vibe_agents::state_api::RecoveryOutcome {
+        snapshot: Default::default(),
+        quarantine: Some("profile-state-corrupt-test".into()),
+    });
+    assert_eq!(value["quarantine"], "profile-state-corrupt-test");
+    assert!(
+        serde_json::to_string_pretty(&value)
+            .unwrap()
+            .contains("profile-state-corrupt-test")
+    );
 }
 use super::super::tg_i18n::{UiLang, current_lang};
 pub(crate) fn refusal(code: &str, lang: UiLang) -> &'static str {

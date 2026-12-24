@@ -5,6 +5,7 @@ pub struct Recovery {
     plan: Box<RecoveryPlan>,
     pub index: usize,
     error: String,
+    recovered: Option<(Snapshot, std::path::PathBuf)>,
 }
 #[derive(Debug)]
 pub enum Decision {
@@ -36,9 +37,16 @@ impl Recovery {
             index: plan.backups.len() + 1 + usize::from(!plan.repairable_sections.is_empty()),
             plan,
             error: String::new(),
+            recovered: None,
         }
     }
     pub fn rows(&self) -> Vec<String> {
+        if let Some((_, path)) = &self.recovered {
+            return vec![
+                format!("Карантин: {}", path.display()),
+                "Enter · Продолжить".into(),
+            ];
+        }
         let p = &self.plan;
         let mut rows = vec![];
         if !p.repairable_sections.is_empty() {
@@ -81,6 +89,12 @@ impl Recovery {
         if ru {
             return rows;
         }
+        if let Some((_, path)) = &self.recovered {
+            return vec![
+                format!("Quarantine: {}", path.display()),
+                "Enter · Continue".into(),
+            ];
+        }
         rows.into_iter()
             .map(|r| {
                 r.replace("Починить разделы", "Repair sections")
@@ -96,6 +110,16 @@ impl Recovery {
             .collect()
     }
     pub fn key(&mut self, k: K) -> Decision {
+        if self.recovered.is_some() {
+            return match k {
+                K::Enter => Decision::Open {
+                    snapshot: self.recovered.take().unwrap().0,
+                    read_only: false,
+                },
+                K::Esc => Decision::Exit,
+                _ => Decision::Stay,
+            };
+        }
         let repair = usize::from(!self.plan.repairable_sections.is_empty());
         let last = self.plan.backups.len() + 1 + repair;
         match k {
@@ -112,7 +136,13 @@ impl Recovery {
                 };
                 let read_only = matches!(action, Action::ReadOnly);
                 match self.plan.confirmed(action) {
-                    Ok(snapshot) => {
+                    Ok(outcome) => {
+                        let snapshot = outcome.snapshot;
+                        if let Some(path) = outcome.quarantine {
+                            self.index = 0;
+                            self.recovered = Some((snapshot, path));
+                            return Decision::Stay;
+                        }
                         return Decision::Open {
                             snapshot,
                             read_only,
@@ -151,6 +181,12 @@ fn database_recovery_actions() {
     );
     assert!(matches!(r.key(K::Enter), Decision::Exit));
     r.index = 0;
+    assert!(matches!(r.key(K::Enter), Decision::Stay));
+    let path = &r.recovered.as_ref().unwrap().1;
+    assert!(path.join("backup-index.json").is_file());
+    for (ru, label) in [(true, "Карантин"), (false, "Quarantine")] {
+        assert_eq!(r.localized(ru)[0], format!("{label}: {}", path.display()));
+    }
     assert!(matches!(
         r.key(K::Enter),
         Decision::Open {

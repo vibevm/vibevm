@@ -205,6 +205,7 @@ pub fn includes(
         return vec![];
     };
     let mut literals = vec![];
+    let mut unique = BTreeSet::new();
     let mut patterns = vec![];
     for line in data
         .lines()
@@ -218,12 +219,12 @@ pub fn includes(
                     .trim_start_matches("./")
                     .to_owned(),
             );
-            if line.starts_with("./") {
+            if s.starts_with("./") {
                 patterns.last_mut().unwrap().insert(0, '/')
             }
         } else {
             let path = s.trim_start_matches("./").trim_end_matches('/');
-            if relative(path) && literals.len() < 1000 {
+            if relative(path) && literals.len() < 1000 && unique.insert(path.to_owned()) {
                 literals.push(path.to_owned())
             }
         }
@@ -249,7 +250,8 @@ pub fn includes(
             .range(literal.as_str()..)
             .take_while(|s| s.starts_with(literal.as_str()))
         {
-            if (s == literal.as_str() || s[literal.len()..].starts_with('/'))
+            if !s.split('/').any(|d| d == "node_modules")
+                && (s == literal.as_str() || s[literal.len()..].starts_with('/'))
                 && seen.insert(s)
                 && regular(&root, s, linked)
             {
@@ -283,4 +285,34 @@ pub fn includes(
         }
     }
     result
+}
+
+#[test]
+fn literal_expansion_skips_dependencies_and_counts_unique_paths() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = root.path();
+    fs::create_dir_all(dir.join("lib/node_modules"))?;
+    fs::write(dir.join("lib/node_modules/pkg"), "")?;
+    fs::write(dir.join("last"), "")?;
+    fs::write(
+        dir.join(".worktreeinclude"),
+        "lib\n".repeat(1000) + "last\n",
+    )?;
+    assert_eq!(
+        includes(dir, &[], |_| Ok("lib/node_modules/pkg\0last\0".into())),
+        ["last"]
+    );
+    Ok(())
+}
+#[test]
+fn normalized_backslash_pattern_is_root_anchored() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join(".worktreeinclude"), r".\foo*")?;
+    let mut anchored = false;
+    includes(root.path(), &[], |args| {
+        anchored |= args.iter().any(|a| a == "--exclude=/foo*");
+        Ok(String::new())
+    });
+    assert!(anchored);
+    Ok(())
 }

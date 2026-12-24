@@ -25,6 +25,11 @@ pub struct RecoveryPlan {
     pub command: String,
     live_hash: String,
 }
+#[derive(Debug)]
+pub struct RecoveryOutcome {
+    pub snapshot: Snapshot,
+    pub quarantine: Option<PathBuf>,
+}
 pub enum Action {
     Repair,
     Rollback(u64),
@@ -172,7 +177,7 @@ impl RecoveryPlan {
             live_hash,
         })
     }
-    pub fn confirmed(&self, action: Action) -> Result<Snapshot> {
+    pub fn confirmed(&self, action: Action) -> Result<RecoveryOutcome> {
         let id = &self.profile_id;
         let dir = self
             .database_file
@@ -190,7 +195,12 @@ impl RecoveryPlan {
         };
         let mut changes = Changes::new();
         let stage = match action {
-            Action::ReadOnly => return Profile::read_only(dir, id),
+            Action::ReadOnly => {
+                return Ok(RecoveryOutcome {
+                    snapshot: Profile::read_only(dir, id)?,
+                    quarantine: None,
+                });
+            }
             Action::Rollback(t) => {
                 let b = backup(t)?;
                 valid(&b.path, id)?;
@@ -272,13 +282,16 @@ impl RecoveryPlan {
                 &self.database_file,
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
             )?;
-            write(&mut db, self.revision, changes)?;
+            write(&mut db, dir, self.revision, changes, true)?;
         }
         let snapshot = Profile::read_only(dir, id)?;
         if !snapshot.damaged.is_empty() {
             return Err(Error::Denied("repair failed"));
         }
-        Ok(snapshot)
+        Ok(RecoveryOutcome {
+            snapshot,
+            quarantine: Some(quarantine),
+        })
     }
 }
 #[test]
@@ -300,7 +313,16 @@ fn confined_repair() -> Result<()> {
     let Err(Error::Recovery(plan)) = open() else {
         panic!("must stop")
     };
-    let s = plan.confirmed(Action::Repair)?;
+    assert!(plan.confirmed(Action::ReadOnly)?.quarantine.is_none());
+    let outcome = plan.confirmed(Action::Repair)?;
+    assert!(
+        outcome
+            .quarantine
+            .unwrap()
+            .join("backup-index.json")
+            .is_file()
+    );
+    let s = outcome.snapshot;
     assert_eq!(s.revision, 3);
     assert_eq!(s.sections["ui"], "1");
     assert_eq!(s.sections["catalog"], "2");
