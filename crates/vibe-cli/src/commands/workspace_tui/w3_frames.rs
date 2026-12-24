@@ -382,9 +382,10 @@ fn direct_open(a: &mut WorkspaceApp, lang: UiLang) {
 }
 fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
     let st = &mut a.roster.pult.stage;
-    let mut prompt = st.slots[&'б'].clone();
+    let mut prompt = st.slots.remove(&'б').unwrap();
     prompt.slot = 'а';
-    st.slots.insert(prompt.slot, prompt.clone());
+    let text = prompt.text.clone();
+    st.slots.insert(prompt.slot, prompt);
     let key = if matches!(lang, UiLang::Ru) {
         'а'
     } else {
@@ -401,7 +402,7 @@ fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
         }
         if slot == 1 {
             assert!(
-                matches!(st.requests.pop_front(),Some(Request::Delivery(t,"delivery.send",p)) if t.0==id && p["text"]==prompt.text && p["submit"]==false)
+                matches!(st.requests.pop_front(),Some(Request::Delivery(t,"delivery.send",p)) if t.0==id && p["text"]==text && p["submit"]==false)
             );
         } else {
             assert!(st.requests.is_empty() && st.message.is_none());
@@ -413,7 +414,7 @@ fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
             "auth-retry (prompt) -> insert",
             "auth-retry (запрос) -> вставить"
         ),
-        prompt.text,
+        text,
         lang.tr(
             "search (shell) -> skipped: prompt only",
             "search (оболочка) -> пропуск: только для запросов"
@@ -442,7 +443,7 @@ fn provenance(st: &mut Stage, lang: UiLang) {
         gate.tick(2000, Some(&mut settings), write("checks passed")),
         Action::Prompt
     );
-    let Action::Capture(remote) = gate.choose(2100, true, &mut settings, Choice::Enter) else {
+    let Action::Capture(remote) = gate.choose(2400, true, &mut settings, Choice::Enter) else {
         panic!("expected confirmed capture")
     };
     for (label, clip) in [
