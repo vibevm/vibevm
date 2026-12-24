@@ -95,6 +95,7 @@ fn agents_wiring_live() -> Result<()> {
     }
     assert!(!app.roster.pult.stage.agent);
     assert!(app.roster.pult.stage.layout.current().is_some());
+    let mut host = agents_host::Host::connect(&mut app, true)?;
     let mut captures = std::collections::BTreeMap::new();
     for (event, expected, ru, en) in [
         ("UserPromptSubmit", Working, "Работает", "Working"),
@@ -113,6 +114,8 @@ fn agents_wiring_live() -> Result<()> {
             assert!(start.elapsed().as_secs() < 10, "{event}");
             std::thread::sleep(Duration::from_millis(40));
         }
+        app.roster.inbox_active = false;
+        host.refresh(&mut app);
         for (locale, lang, label) in [("ru", UiLang::Ru, ru), ("en", UiLang::En, en)] {
             for tier in [Tier::T0, Tier::T3] {
                 app.lang = lang;

@@ -54,7 +54,10 @@ impl Live {
         } else {
             ActivityMarksStore::default()
         };
-        let now = self.started.elapsed().as_millis() as u64;
+        // Keep deadlines monotonic while projecting timestamps on the UI wall-clock scale.
+        let now = self
+            .epoch
+            .saturating_add(self.started.elapsed().as_millis() as u64);
         // Observe edits from short-lived CLI/MCP clients before the next turn.
         for row in disk.snapshot().rows {
             let id = &row.owner.id;
@@ -160,7 +163,7 @@ impl AgentsService {
             {
                 continue;
             }
-            if !engine.register(owner, 0) {
+            if !engine.register(owner, t) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
         }
@@ -244,7 +247,9 @@ impl AgentsService {
         f: impl FnOnce(&mut DirectSync, u64) -> T,
     ) -> io::Result<T> {
         let mut l = self.lock()?;
-        let now = l.started.elapsed().as_millis() as u64;
+        let now = l
+            .epoch
+            .saturating_add(l.started.elapsed().as_millis() as u64);
         Ok(f(
             l.sync
                 .entry(host.clone())
