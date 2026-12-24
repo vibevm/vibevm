@@ -89,7 +89,9 @@ fn w3_replay() -> Result<()> {
             for (cols, name) in [(90, "consent"), (46, "pair-consent")] {
                 let st = &mut a.roster.pult.stage;
                 if cols == 46 {
-                    st.layout.preset(Preset::Pair(None));
+                    st.layout.preset(Preset::Pair(Some(
+                        crate::commands::workspace_tui::agents_stage::layout::Axis::Across,
+                    )));
                     st.place(ids[1].clone(), 2, false);
                     st.layout.focus(1);
                 }
@@ -124,7 +126,7 @@ fn w3_replay() -> Result<()> {
                 let mut t = term.lock().unwrap();
                 t.feed(b"\x1b[2J\x1b[H");
                 for i in 0..18 {
-                    t.feed(format!("https://example.org/search/{i}\r\n").as_bytes());
+                    t.feed(format!("https://a.org/{i} https://b.org/{i}\r\n").as_bytes());
                 }
             }
             let hits = st.hits(true);
