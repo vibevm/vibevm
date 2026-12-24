@@ -16,7 +16,14 @@ impl Stage {
         if let Some(target) = links::resolve(&hit.raw, &s.cwd, &s.root, hit.slot) {
             if let links::Target::Editor { path, .. } = &target
                 && !confirmed
-                && safety::inspect(path, &s.root) == safety::Action::Reveal
+                && safety::inspect(
+                    path,
+                    if s.root.as_os_str().is_empty() {
+                        &s.cwd
+                    } else {
+                        &s.root
+                    },
+                ) == safety::Action::Reveal
             {
                 self.status = if self.ru {
                     "Файл недоступен для открытия"
