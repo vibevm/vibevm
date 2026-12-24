@@ -15,8 +15,25 @@ pub fn exit_summary(n: usize) -> Option<String> {
 }
 pub fn restart_choices(n: usize) -> [String; 2] {
     [
-        format!("Перезапустить и остановить {n} агентов"),
+        format!(
+            "Перезапустить и остановить {n} {}",
+            match (n % 100, n % 10) {
+                (11..=14, _) => "агентов",
+                (_, 1) => "агента",
+                (_, 2..=4) => "агентов",
+                _ => "агентов",
+            }
+        ),
         "Отложить".into(),
+    ]
+}
+pub fn restart_choices_en(n: usize) -> [String; 2] {
+    [
+        format!(
+            "Restart and stop {n} agent{}",
+            if n == 1 { "" } else { "s" }
+        ),
+        "Postpone".into(),
     ]
 }
 struct Entry {

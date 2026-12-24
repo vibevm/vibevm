@@ -41,6 +41,7 @@ pub struct Session {
     pub generation: String,
     pub session_id: String,
     pub title: String,
+    pub branch: String,
     pub cwd: PathBuf,
     pub root: PathBuf,
     pub project: String,
@@ -91,6 +92,7 @@ pub struct Stage {
     pub recovery: Option<recovery::Recovery>,
     pub commands: Vec<menu::Quick>,
     pub status: String,
+    pub rail_height: u16,
     pub paused: Option<String>,
     pub notices: Vec<String>,
     pub used: usize,
@@ -160,6 +162,14 @@ impl Stage {
     }
     pub fn valid(&self, t: &Target) -> bool {
         self.live(&t.0) && self.target(&t.0) == *t
+    }
+    pub fn worktree(&self, id: &Id) -> String {
+        let s = &self.sessions[id];
+        if s.branch.is_empty() {
+            tree_label(&s.cwd)
+        } else {
+            s.branch.clone()
+        }
     }
     pub fn title(&self, id: &Id) -> &str {
         let Some(s) = self.sessions.get(id) else {
@@ -385,4 +395,14 @@ pub(super) fn sentence(error: &str, ru: bool) -> String {
         ),
     };
     if ru { r } else { e }.into()
+}
+pub(super) fn tree_label(path: &std::path::Path) -> String {
+    if path.is_absolute() {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        path.display().to_string()
+    }
 }

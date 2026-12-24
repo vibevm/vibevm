@@ -4,9 +4,15 @@ use super::*;
 pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
     let st = &mut s.stage;
     st.layout.toggle = Rect::default();
+    st.rail_height = all.height;
     st.layout.dividers.clear();
     st.ru = matches!(p.lang, UiLang::Ru);
     st.sync(rows);
+    for (id, info) in &s.info {
+        if let Some(session) = st.sessions.get_mut(id) {
+            session.branch.clone_from(&info.branch);
+        }
+    }
     st.layout.area = Rect::new(
         r.x,
         r.y.saturating_add(1),
@@ -46,15 +52,20 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             Preset::Grid(_) => p.tr("Grid", "Сетка"),
             Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
         };
-        let header = if st.layout.zoomed() {
+        let header = if st.agent {
+            let prefix = if st.layout.zoomed() {
+                p.tr("Zoomed", "Развёрнуто")
+            } else {
+                label
+            };
+            format!(
+                "{prefix} · {}",
+                p.tr("Agent · Ctrl+] to Pult", "Агент · Ctrl+] — к пульту")
+            )
+        } else if st.layout.zoomed() {
             format!(
                 "{} · {label}",
                 p.tr("Zoomed · Z — restore", "Развёрнуто · Z — вернуть")
-            )
-        } else if st.agent {
-            format!(
-                "{label} · {}",
-                p.tr("Agent · Ctrl+] — to Pult", "Агент · Ctrl+] — к пульту")
             )
         } else {
             format!(
@@ -163,8 +174,12 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     }
     let st = &mut s.stage;
     let mut status = st.status_line();
+    let switch = match (p.ascii, st.agent) {
+        (true, true) => p.tr("Pult | [Agent]", "Пульт | [Агент]"),
+        (true, false) => p.tr("[Pult] | Agent", "[Пульт] | Агент"),
+        _ => p.tr("Pult | Agent", "Пульт | Агент"),
+    };
     if st.activated && st.dialog.is_none() {
-        let switch = p.tr("Pult | Agent", "Пульт | Агент");
         if status.is_empty() && !st.agent && st.layout.view.preset == Preset::Focus {
             status = p
                 .tr(
@@ -173,7 +188,11 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 )
                 .into();
         }
-        status = format!("{switch}  {status}");
+        status = if status.is_empty() {
+            switch.into()
+        } else {
+            format!("{switch} · {status}")
+        };
     }
     if !status.is_empty() {
         let text = super::super::agents_bridge::display_text(&status, p.ascii, p.lang);
@@ -193,13 +212,25 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             lines.push(p.tr("Ctrl+] — to Pult", "Ctrl+] — к пульту").into());
         }
         let y = all.height.saturating_sub(lines.len() as u16);
-        let toggle = p.tr("Pult | Agent", "Пульт | Агент");
+        st.rail_height = y;
+        let toggle = switch;
         if lines[0].starts_with(toggle) {
             st.layout.toggle = Rect::new(all.x, all.y + y, toggle.chars().count() as u16, 1);
         }
         p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
         for (i, line) in lines.iter().enumerate() {
             p.line(all, y as usize + i, line, iris);
+            if i == 0 && !p.ascii && line.starts_with(toggle) && y < all.height {
+                let split = p.tr("Pult", "Пульт").chars().count() as u16;
+                for x in 0..st.layout.toggle.width.min(all.width) {
+                    let active = if st.agent { x >= split + 3 } else { x < split };
+                    p.buf[(all.x + x, all.y + y)].set_style(if active {
+                        iris.add_modifier(Modifier::BOLD)
+                    } else {
+                        normal.add_modifier(Modifier::DIM)
+                    });
+                }
+            }
         }
     }
     if let Some(d) = &st.dialog {
@@ -274,7 +305,15 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
     p.line(
         r,
         r.height as usize - 1,
-        format!("{footer:<width$}", width = r.width as usize),
+        {
+            let hint = super::super::agents_bridge::display_text(footer, p.ascii, p.lang);
+            let hint = if hint.width() > r.width as usize {
+                p.tr(" Enter OK   Esc Close", " Enter Выбор   Esc Закрыть")
+            } else {
+                &hint
+            };
+            format!("{hint:<width$}", width = r.width as usize)
+        },
         p.theme.status_bar(),
     );
 }

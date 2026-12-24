@@ -28,7 +28,7 @@ impl Saved {
         row
     }
     pub(super) fn read(&self, method: &str, p: &Value) -> Result<Value, Code> {
-        if !matches!(method, "pty.attach" | "pty.snapshot") {
+        if !matches!(method, "vibe.pty.bind" | "pty.snapshot") {
             return Err("sleeping");
         }
         let g = &self.grid;
@@ -86,7 +86,7 @@ impl Bridge {
         let mut sleep = Hibernate::default();
         let screen = self.host.session(id).ok_or("pty_missing")?.screen();
         let (grid, frame, line_count) = {
-            let t = screen.lock().map_err(|_| "host_unreachable")?;
+            let t = screen.lock().map_err(|_| "vibe_daemon_offline")?;
             (
                 t.grid().clone(),
                 t.frame(),
@@ -224,7 +224,7 @@ fn only_manual_wake() {
         "forbidden"
     );
     assert_eq!(call("terminal.park", "owner", p)["result"]["lineCount"], 2);
-    for method in ["pty.attach", "pty.snapshot"] {
+    for method in ["vibe.pty.bind", "pty.snapshot"] {
         let r = call(method, "owner", json!({"id":id}));
         assert_eq!(r["result"]["sleeping"], true);
         assert_eq!(r["result"]["history"], "old\nrow\nlast");
@@ -249,7 +249,7 @@ fn only_manual_wake() {
         2
     );
     assert_eq!(
-        call("pty.attach", "owner", json!({"id":id}))["result"]["lineCount"],
+        call("vibe.pty.bind", "owner", json!({"id":id}))["result"]["lineCount"],
         3
     );
     let path = call(

@@ -88,7 +88,17 @@ fn cards_skip_missing_and_blank_details() {
     let theme = Theme::new(PaletteName::RosePine, Tier::T3);
     let area = Rect::new(0, 0, 64, 24);
     let mut buf = Buffer::empty(area);
+    for row in &snapshot.rows {
+        inbox
+            .titles
+            .insert(vibe_agents::sets::SetMember::agent(row), "Build".into());
+    }
     draw(area, &mut buf, &inbox, &theme, En, None);
+    let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+    assert!(
+        text.contains("Live preview  Build") && text.matches("Build").count() > 1,
+        "{text}"
+    );
     let lines: Vec<String> = buf
         .content()
         .chunks(64)

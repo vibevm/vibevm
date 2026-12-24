@@ -96,6 +96,12 @@ impl Roster {
                 self.scope().as_ref(),
                 self.pult.now_ms,
             );
+            let st = &self.pult.stage;
+            self.inbox.titles = st
+                .sessions
+                .keys()
+                .map(|id| (id.clone(), st.title(id).to_owned()))
+                .collect();
             let preview = self.inbox.selected().and_then(|i| {
                 let row =
                     self.snapshot.rows.iter().find(|r| {
@@ -430,9 +436,16 @@ pub(super) fn ascii_chrome(buf: &mut Buffer) {
     for cell in &mut buf.content {
         if let Some(c) = cell.symbol().chars().next()
             && !matches!(c, '«' | '»')
-            && let Some(s) = glyph(c, UiLang::En)
+            && let Some(s) = match c {
+                '←' => Some("<"),
+                '→' | '▸' => Some(">"),
+                '↑' | '⇧' => Some("^"),
+                '↓' | '▾' => Some("v"),
+                '…' => Some("."),
+                _ => glyph(c, UiLang::En),
+            }
         {
-            cell.set_symbol(&s[..1]);
+            cell.set_symbol(s);
         }
     }
 }
@@ -442,28 +455,19 @@ use search_everywhere::{Activation, Category, Match, Target};
 pub(super) struct Provider {
     snapshot: StatusSnapshot,
     live: ag::LiveRows,
+    names: Names,
     recent: Vec<SetMember>,
     highlight: bool,
     query: String,
     now: u64,
     lang: Option<UiLang>,
 }
-fn placement(r: &vibe_agents::AgentStatusRecord) -> Placement {
-    Placement {
-        title: format!(
-            "{} {}",
-            r.owner.provider.map_or("", |a| a.display_name()),
-            r.owner.id.0
-        ),
-        repo: r.owner.workspace.worktree_id.clone(),
-        tab: r.owner.id.0.clone(),
-        created_ms: r.state_started_ms,
-        ..Default::default()
-    }
-}
+mod labels;
+use labels::*;
 impl Provider {
     pub fn init(&mut self, roster: &Roster, lang: UiLang) {
         self.snapshot = roster.snapshot.clone();
+        self.names = names(&roster.pult);
         self.now = roster.pult.now_ms;
         self.recent = roster.pult.stage.layout.recent.clone();
         self.lang = Some(lang);
@@ -476,7 +480,7 @@ impl Provider {
             &self.snapshot,
             q,
             &Default::default(),
-            placement,
+            |r| placement(r, &self.names),
             self.now,
             lang,
         );
@@ -517,10 +521,16 @@ impl WorkspaceApp {
         let changed = p.snapshot != self.roster.snapshot;
         if changed {
             p.snapshot = self.roster.snapshot.clone();
+            p.names = names(&self.roster.pult);
         }
         p.now = self.roster.pult.now_ms;
-        p.live
-            .refresh(&p.snapshot, placement, p.now, changed, self.lang);
+        p.live.refresh(
+            &p.snapshot,
+            |r| placement(r, &p.names),
+            p.now,
+            changed,
+            self.lang,
+        );
         for m in &mut s.matches {
             if let Target::Agent(id) = &m.item.target
                 && let Some(h) = p.live.hits.iter().find(|h| &h.id == id)
@@ -548,11 +558,11 @@ impl WorkspaceApp {
             dropped: false,
             displayed,
         };
-        let before = ag::Inventory::from_snapshot(&self.roster.snapshot, placement);
+        let before = ag::Inventory::from_snapshot(&self.roster.snapshot, identity_placement);
         self.roster.last = None;
         self.roster.refresh();
         match ag::activate(s, guard, id, mode, self.lang, &before, |_| {
-            ag::Inventory::from_snapshot(&self.roster.snapshot, placement)
+            ag::Inventory::from_snapshot(&self.roster.snapshot, identity_placement)
         }) {
             ag::Decision::Notice(msg) => self.worktree_notice(msg),
             ag::Decision::Open {

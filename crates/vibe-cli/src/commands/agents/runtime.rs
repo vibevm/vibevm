@@ -49,7 +49,7 @@ pub(crate) fn root() -> Result<PathBuf> {
     Ok(super::state_dir()?.join("runtime"))
 }
 pub fn request(method: &str, p: Value) -> Result<Value> {
-    Ok(local::call(&root()?, None, method, p)?)
+    local::call(&root()?, None, method, p).map_err(local_error)
 }
 fn health(socket: Option<&Path>) -> Result<Value> {
     let dir = root()?;
@@ -67,7 +67,7 @@ pub fn daemon(o: Daemon) -> Result<Value> {
         return health(socket);
     }
     if o.stop || o.handover {
-        return Ok(local::call(
+        return local::call(
             &dir,
             socket,
             if o.stop {
@@ -76,7 +76,8 @@ pub fn daemon(o: Daemon) -> Result<Value> {
                 "service.handover"
             },
             json!({}),
-        )?);
+        )
+        .map_err(local_error);
     }
     local::serve(&dir, socket)?;
     Ok(json!({"running":false}))
@@ -143,21 +144,28 @@ pub fn stop(o: Stop) -> Result<Value> {
         .filter_map(|row| row["id"].as_str())
         .filter(|id| o.all || Some(*id) == o.id.as_deref())
         .collect();
-    ensure!(o.all || !ids.is_empty(), "pty_missing");
+    let lang = current_lang();
+    ensure!(o.all || !ids.is_empty(), "{}", refusal("pty_missing", lang));
     if !o.yes && !ids.is_empty() {
         ensure!(
             io::stdin().is_terminal(),
             "Stopping {} local sessions requires --yes",
             ids.len()
         );
-        eprintln!("{} [y/N]", Confirmation::quit(ids.len(), false).text);
+        eprintln!(
+            "{} [y/N]",
+            Confirmation::quit(ids.len(), lang == UiLang::En).text
+        );
         let mut line = String::new();
         io::stdin().read_line(&mut line)?;
         if !matches!(line.trim(), "y" | "Y" | "да") {
             return Ok(json!({"cancelled":true}));
         }
     }
-    request("pty.terminate", json!({"ids":ids,"confirmed":true}))
+    request(
+        "pty.terminate",
+        json!({"ids":ids,"confirmed":true,"en":lang==UiLang::En}),
+    )
 }
 pub fn doctor() -> Result<Value> {
     let global = vibe_core::settings::settings_dir().context("missing settings directory")?;
@@ -251,4 +259,34 @@ pub fn recover(o: Recover) -> Result<Value> {
     Ok(
         json!({"readOnly":o.read_only,"revision":snapshot.revision,"sections":snapshot.sections.keys().collect::<Vec<_>>(),"damaged":snapshot.damaged}),
     )
+}
+use super::super::tg_i18n::{UiLang, current_lang};
+pub(crate) fn refusal(code: &str, lang: UiLang) -> &'static str {
+    match code {
+        "pty_missing" => lang.tr("Terminal not found.", "Терминал не найден."),
+        "stop_live_sessions_first" => lang.tr(
+            "Stop active sessions first.",
+            "Сначала остановите активные сеансы.",
+        ),
+        _ => lang.tr(
+            "Cannot contact the daemon.",
+            "Не удалось связаться с демоном.",
+        ),
+    }
+}
+fn local_error(e: io::Error) -> anyhow::Error {
+    match e.to_string().as_str() {
+        code @ ("pty_missing" | "stop_live_sessions_first") => {
+            anyhow::anyhow!(refusal(code, current_lang()))
+        }
+        _ => e.into(),
+    }
+}
+#[test]
+fn localized_refusals() {
+    for code in ["pty_missing", "stop_live_sessions_first"] {
+        assert!(refusal(code, UiLang::En).is_ascii());
+        assert!(!refusal(code, UiLang::Ru).is_ascii());
+        assert_ne!(refusal(code, UiLang::En), code);
+    }
 }

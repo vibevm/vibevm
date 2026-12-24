@@ -194,7 +194,7 @@ impl Pult {
         } else {
             a.width.min(if wide { 35 } else { 30 })
         };
-        let left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
+        let mut left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
         if w > 0 {
             for y in a.y..a.bottom() {
                 p.buf.set_string(
@@ -210,8 +210,17 @@ impl Pult {
             }
         }
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
-        rail::draw(self, &mut p, left, rows, wide);
+        let overlay = self.stage.dialog.is_some()
+            || self.stage.page.is_some()
+            || self.stage.recovery.is_some();
+        if overlay {
+            rail::draw(self, &mut p, left, rows, wide);
+        }
         panels::draw(self, &mut p, right, a, rows);
+        if !overlay {
+            left.height = self.stage.rail_height;
+            rail::draw(self, &mut p, left, rows, wide);
+        }
         if let Some(d) = &self.new_dialog {
             d.draw(&mut p, a)
         }

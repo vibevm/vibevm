@@ -330,7 +330,7 @@ impl ConsentPlan {
                 failure_kind: None,
             };
             if !t.detected {
-                status.skip_reason = Some("binary_missing")
+                status.skip_reason = Some("vibe_cli_absent")
             } else if !t.selected {
                 status.skip_reason = Some("provider_disabled")
             } else if only.is_some_and(|o| !o.contains(&t.provider)) {

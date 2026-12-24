@@ -52,7 +52,7 @@ fn dispatch(d: &mut Daemon, m: &Value, spawn: &Factory) -> io::Result<Value> {
         let intent = match p["intent"].as_str() {
             None | Some("interactive") => Intent::Interactive,
             Some("manual-reopen") => Intent::UserResume,
-            Some("auto-reopen") => Intent::AutomaticRestore,
+            Some("vibe-restore-auto") => Intent::AutomaticRestore,
             Some("automation") => Intent::Automation,
             _ => return Err(BAD.into()),
         };

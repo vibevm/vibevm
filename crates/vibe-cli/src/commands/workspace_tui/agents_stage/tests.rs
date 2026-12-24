@@ -331,3 +331,47 @@ fn divider_drag_and_toggle() {
         assert_eq!(s.agent, expected);
     }
 }
+
+#[test]
+fn sentences() {
+    for code in [
+        "text-too-large",
+        "source-host-mismatch",
+        "image_unavailable",
+        "launch_failed",
+        "pty_missing",
+        "Terminal unavailable",
+        "Invalid URL",
+        "Session changed",
+        "command_running",
+        "unrecognized",
+    ] {
+        for ru in [true, false] {
+            let msg = sentence(code, ru);
+            assert!(!msg.is_empty() && !msg.contains(code));
+            assert_eq!(!msg.is_ascii(), ru);
+            assert_eq!(msg == sentence("", ru), code == "unrecognized");
+        }
+    }
+}
+#[test]
+fn recent_and_restart() {
+    let (mut st, id, _) = stage();
+    let s = st.sessions.get_mut(&id).unwrap();
+    s.cwd = std::env::temp_dir().join("checkout");
+    s.local = true;
+    s.hosted = true;
+    let d = Dialog::recent(vec![id], 0, &st);
+    assert!(d.rows[0].0.ends_with(" · checkout"));
+    for (ru, cancel, action) in [
+        (true, "Отложить", "Перезапустить и остановить 1 агента"),
+        (false, "Postpone", "Restart and stop 1 agent"),
+    ] {
+        st.ru = ru;
+        st.batch_prompt(true);
+        let d = st.dialog.take().unwrap();
+        assert_eq!(d.index, 0);
+        assert_eq!(d.rows[0].0, cancel);
+        assert_eq!(d.rows[1].0, action);
+    }
+}

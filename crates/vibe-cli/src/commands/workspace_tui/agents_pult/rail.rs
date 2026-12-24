@@ -160,7 +160,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     WaitingForYou => p.glyph("!", "◆"),
                     ReadyForReview => p.glyph("+", "✓"),
                     Working if r.attention_state == AttentionState::Unknown => "?",
-                    Working => p.glyph(["*", "+", "o", "x"][(s.now_ms / 250) as usize % 4], "⠹"),
+                    Working => p.glyph(["*", "=", ".", ":"][(s.now_ms / 250) as usize % 4], "⠹"),
                     Finished => "-",
                 };
                 let d = &r.lead.details;

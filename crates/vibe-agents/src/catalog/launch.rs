@@ -513,14 +513,14 @@ pub fn actions(
     profiles: Vec<(String, Agent, Request)>,
 ) -> Vec<Action> {
     let mut rows = vec![Action {
-        id: "stage.spawn_agent".into(),
+        id: "vibe.stage.add_member".into(),
         agent: default,
         request: Request::default(),
         binding: cfg!(target_os = "macos").then_some("Mod+Alt+T"),
     }];
     for &agent in enabled {
         rows.push(Action {
-            id: format!("stage.spawn_agent.{}", agent.slug()),
+            id: format!("vibe.stage.add_member.{}", agent.slug()),
             agent,
             request: Request::default(),
             binding: None,

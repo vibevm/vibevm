@@ -50,6 +50,12 @@ pub(crate) fn draw(
     if area.width < 4 || area.height < 6 {
         return;
     }
+    let title = |r: &Row| {
+        r.live
+            .as_ref()
+            .and_then(|row| inbox.titles.get(&vibe_agents::sets::SetMember::agent(row)))
+            .map_or(lang.tr("Agent", "Агент"), String::as_str)
+    };
     let ascii = theme.tier() == Tier::T0;
     let l = lang;
     let iris = theme.text().fg(theme.color(Role::Iris));
@@ -120,7 +126,7 @@ pub(crate) fn draw(
             theme.text()
         };
         lines.push((
-            format!("{cursor}{mark} {}  {}", r.item.agent_id.0, label(r, l)),
+            format!("{cursor}{mark} {}  {}", title(r), label(r, l)),
             style,
         ));
         if !inbox.filter.compact {
@@ -159,7 +165,7 @@ pub(crate) fn draw(
             px + 2,
             py,
             pw,
-            &format!("{}  {}", l.tr("Live preview", "Живое превью"), i.agent_id.0),
+            &format!("{}  {}", l.tr("Live preview", "Живое превью"), title(r)),
             iris,
         );
         let text = preview

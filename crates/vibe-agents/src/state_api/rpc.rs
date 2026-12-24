@@ -94,14 +94,14 @@ impl Gates {
         let mut ready = self.0.lock().unwrap();
         loop {
             if cancel.load(Ordering::Acquire) {
-                return Err("host_unreachable");
+                return Err("vibe_daemon_offline");
             }
             if required.iter().all(|p| ready.contains(p)) {
                 return Ok(());
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err("host_unreachable");
+                return Err("vibe_daemon_offline");
             }
             ready = self
                 .1
@@ -203,7 +203,7 @@ impl Dispatcher {
                     "launch",
                     "resume",
                     "fork",
-                    "spawn_agent",
+                    "launch_member",
                     "resumeSessionId",
                     "forkSessionId",
                 ]
@@ -260,7 +260,7 @@ pub fn reply(id: &str, runtime: &str, result: Result<Value, Code>, stream: bool)
             }
         }
         Err(code) => {
-            frame["error"] = json!({"code":code,"message":code,"retryable":matches!(code,"host_overloaded"|"host_unreachable"|"write_denied")});
+            frame["error"] = json!({"code":code,"message":code,"retryable":matches!(code,"host_overloaded"|"vibe_daemon_offline"|"write_denied")});
         }
     }
     frame
@@ -276,7 +276,7 @@ pub fn response(frame: &Value, id: &str, runtime: &str) -> Result<Option<Value>,
         .as_str()
         .is_some_and(|s| s != runtime)
     {
-        return Err("host_unreachable");
+        return Err("vibe_daemon_offline");
     }
     match frame["ok"].as_bool() {
         Some(true) if frame["_meta"]["runtimeId"] == runtime && frame.get("result").is_some() => {

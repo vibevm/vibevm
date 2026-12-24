@@ -116,7 +116,7 @@ fn validate(mut b: Bundle) -> Result<Bundle, String> {
     for f in &mut b.files {
         if f.engine_version != 1
             || !files.insert(f.id.clone())
-            || !(f.id == "missing-slot" || Tier1Agent::ALL.iter().any(|a| a.slug() == f.id))
+            || !(f.id == "unregistered-pane" || Tier1Agent::ALL.iter().any(|a| a.slug() == f.id))
             || f.anchors.len() > 32
             || f.rules.len() > 32
             || f.profile
@@ -201,7 +201,7 @@ impl Default for Catalog {
         for id in Tier1Agent::ALL
             .iter()
             .map(|a| a.slug())
-            .chain(["missing-slot"])
+            .chain(["unregistered-pane"])
         {
             let mut file: File =
                 serde_json::from_str(include_str!("default.json")).expect("embedded rules");

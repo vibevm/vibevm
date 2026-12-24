@@ -283,3 +283,31 @@ fn consent_cancel_and_readonly_batch() {
     assert!(!frame(&mut s, &[], 120, Tier::T3, UiLang::En).contains("Retry"));
     assert!(fs::read_to_string(path).unwrap().contains("hooks"))
 }
+
+#[test]
+fn mode_and_footer() {
+    let mut p = Pult::default();
+    let mut r = rows(8);
+    r[3].attention_state = Working;
+    p.stage.sync(&r);
+    let id = SetMember::agent(&r[5]);
+    p.stage.place(id, 1, false);
+    p.stage.status = "Notice".into();
+    let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
+    assert!(
+        text.contains("[Пульт] | Агент - Notice")
+            && text.contains("* Закрепить s Подборки f Заверш.")
+            && !text.contains('?'),
+        "{text}"
+    );
+    p.stage.layout.zoom(false);
+    p.stage.agent = true;
+    let text = frame(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(
+        text.contains("Развёрнуто · Агент · Ctrl+] — к пульту") && !text.contains("Z — вернуть"),
+        "{text}"
+    );
+    p.stage.batch_prompt(true);
+    let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
+    assert!(text.contains("Вверх/Вниз") && !text.trim_end().ends_with("..."));
+}

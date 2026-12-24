@@ -61,13 +61,13 @@ impl Bridge {
             "terminal.park",
             "pty.wake",
             "pty.roster",
-            "pty.attach",
+            "vibe.pty.bind",
             "pty.ack",
             "pty.snapshot",
             "pty.geometry",
             "pty.detach",
             "pty.image",
-            "pty.title",
+            "vibe.pty.label",
             "pty.send",
             "pty.terminate",
             "pairing.admin",
@@ -286,12 +286,12 @@ impl Bridge {
                         .map_err(|_| "invalid_argument")?;
                     s.screen()
                         .lock()
-                        .map_err(|_| "host_unreachable")?
+                        .map_err(|_| "vibe_daemon_offline")?
                         .open_image(x, y)
                         .map_err(|_| "image_unavailable")?;
                     return Ok(json!({"opened":true}));
                 }
-                if method == "pty.title" {
+                if method == "vibe.pty.label" {
                     let name = p["name"]
                         .as_str()
                         .filter(|n| {
@@ -303,15 +303,15 @@ impl Bridge {
                     e.row["name"] = json!(name);
                     return Ok(e.row.clone());
                 }
-                if method == "pty.attach" || method == "pty.snapshot" {
-                    let interactive = method == "pty.attach" && p["frame"] == true;
+                if method == "vibe.pty.bind" || method == "pty.snapshot" {
+                    let interactive = method == "vibe.pty.bind" && p["frame"] == true;
                     let process = if interactive && e.row["kind"] == "shell" {
                         s.foreground().unwrap_or_else(|_| Some("?".into()))
                     } else {
                         None
                     };
                     let screen = s.screen();
-                    let mut t = screen.lock().map_err(|_| "host_unreachable")?;
+                    let mut t = screen.lock().map_err(|_| "vibe_daemon_offline")?;
                     if interactive
                         && p["client"].is_string()
                         && let Some(light) = p["light"].as_bool()

@@ -110,7 +110,7 @@ impl Events {
         let snapshot = capture(self);
         let ready = json!({"type":"ready","subscriptionId":id,"snapshot":snapshot});
         let size = ready.to_string().len();
-        let s = self.streams.get_mut(&key).ok_or("host_unreachable")?;
+        let s = self.streams.get_mut(&key).ok_or("vibe_daemon_offline")?;
         if size > if s.mobile { 655360 } else { 1048576 } || s.bytes + size > 16777216 {
             self.streams.remove(&key);
             return Err("reply_too_large");

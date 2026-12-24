@@ -277,7 +277,7 @@ impl Host {
                 let key = &id.key().id;
                 keep.insert(key.clone());
                 if let Ok(v) = request(
-                    "pty.attach",
+                    "vibe.pty.bind",
                     json!({"id":key,"frame":true,"client":self.client,"light":app.theme.is_light()}),
                 ) && let Some(frame) = v["frame"].as_str()
                 {
@@ -377,7 +377,7 @@ impl Host {
                 self.refresh(app);
             }
             Request::Rename(t, name) => {
-                request("pty.title", json!({"id":checked(&t)?,"name":name}))?;
+                request("vibe.pty.label", json!({"id":checked(&t)?,"name":name}))?;
             }
             Request::Shell(t, slot) => {
                 ensure!(st.target(&t.0) == t, "Session changed");

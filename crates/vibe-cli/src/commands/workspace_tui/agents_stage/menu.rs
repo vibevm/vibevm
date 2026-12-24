@@ -112,7 +112,7 @@ impl Dialog {
                 s.provider
                     .map_or(if ru { "агент" } else { "agent" }, Tier1Agent::slug)
             };
-            let mut label = format!("{} · {kind} · {}", stage.title(&id), s.cwd.display());
+            let mut label = format!("{} · {kind} · {}", stage.title(&id), stage.worktree(&id));
             if !s.local && !matches!(id.key().host.0.as_str(), "local" | "") {
                 label.push_str(&format!(" · {}", id.key().host.0));
             }
@@ -190,23 +190,21 @@ impl Stage {
             .map(|id| self.target(id))
             .collect();
         let n = targets.len();
-        let (title, action) = match (restart, self.ru) {
-            (true, true) => (
-                format!("Перезапустить демон? Активных сеансов: {n}"),
-                "Перезапустить и остановить сеансы",
-            ),
-            (true, false) => (
-                format!("Restart daemon? Live sessions: {n}"),
-                "Restart and stop sessions",
-            ),
+        use vibe_agents::daemon::service::{restart_choices, restart_choices_en};
+        let (title, [action, cancel]) = match (restart, self.ru) {
+            (true, true) => (format!("Перезапустить демон · {n}"), restart_choices(n)),
+            (true, false) => (format!("Restart daemon · {n}"), restart_choices_en(n)),
             (false, true) => (
                 format!("Остановить всех локальных агентов ({n})?"),
-                "Остановить все",
+                ["Остановить все".into(), "Отмена".into()],
             ),
-            (false, false) => (format!("Stop all local agents ({n})?"), "Stop all"),
+            (false, false) => (
+                format!("Stop all local agents ({n})?"),
+                ["Stop all".into(), "Cancel".into()],
+            ),
         };
         let mut d = Dialog::new(&title);
-        d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+        d.add(cancel, Item::Cancel);
         d.add(action, Item::Batch(targets, restart));
         self.dialog = Some(d);
     }

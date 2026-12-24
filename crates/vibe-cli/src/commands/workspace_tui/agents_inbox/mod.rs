@@ -71,6 +71,7 @@ impl Row {
 }
 #[derive(Default)]
 pub(crate) struct Inbox {
+    pub titles: BTreeMap<vibe_agents::sets::SetMember, String>,
     pub filter: Filter,
     pub info: BTreeMap<AgentId, ThreadInfo>,
     rows: Vec<Row>,
