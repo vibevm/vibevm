@@ -229,6 +229,11 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     }
     let st = &mut s.stage;
     let mut status = st.status_line();
+    if let Some(h) = &st.hints
+        && let Some(hit) = h.hits.get(h.active)
+    {
+        status = format!("[{}] {} · {status}", hit.label, hit.raw);
+    }
     let switch = match (p.ascii, st.agent) {
         (true, true) => p.tr("Pult | [Agent]", "Пульт | [Агент]"),
         (true, false) => p.tr("[Pult] | Agent", "[Пульт] | Агент"),
@@ -291,15 +296,22 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     if let Some(h) = &st.hints {
         for hit in &h.hits {
             if hit.x < all.right() && hit.y < all.bottom() {
+                let badge = if hit.picked {
+                    format!("*{}", hit.label)
+                } else {
+                    format!("[{}]", hit.label)
+                };
+                let left = hit.x.saturating_sub(badge.chars().count() as u16);
+                let x = if left >= r.x && (left..hit.x).all(|x| p.buf[(x, hit.y)].symbol() == " ") {
+                    left
+                } else {
+                    hit.x
+                };
                 p.buf.set_stringn(
-                    hit.x,
+                    x,
                     hit.y,
-                    if hit.picked {
-                        format!("*{}", hit.label)
-                    } else {
-                        format!("[{}]", hit.label)
-                    },
-                    (all.right() - hit.x) as usize,
+                    badge,
+                    (all.right() - x) as usize,
                     iris.add_modifier(Modifier::REVERSED),
                 );
             }
@@ -310,24 +322,68 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             p.buf[(h.x, h.y)].set_style(iris.add_modifier(Modifier::REVERSED));
         }
         if st.link_popup {
-            let w = 46.min(all.width);
-            let height = 9.min(all.height);
-            let rect = Rect::new(
-                h.x.min(all.right() - w),
-                h.y.saturating_add(1).min(all.bottom() - height),
-                w,
-                height,
+            let pane = st
+                .sizes
+                .get(&h.target.0)
+                .copied()
+                .unwrap_or(r)
+                .intersection(all);
+            let web = h.web();
+            let w = 50.min(pane.width);
+            let height = pane.height.min(if st.unc {
+                4
+            } else if web {
+                9
+            } else {
+                11
+            });
+            let rect = panel(
+                p,
+                Rect::new(
+                    h.x.max(pane.x).min(pane.right() - w),
+                    h.y.saturating_add(1)
+                        .max(pane.y)
+                        .min(pane.bottom() - height),
+                    w,
+                    height,
+                ),
             );
-            p.clear(rect);
             p.line(rect, 0, &h.raw, iris);
             if st.unc {
                 p.line(
                     rect,
                     1,
                     p.tr(
-                        "Network path · Enter allow · Esc cancel",
-                        "Сетевой путь · Enter разрешить · Esc нет",
+                        "Network path · Enter allow · Esc stop",
+                        "Сетевой путь · Enter да · Esc нет",
                     ),
+                    normal,
+                );
+            } else if web {
+                p.line(
+                    rect,
+                    1,
+                    p.tr("Enter Open in browser", "Enter Открыть в браузере"),
+                    iris,
+                );
+                if let Some(preview) = &st.preview
+                    && let Ok(data) = preview.lock()
+                    && let Some(text) = data.as_ref()
+                {
+                    p.line(rect, 2, text, normal);
+                }
+                p.line(rect, 3, p.tr("D Add to Pocket", "В Взять в Карман"), normal);
+                p.line(
+                    rect,
+                    4,
+                    p.tr("W Quote in Message", "Ц Цитировать в сообщение"),
+                    normal,
+                );
+                p.line(rect, 5, p.tr("R Copy URL", "К Копировать URL"), normal);
+                p.line(
+                    rect,
+                    6,
+                    p.tr("Tab next link · Esc", "Tab — следующая ссылка · Esc"),
                     normal,
                 );
             } else {
@@ -357,32 +413,19 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 for (i, label) in labels.iter().enumerate() {
                     p.line(rect, i + 1, label, normal);
                 }
-                if let Some(preview) = &st.preview {
-                    p.line(
-                        rect,
-                        1,
-                        p.tr("Enter Open in browser", "Enter Открыть в браузере"),
-                        iris,
-                    );
-                    if let Ok(data) = preview.lock()
-                        && let Some(text) = data.as_ref()
-                    {
-                        p.line(rect, 2, text, normal);
-                    }
-                }
             }
         }
     }
     if let Some(m) = &st.message {
-        let w = all.width.min(72);
-        let h = all.height.min(26);
+        let w = all.width.min(76);
+        let h = all.height.min(28);
         let rect = Rect::new(
             all.x + (all.width - w) / 2,
             all.y + (all.height - h) / 2,
             w,
             h,
         );
-        p.clear(rect);
+        let rect = panel(p, rect);
         p.line(
             rect,
             0,
@@ -496,4 +539,31 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
         },
         p.theme.status_bar(),
     );
+}
+
+fn panel(p: &mut Paint, area: Rect) -> Rect {
+    use ratatui_core::{symbols::border, widgets::Widget};
+    use ratatui_widgets::{
+        block::{Block, Padding},
+        clear::Clear,
+    };
+    let mut block = Block::bordered()
+        .style(p.theme.panel())
+        .padding(Padding::horizontal(1));
+    if p.ascii {
+        block = block.border_set(border::Set {
+            top_left: "+",
+            top_right: "+",
+            bottom_left: "+",
+            bottom_right: "+",
+            vertical_left: "|",
+            vertical_right: "|",
+            horizontal_top: "-",
+            horizontal_bottom: "-",
+        });
+    }
+    let inner = block.inner(area);
+    Clear.render(area, p.buf);
+    block.render(area, p.buf);
+    inner
 }

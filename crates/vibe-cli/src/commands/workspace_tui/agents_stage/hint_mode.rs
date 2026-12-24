@@ -153,11 +153,13 @@ impl Stage {
                         );
                         return true;
                     }
-                } else if !hints
+                } else if let Some(i) = hints
                     .hits
                     .iter()
-                    .any(|h| h.label.starts_with(&hints.prefix))
+                    .position(|h| h.label.starts_with(&hints.prefix))
                 {
+                    hints.active = i;
+                } else {
                     hints.prefix.clear();
                 }
             }

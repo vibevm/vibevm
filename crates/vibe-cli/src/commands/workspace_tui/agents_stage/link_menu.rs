@@ -1,12 +1,18 @@
 #![deny(unsafe_code)]
 use super::{hint_mode::Hit, *};
 use vibe_agents::term::links::{safety, unc};
+impl Hit {
+    pub fn web(&self) -> bool {
+        self.raw.starts_with("https://") || self.raw.starts_with("http://")
+    }
+}
 impl Stage {
     pub(super) fn open_hit(&mut self, hit: Hit, confirmed: bool) {
         if !self.valid(&hit.target) {
             return;
         }
         if !confirmed && unc::host(&hit.raw).is_some() {
+            self.preview = None;
             self.link = Some(hit);
             self.link_popup = true;
             self.unc = true;
@@ -47,10 +53,11 @@ impl Stage {
         self.unc = false;
     }
     pub(super) fn menu_link(&mut self) {
-        self.link_popup = true;
+        self.link_popup = self.link.is_some();
+        self.unc = false;
         self.preview = None;
         let Some(hit) = &self.link else { return };
-        if hit.raw.starts_with("https://") || hit.raw.starts_with("http://") {
+        if hit.web() {
             let raw = hit.raw.clone();
             let result = Arc::new(Mutex::new(None));
             self.preview = Some(result.clone());
@@ -180,5 +187,80 @@ impl Stage {
             _ => return self.link_popup,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::super::super::agents_pult::Pult;
+    use super::*;
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::theme::{PaletteName, Theme, Tier},
+    };
+    use ratatui_core::buffer::Buffer;
+    fn fixture() -> Pult {
+        let mut p = Pult::default();
+        let id = Id::Agent(vibe_agents::sets::HostQualifiedId {
+            host: "local".into(),
+            id: "sample".into(),
+        });
+        let mut term = Terminal::new(60, 12, 10);
+        term.feed(b"src/main.rs:88:5\r\n    https://example.org/guide");
+        p.stage.sessions.insert(
+            id.clone(),
+            Session {
+                shell: true,
+                hosted: true,
+                terminal: Some(Arc::new(Mutex::new(term))),
+                ..Default::default()
+            },
+        );
+        p.stage.layout.area = Rect::new(35, 1, 85, 32);
+        p.stage.order.push(id.clone());
+        p.stage.place(id, 1, false);
+        p.stage.layout.rail = false;
+        render(&mut p);
+        p
+    }
+    fn render(p: &mut Pult) -> String {
+        let r = Rect::new(0, 0, 120, 36);
+        let mut b = Buffer::empty(r);
+        p.render(
+            &mut b,
+            r,
+            &Theme::new(PaletteName::RosePine, Tier::T0),
+            UiLang::En,
+            &[],
+        );
+        b.content.iter().map(|c| c.symbol()).collect()
+    }
+    #[test]
+    fn switching_to_web_drops_file_rows() {
+        let mut p = fixture();
+        let hits = p.stage.hits(false);
+        p.stage.link = Some(hits[0].clone());
+        p.stage.menu_link();
+        assert!(render(&mut p).contains("| Enter Open in editor "));
+        p.stage.link = Some(hits[1].clone());
+        let text = render(&mut p);
+        assert!(text.contains("| Enter Open in browser "));
+        assert!(!text.contains("Line history"));
+    }
+    #[test]
+    fn composer_has_padded_edges() {
+        let mut p = fixture();
+        p.stage.compose(None);
+        let text = render(&mut p);
+        assert!(text.contains("| Message - F2"));
+        assert!(text.contains("| To: "));
+    }
+    #[test]
+    fn hints_reveal_full_target_and_use_blank_prefix() {
+        let mut p = fixture();
+        p.stage.hint_key(KeyEvent::new(K::Char(';'), M::NONE));
+        let text = render(&mut p);
+        assert!(text.contains("[a] src/main.rs:88:5"));
+        assert!(text.contains("[b]https://example.org"));
     }
 }
