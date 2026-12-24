@@ -215,8 +215,8 @@ impl WorkspaceApp {
             }
             A::ViewChanged | A::None => {}
         }
-        if r.pult.consent.is_none()
-            && let Some((args, enter, provider)) = r.pending_launch.take()
+        if self.roster.pult.consent.is_none()
+            && let Some((args, enter, provider)) = self.roster.pending_launch.take()
         {
             use crate::commands::agents::runtime;
             let result = runtime::installed(provider)
