@@ -125,12 +125,19 @@ impl Bridge {
         let session = self.host.session(id).ok_or("pty_missing")?;
         let mailbox = &mut entry.mail;
         let engine = mailbox.engine.get_or_insert_with(|| {
+            let root = std::path::Path::new(entry.row["cwd"].as_str().unwrap_or_default());
+            if root.join(".vibe/tmp/prompts").is_dir() {
+                let _ = offload::sweep(root, std::time::SystemTime::now());
+            }
             DeliveryEngine::new(
                 id,
                 entry.row["cwd"].as_str().unwrap_or_default().into(),
                 entry.row["provider"].as_str().unwrap_or_default(),
             )
         });
+        if let Some(ms) = p["settleMs"].as_u64() {
+            engine.settle_ms = ms.clamp(1, 10000);
+        }
         let index = || {
             p["index"]
                 .as_u64()

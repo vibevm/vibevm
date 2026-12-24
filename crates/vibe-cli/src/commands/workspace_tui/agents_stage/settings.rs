@@ -6,6 +6,8 @@ use vibe_agents::{Tier1Agent, daemon::admission::Limit};
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
+    pub grants: std::collections::BTreeSet<String>,
+    pub settle: std::collections::BTreeMap<String, u64>,
     pub threshold: usize,
     pub ring: usize,
     pub policy: usize,
@@ -38,6 +40,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            grants: Default::default(),
+            settle: Default::default(),
             threshold: 32768,
             ring: 50,
             policy: 0,
@@ -219,6 +223,7 @@ impl Page {
                     "Щелчок по ссылке в Пульте: {}",
                     ["меню действий", "открыть", "ничего"][s.click.min(2)]
                 ),
+                format!("Сбросить разрешения поставщиков: {}", s.grants.len()),
             ],
             _ => s
                 .launch
@@ -266,6 +271,7 @@ impl Page {
                         "Link clicks in Pult: {}",
                         ["menu", "open", "none"][s.click.min(2)]
                     ),
+                    format!("Clear provider grants: {}", s.grants.len()),
                 ],
             );
         }
@@ -425,6 +431,7 @@ impl Page {
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),
                 (2, 1) => s.screen = !s.screen,
                 (3, 0) if s.limit().editable => self.edit = Some(String::new()),
+                (5, 4) => s.grants.clear(),
                 (5, 0) => s.threshold = next(&[8192, 16384, 32768, 65536], s.threshold),
                 (5, 1) => s.ring = next(&[10, 25, 50, 100], s.ring),
                 (5, 2) => s.policy = next(&[0, 1, 2], s.policy),

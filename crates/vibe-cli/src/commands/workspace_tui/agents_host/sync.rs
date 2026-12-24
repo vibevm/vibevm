@@ -170,9 +170,16 @@ impl Host {
                     } else {
                         "pty.osc52.poll"
                     };
+                    let provider = s.provider.map(|p| p.slug()).unwrap_or("shell");
+                    let policy = if st.settings.policy == 0 && st.settings.grants.contains(provider)
+                    {
+                        1
+                    } else {
+                        st.settings.policy
+                    };
                     if let Ok(reply) = request(
                         method,
-                        json!({"policy":st.settings.policy,"id":key,"cols":st.sizes.get(id).map(|r|r.width),"en":self.en,"serial":selected.map(|c|c.1),"choice":selected.map(|c|c.2),"focused":selected.is_some()}),
+                        json!({"policy":policy,"id":key,"cols":st.sizes.get(id).map(|r|r.width),"en":self.en,"serial":selected.map(|c|c.1),"choice":selected.map(|c|c.2),"focused":selected.is_some()}),
                     ) {
                         s.consent =
                             serde_json::from_value::<(String, String)>(reply["strip"].clone())
@@ -180,6 +187,11 @@ impl Host {
                                 .map(|(short, full)| {
                                     (reply["serial"].as_u64().unwrap_or_default(), short, full)
                                 });
+                        if reply["allowedProvider"] == true
+                            && st.settings.grants.insert(provider.into())
+                        {
+                            st.requests.push_back(Request::SaveSettings);
+                        }
                         if reply["denied"] == true {
                             st.settings.policy = 2;
                             st.requests.push_back(Request::SaveSettings);

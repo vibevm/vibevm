@@ -80,6 +80,7 @@ impl Bridge {
         }
         let mut result = Response::Silent;
         let mut denied = false;
+        let mut allowed = false;
         if let Some((at, w)) = write {
             signals.serial = signals.serial.wrapping_add(1);
             if let Some(last) = signals.last {
@@ -97,6 +98,13 @@ impl Bridge {
                 _ => return Err("invalid_argument"),
             };
             result = gate.choose(clock(now), p["focused"] == true, &mut self.consent, choice);
+            allowed = matches!(choice, Choice::Always) && matches!(result, Response::Capture(_));
+            if allowed {
+                self.consent.providers.remove(&(
+                    entry.row["cwd"].as_str().unwrap_or_default().into(),
+                    entry.row["provider"].as_str().unwrap_or_default().into(),
+                ));
+            }
             denied = matches!(choice, Choice::Never) && self.consent.policy == Policy::Deny;
         }
         let name = entry.row["name"]
@@ -109,7 +117,7 @@ impl Bridge {
             p["cols"].as_u64().unwrap_or(80).min(4096) as u16,
             p["en"] != true,
         );
-        let mut reply = json!({"denied":denied,"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
+        let mut reply = json!({"allowedProvider":allowed,"denied":denied,"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
         if let Response::Capture(a) = result {
             reply["text"] = json!(a.text);
             reply["primary"] = json!(a.primary);

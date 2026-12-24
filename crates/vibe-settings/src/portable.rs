@@ -41,6 +41,12 @@ pub fn valid(key: &str, v: &Value) -> bool {
     let range = |a, b| v.as_integer().is_some_and(|n| (a..=b).contains(&n));
     let one = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
     match key {
+        "osc52_allow_providers" => v.as_array().is_some_and(|a| {
+            a.iter().all(|v| {
+                v.as_str()
+                    .is_some_and(|s| !s.trim().is_empty() && s.trim() == s)
+            })
+        }),
         "osc52_policy" | "delivery" | "links" | "karman" => {
             let mut raw = crate::loader::LayeredRaw::new();
             raw.l1.insert(

@@ -6,6 +6,7 @@ use vibe_settings::portable::LayerFile;
 pub(super) struct Preferences {
     layers: Vec<LayerFile>,
     before: Table,
+    grants: BTreeSet<String>,
     delivery: Table,
 }
 fn values(s: &Settings) -> Table {
@@ -94,6 +95,8 @@ impl Preferences {
         stage.slots = projection.presets;
         stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
         let s = &mut stage.settings;
+        s.grants = projection.osc52_allow_providers;
+        s.settle = projection.settle_ms;
         s.threshold = projection.large_text_threshold_bytes;
         s.ring = projection.ring_capacity;
         s.policy = projection.osc52_policy as usize;
@@ -133,10 +136,20 @@ impl Preferences {
         Ok(Self {
             layers,
             before: values(s),
+            grants: s.grants.clone(),
             delivery: delivery(s),
         })
     }
     pub fn save(&mut self, s: &Settings) -> Result<()> {
+        if s.grants != self.grants
+            && let Some(local) = self.layers.get_mut(2)
+        {
+            local.set(
+                "osc52_allow_providers",
+                V::Array(s.grants.iter().cloned().map(V::String).collect()),
+            )?;
+            self.grants.clone_from(&s.grants);
+        }
         let current = values(s);
         let next = delivery(s);
         if let Some(layer) = self.layers.first_mut() {

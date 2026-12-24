@@ -27,6 +27,13 @@ impl Host {
                 let id = checked(&t)?;
                 data["id"] = json!(id);
                 let session = &st.sessions[&t.0];
+                let provider = session.provider.map(|p| p.slug()).unwrap_or("shell");
+                data["settleMs"] = json!(
+                    st.settings
+                        .settle
+                        .get(provider)
+                        .or_else(|| st.settings.settle.get("default"))
+                );
                 let state = session.attention.unwrap_or(AttentionState::Unknown);
                 if state != AttentionState::Unknown || data["confirm"] != true {
                     data["state"] = json!(state);
