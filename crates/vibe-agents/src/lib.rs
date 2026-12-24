@@ -3,6 +3,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A01-status-model#attention"
 );
+pub mod transfer;
 pub mod types;
 pub use types::*;
 
