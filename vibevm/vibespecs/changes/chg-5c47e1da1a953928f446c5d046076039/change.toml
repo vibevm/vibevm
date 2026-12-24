@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-5c47e1da1a953928f446c5d046076039"
+selected_node = "."
+slug = "restore-prop-100"
+title = "Restore PROP-100 workspace editor syntax"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

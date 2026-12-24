@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <acceptance title="17. Acceptance evidence">
+    <p><SYNTAX-DIFFICULT-FIXTURES fact="true" status="spec/plan">A set of 20 hard deterministic fixtures is to cover grammars, malformed input, Unicode, multi-line tokens, rapid edits, nested and unknown fences, and fallback boundaries. Stale-result and flicker tests are to inspect every frame with a paused worker, out-of-order replies and close/reopen at version zero, comparing final tokens with a fresh parse. Fence tests are to cover both marker kinds, aliases with attributes, longer and mismatched closers, invalid backtick info, 0, 3 and 4 spaces of indent, CRLF, emoji, CJK and combining marks, a viewport starting mid-fence, widths below 5, Split at 43 and 44 columns, edge focus and stale replies. The existing tests cover part of this.</SYNTAX-DIFFICULT-FIXTURES></p>
+  </acceptance>
+</spec>

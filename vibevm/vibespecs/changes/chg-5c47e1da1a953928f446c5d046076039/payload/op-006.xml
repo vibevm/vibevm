@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <injections title="5. Embedded languages">
+    <p><SYNTAX-HTML-INJECTIONS fact="true" status="impl/done">Only the HTML host injects child languages. The raw text of a `script` element is parsed as JavaScript and the raw text of a `style` element as CSS, only where that text meets the visible range. At most 32 regions and at most 128 KiB of child text are handled per pass. Each region is parsed whole and queried over the visible part only. Injection does not recurse beyond one level. A child that cannot be parsed loses its own colours only; the host keeps its colours.</SYNTAX-HTML-INJECTIONS></p>
+    <p><SYNTAX-HTML-INJECTIONS-LIMIT fact="true" status="spec/plan">Injections other than HTML `script` and `style` (for example the JavaScript injection rules for tagged templates, and any rule that needs host logic for offsets) are deferred until each has an approved child grammar and a test.</SYNTAX-HTML-INJECTIONS-LIMIT></p>
+  </injections>
+</spec>

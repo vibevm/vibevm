@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <engine title="1. Incremental parsing and language coverage">
+    <p><SYNTAX-ENGINE-AND-LANGUAGES fact="true" status="impl/done">Sections 1 to 5 specify the engine: an incremental background parse that keeps plain text usable ([SYNTAX-WORKER-THREAD](#SYNTAX-WORKER-THREAD), [SYNTAX-PARSE-MODEL](#SYNTAX-PARSE-MODEL)), the language choice by detection or F9 ([SYNTAX-DETECT-ORDER](#SYNTAX-DETECT-ORDER), [SYNTAX-F9-LANGUAGE](#SYNTAX-F9-LANGUAGE)), the 19 bundled grammars on one runtime ([SYNTAX-BUNDLE-ALL19](#SYNTAX-BUNDLE-ALL19)), their queries ([SYNTAX-QUERY-COMPLETENESS](#SYNTAX-QUERY-COMPLETENESS)) and HTML injections ([SYNTAX-HTML-INJECTIONS](#SYNTAX-HTML-INJECTIONS)), with notices in section 14.</SYNTAX-ENGINE-AND-LANGUAGES></p>
+    <p><SYNTAX-RUNTIME-PIN fact="true" status="impl/done">The workspace pins `tree-sitter = "=0.27.0"` and `tree-sitter-language = "=0.1.8"`. Every grammar package is pinned to an exact version too. The lockfile holds exactly one copy of the runtime. The runtime accepts grammar ABI 13 to 15, and all 21 bundled parsers are generated at ABI 14 or 15.</SYNTAX-RUNTIME-PIN></p>
+    <p><SYNTAX-WORKER-THREAD fact="true" status="impl/done">Each syntax session owns one dedicated thread named `editor-syntax`. That thread owns the parser, the previous tree, the compiled query and the query cursor. The request channel holds one request. When it is full, the UI keeps the newest pending request and sends it again at the next poll. The UI never waits on a worker lock or a blocking send. Dropping the worker cancels the current job and joins the thread.</SYNTAX-WORKER-THREAD></p>
+    <p><SYNTAX-DOC-KEY fact="true" status="impl/done">A result is identified by `DocKey = (incarnation, language, registry generation, choice epoch)`. A demand carries the key, the document version and a viewport sequence number. The session discards any reply, including an error reply, whose key or version is no longer current.</SYNTAX-DOC-KEY></p>
+    <p><SYNTAX-CANCELLATION fact="true" status="impl/done">Cancellation is cooperative and epoch-based. Superseded work counts as cancelled; it never switches the document to plain text.</SYNTAX-CANCELLATION></p>
+    <p><SYNTAX-VIEWPORT-REUSE fact="true" status="impl/done">A viewport-only change does not cancel the running parse. The session sends a new request for the same document version; the worker finishes the work in hand and then runs only the query for the new window, because the tree for that version already exists.</SYNTAX-VIEWPORT-REUSE></p>
+    <p><SYNTAX-PARSE-MODEL fact="true" status="impl/done">The first parse covers the whole document. Later parses copy the last successful tree, apply `Tree::edit` once for each journal entry in order, check that each entry's version follows the previous one, and reparse with the edited tree. If the edit chain is not contiguous with the stored baseline, the worker parses the whole document again instead of applying a suffix to the wrong tree.</SYNTAX-PARSE-MODEL></p>
+    <p><SYNTAX-JOURNAL-USE fact="true" status="impl/done">The session reads the opt-in splice journal of `TextDocument` (PROP-099) and keeps the last 64 edits. The journal sits on the document's splice operation, so it records direct range replacements (Replace and Replace All) as well as edits made through the editor widget. When the journal has a gap or overflows, cached runs are shifted by the net line displacement of the edit until a new result arrives.</SYNTAX-JOURNAL-USE></p>
+    <p><SYNTAX-POINT-MAPPING fact="true" status="impl/done">Tree-sitter edit points are zero-based LF rows and UTF-8 byte columns, never scalar or display columns. A document whose line breaks are only LF or CRLF uses a logarithmic fast path for points. A lone CR, or any of U+000B, U+000C, U+0085, U+2028 or U+2029, switches the fast path off; the check includes the CR just before an edit, because an edit can remove the LF that followed it.</SYNTAX-POINT-MAPPING></p>
+    <p><SYNTAX-QUERY-WINDOW fact="true" status="impl/done">Queries run over the visible rows plus 8 lines on each side, clamped to the document. This bounds query work only; the first parse still reads the whole document. Visible ranges are queried again after every edit, even when the tree reports no structural change.</SYNTAX-QUERY-WINDOW></p>
+    <p><SYNTAX-QUERY-LIMITS fact="true" status="impl/done">The query cursor has a match limit of 4096. A run that exceeds the match limit, or that collects more than 100,000 candidate captures, is abandoned as a failure. A partial result is never published.</SYNTAX-QUERY-LIMITS></p>
+    <p><SYNTAX-WATCHDOG fact="true" status="impl/done">A cold parse may run for at most 2 s and an incremental parse for at most 500 ms. The worker checks the deadline and the cancellation flag every 256 progress ticks. These limits are separate from the p95 release gates.</SYNTAX-WATCHDOG></p>
+    <p><SYNTAX-FATAL-FALLBACK fact="true" status="impl/done">A fatal failure (the grammar or query cannot load, the worker is lost, the watchdog fires, or a limit is exceeded) clears the coloured layer and shows the document as `Plain text`. No popup appears, and edits, encoding and undo history are kept. The session does not retry on each frame. It retries only after an explicit F9 choice or a reopen.</SYNTAX-FATAL-FALLBACK></p>
+    <p><SYNTAX-WAKE-PUMP fact="true" status="impl/done">The event loop normally waits up to 100 ms for input. While a syntax result or a blame result is pending, the wait is capped at 4 ms. After every input batch (at most 64 events) or timeout the loop drains syntax replies without blocking, then returns to the normal wait once nothing is pending. This is bounded polling, not an OS interrupt. The loop polls for syntax replies before its single draw, so a reply that is already ready is merged into the frame of the key that caused it. Only the latency gate harness draws the key frame first and counts the coloured repaint separately.</SYNTAX-WAKE-PUMP></p>
+    <p><SYNTAX-EDITOR-FAST-PATH fact="true" status="impl/done">While a file editor is open outside Settings, the shell draws only the editor and skips the screen behind it, so syntax colour, theme changes and markers never depend on a background redraw.</SYNTAX-EDITOR-FAST-PATH></p>
+    <p><SYNTAX-LINE-CACHE fact="true" status="impl/done">`SyntaxLineCache` stores, per line, neutral `TokenRun {local_chars, token}` runs and never a resolved colour or style. It also holds the shared minimap sample snapshot. An empty authoritative line is distinct from a line with no data yet.</SYNTAX-LINE-CACHE></p>
+    <p><SYNTAX-WINDOW-CACHE fact="true" status="impl/done">There is no off-screen line cache. Each reply replaces the cached runs with the runs of its query window, and off-screen colour comes only from the minimap samples, so the cache is bounded by the window size and the sample count.</SYNTAX-WINDOW-CACHE></p>
+    <p><SYNTAX-IDENTICAL-REPLY fact="true" status="impl/done">A reply whose runs equal the cached ones is accepted without marking the frame dirty, so it causes no extra frame.</SYNTAX-IDENTICAL-REPLY></p>
+    <p><SYNTAX-PROVISIONAL-REMAP fact="true" status="impl/done">On each splice the session shifts the cached runs of the visible rows plus 8 lines on each side through the edit, so a styled line is never blanked while it waits for a result. Provisional runs are for painting only and never count as convergence.</SYNTAX-PROVISIONAL-REMAP></p>
+    <p><SYNTAX-OVERLAP-RULES fact="true" status="impl/done">Overlapping captures resolve deterministically. The smallest span wins first. Among equal spans the lower rank wins: Type, Constant, Number, Function and Method rank 0, Variable ranks 2, and every other token ranks 1; in Kotlin, Attribute also ranks 0. Remaining ties go to the later query pattern, except in Kotlin and YAML, where the earlier pattern wins. Adjacent runs with the same token are merged.</SYNTAX-OVERLAP-RULES></p>
+    <p><SYNTAX-LANGUAGE-SPECIAL-CASES fact="true" status="impl/done">In XML, a property capture inside an attribute is coloured as Attribute, and a delimiter inside an attribute value is coloured as String. In Kotlin, a `;` that no capture covers is filled in as Punctuation.</SYNTAX-LANGUAGE-SPECIAL-CASES></p>
+    <p><SYNTAX-DECORATION-PROVIDER fact="true" status="impl/done">`SyntaxDecorationProvider` reads a frame-stable, immutable cache view that it shares with the minimap; the worker never writes to live UI state. It adds only a foreground style, from `Theme::syntax_style(token)` or, on the page canvas, `page_syntax_style(token)`. It adds no background, concealment, replacement, action, reveal or diagnostic, and it never changes the raw-to-visual mapping.</SYNTAX-DECORATION-PROVIDER></p>
+    <p><SYNTAX-OVERLAY-ORDER fact="true" status="impl/done">Layers paint in this order, each above the previous: cursor-line background, syntax foreground, search highlight, selection, caret. The cursor-line background survives syntax colouring.</SYNTAX-OVERLAY-ORDER></p>
+    <SYNTAX-ERROR-RECOVERY title="Recoverable syntax errors" kind="req" key="SYNTAX-ERROR-RECOVERY">
+      <p><SYNTAX-ERROR-RECOVERY-RULE fact="true" status="impl/done">A recoverable syntax error leaves only the error region plain. Error and missing nodes are skipped; valid siblings and descendants keep their colours. Zero-length missing nodes consume no text. Edits shift cached colours at once, before the worker replies, and files over 10 MiB bypass parsing even when a language is forced.</SYNTAX-ERROR-RECOVERY-RULE></p>
+      <SYNTAX-ERROR-RECOVERY-S1 title="Error recovery, provisional remap and large-file bypass" kind="scenario" key="SYNTAX-ERROR-RECOVERY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a syntax session and `broken.rs` with text `fn bad( { let a = ;\nfn good() -&gt; i32 { 42 }\n`, attached as a full document with visible lines 0..2, parse converged</item>
+          <item>**THEN** line 1 column 0 is Keyword (the valid function after the syntax error stays coloured)</item>
+          <item>**WHEN** `// header\n` is inserted at offset 0 and the session is notified with visible lines 0..3</item>
+          <item>**THEN** before the worker replies, line 2 column 0 is still Keyword (the shifted line keeps its provisional colour)</item>
+          <item>**WHEN** the parse for the new version converges</item>
+          <item>**THEN** line 0 column 0 is Comment</item>
+          <item>**WHEN** the same session attaches, with visible lines 0..4, `mod.ts` = `const n: number = 7;\n`, then `main.go` = `package main\nfunc main() {}\n`, then `app.js` = `function run() { return "ok"; }\n`</item>
+          <item>**THEN** each converges, and the token is Keyword at line 0 column 0 for `mod.ts`, line 1 column 0 for `main.go`, and line 0 column 0 for `app.js`</item>
+          <item>**WHEN** `huge.rs` with text `fn huge() {}\n` is attached as a plain-only document with a declared size of 11 MiB, visible lines 0..1, and the language choice is then forced to `builtin.rust`</item>
+          <item>**THEN** the status label is `Plain · large file` (normal) and `Plain | large file` (T0), and the parse count is unchanged</item>
+        </list>
+      </SYNTAX-ERROR-RECOVERY-S1>
+    </SYNTAX-ERROR-RECOVERY>
+    <SYNTAX-SAMPLED-REMAP title="Sampled minimap tokens survive edits" kind="req" key="SYNTAX-SAMPLED-REMAP">
+      <p><SYNTAX-SAMPLED-REMAP-RULE fact="true" status="impl/done">Before the worker replies to an edit, the shared minimap sample is kept unchanged when the line count is unchanged, and shifted by the line delta when lines are inserted or removed.</SYNTAX-SAMPLED-REMAP-RULE></p>
+      <SYNTAX-SAMPLED-REMAP-S1 title="Same-line edit and newline edit" kind="scenario" key="SYNTAX-SAMPLED-REMAP-S1">
+        <list ordered="false">
+          <item>**GIVEN** `perf.rs` with text `fn alpha() -&gt; usize {\n    let x = 42;\n    x + 1\n}\nfn beta() -&gt; bool { true }\n`, attached as a full document with visible lines 0..5, parse converged</item>
+          <item>**THEN** sampled minimap tokens exist, their line count equals the document's line count, and line 0 has a token</item>
+          <item>**WHEN** `0` is inserted at character offset 34 (just before `42`) and the session is notified with visible lines 0..5, before the worker replies</item>
+          <item>**THEN** sampled tokens still exist, their line count equals the document's, and they are the same shared snapshot instance as before the edit; the parse then converges</item>
+          <item>**WHEN** `// top\n` is inserted at offset 0 and the session is notified with visible lines 0..6, before the worker replies</item>
+          <item>**THEN** sampled tokens still exist, their line count equals the new line count, and the segments of line 1 equal the original segments of line 0</item>
+        </list>
+      </SYNTAX-SAMPLED-REMAP-S1>
+    </SYNTAX-SAMPLED-REMAP>
+    <SYNTAX-PRIORITIES title="Decoration priorities" kind="req" key="SYNTAX-PRIORITIES">
+      <p><SYNTAX-PRIORITIES-RULE fact="true" status="impl/done">The decoration registry defines `SYNTAX_PRIORITY = 20 &lt; DIALECT_PRIORITY = 40 &lt; INTERACTIVE_PRIORITY = 100` (`u8`). The dialect slot is reserved and no placeholder provider is installed. Spans are collected in ascending priority, so a higher priority patch wins in layout.</SYNTAX-PRIORITIES-RULE></p>
+      <SYNTAX-PRIORITIES-S1 title="Dialect slot between syntax and interactive" kind="scenario" key="SYNTAX-PRIORITIES-S1">
+        <list ordered="false">
+          <item>**GIVEN** the editor's decoration priority constants</item>
+          <item>**THEN** syntax priority is 20, dialect priority is 40, interactive priority is 100, and 20 &lt; 40 &lt; 100</item>
+          <item>**GIVEN** a decoration registry with three providers, each emitting one style span over characters 0..3, registered in the order interactive (100), syntax (20), dialect (40), and the one-line text `let x = 1;\n` under Misanthropic Dark at T3</item>
+          <item>**WHEN** the spans for line 0 are collected</item>
+          <item>**THEN** their priorities are, in order, 20, 40, 100</item>
+        </list>
+      </SYNTAX-PRIORITIES-S1>
+    </SYNTAX-PRIORITIES>
+    <SYNTAX-THEME-RECOLOR title="Theme changes never reparse" kind="req" key="SYNTAX-THEME-RECOLOR">
+      <p><SYNTAX-THEME-RECOLOR-RULE fact="true" status="impl/done">A palette, syntax-theme or tier change resolves styles again from the cached tokens. It never starts a parse or a query. The editor, the minimap and Markdown fences all recolour without a parse.</SYNTAX-THEME-RECOLOR-RULE></p>
+      <SYNTAX-THEME-RECOLOR-S1 title="Rust mapping and recolouring on shell.rs" kind="scenario" key="SYNTAX-THEME-RECOLOR-S1">
+        <list ordered="false">
+          <item>**GIVEN** a document `shell.rs` with text `fn check(x: usize) -&gt; bool {\n    let ok = true || false;\n    let m = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::NONE;\n    let ch = 'o';\n    let hit = matches!(x, 1);\n    ok &amp;&amp; hit &amp;&amp; ch == 'o' &amp;&amp; m == 0\n}\n`, attached as a full document with visible lines 0..7, and the parse has converged</item>
+          <item>**THEN** on line 1 `true` and `false` are Constant; on line 2 `CONTROL`, `ALT` and `NONE` are Constant; on line 3 `'o'` is String; on line 4 `matches` is Function</item>
+          <item>**WHEN** the syntax decoration provider decorates line 1 under Misanthropic Dark T3 and again under Misanthropic Light T3</item>
+          <item>**THEN** the dark spans are non-empty, every dark span has syntax priority 20, the dark and light span lists differ, and the session's parse count has not changed</item>
+        </list>
+      </SYNTAX-THEME-RECOLOR-S1>
+      <SYNTAX-THEME-RECOLOR-S2 title="Source editor recolours without reparse" kind="scenario" key="SYNTAX-THEME-RECOLOR-S2">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `demo.rs` with text `fn main() {\n    let ok = true || false;\n    let ch = 'o';\n    let m = matches!(ok, true);\n    println!("{ch} {m}");\n}\n`, English UI, default preferences, syntax converged</item>
+          <item>**THEN** the syntax status label is `Rust`</item>
+          <item>**WHEN** the editor renders into 120×16 under Misanthropic Dark T3</item>
+          <item>**THEN** screen row 14 (status bar) contains `Rust`, and on row 1 the second character of `fn ` has the Keyword foreground (the caret covers the first)</item>
+          <item>**WHEN** it renders again under Misanthropic Light T3</item>
+          <item>**THEN** that same cell's foreground differs from the dark render and the editor's parse count is unchanged</item>
+        </list>
+      </SYNTAX-THEME-RECOLOR-S2>
+    </SYNTAX-THEME-RECOLOR>
+  </engine>
+</spec>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <minimap title="8. Minimap colors and search priority">
+    <p><SYNTAX-MINIMAP-AND-SEARCH-MARKERS fact="true" status="impl/done">Section 8 specifies minimap colour, which uses the same token classification for visible lines and off-screen samples ([SYNTAX-MINIMAP-SAMPLES](#SYNTAX-MINIMAP-SAMPLES), [SYNTAX-MINIMAP-PARITY](#SYNTAX-MINIMAP-PARITY), [SYNTAX-MINIMAP-CASCADE](#SYNTAX-MINIMAP-CASCADE)), the search markers drawn from the marker bins ([SYNTAX-SEARCH-MARKERS](#SYNTAX-SEARCH-MARKERS)), and the in-text search highlight that the search highlight provider draws at priority 100 ([SYNTAX-SEARCH-HIGHLIGHT](#SYNTAX-SEARCH-HIGHLIGHT)).</SYNTAX-MINIMAP-AND-SEARCH-MARKERS></p>
+    <p><SYNTAX-MINIMAP-SCOPE fact="true" status="impl/done">Minimap styles, widths, fallbacks and geometry belong to PROP-099. This section defines only the colours the minimap takes from syntax and the search markers.</SYNTAX-MINIMAP-SCOPE></p>
+    <p><SYNTAX-MINIMAP-SAMPLES fact="true" status="impl/done">After each accepted parse the worker samples at most 280 representative lines (the midpoints of equal buckets of the document) and computes exact segments for the visible rows. Sampling uses the same collection and overlap rules as visible highlighting. The sample is stored as token ids on the session snapshot, never as colours, and is shared as one immutable snapshot.</SYNTAX-MINIMAP-SAMPLES></p>
+    <p><SYNTAX-MINIMAP-SEGMENTS fact="true" status="impl/done">Each sampled line is split into 14 segments across its first 120 source columns. In each segment the token covering the most columns wins, and every token other than Variable and Punctuation beats Variable and Punctuation; on equal weight the earlier run stays. A line of only whitespace has no segments.</SYNTAX-MINIMAP-SEGMENTS></p>
+    <p><SYNTAX-MINIMAP-CELL-COLOUR fact="true" status="impl/done">Each minimap glyph cell takes one foreground: the token that the most sampled lines in that cell vote for, with ties going to the top line. A cell with no token keeps the dim fallback colour, and the viewport thumb keeps its Surface1 background. Empty masks stay blank, and the Overview style remains a ruler with no invented text sample. A theme switch recolours the minimap without a parse or a query.</SYNTAX-MINIMAP-CELL-COLOUR></p>
+    <p><SYNTAX-MINIMAP-REUSE fact="true" status="impl/done">After an edit the worker reuses the sample buckets that the edit did not touch. For Rust it compares the top-level items at the representative rows. For other languages it uses the tree's changed ranges plus the edit ranges. Touched buckets are queried again with the same collection and overlap rules.</SYNTAX-MINIMAP-REUSE></p>
+    <p><SYNTAX-SEARCH-MARKER-REFRESH fact="true" status="impl/done">The hit list and the markers are recomputed after every key the search bar handles, including query edits, Replace and Replace All, and after a paste into the query. An empty query, Esc, F10 and closing clear them. The bar takes every editing key while it is open, so no edit can leave stale markers behind.</SYNTAX-SEARCH-MARKER-REFRESH></p>
+    <p><SYNTAX-MINIMAP-FRAME-BOUND fact="true" status="impl/done">Markers are binned when the hits change, never while drawing, and there is at most one per row. The minimap draws from bounded row samples within the first 120 source columns plus the visible cells, so frame work depends on the minimap height, never on the document length or the hit count.</SYNTAX-MINIMAP-FRAME-BOUND></p>
+    <SYNTAX-MINIMAP-PARITY title="Off-screen segments equal visible segments" kind="req" key="SYNTAX-MINIMAP-PARITY">
+      <p><SYNTAX-MINIMAP-PARITY-RULE fact="true" status="impl/done">For every bundled grammar, the segments sampled for an off-screen line equal the segments computed when that line is visible.</SYNTAX-MINIMAP-PARITY-RULE></p>
+      <SYNTAX-MINIMAP-PARITY-S1 title="All 19 grammars" kind="scenario" key="SYNTAX-MINIMAP-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** each sample placed after 120 blank lines, parsed once with visible lines 110..140 (sample in view) and once with visible lines 0..20 (sample off-screen)</item>
+          <item>**GIVEN** the samples `a.rs` = `pub fn demo(x: usize) -&gt; Option&lt;u32&gt; { Some(42) }`; `a.ts` = `export function demo(x: number): string { return "ok"; }`; `a.tsx` = `export const App = () =&gt; &lt;div className="hi"&gt;{42}&lt;/div&gt;;`; `a.js` = `function demo(x) { const s = "ok"; return x === 42; }`; `a.py` = `def demo(x): return "ok" if x == 42 else None`; `a.go` = `package p\nfunc demo(x int) string { return "ok" }`; `a.java` = `class Demo { String run() { return "ok"; } }`; `a.kt` = `fun demo(limit: Int): String { val x = Order(17L); return "ok" }`; `a.c` = `int demo(int x) { return x &gt;= 42 ? 1 : 0; }`; `a.cpp` = `bool demo(int x) { std::cout &lt;&lt; x; return x &gt;= 42; }`; `a.sh` = `if [ "$x" = "ok" ]; then echo 42; fi`; `a.toml` = `[server]\nhost = "localhost"\nport = 8080`; `a.yaml` = `service:\n  host: "api"\n  port: 8080`; `a.json` = `{ "name": "vibe", "count": 19, "ok": true }`; `a.xml` = `&lt;spec id="root"&gt;&lt;title&gt;Vibe&lt;/title&gt;&lt;/spec&gt;`; `a.html` = `&lt;div class="card"&gt;hello&lt;/div&gt;`; `a.css` = `.card { margin: 12px; color: "red"; }`; `a.sql` = `SELECT id FROM users WHERE active = 1 AND role = 'admin' ORDER BY id DESC;`; `Dockerfile` = `FROM rust:1.85\nENV MODE="release"`; `a.diff` = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new`, each ending in a newline</item>
+          <item>**WHEN** the sampled minimap tokens of both parses are read for every line of the sample</item>
+          <item>**THEN** both parses produce sampled tokens, each in-view line has at least one coloured segment, and the off-screen segments equal the in-view segments line for line</item>
+        </list>
+      </SYNTAX-MINIMAP-PARITY-S1>
+    </SYNTAX-MINIMAP-PARITY>
+    <SYNTAX-MINIMAP-CASCADE title="Cascades refresh off-screen colours" kind="req" key="SYNTAX-MINIMAP-CASCADE">
+      <p><SYNTAX-MINIMAP-CASCADE-RULE fact="true" status="impl/done">Minimap rows beyond the viewport carry per-segment token colours. An edit that recolours far beyond the edited line, such as opening a block comment, refreshes those samples after the parse.</SYNTAX-MINIMAP-CASCADE-RULE></p>
+      <SYNTAX-MINIMAP-CASCADE-S1 title="Block comment cascade" kind="scenario" key="SYNTAX-MINIMAP-CASCADE-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `map.rs` whose first line is `/` followed by 400 lines `pub fn item_{i}(x: usize) -&gt; &amp;'static str { "hello_{i}" }`, minimap visible, rendered at 120×36 under Misanthropic Dark T3, syntax converged</item>
+          <item>**THEN** the minimap is at least 6 columns wide, and its non-blank cells in the bottom half use at least 3 distinct foreground colours</item>
+          <item>**WHEN** the user presses End and types `*` on line 0 (opening a `/*` block comment), syntax converges, and the editor re-renders</item>
+          <item>**THEN** the bottom half of the minimap has non-blank cells and at least 80% of them use the Comment foreground</item>
+        </list>
+      </SYNTAX-MINIMAP-CASCADE-S1>
+      <SYNTAX-MINIMAP-CASCADE-S2 title="Tinting from a shared snapshot" kind="scenario" key="SYNTAX-MINIMAP-CASCADE-S2">
+        <list ordered="false">
+          <item>**GIVEN** the text `pub fn alpha() {}\nlet s = "hello";\n// comment line\n` repeated 4 times, a token snapshot cycling Keyword, String, Comment by line, and a Braille minimap of normal width, visible, area width 120, tier T3</item>
+          <item>**WHEN** the minimap renders into a 10×12 area for 12 total rows, scroll top 0, 4 viewport rows, no markers, under Misanthropic Dark T3</item>
+          <item>**THEN** every non-blank cell's foreground is the Keyword, String or Comment foreground, at least one cell is tinted, and at least one tinted cell keeps the Surface1 thumb background</item>
+          <item>**WHEN** the same snapshot renders under Misanthropic Light T3</item>
+          <item>**THEN** the foreground of cell (0,0) differs from the dark render</item>
+        </list>
+      </SYNTAX-MINIMAP-CASCADE-S2>
+    </SYNTAX-MINIMAP-CASCADE>
+    <SYNTAX-SEARCH-MARKERS title="Search markers in the minimap" kind="req" key="SYNTAX-SEARCH-MARKERS">
+      <p><SYNTAX-SEARCH-MARKERS-RULE fact="true" status="impl/done">Search hits from the editor's find results are binned with `y = line × height / total`, so there are never more markers than rows. Every hit counts, including hits on unsampled lines. Ordinary hits use the Gold role; the active hit uses the Selection role and always wins its bin. With zero height, zero lines or no hits there are no markers. The Braille and HalfBlock minimap draws a marker as `▪` in its rightmost column, the active one in the colour of the active cursor background (the Selection colour when that has none). The overview ruler draws a marker as `*` in its role colour; a match marker on the viewport thumb keeps the thumb glyph (`█`, or `#` on T0) in the marker colour, and on T0 a marker on the thumb is also reversed. Markers come from the UI palette, never from the syntax theme. Esc or closing the search clears the highlighted ranges and the markers.</SYNTAX-SEARCH-MARKERS-RULE></p>
+      <SYNTAX-SEARCH-MARKERS-S1 title="Bins and thumb collisions" kind="scenario" key="SYNTAX-SEARCH-MARKERS-S1">
+        <list ordered="false">
+          <item>**GIVEN** a 10,000-line document with 500 hits on every 20th line, the active hit on line 40, and a marker height of 20</item>
+          <item>**WHEN** search marker bins are built</item>
+          <item>**THEN** there are between 1 and 20 bins, the bin of line 40 has the Selection role, and at least one bin has another role</item>
+          <item>**GIVEN** an Overview right margin, a 1×10 area, and two match markers: line 2 with role Accent and line 90 with role Gold</item>
+          <item>**WHEN** it renders for 100 total rows, scroll top 0, 30 viewport rows, under Misanthropic Dark T3</item>
+          <item>**THEN** cell (0,0) keeps the thumb glyph `█` in the Accent foreground, and cell (0,9) shows `*` in the Gold foreground</item>
+          <item>**WHEN** the same markers render under Misanthropic Dark T0</item>
+          <item>**THEN** cell (0,0) shows `#` with a reversed or underlined modifier, and cell (0,9) shows `*`</item>
+        </list>
+      </SYNTAX-SEARCH-MARKERS-S1>
+      <SYNTAX-SEARCH-MARKERS-S2 title="Editor search fills and clears markers" kind="scenario" key="SYNTAX-SEARCH-MARKERS-S2">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `hits.rs` with 80 lines `let other_{i} = {i};`, except lines 5 and 60 which read `let needle_5 = 5;` and `let needle_60 = 60;`, syntax converged, rendered at 120×24 under Misanthropic Dark T3</item>
+          <item>**WHEN** the user presses Ctrl+F, types `needle`, and the editor re-renders</item>
+          <item>**THEN** in the rightmost column, on some row from 1 up to the height minus 4, a cell has the Accent or Gold foreground</item>
+          <item>**WHEN** the user presses Esc</item>
+          <item>**THEN** the editor stays open, and after re-render no cell in that column range has the Accent foreground</item>
+        </list>
+      </SYNTAX-SEARCH-MARKERS-S2>
+    </SYNTAX-SEARCH-MARKERS>
+    <SYNTAX-SEARCH-HIGHLIGHT title="Search highlight over syntax" kind="req" key="SYNTAX-SEARCH-HIGHLIGHT">
+      <p><SYNTAX-SEARCH-HIGHLIGHT-RULE fact="true" status="impl/done">`SearchHighlightProvider` runs at `INTERACTIVE_PRIORITY` (100), above syntax. Every visible match is highlighted: the active match with the UI's active-cursor style (Accent badge, bold, and underlined on T1) plus bold, and other matches with Base text on a Gold background. On T0 the active match is reversed, underlined and bold, and other matches are reversed.</SYNTAX-SEARCH-HIGHLIGHT-RULE></p>
+      <SYNTAX-SEARCH-HIGHLIGHT-S1 title="Active and secondary matches" kind="scenario" key="SYNTAX-SEARCH-HIGHLIGHT-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `find.rs` with text `fn alpha() {\n    let shell = "shell";\n    let next = shell;\n}\n`, rendered at 120×20 under Misanthropic Dark T3, syntax converged</item>
+          <item>**WHEN** the user presses Ctrl+F, types `shell`, and the editor re-renders</item>
+          <item>**THEN** in the text body at least 5 cells have the Accent background (the active match)</item>
+          <item>**THEN** at least 10 other body cells have a background that is neither Surface0, Surface1 nor the terminal default (the other two visible matches)</item>
+        </list>
+      </SYNTAX-SEARCH-HIGHLIGHT-S1>
+    </SYNTAX-SEARCH-HIGHLIGHT>
+    <SYNTAX-CARET-ACCENT title="The caret keeps UI colours" kind="req" key="SYNTAX-CARET-ACCENT">
+      <p><SYNTAX-CARET-ACCENT-RULE fact="true" status="impl/done">The caret is always drawn in the UI caret colours (Base text on an Accent background), on any token. Syntax never tints the caret.</SYNTAX-CARET-ACCENT-RULE></p>
+      <SYNTAX-CARET-ACCENT-S1 title="Caret on a keyword" kind="scenario" key="SYNTAX-CARET-ACCENT-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `demo.rs` with text `pub fn demo() -&gt; bool {\n    // comment line\n    true\n}\n`, English UI, rendered at 120×20 under Misanthropic Dark T3, syntax converged and rendered again</item>
+          <item>**WHEN** the text body (left of the minimap) is inspected</item>
+          <item>**THEN** some cell shows `p` with the Accent background and the Base foreground, so the caret on `pub` uses the UI caret colours, not the Keyword colour</item>
+        </list>
+      </SYNTAX-CARET-ACCENT-S1>
+    </SYNTAX-CARET-ACCENT>
+  </minimap>
+</spec>
