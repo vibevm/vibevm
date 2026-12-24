@@ -223,7 +223,21 @@ impl Stage {
                                         tr("user", "личная")
                                     };
                                 d.add(
-                                    format!("[{key}] {} · {source}", preset.label),
+                                    format!(
+                                        "[{}] {} · {source}",
+                                        if self.ru {
+                                            key
+                                        } else {
+                                            "qwertyuiop[]asdfghjkl;\u{27}zxcvbnm,."
+                                                .chars()
+                                                .find(|c| {
+                                                    vibe_agents::transfer::presets::slot_key(*c)
+                                                        == Some(key)
+                                                })
+                                                .unwrap_or(key)
+                                        },
+                                        preset.label
+                                    ),
                                     Item::Slot(key),
                                 );
                             }

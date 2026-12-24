@@ -114,6 +114,16 @@ fn w3_replay() -> Result<()> {
             st.link_popup = true;
             save("file-menu", &mut a)?;
             let st = &mut a.roster.pult.stage;
+            st.link = st
+                .hits(false)
+                .into_iter()
+                .find(|h| h.raw.starts_with("https://"));
+            st.preview = Some(Arc::new(Mutex::new(Some(
+                "Guide · example.org · Search".into(),
+            ))));
+            save("web-menu", &mut a)?;
+            a.roster.pult.stage.preview = None;
+            let st = &mut a.roster.pult.stage;
             st.link.as_mut().unwrap().raw = r"\\invalid.example\share\main.rs".into();
             st.unc = true;
             save("network-confirm", &mut a)?;
@@ -126,7 +136,7 @@ fn w3_replay() -> Result<()> {
                 let mut t = term.lock().unwrap();
                 t.feed(b"\x1b[2J\x1b[H");
                 for i in 0..18 {
-                    t.feed(format!("https://a.org/{i} https://b.org/{i}\r\n").as_bytes());
+                    t.feed(format!("https://a.org/search/{i} https://b.org/{i}\r\n").as_bytes());
                 }
             }
             let hits = st.hits(true);
@@ -148,6 +158,62 @@ fn w3_replay() -> Result<()> {
             st.page = Some(crate::commands::workspace_tui::agents_stage::settings::Page::default());
             st.page.as_mut().unwrap().tab = 5;
             save("delivery-settings", &mut a)?;
+            let st = &mut a.roster.pult.stage;
+            st.page = None;
+            st.sessions.get_mut(&ids[0]).unwrap().display.find = None;
+            for id in &ids[..2] {
+                let session = st.sessions.get_mut(id).unwrap();
+                let mut found = vibe_agents::term::PaneSearch::default();
+                let t = session.terminal.as_ref().unwrap().lock().unwrap();
+                found.update(t.grid(), "search", false, false).unwrap();
+                session.display.global = Some(found);
+            }
+            save("log-highlights", &mut a)?;
+            let st = &mut a.roster.pult.stage;
+            for source in ["auth-retry", "search"] {
+                let provenance = vibe_agents::transfer::Provenance {
+                    terminal_title: Some(source.into()),
+                    ..Default::default()
+                };
+                st.pocket
+                    .capture(vibe_agents::transfer::Fragment::output(
+                        "src/main.rs:88",
+                        None,
+                        provenance,
+                    ))
+                    .unwrap();
+            }
+            st.action("pocket", None);
+            save("pocket", &mut a)?;
+            for (shell, name) in [(true, "shell-presets"), (false, "prompt-presets")] {
+                let st = &mut a.roster.pult.stage;
+                st.sessions.get_mut(&ids[0]).unwrap().shell = shell;
+                use vibe_settings::agents::{Kind, Origin, PresetScope};
+                for (slot, kind, label) in [
+                    ('а', Kind::ShellCommand, "cargo test"),
+                    (
+                        'б',
+                        Kind::AgentPrompt,
+                        lang.tr("Review changes", "Проверь изменения"),
+                    ),
+                ] {
+                    st.slots.insert(
+                        slot,
+                        vibe_settings::agents::Preset {
+                            slot,
+                            kind,
+                            label: label.into(),
+                            text: label.into(),
+                            id: label.into(),
+                            scope: PresetScope::Global,
+                            enter: Some(false),
+                            origin: Origin::Project,
+                        },
+                    );
+                }
+                st.action("quick", None);
+                save(name, &mut a)?;
+            }
         }
     }
     Ok(())

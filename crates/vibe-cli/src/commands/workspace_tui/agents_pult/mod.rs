@@ -211,7 +211,8 @@ impl Pult {
             }
         }
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
-        let overlay = self.stage.dialog.is_some()
+        let overlay = self.stage.message.is_some()
+            || self.stage.dialog.is_some()
             || self.stage.page.is_some()
             || self.stage.recovery.is_some();
         if overlay {
