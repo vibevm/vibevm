@@ -10,9 +10,11 @@ mod clipboard;
 pub mod compose;
 pub mod copy;
 mod find;
+pub mod hint_mode;
 mod input;
 mod karman;
 pub mod layout;
+mod link_menu;
 pub mod links;
 pub mod menu;
 pub mod pane;
@@ -85,6 +87,11 @@ pub enum Request {
 }
 #[derive(Default)]
 pub struct Stage {
+    pub hints: Option<hint_mode::Hints>,
+    pub link: Option<hint_mode::Hit>,
+    pub link_popup: bool,
+    pub unc: bool,
+    pub preview: Option<Arc<Mutex<Option<String>>>>,
     pub message: Option<compose::Message>,
     pub attach_id: Option<String>,
     pub pocket: vibe_agents::transfer::KarmanStore,
@@ -360,6 +367,18 @@ impl Stage {
                 .and_then(|s| s.consent.as_ref())
         {
             return full.clone();
+        }
+        if let Some(h) = &self.hints {
+            return format!(
+                "{} {} | {}",
+                if self.ru { "Метки" } else { "Hints" },
+                h.hits.len(),
+                if self.ru {
+                    "буква — в Карман · Shift — в сообщение · Tab — отметить · Alt — открыть · Enter · Esc"
+                } else {
+                    "letter to Pocket · Shift quote · Tab mark · Alt open · Enter · Esc"
+                }
+            );
         }
         if self.agent && self.pass_all {
             return if self.ru {

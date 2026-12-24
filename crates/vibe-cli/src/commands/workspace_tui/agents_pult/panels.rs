@@ -283,6 +283,91 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             }
         }
     }
+    if let Some(h) = &st.hints {
+        for hit in &h.hits {
+            if hit.x < all.right() && hit.y < all.bottom() {
+                p.buf.set_stringn(
+                    hit.x,
+                    hit.y,
+                    if hit.picked {
+                        format!("*{}", hit.label)
+                    } else {
+                        format!("[{}]", hit.label)
+                    },
+                    (all.right() - hit.x) as usize,
+                    iris.add_modifier(Modifier::REVERSED),
+                );
+            }
+        }
+    }
+    if let Some(h) = &st.link {
+        if h.x < all.right() && h.y < all.bottom() {
+            p.buf[(h.x, h.y)].set_style(iris.add_modifier(Modifier::REVERSED));
+        }
+        if st.link_popup {
+            let w = 46.min(all.width);
+            let height = 9.min(all.height);
+            let rect = Rect::new(
+                h.x.min(all.right() - w),
+                h.y.saturating_add(1).min(all.bottom() - height),
+                w,
+                height,
+            );
+            p.clear(rect);
+            p.line(rect, 0, &h.raw, iris);
+            if st.unc {
+                p.line(
+                    rect,
+                    1,
+                    p.tr(
+                        "Network path · Enter allow · Esc cancel",
+                        "Сетевой путь · Enter разрешить · Esc нет",
+                    ),
+                    normal,
+                );
+            } else {
+                let labels = if st.ru {
+                    [
+                        "Enter Открыть в редакторе",
+                        "Alt+Enter Открыть рядом с агентом",
+                        "В Взять в Карман",
+                        "Ц Цитировать в сообщение",
+                        "Ф Показать в 2 Файлы",
+                        "Ж История строки в 4 Журнал",
+                        "К Копировать путь",
+                        "Tab — следующая ссылка · Esc",
+                    ]
+                } else {
+                    [
+                        "Enter Open in editor",
+                        "Alt+Enter Open next to agent",
+                        "D Add to Pocket",
+                        "W Quote in Message",
+                        "A Show in 2 Files",
+                        "; Line history in 4 Log",
+                        "R Copy path",
+                        "Tab next link · Esc",
+                    ]
+                };
+                for (i, label) in labels.iter().enumerate() {
+                    p.line(rect, i + 1, label, normal);
+                }
+                if let Some(preview) = &st.preview {
+                    p.line(
+                        rect,
+                        1,
+                        p.tr("Enter Open in browser", "Enter Открыть в браузере"),
+                        iris,
+                    );
+                    if let Ok(data) = preview.lock()
+                        && let Some(text) = data.as_ref()
+                    {
+                        p.line(rect, 2, text, normal);
+                    }
+                }
+            }
+        }
+    }
     if let Some(m) = &st.message {
         let w = all.width.min(72);
         let h = all.height.min(26);

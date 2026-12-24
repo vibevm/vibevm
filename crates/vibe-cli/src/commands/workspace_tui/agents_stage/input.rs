@@ -111,6 +111,9 @@ impl Stage {
         if !self.agent && self.dialog.is_none() && self.find_key(k) {
             return true;
         }
+        if !self.agent && self.dialog.is_none() && (self.hint_key(k) || self.link_key(k)) {
+            return true;
+        }
         let selected_text = id
             .as_ref()
             .and_then(|i| self.sessions.get(i))
@@ -321,12 +324,37 @@ impl Stage {
                 .push_back(Request::OpenImage(self.target(&id), *left, *top));
             return true;
         }
-        if m.kind == Mouse::Down(B::Left)
-            && (ctrl || !self.agent && self.settings.plain_links)
+        if (m.kind == Mouse::Down(B::Left)
+            && (ctrl || !self.agent && self.settings.click != 2 && m.modifiers.is_empty())
+            || m.kind == Mouse::Down(B::Middle) && !self.agent)
             && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
         {
             if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
-                self.requests.push_back(Request::Navigate(link));
+                if m.kind == Mouse::Down(B::Middle) && !matches!(link, links::Target::Browser(_)) {
+                    return false;
+                }
+                drop(t);
+                self.layout.focus(slot);
+                let hit = hint_mode::Hit {
+                    target: self.target(&id),
+                    raw,
+                    slot,
+                    x: m.column,
+                    y: m.row,
+                    label: String::new(),
+                    picked: false,
+                };
+                if ctrl
+                    || m.kind == Mouse::Down(B::Middle)
+                    || self.settings.plain_links
+                    || self.settings.click == 1
+                {
+                    self.open_hit(hit, false);
+                } else {
+                    self.link = Some(hit);
+                    self.menu_link();
+                }
+                return true;
             } else if links::is_mail(&raw) {
                 self.status = if self.ru {
                     "Ссылка mailto не открыта: недопустимый адрес"
@@ -334,10 +362,8 @@ impl Stage {
                     "Cannot open mail link: invalid address"
                 }
                 .into();
-            } else {
-                return false;
+                return true;
             }
-            return true;
         }
         if t.modes().mouse != 0 && self.agent && self.layout.current() == Some(&id) {
             let button = match m.kind {
