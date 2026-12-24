@@ -5,6 +5,7 @@ pub mod ipc;
 pub mod layout;
 pub mod links;
 pub mod panes;
+pub mod search;
 pub mod term;
 pub use ipc::MuxPaths;
 use std::{

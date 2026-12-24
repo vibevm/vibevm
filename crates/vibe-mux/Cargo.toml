@@ -10,6 +10,8 @@ repository.workspace = true
 description = "Portable terminal emulator and multiplexer runtime"
 
 [dependencies]
+regex.workspace = true
+icu_normalizer.workspace = true
 vte = "0.15.0"
 unicode-width = "0.2.2"
 unicode-segmentation = "1.13.3"
