@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! One change model over the native storage form (PROP-080); reading writes nothing.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
@@ -79,6 +80,7 @@ pub struct ChangeModel {
     pub directory: PathBuf,
     pub delta_text: Option<String>,
     pub delta_identity: String,
+    pub normative_items: std::collections::BTreeSet<String>,
 }
 
 impl ChangeModel {
@@ -142,13 +144,14 @@ pub fn read_change_model(
         None,
         id,
     )?;
-    read_declared_model(selected, saved.manifest)
+    read_declared_model(selected, saved.manifest, &saved.input_observations)
 }
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-PAYLOAD")]
 pub(super) fn read_declared_model(
     selected: &SelectedWorkspace,
     manifest: ChangeManifest,
+    inputs: &[(PathBuf, Vec<u8>)],
 ) -> Result<ChangeModel, ModelError> {
     let project = Project::open(&selected.selected_root)
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
@@ -157,7 +160,7 @@ pub(super) fn read_declared_model(
     let bytes = project
         .read_source_bytes(&delta_path)
         .map_err(|_| ModelError::Unavailable(delta_path))?;
-    parse_model(manifest, bytes, |path| {
+    parse_model(manifest, inputs, bytes, |path| {
         project
             .read_source_bytes(&vibe_core::machine_json_path(&directory.join(path)))
             .ok()
@@ -167,6 +170,7 @@ pub(super) fn read_declared_model(
 
 fn parse_model(
     manifest: ChangeManifest,
+    inputs: &[(PathBuf, Vec<u8>)],
     bytes: Option<Vec<u8>>,
     read_payload: impl Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<ChangeModel, ModelError> {
@@ -202,6 +206,7 @@ fn parse_model(
         .to_owned();
     Ok(ChangeModel {
         id: manifest.id().as_str().into(),
+        normative_items: super::landing::declarations(&manifest, inputs),
         operations: delta.operations().to_vec(),
         payload,
         diagnostics: Vec::new(),

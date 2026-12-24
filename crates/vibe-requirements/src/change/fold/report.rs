@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Read-only fold plan report (PROP-080 section 6).
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-PLAN-REPORT");
 use super::super::Freshness;
@@ -41,14 +42,19 @@ pub struct FoldPlan {
     pub change: String,
     pub freshness: Freshness,
     pub operations: Vec<PlannedOperation>,
+    // The shared v1 wire shape is closed; the CLI adds this to its preview.
+    #[serde(skip)]
+    pub landing_map: crate::change::LandingMap,
     pub would_drop: Vec<WouldDrop>,
     pub diagnostics: Vec<vibe_dialect::Diagnostic>,
 }
 
 impl FoldPlan {
     pub fn refused(&self) -> bool {
-        self.operations
-            .iter()
-            .any(|op| op.outcome == OperationOutcome::Refused)
+        self.landing_map.iter().any(|entry| entry.address.is_none())
+            || self
+                .operations
+                .iter()
+                .any(|op| op.outcome == OperationOutcome::Refused)
     }
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The fold of a dialect change (PROP-082 section 9): its current documents,
 //! its planned documents with the edition's tombstones, and when it cannot
 //! be folded at all.
@@ -134,6 +135,22 @@ pub fn plan_dialect_fold(
     };
     super::preflight::dialect(read, change, &mut fold);
     super::addresses::project(&mut fold.evaluation, &docs);
+    let mut items = std::collections::BTreeSet::new();
+    let prefix = format!("{}/", change.lowered.directory);
+    for file in &source.tree.files {
+        if matches!(
+            file.path.strip_prefix(&prefix),
+            Some("intent.md" | "acceptance.md" | "delta.md")
+        ) {
+            crate::change::landing::extract(&String::from_utf8_lossy(&file.bytes), &mut items);
+        }
+    }
+    crate::change::landing::populate(&mut fold.evaluation.plan, &change.payload, &items);
+    if fold.evaluation.plan.refused()
+        && fold.evaluation.writable_preview == WritablePreview::CheckedOk
+    {
+        fold.evaluation.writable_preview = WritablePreview::CheckedRefused;
+    }
     Some(fold)
 }
 
@@ -145,6 +162,15 @@ fn stopped(change: &DialectChange, archive: String, diagnostics: Vec<Diagnostic>
                 change: change.id.clone(),
                 freshness: Freshness::Unknown,
                 operations: Vec::new(),
+                landing_map: change
+                    .operations
+                    .iter()
+                    .map(|op| crate::change::LandingEntry {
+                        item: op.target.clone(),
+                        operation: Some(op.id.clone()),
+                        address: None,
+                    })
+                    .collect(),
                 would_drop: Vec::new(),
                 diagnostics,
             },

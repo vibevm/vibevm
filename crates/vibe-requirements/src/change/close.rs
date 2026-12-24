@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Closing a change: record that every operation is applied (PROP-080 section 7).
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-RECORD");
 
@@ -18,6 +19,7 @@ pub const CLOSE_PROTOCOL: &str = "vibe-change-close/1";
 #[serde(rename_all = "lowercase")]
 pub enum CloseOutcome {
     Closed,
+    Abandoned,
     Refused,
 }
 
@@ -36,7 +38,7 @@ pub struct CloseReport {
 pub fn close_change(selected: &SelectedWorkspace, id: &str) -> Result<CloseReport, ModelError> {
     let model = read_change_model(selected, id)?;
     let docs = read_documents(selected, &model)?;
-    let diagnostics: Vec<_> = model
+    let mut diagnostics: Vec<_> = model
         .operations
         .iter()
         .filter(|op| !already_applied(op, &model, &docs))
@@ -53,6 +55,15 @@ pub fn close_change(selected: &SelectedWorkspace, id: &str) -> Result<CloseRepor
             fix: Some("run vibe change apply first".into()),
         })
         .collect();
+    if !model.normative_items.is_empty() {
+        diagnostics.extend(
+            super::plan_fold(&model, &docs, true)
+                .plan
+                .diagnostics
+                .into_iter()
+                .filter(|d| d.code == "unlanded-item"),
+        );
+    }
     if !diagnostics.is_empty() {
         return Ok(CloseReport {
             protocol: CLOSE_PROTOCOL,
@@ -155,4 +166,46 @@ pub fn close_dialect_change(
             .find(|file| file.ends_with(CLOSURE_FILE));
     }
     Ok(report)
+}
+
+/// Record explicit withdrawal separately; never certify an unapplied operation.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+pub fn abandon_change(
+    selected: &SelectedWorkspace,
+    id: &str,
+    reason: &str,
+) -> Result<CloseReport, ModelError> {
+    let model = read_change_model(selected, id)?;
+    let project = Project::open(&selected.selected_root)
+        .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    let path = vibe_core::machine_json_path(&model.directory.join(super::lifecycle::ABANDONMENT));
+    let closure = vibe_core::machine_json_path(&model.directory.join(CLOSURE_FILE));
+    if reason.trim().is_empty()
+        || project
+            .read_source_bytes(&closure)
+            .map_err(|_| ModelError::Unavailable(closure.clone()))?
+            .is_some()
+    {
+        return Err(ModelError::Unavailable(
+            "abandonment requires an open change and a nonempty reason".into(),
+        ));
+    }
+    let record = super::lifecycle::Abandonment {
+        change: model.id.clone(),
+        reason: reason.trim().into(),
+        delta_identity: model.delta_identity,
+        intent_digest: super::change_report(selected, id)?.intent_digest,
+    };
+    let bytes =
+        serde_json::to_vec_pretty(&record).map_err(|_| ModelError::Unavailable(path.clone()))?;
+    project
+        .write_atomic(&path, &bytes)
+        .map_err(|_| ModelError::Unavailable(path.clone()))?;
+    Ok(CloseReport {
+        protocol: CLOSE_PROTOCOL,
+        change: model.id,
+        outcome: CloseOutcome::Abandoned,
+        path: Some(path),
+        diagnostics: Vec::new(),
+    })
 }

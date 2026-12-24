@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
 
 mod op;
@@ -90,6 +91,9 @@ pub enum ReviewFormat {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeCheckArgs {
+    /// Check every change for closure and unlanded normative items before integration.
+    #[arg(long, conflicts_with_all = ["id","ids","against"])]
+    pub merge_gate: bool,
     #[command(flatten)]
     pub target_pair: crate::cli::TargetPairArgs,
     pub id: Option<String>,

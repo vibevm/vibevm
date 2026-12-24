@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
 
 mod answer;
@@ -64,7 +65,12 @@ fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
 fn check(ctx: &Context, args: ChangeCheckArgs) -> Result<Option<u8>> {
     let selected = selected(&args.path, &args.target_pair)?;
-    let doc = if let Some(reference) = args.against {
+    let doc = if args.merge_gate {
+        vibe_requirements::change::merge_gate(
+            &selected,
+            &chrono::Utc::now().date_naive().to_string(),
+        )?
+    } else if let Some(reference) = args.against {
         let id = args.id.context("--against requires one native change id")?;
         let today = chrono::Utc::now().date_naive().to_string();
         vibe_requirements::change::replay::check_against(&selected, &id, &reference, &today)?

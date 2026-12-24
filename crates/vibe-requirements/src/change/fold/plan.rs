@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Plan a fold against the current documents, without modifying them.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS");
 
@@ -255,6 +256,13 @@ fn wording(code: &str) -> (&'static str, Option<&'static str>) {
 pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) -> FoldEvaluation {
     let mut evaluation = plan_input(FoldInput::native(model), docs, allow_unpinned);
     preflight::native(&mut evaluation, docs);
+    crate::change::landing::populate(&mut evaluation.plan, &model.payload, &model.normative_items);
+    if evaluation.plan.refused() {
+        evaluation.native_files = None;
+        if evaluation.writable_preview == WritablePreview::CheckedOk {
+            evaluation.writable_preview = WritablePreview::CheckedRefused;
+        }
+    }
     super::addresses::project(&mut evaluation, docs);
     evaluation
 }
@@ -464,6 +472,7 @@ pub fn plan_input(
             change: input.id.to_owned(),
             freshness,
             operations,
+            landing_map: Vec::new(),
             would_drop,
             diagnostics,
         },
