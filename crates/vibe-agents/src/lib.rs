@@ -9,6 +9,7 @@ pub use types::*;
 pub mod status;
 pub use status::StatusEngine;
 pub mod attention;
+pub mod delivery;
 pub mod hooks;
 pub mod launch_seam;
 pub mod osc7501;
