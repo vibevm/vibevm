@@ -164,7 +164,6 @@ impl WorkspaceApp {
     pub(super) fn file_edit_open(&self) -> bool {
         self.file_edit.is_some()
     }
-    #[cfg(test)]
     fn file_edit_is_dirty(&self) -> bool {
         self.file_edit.as_ref().is_some_and(|s| s.editor.is_dirty())
     }

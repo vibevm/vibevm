@@ -207,6 +207,19 @@ fn only_manual_wake() {
                 .is_string()
         );
     }
+    assert_eq!(
+        call("terminal.acknowledge", "owner", json!({"id":id}))["result"]["acknowledged"],
+        true
+    );
+    assert!(call("terminal.list", "owner", json!({"roster":true}))["result"][0]["badge"].is_null());
+    assert_eq!(
+        call("daemon.handover", "owner", json!({}))["result"]["accepted"],
+        false
+    );
+    assert_eq!(
+        call("daemon.status", "owner", json!({}))["result"]["declined"],
+        true
+    );
     let p = json!({"id":id,"completed":true,"verifiedLocator":"exact"});
     assert_eq!(
         call("terminal.park", "other", p.clone())["error"]["code"],

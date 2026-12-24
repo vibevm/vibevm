@@ -94,12 +94,27 @@ pub fn serve(root: &Path, socket: Option<&Path>) -> io::Result<()> {
         endpoint: socket.unwrap_or(&listener.endpoint).into(),
         token: nonce()?,
     };
-    let mut b = Bridge::new(&d.token, Limit::environment()?)?;
+    let bridge = std::sync::Arc::new(std::sync::Mutex::new(Bridge::new(
+        &d.token,
+        Limit::environment()?,
+    )?));
+    // Blocking accept must not keep an exited session's files or power lease alive.
+    let weak = std::sync::Arc::downgrade(&bridge);
+    std::thread::Builder::new()
+        .name("session-reaper".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let Some(bridge) = weak.upgrade() else { break };
+                let Ok(mut b) = bridge.lock() else { break };
+                b.reap();
+            }
+        })?;
     let file = root.join("runtime.json");
     let tmp = tempfile::NamedTempFile::new_in(root)?;
     serde_json::to_writer(tmp.as_file(), &d)?;
     tmp.persist(&file)?;
-    while !b.stopping {
+    loop {
         let mut stream = match listener.accept() {
             Ok(s) => s,
             Err(e)
@@ -120,8 +135,16 @@ pub fn serve(root: &Path, socket: Option<&Path>) -> io::Result<()> {
         let Ok(r) = serde_json::from_value(frame) else {
             continue;
         };
+        let mut b = bridge
+            .lock()
+            .map_err(|_| io::Error::other("runtime unavailable"))?;
         let response = b.dispatch(r);
+        let stopping = b.stopping;
+        drop(b);
         let _ = WIRE.send(&mut stream, &response);
+        if stopping {
+            break;
+        }
     }
     fs::remove_file(file)
 }

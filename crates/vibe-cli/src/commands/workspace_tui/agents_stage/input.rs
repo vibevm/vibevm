@@ -173,9 +173,7 @@ impl Stage {
         );
         if m.kind == Mouse::Down(B::Left)
             && let Some((left, top, _, _)) = s.display.images.iter().find(|(left, top, _, _)| {
-                usize::from(*top) + scroll == usize::from(y)
-                    && x >= *left
-                    && x < left.saturating_add(32)
+                *top + scroll as i32 == i32::from(y) && x >= *left && x < left.saturating_add(32)
             })
         {
             self.requests

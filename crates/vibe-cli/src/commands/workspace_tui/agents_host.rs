@@ -27,8 +27,10 @@ use vibe_agents::{
     state_api::store::{Error, Profile},
 };
 mod preferences;
+mod reopen;
 pub(super) struct Host {
     pub quit: bool,
+    saved: reopen::Saved,
     client: String,
     en: bool,
     attached: BTreeSet<String>,
@@ -119,6 +121,7 @@ impl Host {
             .collect();
         Ok(Some(Self {
             quit: false,
+            saved: Default::default(),
             client: format!("local-{}", std::process::id()),
             en,
             attached: Default::default(),
@@ -205,6 +208,16 @@ impl Host {
         let Ok(status) = request("daemon.status", json!({})) else {
             return false;
         };
+        if status["declined"] == true {
+            st.notices.push(
+                if self.en {
+                    "Previous daemon version · sessions are safe · update after they finish"
+                } else {
+                    vibe_agents::daemon::service::DECLINED
+                }
+                .into(),
+            );
+        }
         st.used = status["count"].as_u64().unwrap_or(0) as usize;
         st.paused = status["paused"].as_str().map(String::from);
         if let Some(msg) = status["notice"].as_str() {
@@ -238,6 +251,7 @@ impl Host {
             }
         }
         st.sync(&app.roster.snapshot.rows);
+        self.saved.restore(st, &live);
         let mut keep = BTreeSet::new();
         if visible {
             for id in st.layout.view.slots.values().filter(|id| live.contains(id)) {
@@ -251,7 +265,7 @@ impl Host {
                     let s = st.sessions.get_mut(id).unwrap();
                     s.running = v["process"].as_str().map(String::from);
                     s.display.images =
-                        serde_json::from_value::<(u16, u16, u32, u32)>(v["image"].clone())
+                        serde_json::from_value::<(u16, i32, u32, u32)>(v["image"].clone())
                             .ok()
                             .into_iter()
                             .collect();
@@ -262,6 +276,13 @@ impl Host {
                         st.settings.scrollback,
                     );
                     term.replay(frame.as_bytes());
+                    if let Ok(rows) = serde_json::from_value(v["history"].clone()) {
+                        term.restore_history(rows, st.settings.scrollback);
+                    }
+                    if let Ok(flags) = serde_json::from_value::<Vec<bool>>(v["wrapped"].clone()) {
+                        term.restore_wraps(&flags);
+                    }
+                    s.display.scroll = s.display.scroll.min(term.grid().history.len());
                     s.terminal = Some(Arc::new(Mutex::new(term)));
                 }
             }
@@ -281,6 +302,7 @@ impl Host {
                     super::agents_stage::sentence(&e.to_string(), !self.en);
             }
         }
+        self.saved.save(&app.roster.pult.stage);
         changed
     }
     fn apply(&mut self, app: &mut WorkspaceApp, r: Request) -> Result<()> {
@@ -293,6 +315,9 @@ impl Host {
             Ok(t.0.key().id.clone())
         };
         match r {
+            Request::Acknowledge(t) => {
+                request("terminal.acknowledge", json!({"id":checked(&t)?}))?;
+            }
             Request::Attach(t) => {
                 checked(&t)?;
                 st.sizes.remove(&t.0);
@@ -357,6 +382,11 @@ impl Host {
                     st.sync(&app.roster.snapshot.rows);
                     st.place(id, slot, false);
                 }
+            }
+            Request::Batch(targets, restart) => {
+                let ids = targets.iter().map(checked).collect::<Result<Vec<_>>>()?;
+                reopen::batch(ids, restart)?;
+                self.refresh(app);
             }
             Request::Quit(targets) => {
                 let ids: Vec<_> = targets.iter().map(checked).collect::<Result<_>>()?;

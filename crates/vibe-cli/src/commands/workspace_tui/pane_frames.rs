@@ -157,7 +157,7 @@ fn pane_replay_frames() -> Result<()> {
                 st.place(ids[1].clone(), 1, false);
                 save("hibernation-sleep-wake", &mut a)?;
                 a.roster.pult.stage.dialog = None;
-                for (tab, name) in [(0, "terminal"), (1, "sleep")] {
+                for (tab, name) in [(0, "terminal"), (3, "limits")] {
                     let mut page = Page::default();
                     page.tab = tab;
                     page.resume = Tier1Agent::ALL
@@ -199,8 +199,11 @@ fn pane_replay_frames() -> Result<()> {
                 )?;
                 let st = &mut a.roster.pult.stage;
                 st.enter();
-                let target = st.target(&ids[0]);
-                st.image(&target, b"\x89PNG\r\n\x1a\n", false)?;
+                // Renderer-only example: never contact a live terminal from a capture.
+                st.paste(
+                    &agents_stage::copy::quote("/tmp/screenshot.png", false)?,
+                    true,
+                );
                 if let Some(agents_stage::Request::Write(_, chunks)) = st.requests.back() {
                     st.sessions[&ids[0]]
                         .terminal

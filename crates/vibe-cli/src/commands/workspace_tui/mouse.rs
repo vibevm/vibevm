@@ -122,6 +122,12 @@ fn activate(
     }
     let double = app.mouse.double_click(target, Instant::now());
     let result = match target {
+        HitTarget::SessionBatch(restart) => {
+            if app.active == Screen::Agents && !app.roster.pult.stage.captures() {
+                app.roster.pult.stage.batch_prompt(restart);
+            }
+            Ok(Control::Changed)
+        }
         HitTarget::SearchTab(i) => {
             if app.omni.search.is_open() {
                 app.omni.search.mouse_tab(i);

@@ -454,6 +454,10 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<SelectorChoice>> {
         app.workspace_worker = tui_store::workspace_worker::WorkspaceWorker::start(layout.root());
         app.update_checkout_index();
     }
+    if app.roster.pult.stage.attach_id.is_some() {
+        app.active = Screen::Agents;
+        app.roster.inbox_active = false;
+    }
     let result = run_terminal(&mut app, store.as_ref());
     if let Some(worker) = app.workspace_worker.take() {
         worker.shutdown_bounded(Duration::from_millis(250));
@@ -568,3 +572,9 @@ mod w1c_syntax_session_tests;
 #[cfg(test)]
 #[path = "w6_premerge_tests.rs"]
 mod w6_premerge_tests;
+
+pub(crate) fn attach_terminal(id: String) -> Result<()> {
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::current_dir()?, None, false);
+    app.roster.pult.stage.attach_id = Some(id);
+    launch(app).map(|_| ())
+}

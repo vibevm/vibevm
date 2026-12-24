@@ -15,7 +15,7 @@ pub struct Power {
     pub team_block: bool,
 }
 /// The backend returns a live OS assertion whose Drop releases it.
-pub trait Assertion {
+pub trait Assertion: Send {
     fn held(&mut self) -> bool;
 }
 #[derive(Default)]

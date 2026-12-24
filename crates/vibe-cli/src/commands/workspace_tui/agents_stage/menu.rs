@@ -32,6 +32,7 @@ impl Quick {
 #[derive(Clone, Debug)]
 pub enum Item {
     Cancel,
+    Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
     Pick(Id),
     Rail(&'static str, Target),
@@ -156,6 +157,39 @@ impl Dialog {
     }
 }
 impl Stage {
+    pub fn batch_prompt(&mut self, restart: bool) {
+        let targets: Vec<_> = self
+            .order
+            .iter()
+            .filter(|id| {
+                self.live(id)
+                    && self.sessions[*id].hosted
+                    && self.sessions[*id].local
+                    && (restart || !self.sessions[*id].shell)
+            })
+            .map(|id| self.target(id))
+            .collect();
+        let n = targets.len();
+        let (title, action) = match (restart, self.ru) {
+            (true, true) => (
+                format!("Перезапустить демон? Активных сеансов: {n}"),
+                "Перезапустить и остановить сеансы",
+            ),
+            (true, false) => (
+                format!("Restart daemon? Live sessions: {n}"),
+                "Restart and stop sessions",
+            ),
+            (false, true) => (
+                format!("Остановить всех локальных агентов ({n})?"),
+                "Остановить все",
+            ),
+            (false, false) => (format!("Stop all local agents ({n})?"), "Stop all"),
+        };
+        let mut d = Dialog::new(&title);
+        d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+        d.add(action, Item::Batch(targets, restart));
+        self.dialog = Some(d);
+    }
     pub fn quit_prompt(&mut self) {
         let targets: Vec<_> = self
             .order
@@ -244,6 +278,9 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Batch(targets, restart) => {
+                self.requests.push_back(Request::Batch(targets, restart))
+            }
             Item::Quit(mut targets) => {
                 targets.retain(|t| self.valid(t));
                 self.requests.push_back(Request::Quit(targets));

@@ -300,6 +300,27 @@ impl WorkspaceApp {
                 );
                 x = (end + 3).min(bar.right());
             }
+            if !self.roster.inbox_active && !self.roster.pult.stage.captures() {
+                for (restart, label) in [
+                    (false, l.tr("Stop all", "Остановить все")),
+                    (true, l.tr("Restart daemon…", "Перезапустить демон…")),
+                ] {
+                    let end = buf
+                        .set_stringn(
+                            x,
+                            bar.y + 2,
+                            label,
+                            bar.right().saturating_sub(x) as usize,
+                            theme.tab_block(1, false),
+                        )
+                        .0;
+                    self.mouse.hits.push(
+                        Rect::new(x, bar.y + 2, end.saturating_sub(x), 1),
+                        HitTarget::SessionBatch(restart),
+                    );
+                    x = (end + 3).min(bar.right());
+                }
+            }
             return;
         }
         for (i, &screen) in self.active.subtabs().iter().enumerate() {

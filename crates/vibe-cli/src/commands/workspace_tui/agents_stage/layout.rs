@@ -214,6 +214,20 @@ impl Layout {
             self.redo.clear();
         }
     }
+    pub fn restore(&mut self, mut view: View, live: &std::collections::BTreeSet<SetMember>) {
+        let mut slots = vec![];
+        if !view.tree.validate(&mut slots, 0) {
+            return;
+        }
+        view.slots
+            .retain(|i, id| slots.contains(i) && live.contains(id));
+        view.previous = None;
+        view.zoom.clear();
+        if !view.slots.contains_key(&view.focus) {
+            view.focus = view.slots.keys().next().copied().unwrap_or(slots[0]);
+        }
+        self.view = view;
+    }
     pub fn history(&mut self, redo: bool) {
         if redo {
             if let Some(v) = self.redo.pop() {

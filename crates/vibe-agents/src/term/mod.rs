@@ -35,7 +35,7 @@ pub struct Terminal {
 struct State {
     line_count: u64,
     images: crate::runtime::images::Decoder,
-    image_pos: Option<(u16, u16)>,
+    image_id: u64,
     grid: Grid,
     other: Grid,
     alt: bool,
@@ -57,7 +57,7 @@ impl Terminal {
             state: State {
                 line_count: 0,
                 images: Default::default(),
-                image_pos: None,
+                image_id: 0,
                 grid: Grid::new(w, h, scrollback),
                 other: Grid::new(w, h, 0),
                 alt: false,
@@ -73,13 +73,22 @@ impl Terminal {
             },
         }
     }
-    pub fn image(&self) -> Option<(u16, u16, u32, u32)> {
-        let (x, y) = self.state.image_pos?;
+    pub fn image(&self) -> Option<(u16, i32, u32, u32)> {
+        let g = self.grid();
+        let (y, x) = g
+            .history
+            .iter()
+            .chain(&g.rows)
+            .enumerate()
+            .find_map(|(i, row)| {
+                let (id, x) = row.image?;
+                (id == self.state.image_id).then_some((i as i32 - g.history.len() as i32, x))
+            })?;
         let (w, h) = self.state.images.latest()?.dimensions();
         Some((x, y, w, h))
     }
-    pub fn open_image(&self, x: u16, y: u16) -> std::io::Result<()> {
-        if self.state.image_pos != Some((x, y)) {
+    pub fn open_image(&self, x: u16, y: i32) -> std::io::Result<()> {
+        if self.image().map(|(x, y, _, _)| (x, y)) != Some((x, y)) {
             return Err(std::io::ErrorKind::NotFound.into());
         }
         let mut child = self
@@ -259,7 +268,8 @@ impl Perform for State {
         {
             self.images.push(data.as_bytes());
             if let Ok(Some(_)) = self.images.finish_png() {
-                self.image_pos = Some((self.grid.x as u16, self.grid.y as u16));
+                self.image_id = self.image_id.wrapping_add(1);
+                self.grid.rows[self.grid.y].image = Some((self.image_id, self.grid.x as u16));
             }
             return;
         }

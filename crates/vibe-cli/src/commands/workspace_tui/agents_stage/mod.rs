@@ -55,6 +55,7 @@ pub struct Session {
 pub struct Target(pub Id, pub String);
 #[derive(Debug)]
 pub enum Request {
+    Acknowledge(Target),
     Attach(Target),
     Write(Target, Vec<Vec<u8>>),
     TakeSize(Target, Rect),
@@ -65,15 +66,17 @@ pub enum Request {
     Restart(Target, bool),
     Rename(Target, String),
     Navigate(links::Target),
-    OpenImage(Target, u16, u16),
+    OpenImage(Target, u16, i32),
     Refresh,
     SaveSettings,
     ResumeAutomation,
+    Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
     Recovery(recovery::Decision),
 }
 #[derive(Default)]
 pub struct Stage {
+    pub attach_id: Option<String>,
     pub clipboard: Option<String>,
     pub fork: Option<(Tier1Agent, String, String)>,
     pub layout: Layout,

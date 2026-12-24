@@ -27,7 +27,7 @@ enum Command {
     Recover(runtime::Recover),
     /// Start an external terminal without taking focus.
     Launch(runtime::Launch),
-    /// Show a live terminal target and snapshot.
+    /// Focus a live terminal, or print a snapshot for JSON or redirected output.
     Attach {
         id: String,
     },
@@ -85,7 +85,12 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::Daemon(o) => runtime::daemon(o)?,
         Command::Launch(o) => runtime::launch(o)?,
         Command::Attach { id } => {
-            runtime::request("terminal.attach", serde_json::json!({"id":id}))?
+            use std::io::IsTerminal;
+            let v = runtime::request("terminal.attach", serde_json::json!({"id":id}))?;
+            if !ctx.is_json() && std::io::stdout().is_terminal() {
+                return super::workspace_tui::attach_terminal(id);
+            }
+            v
         }
         Command::Stop(o) => runtime::stop(o)?,
         Command::Automation(runtime::Automation::Resume) => {

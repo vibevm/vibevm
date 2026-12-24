@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Render-recorded mouse geometry. Later entries always occlude earlier ones.
 
 use ratatui_core::layout::Rect;
@@ -5,6 +6,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HitTarget {
+    SessionBatch(bool),
     SearchTab(usize),
     DismissToast,
     UnsavedSettings(usize),

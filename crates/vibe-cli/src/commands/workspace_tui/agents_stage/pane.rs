@@ -40,7 +40,7 @@ pub enum Notice {
 pub struct Display {
     pub cropped: bool,
     pub notice: Notice,
-    pub images: Vec<(u16, u16, u32, u32)>,
+    pub images: Vec<(u16, i32, u32, u32)>,
     pub selection: Option<Selection>,
     pub scroll: usize,
 }
@@ -155,7 +155,9 @@ impl Display {
             }
         }
         for &(x, y, w, h) in &self.images {
-            let y = usize::from(y) + self.scroll.min(g.history.len());
+            let Ok(y) = usize::try_from(y + self.scroll.min(g.history.len()) as i32) else {
+                continue;
+            };
             if x < r.width && y < usize::from(r.height) {
                 let y = y as u16;
                 let label = if ru && ascii {

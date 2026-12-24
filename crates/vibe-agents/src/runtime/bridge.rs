@@ -28,6 +28,7 @@ struct Entry {
 }
 pub struct Bridge {
     rpc: Dispatcher,
+    declined: bool,
     awake: Awake,
     power: Power,
     finished: BTreeMap<String, Value>,
@@ -61,6 +62,7 @@ impl Bridge {
             "terminal.wake",
             "terminal.list",
             "terminal.attach",
+            "terminal.acknowledge",
             "terminal.preview",
             "terminal.resize",
             "terminal.detach",
@@ -93,6 +95,7 @@ impl Bridge {
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
             rpc,
+            declined: false,
             awake: Default::default(),
             power: Default::default(),
             finished: Default::default(),
@@ -145,7 +148,15 @@ impl Bridge {
             |_| true,
             |_, _| {},
         )?;
-        if matches!(r.method.as_str(), "terminal.park" | "terminal.wake") && caller != Caller::Owner
+        if matches!(
+            r.method.as_str(),
+            "terminal.park"
+                | "terminal.wake"
+                | "terminal.paste"
+                | "terminal.restart"
+                | "power.reconcile"
+                | "terminal.acknowledge"
+        ) && caller != Caller::Owner
         {
             return Err("forbidden");
         }
@@ -164,7 +175,7 @@ impl Bridge {
                 Ok(json!({"badge":self.awake.badge(p["en"]==true)}))
             }
             "daemon.status" => Ok(
-                json!({"running":true,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
+                json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
             ),
             "daemon.stop" => {
                 if n != 0 {
@@ -173,7 +184,10 @@ impl Bridge {
                 self.stopping = true;
                 Ok(json!({"running":false}))
             }
-            "daemon.handover" => Ok(json!({"accepted":false,"notice":DECLINED,"count":n})),
+            "daemon.handover" => {
+                self.declined = true;
+                Ok(json!({"accepted":false,"notice":DECLINED,"count":n}))
+            }
             "automation.resume" => {
                 Ok(json!({"previous":self.host.admission.resume(),"paused":false}))
             }
@@ -262,11 +276,15 @@ impl Bridge {
                 }
                 let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
                 let s = self.host.session(id).ok_or("terminal_not_found")?;
+                if method == "terminal.acknowledge" {
+                    e.announced = true;
+                    return Ok(json!({"acknowledged":true}));
+                }
                 if method == "terminal.paste" {
                     return e.pastes.upload(p).map_err(|_| "image_unavailable");
                 }
                 if method == "terminal.image" {
-                    let (x, y): (u16, u16) = serde_json::from_value(json!([p["x"], p["y"]]))
+                    let (x, y): (u16, i32) = serde_json::from_value(json!([p["x"], p["y"]]))
                         .map_err(|_| "invalid_argument")?;
                     s.screen()
                         .lock()
@@ -301,8 +319,11 @@ impl Bridge {
                     if interactive {
                         let client = p["client"].as_str().ok_or("invalid_argument")?;
                         e.announced = true;
+                        let frame = t.frame();
+                        let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
+                        let history = t.recent_history(1_000_000usize.saturating_sub(used));
                         return Ok(
-                            json!({"lineCount":lines,"image":t.image(),"frame":t.frame(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
+                            json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
                         );
                     }
                     let size = if method == "terminal.preview" {

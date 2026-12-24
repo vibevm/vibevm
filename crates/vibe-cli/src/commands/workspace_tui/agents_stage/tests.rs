@@ -243,3 +243,26 @@ fn control_click_returns_to_pane() {
     assert_eq!(app.active, Screen::Agents);
     assert_eq!(app.roster.pult.stage.layout.current(), Some(&id));
 }
+
+#[test]
+fn batch_and_restore() {
+    let (mut st, a, b) = stage();
+    for s in st.sessions.values_mut() {
+        s.hosted = true;
+        s.local = true;
+    }
+    st.sessions.get_mut(&b).unwrap().shell = true;
+    for restart in [false, true] {
+        st.batch_prompt(restart);
+        let d = st.dialog.take().unwrap();
+        assert!(matches!(d.rows[d.index].1, Item::Cancel));
+        assert!(d.title.contains(if restart { "2" } else { "1" }));
+    }
+    st.place(a.clone(), 1, false);
+    let bytes = serde_json::to_vec(&st.layout.view).unwrap();
+    let mut layout = Layout::default();
+    layout.restore(serde_json::from_slice(&bytes).unwrap(), &[a.clone()].into());
+    assert_eq!(layout.current(), Some(&a));
+    layout.restore(serde_json::from_slice(&bytes).unwrap(), &Default::default());
+    assert!(layout.current().is_none());
+}

@@ -37,6 +37,7 @@ impl Cell {
 pub struct Row {
     pub cells: Vec<Cell>,
     pub wrapped: bool,
+    pub(super) image: Option<(u64, u16)>,
 }
 impl Row {
     fn clear(&mut self, mut a: usize, mut b: usize) {
