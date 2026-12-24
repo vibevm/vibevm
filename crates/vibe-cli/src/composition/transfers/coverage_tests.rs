@@ -39,6 +39,11 @@ const EXEMPT: &[(&str, Reader, &str)] = &[
         "test fixture behind the git-fixture feature: init and local clone of temporary repositories, never a download",
     ),
     (
+        "vibe-net/src/preview/route.rs",
+        Reader::Http,
+        "Ephemeral, budget-limited link previews stay in memory and never install a downloaded asset",
+    ),
+    (
         "vibe-net/src/doctor.rs",
         Reader::Http,
         "the network diagnosis (PROP-068#proxy-doctor): a HEAD of the target and the PAC file, never a download",
