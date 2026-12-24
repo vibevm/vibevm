@@ -429,6 +429,7 @@ pub(super) fn display_text(text: &str, ascii: bool, lang: UiLang) -> String {
 pub(super) fn ascii_chrome(buf: &mut Buffer) {
     for cell in &mut buf.content {
         if let Some(c) = cell.symbol().chars().next()
+            && !matches!(c, '«' | '»')
             && let Some(s) = glyph(c, UiLang::En)
         {
             cell.set_symbol(&s[..1]);

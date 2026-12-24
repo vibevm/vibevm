@@ -173,11 +173,12 @@ pub(super) fn draw_with_hits(
         preview,
         buf,
     );
+    let arrows = super::agents_bridge::display_text("↑/↓", ascii, lang);
     let hints = [
         ("Enter", lang.tr("Open", "Открыть")),
         ("Esc", lang.tr("Close", "Закрыть")),
         ("Tab", lang.tr("Scope", "Категория")),
-        ("↑/↓", lang.tr("Select", "Выбор")),
+        (arrows.as_str(), lang.tr("Select", "Выбор")),
     ];
     let mut hints: Vec<_> = hints
         .into_iter()
