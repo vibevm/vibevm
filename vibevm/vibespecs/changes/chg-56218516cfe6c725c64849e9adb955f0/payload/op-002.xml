@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <scope title="1. Scope and boundaries">
+    <p><GIE-SCOPE fact="true" status="impl/done">PROP-108 covers Git inside the workspace editor (SourceEditor and MarkdownEditor) and the blame column of the Files F3 viewer and the shared diff. It covers live change marks against a chosen base, anchors and durable marks, change navigation, external-change reload and hunk review (accept, unstage, reject, move to a list). It also covers the hunk popup, inline review with three views and six bases, line blame with age tints and a detail popup, and the keys, ribbon and latency and wire-byte gates for all of these. It fills the Git blame provider seam that PROP-099 EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE names on TextEditorWidget. Editor core rules stay in PROP-099. Comparison screens, limits and widths stay in PROP-105.</GIE-SCOPE></p>
+    <p><GIE-SEAMS fact="true" status="impl/done">Five seams are published for the structural-editor work:
+- S-50, the range shift core, in editor/anchors.rs.
+- S-03, L2 remap and L3 cold-start anchors, in editor/anchors_l2_l3.rs.
+- S-223, the durable MarkStore, in vibe-wt marks with an editor adapter.
+- S-34, LineMap { base }, in editor/line_map.rs.
+- S-225, the review facade, in file_edit_session/review_ops.rs.
+S-50, S-03 and S-223 shipped first, S-34 second and S-225 third. All five are on main.</GIE-SEAMS></p>
+    <p><GIE-BOOKMARKS-BOUNDARY fact="true" status="impl/done">This feature set builds no bookmarks and no comments. The structural-editor work builds bookmarks on S-03 and S-223, and comments belong to separate work. The bookmark chords stay reserved and unbound in the editor shell: Alt+M bookmark.toggle, Ctrl+F11 bookmark.named and Shift+F11 bookmark.list.</GIE-BOOKMARKS-BOUNDARY></p>
+    <p><GIE-CUT-LINE fact="true" status="impl/done">If scope must shrink, the extended F5 ancillary lists are cut first. The Changes list and the anchored back stack stay at a minimum. The five seams, inline review, the hunk popup, the changelist integration and blame are never cut. Nothing was cut, and all of them shipped.</GIE-CUT-LINE></p>
+    <p><GIE-FOLLOW-ON fact="true" status="spec/plan">A follow-on of four waves, «History and editing in the diff», adds:
+- a local-history screen for a file, a directory and a deleted file;
+- a right «History» panel and a full panel host;
+- selection history and per-line attribution from local history, so an uncommitted line can read like «14:02 сохр.»;
+- editing in the right side of the diff, Commit included (PROP-105 DIFF-BOUNDARY).
+Until then, uncommitted lines use the local labels of GIE-BLAME-LOCAL.</GIE-FOLLOW-ON></p>
+    <p><GIE-DIFF-RIGHT-EDIT fact="true" status="spec/plan">Direct editing in the right pane of the unified diff, which PROP-105 DIFF-BOUNDARY assigns here, is estimated at 2 waves and 1,400–2,000 lines. It needs these changes:
+- extract an EditableFileBuffer from FileEditSession;
+- make FillerMapProjection mutable;
+- tint backgrounds through the end of the line;
+- run two SyntaxEngine instances;
+- debounce a live re-diff;
+- disambiguate Commit raw_hunks and Ctrl+S.
+The diff already provides the DiffProjection and style-priority seams, e to open the editor at the same line, and reversible hunk and line revert.</GIE-DIFF-RIGHT-EDIT></p>
+  </scope>
+</spec>

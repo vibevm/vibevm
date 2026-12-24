@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <line-map title="3. Live line map and change marks">
+    <p><GIE-S34-BASE fact="true" status="impl/done">CompareBase has the variants Head { oid: Option }, Index { digest }, Branch { name, oid }, Revision { spec, oid }, LocalHistory { id, sha256, label }, Disk { sha256 } and BeforeExternal { id: Option, sha256 }. Head is the default. identity() gives each base a stable string, for example head:…, index:…, branch:&lt;len&gt;:&lt;name&gt;:&lt;oid&gt;, revision:…, disk:… and external:….</GIE-S34-BASE></p>
+    <p><GIE-S34-KEY fact="true" status="impl/done">LineMapKey is (doc_epoch, doc_version, base_id, cl_revision). A map whose base_id differs from the current base identity is Unavailable(«comparison base changed»). LineMapStatus is Ready, Binary, TooLarge { max_bytes, max_lines } or Unavailable(reason). TooLarge normally reports 512 KiB and 10,000 lines. When the hard cap applies it reports 8 MiB and no line cap. These are the limits of PROP-105 DIFF-LIMITS.</GIE-S34-KEY></p>
+    <p><GIE-S34-HUNKS fact="true" status="impl/done">Each LineMapHunk holds:
+- id, the 0-based ordinal of the hunk within the map;
+- old_lines and new_lines, 0-based half-open line ranges in the base and the buffer; a pure deletion at gap at has new_lines at..at;
+- new_bytes, the UTF-8 byte span in the buffer, shifted by S-50 between recomputes;
+- kind;
+- whitespace_only;
+- stale, false when computed and true after an edit touches the hunk, until the next publication.
+Hunk kinds:
+- Added when the old side is empty.
+- DeletedBetween when the new side is empty.
+- WhitespaceOnly when the line counts match and a WhitespaceMode::All compare shows no change.
+- Modified otherwise.
+Queries:
+- old_to_new and new_to_old, with _nearest forms;
+- hunk_at_new_line, which checks direct lines first and then the deletion anchor;
+- next_hunk_line, which does not wrap;
+- change_lines, overview_markers (MarkKind::Change) and has_stale.</GIE-S34-HUNKS></p>
+    <p><GIE-S34-EDIT fact="true" status="impl/done">Between recomputes, apply_edit shifts hunks with the S-50 core using (Left, Right) bias. It marks touched hunks stale and recomputes line numbers in O(hunks). Inline review does not draw stale hunks (GIE-R5-PAIRED), and review operations refuse them (GIE-S225-HUNKS).</GIE-S34-EDIT></p>
+    <p><GIE-S34-SERVICE fact="true" status="impl/done">LineMapService computes in the background on open, on save and after a 200 ms pause in typing. A new request invalidates the current map at once, even during the debounce. A reply for an older key is dropped.</GIE-S34-SERVICE></p>
+    <p><GIE-LIVE-MAP fact="true" status="impl/done">The editor keeps a live LineMap for dirty and clean buffers alike. Its hunks drive the Change lane in the gutter and the MarkKind::Change markers in the overview. The Change lane is allocated whenever the file has a Git base, not when the first mark appears, so the text does not move when marks come and go. Zen has no Change lane. In lists mode a checkbox lane sits beside it. LiveGitChanges keeps the Git client's full FileChanges (hunk keys, stage state and list membership) to supply stage state and lists.</GIE-LIVE-MAP></p>
+    <p><GIE-CHANGE-SIGNS fact="true" status="impl/done">Change lane signs:
+On T0:
+- unstaged: + added, ~ modified, _ deleted, . whitespace-only;
+- staged: A, M, D, W.
+On T1–T3:
+- whitespace-only shows W when staged; unstaged it shows «.» in a wide lane and «·» otherwise;
+- a deletion shows D when staged; unstaged it shows «_» in a wide lane and «▁» otherwise;
+- a hunk of an inactive list shows ┆ (unstaged) or ┊ (staged);
+- any other change shows ▌ (unstaged) or ▏ (staged).
+REVERSED marks a change only when the collapsed selection_in_change is set in lists mode. Decided at Gate 1, Q4 (a).</GIE-CHANGE-SIGNS></p>
+    <p><GIE-CHANGE-COLORS fact="true" status="impl/done">A change that belongs to a list takes that list's changelist style. Any other change uses the page style with the change-added, change-modified (whitespace-only included) or change-deleted colour as its foreground. The change column sits 2 cells plus the fold lane from the right edge of the gutter, so a line number, a sign and the text keep a gap: «7 D let», never «7Dlet».</GIE-CHANGE-COLORS></p>
+    <p><GIE-CHANGE-STATUS fact="true" status="impl/done">The status bar describes the change under the caret: «list: name (inactive)» / «список: … (неакт.)» and « · staged» / « · в индексе». The compact form is «индекс».</GIE-CHANGE-STATUS></p>
+    <GIE-S34-PARITY title="Parity with git diff" kind="req" key="GIE-S34-PARITY">
+      <p><GIE-S34-PARITY-RULE fact="true" status="impl/done">LineMap hunks equal the hunks of git diff -U0 HEAD for the same file.</GIE-S34-PARITY-RULE></p>
+      <GIE-S34-PARITY-S1 title="Added, modified, deleted" kind="scenario" key="GIE-S34-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a tracked file with added, modified and deleted lines and pure deletions at the start and at the end</item>
+          <item>**WHEN** LineMap compares it with HEAD</item>
+          <item>**THEN** its hunks equal those of git diff -U0 HEAD</item>
+        </list>
+      </GIE-S34-PARITY-S1>
+      <GIE-S34-PARITY-S2 title="Final newline" kind="scenario" key="GIE-S34-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a file without a trailing newline</item>
+          <item>**WHEN** a final newline is added or removed</item>
+          <item>**THEN** LineMap and git diff -U0 HEAD agree</item>
+        </list>
+      </GIE-S34-PARITY-S2>
+      <GIE-S34-PARITY-S3 title="Rename" kind="scenario" key="GIE-S34-PARITY-S3">
+        <list ordered="false">
+          <item>**GIVEN** a file renamed with git mv and then edited</item>
+          <item>**WHEN** LineMap compares it with the HEAD blob of the old path</item>
+          <item>**THEN** its hunks equal git's</item>
+        </list>
+      </GIE-S34-PARITY-S3>
+    </GIE-S34-PARITY>
+  </line-map>
+</spec>

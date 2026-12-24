@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <navigation title="4. Change navigation">
+    <p><GIE-F5-CHANGES fact="true" status="impl/done">F5 (goto.open) opens an M1 List titled «Changes» / «Изменения», max_width 64, max_height 24.
+- Each row reads «{line, right-aligned}  {sign}  {trimmed text} · {stage}».
+- The stage is «staged» / «в индексе», «partial» / «частично» or «unstaged» / «вне индекса».
+- The sign is the exact Change lane sign for the tier, so a staged whitespace-only change shows W.
+- On T0, every row other than the selected one gets one extra leading space, because the monochrome cursor takes a column on the selected row.
+- A separator of ─ (- on T0), min(columns, 32) cells long and not selectable, comes before «Outline» / «Структура» and «Go to line» / «К строке».
+With no changes, F5 falls back to Go to line (Ctrl+G).</GIE-F5-CHANGES></p>
+    <p><GIE-F5-STEP fact="true" status="impl/done">After a change is chosen in F5, Alt+PageDown and Alt+PageUp (goto.next, goto.prev) step through changes and wrap from last to first and from first to last. After Outline is chosen they step through the outline. Before any choice they step through the outline first, then changes. A jump centres the target line.</GIE-F5-STEP></p>
+    <p><GIE-NAV-ANCHORED fact="true" status="impl/done">The editor's back and forward stack (Alt+← and Alt+→) holds up to 64 entries. Each entry is a live anchor plus its fingerprint, and closing a file turns that file's entries into fingerprints. Going back or forward resolves the entry:
+- Uncertain shows «Approximate position» / «Примерная позиция».
+- Lost shows «Position lost; using saved line» / «Позиция потеряна, переход к сохранённой строке».</GIE-NAV-ANCHORED></p>
+    <p><GIE-F5-EXTENDED-LISTS fact="true" status="spec/plan">Which lists F5 adds beyond Changes, Outline and Go to line is not yet defined; it is defined before the wave that builds it. Today F5 holds those three only.</GIE-F5-EXTENDED-LISTS></p>
+  </navigation>
+</spec>

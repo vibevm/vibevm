@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <inline-review title="8. Inline review, views and bases">
+    <p><GIE-R5-INSERT fact="true" status="impl/done">Inline review is drawn with decorations. DecorationKind::Insert { text, style, order } adds zero-width virtual text. At a single position the order is close 0, then deletion 1, then open 2.</GIE-R5-INSERT></p>
+    <p><GIE-R5-CHANNELS fact="true" status="impl/done">Layers map to channels as follows:
+- ReviewInsert: Background.
+- ReviewDelete: VirtualInsert, Foreground and FontStyle.
+- Selection, ActiveMatch and Match: Background and Foreground.
+- Problem, Spell and Link: Underline.
+Priority is INTERACTIVE_PRIORITY minus the layer ordinal.</GIE-R5-CHANNELS></p>
+    <p><GIE-R5-INK fact="true" status="impl/done">How changes are drawn by tier:
+- T3 and T2: inserted text on diff_added_bg; deleted text in the diff_removed_sign foreground on diff_removed_bg with CROSSED_OUT. These roles come from PROP-105 DIFF-ROLES.
+- T1: inserted text UNDERLINED, deleted text CROSSED_OUT.
+- T0: plain text, with {+ +} around inserted text and [- -] around deleted text.</GIE-R5-INK></p>
+    <p><GIE-R5-T0-SIGNATURES fact="true" status="impl/done">On T0 every overlay keeps its own signature:
+- Caret: REVERSED|UNDERLINED.
+- Selection: REVERSED.
+- ActiveMatch: UNDERLINED|BOLD.
+- Link: UNDERLINED|ITALIC.
+- Match: UNDERLINED.
+- ReviewInsert: «{+ +}».
+- ReviewDelete: «[- -]».
+- FoldPlaceholder: «...».
+- NonPrintingMark: REVERSED «$».
+The uniqueness check includes Link, so a link never looks like a match.</GIE-R5-T0-SIGNATURES></p>
+    <p><GIE-R5-PAIRED fact="true" status="impl/done">paired_changed pairs changed lines and splits them into word or token spans. The spans are recomputed on grapheme boundaries when a non-ASCII cluster would be split. Pairing stops at 16,384 bytes or 1,024 tokens. Stale hunks are not drawn.</GIE-R5-PAIRED></p>
+    <p><GIE-R5-BLOCKROW fact="true" status="impl/done">Whole deleted lines become virtual rows, VirtualRow::BlockRow { owner_line, block_id, row_index }, word-wrapped at the text width. This holds at the start and the end of the file and when every line is deleted. Scrolling counts BlockRows as rows. BlockRows take no line numbers, and a click on one puts the caret at column 0 of owner_line. Their leading indent is not struck through. Decided in the acceptance review, М-7.</GIE-R5-BLOCKROW></p>
+    <p><GIE-R5-VIRTUAL fact="true" status="impl/done">Review text that is not in the buffer is display only:
+- it never enters selection, copy or search, so a search for deleted text finds nothing;
+- a literal «{+» or «[-» in the buffer stays ordinary text that search finds, while the T0 delimiters are virtual;
+- caret motion skips virtual-only rows and BlockRows;
+- deleted ink and the deleted background apply only to virtual cells, never to real characters;
+- no review ink uses DIM.
+Final and Original install no review decorations.</GIE-R5-VIRTUAL></p>
+    <p><GIE-R5-MARKDOWN fact="true" status="impl/done">MarkdownEditor draws the same inline review through its overlay, using paired_changed. On T0 the overlay applies no modifiers. Its virtual rows never take the caret, never accept edits and never take gutter line numbers, and the sheet geometry stays the same as in Final. Live conceal and Reading map review spans through host offsets and never reveal old markup, such as an old link destination. Blank lines of a deleted paragraph draw nothing, so no «—» or «[- -]» appears for them. Markdown mode rules stay in PROP-099 EDITOR-MARKDOWN-UNIFIED-MODES. Decided in the acceptance review, М-6.</GIE-R5-MARKDOWN></p>
+    <p><GIE-VIEWS fact="true" status="impl/done">There are three views:
+- Final («Итог»): the editable buffer.
+- Review («Правки»): the buffer with inline review.
+- Original («Как было»): the base text.
+Original is an immutable editor built from the base with EditPolicy::ReadOnly. It mirrors the minimap and line numbers, and its change lane comes from the original-side map. Entering Original maps the caret through new_to_old_nearest. Leaving it maps the caret back through old_to_new_nearest, unless there is a selection.</GIE-VIEWS></p>
+    <p><GIE-ORIGINAL-KEYS fact="true" status="impl/done">In Original, Esc, Enter and F10 return to Final. The arrows, PageUp, PageDown, Home and End navigate, and other keys are ignored. Typing, paste, undo, formatting, mouse edits, Markdown mutators and Save (F2, GIE-SAVE-GUARD) are blocked. The live buffer keeps its undo stack, dirty state, anchors and selection, so after a return to Final, Ctrl+Z undoes the edit made before Original. In Original the live buffer's change marks are not drawn; the change lane comes from the base side of the map.</GIE-ORIGINAL-KEYS></p>
+    <p><GIE-ORIGINAL-BANNER fact="true" status="impl/done">Original shows a banner below the ribbon and above the ruler, in the active ribbon tab style: «Как было · {base} · только чтение. Вернуться к правке: Итог (F9 К А)» / «Original · {base} · read-only. Return to editing: Final (F9 R A)». The status bar shows no separate read-only mark. Decided in the acceptance review, П-8.</GIE-ORIGINAL-BANNER></p>
+    <p><GIE-FROZEN-COLUMNS fact="true" status="impl/done">Switching views never moves the text column or the line numbers. The line-number width in all three views is 1 + floor(log10(max(base lines, buffer lines, 1))). The review projection is rebuilt only when its revision, width, palette, tier, syntax or syntax cache changes. Left padding is 2 when the pane is 68 columns or narrower, and 4 otherwise. Decided at Gate 1, Q2 (a).</GIE-FROZEN-COLUMNS></p>
+    <p><GIE-BASES fact="true" status="impl/done">There are six comparison bases:
+- HEAD;
+- Index («Индекс»);
+- a branch («Ветка &lt;name&gt;» / «Branch &lt;name&gt;»);
+- a revision («Ревизия &lt;spec&gt;»);
+- a local-history entry (its label, or #id);
+- the saved disk text.
+After a clean reload, «Before external edit» / «До внешней правки» is also available. The default base is HEAD when the live base is HEAD, and the disk text otherwise. The default disk base is labelled «Disk» / «Сохранённое». Choosing it explicitly labels it «Saved» / «Сохранённое». Reopening a file resets the view to Final and the base to the default. Only HEAD and Index can be staged against. On the other bases only review and reject work.</GIE-BASES></p>
+    <p><GIE-SWITCH-NO-WRITES fact="true" status="impl/done">Switching the view or the base writes nothing. The file's bytes and modification time and the Git index stay unchanged. Only the in-memory map, the review projection and the ribbon's enabled state change.</GIE-SWITCH-NO-WRITES></p>
+    <p><GIE-BASE-LOADING fact="true" status="impl/done">Bases are loaded with git --no-optional-locks --no-pager, with GIT_NO_LAZY_FETCH=1 and inherited Git path variables removed. The commands are show --no-textconv --no-ext-diff &lt;oid&gt;:&lt;rel&gt; (Index uses :&lt;rel&gt;) and rev-parse --verify --end-of-options &lt;name&gt;^{commit}. stdout is capped at 100 MiB, with the error «Comparison exceeds editor size limit». The other failures are «Git comparison unavailable», «Not a text comparison», «Lossy comparison» and «Not a Git worktree».</GIE-BASE-LOADING></p>
+    <p><GIE-BASE-PICKERS fact="true" status="impl/done">Branch and Revision open RevPickerModal (PROP-105 DIFF-REVISION). History opens an M1 List «Local history» / «Запись истории», max_width 76, with at most 12 rows. When there are no entries it shows «No history» / «Нет записей истории».</GIE-BASE-PICKERS></p>
+    <p><GIE-REVIEW-SEGMENT fact="true" status="impl/done">The status segment «review» has drop rank NEVER (255). It is hidden in Final when the base is empty or HEAD. Its label is «{view} · {base}». The compact form shows the base in Final and the view otherwise. A click runs review.show.review from Final, and review.show.final from the other views.</GIE-REVIEW-SEGMENT></p>
+    <GIE-BASE-SWITCH title="Switching the base" kind="req" key="GIE-BASE-SWITCH">
+      <p><GIE-BASE-SWITCH-RULE fact="true" status="impl/done">Switching the base recomputes the change marks and inline review against the new base.</GIE-BASE-SWITCH-RULE></p>
+      <GIE-BASE-SWITCH-S1 title="HEAD then Index" kind="scenario" key="GIE-BASE-SWITCH-S1">
+        <list ordered="false">
+          <item>**GIVEN** a file with one staged hunk and one unstaged hunk, compared with HEAD</item>
+          <item>**WHEN** the base switches to Index</item>
+          <item>**THEN** both hunks showed against HEAD, and against Index the staged hunk disappears</item>
+        </list>
+      </GIE-BASE-SWITCH-S1>
+      <GIE-BASE-SWITCH-S2 title="Deleted after a branch" kind="scenario" key="GIE-BASE-SWITCH-S2">
+        <list ordered="false">
+          <item>**GIVEN** the branch base main5, with lines deleted since</item>
+          <item>**WHEN** Original shows with blame on</item>
+          <item>**THEN** those lines read «удалено после main5»</item>
+        </list>
+      </GIE-BASE-SWITCH-S2>
+    </GIE-BASE-SWITCH>
+  </inline-review>
+</spec>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <gates title="11. Budgets and gates">
+    <p><GIE-BUDGETS fact="true" status="impl/done">Budgets, under PROP-099 TUI-LATENCY-GATE, for a 10,000-line Rust file at T3 in a release build, with marks, blame and the Review view on:
+- a caret step or a typed character at 120×36: p95 ≤ 8 ms and ≤ 600 B;
+- a blame status change: ≤ 40 B more;
+- a view switch (Итог / Правки / Как было) or base switch (HEAD / Индекс): ≤ 8 ms, and ≤ 8,192 B at 120×36 or ≤ 4,096 B at 80×24.
+Typing shifts anchors through S-50 without waiting for diff or blame. The ignored release test w6_git_in_editor_10k_release_perf_gate runs 40 steps per case and checks the largest wire size against the budget.</GIE-BUDGETS></p>
+    <p><GIE-BUDGET-MEASURED fact="true" status="impl/done">Measured in a release build (p95 time, wire bytes):
+- caret, 120×36: 1.168 ms, 247 B;
+- typing, 120×36: 6.003 ms, p95 247 B, max 391 B;
+- blame status, 80×24: 1.010 ms, 269 B, blame delta 22 B;
+- view switch, 120×36: 5.994 ms, 4,084 B;
+- base switch, 120×36: 5.496 ms, 369 B;
+- view switch, 80×24: 6.095 ms, 2,556 B;
+- base switch, 80×24: 5.109 ms, 428 B.
+All seven pass. The only failing regression row in the same run was the older Branches modal (11,049 B against 10,240 B), which is outside this feature set.</GIE-BUDGET-MEASURED></p>
+    <p><GIE-GUARDS fact="true" status="impl/done">Every Rust file touched by this feature set is under 600 lines with #![deny(unsafe_code)] on line 1 (PROP-104 UI-GUARD); the largest is 597 lines. The architecture barriers no_raw_ui, no_raw_sheet_frame, no_raw_editor_chrome, raw_marks_are_detected and no_raw_diff_outside_component pass. So do the PROP-102 parity, route and shadow tests (KEYMAP-EXTENSIONS-AND-PARITY, KEYMAP-DEFAULT-SHADOWS) and PROP-104 UI-GATES.</GIE-GUARDS></p>
+    <p><GIE-ACCEPTANCE fact="true" status="impl/done">Acceptance runs on the candidate before it was merged:
+- crate suites: 3,969 passed, 0 failed, 23 skipped, made up of vibe-wt (803 passed, 9 skipped), vibe-actions (119) and the vibe-cli binary (3,047 passed, 14 skipped);
+- the full offline vibe-cli suite: 5,363 passed, 0 failed, 57 skipped.</GIE-ACCEPTANCE></p>
+    <p><GIE-CAPTURES fact="true" status="impl/done">Captures follow PROP-103 TUI-CAPTURE-MATRIX: 120×36, 80×24 and 64×24, at T3, T1 and T0, in RU and EN, plus a live tmux check. 28 capture triples cover:
+- the gutter and F5;
+- the reload M1;
+- the hunk popup, ribbon, checkboxes and accept all;
+- inline review, Original and non-HEAD bases;
+- blame in the editor, Markdown, F3 and the diff, and the detail popup.</GIE-CAPTURES></p>
+    <p><GIE-CAPTURE-REFRESH fact="true" status="spec/plan">Every final capture shows the code it is recorded against, and the capture index gives each file's own commit. Today nine captures predate the last fixes: 01a–01c, 02a, 02b, 03b, 03e, 04b and 04c. 03b still shows «Правка» and «u: Вернуть как было». 03b, 04b and 04c are to be retaken. Deferred in the acceptance review as Р-3.</GIE-CAPTURE-REFRESH></p>
+  </gates>
+</spec>

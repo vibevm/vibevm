@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <reload title="5. External change reload">
+    <p><GIE-RELOAD-TRIGGERS fact="true" status="impl/done">External changes are detected without a file-system watcher and without a notify dependency. The check runs on four triggers:
+- focus return, with FocusGained routed from the shell;
+- before save;
+- a poll during frames, at least 2 s apart;
+- explicit notification.
+Outcomes are Unchanged, ReloadedClean, Conflict and Unavailable. A new file that is still missing on disk is Unchanged. A non-regular file is an error. A poll with an unchanged stamp and no open conflict reads nothing. Every other trigger reads and hashes the file.</GIE-RELOAD-TRIGGERS></p>
+    <p><GIE-RELOAD-READ fact="true" status="impl/done">A reload read is bounded by the editor limit: 2 MiB for Markdown and 100 MiB for source. Past the limit it fails with «File exceeds editor size limit». A file that changes during the read fails with «File changed while opening» or «File changed while reading». If the SHA is the same, only the stamp is refreshed.</GIE-RELOAD-READ></p>
+    <p><GIE-RELOAD-CLEAN fact="true" status="impl/done">A clean buffer reloads silently, but lossy decoding is refused («Lossy decoding» / «Декодирование с потерями»). On reload:
+- the new disk bytes are recorded in local history as an ExternalChange;
+- the caret line is remapped through L2 (Unit::Chars, Right bias);
+- the scroll offset is kept;
+- the previous saved text becomes the «Before external edit» base;
+- anchors are reset and Git state refreshes.
+The notice reads «Reloaded external change» / «Файл обновлён снаружи».</GIE-RELOAD-CLEAN></p>
+    <p><GIE-RELOAD-ACTIONS fact="true" status="impl/done">Reload first checks that the disk hash is still the one the modal was shown for. It records the unsaved buffer in local history through the opened hook (PROP-101 LOCAL-HISTORY-MUTATION-HOOKS) and then replaces the buffer. Compare opens a read-only diff of the disk text against the buffer.</GIE-RELOAD-ACTIONS></p>
+    <p><GIE-RELOAD-ERRORS fact="true" status="impl/done">A failed reload shows «Cannot reload file: …» / «Не удалось перечитать файл: …», once for each distinct reason.</GIE-RELOAD-ERRORS></p>
+    <p><GIE-SAVE-GUARD fact="true" status="impl/done">Save is refused in Original («Read-only»). Otherwise save runs these checks in order:
+1. The pre-save check. A clean reload stops the save with the reload notice. A conflict stops it with «File changed externally; save refused» / «Файл изменён снаружи; сохранение отменено».
+2. A stamp re-check through local history's conflict check.
+A new file is written with persist_noclobber. A successful save clears the «Before external edit» base.</GIE-SAVE-GUARD></p>
+    <GIE-RELOAD-DIRTY title="Dirty buffer conflict" kind="req" key="GIE-RELOAD-DIRTY">
+      <p><GIE-RELOAD-DIRTY-RULE fact="true" status="impl/done">When a dirty buffer meets an external change, the disk bytes are recorded in local history as an ExternalChange. An M1 Danger modal then opens (PROP-104 UI-MODAL), max_width 72, max_height 12:
+- title «File changed externally» / «Файл изменён снаружи»;
+- warning «Reload replaces unsaved changes.» / «Перечитывание заменит несохранённые изменения.»;
+- buttons «Reload» / «Перечитать» (destructive), «Keep buffer» / «Оставить буфер» and «Compare» / «Сравнить».
+Focus starts on Keep buffer, and Esc keeps the buffer. Left, Right, Tab and BackTab move focus. Enter or a click chooses. After Keep, the modal does not open again for the same disk hash.</GIE-RELOAD-DIRTY-RULE></p>
+      <GIE-RELOAD-DIRTY-S1 title="Focus return" kind="scenario" key="GIE-RELOAD-DIRTY-S1">
+        <list ordered="false">
+          <item>**GIVEN** unsaved edits and a disk file changed by another program</item>
+          <item>**WHEN** focus returns to the editor</item>
+          <item>**THEN** the modal opens with Keep buffer focused, and Esc leaves the buffer untouched</item>
+        </list>
+      </GIE-RELOAD-DIRTY-S1>
+      <GIE-RELOAD-DIRTY-S2 title="Save after keep" kind="scenario" key="GIE-RELOAD-DIRTY-S2">
+        <list ordered="false">
+          <item>**GIVEN** the user chose Keep buffer</item>
+          <item>**WHEN** the user saves</item>
+          <item>**THEN** the pre-save check opens the choices again, and the save is refused with «File changed externally; save refused» / «Файл изменён снаружи; сохранение отменено»</item>
+        </list>
+      </GIE-RELOAD-DIRTY-S2>
+    </GIE-RELOAD-DIRTY>
+  </reload>
+</spec>

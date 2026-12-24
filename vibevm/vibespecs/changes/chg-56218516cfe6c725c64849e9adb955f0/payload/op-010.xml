@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <blame title="9. Line blame">
+    <p><GIE-BLAME-ENGINE fact="true" status="impl/done">vibe-wt runs git --no-optional-locks -C &lt;root&gt; blame --porcelain … -- &lt;path&gt; from an argument vector, with no shell, and drains stderr on a separate thread. Before running blame:
+- it pins the tip and base with git rev-parse --verify;
+- it pins the blob through &lt;oid&gt;:&lt;path&gt;;
+- for a reverse run, it checks the base with git merge-base --is-ancestor.
+The parser reads SHA-1 and SHA-256 ids, repeated-id blocks, boundary, previous and C-quoted filenames (kept as raw bytes in origin_path_hex). It discards line text.
+- BlameCommit holds oid, author, author_time, author_tz and summary, with no e-mail.
+- BlameLine holds line, origin_line, origin_path_hex, oid, boundary, ignored, unblamable and deleted_by_oid. Line numbers are 1-based and no text is kept.</GIE-BLAME-ENGINE></p>
+    <p><GIE-BLAME-FLAGS fact="true" status="impl/done">BlameOptions default to plain blame. ignore_whitespace (-w), detect_moves (-M) and detect_copies (-C) are all false, ignore_revs is empty and there is no line range. The target defaults to Revision("HEAD"). -w is an option. -M and -C stay off because of the measured p95 on a real 11k-line file:
+- plain: 118 ms;
+- -w: 168 ms;
+- --reverse: 59 ms;
+- -M: 943 ms;
+- -C: 1,184 ms.
+Plain blame on a scratch 10k-line file with 50 commits took 98.4 ms. Decided at Gate 1, Q5 (a).</GIE-BLAME-FLAGS></p>
+    <p><GIE-BLAME-GUARDS fact="true" status="impl/done">Blame input over 8 MiB fails with «blame input exceeds 8 MiB». Binary input fails with «binary blame input». A line range past the end fails with «line range exceeds input». The size guard applies to the input blob, not to the porcelain output.</GIE-BLAME-GUARDS></p>
+    <p><GIE-BLAME-REVERSE fact="true" status="impl/done">For --reverse BASE..TIP, git names the last revision in which the line lived, not the commit that deleted it. deleted_by_oid is set only when all three checks pass:
+- no merge lies on rev-list --ancestry-path --merges last..tip;
+- the first child from log --ancestry-path --reverse has last as its parent;
+- a -U0 diff hunk of that child covers the old line.
+Otherwise it stays None. --reverse runs only when requested from the line popup.</GIE-BLAME-REVERSE></p>
+    <p><GIE-BLAME-AGE fact="true" status="impl/done">age_bucket(t, min, max) = 1 + min(4, (max − clamp(t)) × 5 / (max − min)), from 1 (newest) to 5 (oldest). When max ≤ min, every line is 1. The editor, F3 and the diff share this function.</GIE-BLAME-AGE></p>
+    <p><GIE-BLAME-CACHE fact="true" status="impl/done">BlameCache is an LRU of 64 reports. The key is the common dir, object format, blob, path, tip, base and options, ignored revisions and line range included.</GIE-BLAME-CACHE></p>
+    <p><GIE-BLAME-SERVICE fact="true" status="impl/done">One BlameService serves the editor, F3 and the diff.
+- request returns a ticket. It deduplicates work already in flight and answers at once from the cache.
+- poll returns Pending { elapsed_ms, lines_parsed }, Ready, Failed or Cancelled.
+- cancel drops a subscriber. When the last subscriber cancels, the service kills the git child, waits for it and caches no partial output.
+A stopped worker reports «blame worker stopped». Every ticket is cancelled, even after Ready.</GIE-BLAME-SERVICE></p>
+    <p><GIE-BLAME-CLI fact="true" status="impl/done">Synopsis: vwt blame [--rev REV] [--lines N:M] [-w] [-M] [-C] [--ignore-rev OID]... [--reverse BASE..TIP] [--json] -- PATH.
+- --rev defaults to HEAD and conflicts with --reverse.
+- --lines is 1-based and inclusive; a bad value gives «expected 1-based inclusive N:M».
+- --reverse needs BASE..TIP; a bad value gives «expected BASE..TIP».
+- Because -C means detect copies here, --chdir takes the place of the usual -C.
+With --json the command prints the schema 1 BlameReport { schema, path, path_bytes_hex, rev_oid, blob_oid, reverse_base_oid, options, commits, lines }, with no line text and no e-mail. options is { ignore_whitespace, moves, copies, ignore_revs }. The human form prints «{n} lines, {c} commits at {rev_oid}». On error the command exits non-zero with InvalidInput on the field «blame» and prints nothing on stdout.</GIE-BLAME-CLI></p>
+    <p><GIE-BLAME-TOGGLE fact="true" status="impl/done">Alt+B (blame.toggle) shows blame in the editor. Blame is visible only outside Zen (PROP-104 UI-ZEN) and not in Markdown Reading or Split mode. In Original with a branch or revision base, blame runs against that base's oid. Otherwise it runs against HEAD.</GIE-BLAME-TOGGLE></p>
+    <p><GIE-BLAME-COLUMN fact="true" status="impl/done">The editor blame column sits on the canvas to the left of the sheet, with a one-cell gap. It comes in widths of 20, 10 and 1 columns. Placement shrinks the sheet and takes the first option that fits:
+1. 20 columns with text ≥ 60;
+2. 10 columns with text ≥ 60;
+3. 10 columns with text ≥ 40;
+4. 1 column with text ≥ 40.
+If none fits, the column is hidden. When the paper is 64 columns or narrower, the column is at most 1 wide. Before panels float, a 20-column request that does not fit drops to 10, then the checkbox lane is removed, then the fold lane. At 120 columns, turning blame on with Alt+B shifts the prose 4 columns right, as tested. Decided at Gate 1, Q2 (a).</GIE-BLAME-COLUMN></p>
+    <p><GIE-BLAME-CELL fact="true" status="impl/done">Cell text by width:
+- Width 1: «*» for the newest commit. On T0 an uncommitted line shows «+» and any other line a blank. On colour tiers the cell shows «▌».
+- Width 20 or more: «dd.mm.yy Surname», where the date is the author time in UTC and Surname is the last word of the author name.
+- Width 10 to 19: the date only.
+- At width 10 and up, the newest commit adds « *» at the right.
+An uncommitted cell shows its local label. Below 16 columns the default label shortens to «вы» / «you». Control characters and bidi characters are dropped, and text is cut at grapheme boundaries.</GIE-BLAME-CELL></p>
+    <p><GIE-BLAME-LOCAL fact="true" status="impl/done">A line inside an Added, Modified or WhitespaceOnly hunk never inherits the old author. Its label is:
+- «не сохранено» / «unsaved» if it differs from disk in a dirty buffer;
+- «снаружи» / «external» after an external reload;
+- «вы, не в коммите» / «you, uncommitted» otherwise.
+In Original against a branch or revision base, a base line with no counterpart in the buffer reads «удалено после &lt;name or spec&gt;» / «deleted after &lt;base&gt;». The editor, Markdown and F3 all apply these labels. While the user types, blame rows follow the text through the HEAD-to-buffer LineMap; git blame does not run again. Decided in the acceptance review, П-1.</GIE-BLAME-LOCAL></p>
+    <p><GIE-BLAME-NOTICES fact="true" status="impl/done">Notices:
+- When the column narrows to 1: «Blame: narrow window, marks only» / «Авторство: узкое окно, видны только метки».
+- When it hides: «Blame hidden: narrow window» / «Авторство скрыто: узкое окно».
+- Without a repository: «No repository» / «Нет репозитория».</GIE-BLAME-NOTICES></p>
+    <p><GIE-BLAME-CARET fact="true" status="impl/done">When the column is 10 wide or less, or hidden, the status bar shows the segment blame.caret. Its label is «{short oid} {author}» and its compact form is the short oid (or the label for a local line). It has drop rank 3 (BLAME_CARET), and a click toggles blame.</GIE-BLAME-CARET></p>
+    <p><GIE-BLAME-PROGRESS fact="true" status="impl/work">When a blame request has been pending for 150 ms, blame loading shows the M11 activity indicator (PROP-104 UI-ACTIVITY), with «Loading blame… Esc: Cancel» / «Загрузка авторства… Esc: отмена». Today the code shows that text as a 3 s info toast instead of the M11 indicator.</GIE-BLAME-PROGRESS></p>
+    <p><GIE-BLAME-CANCEL fact="true" status="impl/done">Esc cancels a pending blame request, and the loading notice clears. A failed request shows its error as a toast.</GIE-BLAME-CANCEL></p>
+    <p><GIE-BLAME-ROLES fact="true" status="impl/done">This extends PROP-104 UI-SIGNALS with blame.age.1..5 and blame.uncommitted.
+- T0: plain.
+- T1: age 1 White+BOLD, the other ages Reset, uncommitted Yellow+BOLD.
+- T2 and T3: one text colour, #ffffff / 231 on dark palettes and #080808 / 232 on light ones, over age backgrounds. The uncommitted background is #674121 / 58 on dark and #ffdfab / 223 on light.
+No role uses DIM. Decided in the acceptance review, П-2.</GIE-BLAME-ROLES></p>
+    <p><GIE-BLAME-TINTS fact="true" status="impl/done">Age 1..5 backgrounds, as hex / 256-colour index:
+- MisanthropicDark: 306abd/26 295590/25 253f68/24 212d43/239 141413/233.
+- MisanthropicLight: 77ace0/75 99bfe6/111 bad3eb/153 dbe7f0/189 faf9f5/231.
+- RosePine: 7554aa/62 5a4386/61 423367/60 2d2546/239 191724/234.
+- Mocha: 306abd/26 295590/25 253f68/24 212d43/239 1e1e2e/235.
+- Macchiato: 4865bc/62 3d5298/61 343f73/60 2b3252/239 24273a/236.
+- Frappe: 406bc8/62 3a59a1/61 37487d/60 333e60/239 303446/237.
+- Latte: 75abed/75 95bef2/111 b6d2f3/153 d7e5f4/189 eff1f5/255.
+- Midnight: 1871cd/26 1059bf/25 0a41ac/20 05269b/19 000087/18.</GIE-BLAME-TINTS></p>
+    <p><GIE-BLAME-CONTRAST fact="true" status="impl/done">Neighbouring age backgrounds differ by ΔE2000 ≥ 5.0 (minimum 5.1809 over 64 pairs). Text keeps contrast ≥ 4.5:1 (minimum 4.9037:1 over 96 cells). sheet_roles_tests checks both under PROP-104 UI-CONTRAST. These backgrounds replaced the earlier per-age foreground inks (192 checks, floor 4.61:1).</GIE-BLAME-CONTRAST></p>
+    <p><GIE-BLAME-DETAIL-ACTIONS fact="true" status="impl/done">What the actions do:
+- Copy puts the hash on the clipboard. On failure it shows «Copy failed» / «Не удалось скопировать».
+- Commit diff opens the pair &lt;oid&gt;^ and &lt;oid&gt;.
+- Blame parent blames again at &lt;oid&gt;^.
+- Ignore revision blames again with that oid ignored.
+- Open in Git Log moves the log to the commit.</GIE-BLAME-DETAIL-ACTIONS></p>
+    <p><GIE-BLAME-DELETION-CHECK fact="true" status="impl/done">For an uncommitted line in Original, the popup offers a single action, «Check deletion» / «Проверить удаление». It runs blame --reverse from the base to HEAD. The verified deleting commit goes in the summary, or «Deletion unknown» / «Удаление не установлено» if none is verified.</GIE-BLAME-DELETION-CHECK></p>
+    <p><GIE-BLAME-LATEST-STAR fact="true" status="spec/plan">The * mark does not show when the whole file comes from one commit. Today * marks every line whose author time equals the newest in the file, so a single-commit file shows * on every line. Deferred in the acceptance review as Р-4.</GIE-BLAME-LATEST-STAR></p>
+    <p><GIE-BLAME-F3 fact="true" status="impl/done">In the F3 viewer, b toggles a blame column before the line numbers. While a prompt is open, b goes to the prompt. The column is 20 wide when the width, less 7 for line numbers, is at least 64. It is 10 wide when that width is at least 12, and absent otherwise. Wrapped continuation rows show a blank blame cell. Hex mode, binary files and files with no identified source refuse with «Blame requires an identified text file» / «Для авторства нужен текстовый файл с известным источником». Uncommitted lines read «вы, не в коммите». A click on a cell opens the detail popup.</GIE-BLAME-F3></p>
+    <GIE-BLAME-PARITY title="Parity with git blame" kind="req" key="GIE-BLAME-PARITY">
+      <p><GIE-BLAME-PARITY-RULE fact="true" status="impl/done">The engine matches git blame --porcelain line for line.</GIE-BLAME-PARITY-RULE></p>
+      <GIE-BLAME-PARITY-S1 title="Whitespace commit" kind="scenario" key="GIE-BLAME-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a multi-commit file with one whitespace-only commit</item>
+          <item>**WHEN** it is blamed plain and with -w</item>
+          <item>**THEN** line, origin_line, oid, author, author_time and summary equal git's in both runs</item>
+        </list>
+      </GIE-BLAME-PARITY-S1>
+      <GIE-BLAME-PARITY-S2 title="Rename" kind="scenario" key="GIE-BLAME-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a file renamed with git mv, edited, and without a trailing LF</item>
+          <item>**WHEN** it is blamed</item>
+          <item>**THEN** origin_path_hex names the old path for lines from before the rename, and the last line matches git</item>
+        </list>
+      </GIE-BLAME-PARITY-S2>
+      <GIE-BLAME-PARITY-S3 title="Reverse provenance" kind="scenario" key="GIE-BLAME-PARITY-S3">
+        <list ordered="false">
+          <item>**GIVEN** --reverse BASE..TIP over real deletions, with a merge or fork</item>
+          <item>**WHEN** it is blamed</item>
+          <item>**THEN** deleted_by_oid names the child commit that deleted the line, and is None where that is ambiguous</item>
+        </list>
+      </GIE-BLAME-PARITY-S3>
+    </GIE-BLAME-PARITY>
+    <GIE-BLAME-DETAIL title="Blame detail popup" kind="req" key="GIE-BLAME-DETAIL">
+      <p><GIE-BLAME-DETAIL-RULE fact="true" status="impl/done">A click on a blame cell opens an M1 Message titled «Line {n} blame» / «Авторство строки {n}», or «Line authorship» / «Авторство строки» without a number, with max_width 66 and max_height 22. It is anchored right of the blame column, preferring below. When it would overflow, it is drawn flush left.
+It shows the author, the full hash, the date and the summary. For the newest commit it adds «* — newest commit in file» / «* — самый новый коммит в файле».
+A committed line offers these actions:
+1. «Copy commit hash» / «Копировать хеш».
+2. «Commit diff» / «Изменения коммита».
+3. «Blame parent» / «Авторство до коммита».
+4. «Ignore revision» / «Игнорировать ревизию».
+5. «Open in Git Log» / «Открыть в журнале Git».
+An uncommitted line offers no actions, except in Original (GIE-BLAME-DELETION-CHECK). The hint reads «Enter: Select · Esc: Close» / «Enter: Выбрать · Esc: Закрыть». Up and Down move the choice and Enter runs it. A digit runs that action at once. Esc closes. Decided in the acceptance review, П-4 and М-4.</GIE-BLAME-DETAIL-RULE></p>
+      <GIE-BLAME-DETAIL-S1 title="Click a cell" kind="scenario" key="GIE-BLAME-DETAIL-S1">
+        <list ordered="false">
+          <item>**GIVEN** blame on in a 120×36 editor</item>
+          <item>**WHEN** the blame cell of line 23 is clicked</item>
+          <item>**THEN** «Авторство строки 23» opens to the right of the column, with no part of its frame to the left of the column</item>
+        </list>
+      </GIE-BLAME-DETAIL-S1>
+    </GIE-BLAME-DETAIL>
+    <GIE-BLAME-DIFF title="Blame in the diff" kind="req" key="GIE-BLAME-DIFF">
+      <p><GIE-BLAME-DIFF-RULE fact="true" status="impl/done">In the shared diff, b toggles blame on the revision side. Widths follow PROP-105 DIFF-WIDTH:
+- Full side-by-side, at 116 columns or more: 20 columns, or 10 with checkboxes.
+- Compact side-by-side: blame is hidden with «Side-by-side blame needs 116+ cols — switch to Unified» / «Авторство в двух колонках доступно от 116 столбцов — переключитесь в единый вид».
+- Unified, measured after checkboxes: 20 at 72 columns or more, 10 at 24, 1 at 3, and none below that.
+Only code rows carry blame; headers, folds and gaps stay blank. Blame runs only for a side that is a Git revision, so a working-tree side, and a line that exists only in the working tree, never shows a hash.</GIE-BLAME-DIFF-RULE></p>
+      <GIE-BLAME-DIFF-S1 title="Width 116" kind="scenario" key="GIE-BLAME-DIFF-S1">
+        <list ordered="false">
+          <item>**GIVEN** a side-by-side diff with blame on</item>
+          <item>**WHEN** the inner width is 116</item>
+          <item>**THEN** a 20-column blame shows</item>
+        </list>
+      </GIE-BLAME-DIFF-S1>
+      <GIE-BLAME-DIFF-S2 title="Width 115" kind="scenario" key="GIE-BLAME-DIFF-S2">
+        <list ordered="false">
+          <item>**GIVEN** a side-by-side diff with blame on</item>
+          <item>**WHEN** the inner width is 115</item>
+          <item>**THEN** the layout is Compact, blame hides and the notice shows</item>
+        </list>
+      </GIE-BLAME-DIFF-S2>
+    </GIE-BLAME-DIFF>
+  </blame>
+</spec>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <anchors title="2. Anchors and durable marks">
+    <p><GIE-S50-TYPES fact="true" status="impl/done">editor/anchors.rs publishes the following types:
+- Bias { Left, Right } and Unit { Bytes, Chars };
+- MoveHint { from: Range, to };
+- Edit&lt;'a&gt; { rec: &amp;'a SpliceRecord, undo_of: Option&lt;u64&gt;, moved: Option&lt;&amp;'a MoveHint&gt; }, where Edit::new(rec) sets moved = None;
+- Shifted { Live(Range&lt;usize&gt;), Deleted { at: usize, version: u64 } }.
+All three Edit fields exist now. moved stays None in this feature set and in the first two structural-editor waves. Decided at Gate 1, K-01 (a).</GIE-S50-TYPES></p>
+    <p><GIE-S50-SHIFT fact="true" status="impl/done">shift is O(1) and allocates nothing. Below, the edit replaces [a, b).
+- With a MoveHint, a range inside from moves rigidly, in either unit.
+- At a pure insertion at position a, a point or range start at a with Left bias stays, and one with Right bias moves after the insert.
+- A point anchor p stays when p &lt; a, or p == a with Left. It shifts by the length delta when p &gt; b, or p == b with Right. Any other point becomes Deleted { at: a, version }.
+- A range wholly before or after the edit shifts.
+- A partial overlap clamps to the surviving part and excludes the replacement text. The start is r.start if r.start &lt; a, else the new end. The end is the shifted r.end if r.end &gt; b, else a.
+- A range that collapses becomes Deleted.</GIE-S50-SHIFT></p>
+    <p><GIE-SPLICE-JOURNAL fact="true" status="impl/done">The document splice journal keeps at most 64 records. An insert over 64 KiB clears the journal and forces a rebuild. splice_records_since returns None on a gap. UndoEntry tracks applied_version and refreshes it on redo, and undo emits undo_of = Some(applied_version). MarkdownEditor turns the journal on when it is created, for unnamed documents too, so it feeds AnchorRegistry the same way SourceEditor does. Text storage follows PROP-099 EDITOR-TEXT-DOCUMENT-AND-ENCODING.</GIE-SPLICE-JOURNAL></p>
+    <p><GIE-S03-FINGERPRINT fact="true" status="impl/done">The editor AnchorFingerprint holds line_hint, col_hint, line_hash, before_hash, after_hash, struct_path, file_sha256, git_blob, snippet, bias, end_bias (a plain Bias), range_len and unit. Line hashes are FNV-1a 64 over the line bytes without CR or LF. The file hash is SHA-256. Resolution yields ResolvedAnchor { Exact, Shifted, Uncertain, Lost { line_hint } }.</GIE-S03-FINGERPRINT></p>
+    <p><GIE-S03-L3 fact="true" status="impl/done">resolve_l3 cold-starts an anchor and tries these steps in order:
+1. A matching file sha256 gives Exact.
+2. An old-text callback, by sha or git_blob, feeds L2.
+3. A struct_path resolver gives Shifted.
+4. The scan.
+The editor-side MarkStore trait offers put, list and remove.</GIE-S03-L3></p>
+    <p><GIE-S223-MODEL fact="true" status="impl/done">The vibe-wt marks model has no UI dependency. It defines:
+- MarkId(String), with generate;
+- DocKey { Git { place_id, rel_path }, Standalone { canonical_path } };
+- StoredMarkKind { Bookmark, ReviewNote, Problem, Custom(String) };
+- AnchorBias;
+- a fingerprint whose end_bias is Option&lt;AnchorBias&gt; and whose file_sha256 is stored as hex;
+- StoredMarkRecord { id, doc, kind, fingerprint, note, updated_epoch_ms }.</GIE-S223-MODEL></p>
+    <p><GIE-S223-LOCATION fact="true" status="impl/done">Where marks live:
+- A Git document stores marks in &lt;git_common_dir&gt;/vwt/marks/marks.json, with marks.lock beside it.
+- A document outside Git uses &lt;vwt_data_dir&gt;/marks/nogit/.
+Discovery makes no preview writes. If Git reports that the path is not a repository while a .git marker exists in any ancestor, discovery fails and never falls back to standalone. Any other Git error propagates.
+Only schema 1 loads, with unknown fields rejected. Any other schema fails with «unsupported marks schema».
+A Git rel_path must be a safe relative path with no \ or : and no .git component. A standalone key must be absolute.</GIE-S223-LOCATION></p>
+    <p><GIE-S223-WRITES fact="true" status="impl/done">A write takes the lock with a 2 s deadline and a 10 ms retry. It writes a temp file, calls sync_all, persists the file and then calls sync_all on the directory. Files open with O_NOFOLLOW at mode 0600, and directories are 0700. Symlinks and junctions are refused. Reads (list, get, list_all) create nothing. The store offers put, update_fingerprint, rename_doc and remove.</GIE-S223-WRITES></p>
+    <p><GIE-S223-SECRETS fact="true" status="impl/done">The store strips snippet from any record whose path matches is_secret_path. Secret paths are defined by PROP-101 LOCAL-HISTORY-SECRETS-AND-BINARIES. The editor adapter stores no snippet, struct_path or git_blob for any file: its put clears snippet and struct_path, and its fingerprint conversion never fills git_blob.</GIE-S223-SECRETS></p>
+    <p><GIE-S223-RESTORE fact="true" status="impl/done">The editor adapter restores stored marks through resolve_l3. When a document is renamed, it moves the document's marks with rename_doc_marks.</GIE-S223-RESTORE></p>
+    <GIE-ANCHOR-REGISTRY title="Anchor registry and undo" kind="req" key="GIE-ANCHOR-REGISTRY">
+      <p><GIE-ANCHOR-REGISTRY-RULE fact="true" status="impl/done">AnchorRegistry (alias AnchorSet) offers insert, get, retain, reset_document, remove, rebind, sync and apply_edit. apply_edit drops the MoveHint for anchors in Unit::Chars, so a byte hint never moves them. A Deleted anchor keeps a snapshot of its range. An edit whose undo_of equals the deleting version restores that exact range. A version gap marks every entry NeedsRemap. A gap is rec.version != version + 1, or edits_since returning None.</GIE-ANCHOR-REGISTRY-RULE></p>
+      <GIE-ANCHOR-REGISTRY-S1 title="Delete, undo, redo, undo" kind="scenario" key="GIE-ANCHOR-REGISTRY-S1">
+        <list ordered="false">
+          <item>**GIVEN** an anchor on a range</item>
+          <item>**WHEN** the range is deleted, the delete is undone, redone and undone again</item>
+          <item>**THEN** after each undo the anchor holds exactly the original range, and after the redo it is Deleted</item>
+        </list>
+      </GIE-ANCHOR-REGISTRY-S1>
+      <GIE-ANCHOR-REGISTRY-S2 title="Journal gap" kind="scenario" key="GIE-ANCHOR-REGISTRY-S2">
+        <list ordered="false">
+          <item>**GIVEN** anchors on a document</item>
+          <item>**WHEN** more than 64 edits, or one insert over 64 KiB, pass before the next sync</item>
+          <item>**THEN** the journal reports a gap and every anchor becomes NeedsRemap</item>
+        </list>
+      </GIE-ANCHOR-REGISTRY-S2>
+    </GIE-ANCHOR-REGISTRY>
+    <GIE-S03-L2 title="L2 remap" kind="req" key="GIE-S03-L2">
+      <p><GIE-S03-L2-RULE fact="true" status="impl/done">remap_l2 runs a diff only when three conditions hold: both texts are at most 512 KiB, both are at most 10,000 lines, and sha256(old) equals the fingerprint's file_sha256. Otherwise it falls back to a fingerprint scan. The diff is DiffDocument::compare with WhitespaceMode::None. A context pair whose line hash matches gives Shifted if the slices are equal, else Uncertain. Without such a pair, the scan runs inside the change block, then over the whole file. Scan scores:
+- a line-hash match scores 3, plus 0–2 for matching neighbours;
+- a match on both neighbours alone scores 1.
+Results:
+- Uncertain for a tie (resolved to the line nearest line_hint), a score below 3 or a length mismatch;
+- Shifted otherwise;
+- Lost { line_hint } when there is no candidate.</GIE-S03-L2-RULE></p>
+      <GIE-S03-L2-S1 title="Duplicate lines" kind="scenario" key="GIE-S03-L2-S1">
+        <list ordered="false">
+          <item>**GIVEN** a fingerprint on a line that has an identical duplicate elsewhere</item>
+          <item>**WHEN** the text changes so that both copies score the same</item>
+          <item>**THEN** the anchor resolves Uncertain at the copy nearest line_hint</item>
+        </list>
+      </GIE-S03-L2-S1>
+      <GIE-S03-L2-S2 title="Deleted line" kind="scenario" key="GIE-S03-L2-S2">
+        <list ordered="false">
+          <item>**GIVEN** a fingerprint on a line</item>
+          <item>**WHEN** that line is deleted</item>
+          <item>**THEN** the anchor resolves Lost { line_hint }</item>
+        </list>
+      </GIE-S03-L2-S2>
+      <GIE-S03-L2-S3 title="Large text" kind="scenario" key="GIE-S03-L2-S3">
+        <list ordered="false">
+          <item>**GIVEN** a text over 512 KiB</item>
+          <item>**WHEN** remap runs</item>
+          <item>**THEN** no diff runs and the fingerprint scan decides</item>
+        </list>
+      </GIE-S03-L2-S3>
+    </GIE-S03-L2>
+  </anchors>
+</spec>
