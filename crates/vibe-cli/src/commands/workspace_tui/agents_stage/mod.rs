@@ -7,6 +7,7 @@ specmark::scope!(
 mod actions;
 mod bridge;
 mod clipboard;
+pub mod compose;
 pub mod copy;
 mod find;
 mod input;
@@ -32,6 +33,9 @@ use std::{
 use vibe_agents::{AgentStatusRecord, Tier1Agent, sets::SetMember as Id, term::Terminal};
 #[derive(Default)]
 pub struct Session {
+    pub attention: Option<vibe_agents::AttentionState>,
+    pub queue: Vec<String>,
+    pub delivery_notice: String,
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
     pub consent: Option<(u64, String, String)>,
@@ -59,6 +63,7 @@ pub struct Session {
 pub struct Target(pub Id, pub String);
 #[derive(Debug)]
 pub enum Request {
+    Delivery(Target, &'static str, serde_json::Value),
     Acknowledge(Target),
     Attach(Target),
     Write(Target, Vec<Vec<u8>>),
@@ -80,6 +85,7 @@ pub enum Request {
 }
 #[derive(Default)]
 pub struct Stage {
+    pub message: Option<compose::Message>,
     pub attach_id: Option<String>,
     pub pocket: vibe_agents::transfer::KarmanStore,
     pub captured: Option<(String, bool)>,
@@ -128,6 +134,7 @@ impl Stage {
                 .unwrap_or_default();
             p.local = row.owner.local;
             p.provider = row.owner.provider;
+            p.attention = Some(row.attention_state);
             p.ended = row.ended;
             p.resumable = !p.hosted && row.resume_kept && row.resume_retired != Some(true);
             if p.cwd.as_os_str().is_empty() {
@@ -148,7 +155,11 @@ impl Stage {
         }
     }
     pub fn captures(&self) -> bool {
-        self.agent || self.dialog.is_some() || self.page.is_some() || self.recovery.is_some()
+        self.message.is_some()
+            || self.agent
+            || self.dialog.is_some()
+            || self.page.is_some()
+            || self.recovery.is_some()
     }
     pub fn live(&self, id: &Id) -> bool {
         self.order.contains(id)

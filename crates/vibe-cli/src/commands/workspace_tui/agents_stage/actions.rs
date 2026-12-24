@@ -172,6 +172,7 @@ impl Stage {
                         d.add(tr("Restart", "Перезапустить"), Item::Restart(target, false));
                         self.dialog = Some(d);
                     }
+                    "message" => self.compose(None),
                     "pocket" => {
                         let mut d = Dialog::new(tr("Pocket · Recent", "Карман · Недавние"));
                         for (index, f) in self.pocket.search(None, None, "").enumerate() {

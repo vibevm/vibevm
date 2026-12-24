@@ -129,6 +129,26 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 .map(|d| format!(" L{}", d.saturating_add(1)))
                 .unwrap_or_default();
             p.line(cell, 0, format!("{marker}{slot}{depth} · {title}"), style);
+            if !session.queue.is_empty() {
+                p.line(
+                    cell,
+                    0,
+                    format!(
+                        "{marker}{slot} · {}: {} · {title}",
+                        p.tr("queued", "в очереди"),
+                        session.queue.len()
+                    ),
+                    style,
+                );
+            }
+            if !session.delivery_notice.is_empty() {
+                p.line(
+                    cell,
+                    0,
+                    format!("{} · {title}", session.delivery_notice),
+                    style,
+                );
+            }
             if let Some((_, strip, _)) = &session.consent {
                 p.line(
                     cell,
@@ -262,6 +282,30 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 }
             }
         }
+    }
+    if let Some(m) = &st.message {
+        let w = all.width.min(72);
+        let h = all.height.min(26);
+        let rect = Rect::new(
+            all.x + (all.width - w) / 2,
+            all.y + (all.height - h) / 2,
+            w,
+            h,
+        );
+        p.clear(rect);
+        p.line(
+            rect,
+            0,
+            p.tr(
+                "Message · F2 / Ctrl+Enter send",
+                "Сообщение · F2 / Ctrl+Enter — отправить",
+            ),
+            iris,
+        );
+        for (i, line) in st.message_rows(m).iter().enumerate() {
+            p.line(rect, i + 1, line, normal);
+        }
+        return;
     }
     if let Some(d) = &st.dialog {
         if d.guard.is_some() {

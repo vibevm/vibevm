@@ -55,7 +55,12 @@ impl WorkspaceApp {
             Event::Key(k) => stage.key(*k, self.user_keymap.effective_keymap(), selected),
             Event::Mouse(m) => stage.mouse(*m),
             Event::Paste(text) => {
-                if stage.dialog.is_none() && stage.page.is_none() && stage.recovery.is_none() {
+                if let Some(m) = &mut stage.message {
+                    if m.draft.len() + text.len() <= 262144 {
+                        m.draft.push_str(text);
+                    }
+                } else if stage.dialog.is_none() && stage.page.is_none() && stage.recovery.is_none()
+                {
                     stage.paste(text, false)
                 }
                 true
@@ -88,7 +93,14 @@ impl WorkspaceApp {
         if let Some((text, quote)) = stage.captured.take() {
             let item = super::super::search_clip::clip(None, None, text);
             if quote {
-                content.message = Some(item);
+                stage.compose(Some((
+                    stage
+                        .layout
+                        .current()
+                        .map(|id| stage.title(id).to_owned())
+                        .unwrap_or_default(),
+                    item.title,
+                )));
             } else {
                 content.clips.insert(0, item);
                 content.clips.truncate(100);

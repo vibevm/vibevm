@@ -150,6 +150,7 @@ impl Dialog {
                 "Copy as displayed",
                 "Копировать как на экране",
             ),
+            ("message", "Message", "Сообщение"),
             ("pocket", "Pocket", "Карман"),
             (
                 "send-exit",

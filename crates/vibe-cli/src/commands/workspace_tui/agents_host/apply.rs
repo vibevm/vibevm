@@ -23,6 +23,26 @@ impl Host {
             Ok(t.0.key().id.clone())
         };
         match r {
+            Request::Delivery(t, method, mut data) => {
+                let id = checked(&t)?;
+                data["id"] = json!(id);
+                let result = request(method, data)?;
+                let s = st.sessions.get_mut(&t.0).unwrap();
+                s.queue = result["queue"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r["text"].as_str().map(String::from))
+                    .collect();
+                s.delivery_notice = serde_json::from_value::<vibe_agents::delivery::Receipt>(
+                    result["receipt"].clone(),
+                )
+                .ok()
+                .and_then(|r| r.notice(!self.en))
+                .unwrap_or_default()
+                .into();
+                st.status = s.delivery_notice.clone();
+            }
             Request::Acknowledge(t) => {
                 request("pty.ack", json!({"id":checked(&t)?}))?;
             }
