@@ -1,6 +1,9 @@
-<proposal id="PROP-A16">
-<section id="input">Dispatch modal events first. In console mode paste only explains how to enter. In interactive mode encode keystrokes with the active terminal modes, except the exit binding and selection-copy interrupt. Separate turn interruption from process termination. Bind requests to the observed host, session and launch generation. Never submit a quick command to a non-shell.</section>
-<section id="render">Paint the emulator grid, not a reconstruction from cleaned text. Preserve indexed and true colors, wide cell continuation, cursor overrides and soft wraps. A cropped view does not resize its host. Size acquisition is explicit. Screen copy can remove the common gutter; clean copy joins soft wraps. Bound clipboard transfers to 16 MiB.</section>
-<section id="recovery">A recovery plan supersedes the stage. Show damaged sections and available backup dates and sizes. Require an explicit selection to repair, roll back or read without writing. Keep the plan visible after failure. Sleeping sessions require explicit wake; ordinary layout changes must not wake them.</section>
-<section id="preferences">Terminal, sleep, power, limits and launch preferences contain only applicable controls. Default to separate history, dim inactive panes, trim the screen gutter, no automatic hibernation and no copy on selection. A host environment ceiling is read-only. Keep the shell visible.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A16 — Pane interaction</title>
+  <status stage="impl" state="work"/>
+  <p><input fact="true" status="impl/done">Dispatch modal events before stage or pane input. In console mode, paste only explains how to enter interactive mode; in interactive mode, encode keystrokes with active terminal modes except the exit binding and selection-copy interrupt. Separate turn interruption from process termination, bind requests to the observed host, session, and launch generation, and never submit a quick command to a non-shell pane.</input></p>
+  <p><render fact="true" status="impl/done">Render terminal panes directly from the emulator cell grid rather than reconstructing from cleaned text, preserving indexed and true colors, wide-cell continuations, cursor shape and blink overrides, and soft wraps.</render></p>
+  <p><recovery fact="true" status="impl/done">Supersede the TUI stage whenever a profile recovery plan is active, displaying damaged sections with backup dates and sizes, requiring an explicit choice to repair, roll back, open read-only, or exit, and keeping the recovery plan visible with its error if an action fails.</recovery></p>
+  <p><preferences fact="true" status="impl/done">Keep the plain shell entry permanently enabled and visible in the launch-menu settings list.</preferences></p>
+</spec>

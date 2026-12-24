@@ -1,8 +1,8 @@
-<proposal id="PROP-A10">
-<section id="authority">W2-PST, W2-PWT, W2-PLD, W2-RCH. A profile holds one exclusive OS lease. Validate identity, schema, integrity and section digests before admitting writes. Compare the revision in an immediate transaction; emit dirty domains only after commit. Rebuildable ordered rows live outside the authority.</section>
-<section id="recovery">W2-PBK. Missing authority or unreadable state requires explicit recovery. List retained backups with timestamps and sizes. Revalidate the approved plan under maintenance ownership and quarantine before replacement. Never terminate live processes during recovery.</section>
-<section id="sessions">W2-PRT, W2-TOP. Durable pane admission precedes launch. Failed starts withdraw. Closed tabs and stale generations fence late bindings. Keep local drafts separate. The shared:homes slot is reserved and never writable.</section>
-<section id="dispatch">W2-DISP, W2-GATE. Derive callers from transport credentials, not parameters. Attribute launch tokens to agent callers. Pairing administration belongs exclusively to the owner. Deny bot-share entirely. Wait for required readiness phases before effects.</section>
-<section id="transport">W2-SOCK, W2-PROT. Use private Unix sockets with peer credentials or local-only named pipes with a protected process-user DACL. No network listener. Bound frames before decoding and verify response and runtime identity.</section>
-<section id="events">W2-CEVT, W2-STRM, W2-DIFF. Each client owns selection and stage. Fence unsubscribe by connection and registration version. Bound subscriptions and account for drops. Reuse catalog row hashes and return full snapshots for unknown bases.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A10 — State api</title>
+  <status stage="impl" state="work"/>
+  <p><recovery fact="true" status="impl/done">Include backup timestamps and byte sizes when listing retained recovery backups, and never terminate live processes during profile recovery.</recovery></p>
+  <p><transport fact="true" status="impl/done">Expose the local state-API transport solely over private Unix domain sockets or local-only Windows named pipes with no network listener.</transport></p>
+  <p><events fact="true" status="spec/plan">Enforce per-subscription frame and byte bounds on server-side event streams and report the count of dropped events when a slow subscriber overflows.</events></p>
+</spec>

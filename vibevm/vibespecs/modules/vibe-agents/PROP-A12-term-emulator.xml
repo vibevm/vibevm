@@ -1,5 +1,8 @@
-<proposal id="PROP-A12">
-<section id="grid">Own both screens, margins, attributes and bounded primary history. Repack soft-wrapped rows by grapheme on width changes; continuation columns never contribute duplicate text. Keep link destinations with their cells. Copy logical text separately from drawn rows.</section>
-<section id="wire">Reply at parse time, never during replay. Advertise text capabilities only. Clipboard stores are events, never clipboard reads. End synchronized presentation holds after 150 ms or 2 MiB. Keep keyboard flags per screen.</section>
-<section id="pace">Compare the latest projection against acknowledged cell writes. Budget 3300 bytes per 33 ms, reserving 2400 for focus and rotating the remaining 900 among background panes. Input and terminal replies bypass rendering.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A12 — Term emulator</title>
+  <status stage="impl" state="work"/>
+  <p><grid fact="true" status="impl/done">Maintain primary and alternate terminal screens, scroll margins, cell attributes, and bounded primary scrollback history. Repack soft-wrapped rows by grapheme cluster on width changes without letting continuation cells duplicate text, retain hyperlink destinations per cell, and copy logical text independently of drawn rows.</grid></p>
+  <p><wire fact="true" status="impl/work">Emit OSC 52 clipboard stores as emulator events without ever serving clipboard reads, and automatically end DEC 2026 synchronized output holds after 150 ms or 2 MiB. Today, Terminal::feed queues Event::ClipboardStore (ignoring '?' reads) and clears internal DEC 2026 sync state after 150 ms or 2 MiB, while no production caller drains Terminal::events() (which drops events past 256) or gates rendering on Terminal::synchronized(), and DECRQM 2026 checks only the 150 ms timeout without checking the 2 MiB byte cap.</wire></p>
+  <p><pace fact="true" status="spec/plan">Diff the latest terminal projection against acknowledged cell writes under a 3300-byte per 33 ms pacing budget, reserving 2400 bytes for the focused pane and rotating the remaining 900 bytes among background panes while letting input and terminal replies bypass rendering.</pace></p>
+</spec>

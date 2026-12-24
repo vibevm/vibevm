@@ -1,4 +1,7 @@
-<proposal id="PROP-A02">
-<section id="wire">Observe OSC 7501 passively, never reply or process replay. Limit frames to 4096 bytes and records to 256. Reject malformed identifiers and unsafe text. Retire live children at prompt boundaries and expire child holds after 30 minutes. Facets are live only.</section>
-<section id="rules">Resolve bundled rules then user then repository .vibe/agents/rules overlays by identifier. Validate bounded files atomically. No polling. Evaluate visible tail anchors in order and rules by stable descending priority. Holds prevent premature idle. Evidence is advisory only.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A02 — Osc7501 and rules</title>
+  <status stage="impl" state="work"/>
+  <p><wire fact="true" status="spec/plan">Keep OSC 7501 stream observation strictly passive without accepting any terminal input sink, and ensure observed query or capability-answer frames never mutate a status row.</wire></p>
+  <p><rules fact="true" status="spec/plan">Resolve bundled, user, and repository `.vibe/agents/rules` layers locally without polling, and keep all rule verdicts advisory (`SignalSource::ScreenHint`, low confidence) so rules never drive terminal input.</rules></p>
+</spec>

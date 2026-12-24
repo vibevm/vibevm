@@ -1,5 +1,8 @@
-<proposal id="PROP-A15">
-<section id="tree">Each client owns a binary split tree, slots keyed by host and session, focus, zoom layers and recency. Focus, Pair, Main and Grid compile to the same representation as custom trees. Clamp fractions to 0.1–0.9 and reserve 40 columns and 8 rows per leaf. Below minimum size show the focused leaf without changing stored ratios. Offer nine cells only at 180 by 48 or larger.</section>
-<section id="history">Removing an occupant never terminates it. Retain thirty reversible edits locally, independent of host session lifetime. Refresh status when restoring a slot. Only explicit stop can retire automatic resume. Confirm against a frozen identity and recheck eligibility.</section>
-<section id="keys">Resolve scoped commands before global back and cache only when occupied or selecting respectively. Recent sessions include all live hosts regardless of set visibility.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A15 — Stage panes</title>
+  <status stage="impl" state="work"/>
+  <p><tree fact="true" status="impl/done">Maintain a client-local binary split tree with host-and-session keyed slots, focus, nested zoom layers, and recency per client, compiling «Focus» / «Фокус», «Pair» / «Пара», «Main» / «Главный», and «Grid» / «Сетка» presets into the same tree as custom splits. Fall back to the focused leaf below the 40-column by 8-row leaf minimum without mutating stored ratios, and offer «Grid 3×3» / «Сетка 3×3» only at 180×48 or larger.</tree></p>
+  <p><history fact="true" status="impl/done">Retain up to 30 client-local reversible stage layout edits for undo and redo, independent of host session lifetime.</history></p>
+  <p><keys fact="true" status="impl/done">Resolve scoped stage commands before global back navigation, admitting pane removal only when the stage is occupied and pane copy commands only when text is selected, and include live sessions from all hosts in the recent-sessions picker regardless of the active set filter.</keys></p>
+</spec>

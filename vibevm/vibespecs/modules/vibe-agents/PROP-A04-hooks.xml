@@ -1,7 +1,9 @@
-<proposal id="PROP-A04-hooks">
-  <title>Managed status ingress</title>
-  <section id="transport">W1-HSRV-01..05. Held startup performs no IO. Publish private IPv4 loopback coordinates only after binding; authenticate before reading bounded framed bodies. The listener credential rotates independently of the pane launch identity. Route live, remote and ordered offline observations through one owner check. Preserve incomplete lines and retry failures; replay is at least once across process failure.</section>
-  <section id="providers">W1-NORM-01..08. Validate identity, fold bounded observations from Claude, Codex, OpenCode, Qwen, Hermes, Pi and Agy into complete lead updates. Correlate Codex notifications by root thread only. Interruptions differ from cancellations. Never treat generic notifications as completion.</section>
-  <section id="install">W1-HINS-01..04. Show detected targets and exact changes before explicit consent. Serialize mutations, retain unrelated bytes and permissions, recover crash-blank settings, and batch failures. Only exact managed entries are removable. Launch overlays must not edit the project tree.</section>
-  <section id="native">W1-WINH-01..03. Reply immediately, veto foreign contexts, refresh coordinates and deliver one bounded observation without shell utilities. Identity evidence uses process_info only. Fail open even on transport errors.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A04 — Managed status ingress</title>
+  <status stage="impl" state="work"/>
+  <p><transport fact="true" status="spec/plan">Isolate the hook listener credential from pane launch tokens so listener restarts rotate credentials independently, serve a local health-check endpoint, and reject duplicate HTTP headers before body reads.</transport></p>
+  <p><providers fact="true" status="spec/plan">Correlate Codex `agent-turn-complete` notifications strictly by root thread ID, redact credential-shaped strings from tool-input previews, distinguish interruptions from cancellations, and never treat generic notifications as turn completion.</providers></p>
+  <p><install fact="true" status="impl/work">Require explicit user consent after displaying detected tier-1 targets and exact planned changes (disclosing `QWEN_CODE_SYSTEM_SETTINGS_PATH` state-directory isolation for Qwen), and keep launch overlays out of the project tree. Today, vibe agents hooks plan/install and the TUI consent modal display detected tier-1 targets, exact planned changes, and Qwen QWEN_CODE_SYSTEM_SETTINGS_PATH state-directory isolation before explicit consent, while vibe agents new passes consented = None so launch overlays are not yet attached on spawn.</install></p>
+  <p><native fact="true" status="impl/done">Route non-Windows native hook-emit observations as JSON to the loopback hook endpoint and route Codex `agent-turn-complete` notifications as JSON to the loopback notify endpoint on every platform.</native></p>
+</spec>

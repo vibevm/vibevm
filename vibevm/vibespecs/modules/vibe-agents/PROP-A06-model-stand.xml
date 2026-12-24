@@ -1,5 +1,8 @@
-<proposal id="PROP-A06">
-<section id="wire">Serve Messages, Chat Completions and Responses in JSON and incremental SSE plus model discovery on ephemeral IPv4 loopback. Authenticate each request with a fresh run secret. Keep request and reply evidence in memory without credential headers.</section>
-<section id="scripts">Load the 36 initial JSON scripts and subsequent additions from disk. A user marker wins over a stand model, otherwise echo exact text with byte length and SHA-256. Preserve deterministic tool continuations, retries, scaled timing and transport faults. Resolve abstract actions against offered tools before provider aliases. Report unsupported actions explicitly, never simulate an approval.</section>
-<section id="isolation">Use fresh temporary working and configuration homes even for probes. Stop descendants, compare real configuration trees before and after, and distinguish observed attention from synthetic reducer tests. Live confirmation uses only the approved proxy, gpt-6-luna at low effort and environment-only credentials for plain, ask, permission, plan, interrupt and exit. Never persist live credentials. Live results are outside CI.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A06 — Model stand</title>
+  <status stage="impl" state="done"/>
+  <p><wire fact="true" status="impl/done">Serve Messages, Chat Completions, and Responses in JSON and incremental SSE plus model discovery on an ephemeral IPv4 loopback listener. Authenticate each request with a fresh run secret and keep request and reply evidence in memory without credential headers.</wire></p>
+  <p><scripts fact="true" status="impl/done">Load the initial 36 JSON test scripts and subsequent additions from disk. Let a user marker take precedence over a stand model and otherwise echo exact text with byte length and SHA-256; preserve deterministic tool continuations, retries, scaled timing, and transport faults, resolve abstract actions against offered tools before provider aliases, report unsupported actions explicitly, and never simulate an approval.</scripts></p>
+  <p><isolation fact="true" status="impl/done">Run stand probes and sessions inside fresh temporary working and configuration homes, terminate descendants, diff real configuration trees before and after runs, and distinguish observed attention from synthetic reducer tests. Restrict live confirmation outside CI to the approved proxy, gpt-6-luna at low effort, and environment-only credentials covering plain, ask, permission, plan, interrupt, and exit without persisting credentials.</isolation></p>
+</spec>

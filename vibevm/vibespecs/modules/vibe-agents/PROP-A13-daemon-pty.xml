@@ -1,7 +1,8 @@
-<proposal id="PROP-A13">
-<section id="sessions">Terminal lifetime belongs to the host, never to the connecting UI. A disconnect drops a subscription, not a process. Before adoption allow 120 seconds; afterwards require no clients, live sessions, outstanding relays or held calls for idle exit. Refuse an unproven transfer and retain the incumbent. A destructive restart requires confirmation with a count.</section>
-<section id="history">Use a private session directory and append-only VBHL version 1. After the magic and version byte, store a little-endian 32-bit generation. Each frame has a kind byte, little-endian 32-bit length and contiguous zero-based 32-bit sequence followed by payload. Kinds 1 through 4 are output, resize, clear and checkpoint digest. Commit the seed before publishing its new generation. Reject malformed records and ignore only a torn tail.</section>
-<section id="process">Use a controlling Unix PTY and an independent read loop. Check foreground activity before closing shells. On Windows assign the suspended process to a kill-on-close job before resuming, observe exit on the process handle, close the console with the output reader active, then join. Shell configuration is user-owned; keep shims and history inside private state.</section>
-<section id="capacity">Default to 256 sessions and show usage at 90 percent. A valid environment override is read-only. Enforce automatic pacing everywhere. Manual launches bypass pacing but not the ceiling. Pressure pauses new automatic work until explicit resume, never existing sessions.</section>
-<section id="transport">Authenticate a bounded hello before interpreting requests. Do not lose read-ahead when switching framing. Reject payloads above 16 MiB. Keep terminal parsing independent of any slow projection.</section>
-</proposal>
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A13 — Daemon pty</title>
+  <status stage="impl" state="work"/>
+  <p><sessions fact="true" status="impl/done">Own terminal session lifetime on the host daemon rather than in any connecting client so disconnects drop client connections without stopping live processes, and require explicit confirmation naming the session count before a destructive stop or restart.</sessions></p>
+  <p><process fact="true" status="impl/done">For the Windows pseudoconsole, observe child exit on the process handle, close the pseudoconsole while the output reader thread remains active to drain output, and then join the reader thread.</process></p>
+  <p><transport fact="true" status="impl/done">Reject local daemon RPC transport frames whose payload exceeds 1 MiB (1,048,576 bytes).</transport></p>
+</spec>
