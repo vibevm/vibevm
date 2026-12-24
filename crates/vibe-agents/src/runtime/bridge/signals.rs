@@ -20,6 +20,12 @@ impl Bridge {
         let id = p["id"].as_str().ok_or("invalid_argument")?;
         let entry = self.live.get_mut(id).ok_or("pty_missing")?;
         let session = self.host.session(id).ok_or("pty_missing")?;
+        use crate::runtime::osc52::Policy;
+        self.consent.policy = match p["policy"].as_u64() {
+            Some(1) => Policy::Allow,
+            Some(2) => Policy::Deny,
+            _ => Policy::Ask,
+        };
         let signals = &mut entry.signals;
         let gate = signals.gate.get_or_insert_with(|| {
             Osc52Gate::new(
@@ -73,6 +79,7 @@ impl Bridge {
             }
         }
         let mut result = Response::Silent;
+        let mut denied = false;
         if let Some((at, w)) = write {
             signals.serial = signals.serial.wrapping_add(1);
             if let Some(last) = signals.last {
@@ -90,6 +97,7 @@ impl Bridge {
                 _ => return Err("invalid_argument"),
             };
             result = gate.choose(clock(now), p["focused"] == true, &mut self.consent, choice);
+            denied = matches!(choice, Choice::Never) && self.consent.policy == Policy::Deny;
         }
         let name = entry.row["name"]
             .as_str()
@@ -101,7 +109,7 @@ impl Bridge {
             p["cols"].as_u64().unwrap_or(80).min(4096) as u16,
             p["en"] != true,
         );
-        let mut reply = json!({"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
+        let mut reply = json!({"denied":denied,"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
         if let Response::Capture(a) = result {
             reply["text"] = json!(a.text);
             reply["primary"] = json!(a.primary);
