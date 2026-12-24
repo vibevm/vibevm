@@ -372,6 +372,7 @@ impl Stage {
                     || self.settings.plain_links
                     || self.settings.click == 1
                 {
+                    self.adjacent = None;
                     self.open_hit(hit, false);
                 } else {
                     self.link = Some(hit);

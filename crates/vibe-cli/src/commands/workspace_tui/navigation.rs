@@ -66,7 +66,17 @@ impl WorkspaceApp {
             return false;
         }
         if let return_stack::NavReturnReason::Pane(slot) = frame.reason {
-            self.roster.pult.stage.layout.focus(slot);
+            let stage = &mut self.roster.pult.stage;
+            stage.layout.focus(slot);
+            stage.adjacent = None;
+            if let Some((target, top)) = stage.log_anchor.take()
+                && stage.valid(&target)
+                && let Some(s) = stage.sessions.get_mut(&target.0)
+                && let Some(term) = &s.terminal
+                && let Ok(t) = term.lock()
+            {
+                s.display.scroll = t.grid().history.len().saturating_sub(top);
+            }
             self.roster.inbox_active = false;
         }
         match frame.screen {

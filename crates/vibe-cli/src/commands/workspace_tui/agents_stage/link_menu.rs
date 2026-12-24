@@ -33,6 +33,13 @@ impl Stage {
                 .into();
                 return;
             }
+            if matches!(target, links::Target::Editor { .. })
+                && let Some(term) = &s.terminal
+                && let Ok(t) = term.lock()
+            {
+                let top = t.grid().history.len().saturating_sub(s.display.scroll);
+                self.log_anchor = Some((hit.target.clone(), top));
+            }
             self.requests.push_back(Request::Navigate(target));
         }
         self.link = None;
@@ -126,13 +133,43 @@ impl Stage {
         };
         match k.code {
             K::Right => self.menu_link(),
-            K::Enter => self.open_hit(h, false),
+            K::Enter => {
+                self.adjacent = k.modifiers.contains(M::ALT).then(|| h.target.clone());
+                self.open_hit(h, false);
+            }
             K::Char(c) if self.link_popup => {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
                     'к' | 'r' | 'c' => self.copy_text(h.raw),
-                    'ф' | 'a' | 'ж' | ';' => self.open_hit(h, false),
+                    'ф' | 'a' | 'ж' | ';' => {
+                        if unc::host(&h.raw).is_some() {
+                            self.open_hit(h, false);
+                            return true;
+                        }
+                        if self.valid(&h.target) {
+                            let s = &self.sessions[&h.target.0];
+                            if let Some(links::Target::Editor { path, line, .. }) =
+                                links::resolve(&h.raw, &s.cwd, &s.root, h.slot)
+                            {
+                                let root = if s.root.as_os_str().is_empty() {
+                                    &s.cwd
+                                } else {
+                                    &s.root
+                                };
+                                if let Ok(path) = path.canonicalize()
+                                    && let Ok(root) = root.canonicalize()
+                                    && path.starts_with(&root)
+                                {
+                                    self.requests.push_back(if matches!(c, 'ж' | 'Ж' | ';') {
+                                        Request::LineHistory(root, path, line)
+                                    } else {
+                                        Request::Reveal(path)
+                                    });
+                                }
+                            }
+                        }
+                    }
                     _ => return true,
                 }
                 if !self.unc {

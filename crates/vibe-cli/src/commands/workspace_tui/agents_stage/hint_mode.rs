@@ -140,6 +140,7 @@ impl Stage {
                     hints.prefix.clear();
                     let h = &mut hints.hits[i];
                     if k.modifiers.contains(M::ALT) {
+                        self.adjacent = None;
                         self.open_hit(h.clone(), false);
                         return true;
                     }

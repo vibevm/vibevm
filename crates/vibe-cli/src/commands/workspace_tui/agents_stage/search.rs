@@ -99,6 +99,44 @@ impl WorkspaceApp {
             }
         }
     }
+    pub(in crate::commands::workspace_tui) fn draw_adjacent_log(
+        &self,
+        area: Rect,
+        b: &mut ratatui_core::buffer::Buffer,
+    ) -> Rect {
+        let st = &self.roster.pult.stage;
+        let Some(target) = &st.adjacent else {
+            return area;
+        };
+        if area.width < 90
+            || !st.valid(target)
+            || !self
+                .return_stack
+                .peek()
+                .is_some_and(|f| matches!(f.reason, NavReturnReason::Pane(_)))
+        {
+            return area;
+        }
+        let s = &st.sessions[&target.0];
+        let Some(term) = &s.terminal else { return area };
+        let Ok(t) = term.lock() else { return area };
+        let width = area.width / 3;
+        let left = Rect { width, ..area };
+        s.display.draw(
+            &t,
+            b,
+            left,
+            &st.settings.appearance,
+            false,
+            self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
+            st.ru,
+        );
+        Rect {
+            x: area.x + width,
+            width: area.width - width,
+            ..area
+        }
+    }
     pub(in crate::commands::workspace_tui) fn draw_pane_origin(
         &self,
         area: Rect,

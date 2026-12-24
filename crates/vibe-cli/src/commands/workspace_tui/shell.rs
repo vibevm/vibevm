@@ -41,8 +41,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.last_draw_skipped_background = editing;
     }
     if editing {
-        app.draw_edit(area, buf);
-        app.draw_pane_origin(area, buf);
+        let editor_area = app.draw_adjacent_log(area, buf);
+        app.draw_edit(editor_area, buf);
+        app.draw_pane_origin(editor_area, buf);
     } else {
         if app.active == Screen::Repos {
             app.repos.set_return_hint(

@@ -146,6 +146,34 @@ impl Host {
                 self.limit_synced =
                     request("vibe.limit.set", json!({"count": st.settings.limit})).is_ok();
             }
+            Request::Reveal(path) => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("Missing directory"))?
+                    .to_owned();
+                if app.navigate(Screen::Files, NavIntent::SingleFiles(parent)) {
+                    app.files.focus_path_on_load(path);
+                }
+            }
+            Request::LineHistory(root, path, line) => {
+                use vibe_wt::git_client::blame::{BlameOptions, blame};
+                let relative = path.strip_prefix(&root)?;
+                let report = blame(
+                    &root,
+                    relative,
+                    &Default::default(),
+                    &BlameOptions {
+                        line_range: Some((line, line)),
+                        ..Default::default()
+                    },
+                )
+                .map_err(anyhow::Error::msg)?;
+                if let Some(hit) = report.lines.first()
+                    && app.navigate(Screen::Log, NavIntent::Plain)
+                {
+                    app.log.jump_blame(root, hit.oid.clone());
+                }
+            }
             Request::Navigate(links::Target::Editor {
                 path,
                 line,

@@ -116,6 +116,9 @@ impl FileManagerWidget {
     pub(crate) fn history_sink(&self) -> Arc<dyn HistorySink> {
         Arc::clone(&self.history_sink)
     }
+    pub(crate) fn focus_path_on_load(&mut self, path: PathBuf) {
+        self.panes[self.focus].pending_focus = Some(path);
+    }
     pub(crate) fn focus_index(&self) -> usize {
         self.focus
     }
