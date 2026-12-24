@@ -441,13 +441,13 @@ impl Notification {
         };
         let clean = |text: &str, limit: usize| {
             let mut out = String::new();
-            for ch in text.chars().filter(|c| !c.is_control()) {
+            for ch in text.chars().filter(|c| !c.is_control() && !matches!(*c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2060}'..='\u{2069}'|'\u{feff}')) {
                 if out.len() + ch.len_utf8() > limit {
                     break;
                 }
                 out.push(ch);
             }
-            osc7501::display_text(&out, limit)
+            out
         };
         let title = clean(title, 256);
         let body = clean(body, 512 - title.len());
