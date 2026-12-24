@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:8e9412db939befc271524458d50d974c46227f8fa145f56f00eac97807915691"
+source_hash = "sha256:c5fbd09b1dc1bab4bdcaac8bfd349699e2a995e28b6594f4254928564eb5b5a6"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:f088d0c9619a9036f8796fe56702f8cb5e13b6eabcfe12dd347264a4028c31b4"
+derived_hash = "sha256:6d3e9272c8a2e9419786c870e5708317b9faeac3795ea7bffc303be9d85e1e4e"
 
 [[file]]
 path = "README.xml"
@@ -48,7 +48,7 @@ source = "references/reference-workday.md"
 
 [[file]]
 path = "skills/openspec-to-vibesdd/SKILL.md"
-sha256 = "2aef245c87002032e8ca0d870692673f78b973cc449ca5b9fc89dee95ce7fb9d"
+sha256 = "acffda3c301eb6a62cd9ec71bced145ba5ce4e98e8348d56c7e9b30e4670af79"
 disposition = "copied"
 source = "skills/openspec-to-vibesdd/SKILL.md"
 
@@ -66,7 +66,7 @@ source = "skills/openspec-to-vibesdd/references/review.md"
 
 [[file]]
 path = "skills/speckit-to-vibesdd/SKILL.md"
-sha256 = "61d7880803fb07bc66c7cd9ce6135714e3b8f9ea3087aa8f1a9f8fa61b3d6c7d"
+sha256 = "49857d53fb018ce14f3295e23fff9a985dada6a7830873dce575d339f19d300d"
 disposition = "copied"
 source = "skills/speckit-to-vibesdd/SKILL.md"
 
@@ -102,7 +102,7 @@ source = "skills/vibe-build/references/evidence.md"
 
 [[file]]
 path = "skills/vibe-change/SKILL.md"
-sha256 = "22d6542252d69bc405eb1d2fad60e7d52e2882de6fb42fea260b1e815901e48d"
+sha256 = "22c6c175fb1b7b5a36a04262b94bd0ce474be9b574e358b8300ee813698ced93"
 disposition = "copied"
 source = "skills/vibe-change/SKILL.md"
 
@@ -114,7 +114,7 @@ source = "skills/vibe-change/references/start.md"
 
 [[file]]
 path = "skills/vibe-do-big/SKILL.md"
-sha256 = "c5085b7aadbd67dba0a5e9cbf52b255dd40ea65a85ef0d8b00feeab31f89e52b"
+sha256 = "cbd04731f16168a89b1abf2a7b6152193970bc19326ccb7f9ef1de7a4cd641b3"
 disposition = "copied"
 source = "skills/vibe-do-big/SKILL.md"
 
@@ -126,7 +126,7 @@ source = "skills/vibe-do-big/references/big-modes.md"
 
 [[file]]
 path = "skills/vibe-do-group/SKILL.md"
-sha256 = "52854da065832b51b469833a4624129f3f340c2efe1f45c02a166c72b20687e9"
+sha256 = "d6167809b2819eaf202885465edcf264a7a5dd4f286311398bf97cc7fbc4d3de"
 disposition = "copied"
 source = "skills/vibe-do-group/SKILL.md"
 
@@ -138,7 +138,7 @@ source = "skills/vibe-do-group/references/group-binding.md"
 
 [[file]]
 path = "skills/vibe-do/SKILL.md"
-sha256 = "0208090520f0baa9e4bf0d9f9fd401b736c4610fd9783c6c7b2b7c4473957436"
+sha256 = "2dd3b0533586a5010472b50b08b37cc41d7d236751d8de619e218a3a39a53873"
 disposition = "copied"
 source = "skills/vibe-do/SKILL.md"
 
@@ -150,7 +150,7 @@ source = "skills/vibe-do/references/do-modes.md"
 
 [[file]]
 path = "skills/vibe-fold/SKILL.md"
-sha256 = "f4344fa5feeb92c91b343bb639a28e04c15362c49d4fdac0123d6585aa124b0a"
+sha256 = "099d86610cd3260f969936f9fae5d897f7aa86028dce18d6564e26aed8a12147"
 disposition = "copied"
 source = "skills/vibe-fold/SKILL.md"
 
@@ -162,7 +162,7 @@ source = "skills/vibe-fold/references/reconcile.md"
 
 [[file]]
 path = "skills/vibe-fold/scripts/hygiene_check.py"
-sha256 = "03e61da9ab0773d6255b3cbbe42cd78b8ba902af41b8c58a5c580e88567b256a"
+sha256 = "3f08415a96d903772cc4edf8eddda4dfd63bcbe69919a5ed39d52fe58b3e6857"
 disposition = "copied"
 source = "skills/vibe-fold/scripts/hygiene_check.py"
 
@@ -258,13 +258,13 @@ source = "vibevm/vibespecs/boot/00-flow-vibesdd.xml"
 
 [[file]]
 path = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
-sha256 = "ab652b3d01cfa93bb883e4e8e70708866df4562fb89afd1fe929e44e55d0528d"
+sha256 = "d025a1e129e8302320d16f58c6ecdc372ca34dc0694be4d1b2f6d0d1bb372d02"
 disposition = "copied"
 source = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
 
 [[file]]
 path = "vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml"
-sha256 = "ad8a06da027d4f94f423d55e5338497e836f84b4527128edab4a1986df67d531"
+sha256 = "1003dfa7316fa832325ed4d76b7f6097feced1c8ba98af6a6612d2cb03c5c482"
 disposition = "copied"
 source = "vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml"
 

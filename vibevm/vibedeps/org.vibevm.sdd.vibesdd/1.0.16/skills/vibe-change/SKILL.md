@@ -16,3 +16,5 @@ For a new, agreed intent, use the short native path: `vibe change new --title "L
 ## Update
 
 For an amendment, use the existing ID. Compare the promise, row and witness before proposing an edit; prior completion is not evidence for a new promise. Apply the same Intent-Firewall, prior-ADR check, closed-vocabulary consistency and single-source anchor citation. [Preview and amend in place](references/start.md#update).
+
+Author the delta at full grain, never as a summary: every requirement, scenario, literal vector, string, default, limit, refusal and key binding. Declare normative addresses in intent or acceptance as `spec://group/project/document#ID` or headings `## Requirement {#ID}` and `### Scenario {#ID}`.
