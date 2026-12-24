@@ -51,7 +51,7 @@ pub(super) fn draw_with_hits(
     let outer = Window::popup_rect(
         area,
         area.width.saturating_sub(4).min(108),
-        area.height.saturating_sub(2).min(22),
+        area.height.saturating_sub(2).min(30),
     );
     let inner = Window::paint_popup(
         area,
@@ -155,6 +155,35 @@ pub(super) fn draw_with_hits(
                 if !e.note.is_empty() {
                     return e.note.clone();
                 }
+            }
+            if let Some(i) = state.content.menu {
+                return [
+                    lang.tr("Open", "Открыть"),
+                    lang.tr("Enter agent", "Войти в агента"),
+                    lang.tr("To Message", "В сообщение"),
+                ]
+                .iter()
+                .enumerate()
+                .map(|(n, label)| {
+                    if i == n {
+                        format!("[{label}]")
+                    } else {
+                        label.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("  ");
+            }
+            if matches!(
+                item.category,
+                Category::Log | Category::Clip | Category::Agents
+            ) {
+                return format!(
+                    "{}  {}: {}",
+                    super::agents_search::hint(lang),
+                    if ascii { "Right" } else { "→" },
+                    lang.tr("actions, to Message", "действия, в сообщение")
+                );
             }
             target_hint(&item.target, lang)
         })
@@ -285,6 +314,8 @@ fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
         Some(Category::Setting) => lang.tr("Settings", "Настройки"),
         Some(Category::Contrib) => lang.tr("Contribute", "Контрибьютор"),
         Some(Category::Tree) => lang.tr("Tree", "Дерево"),
+        Some(Category::Log) => "LOG",
+        Some(Category::Clip) => "CLIP",
         Some(Category::Agents) => lang.tr("Agents", "Агенты"),
         Some(Category::Action) => lang.tr("Actions", "Действия"),
     }

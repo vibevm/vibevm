@@ -1,5 +1,5 @@
-//! Streaming document search. Only the regex engine works in byte offsets.
 #![deny(unsafe_code)]
+//! Streaming document search. Only the regex engine works in byte offsets.
 
 use std::ops::Range;
 
@@ -13,6 +13,9 @@ pub(crate) struct SearchOptions {
 }
 
 fn compile(query: &str, opts: SearchOptions) -> Result<Option<Regex>, String> {
+    if query.len() > crate::commands::workspace_tui::text_search::LIMIT {
+        return Err("Query exceeds 2048 bytes".into());
+    }
     if query.is_empty() {
         return Ok(None);
     }
@@ -115,11 +118,16 @@ mod tests {
 
     #[test]
     fn literal_across_chunks_uses_char_offsets_and_wraps() {
-        let query = format!("[{}]+", "é".repeat(1500));
+        let query = format!("[{}]+", "é".repeat(1000));
         let rope = Rope::from_str(&format!("🦀{query}!"));
         let opts = SearchOptions::default();
-        assert_eq!(find_next(&rope, &query, 2, opts).unwrap(), Some(1..1504));
-        assert_eq!(find_prev(&rope, &query, 1, opts).unwrap(), Some(1..1504));
+        assert!(find_all(&rope, &"é".repeat(1025), opts).is_err());
+        assert_eq!(
+            find_all(&Rope::from_str("ςΣ"), "σ", opts).unwrap(),
+            vec![0..1, 1..2]
+        );
+        assert_eq!(find_next(&rope, &query, 2, opts).unwrap(), Some(1..1004));
+        assert_eq!(find_prev(&rope, &query, 1, opts).unwrap(), Some(1..1004));
         assert_eq!(
             replace_all(&rope, &query, "$", opts).unwrap(),
             ("🦀$!".into(), 1)

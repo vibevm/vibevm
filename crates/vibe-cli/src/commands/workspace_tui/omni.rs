@@ -391,6 +391,7 @@ impl WorkspaceApp {
         let state = &mut self.omni.search;
         state.editor_context = self.file_edit.is_some();
         state.agents.init(&self.roster, self.lang);
+        state.snapshot_logs(&self.roster.pult.stage);
         state.open(self.active, self.tree.is_some(), items);
         if actions
             && let Some(i) = state

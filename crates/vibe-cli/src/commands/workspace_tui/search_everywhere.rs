@@ -110,6 +110,8 @@ pub(crate) enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Category {
     Agents,
+    Log,
+    Clip,
     Worktree,
     Dir,
     Package,
@@ -124,7 +126,7 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) fn screen(self) -> Option<Screen> {
         match self {
-            Self::Agents => Some(Screen::Agents),
+            Self::Agents | Self::Log | Self::Clip => Some(Screen::Agents),
             Self::Worktree => Some(Screen::Worktrees),
             Self::Dir => Some(Screen::Files),
             Self::Package | Self::Repo => Some(Screen::Repos),
@@ -138,6 +140,8 @@ impl Category {
 
     pub(crate) const fn badge(self) -> &'static str {
         match self {
+            Self::Log => "LOG",
+            Self::Clip => "CLIP",
             Self::Agents => super::agents_search::BADGE,
             Self::Worktree => "WT",
             Self::Dir => "DIR",
@@ -189,6 +193,7 @@ pub(crate) enum SearchOutcome {
 
 pub(crate) struct SearchState {
     pub is_open: bool,
+    pub(super) content: super::search_log::Content,
     pub(super) agents: super::agents_bridge::Provider,
     pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     pub query: String,
@@ -211,6 +216,7 @@ impl Default for SearchState {
     fn default() -> Self {
         Self {
             is_open: false,
+            content: Default::default(),
             agents: Default::default(),
             checkouts: Default::default(),
             query: String::new(),
@@ -254,7 +260,12 @@ impl SearchState {
             self.tabs.push(Some(Category::Tree));
         }
         self.tabs.push(Some(Category::Agents));
-        self.tabs.push(Some(Category::Action));
+        self.tabs.extend([
+            Some(Category::Log),
+            Some(Category::Clip),
+            Some(Category::Action),
+        ]);
+        self.content.menu = None;
         self.is_open = true;
         self.refresh();
     }
@@ -286,8 +297,48 @@ impl SearchState {
         if !self.is_open || key.kind != KeyEventKind::Press {
             return SearchOutcome::Ignored;
         }
+        if let Some(i) = self.content.menu {
+            match key.code {
+                KeyCode::Esc => self.content.menu = None,
+                KeyCode::Up => self.content.menu = Some((i + 2) % 3),
+                KeyCode::Down => self.content.menu = Some((i + 1) % 3),
+                KeyCode::Enter => {
+                    self.content.menu = None;
+                    if let Some(item) = self.selected_item().cloned() {
+                        if i == 2 {
+                            self.content.message = Some(item);
+                            self.close();
+                            return SearchOutcome::Closed;
+                        }
+                        return SearchOutcome::Selected {
+                            target: item.target,
+                            activation: if i == 0 {
+                                Activation::Primary
+                            } else {
+                                Activation::Alternate
+                            },
+                        };
+                    }
+                }
+                _ => {}
+            }
+            return SearchOutcome::Changed;
+        }
+        if ((key.code == KeyCode::Right && key.modifiers.is_empty())
+            || (key.code == KeyCode::F(10) && key.modifiers == KeyModifiers::SHIFT))
+            && self.selected_item().is_some_and(|i| {
+                matches!(
+                    i.category,
+                    Category::Log | Category::Clip | Category::Agents
+                )
+            })
+        {
+            self.content.menu = Some(0);
+            return SearchOutcome::Changed;
+        }
         match key.code {
-            KeyCode::Esc => {
+            KeyCode::Esc | KeyCode::F(10) => {
+                self.content.clear();
                 self.close();
                 return SearchOutcome::Closed;
             }
@@ -346,6 +397,9 @@ impl SearchState {
             {
                 self.query_seq = self.query_seq.wrapping_add(1);
                 self.supplemental.clear();
+                if self.query.len() + ch.len_utf8() > super::text_search::LIMIT {
+                    return SearchOutcome::Changed;
+                }
                 self.query.push(ch);
                 self.selected = 0;
                 self.refresh();
@@ -356,6 +410,10 @@ impl SearchState {
     }
 
     pub(super) fn accept(&mut self, target: Target) {
+        self.content.jump = self
+            .selected_item()
+            .filter(|i| i.category == Category::Log)
+            .cloned();
         self.recents.retain(|old| *old != target);
         self.recents.insert(0, target);
         self.recents.truncate(8);
@@ -372,7 +430,7 @@ impl SearchState {
             self.refresh();
         }
     }
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         let scope = self.tabs.get(self.tab_idx).copied().flatten();
         let empty = self.query.trim().is_empty();
         let action_query = catalog::Query::new(&self.query);
@@ -380,6 +438,14 @@ impl SearchState {
         self.matches = self
             .items
             .iter()
+            .filter(|item| {
+                !item.catalog().is_some_and(|e| {
+                    e.addr.name() == "gutter.copy.remote_url"
+                        && e.editor
+                            .as_ref()
+                            .is_none_or(|cmd| cmd.ribbon_path.is_empty())
+                })
+            })
             .filter(|item| scope.is_none_or(|cat| cat == item.category))
             .filter_map(|item| {
                 let (score, highlights) = if item.category == Category::Action && !empty {
@@ -402,6 +468,10 @@ impl SearchState {
         if scope.is_none_or(|s| s == Category::Agents) {
             self.matches.extend(self.agents.rank(&self.query));
         }
+        if matches!(scope, Some(Category::Log | Category::Clip)) {
+            let _ = self.agents.rank(&self.query);
+        }
+        self.matches.extend(self.content.rank(&self.query, scope));
         let context = self.context;
         let recents = &self.recents;
         let editor = self.editor_context;
