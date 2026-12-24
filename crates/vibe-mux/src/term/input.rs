@@ -1,5 +1,8 @@
 #![deny(unsafe_code)]
 use super::Terminal;
+pub fn sanitize(text: &str) -> String {
+    text.replace("\r\n","\n").replace('\r',"\n").replace("\x1b[201~","␛[201~").chars().filter(|&c|matches!(c,'\t'|'\n') || (!c.is_control() && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))).collect()
+}
 #[derive(Default, Clone, Copy)]
 pub struct Key {
     pub ch: char,
@@ -69,11 +72,12 @@ impl Terminal {
         s.repeat(repeat as usize)
     }
     pub fn paste(&self, text: &str) -> Vec<Vec<u8>> {
-        let s = text
-            .replace(['\x1b', '\u{9b}'], "")
-            .replace("\r\n", "\n")
-            .replace('\n', "\r");
-        let s = if self.modes().bracketed_paste {
+        self.paste_forced(text, false)
+    }
+    pub fn paste_forced(&self, text: &str, forced: bool) -> Vec<Vec<u8>> {
+        let s = sanitize(text);
+        let s = if forced { s } else { s.replace('\n', "\r") };
+        let s = if forced || self.modes().bracketed_paste {
             format!("\x1b[200~{s}\x1b[201~")
         } else {
             s

@@ -3,6 +3,16 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A12-ter
 mod frame;
 mod grid;
 pub mod images;
+pub mod osc133;
+pub mod osc52;
+pub use osc52::Osc52Write;
+pub use osc133::ShellMark;
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+pub enum QueryPolicy {
+    #[default]
+    Reply,
+    Silent,
+}
 pub mod theme;
 pub trait OscExtension: Send {
     fn handle(&mut self, code: u16, body: &str, bell: bool) -> OscAction;
@@ -14,6 +24,8 @@ pub enum OscAction {
     ReplyAndEvent(Vec<u8>, Event),
 }
 pub struct TerminalConfig {
+    pub query_policy: QueryPolicy,
+    pub da1_override: Option<&'static str>,
     pub extension: Option<Box<dyn OscExtension>>,
     pub xtversion: String,
 }
@@ -21,6 +33,8 @@ impl Default for TerminalConfig {
     fn default() -> Self {
         Self {
             extension: None,
+            query_policy: QueryPolicy::Reply,
+            da1_override: None,
             xtversion: "vibe(1)".into(),
         }
     }
@@ -67,7 +81,8 @@ pub struct Modes {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     Bell,
-    ClipboardStore(String),
+    Osc52(Osc52Write),
+    ShellMark(ShellMark),
     CustomOsc { code: u16, body: String },
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -213,6 +228,9 @@ impl Terminal {
                 }
             }
         }
+        if self.state.config.query_policy == QueryPolicy::Silent {
+            self.state.reply.clear();
+        }
         std::mem::take(&mut self.state.reply)
     }
     pub fn replay(&mut self, bytes: &[u8]) {
@@ -339,6 +357,14 @@ impl Perform for State {
             }
             return;
         }
+        if code == "52" {
+            if !self.replay
+                && let Ok(write) = osc52::parse(body)
+            {
+                self.emit(Event::Osc52(write));
+            }
+            return;
+        }
         if body.chars().any(char::is_control) {
             return;
         }
@@ -357,14 +383,11 @@ impl Perform for State {
         match code {
             "0" | "2" => self.title = display_text(body, 512),
             "8" => self.hyperlink(body.split_once(';').map_or("", |x| x.1)),
-            "52" => {
-                if let Some((_, data)) = body.split_once(';')
-                    && data != "?"
-                {
-                    self.emit(Event::ClipboardStore(data.into()))
+            "133" => {
+                if let Some(mark) = osc133::parse(body) {
+                    self.emit(Event::ShellMark(mark))
                 }
             }
-
             "10" | "11" if body == "?" => {
                 let [r, g, b] = self.colors[usize::from(code == "11")].map(|x| u16::from(x) * 257);
                 let end = if bell { "\x07" } else { "\x1b\\" };
@@ -400,7 +423,7 @@ impl Perform for State {
         let col = args.get(1).copied().unwrap_or(0).max(1) as usize;
         match (i, c) {
             (b">", 'q') if n == 0 => self.send(&format!("\x1bP>|{}\x1b\\", self.config.xtversion)),
-            (b"", 'c') if n == 0 => self.send("\x1b[?1;2c"),
+            (b"", 'c') if n == 0 => self.send(self.config.da1_override.unwrap_or("\x1b[?1;2c")),
             (b"?", 'u') => {
                 let f = g.flags();
                 self.send(&format!("\x1b[?{f}u"))

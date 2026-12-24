@@ -130,6 +130,7 @@ fn extension_and_flags() {
         TerminalConfig {
             extension: Some(Box::new(Echo)),
             xtversion: "demo".into(),
+            ..Default::default()
         },
     );
     assert_eq!(t.feed(b"\x1b]900;abc\x07"), [255]);
@@ -143,5 +144,29 @@ fn extension_and_flags() {
     assert_eq!(
         t.feed(b"\x1b[=3u\x1b[>1u\x1b[=6;2u\x1b[?u\x1b[=2;3u\x1b[?u\x1b[<u\x1b[?u"),
         b"\x1b[?7u\x1b[?5u\x1b[?3u"
+    );
+}
+
+#[test]
+fn typed_live_only() {
+    let mut t = Terminal::new(20, 5, 0);
+    let stream = b"\x1b]52;c;?\x07\x1b]52;;SGVs\nbG8=\x07\x1b]133;D;4\x07";
+    t.replay(stream);
+    assert_eq!(t.events().count(), 0);
+    assert!(t.feed(stream).is_empty());
+    assert_eq!(
+        t.events().collect::<Vec<_>>(),
+        [
+            Event::Osc52(Osc52Write {
+                selections: "c".into(),
+                text: "Hello".into()
+            }),
+            Event::ShellMark(ShellMark::Finish(Some(4)))
+        ]
+    );
+    assert_eq!(
+        t.paste_forced("a\t\n\x01\u{9b}\u{202e}\x1b[201~", true)
+            .concat(),
+        "\x1b[200~a\t\n␛[201~\x1b[201~".as_bytes()
     );
 }
