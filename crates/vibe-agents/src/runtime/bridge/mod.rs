@@ -254,226 +254,15 @@ impl Bridge {
                 }
                 self.reap();
                 Ok(
-                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{dormant::exited(skipped,p["en"]==true)}else{String::new()}}),
+                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{rpc_pty::exited(skipped,p["en"]==true)}else{String::new()}}),
                 )
             }
             "pairing.admin" => Err("method_not_supported"),
-            method => {
-                let id = p["id"].as_str().ok_or("invalid_argument")?;
-                if method == "vibe.pty.bind" {
-                    dormant::guard(&self.host, id, p)?;
-                }
-                if method == "pty.restart" {
-                    if p["confirmed"] != true {
-                        return Err("needs_confirmation");
-                    }
-                    if self.live.contains_key(id) {
-                        self.host.close(id, true).map_err(|_| "stop_failed")?;
-                        self.reap();
-                    }
-                    let mut spec = self.finished.get(id).cloned().ok_or("pty_missing")?;
-                    spec["client"] = p["client"].clone();
-                    let row = self.launch(&spec)?;
-                    if row["id"].is_string() {
-                        self.finished.remove(id);
-                    }
-                    return Ok(row);
-                }
-                if method == "terminal.park" {
-                    return self.park(id, p);
-                }
-                if method == "pty.wake" {
-                    return self.wake(id);
-                }
-                if let Some(saved) = self.sleeping.get(id) {
-                    return saved.read(method, p);
-                }
-                let e = self.live.get_mut(id).ok_or("pty_missing")?;
-                let (s, meta) = self.host.session_with_meta(id).ok_or("pty_missing")?;
-                if method == "pty.ack" {
-                    e.announced = true;
-                    meta.unacknowledged = false;
-                    return Ok(json!({"acknowledged":true}));
-                }
-                if method == "pty.paste" {
-                    return e.pastes.upload(p).map_err(|_| "image_unavailable");
-                }
-                if method == "pty.image" {
-                    let (x, y): (u16, i32) = serde_json::from_value(json!([p["x"], p["y"]]))
-                        .map_err(|_| "invalid_argument")?;
-                    s.screen()
-                        .lock()
-                        .map_err(|_| "vibe_daemon_offline")?
-                        .open_image(x, y)
-                        .map_err(|_| "image_unavailable")?;
-                    return Ok(json!({"opened":true}));
-                }
-                if method == "vibe.pty.label" {
-                    let name = p["name"]
-                        .as_str()
-                        .filter(|n| {
-                            !n.trim().is_empty()
-                                && n.len() <= 256
-                                && !n.chars().any(char::is_control)
-                        })
-                        .ok_or("invalid_name")?;
-                    e.row["name"] = json!(name);
-                    return Ok(e.row.clone());
-                }
-                if method == "vibe.pty.bind" || method == "pty.snapshot" {
-                    let interactive = method == "vibe.pty.bind" && p["frame"] == true;
-                    let process = if interactive && e.row["kind"] == "shell" {
-                        s.foreground().unwrap_or_else(|_| Some("?".into()))
-                    } else {
-                        None
-                    };
-                    let screen = s.screen();
-                    let mut t = screen.lock().map_err(|_| "vibe_daemon_offline")?;
-                    if interactive
-                        && p["client"].is_string()
-                        && let Some(light) = p["light"].as_bool()
-                    {
-                        t.set_light_theme(light);
-                    }
-                    let g = t.grid();
-                    let lines = e.line_count.saturating_add(t.line_count());
-                    if interactive {
-                        let client = p["client"].as_str().ok_or("invalid_argument")?;
-                        e.announced = true;
-                        meta.unacknowledged = false;
-                        let frame = t.frame();
-                        let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
-                        let history = t.recent_history(1_000_000usize.saturating_sub(used));
-                        return Ok(
-                            json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
-                        );
-                    }
-                    let size = if method == "pty.snapshot" {
-                        dimensions(p)?
-                    } else {
-                        Size(g.cols as u16, g.rows.len() as u16)
-                    };
-                    return Ok(
-                        json!({"lineCount":lines,"target":e.row,"screen":crop(g,size),"cols":g.cols,"rows":g.rows.len()}),
-                    );
-                }
-                let client = p["client"]
-                    .as_str()
-                    .filter(|s| !s.is_empty() && s.len() <= 128)
-                    .ok_or("invalid_argument")?;
-                if method == "pty.send" && !p["text"].is_string() {
-                    return Err("invalid_argument");
-                }
-                let mut next = e.size.clone();
-                let resize = if method == "pty.detach" {
-                    next.detach(client)
-                } else {
-                    let action = if method == "pty.send" {
-                        Action::Key
-                    } else {
-                        match p["action"].as_str() {
-                            Some("place") => Action::Place,
-                            Some("enter") => Action::Enter,
-                            Some("take") => Action::Take,
-                            _ => Action::Layout,
-                        }
-                    };
-                    next.update(client, Surface::Interactive, action, dimensions(p)?)
-                };
-                if let Some(Size(w, h)) = resize {
-                    s.resize(w, h).map_err(|_| "resize_failed")?
-                }
-                e.size = next;
-                if method == "pty.send" || p["action"] == "place" {
-                    e.announced = true;
-                    meta.unacknowledged = false;
-                }
-                if method == "pty.send" {
-                    let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
-                    return Ok(json!({"written":s.write(bytes).map_err(|_|"write_failed")?}));
-                }
-                Ok(json!({"banner":e.size.banner(client,p["en"]==true)}))
-            }
+            method => self.rpc_pty(method, p),
         }
-    }
-    fn launch(&mut self, p: &Value) -> Result<Value, Code> {
-        let provider = p["provider"].as_str().ok_or("invalid_argument")?;
-        let cwd = Path::new(p["cwd"].as_str().ok_or("invalid_argument")?);
-        if !cwd.is_absolute() || !cwd.is_dir() {
-            return Err("invalid_directory");
-        }
-        let shell = matches!(
-            provider,
-            "shell" | "sh" | "bash" | "zsh" | "fish" | "pwsh" | "cmd"
-        );
-        if !shell && !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider) {
-            return Err("unknown_provider");
-        }
-        let id = nonce().map_err(|_| "entropy_unavailable")?;
-        let token = nonce().map_err(|_| "entropy_unavailable")?;
-        let intent = if p["automated"] == true {
-            Intent::Automation
-        } else {
-            Intent::Interactive
-        };
-        let title = p["name"].as_str().unwrap_or(provider);
-        if title.len() > 256 || title.chars().any(char::is_control) {
-            return Err("invalid_name");
-        }
-        self.rpc.tokens.launched(&token)?;
-        let service = self.host.service_identity.clone();
-        if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
-            (self.launch_session)(
-                provider,
-                cwd,
-                &token,
-                vec![],
-                PaneContext {
-                    service: &service,
-                    pane: &id,
-                },
-            )
-        }) {
-            self.rpc.tokens.revoke(&token);
-            return match err {
-                LaunchError::Refused(Refusal::Deferred(msg)) => {
-                    Ok(json!({"deferred":true,"message":msg}))
-                }
-                LaunchError::Refused(Refusal::Full(msg)) => {
-                    Ok(json!({"refused":true,"message":msg}))
-                }
-                _ => Err("launch_failed"),
-            };
-        }
-        dormant::set_meta(&mut self.host, &id, shell, p);
-        let started_at = std::time::UNIX_EPOCH
-            .elapsed()
-            .unwrap_or_default()
-            .as_secs();
-        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
-        self.live.insert(
-            id,
-            Entry {
-                row: row.clone(),
-                line_count: 0,
-                token,
-                size: Ownership::default(),
-                automated: p["automated"] == true,
-                pastes: Default::default(),
-                announced: !p["client"].is_null(),
-            },
-        );
-        Ok(row)
     }
 }
-fn dimensions(p: &Value) -> Result<Size, Code> {
-    let [w, h]: [u16; 2] =
-        serde_json::from_value(json!([p["cols"], p["rows"]])).map_err(|_| "invalid_argument")?;
-    if w == 0 || h == 0 || usize::from(w) * usize::from(h) > 250_000 {
-        return Err("invalid_argument");
-    }
-    Ok(Size(w, h))
-}
+mod rpc_pty;
 fn spawn(
     provider: &str,
     cwd: &Path,
@@ -589,4 +378,12 @@ fn authorization_and_stale_stop() {
         .unwrap()["notice"],
         "2 агента уже завершились"
     );
+}
+fn dimensions(p: &Value) -> Result<Size, Code> {
+    let [w, h]: [u16; 2] =
+        serde_json::from_value(json!([p["cols"], p["rows"]])).map_err(|_| "invalid_argument")?;
+    if w == 0 || h == 0 || usize::from(w) * usize::from(h) > 250_000 {
+        return Err("invalid_argument");
+    }
+    Ok(Size(w, h))
 }

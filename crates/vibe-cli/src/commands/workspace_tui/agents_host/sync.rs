@@ -1,0 +1,192 @@
+#![deny(unsafe_code)]
+use super::*;
+impl Host {
+    pub(super) fn register(app: &mut WorkspaceApp, v: &Value) -> Option<Id> {
+        let key = v["id"].as_str()?;
+        let mut engine = StatusEngine::default();
+        let provider = Tier1Agent::ALL
+            .into_iter()
+            .find(|a| v["provider"] == a.slug());
+        let cwd = v["cwd"].as_str()?.to_owned();
+        engine.register(
+            PaneOwner {
+                id: key.into(),
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: cwd.clone(),
+                },
+                provider,
+                pid: None,
+                session_id: None,
+                launch_token: key.into(),
+                structured: false,
+                local: true,
+            },
+            v["startedAt"]
+                .as_u64()
+                .filter(|s| *s > 0)
+                .and_then(|s| s.checked_mul(1000))
+                .unwrap_or_else(|| {
+                    std::time::UNIX_EPOCH
+                        .elapsed()
+                        .unwrap_or_default()
+                        .as_millis() as u64
+                }),
+        );
+        let mut row = engine.snapshot().rows.pop()?;
+        row.resume_kept = false;
+        row.attention_state = AttentionState::Working;
+        let id = Id::agent(&row);
+        let st = &mut app.roster.pult.stage;
+        let s = st.sessions.entry(id.clone()).or_insert_with(|| Session {
+            hosted: true,
+            local: true,
+            shell: v["kind"] == "shell",
+            generation: key.into(),
+            provider,
+            root: cwd.clone().into(),
+            cwd: cwd.into(),
+            interrupt: if v["provider"] == "claude" {
+                vec![27]
+            } else {
+                vec![3]
+            },
+            ..Default::default()
+        });
+        if !s.hosted {
+            return None;
+        }
+        s.title = v["name"]
+            .as_str()
+            .filter(|n| !n.is_empty() && *n != key)
+            .or_else(|| v["provider"].as_str())
+            .unwrap_or("—")
+            .into();
+        if s.shell && s.title == "shell" {
+            s.title = if cfg!(windows) { "cmd" } else { "sh" }.into();
+        }
+        s.sleeping = v["sleeping"] == true;
+        s.new = !s.sleeping && v["badge"].is_string();
+        if !app.roster.snapshot.rows.iter().any(|r| Id::agent(r) == id) {
+            app.roster.snapshot.rows.push(row);
+        }
+        Some(id)
+    }
+    pub fn refresh(&mut self, app: &mut WorkspaceApp) -> bool {
+        if app.is_selector() {
+            return false;
+        }
+        let visible = app.active == Screen::Agents && !app.roster.inbox_active;
+        let st = &mut app.roster.pult.stage;
+        st.notices = self.prefs.messages();
+        if !self.limit_synced
+            && request("vibe.limit.set", json!({"count": st.settings.limit})).is_ok()
+        {
+            self.limit_synced = true;
+        }
+        let Ok(status) = request("service.health", json!({})) else {
+            self.limit_synced = false;
+            return false;
+        };
+        use vibe_agents::daemon::admission::{LIMIT_ENV, Limit};
+        if let Some(n) = status["ceiling"].as_u64() {
+            let source = match status["source"].as_str() {
+                Some("default-invalid") => "default-invalid",
+                Some(LIMIT_ENV) => LIMIT_ENV,
+                _ => "settings",
+            };
+            st.settings.effective = Some(Limit {
+                count: n as usize,
+                source,
+                editable: source != LIMIT_ENV,
+            });
+            if source != LIMIT_ENV {
+                st.settings.limit = n as usize;
+            }
+        }
+        if status["declined"] == true {
+            st.notices.push(
+                if self.en {
+                    "Previous daemon version · sessions are safe · update after they finish"
+                } else {
+                    vibe_agents::daemon::service::DECLINED
+                }
+                .into(),
+            );
+        }
+        st.used = status["count"].as_u64().unwrap_or(0) as usize;
+        st.paused = status["paused"].as_str().map(String::from);
+        if let Some(msg) = status["notice"].as_str() {
+            st.notices.push(msg.into());
+        }
+        let settings = &st.settings;
+        if !cfg!(windows)
+            && let Ok(v) = request(
+                "power.reconcile",
+                json!({"mode":settings.awake,"display":settings.screen,"en":self.en}),
+            )
+            && let Some(b) = v["badge"].as_str()
+        {
+            st.notices.push(b.into());
+        }
+        let Ok(Value::Array(rows)) = request("pty.roster", json!({"roster":visible,"en":self.en}))
+        else {
+            return false;
+        };
+        let live: BTreeSet<_> = rows.iter().filter_map(|v| Self::register(app, v)).collect();
+        let st = &mut app.roster.pult.stage;
+        for row in &mut app.roster.snapshot.rows {
+            let id = Id::agent(row);
+            if let Some(s) = st.sessions.get_mut(&id)
+                && s.hosted
+                && !live.contains(&id)
+            {
+                s.ended = true;
+                mark_ended(row);
+            }
+        }
+        st.sync(&app.roster.snapshot.rows);
+        self.saved.restore(st, &live);
+        let mut keep = BTreeSet::new();
+        if visible {
+            for id in st.layout.view.slots.values().filter(|id| live.contains(id)) {
+                let key = &id.key().id;
+                keep.insert(key.clone());
+                if let Ok(v) = request(
+                    "vibe.pty.bind",
+                    json!({"id":key,"frame":true,"client":self.client,"light":app.theme.is_light()}),
+                ) && let Some(frame) = v["frame"].as_str()
+                {
+                    let s = st.sessions.get_mut(id).unwrap();
+                    s.running = v["process"].as_str().map(String::from);
+                    s.display.images =
+                        serde_json::from_value::<(u16, i32, u32, u32)>(v["image"].clone())
+                            .ok()
+                            .into_iter()
+                            .collect();
+                    s.display.cropped = v["cropped"] == true;
+                    let mut term = vibe_agents::term::Terminal::new(
+                        v["cols"].as_u64().unwrap_or(80) as usize,
+                        v["rows"].as_u64().unwrap_or(24) as usize,
+                        st.settings.scrollback,
+                    );
+                    term.set_light_theme(app.theme.is_light());
+                    term.replay(frame.as_bytes());
+                    if let Ok(rows) = serde_json::from_value(v["history"].clone()) {
+                        term.restore_history(rows, st.settings.scrollback);
+                    }
+                    if let Ok(flags) = serde_json::from_value::<Vec<bool>>(v["wrapped"].clone()) {
+                        term.restore_wraps(&flags);
+                    }
+                    s.display.scroll = s.display.scroll.min(term.grid().history.len());
+                    s.terminal = Some(Arc::new(Mutex::new(term)));
+                }
+            }
+        }
+        for id in self.attached.difference(&keep) {
+            let _ = request("pty.detach", json!({"client":self.client,"id":id}));
+        }
+        self.attached = keep;
+        visible || st.paused.is_some()
+    }
+}
