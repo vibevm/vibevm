@@ -20,7 +20,7 @@ fn pane_replay_frames() -> Result<()> {
     for (locale, lang) in [("ru", UiLang::Ru), ("en", UiLang::En)] {
         let ru = locale == "ru";
         for tier in [Tier::T0, Tier::T3] {
-            for (w, h) in [(120, 36), (64, 24), (180, 36)] {
+            for (w, h) in [(120, 36), (64, 24), (180, 36), (200, 36)] {
                 let mut a = roster(root.as_path(), 4);
                 a.lang = lang;
                 a.theme = Theme::new(PaletteName::RosePine, tier);
@@ -44,9 +44,11 @@ fn pane_replay_frames() -> Result<()> {
                 let ids = st.order.clone();
                 for (i, id) in ids.iter().enumerate() {
                     let s = st.sessions.get_mut(id).unwrap();
+                    s.title = ["Refactor auth", "Search", "Docs", "Tests"][i].into();
+                    s.hosted = true;
                     let mut term = Terminal::new(120, 24, 1000);
-                    term.feed(format!("\x1b[38;2;120;200;255m{}\x1b[0m  {}\r\n\r\n  src/main.rs:88:5\r\n  cargo test --lib\r\n\x1b[38;2;122;220;148m  {}\x1b[0m\r\n",id.key().id,s.cwd.display(),lang.tr("21 passed, 0 failed","Пройдено: 21, ошибок: 0")).as_bytes());
-                    s.title = format!("{} / {}", id.key().id, s.cwd.display());
+                    term.feed(format!("\x1b[38;2;120;200;255m{}\x1b[0m  {}\r\n\r\n  src/main.rs:88:5\r\n  cargo test --lib\r\n\x1b[38;2;122;220;148m  {}\x1b[0m\r\n",s.title,s.cwd.display(),lang.tr("21 passed, 0 failed","Пройдено: 21, ошибок: 0")).as_bytes());
+
                     s.terminal = Some(Arc::new(Mutex::new(term)));
                     s.resumable = true;
                     if i == 0 {
@@ -54,7 +56,7 @@ fn pane_replay_frames() -> Result<()> {
                     }
                 }
                 st.place(ids[0].clone(), 1, false);
-                if w != 180 {
+                if w < 180 {
                     st.used = 231;
                     save("ceiling-90pct-status", &mut a)?;
                     let st = &mut a.roster.pult.stage;
@@ -75,6 +77,20 @@ fn pane_replay_frames() -> Result<()> {
                 if w != 120 {
                     continue;
                 }
+                for (action, name) in [
+                    ("stage.layout.choose", "view-chooser"),
+                    ("stage.pane.place", "slot-map"),
+                    ("rename", "rename-dialog"),
+                ] {
+                    a.roster.pult.stage.action(action, None);
+                    assert!(a.roster.pult.stage.dialog.is_some());
+                    save(name, &mut a)?;
+                    a.roster.pult.stage.dialog = None;
+                }
+                send_key(&mut a, KeyCode::F(10), M::NONE);
+                assert!(a.roster.pult.stage.dialog.is_some());
+                save("f10-menu", &mut a)?;
+                a.roster.pult.stage.dialog = None;
                 for (label, preset) in [("main", Preset::Main(3)), ("grid", Preset::Grid(2))] {
                     let st = &mut a.roster.pult.stage;
                     st.layout.preset(preset);
@@ -149,15 +165,16 @@ fn pane_replay_frames() -> Result<()> {
                 st.sessions.get_mut(&ids[1]).unwrap().new = true;
                 save("external-launch-badge", &mut a)?;
                 let st = &mut a.roster.pult.stage;
-                st.confirm(&ids[0], true);
-                save("hibernation-sleep-wake-confirm", &mut a)?;
+                st.confirm(&ids[1], false);
+                save("stop-confirm", &mut a)?;
                 let st = &mut a.roster.pult.stage;
                 st.dialog = None;
+                st.sessions.get_mut(&ids[1]).unwrap().new = false;
                 st.sessions.get_mut(&ids[1]).unwrap().sleeping = true;
                 st.place(ids[1].clone(), 1, false);
                 save("hibernation-sleep-wake", &mut a)?;
                 a.roster.pult.stage.dialog = None;
-                for (tab, name) in [(0, "terminal"), (3, "limits")] {
+                for (tab, name) in [(0, "terminal"), (2, "sleep"), (3, "limits")] {
                     let mut page = Page::default();
                     page.tab = tab;
                     page.resume = Tier1Agent::ALL
@@ -170,8 +187,7 @@ fn pane_replay_frames() -> Result<()> {
                 a.roster.pult.stage.page = None;
                 a.roster.pult.stage.status.clear();
                 a.roster.inbox_active = true;
-                a.roster.pult.stage.paused =
-                    Some(lang.tr("memory pressure", "нехватка памяти").into());
+                a.roster.pult.stage.paused = Some("pressure".into());
                 save("automation-paused-inbox", &mut a)?;
                 a.roster.pult.stage.paused = None;
                 save("automation-paused-inbox-resumed", &mut a)?;
@@ -283,3 +299,7 @@ fn pane_replay_frames() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[path = "pane_frames/live.rs"]
+mod live;
