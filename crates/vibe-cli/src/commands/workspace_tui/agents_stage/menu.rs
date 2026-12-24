@@ -34,6 +34,7 @@ pub enum Item {
     Cancel,
     Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
+    Pocket(usize),
     Pick(Id),
     Rail(&'static str, Target),
     Place(Id, SlotId),
@@ -148,6 +149,7 @@ impl Dialog {
                 "Copy as displayed",
                 "Копировать как на экране",
             ),
+            ("pocket", "Pocket", "Карман"),
             ("paste", "Paste", "Вставить"),
             ("quick", "Quick commands", "Быстрые команды"),
             ("context", "Copy context", "Копировать контекст"),
@@ -297,6 +299,16 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Pocket(index) => {
+                let text = self
+                    .pocket
+                    .search(None, None, "")
+                    .nth(index)
+                    .map(|f| f.text.clone());
+                if let Some(text) = text {
+                    self.captured = Some((text, true));
+                }
+            }
             Item::Batch(targets, restart) => {
                 self.requests.push_back(Request::Batch(targets, restart))
             }

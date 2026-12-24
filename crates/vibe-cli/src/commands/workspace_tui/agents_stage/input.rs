@@ -46,6 +46,9 @@ impl Stage {
             .as_ref()
             .and_then(|i| self.sessions.get(i))
             .is_some_and(|s| s.display.selection.is_some());
+        if !self.agent && self.dialog.is_none() && selected_text && self.selection_key(k) {
+            return true;
+        }
         let mut press = k;
         press.kind = KeyEventKind::Press;
         if !self.agent

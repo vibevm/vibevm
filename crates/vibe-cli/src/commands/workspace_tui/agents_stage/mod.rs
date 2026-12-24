@@ -9,6 +9,7 @@ mod bridge;
 mod clipboard;
 pub mod copy;
 mod input;
+mod karman;
 pub mod layout;
 pub mod links;
 pub mod menu;
@@ -78,6 +79,8 @@ pub enum Request {
 #[derive(Default)]
 pub struct Stage {
     pub attach_id: Option<String>,
+    pub pocket: vibe_agents::transfer::KarmanStore,
+    pub captured: Option<(String, bool)>,
     pub clipboard: Option<String>,
     pub fork: Option<(Tier1Agent, String, String)>,
     pub layout: Layout,
@@ -332,6 +335,21 @@ impl Stage {
         self.dialog = Some(Dialog::recent(ids, index, self))
     }
     pub fn status_line(&self) -> String {
+        if !self.agent
+            && self.status.is_empty()
+            && self
+                .layout
+                .current()
+                .and_then(|id| self.sessions.get(id))
+                .is_some_and(|s| s.display.selection.is_some())
+        {
+            return if self.ru {
+                "В — в Карман · Ц — цитировать · С — копировать · Shift+С — как на экране"
+            } else {
+                "D — Pocket · W — quote · C — copy · Shift+C — as displayed"
+            }
+            .into();
+        }
         let mut segments = vec![self.status.clone()];
         if let Some(msg) = self.settings.limit().notice(self.ru) {
             segments.push(msg);

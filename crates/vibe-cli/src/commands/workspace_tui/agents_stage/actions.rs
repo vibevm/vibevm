@@ -172,6 +172,23 @@ impl Stage {
                         d.add(tr("Restart", "Перезапустить"), Item::Restart(target, false));
                         self.dialog = Some(d);
                     }
+                    "pocket" => {
+                        let mut d = Dialog::new(tr("Pocket · Recent", "Карман · Недавние"));
+                        for (index, f) in self.pocket.search(None, None, "").enumerate() {
+                            let source = f.provenance.terminal_title.as_deref().unwrap_or_default();
+                            let preview: String = f
+                                .text
+                                .chars()
+                                .filter(|c| !c.is_control())
+                                .take(48)
+                                .collect();
+                            d.add(format!("{source} · {preview}"), Item::Pocket(index));
+                        }
+                        if d.rows.is_empty() {
+                            d.add(tr("Empty", "Пусто"), Item::Cancel);
+                        }
+                        self.dialog = Some(d);
+                    }
                     "pane.menu" => {
                         let mut d = Dialog::pane(s, self.ru);
                         if s.title.is_empty() {

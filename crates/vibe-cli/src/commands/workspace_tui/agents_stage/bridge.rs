@@ -77,11 +77,22 @@ impl WorkspaceApp {
         if !handled {
             return None;
         }
+        let content = &mut self.omni.search.content;
         if let Some(text) = stage.clipboard.take() {
+            stage.remember(text.clone(), false);
             stage.status = match clipboard::write(&text) {
                 Ok(route) => route.label(self.lang),
                 Err(()) => stage.clipboard_error(),
             };
+        }
+        if let Some((text, quote)) = stage.captured.take() {
+            let item = super::super::search_clip::clip(None, None, text);
+            if quote {
+                content.message = Some(item);
+            } else {
+                content.clips.insert(0, item);
+                content.clips.truncate(100);
+            }
         }
         if let Some((cli, branch, context)) = stage.fork.take()
             && let Some(i) = Tier1Agent::ALL.iter().position(|a| *a == cli)
