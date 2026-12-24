@@ -169,7 +169,16 @@ impl Host {
                 structured: false,
                 local: true,
             },
-            app.roster.pult.now_ms,
+            v["startedAt"]
+                .as_u64()
+                .filter(|s| *s > 0)
+                .and_then(|s| s.checked_mul(1000))
+                .unwrap_or_else(|| {
+                    std::time::UNIX_EPOCH
+                        .elapsed()
+                        .unwrap_or_default()
+                        .as_millis() as u64
+                }),
         );
         let mut row = engine.snapshot().rows.pop()?;
         row.attention_state = AttentionState::Working;
@@ -502,6 +511,21 @@ pub(super) fn open_link(
         );
         if app.file_edit_open() {
             app.push_return_frame(frame);
+        }
+    }
+}
+
+#[test]
+fn reopened_roster_uses_launch_time_without_a_client_clock() {
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    for (id, started) in [("recent", Some(now - 10)), ("legacy", None)] {
+        let row = json!({"id":id,"cwd":"main","provider":"sh","startedAt":started});
+        Host::register(&mut app, &row).unwrap();
+        let ms = app.roster.snapshot.rows.last().unwrap().state_started_ms;
+        assert!((now * 1000).saturating_sub(ms) < 60_000);
+        if let Some(started) = started {
+            assert_eq!(ms, started * 1000);
         }
     }
 }

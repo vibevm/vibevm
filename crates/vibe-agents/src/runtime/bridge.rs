@@ -412,7 +412,11 @@ impl Bridge {
                 _ => Err("launch_failed"),
             };
         }
-        let row = json!({"id":id,"provider":provider,"name":title,"cwd":cwd,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        let started_at = std::time::UNIX_EPOCH
+            .elapsed()
+            .unwrap_or_default()
+            .as_secs();
+        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
         self.live.insert(
             id,
             Entry {
