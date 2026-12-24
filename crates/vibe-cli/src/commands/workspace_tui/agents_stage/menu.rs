@@ -34,6 +34,7 @@ pub enum Item {
     Cancel,
     Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
+    Consent(Target, u64, &'static str),
     Pocket(usize),
     Pick(Id),
     Rail(&'static str, Target),
@@ -304,6 +305,7 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Consent(t, n, key) => self.consent_choice = Some((t, n, key)),
             Item::Pocket(index) => {
                 let text = self
                     .pocket

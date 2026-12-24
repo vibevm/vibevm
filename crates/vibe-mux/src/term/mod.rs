@@ -108,8 +108,10 @@ struct State {
     modes: Modes,
     title: String,
     events: VecDeque<Event>,
+    live_events: VecDeque<(Instant, bool, Event)>,
     notifications: VecDeque<Notification>,
     reply: Vec<u8>,
+    host: bool,
     replay: bool,
     link: Option<Arc<str>>,
     links: Vec<Arc<str>>,
@@ -137,8 +139,10 @@ impl Terminal {
                 modes: Modes::default(),
                 title: String::new(),
                 events: VecDeque::new(),
+                live_events: VecDeque::new(),
                 notifications: VecDeque::new(),
                 reply: Vec::new(),
+                host: false,
                 replay: false,
                 link: None,
                 links: Vec::new(),
@@ -187,6 +191,15 @@ impl Terminal {
     }
     pub fn alternate(&self) -> bool {
         self.state.alt
+    }
+    pub fn host_events(&mut self) -> impl Iterator<Item = (Instant, bool, Event)> + '_ {
+        self.state.live_events.drain(..)
+    }
+    pub fn feed_host(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.state.host = true;
+        let reply = self.feed(bytes);
+        self.state.host = false;
+        reply
     }
     pub fn events(&mut self) -> impl Iterator<Item = Event> + '_ {
         self.state.events.drain(..)
@@ -247,6 +260,13 @@ impl State {
     }
     fn emit(&mut self, e: Event) {
         if !self.replay {
+            if self.host && matches!(e, Event::Osc52(_) | Event::ShellMark(_)) {
+                if self.live_events.len() >= 32 {
+                    self.live_events.pop_front();
+                }
+                self.live_events.push_back((Instant::now(), self.alt, e));
+                return;
+            }
             if self.events.len() == 256 {
                 self.events.pop_front();
             }

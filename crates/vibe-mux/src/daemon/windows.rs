@@ -156,7 +156,7 @@ impl Pty {
                 let bytes = screen
                     .lock()
                     .map_err(|_| io::ErrorKind::Other)?
-                    .feed(&buf[..n]);
+                    .feed_host(&buf[..n]);
                 if !bytes.is_empty() {
                     let _ = reply.write_all(&bytes);
                 }

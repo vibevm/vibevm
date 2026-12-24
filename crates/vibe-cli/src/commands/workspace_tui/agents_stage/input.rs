@@ -57,6 +57,53 @@ impl Stage {
             }
             return true;
         }
+        if !self.agent
+            && !self.layout.rail
+            && self.dialog.is_none()
+            && let Some(id) = &id
+            && let Some((serial, _, _)) = &self.sessions[id].consent
+            && k.modifiers.is_empty()
+        {
+            match k.code {
+                K::Enter | K::Esc => {
+                    if k.kind == KeyEventKind::Press {
+                        self.consent_choice = Some((
+                            self.target(id),
+                            *serial,
+                            if k.code == K::Enter { "yes" } else { "no" },
+                        ));
+                    }
+                    return true;
+                }
+                K::Right => {
+                    let mut d = Dialog::new(if self.ru {
+                        "Буфер обмена"
+                    } else {
+                        "Clipboard"
+                    });
+                    d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+                    d.add(
+                        if self.ru {
+                            "Всегда для этого агента"
+                        } else {
+                            "Always for this provider"
+                        },
+                        Item::Consent(self.target(id), *serial, "always"),
+                    );
+                    d.add(
+                        if self.ru {
+                            "Всегда запрещать"
+                        } else {
+                            "Always deny"
+                        },
+                        Item::Consent(self.target(id), *serial, "never"),
+                    );
+                    self.dialog = Some(d);
+                    return true;
+                }
+                _ => (),
+            }
+        }
         if !self.agent && self.dialog.is_none() && self.find_key(k) {
             return true;
         }

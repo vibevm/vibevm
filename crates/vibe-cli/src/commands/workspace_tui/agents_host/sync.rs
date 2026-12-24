@@ -149,6 +149,12 @@ impl Host {
         self.saved.restore(st, &live);
         let mut keep = BTreeSet::new();
         if visible {
+            let choice = st.consent_choice.take().filter(|(target, _, _)| {
+                st.valid(target)
+                    && !st.agent
+                    && !st.layout.rail
+                    && st.layout.current() == Some(&target.0)
+            });
             for id in st.layout.view.slots.values().filter(|id| live.contains(id)) {
                 let key = &id.key().id;
                 keep.insert(key.clone());
@@ -158,6 +164,55 @@ impl Host {
                 ) && let Some(frame) = v["frame"].as_str()
                 {
                     let s = st.sessions.get_mut(id).unwrap();
+                    let selected = choice.as_ref().filter(|(target, _, _)| target.0 == *id);
+                    let method = if selected.is_some() {
+                        "pty.osc52.decide"
+                    } else {
+                        "pty.osc52.poll"
+                    };
+                    if let Ok(reply) = request(
+                        method,
+                        json!({"id":key,"cols":st.sizes.get(id).map(|r|r.width),"en":self.en,"serial":selected.map(|c|c.1),"choice":selected.map(|c|c.2),"focused":selected.is_some()}),
+                    ) {
+                        s.consent =
+                            serde_json::from_value::<(String, String)>(reply["strip"].clone())
+                                .ok()
+                                .map(|(short, full)| {
+                                    (reply["serial"].as_u64().unwrap_or_default(), short, full)
+                                });
+                        if reply["blocked"] == true {
+                            st.status =
+                                vibe_agents::runtime::osc52::blocked_notice(!self.en).into();
+                        }
+                        if let Some(text) = reply["text"].as_str() {
+                            use super::super::clipboard;
+                            use vibe_agents::transfer::{Fragment, Provenance};
+                            let source = Provenance {
+                                agent_id: Some(key.clone()),
+                                terminal_title: Some(s.title.clone()),
+                                ..Default::default()
+                            };
+                            if st.pocket.capture(Fragment::output(text, None, source)) == Ok(true) {
+                                let clips = &mut app.omni.search.content.clips;
+                                clips.insert(
+                                    0,
+                                    super::super::search_clip::clip(None, None, text.into()),
+                                );
+                                clips.truncate(100);
+                            }
+                            st.status = if reply["primary"] == true
+                                && clipboard::primary(text).is_ok()
+                            {
+                                "PRIMARY".into()
+                            } else {
+                                clipboard::write(text)
+                                    .map(|route| route.label(app.lang))
+                                    .unwrap_or_else(|_| {
+                                        vibe_agents::runtime::osc52::failure_notice(!self.en).into()
+                                    })
+                            };
+                        }
+                    }
                     s.running = v["process"].as_str().map(String::from);
                     s.display.images =
                         serde_json::from_value::<(u16, i32, u32, u32)>(v["image"].clone())

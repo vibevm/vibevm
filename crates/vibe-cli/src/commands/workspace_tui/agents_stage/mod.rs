@@ -34,6 +34,7 @@ use vibe_agents::{AgentStatusRecord, Tier1Agent, sets::SetMember as Id, term::Te
 pub struct Session {
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
+    pub consent: Option<(u64, String, String)>,
     pub hosted: bool,
     pub shell: bool,
     pub running: Option<String>,
@@ -89,6 +90,7 @@ pub struct Stage {
     pub order: Vec<Id>,
     pub agent: bool,
     pub pass_all: bool,
+    pub consent_choice: Option<(Target, u64, &'static str)>,
     pub activated: bool,
     pub requests: VecDeque<Request>,
     pub dialog: Option<Dialog>,
@@ -338,6 +340,16 @@ impl Stage {
         self.dialog = Some(Dialog::recent(ids, index, self))
     }
     pub fn status_line(&self) -> String {
+        if !self.agent
+            && !self.layout.rail
+            && let Some((_, _, full)) = self
+                .layout
+                .current()
+                .and_then(|id| self.sessions.get(id))
+                .and_then(|s| s.consent.as_ref())
+        {
+            return full.clone();
+        }
         if self.agent && self.pass_all {
             return if self.ru {
                 "Проброс · F12 — вернуть внешний"

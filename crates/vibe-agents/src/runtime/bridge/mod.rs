@@ -13,8 +13,10 @@ use std::{collections::BTreeMap, io, path::Path, sync::atomic::AtomicBool, time:
 use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
 mod dormant;
+mod signals;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
+    signals: signals::Signals,
     line_count: u64,
     row: Value,
     token: String,
@@ -24,6 +26,7 @@ struct Entry {
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
 pub struct Bridge {
+    consent: super::osc52::Settings,
     rpc: Dispatcher,
     declined: bool,
     awake: Awake,
@@ -66,6 +69,8 @@ impl Bridge {
             "pty.detach",
             "pty.image",
             "vibe.pty.label",
+            "pty.osc52.poll",
+            "pty.osc52.decide",
             "pty.search",
             "pty.links",
             "pty.send_exit_chord",
@@ -94,6 +99,7 @@ impl Bridge {
         rpc.gates.open(Phase::Accounts);
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
+            consent: Default::default(),
             rpc,
             declined: false,
             awake: Default::default(),
@@ -156,6 +162,8 @@ impl Bridge {
                 | "pty.restart"
                 | "power.reconcile"
                 | "vibe.limit.set"
+                | "pty.osc52.poll"
+                | "pty.osc52.decide"
                 | "pty.ack"
         ) && caller != Caller::Owner
         {
@@ -261,6 +269,17 @@ impl Bridge {
                 )
             }
             "pairing.admin" => Err("method_not_supported"),
+            "pty.osc52.poll" | "pty.osc52.decide" => self.signal_rpc(&r.method, p),
+            "pty.send" if caller == Caller::Owner && p["human"] == true => {
+                let before = Instant::now();
+                let response = self.rpc_pty("pty.send", p)?;
+                if response["written"].as_u64().unwrap_or(0) > 0
+                    && let Some(entry) = p["id"].as_str().and_then(|id| self.live.get_mut(id))
+                {
+                    entry.signals.human(before);
+                }
+                Ok(response)
+            }
             method => self.rpc_pty(method, p),
         }
     }

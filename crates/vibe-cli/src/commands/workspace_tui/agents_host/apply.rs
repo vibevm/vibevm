@@ -41,7 +41,7 @@ impl Host {
                     let text = String::from_utf8(chunk)?;
                     let result = request(
                         "pty.send",
-                        json!({"client":self.client,"id":id,"cols":rect.width,"rows":rect.height,"text":text}),
+                        json!({"human":true,"client":self.client,"id":id,"cols":rect.width,"rows":rect.height,"text":text}),
                     )?;
                     ensure!(result["written"] == text.len(), "Incomplete terminal write");
                 }

@@ -129,6 +129,14 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 .map(|d| format!(" L{}", d.saturating_add(1)))
                 .unwrap_or_default();
             p.line(cell, 0, format!("{marker}{slot}{depth} · {title}"), style);
+            if let Some((_, strip, _)) = &session.consent {
+                p.line(
+                    cell,
+                    0,
+                    format!("{strip:<width$}", width = cell.width as usize),
+                    iris,
+                );
+            }
             if session.sleeping {
                 p.line(
                     cell,

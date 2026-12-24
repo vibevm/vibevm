@@ -144,7 +144,7 @@ impl Pty {
                         idle = Instant::now();
                         progress = true;
                         let mut t = grid.lock().map_err(|_| io::ErrorKind::Other)?;
-                        pending.extend(t.feed(&buf[..n]));
+                        pending.extend(t.feed_host(&buf[..n]));
                         if let Some(log) = &output {
                             log.submit(super::history::Frame::Output(buf[..n].to_vec()))
                         }
