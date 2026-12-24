@@ -12,6 +12,7 @@ pub mod attention;
 pub mod hooks;
 pub mod launch_seam;
 pub mod osc7501;
+pub mod readiness;
 pub mod rules;
 
 mod service;
