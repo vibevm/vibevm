@@ -122,6 +122,9 @@ impl Bridge {
             {
                 t.set_light_theme(light);
             }
+            if interactive && t.synchronized(Instant::now()) {
+                return Ok(json!({"synchronized":true}));
+            }
             let g = t.grid();
             let lines = e.line_count.saturating_add(t.line_count());
             if interactive {
@@ -175,9 +178,25 @@ impl Bridge {
             e.announced = true;
             meta.unacknowledged = false;
         }
+        if e.row["kind"] == "agent"
+            && p["action"] == "enter"
+            && let Some(service) = &self.service
+        {
+            service
+                .update(|engine, now| crate::attention::mark_agent_opened(engine, &id.into(), now))
+                .map_err(|_| "status_busy")?;
+        }
         if method == "pty.send" {
             let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
-            return Ok(json!({"written":s.write(bytes).map_err(|_|"write_failed")?}));
+            let written = s.write(bytes).map_err(|_| "write_failed")?;
+            if written > 0
+                && (bytes == [3] || bytes == [27] && e.row["provider"] == "claude")
+                && e.row["kind"] == "agent"
+                && let Some(service) = &self.service
+            {
+                let _ = service.update(|engine, now| engine.record_cancel_intent(&id.into(), now));
+            }
+            return Ok(json!({"written":written}));
         }
         Ok(json!({"banner":e.size.banner(client,p["en"]==true)}))
     }
@@ -207,7 +226,39 @@ impl Bridge {
         }
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
+        let signals = signals::Signals::default();
         if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
+            if !shell && let Some(live) = &self.service {
+                let owner = crate::PaneOwner {
+                    id: id.as_str().into(),
+                    workspace: crate::WorkspaceRef {
+                        host: "local".into(),
+                        worktree_id: cwd.display().to_string(),
+                    },
+                    provider: crate::Tier1Agent::from_app(provider),
+                    pid: None,
+                    session_id: None,
+                    launch_token: token.clone(),
+                    structured: false,
+                    local: true,
+                };
+                if !live.update(|e, now| e.register(owner, now))? {
+                    return Err(io::ErrorKind::AlreadyExists.into());
+                }
+                #[cfg(unix)]
+                return super::spawn_agent(
+                    provider,
+                    cwd,
+                    &token,
+                    vec![],
+                    PaneContext {
+                        service: &service,
+                        pane: &id,
+                    },
+                    Default::default(),
+                    signals.exit.clone(),
+                );
+            }
             (self.launch_session)(
                 provider,
                 cwd,
@@ -220,6 +271,9 @@ impl Bridge {
             )
         }) {
             self.rpc.tokens.revoke(&token);
+            if !shell && let Some(live) = &self.service {
+                let _ = live.update(|e, now| e.exit(&id.as_str().into(), Default::default(), now));
+            }
             return match err {
                 LaunchError::Refused(Refusal::Deferred(msg)) => {
                     Ok(json!({"deferred":true,"message":msg}))
@@ -240,7 +294,7 @@ impl Bridge {
             id,
             Entry {
                 mail: Default::default(),
-                signals: Default::default(),
+                signals,
                 row: row.clone(),
                 line_count: 0,
                 token,

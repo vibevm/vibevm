@@ -209,6 +209,19 @@ impl AgentsService {
     pub fn update<T>(&self, f: impl FnOnce(&mut StatusEngine, u64) -> T) -> io::Result<T> {
         self.lock()?.transaction(|e, _, now| f(e, now))
     }
+    pub(crate) fn working(&self, id: &str) -> bool {
+        self.lock().is_ok_and(|l| {
+            l.engine
+                .get(&id.into())
+                .is_some_and(|r| !r.ended && r.attention_state == AttentionState::Working)
+        })
+    }
+    pub(crate) fn bell(&self, id: &AgentId) {
+        if let Ok(mut l) = self.lock() {
+            let context = l.contexts.get(id).copied().unwrap_or_default();
+            l.router.terminal_bell(id, context, wall());
+        }
+    }
     pub fn tick(&self) -> io::Result<()> {
         self.update(StatusEngine::tick)
     }

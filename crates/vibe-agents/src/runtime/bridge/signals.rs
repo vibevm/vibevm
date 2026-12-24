@@ -5,6 +5,9 @@ use crate::runtime::osc52::{Action as Response, Choice, Osc52Gate};
 use vibe_mux::term::Event;
 #[derive(Default)]
 pub(super) struct Signals {
+    pub(super) exit: Exit,
+    records: crate::osc7501::Records,
+    write: Option<(Instant, vibe_mux::term::Osc52Write)>,
     gate: Option<Osc52Gate>,
     arbiter: Osc133Arbiter,
     last: Option<Instant>,
@@ -16,10 +19,81 @@ impl Signals {
     }
 }
 impl Bridge {
+    pub(super) fn drain_signals(&mut self, tick: bool) {
+        for (id, entry) in &mut self.live {
+            let Some(session) = self.host.session(id) else {
+                continue;
+            };
+            let screen = session.screen();
+            let Ok(mut t) = screen.lock() else { continue };
+            let mut events: Vec<_> = t
+                .events()
+                .map(|event| (Instant::now(), false, event))
+                .collect();
+            events.extend(t.host_events());
+            drop(t);
+            let agent = id.as_str().into();
+            let signals = &mut entry.signals;
+            let mut frames = vec![];
+
+            for (at, alt, event) in events {
+                match event {
+                    Event::Osc52(w) => signals.write = Some((at, w)),
+                    Event::Bell => {
+                        if let Some(service) = &self.service {
+                            service.bell(&agent);
+                        }
+                    }
+                    Event::CustomOsc { code: 7501, body } => {
+                        frames.extend(crate::osc7501::parse(&body))
+                    }
+                    Event::ShellMark(mark) => {
+                        if mark == vibe_mux::term::ShellMark::Prompt {
+                            frames.push(crate::osc7501::Frame::Prompt);
+                        }
+                        let pane = Pane {
+                            pty: id,
+                            incarnation: 1,
+                            alt_screen: alt,
+                            needs_probe: true,
+                        };
+                        let mut decision = signals.arbiter.observe(pane, 1, Lane::Authority, mark);
+                        if let Decision::Check(probe) = decision {
+                            let fg = match session.foreground() {
+                                Ok(None) if entry.row["kind"] == "shell" => Foreground::Shell,
+                                Ok(Some(_)) => Foreground::Program,
+                                _ => Foreground::Unknown,
+                            };
+                            decision = signals.arbiter.resolve(pane, probe, fg);
+                        }
+                        if let Decision::Commit(code) = decision {
+                            entry.row["lastExit"] = json!(code);
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            if entry.row["kind"] == "agent"
+                && (!frames.is_empty() || tick && !signals.records.is_empty())
+                && let Some(service) = &self.service
+            {
+                let _ = service.update(|engine, now| {
+                    for frame in frames {
+                        signals
+                            .records
+                            .apply(frame, now, engine, &agent, &entry.token);
+                    }
+                    if tick {
+                        signals.records.tick(now, engine, &agent, &entry.token);
+                    }
+                });
+            }
+        }
+    }
     pub(super) fn signal_rpc(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
         let id = p["id"].as_str().ok_or("invalid_argument")?;
         let entry = self.live.get_mut(id).ok_or("pty_missing")?;
-        let session = self.host.session(id).ok_or("pty_missing")?;
+
         use crate::runtime::osc52::Policy;
         self.consent.policy = match p["policy"].as_u64() {
             Some(1) => Policy::Allow,
@@ -35,12 +109,6 @@ impl Bridge {
                 cfg!(target_os = "linux"),
             )
         });
-        let events: Vec<_> = session
-            .screen()
-            .lock()
-            .map_err(|_| "vibe_daemon_offline")?
-            .host_events()
-            .collect();
         let now = Instant::now();
         static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         let epoch = *START.get_or_init(|| now);
@@ -51,33 +119,7 @@ impl Bridge {
                 86400000u64.saturating_sub(epoch.duration_since(at).as_millis() as u64)
             }
         };
-        let mut write = None;
-        for (at, alt, event) in events {
-            match event {
-                Event::Osc52(w) => write = Some((at, w)),
-                Event::ShellMark(mark) => {
-                    let pane = Pane {
-                        pty: id,
-                        incarnation: 1,
-                        alt_screen: alt,
-                        needs_probe: true,
-                    };
-                    let mut decision = signals.arbiter.observe(pane, 1, Lane::Authority, mark);
-                    if let Decision::Check(probe) = decision {
-                        let fg = match session.foreground() {
-                            Ok(None) if entry.row["kind"] == "shell" => Foreground::Shell,
-                            Ok(Some(_)) => Foreground::Program,
-                            _ => Foreground::Unknown,
-                        };
-                        decision = signals.arbiter.resolve(pane, probe, fg);
-                    }
-                    if let Decision::Commit(code) = decision {
-                        entry.row["lastExit"] = json!(code);
-                    }
-                }
-                _ => (),
-            }
-        }
+        let write = signals.write.take();
         let mut result = Response::Silent;
         let mut denied = false;
         let mut allowed = false;
@@ -119,9 +161,113 @@ impl Bridge {
         );
         let mut reply = json!({"allowedProvider":allowed,"denied":denied,"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
         if let Response::Capture(a) = result {
+            if a.text.len() > 64 * 1024 {
+                self.transfers
+                    .pocket
+                    .capture(crate::transfer::Fragment::output(
+                        &a.text,
+                        None,
+                        Default::default(),
+                    ))
+                    .map_err(|_| "capture_failed")?;
+                reply["pocket"] = json!(true);
+                return Ok(reply);
+            }
             reply["text"] = json!(a.text);
             reply["primary"] = json!(a.primary);
         }
         Ok(reply)
     }
+}
+
+pub(super) type Exit = std::sync::Arc<std::sync::OnceLock<Option<i32>>>;
+impl Signals {
+    pub(super) fn exit_code(&self) -> Option<i32> {
+        self.exit.get().copied().flatten()
+    }
+}
+#[cfg(unix)]
+pub(super) struct Tracked(pub(super) crate::daemon::unix::Pty, pub(super) Exit);
+#[cfg(unix)]
+impl Session for Tracked {
+    fn exited(&mut self) -> io::Result<bool> {
+        if !self.0.exited()? {
+            return Ok(false);
+        }
+        let _ = self.1.set(self.0.wait().ok().and_then(|s| s.code()));
+        Ok(true)
+    }
+    fn foreground(&self) -> io::Result<Option<String>> {
+        self.0.foreground()
+    }
+    fn echo_enabled(&self) -> io::Result<Option<bool>> {
+        self.0.echo_enabled()
+    }
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.write(data)
+    }
+    fn resize(&mut self, c: u16, r: u16) -> io::Result<()> {
+        self.0.resize(c, r)
+    }
+    fn screen(&self) -> std::sync::Arc<std::sync::Mutex<crate::term::Terminal>> {
+        self.0.screen()
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn awake_requires_working_agent() {
+    use crate::runtime::lifecycle::Assertion;
+    struct Lease;
+    impl Assertion for Lease {
+        fn held(&mut self) -> bool {
+            true
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = Bridge::new_with_state(tmp.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
+    let row = b
+        .launch(&json!({"provider":"shell","cwd":tmp.path()}))
+        .unwrap();
+    let id = row["id"].as_str().unwrap();
+    b.power.mode = Mode::WhileWorking;
+    b.awake
+        .reconcile(&b.power, b.working(), |_| panic!())
+        .unwrap();
+    let entry = b.live.get_mut(id).unwrap();
+    entry.row["kind"] = json!("agent");
+    b.service
+        .as_ref()
+        .unwrap()
+        .update(|e, t| {
+            e.register(
+                crate::PaneOwner {
+                    id: id.into(),
+                    workspace: crate::WorkspaceRef {
+                        host: "local".into(),
+                        worktree_id: "test".into(),
+                    },
+                    provider: Some(crate::Tier1Agent::Claude),
+                    pid: None,
+                    session_id: None,
+                    launch_token: entry.token.clone(),
+                    structured: false,
+                    local: true,
+                },
+                t,
+            )
+        })
+        .unwrap();
+    b.host
+        .session(id)
+        .unwrap()
+        .screen()
+        .lock()
+        .unwrap()
+        .feed(b"\x1b]7501;state=working\x07");
+    b.drain_signals(false);
+    b.awake
+        .reconcile(&b.power, b.working(), |_| Ok(Box::new(Lease)))
+        .unwrap();
+    assert!(b.awake.badge(true).is_some());
 }

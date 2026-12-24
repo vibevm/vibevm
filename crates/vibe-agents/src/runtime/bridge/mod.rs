@@ -29,6 +29,8 @@ struct Entry {
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
 pub struct Bridge {
+    service: Option<crate::AgentsService>,
+    ticked: Instant,
     pub(super) receipts: Option<std::path::PathBuf>,
     transfers: transfers::Transfers,
     consent: super::osc52::Settings,
@@ -44,6 +46,13 @@ pub struct Bridge {
     pub(super) stopping: bool,
 }
 impl Bridge {
+    pub fn new_with_state(dir: &Path, owner: &str, limit: Limit) -> io::Result<Self> {
+        let mut b = Self::new(owner, limit)?;
+        let mut service = crate::AgentsService::held(dir.into(), [])?;
+        service.open()?;
+        b.service = Some(service);
+        Ok(b)
+    }
     pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
         if let Some(msg) = limit.configuration_warning() {
             eprintln!("{msg}");
@@ -120,6 +129,8 @@ impl Bridge {
         rpc.gates.open(Phase::Accounts);
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
+            service: None,
+            ticked: Instant::now(),
             receipts: None,
             transfers: Default::default(),
             consent: Default::default(),
@@ -136,11 +147,36 @@ impl Bridge {
         })
     }
     pub fn reap(&mut self) {
+        let tick = self.ticked.elapsed().as_secs() >= 1;
+        if tick {
+            self.ticked = Instant::now();
+        }
+        self.drain_signals(tick);
         self.host.reap();
         self.live.retain(|id, item| {
             if self.host.session(id).is_some() {
                 true
             } else {
+                if item.row["kind"] == "agent"
+                    && let Some(service) = &self.service
+                {
+                    let code = item.signals.exit_code();
+                    if service
+                        .update(|e, now| {
+                            e.exit(
+                                &id.as_str().into(),
+                                crate::status::ExitContext {
+                                    code,
+                                    ..Default::default()
+                                },
+                                now,
+                            )
+                        })
+                        .is_err()
+                    {
+                        return true;
+                    }
+                }
                 item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);
                 if self.finished.len() >= 256 {
@@ -152,12 +188,25 @@ impl Bridge {
                 false
             }
         });
+        if tick && let Some(service) = &self.service {
+            if let Err(e) = service.tick() {
+                eprintln!("agent tick: {e}");
+            }
+            let _ = service.deliveries();
+        }
         self.update_power();
+    }
+    fn working(&self) -> bool {
+        self.service.as_ref().is_some_and(|s| {
+            self.live
+                .iter()
+                .any(|(id, e)| e.row["kind"] == "agent" && s.working(id))
+        })
     }
     fn update_power(&mut self) {
         let _ = self
             .awake
-            .reconcile(&self.power, !self.live.is_empty(), super::power::acquire);
+            .reconcile(&self.power, self.working(), super::power::acquire);
     }
     pub fn dispatch(&mut self, r: Request) -> Value {
         let result = self.handle(&r);
@@ -331,6 +380,25 @@ fn spawn(
     args: Vec<String>,
     context: PaneContext,
 ) -> io::Result<Box<dyn Session>> {
+    spawn_agent(
+        provider,
+        cwd,
+        token,
+        args,
+        context,
+        Default::default(),
+        Default::default(),
+    )
+}
+fn spawn_agent(
+    provider: &str,
+    cwd: &Path,
+    token: &str,
+    args: Vec<String>,
+    context: PaneContext,
+    mut env: BTreeMap<String, String>,
+    exit: signals::Exit,
+) -> io::Result<Box<dyn Session>> {
     let name = if provider == "shell" {
         if cfg!(windows) { "cmd" } else { "sh" }
     } else {
@@ -367,10 +435,15 @@ fn spawn(
             "http_proxy",
             "no_proxy",
         ];
+        if crate::Tier1Agent::from_app(provider).is_some() {
+            env.insert("VIBE_PANE_KEY".into(), context.pane.into());
+            env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());
+        }
+        env.extend(context.environment());
         let spec = LaunchSpec {
             program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
             args,
-            env: context.environment(),
+            env,
             policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
             cwd: cwd.into(),
             launch_token: token.into(),
@@ -382,15 +455,16 @@ fn spawn(
                 encoding: "utf-8".into(),
             },
         };
-        Ok(Box::new(
+        Ok(Box::new(signals::Tracked(
             TerminalExecutor { scrollback: 2000 }
                 .open(spec)
                 .map_err(io::Error::other)?,
-        ))
+            exit,
+        )))
     }
     #[cfg(windows)]
     {
-        let _ = token;
+        let _ = (token, &mut env, exit);
         let mut line = format!("\"{}\"", exe.display());
         for arg in args {
             if arg.contains('"') || arg.ends_with('\\') {

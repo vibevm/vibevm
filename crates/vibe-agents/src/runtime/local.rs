@@ -109,7 +109,8 @@ pub fn serve(root: &Path, socket: Option<&Path>) -> io::Result<()> {
         endpoint: socket.unwrap_or(&listener.endpoint).into(),
         token: nonce()?,
     };
-    let bridge = std::sync::Arc::new(std::sync::Mutex::new(Bridge::new(
+    let bridge = std::sync::Arc::new(std::sync::Mutex::new(Bridge::new_with_state(
+        root.parent().ok_or(io::ErrorKind::InvalidInput)?,
         &d.token,
         Limit::environment()?,
     )?));
