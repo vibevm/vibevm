@@ -104,7 +104,6 @@ impl Stage {
                 let id = selected.unwrap();
                 for (name, en, ru) in [
                     ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
-                    ("agents.sleep", "Sleep worktree…", "Усыпить дерево…"),
                     ("agents.stop", "Stop…", "Остановить…"),
                 ] {
                     d.add(

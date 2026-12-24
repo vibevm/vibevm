@@ -149,6 +149,8 @@ impl Bridge {
                 token,
                 size: Default::default(),
                 announced: true,
+                automated: false,
+                pastes: Default::default(),
                 line_count: saved.line_count,
             },
         );
@@ -199,6 +201,12 @@ fn only_manual_wake() {
         json!({"provider":"codex","cwd":std::env::current_dir().unwrap()}),
     )["result"]["id"]
         .clone();
+    for _ in 0..2 {
+        assert!(
+            call("terminal.list", "owner", json!({"roster":true}))["result"][0]["badge"]
+                .is_string()
+        );
+    }
     let p = json!({"id":id,"completed":true,"verifiedLocator":"exact"});
     assert_eq!(
         call("terminal.park", "other", p.clone())["error"]["code"],
@@ -236,5 +244,36 @@ fn only_manual_wake() {
     assert_eq!(
         call("terminal.attach", "owner", json!({"id":id}))["result"]["lineCount"],
         3
+    );
+    let path = call(
+        "terminal.paste",
+        "owner",
+        json!({"id":id,"data":"iVBORw0KGgo=","last":true}),
+    )["result"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call("terminal.detach", "owner", json!({"id":id,"client":"ui"}));
+    assert!(Path::new(&path).exists());
+    call(
+        "terminal.stop",
+        "owner",
+        json!({"ids":[id],"confirmed":true}),
+    );
+    assert!(!Path::new(&path).exists());
+    let next = call(
+        "terminal.restart",
+        "owner",
+        json!({"id":id,"confirmed":true}),
+    )["result"]["id"]
+        .clone();
+    assert!(next.is_string() && id != next);
+    assert!(
+        call(
+            "terminal.restart",
+            "owner",
+            json!({"id":next,"confirmed":true})
+        )["result"]["id"]
+            .is_string()
     );
 }

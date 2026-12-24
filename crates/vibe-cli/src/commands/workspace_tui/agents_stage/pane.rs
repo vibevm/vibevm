@@ -156,10 +156,12 @@ impl Display {
         }
         for &(x, y, w, h) in &self.images {
             if x < r.width && y < r.height {
-                let label = if ascii {
+                let label = if ru && ascii {
+                    format!("[изображение {w}x{h} - открыть]")
+                } else if ascii {
                     format!("[image {w}x{h} - open]")
                 } else if ru {
-                    format!("[изображение {w}×{h} · открыть]")
+                    format!("[изображение {w}x{h} · открыть]")
                 } else {
                     format!("[image {w}×{h} · open]")
                 };

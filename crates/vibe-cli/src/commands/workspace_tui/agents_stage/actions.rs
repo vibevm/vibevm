@@ -3,7 +3,7 @@ use super::*;
 impl Stage {
     pub fn copy_text(&mut self, text: String) {
         if text.len() > copy::MAX {
-            self.status = "text-too-large".into()
+            self.status = super::sentence("text-too-large", self.ru)
         } else if !text.is_empty() {
             self.clipboard = Some(text)
         }
@@ -230,7 +230,7 @@ impl Stage {
                                     ) {
                                         self.copy_text(text)
                                     } else {
-                                        self.status = "text-too-large".into()
+                                        self.status = super::sentence("text-too-large", self.ru)
                                     }
                                 }
                             }

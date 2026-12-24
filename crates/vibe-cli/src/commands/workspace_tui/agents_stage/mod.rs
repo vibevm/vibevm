@@ -93,7 +93,7 @@ pub struct Stage {
     pub used: usize,
     pub settings_resume: Vec<String>,
     pub last_selection: String,
-    pub files: Vec<tempfile::NamedTempFile>,
+
     pub sizes: BTreeMap<Id, Rect>,
     pub ru: bool,
 }
@@ -235,7 +235,7 @@ impl Stage {
         let Ok(t) = t.lock() else { return };
         match copy::paste(&t, s, forced) {
             Ok(bytes) => self.write(&id, bytes),
-            Err(e) => self.status = e.into(),
+            Err(e) => self.status = sentence(e, self.ru),
         }
     }
     pub fn image(&mut self, target: &Target, png: &[u8], wsl: bool) -> std::io::Result<()> {
@@ -246,8 +246,24 @@ impl Stage {
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        let (f, path) = copy::image(png, wsl)?;
-        self.files.push(f);
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use serde_json::{Value, json};
+        if png.len() > copy::MAX {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let mut upload = Value::Null;
+        let mut chunks = png.chunks(384 * 1024).peekable();
+        let mut reply = Value::Null;
+        while let Some(bytes) = chunks.next() {
+            reply=crate::commands::agents::runtime::request("terminal.paste",json!({"id":target.0.key().id,"data":STANDARD.encode(bytes),"upload":upload,"last":chunks.peek().is_none()})).map_err(std::io::Error::other)?;
+            upload = reply["upload"].clone();
+        }
+        let path = copy::quote(
+            reply["path"]
+                .as_str()
+                .ok_or(std::io::ErrorKind::InvalidData)?,
+            wsl,
+        )?;
         self.paste(&path, true);
         Ok(())
     }
@@ -284,6 +300,16 @@ impl Stage {
             })
         }
         if let Some(reason) = &self.paused {
+            let reason = match (reason.as_str(), self.ru) {
+                ("pressure" | "low_memory" | "нехватка памяти", true) => {
+                    "не хватает памяти"
+                }
+                ("pressure" | "low_memory" | "low memory", false) => "low memory",
+                ("unclean" | "unclean_shutdown", true) => "аварийное завершение работы",
+                ("unclean" | "unclean_shutdown", false) => "unexpected shutdown",
+                (_, true) => "нужна проверка",
+                (_, false) => "review required",
+            };
             segments.push(if self.ru {
                 format!("Автоматика на паузе: {reason} · Продолжить")
             } else {
@@ -298,3 +324,42 @@ impl Stage {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn sentence(error: &str, ru: bool) -> String {
+    let (r, e) = match error {
+        "text-too-large" => (
+            "Текст слишком большой для буфера обмена.",
+            "The text is too large for the clipboard.",
+        ),
+        "source-host-mismatch" => (
+            "Изображение можно вставить только на этом компьютере.",
+            "You can only paste an image on this computer.",
+        ),
+        "image_unavailable" => ("Изображение недоступно.", "The image is unavailable."),
+        "launch_failed" => (
+            "Не удалось запустить терминал.",
+            "The terminal could not start.",
+        ),
+        "terminal_not_found" | "Terminal unavailable" => (
+            "Терминал больше не доступен.",
+            "The terminal is no longer available.",
+        ),
+        "Invalid URL" => (
+            "Не удалось открыть ссылку: неверный адрес.",
+            "The link has an invalid address.",
+        ),
+        "Session changed" => (
+            "Сеанс изменился, выберите его заново.",
+            "The session changed; select it again.",
+        ),
+        "command_running" => (
+            "В терминале выполняется команда.",
+            "A command is running in the terminal.",
+        ),
+        _ => (
+            "Не удалось выполнить действие. Проверьте соединение и повторите попытку.",
+            "The action failed; check the connection and try again.",
+        ),
+    };
+    if ru { r } else { e }.into()
+}

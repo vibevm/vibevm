@@ -22,7 +22,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "agents.recent","Recent agents","Недавние агенты","Ctrl+Tab",Safe;
     "agents.interrupt","Interrupt","Прервать","F8",Safe;
     "agents.stop","Stop…","Остановить…","",Safe;
-    "agents.sleep","Sleep worktree…","Усыпить дерево…","",Safe;
     "pane.copy.clean","Copy","Копировать","c,Ctrl+C",Safe;
     "pane.copy.screen","Copy as displayed","Копировать как на экране","Shift+C",Safe;
     "pane.menu","Pane menu","Меню панели","",Safe;

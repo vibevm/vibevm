@@ -77,7 +77,12 @@ impl Ownership {
 }
 /// A preview never holds a session or an input channel.
 pub fn crop(grid: &Grid, size: Size) -> String {
-    grid.rows
+    let end = grid
+        .rows
+        .iter()
+        .rposition(|r| r.cells.iter().any(|c| !c.text.trim().is_empty()))
+        .map_or(0, |i| i + 1);
+    grid.rows[end.saturating_sub(size.1.into())..end]
         .iter()
         .take(size.1.into())
         .map(|r| {
@@ -113,4 +118,13 @@ fn transfers() {
     assert!(s.banner("a", false).unwrap().contains("вернуть"));
     assert_eq!(s.detach("b"), Some(a));
     assert_eq!(s.detach("a"), None);
+}
+
+#[test]
+fn latest_rows() {
+    let mut t = crate::term::Terminal::new(20, 50, 100);
+    for i in 0..45 {
+        t.feed(format!("row {i}\r\n").as_bytes());
+    }
+    assert_eq!(crop(t.grid(), Size(20, 2)), "row 43\nrow 44");
 }

@@ -147,11 +147,14 @@ fn preferences() {
     let mut page = settings::Page::default();
     page.key(K::Tab, &mut s);
     page.key(K::Right, &mut s);
-    assert_eq!(s.sleep, 30);
+    assert_eq!(s.sleep, 0);
+    assert_ne!(page.tab, 1);
     let mut stage = Stage::default();
     stage.used = 231;
     stage.paused = Some("pressure".into());
-    assert!(stage.status_line().contains("pressure"))
+    assert!(stage.status_line().contains("low memory"));
+    stage.ru = true;
+    assert!(stage.status_line().contains("не хватает памяти"));
 }
 #[test]
 fn recent_release_and_rail_stop() {

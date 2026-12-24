@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use std::io::{self, Write};
+use std::io;
 use vibe_agents::term::{Grid, Terminal};
 pub const MAX: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug)]
@@ -82,16 +82,6 @@ pub fn paste(t: &Terminal, s: &str, forced: bool) -> Result<Vec<Vec<u8>>, &'stat
         rest = &rest[n..]
     }
     Ok(chunks)
-}
-pub fn image(bytes: &[u8], wsl: bool) -> io::Result<(tempfile::NamedTempFile, String)> {
-    if bytes.len() > MAX || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let mut f = tempfile::Builder::new().suffix(".png").tempfile()?;
-    f.write_all(bytes)?;
-    f.flush()?;
-    let path = quote(f.path().to_str().ok_or(io::ErrorKind::InvalidData)?, wsl)?;
-    Ok((f, path))
 }
 pub fn quote(s: &str, wsl: bool) -> io::Result<String> {
     if s.chars().any(char::is_control) {

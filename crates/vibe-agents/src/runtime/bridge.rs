@@ -16,15 +16,21 @@ pub(super) fn nonce() -> io::Result<String> {
     Ok(b.iter().map(|v| format!("{v:02x}")).collect())
 }
 mod dormant;
+use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
     line_count: u64,
     row: Value,
     token: String,
     size: Ownership,
     announced: bool,
+    automated: bool,
+    pastes: super::images::Pastes,
 }
 pub struct Bridge {
     rpc: Dispatcher,
+    awake: Awake,
+    power: Power,
+    finished: BTreeMap<String, Value>,
     host: Daemon,
     live: BTreeMap<String, Entry>,
     sleeping: BTreeMap<String, dormant::Saved>,
@@ -33,6 +39,9 @@ pub struct Bridge {
 }
 impl Bridge {
     pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
+        if let Some(msg) = limit.configuration_warning() {
+            eprintln!("{msg}");
+        }
         let mut rpc = Dispatcher::default();
         rpc.runtime_id = nonce()?;
         rpc.source_id = Some("local".into());
@@ -45,6 +54,9 @@ impl Bridge {
             "daemon.handover",
             "automation.resume",
             "terminal.create",
+            "terminal.paste",
+            "terminal.restart",
+            "power.reconcile",
             "terminal.park",
             "terminal.wake",
             "terminal.list",
@@ -60,7 +72,9 @@ impl Bridge {
         ] {
             let scope = match name {
                 "pairing.admin" => Scope::PairingAdmin,
-                "terminal.image" => Scope::HostAdmin,
+                "terminal.paste" | "terminal.restart" | "power.reconcile" | "terminal.image" => {
+                    Scope::HostAdmin
+                }
                 "daemon.stop" | "daemon.handover" | "automation.resume" => Scope::HostAdmin,
                 _ => Scope::Workspace,
             };
@@ -79,6 +93,9 @@ impl Bridge {
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
             rpc,
+            awake: Default::default(),
+            power: Default::default(),
+            finished: Default::default(),
             host: Daemon::new(Instant::now(), limit),
             live: BTreeMap::new(),
             sleeping: BTreeMap::new(),
@@ -93,12 +110,25 @@ impl Bridge {
                 true
             } else {
                 self.rpc.tokens.revoke(&item.token);
+                if self.finished.len() >= 256 {
+                    self.finished.pop_first();
+                }
+                let mut row = item.row.clone();
+                row["automated"] = json!(item.automated);
+                self.finished.insert(id.clone(), row);
                 false
             }
-        })
+        });
+        self.update_power();
+    }
+    fn update_power(&mut self) {
+        let _ = self
+            .awake
+            .reconcile(&self.power, !self.live.is_empty(), super::power::acquire);
     }
     pub fn dispatch(&mut self, r: Request) -> Value {
         let result = self.handle(&r);
+        self.update_power();
         let mut response = reply(&r.id, &self.rpc.runtime_id, result, false);
         if response["error"]["code"] == "sleeping" && r.params["en"] != true {
             response["error"]["message"] = json!("спит");
@@ -123,6 +153,16 @@ impl Bridge {
         let n = self.live.len();
         let limit = self.host.admission.limit;
         match r.method.as_str() {
+            "power.reconcile" => {
+                self.power.mode = match p["mode"].as_u64() {
+                    Some(1) => Mode::WhileWorking,
+                    Some(2) => Mode::Always,
+                    _ => Mode::Off,
+                };
+                self.power.prevent_display_sleep = p["display"] == true;
+                self.update_power();
+                Ok(json!({"badge":self.awake.badge(p["en"]==true)}))
+            }
             "daemon.status" => Ok(
                 json!({"running":true,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
             ),
@@ -147,7 +187,6 @@ impl Bridge {
                         } else {
                             "запущен вне vibevm"
                         });
-                        e.announced = true
                     }
                     rows.push(row)
                 }
@@ -196,6 +235,22 @@ impl Bridge {
             "pairing.admin" => Err("method_not_supported"),
             method => {
                 let id = p["id"].as_str().ok_or("invalid_argument")?;
+                if method == "terminal.restart" {
+                    if p["confirmed"] != true {
+                        return Err("confirmation_required");
+                    }
+                    if self.live.contains_key(id) {
+                        self.host.close(id, true).map_err(|_| "stop_failed")?;
+                        self.reap();
+                    }
+                    let mut spec = self.finished.get(id).cloned().ok_or("terminal_not_found")?;
+                    spec["client"] = p["client"].clone();
+                    let row = self.launch(&spec)?;
+                    if row["id"].is_string() {
+                        self.finished.remove(id);
+                    }
+                    return Ok(row);
+                }
                 if method == "terminal.park" {
                     return self.park(id, p);
                 }
@@ -207,6 +262,9 @@ impl Bridge {
                 }
                 let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
                 let s = self.host.session(id).ok_or("terminal_not_found")?;
+                if method == "terminal.paste" {
+                    return e.pastes.upload(p).map_err(|_| "image_unavailable");
+                }
                 if method == "terminal.image" {
                     let (x, y): (u16, u16) = serde_json::from_value(json!([p["x"], p["y"]]))
                         .map_err(|_| "invalid_argument")?;
@@ -242,6 +300,7 @@ impl Bridge {
                     let lines = e.line_count.saturating_add(t.line_count());
                     if interactive {
                         let client = p["client"].as_str().ok_or("invalid_argument")?;
+                        e.announced = true;
                         return Ok(
                             json!({"lineCount":lines,"image":t.image(),"frame":t.frame(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
                         );
@@ -282,6 +341,9 @@ impl Bridge {
                     s.resize(w, h).map_err(|_| "resize_failed")?
                 }
                 e.size = next;
+                if method == "terminal.write" || p["action"] == "place" {
+                    e.announced = true;
+                }
                 if method == "terminal.write" {
                     let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
                     return Ok(json!({"written":s.write(bytes).map_err(|_|"write_failed")?}));
@@ -337,6 +399,8 @@ impl Bridge {
                 line_count: 0,
                 token,
                 size: Ownership::default(),
+                automated: p["automated"] == true,
+                pastes: Default::default(),
                 announced: !p["client"].is_null(),
             },
         );

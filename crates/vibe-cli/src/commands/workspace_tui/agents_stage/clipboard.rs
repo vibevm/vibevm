@@ -83,13 +83,13 @@ impl Stage {
         }
         if let Ok(image) = c.get_image() {
             if self.sessions[&id].local {
-                if let Err(err) = png(image.width, image.height, &image.bytes)
+                if let Err(_err) = png(image.width, image.height, &image.bytes)
                     .and_then(|bytes| self.image(&target, &bytes, self.sessions[&id].wsl))
                 {
-                    self.status = err.to_string()
+                    self.status = super::sentence("image_unavailable", self.ru)
                 }
             } else {
-                self.status = "source-host-mismatch".into()
+                self.status = super::sentence("source-host-mismatch", self.ru)
             }
         } else {
             self.status = self.clipboard_error()

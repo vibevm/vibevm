@@ -21,7 +21,6 @@ stage.redo Ctrl+Y
 agents.recent Ctrl+Tab
 agents.interrupt F8
 agents.stop unbound
-agents.sleep unbound
 pane.copy.clean c,Ctrl+C
 pane.copy.screen Shift+C
 pane.menu unbound

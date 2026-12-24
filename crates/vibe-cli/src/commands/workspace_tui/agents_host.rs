@@ -22,7 +22,7 @@ use std::{
 };
 use vibe_agents::{
     AttentionState, PaneOwner, StatusEngine, Tier1Agent, WorkspaceRef,
-    runtime::{lifecycle::*, power},
+    runtime::lifecycle::*,
     sets::SetMember as Id,
     state_api::store::{Error, Profile},
 };
@@ -32,7 +32,7 @@ pub(super) struct Host {
     client: String,
     en: bool,
     attached: BTreeSet<String>,
-    awake: Awake,
+
     prefs: preferences::Preferences,
 }
 impl Host {
@@ -122,7 +122,7 @@ impl Host {
             client: format!("local-{}", std::process::id()),
             en,
             attached: Default::default(),
-            awake: Default::default(),
+
             prefs: preferences::Preferences::open(app)?,
         }))
     }
@@ -211,17 +211,13 @@ impl Host {
             st.notices.push(msg.into());
         }
         let settings = &st.settings;
-        let p = Power {
-            mode: match settings.awake {
-                1 => Mode::WhileWorking,
-                2 => Mode::Always,
-                _ => Mode::Off,
-            },
-            prevent_display_sleep: settings.screen,
-            team_block: false,
-        };
-        let _ = self.awake.reconcile(&p, st.used > 0, power::acquire);
-        if let Some(b) = self.awake.badge(self.en) {
+        if !cfg!(windows)
+            && let Ok(v) = request(
+                "power.reconcile",
+                json!({"mode":settings.awake,"display":settings.screen,"en":self.en}),
+            )
+            && let Some(b) = v["badge"].as_str()
+        {
             st.notices.push(b.into());
         }
         let Ok(Value::Array(rows)) =
@@ -281,7 +277,8 @@ impl Host {
         while let Some(r) = app.roster.pult.stage.requests.pop_front() {
             changed = true;
             if let Err(e) = self.apply(app, r) {
-                app.roster.pult.stage.status = e.to_string();
+                app.roster.pult.stage.status =
+                    super::agents_stage::sentence(&e.to_string(), !self.en);
             }
         }
         changed
@@ -418,7 +415,26 @@ impl Host {
                 st.sessions.get_mut(&t.0).unwrap().sleeping = false;
                 st.place(t.0, st.layout.view.focus, true);
             }
-            Request::Sleep(_) | Request::Restart(..) => {
+            Request::Restart(t, resume) => {
+                ensure!(
+                    !resume
+                        && st.target(&t.0) == t
+                        && st.sessions.get(&t.0).is_some_and(|s| s.hosted && s.local),
+                    "Session changed"
+                );
+                let slot = st.layout.view.focus;
+                let row = request(
+                    "terminal.restart",
+                    json!({"id":t.0.key().id,"confirmed":true,"client":self.client}),
+                )?;
+                ensure!(row["id"].is_string(), "launch_failed");
+                if let Some(id) = Self::register(app, &row) {
+                    let st = &mut app.roster.pult.stage;
+                    st.sync(&app.roster.snapshot.rows);
+                    st.place(id, slot, false);
+                }
+            }
+            Request::Sleep(_) => {
                 anyhow::bail!("Verified resume locator unavailable")
             }
             Request::OpenImage(t, x, y) => {

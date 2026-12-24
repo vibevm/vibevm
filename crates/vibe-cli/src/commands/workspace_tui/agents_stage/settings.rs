@@ -89,9 +89,9 @@ impl Settings {
     }
     pub fn limit(&self) -> Limit {
         let mut l = Limit::environment().unwrap_or(Limit {
-            count: 0,
-            source: vibe_agents::daemon::admission::LIMIT_ENV,
-            editable: false,
+            count: 256,
+            source: "default",
+            editable: true,
         });
         if l.editable {
             l.count = self.limit
@@ -120,11 +120,6 @@ impl Page {
         let mut rows = match self.tab {
             0 => vec![
                 format!("Оболочка: {}", s.shell),
-                format!("Аргументы оболочки: {}", s.args),
-                format!(
-                    "История команд отдельно для каждого дерева: {}",
-                    on(s.history)
-                ),
                 format!("Прокрутка: {} · 5k / 10k / 25k / 50k / своё", s.scrollback),
                 format!("Скорость прокрутки: {}", s.speed),
                 format!(
@@ -145,7 +140,6 @@ impl Page {
                 format!("Убирать общий отступ: {}", on(s.trim)),
                 format!("ПКМ вставляет: {}", on(s.right)),
                 format!("Фокус за мышью: {}", on(s.follow)),
-                format!("Разделители слов: {}", s.separators),
                 format!(
                     "Открывать ссылки: {}",
                     if s.plain_links {
@@ -165,19 +159,8 @@ impl Page {
                 #[cfg(windows)]
                 format!("Версия PowerShell: {}", s.powershell),
             ],
-            1 => vec![
-                format!(
-                    "Усыплять завершённых агентов: {}",
-                    match s.sleep {
-                        0 => "нет".into(),
-                        60 => "через 1 ч".into(),
-                        240 => "через 4 ч".into(),
-                        n => format!("через {n} мин"),
-                    }
-                ),
-                "← → нет · через 30 мин · через 1 ч · через 4 ч · Enter — своё".into(),
-                format!("Поддерживают продолжение: {}", self.resume.join(", ")),
-            ],
+            1 => vec![],
+            2 if cfg!(windows) => vec![],
             2 => vec![
                 format!(
                     "Не давать компьютеру уснуть: {}",
@@ -222,8 +205,6 @@ impl Page {
         let labels: &[&str] = match self.tab {
             0 => &[
                 "Shell",
-                "Shell arguments",
-                "Separate history per worktree",
                 "Scrollback",
                 "Scroll speed",
                 "Default cursor",
@@ -234,7 +215,6 @@ impl Page {
                 "Trim common gutter",
                 "Right click pastes",
                 "Focus follows mouse",
-                "Word separators",
                 "Open links",
                 "Confirm before stopping a busy shell",
                 if cfg!(windows) {
@@ -301,12 +281,9 @@ impl Page {
                     let num = text.parse::<usize>().ok();
                     match (self.tab, self.row) {
                         (0, 0) => s.shell = text.clone(),
-                        (0, 1) => s.args = text.clone(),
-                        (0, 13) => s.separators = text.clone(),
-                        (0, 16) => s.windows = text.clone(),
-                        (0, 17) => s.powershell = text.clone(),
-                        (0, 3) => s.scrollback = num.unwrap_or(s.scrollback).clamp(1, 100000),
-                        (1, 0) => s.sleep = num.unwrap_or(s.sleep),
+                        (0, 13) => s.windows = text.clone(),
+                        (0, 14) => s.powershell = text.clone(),
+                        (0, 1) => s.scrollback = num.unwrap_or(s.scrollback).clamp(1, 100000),
                         (3, 0) if s.limit().editable => {
                             s.limit = num.unwrap_or(s.limit).clamp(1, 4096)
                         }
@@ -326,41 +303,41 @@ impl Page {
             K::Esc => return false,
             K::Tab | K::BackTab => {
                 self.row = 0;
-                self.tab = (self.tab + if k == K::Tab { 1 } else { 4 }) % 5
+                loop {
+                    self.tab = (self.tab + if k == K::Tab { 1 } else { 4 }) % 5;
+                    if self.tab != 1 && !(cfg!(windows) && self.tab == 2) {
+                        break;
+                    }
+                }
             }
             K::Up => self.row = self.row.saturating_sub(1),
-            K::Down => self.row = (self.row + 1).min(self.rows(s).len() - 1),
+            K::Down => self.row = (self.row + 1).min(self.rows(s).len().saturating_sub(1)),
             K::Enter | K::Left | K::Right => match (self.tab, self.row) {
                 (0, 0) => self.edit = Some(s.shell.clone()),
-                (0, 1) => self.edit = Some(s.args.clone()),
-                (0, 2) => s.history = !s.history,
-                (0, 3) if k == K::Enter => self.edit = Some(String::new()),
-                (0, 3) => s.scrollback = next(&[5000, 10000, 25000, 50000], s.scrollback),
-                (0, 4) => s.speed = next(&[1, 3, 6], s.speed),
-                (0, 5) => {
+                (0, 1) if k == K::Enter => self.edit = Some(String::new()),
+                (0, 1) => s.scrollback = next(&[5000, 10000, 25000, 50000], s.scrollback),
+                (0, 2) => s.speed = next(&[1, 3, 6], s.speed),
+                (0, 3) => {
                     s.appearance.cursor = next(&[2, 6, 4], s.appearance.cursor as usize) as u16
                 }
-                (0, 6) => s.appearance.blink = !s.appearance.blink,
-                (0, 7) => s.appearance.inactive_dim = !s.appearance.inactive_dim,
-                (0, 8) => {
+                (0, 4) => s.appearance.blink = !s.appearance.blink,
+                (0, 5) => s.appearance.inactive_dim = !s.appearance.inactive_dim,
+                (0, 6) => {
                     s.appearance.bright = match s.appearance.bright {
                         None => Some(true),
                         Some(true) => Some(false),
                         _ => None,
                     }
                 }
-                (0, 9) => s.copy_on_select = !s.copy_on_select,
-                (0, 10) => s.trim = !s.trim,
-                (0, 11) => s.right = !s.right,
-                (0, 12) => s.follow = !s.follow,
-                (0, 13) => self.edit = Some(s.separators.clone()),
-                (0, 14) => s.plain_links = !s.plain_links,
-                (0, 15) => s.guard = !s.guard,
-                (0, 16) if cfg!(target_os = "linux") => s.middle = !s.middle,
-                (0, 16) => self.edit = Some(s.windows.clone()),
-                (0, 17) => self.edit = Some(s.powershell.clone()),
-                (1, 0) if k == K::Enter => self.edit = Some(String::new()),
-                (1, 0) => s.sleep = next(&[0, 30, 60, 240], s.sleep),
+                (0, 7) => s.copy_on_select = !s.copy_on_select,
+                (0, 8) => s.trim = !s.trim,
+                (0, 9) => s.right = !s.right,
+                (0, 10) => s.follow = !s.follow,
+                (0, 11) => s.plain_links = !s.plain_links,
+                (0, 12) => s.guard = !s.guard,
+                (0, 13) if cfg!(target_os = "linux") => s.middle = !s.middle,
+                (0, 13) => self.edit = Some(s.windows.clone()),
+                (0, 14) => self.edit = Some(s.powershell.clone()),
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),
                 (2, 1) => s.screen = !s.screen,
                 (3, 0) if s.limit().editable => self.edit = Some(String::new()),

@@ -38,11 +38,13 @@ impl Limit {
                 editable: true,
             }),
             Some(v) => {
-                let count = v
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|n| (1..=4096).contains(n))
-                    .ok_or(io::ErrorKind::InvalidInput)?;
+                let Some(count) = v.parse::<usize>().ok().filter(|n| (1..=4096).contains(n)) else {
+                    return Ok(Self {
+                        count: 256,
+                        source: "default-invalid",
+                        editable: true,
+                    });
+                };
                 Ok(Self {
                     count,
                     source: LIMIT_ENV,
@@ -53,11 +55,11 @@ impl Limit {
     }
     pub fn environment() -> io::Result<Self> {
         let v = std::env::var_os(LIMIT_ENV);
-        Self::resolve(
-            v.as_deref()
-                .map(|x| x.to_str().ok_or(io::ErrorKind::InvalidInput))
-                .transpose()?,
-        )
+        Self::resolve(v.as_deref().map(|x| x.to_str().unwrap_or("")))
+    }
+    pub fn configuration_warning(self) -> Option<&'static str> {
+        (self.source == "default-invalid")
+            .then_some("Invalid VIBE_DAEMON_MAX_HOST_TERMINALS; using 256")
     }
     pub fn warning(self, used: usize) -> Option<String> {
         (used.saturating_mul(10) >= self.count * 9)
@@ -167,7 +169,11 @@ fn enforce() {
     assert_eq!(limit.warning(231).unwrap(), "терминалы 231/256");
     assert_eq!(limit.warning(230), None);
     assert!(!Limit::resolve(Some("128")).unwrap().editable);
-    assert!(Limit::resolve(Some("4097")).is_err());
+    for v in ["4097", "0", "no"] {
+        let l = Limit::resolve(Some(v)).unwrap();
+        assert_eq!(l.count, 256);
+        assert!(l.configuration_warning().is_some());
+    }
     let mut a = Admission::new(limit, now);
     assert!(matches!(
         a.charge(now, Intent::Interactive, 256, 0, 0),
