@@ -420,6 +420,7 @@ impl SearchState {
         self.close();
     }
     pub(super) fn close(&mut self) {
+        self.agents.close();
         self.is_open = false;
         self.palette_session = self.palette_session.wrapping_add(1);
     }

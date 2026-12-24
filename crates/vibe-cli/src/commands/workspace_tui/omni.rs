@@ -49,6 +49,9 @@ impl WorkspaceApp {
         self.omni.keymap_revision = self.user_keymap.revision;
     }
     pub(super) fn poll_navigation(&mut self, changed: bool) -> bool {
+        if !self.omni.search.is_open() && self.omni.search.agents.lingering() {
+            self.sync_agent_hits();
+        }
         let changed = changed
             || (self.omni.search.is_open()
                 && self.omni.keymap_revision != self.user_keymap.revision);

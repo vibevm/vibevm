@@ -50,6 +50,16 @@ pub(crate) struct Chips {
     pub hosts: BTreeSet<HostId>,
     pub repos: BTreeSet<String>,
 }
+impl Chips {
+    pub fn contains(&self, token: &str) -> bool {
+        token
+            .strip_prefix("host:")
+            .is_some_and(|host| self.hosts.contains(&HostId::from(host)))
+            || token
+                .strip_prefix("repo:")
+                .is_some_and(|repo| self.repos.contains(repo))
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Quality {
     Intent,
@@ -315,9 +325,13 @@ pub(crate) fn rank(
 pub(crate) struct LiveRows {
     pub hits: Vec<Hit>,
     pub closed_ms: Option<u64>,
+    pub chips: Chips,
     tick: Option<u64>,
 }
 impl LiveRows {
+    pub fn expired(&self, now: u64) -> bool {
+        self.closed_ms.is_some_and(|t| now.saturating_sub(t) >= 300)
+    }
     pub fn refresh(
         &mut self,
         snapshot: &StatusSnapshot,
@@ -326,9 +340,7 @@ impl LiveRows {
         changed: bool,
         l: UiLang,
     ) {
-        if self.closed_ms.is_some_and(|t| now.saturating_sub(t) >= 300)
-            || !changed && self.tick == Some(now / 30_000)
-        {
+        if self.expired(now) || !changed && self.tick == Some(now / 30_000) {
             return;
         }
         self.tick = Some(now / 30_000);

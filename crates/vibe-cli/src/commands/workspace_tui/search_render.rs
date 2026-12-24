@@ -91,10 +91,30 @@ pub(super) fn draw_with_hits(
     let count_width = Line::raw(count.clone()).width() as u16;
     let [input, count_area] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(count_width)]).areas(query);
+    let chips = state.agents.chips();
+    let mut query_text = state.query.clone();
+    if matches!(
+        state.tabs.get(state.tab_idx),
+        Some(None | Some(Category::Agents))
+    ) && (!chips.hosts.is_empty() || !chips.repos.is_empty())
+    {
+        query_text = state
+            .query
+            .split_inclusive(char::is_whitespace)
+            .map(|part| {
+                let token = part.trim_end();
+                if chips.contains(token) {
+                    format!("[{token}]{}", &part[token.len()..])
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect();
+    }
     Widget::render(
         Line::from(vec![
             Span::styled("> ", ink.heading()),
-            Span::styled(state.query.clone(), theme.text()),
+            Span::styled(query_text, theme.text()),
             Span::styled("_", ink.heading()),
         ]),
         input,
