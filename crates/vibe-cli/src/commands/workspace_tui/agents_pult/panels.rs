@@ -227,7 +227,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                     p.buf[(all.x + x, all.y + y)].set_style(if active {
                         iris.add_modifier(Modifier::BOLD)
                     } else {
-                        normal.add_modifier(Modifier::DIM)
+                        p.theme.dim()
                     });
                 }
             }
