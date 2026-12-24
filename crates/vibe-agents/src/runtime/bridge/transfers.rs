@@ -3,18 +3,60 @@ use super::*;
 use crate::{
     artifacts::{Grants, Scope as GrantScope},
     transfer::{
-        Fragment, KarmanStore,
-        presets::{Preset, Presets},
+        Fragment, KarmanStore, karman,
+        presets::{LIST_LIMIT, Preset, Presets},
     },
 };
 #[derive(Default)]
 pub(super) struct Transfers {
+    root: Option<std::path::PathBuf>,
     grants: Grants,
     pub(super) pocket: KarmanStore,
     presets: Presets,
 }
+impl Bridge {
+    pub fn configure_transfer_store(&mut self, root: &Path) -> io::Result<()> {
+        if self.transfers.root.as_deref() == Some(root) {
+            return Ok(());
+        }
+        let pocket = KarmanStore::open_persisted(root.join("karman.json"))?;
+        let presets = load(&root.join("presets.json"))?;
+        self.transfers.root = Some(root.into());
+        self.transfers.pocket = pocket;
+        self.transfers.presets = presets;
+        Ok(())
+    }
+}
+fn load(path: &Path) -> io::Result<Presets> {
+    Presets::from_canonical(karman::read_rows(path, LIST_LIMIT, 64)?)
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
 impl Transfers {
     pub(super) fn call(
+        &mut self,
+        method: &str,
+        p: &Value,
+        live: &BTreeMap<String, Entry>,
+    ) -> Result<Value, Code> {
+        if matches!(method, "karman.list" | "karman.pin") {
+            self.pocket.reload().map_err(|_| "storage")?;
+        }
+        if let Some(root) = &self.root
+            && (method.starts_with("presets.") || method == "karman.pin")
+        {
+            let path = root.join("presets.json");
+            let _guard = karman::lock(&path).map_err(|_| "storage")?;
+            self.presets = load(&path).map_err(|_| "storage")?;
+            let result = self.execute(method, p, live)?;
+            if method != "presets.list" {
+                karman::replace(&path, &self.presets.wire().map_err(|_| "storage")?)
+                    .map_err(|_| "storage")?;
+            }
+            return Ok(result);
+        }
+        self.execute(method, p, live)
+    }
+    fn execute(
         &mut self,
         method: &str,
         p: &Value,
@@ -36,7 +78,10 @@ impl Transfers {
                 let saved = self
                     .pocket
                     .capture(Fragment::output(text()?, None, source))
-                    .map_err(|_| "invalid_argument")?;
+                    .map_err(|e| match e {
+                        vibe_mux::clipboard::TextError::Unavailable => "storage",
+                        _ => "invalid_argument",
+                    })?;
                 Ok(json!({"saved":saved}))
             }
             "karman.list" => {
@@ -52,7 +97,9 @@ impl Transfers {
                 }
                 Ok(json!({"items":rows,"overflow":false}))
             }
-            "karman.delete" => Ok(json!({"removed":self.pocket.remove(index()?).is_some()})),
+            "karman.delete" => Ok(
+                json!({"removed":self.pocket.try_remove(index()?).map_err(|_|"storage")?.is_some()}),
+            ),
             "presets.upsert" | "karman.pin" => {
                 let mut item: Preset =
                     serde_json::from_value(p["preset"].clone()).map_err(|_| "invalid_argument")?;
@@ -128,4 +175,37 @@ impl Transfers {
             _ => Err("method_not_supported"),
         }
     }
+}
+
+#[test]
+fn preset_layers_survive_reconnect() {
+    let dir = tempfile::tempdir().unwrap();
+    let live = Default::default();
+    let open = || Transfers {
+        root: Some(dir.path().into()),
+        ..Default::default()
+    };
+    let mut a = open();
+    let mut b = open();
+    for (store, origin) in [(&mut a, "user"), (&mut b, "project")] {
+        store.call("presets.upsert",&json!({"preset":{"slot":"q","id":origin,"label":"example","text":"test","scope":"global","kind":"agent_prompt","enter":false,"origin":origin}}),&live).unwrap();
+    }
+    assert_eq!(
+        open()
+            .call("presets.list", &Value::Null, &live)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    a.call(
+        "presets.delete",
+        &json!({"origin":"project","slot":"q"}),
+        &live,
+    )
+    .unwrap();
+    let rows = open().call("presets.list", &Value::Null, &live).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["id"], "user");
 }
