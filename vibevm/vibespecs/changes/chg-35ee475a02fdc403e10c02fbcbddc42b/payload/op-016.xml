@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-REN title="First-work branch and workspace title auto-rename">
+    <p><W1-REN-RULE fact="true" status="impl/work">Normative behavior for first-work auto-rename: automatically renaming default petname worktree branches and untitled folder workspaces from the first agent prompt, with slug sanitization, collision suffixing, non-clobber guards, backoff, and manual retry/dismiss operations. Today's code persists initial Naming metadata with auto_named = true when vibe agents new allocates a worktree branch, while live first-work rename triggering, slug sanitization, checkout rechecks, backoff, and manual retry or dismiss have no production caller yet.</W1-REN-RULE></p>
+    <W1-REN-001 title="Trigger first-work auto-rename once per workspace incarnation on live petname work" kind="req" key="W1-REN-001">
+      <p><W1-REN-001-RULE fact="true" status="spec/plan">When auto-renaming branches from first work is enabled (default `true`) and an agent pane emits a live, non-replay, non-restored `working` status event carrying a non-empty trimmed prompt (not a provider-session-only refresh), the core MUST admit at most one concurrent rename attempt per workspace incarnation if the incarnation is neither settled nor backing off. For git worktrees, auto-rename MUST proceed only when the repository is locally owned (deferring while a move holds the project or a required WSL distro is stopped), the worktree is eligible for auto-rename, the checked-out branch leaf is an auto-generated petname (including optional `-&lt;n&gt;` collision suffix), and the branch has no configured upstream remote; non-petname, ineligible, or already-published branches MUST settle immediately without renaming. For folder workspaces, auto-rename MUST proceed only while pending first-message title rename.</W1-REN-001-RULE></p>
+      <W1-REN-001-S1 title="Live first working event on an unpublished petname branch admits one attempt while replays and empty prompts no-op" kind="scenario" key="W1-REN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) live non-replay `working` status event with prompt `"Fix OAuth token refresh"` on an eligible local worktree checked out on `barracuda-2` with no upstream; (b) replay `working` event with prompt `"Fix OAuth"`, or live non-replay `working` event with whitespace-only prompt `"   "`</item>
+          <item>**THEN** (a) starts one attempt for the workspace incarnation and emits a started phase event; (b) ignored with zero Git probes or generation calls.</item>
+        </list>
+      </W1-REN-001-S1>
+      <W1-REN-001-S2 title="User-named or already-published branches settle immediately without calling text generation" kind="scenario" key="W1-REN-001-S2">
+        <list ordered="false">
+          <item>**WHEN** live `working` prompt on worktree currently on branch `feat/my-custom-work`, or on petname branch `barracuda` whose upstream probe reports an upstream remote configured</item>
+          <item>**THEN** settles incarnation immediately with ineligible outcome (branch already renamed or already pushed), clears any stale rename error, and leaves the branch untouched.</item>
+        </list>
+      </W1-REN-001-S2>
+    </W1-REN-001>
+    <W1-REN-002 title="Sanitize generated branch slugs, strip echoed prefixes, resolve collisions, and preserve user display names" kind="req" key="W1-REN-002">
+      <p><W1-REN-002-RULE fact="true" status="spec/plan">Generated branch text MUST be sanitized by folding Latin accents, lowercasing, replacing non-alphanumeric runs with `-`, trimming leading/trailing hyphens, stripping a single matching configured branch prefix (whether echoed with `/` or `-`, accent-folded, never stripping a partial-word prefix), and capping the leaf to at most 4 hyphen-separated words. If sanitization yields an empty string (including prefix-only output), renaming MUST stop cleanly with a no-distinct-name outcome. Unique branch resolution MUST inspect local refs across the anchor repository and all eligible companion repositories, appending `-2`, `-3`, … up to `100` (using case-insensitive comparison on macOS and Windows) until a free name is found. Upon rename, the workspace display name MUST update to the humanized slug (capitalized space-separated words including any collision suffix) only if the prior display name was empty or an auto-generated petname, preserving any user-edited display name.</W1-REN-002-RULE></p>
+      <W1-REN-002-S1 title="Slug sanitizer folds accents, strips echoed prefixes, enforces 4-word cap, and rejects prefix-only output" kind="scenario" key="W1-REN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** `("Fix OAuth token refresh flow", null)`, `("org/team/alice/feat/fix-oauth-token-refresh-flow", "org/team/alice/feat")`, `("alice-feat-fix-login", "alice/feat")`, `("alice/feat", "alice/feat")`, `("feature-login-page-fix", "feat")`, `("Größe ändern", null)`, `("jose/añadir-búsqueda", "josé")`</item>
+          <item>**THEN** `"fix-oauth-token-refresh"`, `"fix-oauth-token-refresh"`, `"fix-login"`, `""`, `"feature-login-page-fix"`, `"grosse-andern"`, `"anadir-busqueda"`.</item>
+        </list>
+      </W1-REN-002-S1>
+      <W1-REN-002-S2 title="Branch name collision appends numeric suffix and preserves custom workspace display name" kind="scenario" key="W1-REN-002-S2">
+        <list ordered="false">
+          <item>**WHEN** sanitized slug `"fix-login"` when `refs/heads/fix-login` already exists, on worktree with user-edited display name `"Auth Sprint"` vs. petname display name `"barracuda"`</item>
+          <item>**THEN** resolves unique branch `"fix-login-2"`; keeps `"Auth Sprint"` unchanged in the first case and updates display name to `"Fix login 2"` in the second.</item>
+        </list>
+      </W1-REN-002-S2>
+    </W1-REN-002>
+    <W1-REN-003 title="Fence all rename effects to workspace incarnation and recheck guards under a checkout lock" kind="req" key="W1-REN-003">
+      <p><W1-REN-003-RULE fact="true" status="spec/plan">Every asynchronous step and side effect of a first-work rename attempt MUST be fenced to the workspace's incarnation ID so a deleted, recreated, or superseded workspace cannot be mutated or backed off by a late-finishing older attempt. After text generation completes, the core MUST acquire a per-checkout lock and re-verify before running `git branch -m -- &lt;old&gt; &lt;new&gt;` that the incarnation is current, auto-rename from work is still enabled, the checked-out branch is still the expected current branch, no upstream was pushed during generation, and no project move started; for folder workspaces, it MUST verify the title was not manually edited during generation. Multi-repo companion checkouts still on the anchor's generated branch MUST be renamed under their own checkout locks while any switched or published companion keeps its branch.</W1-REN-003-RULE></p>
+      <W1-REN-003-S1 title="Superseded attempt finishing late does not alter its successor&apos;s pause window or state" kind="scenario" key="W1-REN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** attempt 1 starts at `T0`, its lookup expires, attempt 2 starts and finishes at `T0` reporting no checked-out branch (arming a `30,000` ms pause until `T0 + 30,000`), and attempt 1 finishes late at `T0 + 10,000` reporting no checked-out branch</item>
+          <item>**THEN** attempt 1's late verdict is ignored; automatic backoff remains active at `T0 + 29,999` and clears at `T0 + 30,000` (not `T0 + 40,000`).</item>
+        </list>
+      </W1-REN-003-S1>
+      <W1-REN-003-S2 title="User branch switch during generation aborts rename without clobbering the new branch" kind="scenario" key="W1-REN-003-S2">
+        <list ordered="false">
+          <item>**WHEN** attempt starts on `barracuda`; while text generation runs, user switches checkout to `my-manual-branch`; generation returns `"fix-parser"`</item>
+          <item>**THEN** post-generation recheck detects that the checked-out branch (`"my-manual-branch"`) differs from the starting branch (`"barracuda"`), returns a deferred branch-changed outcome, and performs no `git branch -m`.</item>
+        </list>
+      </W1-REN-003-S2>
+    </W1-REN-003>
+    <W1-REN-004 title="Keep petname gracefully on generation failure with escalating backoff and separate no-branch pause" kind="req" key="W1-REN-004">
+      <p><W1-REN-004-RULE fact="true" status="spec/plan">When headless text generation fails, times out, or environment preparation fails, the core MUST keep the existing petname branch or workspace title unchanged, record a concise failure error on the workspace, and apply escalating per-incarnation automatic backoff delays of `[30_000, 120_000, 1_800_000]` ms (30 s, 2 min, 30 min) on successive failures; explicit cancellation MUST defer without recording an error or advancing backoff. When Git reports no checked-out branch (detached HEAD or transient lookup failure), the core MUST pause automatic attempts for `30,000` ms (bounded to `512` paused workspaces, evicting oldest) without incrementing or shortening generation failure backoff. A recreated workspace with a new incarnation ID MUST start with no backoff or pause.</W1-REN-004-RULE></p>
+      <W1-REN-004-S1 title="Generation failures escalate 30 s -&gt; 2 min -&gt; 30 min independently of 30 s no-branch pauses" kind="scenario" key="W1-REN-004-S1">
+        <list ordered="false">
+          <item>**WHEN** record 2 generation failures at `T0` -&gt; arm and clear a no-branch pause -&gt; check gating at `T0 + 119,999` and `T0 + 120,000` -&gt; arm no-branch pause at `T0 + 120,000` (expires at `T0 + 150,000`) -&gt; record 3rd generation failure at `T0 + 150,000`</item>
+          <item>**THEN** 2nd failure gates until `T0 + 120,000` (`true` at `119,999`, `false` at `120,000`); 3rd failure escalates to `1,800,000` ms (`true` at `+1,799,999`, `false` at `+1,800,000`); checking another incarnation returns `false` immediately.</item>
+        </list>
+      </W1-REN-004-S1>
+    </W1-REN-004>
+    <W1-REN-005 title="Support manual retry with Git-changes fallback and persistent dismiss across restarts" kind="req" key="W1-REN-005">
+      <p><W1-REN-005-RULE fact="true" status="spec/plan">The unified API MUST provide manual retry and dismiss operations for first-work auto-rename. Manual retry MUST clear any no-branch pause, bypass the settled cache and failure backoff, join an already-running attempt for the same incarnation if present, and resolve naming context within a `10,000` ms lookup deadline from the first user prompt (created at or after workspace creation) or, when unavailable on a git worktree, from local commit subjects, working/staged diffs, and untracked files with non-ASCII paths unquoted. Dismissing auto-rename MUST persist that the branch name is user-chosen on the workspace's own host row, clear any recorded first-work rename error to `null`, and settle the incarnation so the workspace never retries automatically across restarts and any late in-flight failure cannot restore the error.</W1-REN-005-RULE></p>
+      <W1-REN-005-S1 title="Dismiss clears error, persists across restart, and blocks late in-flight error writes" kind="scenario" key="W1-REN-005-S1">
+        <list ordered="false">
+          <item>**WHEN** failed worktree with recorded first-work rename error `"Generation timed out after 60s."` -&gt; call dismiss -&gt; reset in-memory rename state (simulating restart) -&gt; query retry availability and deliver a late rename-error write `"Generation timed out after 60s."`</item>
+          <item>**THEN** dismiss succeeds, persists user-chosen branch status and clears the rename error to `null`, post-restart retry availability is false with no running attempt, and the late error write leaves the rename error as `null`.</item>
+        </list>
+      </W1-REN-005-S1>
+      <W1-REN-005-S2 title="Manual retry fallback reads unquoted non-ASCII Git working, staged, and untracked changes" kind="scenario" key="W1-REN-005-S2">
+        <list ordered="false">
+          <item>**WHEN** Git repo with `core.quotePath = true`, staged file `"文件.txt"`, and untracked directory `"新目录/未跟踪.md"` -&gt; read branch changes for naming</item>
+          <item>**THEN** returns a Git-changes naming context whose staged and working diff summaries contain unquoted `"文件.txt"` and untracked summary `"新目录/"`.</item>
+        </list>
+      </W1-REN-005-S2>
+    </W1-REN-005>
+  </W1-REN>
+</spec>

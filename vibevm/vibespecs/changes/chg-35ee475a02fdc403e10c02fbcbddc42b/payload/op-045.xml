@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-HND-SEC title="Zero-Downtime Terminal Daemon Live Handover">
+    <p><W2-HND-SEC-RULE fact="true" status="spec/plan">Eligibility gating, staged replacement launch, PTY output buffering, state export/import, controller claim, canonical endpoint rebinding, incumbent drain/retention, and fail-closed rollback.</W2-HND-SEC-RULE></p>
+    <W2-HND-001 title="Live handover preflight eligibility gate and candidate readiness check" kind="req" key="W2-HND-001">
+      <p><W2-HND-001-RULE fact="true" status="spec/plan">When the host detects a stale terminal daemon whose build or protocol differs from the active installation, it MUST verify live handover eligibility before modifying the incumbent. Handover MUST be declined (leaving the incumbent daemon running intact) if an update candidate is not yet committed, if detached PTY host support (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty.xml#W2-PTY-SEC) is unavailable, or on Linux if the detached PTY host's PID cannot be verified outside the daemon's own cgroup scope (preventing daemon retirement from tearing down live PTYs). After launching a staged replacement daemon on temporary staging socket, token, and PID paths via the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), the orchestrator MUST query whether the staged candidate can import handover state; the candidate MUST refuse with a typed reason if a private host is active, a handover export or import is already in progress, or terminal spawns are in flight.</W2-HND-001-RULE></p>
+      <W2-HND-001-S1 title="Preflight declines shared Linux daemon scope and busy candidate rejects handover import" kind="scenario" key="W2-HND-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Linux detached PTY host cgroup matches `vibevm-daemon-*.scope`; (b) Staged candidate has 1 terminal spawn in flight when handover-import readiness is queried.</item>
+          <item>**THEN** (a) Preflight returns a non-null decline reason and leaves incumbent running; (b) Candidate refuses handover import citing in-flight spawns.</item>
+        </list>
+      </W2-HND-001-S1>
+      <W2-HND-001-S2 title="Eligible detached PTY host and idle staged candidate pass handover preflight" kind="scenario" key="W2-HND-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Update is committed, detached PTY host runs in its own independent scope, and staged replacement daemon has 0 in-flight spawns and no private host.</item>
+          <item>**THEN** Preflight returns no decline reason and candidate reports handover import is allowed.</item>
+        </list>
+      </W2-HND-001-S2>
+    </W2-HND-001>
+    <W2-HND-002 title="Live session export/import, PTY buffering, exclusive controller claim, and canonical endpoint rebind" kind="req" key="W2-HND-002">
+      <p><W2-HND-002-RULE fact="true" status="spec/plan">During live handover, the incumbent daemon's handover-export operation MUST stop admitting new work, detach from the detached PTY host so ongoing PTY output and mid-handover exits accumulate in the detached PTY host's 4 MiB per-PTY reconnect buffer, and export live session metadata and emulator state into a handover bundle returning bundle path, exported session count, and detached PTY host endpoint. The staged daemon's handover-import operation MUST import the bundle, claim exclusive controller ownership of the detached PTY host (non-claim concurrent controllers MUST be rejected as controller already connected), reattach all live PTY handles, and drain buffered output and mid-handover exit codes without losing processes or bytes. Once import succeeds, canonical endpoint rebind MUST atomically bind and publish the canonical socket, token, and PID paths on the replacement daemon, close the staging listener, and remove staging artifacts while caching import receipts for idempotent roll-forward recovery.</W2-HND-002-RULE></p>
+      <W2-HND-002-S1 title="Live shell survives handover and mid-handover exit drains buffered output and exit code" kind="scenario" key="W2-HND-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Running interactive shell has exported environment variable `KEEP_VAR=alive-42` at PID 4321, and a second PTY outputs `MID_EXIT_🐳` and exits with code 7 strictly during the handover buffering window.</item>
+          <item>**THEN** After handover state export, controller claim, handover state import, and canonical endpoint rebind, the interactive shell remains alive with original PID 4321 and `KEEP_VAR=alive-42`, and the replacement daemon delivers `MID_EXIT_🐳` plus exit code 7 for the second PTY.</item>
+        </list>
+      </W2-HND-002-S1>
+      <W2-HND-002-S2 title="Non-claim second controller is rejected by detached PTY host" kind="scenario" key="W2-HND-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Controller A holds an active detached PTY host connection; Controller B connects without claiming controller ownership.</item>
+          <item>**THEN** Detached PTY host rejects Controller B with a typed controller-already-connected refusal while leaving Controller A undisturbed.</item>
+        </list>
+      </W2-HND-002-S2>
+    </W2-HND-002>
+    <W2-HND-003 title="Incumbent retirement, provider-channel retention drain, and fail-closed rollback on error or timeout" kind="req" key="W2-HND-003">
+      <p><W2-HND-003-RULE fact="true" status="spec/plan">Live handover orchestration MUST enforce bounded budgets of 5000 ms for staging/incumbent connects and 15000 ms for handover RPCs; the incumbent MUST arm a 30000 ms export-abandon lease and automatically abort the export if the orchestrating client disconnects or the lease expires. If any step prior to controller claim and canonical rebind fails or times out, the orchestrator MUST abort handover on the incumbent, clean up the bundle and staged candidate, and leave all live sessions running on the incumbent intact. Once the replacement owns the canonical endpoint, handover retirement MUST either retire the incumbent (with the orchestrator waiting up to 2500 ms for incumbent exit drain) or retain the incumbent solely while detached provider channels remain active, exiting automatically once the last provider channel settles.</W2-HND-003-RULE></p>
+      <W2-HND-003-S1 title="Pre-claim import failure aborts handover and preserves all sessions on incumbent" kind="scenario" key="W2-HND-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Incumbent exports live PTY sessions to a handover bundle, then handover import on the staged candidate fails before controller claim.</item>
+          <item>**THEN** Handover abort runs on the incumbent, the exported bundle is removed, and all live PTY sessions continue serving clients on the incumbent daemon without interruption.</item>
+        </list>
+      </W2-HND-003-S1>
+      <W2-HND-003-S2 title="Incumbent with active detached provider channels stays retained until channels drain" kind="scenario" key="W2-HND-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Incumbent finishes PTY handover to replacement while holding an active detached provider channel and receives handover retirement completion.</item>
+          <item>**THEN** Incumbent reports not yet retiring and retained for active chats, advertises chat-retention status in its identity, stops accepting new PTY work, and exits only after the remaining provider channel completes.</item>
+        </list>
+      </W2-HND-003-S2>
+    </W2-HND-003>
+  </W2-HND-SEC>
+</spec>

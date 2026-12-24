@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-DTR-SEC title="Daemon Control and Stream Transport, Framing, and Backpressure">
+    <p><W2-DTR-SEC-RULE fact="true" status="spec/plan">Paired control and stream socket transport, token authentication, same-build verification, per-connection stream framing options, multiplexed RPC envelopes, binary stream framing, output batching, per-session backpressure, stall shedding, and disconnect cleanup.</W2-DTR-SEC-RULE></p>
+    <W2-DTR-001 title="Paired control/stream socket handshake, token auth, same-build verification, and per-connection transport options" kind="req" key="W2-DTR-001">
+      <p><W2-DTR-001-RULE fact="true" status="spec/plan">Each host client MUST connect directly to the daemon over paired control and stream local sockets (Unix domain socket or Windows named pipe) authenticated by a first-line NDJSON handshake frame carrying build version, bearer token, client identifier, role (control, stream, or tool-channel), and optional per-connection stream framing mode. Because every host runs the client's build (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A10-state-api.xml#W2-PROT-01), the daemon MUST verify exact build parity (never negotiating protocol versions or capability tokens): it MUST reject non-handshake first frames (typed expected-handshake refusal), mismatched build versions (typed version-mismatch refusal, surfacing "Host &lt;host&gt; runs server vX, this client is vY · Update" / «На &lt;хост&gt; сервер vX, у этого клиента vY · Обновить» on cross-host mismatch), wrong tokens (typed invalid-token refusal), or invalid roles (typed invalid-role refusal) with a failed handshake reply carrying the refusal reason and destroy the socket immediately; a stream connection for an unknown client identifier MUST also be destroyed. On success, the daemon MUST reply with a successful handshake carrying daemon identity and active per-connection transport options (binary stream framing, resize model, visible projection snapshots, and input focus claim); enabling the binary stream-framing option MUST switch that stream socket to binary framing strictly after the handshake newline while preserving any bytes already coalesced in the same read, whereas leaving it disabled retains NDJSON. A new control connection reusing an existing client identifier MUST replace and close the prior client's control and stream sockets without terminating live PTY sessions.</W2-DTR-001-RULE></p>
+      <W2-DTR-001-S1 title="Stream framing option preserves coalesced post-handshake data" kind="scenario" key="W2-DTR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Client connects paired control and stream sockets requesting the binary stream-framing option; server replies with a successful NDJSON handshake leaving binary framing disabled and coalesces an NDJSON data event containing ANSI colors, box-drawing chars, and emoji in the same socket write.</item>
+          <item>**THEN** Client stays on NDJSON for that stream socket and delivers the exact coalesced data payload without losing or corrupting bytes.</item>
+        </list>
+      </W2-DTR-001-S1>
+      <W2-DTR-001-S2 title="Invalid auth token or build version mismatch is rejected immediately" kind="scenario" key="W2-DTR-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Client connects to the daemon control socket and sends a handshake frame with a wrong bearer token for client `"c1"` in the control role; separately sends a handshake frame carrying a mismatched build version.</item>
+          <item>**THEN** Daemon rejects the wrong token with a typed invalid-token refusal, destroys the socket, and registers 0 authenticated clients; sending a mismatched build version rejects with a typed version-mismatch refusal and destroys the socket.</item>
+        </list>
+      </W2-DTR-001-S2>
+    </W2-DTR-001>
+    <W2-DTR-002 title="Multiplexed control RPC envelopes and binary stream framing with Unicode preservation" kind="req" key="W2-DTR-002">
+      <p><W2-DTR-002-RULE fact="true" status="spec/plan">Control sockets MUST multiplex concurrent requests using NDJSON request envelopes correlated by request ID with per-request deadlines and cancellation signals; notification requests MUST use fire-and-forget semantics without awaiting a reply, and session create-or-attach requests MUST carry a server-side cancel-after deadline (request timeout plus unmatched-cancel grace) so timed-out clients cannot leak orphan PTY sessions. On stream sockets with binary stream framing enabled, every frame MUST use length-prefixed framing capped at the maximum frame byte limit, distinguishing JSON event frames (carrying a UTF-8 JSON event body) from binary UTF-8 payload frames (carrying bounded metadata of at most `65535` bytes plus raw UTF-8 payload bytes for PTY data events and provider channel line events — data, pending, initialize, and kept — avoiding JSON-escaping overhead). Oversized UTF-8 payloads MUST be split on valid UTF-8 character boundaries within the frame byte ceiling while maintaining exact contiguous sequence and raw-length accounting; non-UTF-8 or malformed binary frames MUST be rejected rather than silently corrupted.</W2-DTR-002-RULE></p>
+      <W2-DTR-002-S1 title="Binary stream splits oversized UTF-8 payloads on character boundaries within the frame byte cap" kind="scenario" key="W2-DTR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Encode UTF-8 payload `"😀\x1b[32m\"quoted\"\n"` followed by a 4096-byte multi-line UTF-8 text block containing 4-byte emoji sequences (😀) and ANSI color escapes starting at sequence 7 under a 1024-byte maximum frame ceiling.</item>
+          <item>**THEN** Each encoded frame has length `&lt;= 1024` bytes, splits occur only on valid UTF-8 character boundaries, decoder emits 0 fatal errors, exact UTF-8 text round-trips without replacement characters, and cumulative frame sequence equals running total data length with raw length equal to chunk length on every frame.</item>
+        </list>
+      </W2-DTR-002-S1>
+      <W2-DTR-002-S2 title="Control create-or-attach attaches server-side cancel-after fence" kind="scenario" key="W2-DTR-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Client submits a create-or-attach request for request `req-1`, session `s1`, at 80×24 with request timeout `5000` ms and unmatched-cancel grace `2000` ms.</item>
+          <item>**THEN** Encoded control NDJSON frame carries a server-side cancel-after deadline of `7000` ms; if the client times out before reply, cancellation settles with the daemon rather than leaving an orphan PTY session.</item>
+        </list>
+      </W2-DTR-002-S2>
+    </W2-DTR-002>
+    <W2-DTR-003 title="Stream output batching, per-session backpressure, 60 s stall shedding, and disconnect cleanup" kind="req" key="W2-DTR-003">
+      <p><W2-DTR-003-RULE fact="true" status="spec/plan">The daemon stream delivery layer MUST coalesce per-session output on a 2 ms batch interval with a 128 KiB shallow socket write gate (64 KiB bulk write slices, 4 KiB small-session hold bypass) so flooding sessions cannot delay interactive echoes. Backpressure accounting MUST track queued output and pending socket writes per session and per client, pausing a flooding session independently at 256 KiB high water and resuming at 128 KiB low water (tightening to 64 KiB high / 32 KiB low while aggregate daemon backlog is &gt;= 4 MiB until it drains to &lt;= 1 MiB) without pausing quiet sibling sessions. If a paused session's consumer completes zero writes for that session for 60 s (even while the user types or a sibling session drains), the daemon MUST release the producer pause and switch that session to keep-tail dropping while salvaging terminal queries from dropped ranges so hidden programs do not deadlock; typed input on a draining consumer resumes without shedding. When a client disconnects, the daemon MUST clear its queued stream batches, drop pending write accounting, and detach client subscriptions without terminating or disrupting live PTY sessions.</W2-DTR-003-RULE></p>
+      <W2-DTR-003-S1 title="Per-session backpressure pauses flooding session without pausing quiet sibling" kind="scenario" key="W2-DTR-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Single client has session `flood` queued at 200 KiB chars (exceeding 256 KiB effective byte high water with overhead) and sibling session `tui` queued at 1 KiB.</item>
+          <item>**THEN** Session `flood` is paused while session `tui` is never paused; when `flood` drains to 32 KiB, `flood` resumes.</item>
+        </list>
+      </W2-DTR-003-S1>
+      <W2-DTR-003-S2 title="Stalled consumer sheds into keep-tail dropping at 60 s" kind="scenario" key="W2-DTR-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Session `tui` is paused with 200 KiB queued and zero completed socket writes while user types `'a'` once per second for 60 seconds.</item>
+          <item>**THEN** Producer stays paused through 59 s (stall release remains `false`); by 60.5 s the stall watchdog releases the pause (stall release becomes `true` and producer resumes once) so the shell continues running with keep-tail dropping.</item>
+        </list>
+      </W2-DTR-003-S2>
+    </W2-DTR-003>
+  </W2-DTR-SEC>
+</spec>

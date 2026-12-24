@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PBK title="Profile-State Backup Rotation, Quarantine, and Validated Recovery">
+    <p><W2-PBK-RULE fact="true" status="impl/work">Full specification for hourly self-contained SQLite backups, one-time pre-repair backup gating, exclusive maintenance locking, corrupt-database quarantine, validated point-in-time rollback, and confined section-level damage repair. Today, vibevm validates retained backups, quarantines damaged databases, and runs confirmed rollback and confined section repair through `vibe agents recover` and the TUI recovery screen, while scheduled hourly backup rotation and pre-repair backups are not yet wired.</W2-PBK-RULE></p>
+    <p><W2-PBK-D1 fact="true" status="spec/plan">**Background backup staging and abandoned temporary cleanup** Backup jobs execute off the interactive thread on the background profile writer, staging a self-contained SQLite snapshot into a temporary staging path, validating schema and domain content hashes on the staged copy, fsyncing, and publishing atomically; rotation is planned to remove abandoned temporary backup files before checking cadence.</W2-PBK-D1></p>
+    <W2-PBK-01 title="Hourly self-contained backup rotation, 5-backup retention, and one-time pre-repair backup" kind="req" key="W2-PBK-01">
+      <p><W2-PBK-01-RULE fact="true" status="spec/plan">While a profile database is active, background backup rotation MUST clean up abandoned temporary backup files and publish an immutable, validated, self-contained SQLite backup snapshot at most once every `3600000` ms (1 hour), scheduling a retry after `60000` ms on failure. Rotation MUST consider only regular files with zero `-wal`, `-shm`, or `-journal` sidecars as valid retained backups and MUST prune valid backups beyond the 5 most recent after each successful publication. Before one-way startup layout repairs execute on an existing profile, startup MUST ensure a separate one-time pre-repair backup beside the database outside hourly rotation: if a regular pre-repair backup already exists it MUST be preserved untouched across later boots (reporting ready), and if creating or validating it fails it MUST report failed so one-way repairs are skipped.</W2-PBK-01-RULE></p>
+      <W2-PBK-01-S1 title="One-time pre-repair backup preserves original state across subsequent profile edits" kind="scenario" key="W2-PBK-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Profile DB commits `{"settings":{"theme":"dark"}}`, the pre-repair backup check runs, profile then commits `{"settings":{"theme":"light"}}`, and the pre-repair backup check runs again on a later boot.</item>
+          <item>**THEN** Both runs report ready, the primary DB contains theme `"light"`, and the sibling one-time pre-repair backup still contains theme `"dark"`.</item>
+        </list>
+      </W2-PBK-01-S1>
+      <W2-PBK-01-S2 title="Hourly backup cadence, 60 s failure retry, and 5-backup retention pruning" kind="scenario" key="W2-PBK-01-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Active profile already has a valid sidecar-free backup timestamped `30` minutes ago and scheduling is requested; (b) `61` minutes have elapsed, 5 valid backups already exist, and a 6th backup succeeds; (c) a scheduled backup attempt fails.</item>
+          <item>**THEN** (a) No new backup is started and next attempt is scheduled one hour (`3600000` ms) after the latest backup; (b) the 6th validated backup is published and the oldest backup beyond the 5 newest is deleted; (c) next attempt is backed off by `60000` ms.</item>
+        </list>
+      </W2-PBK-01-S2>
+    </W2-PBK-01>
+    <W2-PBK-02 title="Exclusive maintenance lock, corrupt-database quarantine, and fail-closed backup rollback" kind="req" key="W2-PBK-02">
+      <p><W2-PBK-02-RULE fact="true" status="impl/work">Rollback and repair operations MUST acquire an exclusive maintenance lock that rejects concurrent runtime participants or unverifiable live owners with a typed in-use/unverifiable-owner refusal, reclaiming stale owner records only when boot/machine/process-start identity proves the recorded PID exited or was reused (including `EPERM` cross-user PID reuse with mismatched start identity), and validating canonical non-symlink profile paths and profile identifier syntax (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`). Before promoting a retained backup, rollback MUST verify that the backup belongs to the profile's retained list, is a regular file with no `-wal`/`-shm`/`-journal` sidecars, uses self-contained `delete` journal mode, matches the profile identifier, passes integrity and SHA-256 snapshot validation, and has `revision &gt; 0`. Rollback MUST copy the active database family and recovery artifacts into a mode-`0700` timestamped, uniquely suffixed quarantine directory with an fsynced JSON quarantine manifest (schema version `1`, recording profile identifier, reason, capture timestamp, source files, and recovery files), remove the old primary database and sidecars first so any mid-restore crash fails closed rather than replaying stale WAL logs, fsync the parent directory, and atomically rename the fsynced staged backup into place. Today, recovery acquires an exclusive OS file lock on `profile.lock` rather than reclaiming owner files by PID and boot start identity, while backup validation, mode-0700 quarantine with a schema-version-1 manifest, and fail-closed primary replacement are implemented.</W2-PBK-02-RULE></p>
+      <W2-PBK-02-S1 title="Maintenance lock reclaims reused EPERM PID and refuses live matching-start participant" kind="scenario" key="W2-PBK-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Participant owner file records PID `424242`, process start identity (Linux start ticks `1800000000000`), and `kill(424242, 0)` returns `EPERM`. (a) Live OS process 424242 reports start ticks `1800000900000`; (b) live OS process 424242 reports matching start ticks `1800000000000`.</item>
+          <item>**THEN** (a) Maintenance acquisition reclaims and deletes the stale owner file and succeeds; (b) acquisition fails with a typed in-use/unverifiable-owner refusal and leaves the owner file intact.</item>
+        </list>
+      </W2-PBK-02-S1>
+      <W2-PBK-02-S2 title="Rollback rejects non-self-contained backup and quarantines active DB before replacing primary" kind="scenario" key="W2-PBK-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Under an acquired maintenance lock: (a) selected retained backup has a `-wal` sidecar or `revision = 0`; (b) selected retained backup is regular, sidecar-free, `delete` journal mode, valid SHA-256 hashes, matching profile identifier, and `revision = 7`.</item>
+          <item>**THEN** (a) Rollback rejects before mutating or removing active files; (b) active DB files and authority marker are copied and fsynced into a timestamped, uniquely suffixed quarantine directory with a schema-version-`1` JSON manifest, active primary DB and sidecars are deleted before durable rename of staged backup, and returned result reports revision `7` and quarantine directory.</item>
+        </list>
+      </W2-PBK-02-S2>
+    </W2-PBK-02>
+    <W2-PBK-03 title="Recovery-required API event, confined section-level repair, and surface recovery actions" kind="req" key="W2-PBK-03">
+      <p><W2-PBK-03-RULE fact="true" status="impl/work">When startup encounters a missing database alongside retained authority evidence (`agents-state.authority` marker or retained backups) or a corrupt database, startup MUST fail closed without mutating the database and emit a structured recovery-required error/event carrying the profile identifier, database file path, retained backup paths, and—when damage is confined to individual domain rows at `revision &gt; 0` with no pending project transfer—a repairable-sections plan naming each damaged domain and the newest readable retained backup supplying it (or no backup ID to start that section empty). Confirmed section repair MUST run under exclusive maintenance ownership, refuse without changes if the damaged sections or selected backups changed after user approval, quarantine the damaged database first, commit intact live sections merged with repaired backup domains under the expected revision fence, and re-verify an ordinary startup read before succeeding. Clients expose the recovery-required notice and repair/rollback approval over the shared API (`vibe agents recover --repair --profile-id &lt;id&gt;`, `vibe agents recover --backup &lt;id&gt;`, or `vibe agents recover --read-only --profile-id &lt;id&gt;`); GUI client surfaces show a non-mutating recovery prompt with a copyable recovery command or a repair-and-restart confirmation (deferred until the GUI client exists). Today, `vibe agents recover` and the TUI startup recovery screen execute confirmed repair, rollback, and read-only inspection directly against the local profile store, while shared-API recovery events and approvals are not yet wired.</W2-PBK-03-RULE></p>
+      <W2-PBK-03-S1 title="Corrupt database emits recovery-required without writing agents-state.authority" kind="scenario" key="W2-PBK-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Profile DB at revision 1 has a corrupted page in the split-parts table and live startup opens it.</item>
+          <item>**THEN** Startup fails as recovery-required (unreadable cause), lists any retained backup paths, and does NOT create the sibling `agents-state.authority` marker.</item>
+        </list>
+      </W2-PBK-03-S1>
+      <W2-PBK-03-S2 title="Section repair preserves intact domains and refuses stale approval" kind="scenario" key="W2-PBK-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Profile at revision 5 has intact `repos` and `settings` rows plus a hash-corrupt `ui` row, with retained backup `b-2` holding valid `ui`. (a) User approves repairing domain `ui` from backup `b-2`; (b) a newer backup `b-3` arrives before confirmation executes.</item>
+          <item>**THEN** (a) Active DB is quarantined first, intact `repos` and `settings` are preserved alongside `ui` from `b-2` at revision 6, and post-repair startup read succeeds; (b) repair refuses with a typed runtime-error refusal stating damaged sections or backups changed and modifies nothing.</item>
+        </list>
+      </W2-PBK-03-S2>
+    </W2-PBK-03>
+  </W2-PBK>
+</spec>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-BADGE title="Unread badge count computation and OS launcher synchronization">
+    <p><W1-BADGE-RULE fact="true" status="spec/plan">Normative behavior for unread badge count computation and OS launcher synchronization: computing host-scoped deduplicated unread workspace counts, preserving visible lineage parents, coordinating multi-window badge ownership, and synchronizing counts to OS dock/launcher surfaces.</W1-BADGE-RULE></p>
+    <W1-BADGE-001 title="Compute host-scoped deduplicated unread workspace counts across worktrees and folders" kind="req" key="W1-BADGE-001">
+      <p><W1-BADGE-001-RULE fact="true" status="spec/plan">The unread badge counter MUST compute the total number of distinct unread workspaces visible under the active host scope across worktree buckets and renderable folder workspaces, excluding archived worktrees, worktrees retired by removal, and rows outside the active visible-host filter. Multiple unread attention signals inside one workspace MUST count at most once for that workspace. Workspaces sharing the same workspace ID on distinct hosts MUST be keyed by host-qualified identity and counted separately, whereas duplicate mirrored and direct copies of the same workspace MUST be deduplicated so one workspace is counted once.</W1-BADGE-001-RULE></p>
+      <W1-BADGE-001-S1 title="Host twins count separately while mirrored copies of the same host deduplicate to one" kind="scenario" key="W1-BADGE-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Two unread worktrees with identical id `repo-1::/work/feature` on hosts `local` and `box`; (b) two unread copies of `repo-1::/work/feature` on a host reached through both a mirrored route and a direct route mapped to the same canonical host</item>
+          <item>**THEN** (a) Returns unread count `2`; (b) returns unread count `1`.</item>
+        </list>
+      </W1-BADGE-001-S1>
+    </W1-BADGE-001>
+    <W1-BADGE-002 title="Exclude hidden other-device workspaces except unread lineage parents of visible children" kind="req" key="W1-BADGE-002">
+      <p><W1-BADGE-002-RULE fact="true" status="spec/plan">When workspaces created from other devices are hidden, their unread flags MUST be excluded from the unread badge count unless a hidden unread workspace is retained in the workspace list as a lineage ancestor of at least one visible child workspace. Ancestor visibility traversal MUST run iteratively with cycle guards so deep hidden lineage chains (such as `10,000` levels) evaluate deterministically without stack overflow.</W1-BADGE-002-RULE></p>
+      <W1-BADGE-002-S1 title="Hidden unread parent counts only when a visible child retains it, including deep chains" kind="scenario" key="W1-BADGE-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Other-device unread parent `repo-1::/work/parent` with host-origin creator provenance under hidden other-device filter for `dev-me`: (a) with child `repo-1::/work/child` created by `dev-me`; (b) with no children; (c) 10,000-node chain where nodes `0..9998` are hidden unread host ancestors of visible leaf `9999`</item>
+          <item>**THEN** (a) Bucket count `0` + kept parent count `1`; (b) kept parent count `0`; (c) kept parent count `9999` without stack overflow.</item>
+        </list>
+      </W1-BADGE-002-S1>
+    </W1-BADGE-002>
+    <W1-BADGE-003 title="Gate OS badge sync by setting, cap count at 100, and coordinate multi-window badge ownership" kind="req" key="W1-BADGE-003">
+      <p><W1-BADGE-003-RULE fact="true" status="spec/plan">On desktop GUI clients with an OS dock or taskbar (deferred until the GUI client exists; the TUI has no OS dock or taskbar unread badge, governed by the desktop notification settings): The OS dock unread badge setting MUST default to `false`. While disabled (deferred until the GUI client exists), clients MUST emit a single clearing count of 0 on startup (and on disable) and perform zero unread badge counting work; while settings are unloaded, no 0 flash may be emitted. When enabled (deferred until the GUI client exists), the reported count MUST include `+1` when an enabled closed floating terminal holds unread attention and cap at `100` (truncating negative or non-finite inputs to 0). Across multiple full application windows (deferred until the GUI client exists), the main window MUST drive the aggregate OS badge while live; if the main window closes or crashes while secondary full windows remain open, the earliest live secondary full window MUST take over immediately without flashing 0, ignoring reports from non-full or unknown windows and resetting the badge to 0 only when the last full window closes.</W1-BADGE-003-RULE></p>
+      <W1-BADGE-003-S1 title="Badge sync defaults off with single clear, counts when enabled, and clears when disabled" kind="scenario" key="W1-BADGE-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop GUI client (deferred until the GUI client exists): startup with default notification settings (dock unread badge off) and 1 then 2 unread worktrees -&gt; toggle dock unread badge on -&gt; toggle dock unread badge off -&gt; add 3rd unread worktree</item>
+          <item>**THEN** Startup sends 0 once with zero row reads; enabling sends 2; disabling sends 0 and stops reading further unread updates.</item>
+        </list>
+      </W1-BADGE-003-S1>
+      <W1-BADGE-003-S2 title="Main window drives badge and hands off to secondary window on close or crash without zero flash" kind="scenario" key="W1-BADGE-003-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client with multiple windows (deferred until the GUI client exists), live full windows `[main(id=1), win-2(id=2)]`; main reports 3, `win-2` reports 5, unknown `id=99` reports 0 -&gt; main closes -&gt; `win-2` reports 7 -&gt; main reopens (`id=3`) and reports 2 -&gt; main closes -&gt; `win-2` closes</item>
+          <item>**THEN** applied OS badge sequence is `[3, 5, 7, 2, 7, 0]` with no intermediate 0 during handoff.</item>
+        </list>
+      </W1-BADGE-003-S2>
+    </W1-BADGE-003>
+    <W1-BADGE-004 title="Synchronize aggregate unread counts to platform dock and launcher badges" kind="req" key="W1-BADGE-004">
+      <p><W1-BADGE-004-RULE fact="true" status="spec/plan">On future GUI surfaces (deferred until the GUI client exists), OS badge synchronization MUST translate the aggregate non-negative integer count per platform. On Linux (deferred until the GUI client exists), the core MUST lazily start a long-lived session-bus helper on the first non-zero count (never spawning for 0), stream deduplicated counts as newline-delimited integers on stdin to emit `com.canonical.Unity.LauncherEntry.Update` (`count`, `count-visible: count &gt; 0`), replay the current non-zero count whenever the `com.canonical.Unity` dock bus name acquires an owner, clear the badge to 0 and exit cleanly on stdin EOF or `SIGTERM`/`SIGINT`/`SIGHUP`, and log one warning without respawning if the helper exits with unsupported status code 2. On macOS (deferred until the GUI client exists), the dock badge label MUST format 0 as an empty string, `1..99` as the decimal string, and `&gt; 99` as `"99+"`. On Windows (deferred until the GUI client exists), OS dock badge synchronization is a no-op.</W1-BADGE-004-RULE></p>
+      <W1-BADGE-004-S1 title="Linux launcher badge helper spawns lazily, streams deduplicated counts, and stops after unsupported exit" kind="scenario" key="W1-BADGE-004-S1">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client on Linux (deferred until the GUI client exists): (a) report badge counts `0 -&gt; 3 -&gt; 5 -&gt; 5 -&gt; 0` then shut down; (b) report count 2 followed by helper exit code 2 with stderr `"No module named gi"`, then report counts 4, 0, 6</item>
+          <item>**THEN** (a) no spawn on 0; single spawn on first non-zero count; stdin receives `"5\n0\n"`; stdin closes on shutdown; (b) spawns once, logs one warning containing `"No module named gi"`, and never respawns.</item>
+        </list>
+      </W1-BADGE-004-S1>
+      <W1-BADGE-004-S2 title="macOS dock badge formatting and Windows no-op" kind="scenario" key="W1-BADGE-004-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), counts 0, 42, and 100 on macOS vs. 42 on Windows</item>
+          <item>**THEN** macOS sets dock badge labels to an empty string, `"42"`, and `"99+"`; Windows performs no OS dock badge call.</item>
+        </list>
+      </W1-BADGE-004-S2>
+    </W1-BADGE-004>
+  </W1-BADGE>
+</spec>

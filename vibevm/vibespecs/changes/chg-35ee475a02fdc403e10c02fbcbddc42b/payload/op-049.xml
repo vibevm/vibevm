@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-RET-SEC title="PTY Foreground Exit Watching and Safe Process-Tree Retirement">
+    <p><W2-RET-SEC-RULE fact="true" status="impl/work">Building on baseline process management where children are waited on and a group stop sends TERM then KILL: event-driven foreground agent exit watches with PID-reuse protection, idle-fenced teardown refusals, foreground-vs-background descendant sweeping, and host UI process-tree kill guards. Today, pty.terminate enforces Linux controlling-TTY and session idle checks and stops sessions via root-PGID SIGHUP/SIGKILL (300 ms) on Unix or Job Object drop on Windows, while event-driven foreground exit watches, background-job-preserving 2,000 ms descendant sweeps, and host process-tree kill guards are unbuilt.</W2-RET-SEC-RULE></p>
+    <W2-RET-01 title="Event-driven PTY foreground-agent exit watches with PID-reuse confirmation" kind="req" key="W2-RET-01">
+      <p><W2-RET-01-RULE fact="true" status="spec/plan">For every live PTY running a recognized foreground agent, the host MUST arm native OS process-exit watches on the proven agent PID (not a wrapper shell leading the process group), capping active watches at 4 PIDs per PTY by evicting oldest watches on overflow, and emit an API agent change notification immediately when a watched PID exits without polling timers. After arming a watch, the host MUST asynchronously verify process identity against recorded start-time/creation-time metadata; if the PID was recycled, the host MUST dispose the watch, mark that PID reported so it is never re-armed, and emit one change notice. If the host cannot confirm PID identity, it MUST arm no watch; if a foreground read is unverifiable (`null`), existing watches MUST be retained without fabricating false exits.</W2-RET-01-RULE></p>
+      <W2-RET-01-S1 title="Exit watch tracks proven foreground agent PID rather than wrapper group leader" kind="scenario" key="W2-RET-01-S1">
+        <list ordered="false">
+          <item>**WHEN** PTY runs `bash` (PID 100, group leader) supervising foreground agent `codex` (PID 200); note inspection with proven foreground agent PID 200, then deliver OS exit event for PID 200.</item>
+          <item>**THEN** Watch is armed on PID 200 (not 100), inspection returns `true`, and PID 200 exit immediately emits an agent change notice for the pane.</item>
+        </list>
+      </W2-RET-01-S1>
+      <W2-RET-01-S2 title="Recycled PID identity mismatch disposes watch and suppresses re-arming" kind="scenario" key="W2-RET-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Arm watch on `codex` PID 300 with recorded start time `"start-a"` when asynchronous identity confirmation returns `false`; then repeat identical inspection for PID 300.</item>
+          <item>**THEN** Watch is disposed, one agent change notice is emitted, and the repeated inspection returns `false` without re-arming PID 300.</item>
+        </list>
+      </W2-RET-01-S2>
+    </W2-RET-01>
+    <W2-RET-02 title="Idle-fenced teardown refusal and foreground-vs-background descendant sweeping" kind="req" key="W2-RET-02">
+      <p><W2-RET-02-RULE fact="true" status="impl/work">When retiring a PTY under an idle fence, the host MUST verify controlling-TTY and (on Linux) session membership before signalling, refusing teardown with a typed running-work refusal if any non-zombie non-shell process belongs to the session or unverifiable if session/table evidence is missing or unreadable. During non-fenced POSIX retirement, the host MUST capture a fresh descendant snapshot before signalling the root, exclude the shell's own background jobs (`nohup`/disown outside the foreground agent subtree, accounting for macOS `login(1)` wrappers) while sweeping the foreground agent subtree including `setsid`/`setpgid` child tools, send `SIGTERM` to target descendants, wait a 2,000 ms grace window, and escalate `SIGKILL` only to survivors whose live PID, PGID, and pre-capture-second start timestamp unambiguously exclude same-second PID reuse. On Windows, terminating an owned Job Object takes precedence over an identity-verified tree kill. Today, Linux idle-fenced pty.terminate verifies controlling-TTY and session membership via /proc and refuses running work or unreadable state, and Windows teardown drops the owned kill-on-close Job Object, while non-fenced POSIX stop signals only the root PGID with SIGHUP/SIGKILL after 300 ms without background-job exclusion or a 2,000 ms identity-verified descendant sweep.</W2-RET-02-RULE></p>
+      <W2-RET-02-S1 title="Descendant sweep preserves shell background jobs while sweeping foreground agent and detached tools" kind="scenario" key="W2-RET-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Process table has shell PID 10 (`tpgid=20`), foreground agent PID 20 spawning tool PID 21, `setsid` tool PID 22 (`tpgid=-1`), and `setpgid` tool PID 23, plus user background job PID 30 -&gt; child PID 31.</item>
+          <item>**THEN** Background-job exclusion keeps `[30, 31]` untouched and sweeps `[20, 21, 22, 23]` with `SIGTERM` followed by identity-verified `SIGKILL` after 2,000 ms.</item>
+        </list>
+      </W2-RET-02-S1>
+      <W2-RET-02-S2 title="Idle-fenced teardown refuses kill when active work shares the PTY session" kind="scenario" key="W2-RET-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Invoke idle-fenced POSIX PTY teardown with shell PID set `{10}` while non-zombie worker PID 55 shares the controlling TTY and session ID 10.</item>
+          <item>**THEN** Teardown fails with a typed idle-teardown running-work refusal and sends zero termination signals.</item>
+        </list>
+      </W2-RET-02-S2>
+    </W2-RET-02>
+    <W2-RET-03 title="Fail-closed guard protecting the host application&apos;s own process tree" kind="req" key="W2-RET-03">
+      <p><W2-RET-03-RULE fact="true" status="spec/plan">Before executing any PID-based process-tree termination, the host MUST verify that the target PID is neither the host process itself nor any PID in the host application's own process tree; on POSIX PTY group sweeps, the host MUST refuse group signalling if the host process shares the target's controlling TTY. When a multi-process GUI client host enumerates its own child processes on Windows (deferred until the GUI client exists), if host process-tree enumeration fails or returns empty, PID-based tree kill admission MUST fail closed (`false`) while leaving direct handle-based root termination intact.</W2-RET-03-RULE></p>
+      <W2-RET-03-S1 title="Tree-kill guard fails closed on self-PID or unreadable host process-tree inventory" kind="scenario" key="W2-RET-03-S1">
+        <list ordered="false">
+          <item>**WHEN** PID-based tree-kill admission is queried for the current host process's own PID, or queried for PID `42424` when multi-process GUI host process-tree enumeration throws an error or returns an empty list (deferred until the GUI client exists).</item>
+          <item>**THEN** Admission returns `false` and logs a refused-kill event without invoking tree kill.</item>
+        </list>
+      </W2-RET-03-S1>
+    </W2-RET-03>
+  </W2-RET-SEC>
+</spec>

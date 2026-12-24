@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-TOP title="Durable Terminal Topology Persistence and Closed-Pane Binding Fencing">
+    <p><W2-TOP-RULE fact="true" status="spec/plan">Full specification for durable pre-spawn terminal pane admission, failed-start withdrawal, atomic cross-tab/cross-partition leaf moves with PTY validation, closed-tab tombstones, 5-minute closed-pane binding fences, and monotonic PTY binding generations.</W2-TOP-RULE></p>
+    <W2-TOP-01 title="Pre-spawn terminal pane admission, failed-start withdrawal, and cross-restart topology persistence" kind="req" key="W2-TOP-01">
+      <p><W2-TOP-01-RULE fact="true" status="spec/plan">Before starting or attaching a terminal process (which launches through the process launch seam, spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), the topology API MUST durably admit the pane's tab-bar entry, layout tree leaf, and tab-group membership (GUI tab groups are deferred until the GUI client exists) into the target workspace session partition (creating a terminal tab or splitting a pane), returning admitted, already-exists (no-op when the pane already exists without rewriting layout), or a fixed refusal (tab-closed whenever any partition holds a closed-tab tombstone for that tab and workspace). If process launch fails, pane withdrawal MUST atomically remove the unstarted pane so failed starts leave no empty tabs and MUST fence the withdrawn pane against late spawns. Layout commands whose result equals the existing model MUST report no persistence needed without dirtying domains or rewriting state; all committed terminal tabs, split trees, and bindings MUST persist across interface exit and reconnect. Any terminal-topology trace or diagnostic record emitted for topology commits (close leaf, close tab, move leaf, admit pane, withdraw pane, or apply layout) MUST record only fixed operation kind, outcome, and fixed refusal reason while excluding pane IDs, PTY IDs, host IDs, and filesystem paths.</W2-TOP-01-RULE></p>
+      <W2-TOP-01-S1 title="Admitting a tombstoned terminal tab refuses as closed without writing" kind="scenario" key="W2-TOP-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Partition `local` contains a closed-tab tombstone for `"tab-9"` in workspace `wt-1`, and pane admission is requested to create terminal tab `"tab-9"` in `"wt-1"`.</item>
+          <item>**THEN** Returns a tab-closed refusal with no persistence and zero written hosts, and does not recreate the tab or dirty any session domain.</item>
+        </list>
+      </W2-TOP-01-S1>
+      <W2-TOP-01-S2 title="Idempotent layout command suppresses redundant writes while committed topology survives restart" kind="scenario" key="W2-TOP-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Apply a pane-grid update (100 columns by 30 rows) on pane `t3:leaf3`, then submit the identical pane-grid update a second time; separately create/move a terminal tab, flush, and reload the store from disk.</item>
+          <item>**THEN** First pane-grid update commits and records the workspace as written; second identical command returns the same value without persisting, leaving the session object identity unchanged; reloaded store restores the exact committed tab and leaf bindings.</item>
+        </list>
+      </W2-TOP-01-S2>
+    </W2-TOP-01>
+    <W2-TOP-02 title="Atomic terminal leaf moves across tabs and partitions with PTY validation and record rekeying" kind="req" key="W2-TOP-02">
+      <p><W2-TOP-02-RULE fact="true" status="spec/plan">The topology API for moving a terminal leaf to a new or existing tab (through layout application) MUST validate PTY identity and structural invariants across all owning partitions before mutating, returning distinct typed refusals without side effects: target tab exists if the destination tab ID already exists, leaf in other tab if another live tab owns the leaf, last pane if keeping the source pane is requested on a single-pane tab, PTY mismatch if bound PTY identity mismatches the requested/expected PTY, pane structure changed on cross-partition layout conflict, or not held when no owner holds the leaf. On acceptance, the move MUST atomically update every holding partition (retiring the leaf from the source layout or removing an emptied source tab, inserting the leaf into the target tab, advancing the per-repo terminal topology revision, and clearing superseded client remote-session ownership keys) and rekey all pane-keyed records (PTY incarnations, sleeping agent sessions, every user's UI activity marks for acknowledged agents / cleared timestamps / manual unread turns, and SSH remote PTY leases) from `&lt;source-tab&gt;:&lt;leaf&gt;` to `&lt;target-tab&gt;:&lt;leaf&gt;`, rolling back every partition and record together if persistence fails.</W2-TOP-02-RULE></p>
+      <W2-TOP-02-S1 title="Leaf move rekeys bindings and pane records atomically; stale PTY refuses; rollback restores all" kind="scenario" key="W2-TOP-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Split tab `t3` holds leaf `moved` bound to `pty-1` (`incarnation`), title `"Review"`, cleared-activity mark 10 at `"t3:moved"`, and an SSH remote PTY lease for `(t3, moved)`. (a) Submit a move-pane-to-tab layout update expecting PTY `"old"`; (b) submit a valid move-pane-to-tab layout update expecting PTY `"pty-1"` into tab `destination` and then roll back the transaction.</item>
+          <item>**THEN** (a) Refuses with PTY mismatch and leaves state unchanged; (b) moves leaf, title, buffer, binding, incarnation, and UI mark to `destination:moved` and retires empty `t3`, and rollback restores the exact pre-move session and `t3:moved` UI mark.</item>
+        </list>
+      </W2-TOP-02-S1>
+      <W2-TOP-02-S2 title="Dual-partition SSH leaf move updates both partitions atomically across restart" kind="scenario" key="W2-TOP-02-S2">
+        <list ordered="false">
+          <item>**WHEN** SSH leaf `MOVED` (`pty-1`, `inc-1`) is held in both `ssh:box-1` and `local` (via forwarded reattach) under tab `SOURCE`; move the terminal leaf to a new tab `TARGET`, flush, and reopen store from disk.</item>
+          <item>**THEN** Both `local` and `ssh:box-1` hold `MOVED` exclusively under `TARGET` before and after restart, and subsequent PTY binding persistence for direct reattach and forwarded reattach with retired-surface revival disallowed succeeds in both partitions.</item>
+        </list>
+      </W2-TOP-02-S2>
+    </W2-TOP-02>
+    <W2-TOP-03 title="Closed-tab tombstones, 5-minute closed-pane binding fence, and monotonic PTY binding generations" kind="req" key="W2-TOP-03">
+      <p><W2-TOP-03-RULE fact="true" status="spec/plan">Closing a terminal pane or tab (refusing pinned tabs and treating already-tombstoned closes with allow-missing enabled as no-op) MUST persist a closed-tab tombstone and record a `300000` ms (5-minute) closed-pane binding fence keyed by `&lt;tab&gt;:&lt;leaf&gt;` (also armed on pane withdrawal, pane close, tab close, pane move, and process-exit close; restored on rollback; lifted early only by explicit tab creation or pane split recreating the same pane key). Any PTY binding write MUST be refused before mutation if: (1) the expected binding or expected source binding mismatches the stored PTY identifier, leaf membership, or incarnation; (2) a missing tab has a closed-tab tombstone in any partition; (3) a missing leaf is actively fenced within `300000` ms; (4) reviving a retired surface is disallowed and a surface tombstone exists for that pane key; or (5) creating missing topology is disallowed and the write would create a missing tab or leaf. Layout commands that add or change bindings on retained leaves MUST advance monotonic per-leaf binding generations (and re-bump on rollback) so racing stale spawns cannot overwrite newer bindings.</W2-TOP-03-RULE></p>
+      <W2-TOP-03-S1 title="Pinned-tab close refusal and concurrent close during leaf move leave zero ghost panes" kind="scenario" key="W2-TOP-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Request leaf/tab close on a pinned tab `tab-pin`; (b) after moving leaf `MOVED` from `SOURCE` to `TARGET`, user close for `SOURCE:MOVED` arrives followed by cleanup close for `TARGET`, then flush and reload store.</item>
+          <item>**THEN** (a) Refuses with a typed pinned-tab refusal leaving the tab open; (b) reloaded store has zero tabs holding leaf `MOVED` and only tab `SOURCE` remains with zero ghost panes or resurrected tabs.</item>
+        </list>
+      </W2-TOP-03-S1>
+      <W2-TOP-03-S2 title="Closed-pane 300,000 ms fence and tombstones block late PTY bindings" kind="scenario" key="W2-TOP-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Pane `tab-1:leaf-1` is closed at `t = 0`. (a) Late PTY binding write arrives at `t = 120000` ms; (b) PTY binding write for a closed tab `tab-9` with tombstone arrives after restart; (c) PTY binding write with topology creation disallowed targets an absent leaf.</item>
+          <item>**THEN** (a), (b), and (c) are all refused before mutating session state so neither the closed pane nor the closed tab is resurrected; after `t &gt;= 300000` ms (or explicit terminal tab creation), the in-memory fence expires/lifts.</item>
+        </list>
+      </W2-TOP-03-S2>
+    </W2-TOP-03>
+  </W2-TOP>
+</spec>

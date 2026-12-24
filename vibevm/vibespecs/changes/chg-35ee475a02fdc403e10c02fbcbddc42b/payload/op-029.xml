@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PRT title="Host-Partitioned Workspace Sessions and Client Remote-Session Ownership">
+    <p><W2-PRT-RULE fact="true" status="spec/plan">Full specification for partitioning hot per-workspace session layouts by execution host isolated from global catalog domains, client remote-session ownership reconciliation, and pure-client local overlay separation.</W2-PRT-RULE></p>
+    <W2-PRT-01 title="Execution-host session partitioning isolated from global catalog and windows" kind="req" key="W2-PRT-01">
+      <p><W2-PRT-01-RULE fact="true" status="spec/plan">Hot workspace session state (open tabs, terminal layouts, held layouts, tombstones, and remote session IDs) MUST be partitioned away from global catalog domains: local host sessions MUST persist in the primary local workspace-session domain, while remote execution-host partitions (`ssh:&lt;id&gt;`, `runtime:&lt;id&gt;`) MUST persist independently in per-host workspace-session storage. Host enumeration MUST return only active execution-host partitions; removing a remote host partition or a workspace's session entries MUST touch only the owning partition and leave all other partitions byte-identical.</W2-PRT-01-RULE></p>
+      <W2-PRT-01-S1 title="Remote execution-host partition persists independently and stays isolated from local" kind="scenario" key="W2-PRT-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Open tab `tab-9` for workspace `wt-1` in remote execution-host partition `ssh:box-1`, flush, reload store, then remove workspace `wt-1` from `ssh:box-1`.</item>
+          <item>**THEN** After reload, `ssh:box-1` retains `tab-9` for `wt-1`, the `local` session is unchanged, and host enumeration includes `"local"` and `"ssh:box-1"`; after removal, `wt-1`'s tabs are cleared only from `ssh:box-1` while `local` remains byte-identical.</item>
+        </list>
+      </W2-PRT-01-S1>
+      <W2-PRT-01-S2 title="Single-partition session mutations and removal leave sibling host partitions untouched" kind="scenario" key="W2-PRT-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Store holds saved tabs in both `local` and `ssh:box-1` partitions; a client updates the session of `ssh:box-1` and then removes the `ssh:box-1` host partition.</item>
+          <item>**THEN** The update modifies only `ssh:box-1` without dirtying `local`, and removing `ssh:box-1` removes it from host enumeration while leaving the `local` workspace session byte-identical.</item>
+        </list>
+      </W2-PRT-01-S2>
+    </W2-PRT-01>
+    <W2-PRT-02 title="Client remote-session ownership reconciliation with baseline/delta writes and refusal signaling" kind="req" key="W2-PRT-02">
+      <p><W2-PRT-02-RULE fact="true" status="spec/plan">When a client reports live remote session IDs for a host partition through the remote-session ownership reconciliation operation, the reconciler MUST accept either a complete baseline or an incremental delta (with optional removed tab IDs). The client MUST be permitted to update or clear a tab's remote session ID entry only when the client owns that key (its recorded client owner matches the stored ID), to claim a host-held key only by reporting the exact matching ID, and to claim an empty key only if the partition currently holds a live tab row for that tab. Any attempted write to a key where the host holds a different ID or no live tab row exists MUST leave the stored key unchanged and signal refusal so the client resends a fresh baseline, and any host-initiated change or removal of a tab's remote session ID MUST clear client ownership for that tab.</W2-PRT-02-RULE></p>
+      <W2-PRT-02-S1 title="Delta write refuses conflicting host-held key while claiming unowned live tab" kind="scenario" key="W2-PRT-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Partition has live tabs `t1` (stored remote session ID `"r-host"`, no recorded client owner) and `t2` (no stored remote session ID). Client sends an incremental delta reporting `"r-client"` for `t1` and `"r-new"` for `t2`.</item>
+          <item>**THEN** Result signals refusal, `t1` retains stored remote session ID `"r-host"`, and the patch records remote session ID `"r-new"` and client ownership `"r-new"` for `t2`.</item>
+        </list>
+      </W2-PRT-02-S1>
+      <W2-PRT-02-S2 title="Complete baseline removes omitted owned keys without touching host-owned keys" kind="scenario" key="W2-PRT-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Partition stores remote session ID `"r-host"` for `t1` and `"r-own"` for `t3`, with client ownership recorded for `t3` (`"r-own"`). Client sends an empty complete baseline.</item>
+          <item>**THEN** Patch deletes `t3` from both remote session IDs and client ownership, preserves `"r-host"` on `t1`, and reports not refused.</item>
+        </list>
+      </W2-PRT-02-S2>
+    </W2-PRT-02>
+    <W2-PRT-03 title="Pure-client local overlay separation for paired remote servers" kind="req" key="W2-PRT-03">
+      <p><W2-PRT-03-RULE fact="true" status="spec/plan">Client-local transient state for paired remote servers—specifically client-hosted local browser pages and browser tab metadata per workspace (deferred until the GUI client exists), and unsaved editor drafts (keyed per tab by worktree identifier and file path)—MUST persist in a separate pure-client overlay updated via incremental set/remove patches so local client overlays never pollute or overwrite server-authoritative host session partitions.</W2-PRT-03-RULE></p>
+      <W2-PRT-03-S1 title="Draft key isolation keeps unsaved remote drafts inside the client overlay" kind="scenario" key="W2-PRT-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Pure-client local overlay receives a draft-set patch for workspace `"wt-remote-1"` and file `"/srv/app/lib.rs"` targeting a paired server.</item>
+          <item>**THEN** Draft is keyed by worktree `"wt-remote-1"` and path `"/srv/app/lib.rs"` inside the pure-client overlay while the remote server's host session partition remains unchanged.</item>
+        </list>
+      </W2-PRT-03-S1>
+    </W2-PRT-03>
+  </W2-PRT>
+</spec>

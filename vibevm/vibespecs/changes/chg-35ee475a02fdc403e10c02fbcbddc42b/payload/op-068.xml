@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-NTM-SEC title="Per-Surface New-Tab Menu Customization">
+    <p><W2-NTM-SEC-RULE fact="true" status="impl/work">Independent per-surface tab-creation menu item order and visibility persistence, malformed-input normalization, default-predecessor insertion for unseen items, unavailable-item anchor preservation, and Unicode-aware option filtering. Today the TUI provides an in-memory «Launch» / «Запуск» settings tab with shell pinning, visibility toggles, adjacent reorder, and 80-character/128-entry normalization, without settings persistence, default-predecessor insertion, or Unicode search filtering.</W2-NTM-SEC-RULE></p>
+    <W2-NTM-001 title="Per-surface persisted create-menu layout normalization and bounds" kind="req" key="W2-NTM-001">
+      <p><W2-NTM-001-RULE fact="true" status="impl/work">Each tab-creation surface (the tab-bar menu, and the floating-panel menu deferred until the GUI client exists) MUST store an independent persisted ordered-and-hidden arrangement in global settings; an absent setting keeps the built-in default order with no hidden items. Normalizing any persisted or supplied layout MUST tolerate malformed non-object or non-array fields without throwing (falling back to empty arrays), drop non-string, empty, or overlong IDs (`&gt; 512` characters), deduplicate IDs preserving first appearance, and cap both the ordered list and the hidden list at `128` entries. Today the TUI normalizes a single in-memory launch-menu list capping IDs at 80 characters and 128 deduplicated entries without persisting it to settings files or maintaining a separate floating-panel list.</W2-NTM-001-RULE></p>
+      <W2-NTM-001-S1 title="Malformed persisted menu layout normalizes safely without throwing" kind="scenario" key="W2-NTM-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Available items `a`, `b`, `c` and a malformed persisted payload with a string instead of an array for order (`"not-an-array"`) and a numeric hidden field (`42`).</item>
+          <item>**THEN** Arranging menu items yields visible `[a, b, c]` and empty hidden list `[]`; building menu layout from visible `["b", "a"]` and hidden `["c"]` against the malformed base yields order `["b", "a", "c"]` and hidden `["c"]`; toggling `"b"` hidden against the malformed base yields order `[]` and hidden `["b"]`.</item>
+        </list>
+      </W2-NTM-001-S1>
+    </W2-NTM-001>
+    <W2-NTM-002 title="Unseen item insertion, locked-item visibility fallback, unavailable-item anchor preservation, and isolated toggles" kind="req" key="W2-NTM-002">
+      <p><W2-NTM-002-RULE fact="true" status="impl/work">Arranging available create-menu items MUST sort items present in the saved order by their saved index, insert any newly available item never seen in the saved order immediately after its default predecessor (or at index 0 if it has no predecessor), and partition into visible and hidden lists while keeping every locked item visible even if its ID appears in the hidden list (guaranteeing a non-empty fallback when non-locked items are hidden). Saving a new menu arrangement MUST retain previously saved IDs that are currently unavailable (such as a disabled provider or platform-only tool) immediately after their last available saved predecessor in the saved order and preserve their hidden state so they reappear in place when available again. Toggling one item's hidden state MUST update only that ID in the hidden list without altering the saved order or other hidden IDs. Today the TUI «Launch» / «Запуск» settings tab keeps the «Shell · pinned» / «Оболочка · закреплено» entry visible, toggles visibility in place, reorders entries with Left/Right, and appends unseen defaults at the end rather than after their default predecessor, without persisting the list across restarts.</W2-NTM-002-RULE></p>
+      <W2-NTM-002-S1 title="Locked item stays visible when hidden and unavailable item stays anchored after its predecessor" kind="scenario" key="W2-NTM-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Default items `term` (locked), `agent`, and `browser` with saved order `["browser", "term"]` and hidden `["term", "browser"]`; then save visible `["term"]` and hidden `[]` against prior persisted order `["term", "macos-tool", "browser"]` with hidden `["macos-tool"]` where `"macos-tool"` is unavailable on this host.</item>
+          <item>**THEN** First yields visible `[term, agent]` (`agent` inserted right after default predecessor `term`; locked `term` remains visible) and hidden `[browser]`; second preserves the unavailable entry, yielding order `["term", "macos-tool", "browser"]` and hidden `["macos-tool"]`.</item>
+        </list>
+      </W2-NTM-002-S1>
+    </W2-NTM-002>
+    <W2-NTM-003 title="Unicode-normalized, locale-aware tab-creation menu search filtering" kind="req" key="W2-NTM-003">
+      <p><W2-NTM-003-RULE fact="true" status="spec/plan">Filtering tab-creation menu options MUST match queries case-insensitively across translated labels and keywords in any script, fold Unicode NFC/NFD decomposed accents (e.g., `e\u0301diteur` matching `éditeur`) and Turkish dotted uppercase `İ` (`TERMİNAL`, `İSTEMİ`), and on Windows match configured shell options by executable stem (e.g., `cmd` matching `cmd.exe` even when the display label is localized) without spuriously matching the `.exe` suffix or unrelated single letters.</W2-NTM-003-RULE></p>
+      <W2-NTM-003-S1 title="Create menu search matches Turkish dotted I, decomposed NFD French, and Windows shell stem" kind="scenario" key="W2-NTM-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Search queries `'TERMİNAL'`, `'e\u0301diteur'`, `'cmd'`, and `'exe'` against options containing `'Yeni Terminal'`, `'Nouvel éditeur'`, and localized Windows shell labeled `'Komut İstemi'` backed by `cmd.exe`</item>
+          <item>**THEN** Queries match the Turkish terminal item, the French editor item, the `cmd.exe` shell item, and nothing respectively.</item>
+        </list>
+      </W2-NTM-003-S1>
+    </W2-NTM-003>
+  </W2-NTM-SEC>
+</spec>

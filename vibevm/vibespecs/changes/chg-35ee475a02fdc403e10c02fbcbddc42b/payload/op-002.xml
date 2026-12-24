@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-RULE-SEC title="Custom Layered Agent State-Matching Rules">
+    <p><W1-RULE-SEC-RULE fact="true" status="spec/plan">Three-tier local resolution (bundled &lt; user `~/.vibe/agents/rules` &lt; repository `.vibe/agents/rules`), schema and regex safety validation, and priority-ordered terminal state rule evaluation.</W1-RULE-SEC-RULE></p>
+    <W1-RULE-01 title="Three-tier `.vibe/agents/rules` precedence, per-agent overlay, and bundled-only kill switch" kind="req" key="W1-RULE-01">
+      <p><W1-RULE-01-RULE fact="true" status="spec/plan">Each host MUST resolve its own active rule set locally without consulting environment variables or accepting paired-client overrides, using strict three-tier precedence: (1) bundled embedded rules, (2) user-level `~/.vibe/agents/rules`, and (3) repository-level `.vibe/agents/rules`, loading regular `.json` and `.toml` bundle files (at most `64` entries per directory in sorted order, refusing symlinks). Active override rule files MUST overlay lower tiers by rule-file `id` (any known tier-1 agent slug or `unregistered-pane`) so any omitted agent retains its lower-tier rules; if any loaded bundle sets `bundledOnly: true`, resolution MUST reset cleanly to bundled rules without applying overrides. Reloading layers MUST switch downstream matchers atomically without restarting running agents and emit an activation event carrying the active `version` and `source` (`bundled|override`) whenever version or source changes.</W1-RULE-01-RULE></p>
+      <W1-RULE-01-S1 title="User and repository `.vibe/agents/rules` layers overlay a single agent by ID while preserving bundled rules" kind="scenario" key="W1-RULE-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Bundled rules contain `claude` and `codex` entries at version 1; `/home/qa/.vibe/agents/rules/codex-rules.json` (schema engine version 1, bundle version 2) overrides `codex`, and `/work/repo/.vibe/agents/rules/codex-rules.toml` (bundle version 3) further overrides `codex`</item>
+          <item>**THEN** Active rules switch atomically to source `override`, version 3, emitting an activation event for version 3 / source `override`; `codex` uses the repository override while `claude` retains its bundled definition.</item>
+        </list>
+      </W1-RULE-01-S1>
+      <W1-RULE-01-S2 title="Bundled-only kill switch and absent `.vibe/agents/rules` directories resolve directly to bundled rules" kind="scenario" key="W1-RULE-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Bundled version 1; (a) `/work/repo/.vibe/agents/rules/reset.json` at version 3 sets `bundledOnly: true` with an empty `files` list; (b) neither `/home/qa/.vibe/agents/rules` nor `/work/repo/.vibe/agents/rules` exists</item>
+          <item>**THEN** (a) Resolves to bundled rules (source `bundled`, version 1) without applying overrides; (b) resolves directly to bundled rules (source `bundled`, version 1).</item>
+        </list>
+      </W1-RULE-01-S2>
+    </W1-RULE-01>
+    <W1-RULE-02 title="Rule bundle schema validation, unsafe-regex rejection, and atomic invalid-JSON fallback" kind="req" key="W1-RULE-02">
+      <p><W1-RULE-02-RULE fact="true" status="spec/plan">Before activating any local override rule bundle (JSON or TOML), the rule loader MUST refuse symlinks and non-regular files and validate the entire payload atomically against strict bounds and safety checks: (1) raw UTF-8 byte length &lt;= 262,144 bytes (256 KiB) and at most 64 files per `.vibe/agents/rules` directory; (2) valid object matching schema engine version 1, positive integer `version`, optional boolean `bundledOnly` kill switch, and `files` array with unique rule-file `id`s (either `unregistered-pane` or a known tier-1 agent slug), unique `anchor` and `rule` `id`s within each file, at most 32 anchors and 32 rules per file, pattern strings 1–200 chars, at most 12 screen rows and 8 matcher terms, lowercase-only literals on tail text tests, a declared screen source (`trusted|live`) whenever screen rules exist, and every `text` rule citing an `idle` text anchor in the same file; (3) every regex pattern MUST compile and MUST be rejected if it uses capture-group back-links (`\1`–`\9` or `\k&lt;...&gt;`), lookbehinds (`(?&lt;=...)` or `(?&lt;!...)`), or repeated variable-body groups (star, plus, or brace repetition applied to a group containing quantifiers, optional markers, or alternation). If any check fails (including unreadable file, symlink, or malformed JSON/TOML), the entire bundle MUST be rejected without partial application, retaining the last valid lower-precedence layer (falling back to bundled rules) and recording a diagnostic warning.</W1-RULE-02-RULE></p>
+      <W1-RULE-02-S1 title="Unsafe regex patterns reject the entire rule bundle atomically" kind="scenario" key="W1-RULE-02-S1">
+        <list ordered="false">
+          <item>**WHEN** override JSON bundle containing a rule with regex pattern `"(a+)+$"`, `"(?&lt;=ready)&gt; "`, or `"(\\w+)\\1"`</item>
+          <item>**THEN** bundle parse returns a typed refusal naming the unsafe pattern reason; zero rules from the bundle are activated and the previously active bundled rules remain in effect.</item>
+        </list>
+      </W1-RULE-02-S1>
+      <W1-RULE-02-S2 title="Oversized, malformed, or duplicate-ID bundle falls back to bundled rules" kind="scenario" key="W1-RULE-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) override file containing invalid JSON `"{broken"`; (b) override bundle of 262,145 UTF-8 bytes; (c) bundle containing two file entries with `id: "claude"`</item>
+          <item>**THEN** all three return a typed refusal, emit a diagnostic warning, leave no partial rules loaded, and resolve active rules to the next lower valid tier (bundled rules).</item>
+        </list>
+      </W1-RULE-02-S2>
+    </W1-RULE-02>
+    <W1-RULE-03 title="Priority-ordered state rule matching, anchor settling, first-party precedence, and idle shell-refusal verdicts" kind="req" key="W1-RULE-03">
+      <p><W1-RULE-03-RULE fact="true" status="spec/plan">When evaluating terminal state rules for a pane's agent (falling back to the `unregistered-pane` rule file when launch identity is absent), the engine MUST evaluate compiled rules in descending `priority` order (preserving file order on ties) and return the first matching verdict (carrying rule ID, `idle` with `strong` or `weak` strength and quiet-window flag, or `hold`, or `null` when unmatched), skipping rules configured to skip without an output clock when the pane lacks an output clock and skipping rules whose target region (`screen`, `text`, or `title`) is unreadable. A `hold` verdict MUST block weaker readiness signals. For lowercased terminal text tails, `blocked` anchors (scanned within the last 12 non-blank lines unless whole-text grid scan is requested) classify interactive/trust/update/approval prompts, the latest `live` or `idle` prompt anchor cancels earlier blockers, and an `idle` text rule settles ONLY when no later blocker and no active `hold` anchor match. A fresh or recorded first-party `working` status MUST outrank positive rule/composer idle evidence. When judging a status-free idle pane after sending a prompt, localized shell command-not-found or staged-launch-script permission refusals matching the launched agent command within the last 6 non-blank lines MUST yield a `failed` verdict carrying the offending command line rather than completing after the 120,000 ms startup grace, whereas a fresh `done` status row (started at or after the prompt send time) wins over refusal-shaped tail text and yields a `completed` verdict.</W1-RULE-03-RULE></p>
+      <W1-RULE-03-S1 title="Higher-priority hold rule blocks idle composer and first-party working outranks positive composer" kind="scenario" key="W1-RULE-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Screen lines showing an active compaction line `"■ Compacting conversation history..."` above an empty composer `["&gt;", "────"]`; (b) screen lines showing clean composer while a fresh first-party `working` status updated at timestamp `1000000` is present</item>
+          <item>**THEN** (a) Returns a `hold` verdict (for in-progress compaction) rather than `idle`; (b) TUI-idle ranking returns `working` despite positive composer evidence.</item>
+        </list>
+      </W1-RULE-03-S1>
+      <W1-RULE-03-S2 title="Status-free idle pane fails on localized shell refusal unless a fresh done status row exists" kind="scenario" key="W1-RULE-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Prompt sent at timestamp `1_000_000`, launched commands `["claude"]`, tail `["$ claude \"fix\"", "bash: claude: Kommando nicht gefunden", "$"]`: (a) no status rows at `1_120_000`; (b) a `done` status row started at `1_000_001` at `1_000_001`; (c) no status rows and tail `["bash: rg: Kommando nicht gefunden", "$"]` at `1_120_000`</item>
+          <item>**THEN** (a) Failed verdict reporting the missing-command line `"bash: claude: Kommando nicht gefunden"`; (b) non-interrupted `completed` verdict; (c) non-interrupted `completed` verdict (unrelated command refusal ignored).</item>
+        </list>
+      </W1-RULE-03-S2>
+    </W1-RULE-03>
+  </W1-RULE-SEC>
+</spec>
