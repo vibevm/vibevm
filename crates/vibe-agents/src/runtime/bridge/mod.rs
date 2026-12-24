@@ -14,6 +14,7 @@ use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
 mod dormant;
 mod signals;
+mod transfers;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
     signals: signals::Signals,
@@ -26,6 +27,7 @@ struct Entry {
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
 pub struct Bridge {
+    transfers: transfers::Transfers,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
     declined: bool,
@@ -50,6 +52,16 @@ impl Bridge {
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
         for name in [
+            "artifacts.grant",
+            "artifacts.read",
+            "artifacts.write",
+            "karman.list",
+            "karman.push",
+            "karman.pin",
+            "karman.delete",
+            "presets.list",
+            "presets.upsert",
+            "presets.delete",
             "service.health",
             "vibe.limit.set",
             "service.shutdown",
@@ -99,6 +111,7 @@ impl Bridge {
         rpc.gates.open(Phase::Accounts);
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
+            transfers: Default::default(),
             consent: Default::default(),
             rpc,
             declined: false,
@@ -168,6 +181,15 @@ impl Bridge {
         ) && caller != Caller::Owner
         {
             return Err("forbidden");
+        }
+        if ["artifacts.", "karman.", "presets."]
+            .iter()
+            .any(|prefix| r.method.starts_with(prefix))
+        {
+            if caller != Caller::Owner {
+                return Err("forbidden");
+            }
+            return self.transfers.call(&r.method, &r.params, &self.live);
         }
         let p = &r.params;
         let n = self.live.len();

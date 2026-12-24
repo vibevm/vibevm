@@ -18,6 +18,9 @@ impl KarmanStore {
             ring: VecDeque::new(),
         }
     }
+    pub fn remove(&mut self, index: usize) -> Option<Fragment> {
+        self.ring.remove(index)
+    }
     pub fn capture(&mut self, f: Fragment) -> Result<bool, TextError> {
         if f.secret || self.capacity == 0 {
             return Ok(false);
