@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, io, path::PathBuf};
 use toml::{Table, Value};
 
 pub fn defaults() -> Table {
-    toml::from_str(
+    let mut defaults: Table = toml::from_str(
         r#"
 shell="default"
 scrollback=10000
@@ -17,13 +17,12 @@ inactiveDim=20
 boldBright=true
 copyOnSelect=false
 trimGutter=true
-rightClickPaste=false
-middleClickPaste=false
 focusFollowsMouse=false
 wordSeparators=" ,:;()[]{}"
 linkOpenMode="ask"
 closeGuard=true
-keepAwake=false
+keepAwake="off"
+keepDisplayOn=false
 hibernation="off"
 terminalLimit=256
 terminalFontSize=14
@@ -34,7 +33,10 @@ newMenuHidden=[]
 quickCommands=[]
 "#,
     )
-    .expect("static defaults")
+    .expect("static defaults");
+    defaults.insert("rightClickPaste".into(), Value::Boolean(cfg!(windows)));
+    defaults.insert("middleClickPaste".into(), Value::Boolean(!cfg!(windows)));
+    defaults
 }
 /// Quick commands reference built-in actions, never shell text.
 pub fn valid(key: &str, v: &Value) -> bool {
@@ -100,7 +102,8 @@ pub fn valid(key: &str, v: &Value) -> bool {
                 })
         }),
         "boldBright" | "copyOnSelect" | "trimGutter" | "rightClickPaste" | "middleClickPaste"
-        | "focusFollowsMouse" | "closeGuard" | "keepAwake" | "cursorBlink" => v.is_bool(),
+        | "focusFollowsMouse" | "closeGuard" | "keepDisplayOn" | "cursorBlink" => v.is_bool(),
+        "keepAwake" => v.is_bool() || one(&["off", "while-working", "always"]),
         _ => false,
     }
 }
@@ -383,3 +386,40 @@ pub fn watch(
 }
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn platform_paste_and_explicit_preferences() -> io::Result<()> {
+    let d = defaults();
+    assert_eq!(d["rightClickPaste"].as_bool(), Some(cfg!(windows)));
+    assert_eq!(d["middleClickPaste"].as_bool(), Some(!cfg!(windows)));
+    assert_eq!(d["keepDisplayOn"].as_bool(), Some(false));
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        format!(
+            "[agents]\nrightClickPaste={}\nmiddleClickPaste={}\nkeepAwake=\"always\"\nkeepDisplayOn=true\n",
+            !cfg!(windows),
+            cfg!(windows)
+        ),
+    )?;
+    let layer = LayerFile::open(path, root.path().join("queue"))?;
+    let result = LayerFile::resolve(&[&layer]);
+    assert_eq!(result["rightClickPaste"].as_bool(), Some(!cfg!(windows)));
+    assert_eq!(result["middleClickPaste"].as_bool(), Some(cfg!(windows)));
+    assert_eq!(result["keepAwake"].as_str(), Some("always"));
+    assert_eq!(result["keepDisplayOn"].as_bool(), Some(true));
+    Ok(())
+}
+#[test]
+fn awake_modes_and_legacy_booleans() {
+    for flag in [true, false] {
+        assert!(valid("keepAwake", &Value::Boolean(flag)));
+        assert!(valid("keepDisplayOn", &Value::Boolean(flag)));
+    }
+    for mode in ["off", "while-working", "always"] {
+        assert!(valid("keepAwake", &Value::String(mode.into())));
+    }
+    assert!(!valid("keepAwake", &Value::String("sometimes".into())));
+    assert!(!valid("keepDisplayOn", &Value::String("true".into())));
+}

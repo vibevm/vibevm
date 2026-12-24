@@ -14,8 +14,7 @@ fn headless_cutoffs_and_clear() {
     assert!(s.clear_item(&id, 104));
     assert_eq!(s.visible(104).count(), 0);
     assert!(!s.insert(item("1")));
-    assert!(s.undo_clear(&id));
-    assert_eq!(s.visible(105).count(), 1);
+    assert_eq!(s.visible(105).count(), 0);
 }
 #[test]
 fn snooze_visible_batch() {
@@ -101,7 +100,11 @@ fn independent_retry_and_batching() {
     q.enqueue(old.clone(), 30);
     assert!(q.take_batch(129).is_empty());
     assert_eq!(q.take_batch(130), vec![old.clone()]);
-    s.undo_clear(&id);
+    let mut restored = old.clone();
+    restored.base_revision = old.revision;
+    restored.revision += 1;
+    restored.cleared_at_ms = None;
+    assert!(s.apply_patch(&restored, 135));
     s.clear_item(&id, 140);
     q.enqueue(s.get(&id).unwrap().patch(), 140);
     assert!(!q.receive(&mut s, &old, 141));
