@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+pub mod clipboard;
 pub mod daemon;
 pub mod ipc;
 pub mod panes;
