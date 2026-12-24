@@ -77,15 +77,11 @@ impl WorkspaceApp {
         if !handled {
             return None;
         }
-        if let Some(text) = stage.clipboard.take()
-            && match clipboard::ClipboardMode::current() {
-                clipboard::ClipboardMode::Local => arboard::Clipboard::new()
-                    .and_then(|mut c| c.set_text(text))
-                    .is_err(),
-                mode => clipboard::copy(&text, mode).is_err(),
-            }
-        {
-            stage.status = stage.clipboard_error()
+        if let Some(text) = stage.clipboard.take() {
+            stage.status = match clipboard::write(&text) {
+                Ok(route) => route.label(self.lang),
+                Err(()) => stage.clipboard_error(),
+            };
         }
         if let Some((cli, branch, context)) = stage.fork.take()
             && let Some(i) = Tier1Agent::ALL.iter().position(|a| *a == cli)

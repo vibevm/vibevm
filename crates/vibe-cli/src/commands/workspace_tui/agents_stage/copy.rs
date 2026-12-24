@@ -60,6 +60,9 @@ pub fn paste(t: &Terminal, s: &str, forced: bool) -> Result<Vec<Vec<u8>>, &'stat
     if s.len() > MAX {
         return Err("text-too-large");
     }
+    if forced {
+        return Ok(t.paste_forced(s, true));
+    }
     let s = s
         .replace(['\x1b', '\u{9b}'], "␛")
         .replace("\r\n", "\n")
@@ -69,7 +72,7 @@ pub fn paste(t: &Terminal, s: &str, forced: bool) -> Result<Vec<Vec<u8>>, &'stat
     } else {
         s.replace('\n', "\r")
     };
-    if forced || t.modes().bracketed_paste {
+    if t.modes().bracketed_paste {
         payload = format!("\x1b[200~{payload}\x1b[201~")
     }
     if payload.len() <= 65536 {

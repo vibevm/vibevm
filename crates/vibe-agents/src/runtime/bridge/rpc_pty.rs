@@ -2,6 +2,14 @@
 use super::*;
 impl Bridge {
     pub(super) fn rpc_pty(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
+        if method == "pty.send_exit_chord" {
+            let mut input = p.clone();
+            input
+                .as_object_mut()
+                .ok_or("invalid_argument")?
+                .insert("text".into(), json!("\u{1d}"));
+            return self.rpc_pty("pty.send", &input);
+        }
         let id = p["id"].as_str().ok_or("invalid_argument")?;
         if method == "vibe.pty.bind" {
             guard(&self.host, id, p)?;
@@ -33,6 +41,44 @@ impl Bridge {
         }
         let e = self.live.get_mut(id).ok_or("pty_missing")?;
         let (s, meta) = self.host.session_with_meta(id).ok_or("pty_missing")?;
+        if method == "pty.search" {
+            let mut search = vibe_mux::search::PaneSearch::default();
+            let screen = s.screen();
+            let term = screen.lock().map_err(|_| "vibe_daemon_offline")?;
+            search
+                .update(
+                    term.grid(),
+                    p["query"].as_str().ok_or("invalid_argument")?,
+                    p["caseSensitive"] == true,
+                    p["regex"] == true,
+                )
+                .map_err(|_| "invalid_argument")?;
+            drop(term);
+            return Ok(json!({"matches":search.matches,"overflow":search.overflow}));
+        }
+        if method == "pty.links" {
+            use vibe_mux::links::{Target, scanner};
+            let screen = s.screen();
+            let term = screen.lock().map_err(|_| "vibe_daemon_offline")?;
+            let links = scanner::scan(term.grid(), &Default::default());
+            drop(term);
+            let mut results = Vec::new();
+            let mut budget = 512_000usize;
+            for link in links.into_iter().filter(|l| l.active()) {
+                let target = match link.target {
+                    Target::File(f) => json!({"path":f.path,"line":f.line,"column":f.column}),
+                    Target::Web(url) => json!({"url":url}),
+                    Target::Mail(mail) => json!({"mail":mail}),
+                };
+                let row = json!({"start":link.start,"end":link.end,"target":target});
+                let Some(left) = budget.checked_sub(row.to_string().len() + 1) else {
+                    return Ok(json!({"links":results,"overflow":true}));
+                };
+                budget = left;
+                results.push(row);
+            }
+            return Ok(json!({"links":results,"overflow":false}));
+        }
         if method == "pty.ack" {
             e.announced = true;
             meta.unacknowledged = false;

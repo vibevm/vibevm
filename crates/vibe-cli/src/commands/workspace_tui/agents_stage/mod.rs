@@ -305,7 +305,7 @@ impl Stage {
                 .ok_or(std::io::ErrorKind::InvalidData)?,
             wsl,
         )?;
-        self.paste(&path, false);
+        self.paste(&path, true);
         Ok(())
     }
     pub fn recent(&mut self, step: isize) {
