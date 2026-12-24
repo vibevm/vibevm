@@ -11,7 +11,8 @@ impl Stage {
     pub fn action(&mut self, name: &str, selected: Option<Id>) {
         use Preset::*;
         use layout::Axis::*;
-        let tr = |en: &'static str, ru: &'static str| if self.ru { ru } else { en };
+        let russian = self.ru;
+        let tr = |en: &'static str, ru: &'static str| if russian { ru } else { en };
         let current = self.layout.current().cloned();
         let target = if self.layout.rail {
             selected.or(current.clone())

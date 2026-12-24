@@ -292,7 +292,9 @@ impl Layout {
     }
     pub fn resize(&mut self, step: f32) {
         self.change(|v| {
-            v.tree.resize(v.focus, step);
+            if v.tree.resize(v.focus, step) {
+                v.preset = Preset::Custom;
+            }
         })
     }
     pub fn equalize(&mut self) {

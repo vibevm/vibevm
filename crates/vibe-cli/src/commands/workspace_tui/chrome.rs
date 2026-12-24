@@ -57,7 +57,7 @@ impl WorkspaceApp {
                 continue;
             }
             let (mut text, hit) = binding(name, key);
-            if bar.width >= 80 {
+            if bar.width >= 80 || ascii && name == "shortcuts" {
                 text.push(' ');
                 text.push_str(title);
             }

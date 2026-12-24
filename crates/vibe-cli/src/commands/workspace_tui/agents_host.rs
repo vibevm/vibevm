@@ -199,6 +199,9 @@ impl Host {
             .or_else(|| v["provider"].as_str())
             .unwrap_or("—")
             .into();
+        if s.shell && s.title == "shell" {
+            s.title = if cfg!(windows) { "cmd" } else { "sh" }.into();
+        }
         s.sleeping = v["sleeping"] == true;
         s.new = !s.sleeping && v["badge"].is_string();
         if !app.roster.snapshot.rows.iter().any(|r| Id::agent(r) == id) {

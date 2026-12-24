@@ -182,7 +182,7 @@ impl Confirmation {
     pub fn quit(n: usize, en: bool) -> Self {
         Self {
             text: if en {
-                format!("Quit and stop {n} local agents? Remote sessions keep running.")
+                format!("Quit and stop local agents: {n}. Remote sessions keep running.")
             } else {
                 format!(
                     "Выйти и остановить агентов… Локальных агентов: {n}. Сеансы на удалённых хостах продолжат работу."
