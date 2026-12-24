@@ -4,6 +4,9 @@ use crate::commands::tree::tui::keymap_bridge::event_to_key;
 use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
 impl Stage {
     pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
+        if k.kind == KeyEventKind::Press {
+            self.status.clear();
+        }
         if k.kind == KeyEventKind::Release
             && matches!(
                 k.code,
@@ -160,6 +163,9 @@ impl Stage {
     pub fn mouse(&mut self, m: MouseEvent) -> bool {
         if self.dialog.is_some() || self.page.is_some() || self.recovery.is_some() {
             return true;
+        }
+        if matches!(m.kind, Mouse::Down(_)) {
+            self.status.clear();
         }
         let (x, y) = (m.column, m.row);
         match m.kind {

@@ -51,6 +51,7 @@ impl Bridge {
             .map_err(io::Error::other)?;
         for name in [
             "service.health",
+            "vibe.limit.set",
             "service.shutdown",
             "service.handover",
             "automation.resume",
@@ -74,6 +75,7 @@ impl Bridge {
         ] {
             let scope = match name {
                 "pairing.admin" => Scope::PairingAdmin,
+                "vibe.limit.set" => Scope::HostAdmin,
                 "pty.paste" | "pty.restart" | "power.reconcile" | "pty.image" => Scope::HostAdmin,
                 "service.shutdown" | "service.handover" | "automation.resume" => Scope::HostAdmin,
                 _ => Scope::Workspace,
@@ -153,6 +155,7 @@ impl Bridge {
                 | "pty.paste"
                 | "pty.restart"
                 | "power.reconcile"
+                | "vibe.limit.set"
                 | "pty.ack"
         ) && caller != Caller::Owner
         {
@@ -171,6 +174,19 @@ impl Bridge {
                 self.power.prevent_display_sleep = p["display"] == true;
                 self.update_power();
                 Ok(json!({"badge":self.awake.badge(p["en"]==true)}))
+            }
+            "vibe.limit.set" => {
+                let count = p["count"]
+                    .as_u64()
+                    .filter(|n| (1..=4096).contains(n))
+                    .ok_or("invalid_limit")?;
+                if limit.editable {
+                    self.host.admission.limit.count = count as usize;
+                    if limit.source != "default-invalid" {
+                        self.host.admission.limit.source = "settings";
+                    }
+                }
+                Ok(json!({"ceiling":self.host.admission.limit.count}))
             }
             "service.health" => Ok(
                 json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),

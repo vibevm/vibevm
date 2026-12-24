@@ -241,6 +241,7 @@ fn control_click_returns_to_pane() {
     assert!(app.file_edit_open());
     app.edit_event(&Event::Key(KeyEvent::new(K::Left, M::ALT)), false);
     assert_eq!(app.active, Screen::Agents);
+    assert!(app.return_stack.peek().is_none());
     assert_eq!(app.roster.pult.stage.layout.current(), Some(&id));
 }
 
@@ -373,5 +374,41 @@ fn recent_and_restart() {
         assert_eq!(d.index, 0);
         assert_eq!(d.rows[0].0, cancel);
         assert_eq!(d.rows[1].0, action);
+    }
+}
+
+#[test]
+fn paused_cyrillic() {
+    use super::super::{Screen, WorkspaceApp};
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+    app.roster.inbox_active = true;
+    app.roster.pult.stage.paused = Some("pressure".into());
+    for c in ['к', 'К', 'r', 'R'] {
+        assert!(
+            app.stage_event(&Event::Key(KeyEvent::new(K::Char(c), M::NONE)))
+                .is_some()
+        );
+        assert!(matches!(
+            app.roster.pult.stage.requests.pop_front(),
+            Some(Request::ResumeAutomation)
+        ));
+    }
+}
+#[test]
+fn invalid_limit() {
+    let (mut s, _, _) = stage();
+    s.settings.effective =
+        Some(vibe_agents::daemon::admission::Limit::resolve(Some("bad")).unwrap());
+    let page = settings::Page {
+        tab: 3,
+        ..Default::default()
+    };
+    for (ru, warning) in [
+        (true, "Неверный предел"),
+        (false, "Invalid environment limit"),
+    ] {
+        s.ru = ru;
+        assert!(s.status_line().contains(warning));
+        assert!(page.localized(&s.settings, ru).1[0].contains(warning));
     }
 }

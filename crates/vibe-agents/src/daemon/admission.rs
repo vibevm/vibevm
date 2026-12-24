@@ -57,6 +57,15 @@ impl Limit {
         let v = std::env::var_os(LIMIT_ENV);
         Self::resolve(v.as_deref().map(|x| x.to_str().unwrap_or("")))
     }
+    pub fn notice(self, ru: bool) -> Option<String> {
+        (self.source == "default-invalid").then(|| {
+            if ru {
+                format!("Неверный предел в окружении · применяется {}", self.count)
+            } else {
+                format!("Invalid environment limit · using {}", self.count)
+            }
+        })
+    }
     pub fn configuration_warning(self) -> Option<&'static str> {
         (self.source == "default-invalid")
             .then_some("Invalid VIBE_DAEMON_MAX_HOST_TERMINALS; using 256")

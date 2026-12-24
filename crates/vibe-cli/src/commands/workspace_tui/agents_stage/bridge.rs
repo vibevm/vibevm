@@ -22,7 +22,7 @@ impl WorkspaceApp {
             && self.roster.pult.stage.paused.is_some()
             && !self.navigation_open()
             && !self.is_selector()
-            && matches!(event,Event::Key(k) if k.code==K::Char('r') && k.modifiers==M::NONE && k.kind==KeyEventKind::Press)
+            && matches!(event,Event::Key(k) if matches!(k.code,K::Char('r'|'R'|'к'|'К')) && (k.modifiers-M::SHIFT).is_empty() && k.kind==KeyEventKind::Press)
         {
             self.roster
                 .pult

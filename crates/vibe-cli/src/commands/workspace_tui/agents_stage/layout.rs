@@ -127,13 +127,29 @@ impl Tree {
             }
         }
     }
-    fn resize(&mut self, id: SlotId, step: f32) -> bool {
-        let Split { a, b, ratio, .. } = self else {
+    fn resize(&mut self, id: SlotId, step: f32, area: Rect) -> bool {
+        let Split { dir, a, b, ratio } = self else {
             return false;
         };
+        let across = *dir == Across;
+        let len = if across { area.width } else { area.height };
+        let min = |t: &Tree| if across { t.min().0 } else { t.min().1 };
+        let (lo, hi) = (min(a), len - min(b));
+        let pos = ((len as f32 * *ratio).round() as u16).clamp(lo, hi);
         let first = a.contains(id);
-        if !(if first { a } else { b }).resize(id, step) {
-            *ratio = (*ratio + if first { step } else { -step }).clamp(0.1, 0.9)
+        let size = if first { pos } else { len - pos };
+        let mut child = area;
+        if across {
+            child.width = size
+        } else {
+            child.height = size
+        }
+        if !(if first { a } else { b }).resize(id, step, child) {
+            let delta = (step * len as f32).round();
+            *ratio = ((pos as f32 + if first { delta } else { -delta })
+                .clamp(lo as f32, hi as f32)
+                / len as f32)
+                .clamp(0.1, 0.9);
         }
         true
     }
@@ -391,8 +407,15 @@ impl Layout {
         true
     }
     pub fn resize(&mut self, step: f32) {
+        let area = self.area;
+        if self.geometry().len() < 2 {
+            return;
+        }
         self.change(|v| {
-            if v.tree.resize(v.focus, step) {
+            if let (Preset::Pair(None), Split { dir, .. }) = (v.preset, &mut v.tree) {
+                *dir = if area.width >= 160 { Across } else { Down };
+            }
+            if v.tree.resize(v.focus, step, area) {
                 v.preset = Preset::Custom;
             }
         })
@@ -533,4 +556,13 @@ fn bounds_and_undo() {
     l.history(false);
     l.history(true);
     assert_eq!(v, l.view)
+}
+#[test]
+fn first_step_moves_divider() {
+    let mut l = Layout::default();
+    l.area = Rect::new(35, 0, 85, 32);
+    assert!(l.preset(Preset::Main(2)));
+    let x = l.geometry()[1].1.x;
+    l.resize(-0.05);
+    assert!(l.geometry()[1].1.x < x);
 }

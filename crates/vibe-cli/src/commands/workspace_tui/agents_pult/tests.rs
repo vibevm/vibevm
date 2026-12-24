@@ -311,3 +311,49 @@ fn mode_and_footer() {
     let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
     assert!(text.contains("Вверх/Вниз") && !text.trim_end().ends_with("..."));
 }
+
+#[test]
+fn selection_and_placement_clear_new() {
+    use super::super::{
+        Screen, WorkspaceApp,
+        agents_stage::{Request, menu::Item},
+    };
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+    let mut r = rows(1);
+    r[0].owner.workspace.worktree_id = std::env::temp_dir().display().to_string();
+    r[0].attention_state = Working;
+    let id = SetMember::agent(&r[0]);
+    let key = r[0].owner.id.clone();
+    app.roster.fixture = true;
+    app.roster.snapshot.rows = r.clone();
+    app.roster.pult.stage.sync(&r);
+    for route in ["rail", "search", "inbox", "recent", "slot"] {
+        let p = &mut app.roster.pult;
+        let st = &mut p.stage;
+        st.requests.clear();
+        let s = st.sessions.get_mut(&id).unwrap();
+        s.new = true;
+        s.hosted = true;
+        match route {
+            "rail" => {
+                p.key(KeyEvent::new(K::Home, M::NONE), &r);
+            }
+            "recent" => st.perform(Item::Pick(id.clone())),
+            "slot" => st.perform(Item::Place(id.clone(), 1)),
+            _ => {
+                app.roster.inbox_active = route == "inbox";
+                let _ = app.focus_agent(key.clone(), route == "inbox");
+            }
+        }
+        let st = &app.roster.pult.stage;
+        assert!(!st.sessions[&id].new, "{route}");
+        assert_eq!(
+            st.requests
+                .iter()
+                .filter(|r| matches!(r,Request::Acknowledge(t) if t.0==id))
+                .count(),
+            1,
+            "{route}"
+        );
+    }
+}

@@ -122,9 +122,7 @@ impl Stage {
             p.local = row.owner.local;
             p.provider = row.owner.provider;
             p.ended = row.ended;
-            if row.resume_kept {
-                p.resumable = row.resume_retired != Some(true)
-            }
+            p.resumable = !p.hosted && row.resume_kept && row.resume_retired != Some(true);
             if p.cwd.as_os_str().is_empty() {
                 p.cwd = row.owner.workspace.worktree_id.clone().into();
                 p.root = p.cwd.clone()
@@ -184,12 +182,24 @@ impl Stage {
         s.provider
             .map_or(if self.ru { "Агент" } else { "Agent" }, Tier1Agent::slug)
     }
+    pub fn acknowledge(&mut self, id: &Id) {
+        self.status.clear();
+        if let Some(s) = self.sessions.get_mut(id)
+            && s.hosted
+            && s.new
+        {
+            s.new = false;
+            self.requests
+                .push_back(Request::Acknowledge(self.target(id)));
+        }
+    }
     pub fn place(&mut self, id: Id, slot: SlotId, enter: bool) {
         self.activated = true;
         if self.sessions.get(&id).is_some_and(|s| s.sleeping) {
             self.dialog = Some(Dialog::wake(self.title(&id), self.target(&id), self.ru));
             return;
         }
+        self.acknowledge(&id);
         self.layout.place(slot, id.clone());
         if self.live(&id) {
             self.requests.push_back(Request::Attach(self.target(&id)));
@@ -295,7 +305,7 @@ impl Stage {
                 .ok_or(std::io::ErrorKind::InvalidData)?,
             wsl,
         )?;
-        self.paste(&path, true);
+        self.paste(&path, false);
         Ok(())
     }
     pub fn recent(&mut self, step: isize) {
@@ -323,6 +333,9 @@ impl Stage {
     }
     pub fn status_line(&self) -> String {
         let mut segments = vec![self.status.clone()];
+        if let Some(msg) = self.settings.limit().notice(self.ru) {
+            segments.push(msg);
+        }
         if self.used < self.settings.limit().count
             && let Some(w) = self.settings.limit().warning(self.used)
         {

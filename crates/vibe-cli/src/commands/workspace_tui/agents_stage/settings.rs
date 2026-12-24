@@ -26,6 +26,8 @@ pub struct Settings {
     pub awake: usize,
     pub screen: bool,
     pub limit: usize,
+    #[serde(skip)]
+    pub effective: Option<Limit>,
     pub launch: Vec<(String, bool)>,
     pub sequential: bool,
 }
@@ -52,6 +54,7 @@ impl Default for Settings {
             awake: 0,
             screen: false,
             limit: 256,
+            effective: None,
             launch: Tier1Agent::ALL
                 .iter()
                 .map(|a| (a.slug().into(), true))
@@ -88,6 +91,12 @@ impl Settings {
             .collect()
     }
     pub fn limit(&self) -> Limit {
+        if let Some(mut l) = self.effective {
+            if l.editable {
+                l.count = self.limit;
+            }
+            return l;
+        }
         let mut l = Limit::environment().unwrap_or(Limit {
             count: 256,
             source: "default",
@@ -209,7 +218,13 @@ impl Page {
         rows
     }
     pub fn localized(&self, s: &Settings, ru: bool) -> (String, Vec<String>) {
-        let rows = self.rows(s);
+        let mut rows = self.rows(s);
+        if self.tab == 3
+            && self.edit.is_none()
+            && let Some(msg) = s.limit().notice(ru)
+        {
+            rows[0].push_str(&format!(" · {msg}"));
+        }
         if ru {
             return (self.title(), rows);
         }

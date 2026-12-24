@@ -56,7 +56,7 @@ fn health(socket: Option<&Path>) -> Result<Value> {
     match local::call(&dir, socket, "service.health", json!({})) {
         Ok(v) => Ok(v),
         Err(e) => Ok(
-            json!({"running":false,"reason":e.to_string(),"count":0,"ceiling":Limit::environment()?.count,"recovery":local::recovery(&dir)}),
+            json!({"running":false,"reason":e.to_string(),"count":0,"source":Limit::environment()?.source,"ceiling":Limit::environment()?.count,"recovery":local::recovery(&dir)}),
         ),
     }
 }
@@ -208,6 +208,11 @@ pub fn doctor() -> Result<Value> {
         layers.push(status)
     }
     let mut result = health(None)?;
+    if result["source"] == "default-invalid" {
+        let mut limit = Limit::resolve(Some(""))?;
+        limit.count = result["ceiling"].as_u64().unwrap_or(256) as usize;
+        result["configurationWarning"] = json!(limit.notice(current_lang() == UiLang::Ru));
+    }
     result["layers"] = Value::Array(layers);
     Ok(result)
 }

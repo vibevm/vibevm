@@ -122,6 +122,14 @@ impl Host {
         Self::connect(app, en).map(Some)
     }
     pub(super) fn connect(app: &mut WorkspaceApp, en: bool) -> Result<Self> {
+        let prefs = preferences::Preferences::open(app)?;
+        app.roster.pult.stage.settings.normalize();
+        if !app.is_selector() {
+            request(
+                "vibe.limit.set",
+                json!({"count":app.roster.pult.stage.settings.limit}),
+            )?;
+        }
         Ok(Self {
             quit: false,
             saved: Default::default(),
@@ -129,7 +137,7 @@ impl Host {
             en,
             attached: Default::default(),
 
-            prefs: preferences::Preferences::open(app)?,
+            prefs,
         })
     }
     pub fn detach(&mut self) {
@@ -181,6 +189,7 @@ impl Host {
                 }),
         );
         let mut row = engine.snapshot().rows.pop()?;
+        row.resume_kept = false;
         row.attention_state = AttentionState::Working;
         let id = Id::agent(&row);
         let st = &mut app.roster.pult.stage;
@@ -228,6 +237,22 @@ impl Host {
         let Ok(status) = request("service.health", json!({})) else {
             return false;
         };
+        use vibe_agents::daemon::admission::{LIMIT_ENV, Limit};
+        if let Some(n) = status["ceiling"].as_u64() {
+            let source = match status["source"].as_str() {
+                Some("default-invalid") => "default-invalid",
+                Some(LIMIT_ENV) => LIMIT_ENV,
+                _ => "settings",
+            };
+            st.settings.effective = Some(Limit {
+                count: n as usize,
+                source,
+                editable: source != LIMIT_ENV,
+            });
+            if source != LIMIT_ENV {
+                st.settings.limit = n as usize;
+            }
+        }
         if status["declined"] == true {
             st.notices.push(
                 if self.en {
@@ -266,7 +291,7 @@ impl Host {
                 && !live.contains(&id)
             {
                 s.ended = true;
-                row.ended = true;
+                mark_ended(row);
             }
         }
         st.sync(&app.roster.snapshot.rows);
@@ -419,7 +444,10 @@ impl Host {
                 request("automation.resume", json!({}))?;
                 st.paused = None;
             }
-            Request::SaveSettings => self.prefs.save(&st.settings)?,
+            Request::SaveSettings => {
+                self.prefs.save(&st.settings)?;
+                request("vibe.limit.set", json!({"count":st.settings.limit}))?;
+            }
             Request::Navigate(links::Target::Editor {
                 path,
                 line,
@@ -497,6 +525,7 @@ pub(super) fn open_link(
 ) {
     let frame = app.capture_current_return_frame(super::return_stack::NavReturnReason::Pane(slot));
     app.roster.pult.stage.agent = false;
+    app.roster.pult.stage.status.clear();
     if app.navigate(Screen::Files, NavIntent::SingleFiles(path.clone())) {
         let line = line.saturating_sub(1);
         let _ = app.open_at(
@@ -510,6 +539,13 @@ pub(super) fn open_link(
             }),
         );
         if app.file_edit_open() {
+            if app
+                .return_stack
+                .peek()
+                .is_some_and(|f| f.reason == super::return_stack::NavReturnReason::OpenInFiles)
+            {
+                app.pop_return_frame();
+            }
             app.push_return_frame(frame);
         }
     }
@@ -528,4 +564,23 @@ fn reopened_roster_uses_launch_time_without_a_client_clock() {
             assert_eq!(ms, started * 1000);
         }
     }
+}
+fn mark_ended(row: &mut vibe_agents::AgentStatusRecord) {
+    row.ended = true;
+    row.attention_state = vibe_agents::status::derive_attention(row);
+}
+#[test]
+fn stopped_row() {
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+    let id = Host::register(&mut app, &json!({"id":"a","cwd":"main","name":"Build"})).unwrap();
+    let row = &mut app.roster.snapshot.rows[0];
+    mark_ended(row);
+    assert_eq!(row.attention_state, AttentionState::Exited);
+    assert!(!row.resume_kept);
+    let st = &mut app.roster.pult.stage;
+    st.sync(&app.roster.snapshot.rows);
+    st.exit_card(&id);
+    let d = st.dialog.as_ref().unwrap();
+    assert_eq!(d.title, "Build");
+    assert_eq!(d.rows.len(), 1);
 }

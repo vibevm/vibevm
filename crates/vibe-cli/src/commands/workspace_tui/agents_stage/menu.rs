@@ -161,10 +161,12 @@ impl Dialog {
             ("slot", "Copy pane ID", "Копировать ID панели"),
             ("pane.clear", "Clear screen", "Очистить экран"),
             ("reset", "Reset terminal", "Сбросить терминал"),
+            ("restart", "Restart terminal…", "Перезапустить терминал…"),
             ("agents.interrupt", "Interrupt", "Прервать"),
             ("agents.stop", "Stop…", "Остановить…"),
         ] {
-            if id == "quick" && !s.shell
+            if id == "restart" && !(s.local && s.hosted)
+                || id == "quick" && !s.shell
                 || id == "fork" && s.provider.is_none()
                 || id == "session" && s.session_id.is_empty()
                 || id == "agent" && s.shell
@@ -343,10 +345,13 @@ impl Stage {
             }
             Item::Restart(t, resume)
                 if self.target(&t.0) == t
-                    && self
-                        .sessions
-                        .get(&t.0)
-                        .is_some_and(|s| s.ended && (!resume || s.resumable)) =>
+                    && self.sessions.get(&t.0).is_some_and(|s| {
+                        if resume {
+                            s.ended && s.resumable
+                        } else {
+                            s.hosted && s.local
+                        }
+                    }) =>
             {
                 self.requests.push_back(Request::Restart(t, resume))
             }

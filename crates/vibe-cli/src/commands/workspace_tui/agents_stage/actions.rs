@@ -9,6 +9,7 @@ impl Stage {
         }
     }
     pub fn action(&mut self, name: &str, selected: Option<Id>) {
+        self.status.clear();
         use Preset::*;
         use layout::Axis::*;
         let russian = self.ru;
@@ -158,6 +159,19 @@ impl Stage {
                 };
                 let target = self.target(&id);
                 match name {
+                    "restart" if s.hosted && s.local => {
+                        let mut d = Dialog::new(&format!(
+                            "{} · {}",
+                            tr(
+                                "Stop and restart terminal",
+                                "Остановить и перезапустить терминал"
+                            ),
+                            self.title(&id)
+                        ));
+                        d.add(tr("Cancel", "Отмена"), Item::Cancel);
+                        d.add(tr("Restart", "Перезапустить"), Item::Restart(target, false));
+                        self.dialog = Some(d);
+                    }
                     "pane.menu" => {
                         let mut d = Dialog::pane(s, self.ru);
                         if s.title.is_empty() {

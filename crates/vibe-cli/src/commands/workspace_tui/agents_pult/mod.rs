@@ -117,6 +117,7 @@ impl Paint<'_> {
 }
 impl Pult {
     pub fn select(&mut self, m: SetMember) {
+        self.stage.acknowledge(&m);
         self.selection = Some(m);
         self.cursor = 0;
     }
@@ -329,18 +330,8 @@ impl Pult {
                     _ => (self.cursor + 1).min(last),
                 };
                 self.selection = items.get(self.cursor).cloned();
-                if let Some(id) = &self.selection
-                    && self
-                        .stage
-                        .sessions
-                        .get(id)
-                        .is_some_and(|s| s.hosted && s.new)
-                {
-                    self.stage
-                        .requests
-                        .push_back(super::agents_stage::Request::Acknowledge(
-                            self.stage.target(id),
-                        ));
+                if let Some(id) = &self.selection {
+                    self.stage.acknowledge(id);
                 }
             }
             K::Enter | K::Char('п' | 'П' | 'p') => {

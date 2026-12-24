@@ -200,6 +200,27 @@ fn only_manual_wake() {
         json!({"provider":"codex","cwd":std::env::current_dir().unwrap()}),
     )["result"]["id"]
         .clone();
+    let open = json!({"provider":"codex","cwd":std::env::current_dir().unwrap()});
+    assert!(call("vibe.limit.set", "other", json!({"count":1}))["error"].is_object());
+    assert_eq!(
+        call("vibe.limit.set", "owner", json!({"count":1}))["result"]["ceiling"],
+        1
+    );
+    assert_eq!(
+        call("pty.open", "owner", open.clone())["result"]["refused"],
+        true
+    );
+    assert_eq!(
+        call("vibe.limit.set", "owner", json!({"count":2}))["result"]["ceiling"],
+        2
+    );
+    let extra = call("pty.open", "owner", open)["result"]["id"].clone();
+    assert!(extra.is_string());
+    call(
+        "pty.terminate",
+        "owner",
+        json!({"ids":[extra],"confirmed":true}),
+    );
     for _ in 0..2 {
         assert!(
             call("pty.roster", "owner", json!({"roster":true}))["result"][0]["badge"].is_string()

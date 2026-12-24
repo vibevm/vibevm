@@ -12,6 +12,7 @@ impl Selection {
         let mut lines = vec![];
         let mut total = 0;
         let mut gutter = usize::MAX;
+        let mut continuation = false;
         for (y, r) in g.rows.iter().enumerate() {
             if y < self.0.min(self.1).0 || y > self.0.max(self.1).0 {
                 continue;
@@ -26,23 +27,26 @@ impl Selection {
                     }
                 }
             }
-            s.truncate(s.trim_end().len());
+            if screen || !r.wrapped {
+                s.truncate(s.trim_end().len());
+            }
             total += s.len() + usize::from(!lines.is_empty());
             if total > MAX {
                 return None;
             }
-            if !s.is_empty() {
+            if !continuation && !s.trim().is_empty() {
                 gutter = gutter.min(s.len() - s.trim_start_matches(' ').len())
             }
-            lines.push((s, r.wrapped));
+            lines.push((s, r.wrapped, continuation));
+            continuation = !screen && r.wrapped;
         }
         let mut out = String::new();
         let mut join = true;
-        for (s, wrapped) in lines {
+        for (s, wrapped, continued) in lines {
             if !join {
                 out.push('\n')
             }
-            out.push_str(if !screen || trim {
+            out.push_str(if !continued && (!screen || trim) {
                 &s[gutter.min(s.len())..]
             } else {
                 &s
@@ -113,7 +117,7 @@ fn clipboard() {
     t.feed(b"  abcdef  gh\r\n  kl\x1b[?2004h");
     let s = Selection((0, 0), (2, 7));
     assert_eq!(s.text(t.grid(), true, true).unwrap(), "abcdef\ngh\nkl");
-    assert_eq!(s.text(t.grid(), false, true).unwrap(), "abcdefgh\nkl");
+    assert_eq!(s.text(t.grid(), false, true).unwrap(), "abcdef  gh\nkl");
     let p = paste(&t, "a\r\nb\x1b[201~", false).unwrap();
     assert_eq!(p.concat(), "\x1b[200~a\rb␛[201~\x1b[201~".as_bytes());
     assert!(
@@ -146,4 +150,15 @@ fn viewport_copy_and_link() {
         "  src/main.rs:88:3\n  second"
     );
     assert_eq!(super::links::at(&g, 3, 0).unwrap(), "src/main.rs:88:3");
+}
+#[test]
+fn no_indent_on_continuation() {
+    let mut t = Terminal::new(8, 3, 10);
+    t.feed(b"  abcdefgh\r\n  kl");
+    assert_eq!(
+        Selection((0, 0), (2, 7))
+            .text(t.grid(), false, false)
+            .unwrap(),
+        "abcdefgh\nkl"
+    );
 }
