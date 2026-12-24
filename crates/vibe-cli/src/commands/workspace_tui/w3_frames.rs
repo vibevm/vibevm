@@ -214,6 +214,100 @@ fn w3_replay() -> Result<()> {
                 st.action("quick", None);
                 save(name, &mut a)?;
             }
+            a.roster.pult.stage.dialog = None;
+            a.omni.search.content.clips.push(search_clip::clip(
+                None,
+                None,
+                "search results".into(),
+            ));
+            send_key(&mut a, KeyCode::F(1), M::NONE);
+            for c in "search".chars() {
+                send_key(&mut a, KeyCode::Char(c), M::NONE);
+            }
+            for (category, name) in [
+                (search_everywhere::Category::Log, "log-search"),
+                (search_everywhere::Category::Clip, "clip-search"),
+            ] {
+                if let Some(i) = a.omni.search.tabs.iter().position(|v| *v == Some(category)) {
+                    a.omni.search.mouse_tab(i);
+                }
+                save(name, &mut a)?;
+            }
+            a.omni.search.close();
+            let home = tempfile::tempdir()?;
+            let source = home.path().join("main.rs");
+            std::fs::write(&source, "fn main() {\n    run_checks();\n}\n")?;
+            agents_host::open_link(&mut a, source, 2, 5, 1);
+            assert!(a.file_edit_open());
+            save("origin-editor", &mut a)?;
+            use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+            for row in 2..18 {
+                let m = MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: 1,
+                    row,
+                    modifiers: M::NONE,
+                };
+                a.edit_event(&Event::Mouse(m), false);
+                let b = frame(&mut a, 120, 36);
+                let text = b.content.iter().map(|c| c.symbol()).collect::<String>();
+                if text.contains(lang.tr("Absolute path", "Полный путь")) {
+                    save("gutter", &mut a)?;
+                    a.edit_event(&Event::Key(KeyEvent::new(KeyCode::Esc, M::NONE)), false);
+                    break;
+                }
+            }
+            a.edit_event(&Event::Key(KeyEvent::new(KeyCode::Left, M::ALT)), false);
+            save("return", &mut a)?;
+            let doc = home.path().join("guide.md");
+            std::fs::write(
+                &doc,
+                "# Search\n\nCheck the retry path.\n\n```rust\nrun_checks();\n```\n",
+            )?;
+            let mut md = roster(home.path(), 1);
+            md.lang = lang;
+            md.theme = Theme::new(PaletteName::RosePine, tier);
+            md.navigate(Screen::Files, NavIntent::SingleFiles(doc.clone()));
+            let _ = md.open_at(files_bridge::Origin::Files, doc, None);
+            frame(&mut md, 120, 36);
+            for key in [
+                KeyEvent::new(KeyCode::F(3), M::NONE),
+                KeyEvent::new(KeyCode::Char('e'), M::CONTROL),
+            ] {
+                md.edit_event(&Event::Key(key), false);
+            }
+            let b = frame(&mut md, 120, 36);
+            for (row, line) in b.content.chunks_exact(120).enumerate() {
+                let line = line.iter().map(|c| c.symbol()).collect::<String>();
+                if let Some(at) = line.find("Check the retry path") {
+                    let x = line[..at].chars().count() as u16;
+                    for (kind, column) in [
+                        (MouseEventKind::Down(MouseButton::Left), x),
+                        (MouseEventKind::Drag(MouseButton::Left), x + 18),
+                        (MouseEventKind::Up(MouseButton::Left), x + 18),
+                    ] {
+                        md.edit_event(
+                            &Event::Mouse(MouseEvent {
+                                kind,
+                                column,
+                                row: row as u16,
+                                modifiers: M::NONE,
+                            }),
+                            false,
+                        );
+                    }
+                    break;
+                }
+            }
+            save("reading", &mut md)?;
+            md.edit_event(
+                &Event::Key(KeyEvent::new(KeyCode::Char('w'), M::NONE)),
+                false,
+            );
+            if md.omni.search.content.message.is_some() {
+                md.navigate(Screen::Agents, NavIntent::Plain);
+                save("reading-quote", &mut md)?;
+            }
         }
     }
     Ok(())
