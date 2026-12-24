@@ -1,52 +1,11 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE");
 use super::{
-    CHANGE_CHECK_PROTOCOL, ChangeCheck, ChangeCheckRow, ChangeModel, LandingMap, ModelError,
-    landing, plan_dialect_fold, plan_fold, read_change_model, read_dialect_changes, read_documents,
-    report::list_rows,
+    CHANGE_CHECK_PROTOCOL, ChangeCheck, ChangeCheckRow, ModelError, plan_dialect_fold, plan_fold,
+    read_change_model, read_dialect_changes, read_documents, report::list_rows,
 };
-use vibe_core::manifest::change::{CLOSURE_FILE, ClosureRecord};
 use vibe_safefs::Project;
 use vibe_workspace::SelectedWorkspace;
-
-// Closed changes are historical. Validate the recorded delta rather than replaying
-// it against a baseline that later folds may legitimately have replaced.
-fn closed_map(project: &Project, model: &ChangeModel, problems: &mut Vec<String>) -> LandingMap {
-    let path = vibe_core::machine_json_path(&model.directory.join(CLOSURE_FILE));
-    let closure = project
-        .read_source_bytes(&path)
-        .ok()
-        .flatten()
-        .and_then(|b| ClosureRecord::parse_str(std::str::from_utf8(&b).ok()?).ok());
-    let valid = closure.is_some_and(|c| {
-        c.change == model.id
-            && c.delta_identity == model.delta_identity
-            && c.operations.len() == model.operations.len()
-            && c.operations.iter().zip(&model.operations).all(|(a, b)| {
-                a.id == b.id && a.target == b.target && a.base.as_deref() == b.base.as_wire()
-            })
-    });
-    if !valid {
-        problems.push("invalid closure: recorded operations do not match the delta".into());
-    }
-    let mut map = Vec::new();
-    for op in &model.operations {
-        let renamed = op.to_key.as_ref().and_then(|id| {
-            op.target
-                .split_once('#')
-                .map(|(doc, _)| format!("{doc}#{id}"))
-        });
-        landing::operation(
-            &mut map,
-            &model.payload,
-            &op.id,
-            &op.target,
-            valid.then_some(renamed.as_deref().unwrap_or(&op.target)),
-        );
-    }
-    landing::reconcile(&mut map, &model.normative_items);
-    map
-}
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
 pub fn merge_gate(selected: &SelectedWorkspace, today: &str) -> Result<ChangeCheck, ModelError> {
@@ -59,7 +18,11 @@ pub fn merge_gate(selected: &SelectedWorkspace, today: &str) -> Result<ChangeChe
         if !matches!(row.lifecycle, "closed" | "abandoned") {
             problems.push("open or invalid change: fold and close before integration".into());
         }
-        let map = if let Some(mount) = &row.mount {
+        // list_rows already verified the closure syntax and change id. Landing
+        // is enforced at fold and close, not by replaying historical prose.
+        let map = if row.lifecycle == "closed" {
+            Ok(Vec::new())
+        } else if let Some(mount) = &row.mount {
             read.changes
                 .iter()
                 .find(|c| c.id == row.id && c.mount == *mount)
@@ -90,9 +53,6 @@ pub fn merge_gate(selected: &SelectedWorkspace, today: &str) -> Result<ChangeChe
                         return Ok(Vec::new());
                     }
                     problems.push("stale abandonment: change inputs no longer match".into());
-                }
-                if row.lifecycle == "closed" {
-                    return Ok(closed_map(&project, &model, &mut problems));
                 }
                 let docs = read_documents(selected, &model)?;
                 Ok(plan_fold(&model, &docs, false).plan.landing_map)
@@ -126,4 +86,46 @@ pub fn merge_gate(selected: &SelectedWorkspace, today: &str) -> Result<ChangeChe
         passed: changes.iter().all(|row| row.passed),
         changes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::change::{
+        close_change,
+        documents_cases::{ADDR, ID, SESSION, project},
+    };
+    use std::fs;
+
+    #[test]
+    #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+    fn closure_is_history_but_invalid_records_expose_all_missing_landings() {
+        let root = project("schema = 1\n", &[], SESSION);
+        let selected = vibe_workspace::Workspace::discover_selected(root.path()).unwrap();
+        let report = close_change(&selected, ID).unwrap();
+        let closure = root.path().join(report.path.unwrap());
+        let dir = closure.parent().unwrap();
+        fs::write(
+            dir.join("intent.md"),
+            format!("Context: {ADDR}#FIRST and {ADDR}#SECOND"),
+        )
+        .unwrap();
+        let gate = || merge_gate(&selected, "2026-12-24").unwrap();
+        assert!(gate().passed);
+        let record = fs::read_to_string(&closure).unwrap();
+        fs::write(
+            &closure,
+            record.replace(ID, "chg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        )
+        .unwrap();
+        let invalid = gate();
+        assert!(!invalid.passed);
+        let problems = invalid.changes[0].problems.join("\n");
+        assert!(
+            problems.contains("FIRST") && problems.contains("SECOND"),
+            "{problems}"
+        );
+        fs::write(&closure, "invalid closure").unwrap();
+        assert!(!gate().passed);
+    }
 }

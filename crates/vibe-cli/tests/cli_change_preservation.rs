@@ -90,7 +90,7 @@ fn unlanded_declarations_stop_preview_apply_and_close() {
 
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
-fn gate_requires_closure_and_rechecks_declarations() {
+fn gate_requires_closure_then_treats_contextual_citations_as_history() {
     let o = fixture();
     let gate = || o.vibe(&["change", "check", "--merge-gate"]);
     let open = gate();
@@ -103,7 +103,11 @@ fn gate_requires_closure_and_rechecks_declarations() {
     let closed = gate();
     assert!(closed.status.success(), "{closed:?}");
     fs::write(o.change_dir().join("intent.md"), format!("{ADDR}#UNMAPPED")).unwrap();
-    assert!(!gate().status.success());
+    assert!(gate().status.success());
+    fs::remove_file(o.change_dir().join("closure.toml")).unwrap();
+    let reopened = gate();
+    assert!(!reopened.status.success());
+    assert!(String::from_utf8_lossy(&reopened.stdout).contains("UNMAPPED"));
 }
 
 #[cfg(unix)]
@@ -130,6 +134,8 @@ fn hygiene_runs_the_same_gate() {
     let closed = run();
     assert!(closed.status.success(), "{closed:?}");
     fs::write(o.change_dir().join("intent.md"), format!("{ADDR}#MISSING")).unwrap();
+    assert!(run().status.success());
+    fs::remove_file(o.change_dir().join("closure.toml")).unwrap();
     let missing = run();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stdout).contains("MISSING"));
