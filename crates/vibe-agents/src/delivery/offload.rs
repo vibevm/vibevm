@@ -69,8 +69,11 @@ pub struct Staged {
     pub link: String,
 }
 impl Staged {
-    pub fn turn_end(self) -> io::Result<()> {
-        fs::remove_file(self.path)
+    pub fn turn_end(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
     }
 }
 pub fn stage(root: &Path, now: u64, text: &str) -> io::Result<Staged> {

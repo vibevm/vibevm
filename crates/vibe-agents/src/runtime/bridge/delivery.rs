@@ -1,10 +1,6 @@
 #![deny(unsafe_code)]
 use super::{Bridge, Code, Session, Value, json};
-use crate::{
-    AttentionState,
-    delivery::*,
-    transfer::{Fragment, Provenance},
-};
+use crate::{AttentionState, delivery::*};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -104,23 +100,20 @@ impl Port for Live<'_> {
 }
 impl Mailbox {
     pub(super) fn rescue(&mut self, id: &str, pocket: &mut crate::transfer::KarmanStore) {
-        if let Some((items, _)) = self.engine.as_mut().and_then(|e| e.queue.exit(false)) {
-            for item in items {
-                let _ = pocket.capture(Fragment::output(
-                    &item.text,
-                    None,
-                    Provenance {
-                        agent_id: Some(id.into()),
-                        ..Default::default()
-                    },
-                ));
-            }
+        if let Some(engine) = &mut self.engine
+            && engine.rescue(pocket).is_err()
+        {
+            eprintln!("failed to retire delivery queue for {id}");
         }
     }
 }
 impl Bridge {
     pub(super) fn deliver_rpc(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
         let id = p["id"].as_str().ok_or("invalid_argument")?;
+        if let Some(root) = self.receipts.clone() {
+            self.configure_transfer_store(&root)
+                .map_err(|_| "storage")?;
+        }
         let entry = self.live.get_mut(id).ok_or("pty_missing")?;
         let session = self.host.session(id).ok_or("pty_missing")?;
         let mailbox = &mut entry.mail;
@@ -135,9 +128,6 @@ impl Bridge {
                 entry.row["provider"].as_str().unwrap_or_default(),
             )
         });
-        if let Some(ms) = p["settleMs"].as_u64() {
-            engine.settle_ms = ms.clamp(1, 10000);
-        }
         let index = || {
             p["index"]
                 .as_u64()
@@ -167,10 +157,12 @@ impl Bridge {
                 let state: AttentionState =
                     serde_json::from_value(p["state"].clone()).unwrap_or(AttentionState::Unknown);
                 let previous = mailbox.state.replace(state);
-                if previous == Some(AttentionState::Working) && state == AttentionState::Idle {
-                    for key in mailbox.staged.drain(..) {
-                        let _ = engine.turn_end(&key);
-                    }
+                let cancelled = p["cancelled"] == true;
+                if cancelled || p["turnEnded"] == true {
+                    engine.finish_turn().map_err(|_| "storage")?;
+                    mailbox.staged.clear();
+                } else if engine.observe(state).map_err(|_| "storage")? {
+                    mailbox.staged.clear();
                 }
                 let mut port = Live {
                     session,
@@ -184,15 +176,17 @@ impl Bridge {
                     directory: self.receipts.clone(),
                 };
                 let stops = holds::TurnStopRegister::default();
-                let result = if method == "delivery.send" {
+                let result = if cancelled {
+                    Ok(None)
+                } else if method == "delivery.send" {
                     if engine.queue.list().len() >= 50 {
                         return Err("queue_full");
                     }
-                    engine.threshold = if p["file"] == true {
-                        0
-                    } else {
-                        p["threshold"].as_u64().unwrap_or(32768).clamp(1, 16777216) as usize
-                    };
+                    engine.configure(
+                        p["settleMs"].as_u64(),
+                        p["threshold"].as_u64(),
+                        p["file"] == true,
+                    );
                     let req = Request {
                         id: super::nonce().map_err(|_| "storage")?,
                         text: text()?.into(),

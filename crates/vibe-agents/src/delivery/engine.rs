@@ -3,7 +3,7 @@ use super::*;
 use std::{collections::VecDeque, path::PathBuf};
 use vibe_mux::term::{Terminal, input::sanitize};
 #[derive(Default)]
-pub struct DeliveryQueue(VecDeque<Request>);
+pub struct DeliveryQueue(VecDeque<Request>, VecDeque<(u64, usize)>);
 impl DeliveryQueue {
     pub fn list(&self) -> &VecDeque<Request> {
         &self.0
@@ -13,6 +13,7 @@ impl DeliveryQueue {
         Some(())
     }
     pub fn cancel(&mut self, i: usize) -> Option<Request> {
+        self.1.remove(i);
         self.0.remove(i)
     }
     pub fn shift(&mut self, i: usize, up: bool) -> Option<()> {
@@ -24,12 +25,14 @@ impl DeliveryQueue {
         self.0.get(i)?;
         self.0.get(j)?;
         self.0.swap(i, j);
+        self.1.swap(i, j);
         Some(())
     }
     pub fn exit(&mut self, ru: bool) -> Option<(Vec<Request>, &'static str)> {
         if self.0.is_empty() {
             return None;
         }
+        self.1.clear();
         Some((
             self.0.drain(..).collect(),
             if ru {
@@ -46,6 +49,8 @@ pub struct DeliveryEngine {
     pub threshold: usize,
     pub settle_ms: u64,
     cursor: bool,
+    provider: String,
+    active: bool,
     root: PathBuf,
     pty: String,
     binding: Option<(u64, u64)>,
@@ -59,15 +64,70 @@ impl DeliveryEngine {
             root,
             threshold: 32768,
             settle_ms: if cursor { 2000 } else { 1500 },
+            provider: provider.into(),
+            active: false,
             cursor,
             queue: DeliveryQueue::default(),
             binding: None,
             staged: Vec::new(),
         }
     }
+    pub fn configure(&mut self, settle: Option<u64>, threshold: Option<u64>, file: bool) {
+        (self.settle_ms, self.threshold) = policy::project(
+            &self.root,
+            &self.provider,
+            settle.unwrap_or(if self.cursor { 2000 } else { 1500 }),
+            threshold.unwrap_or(32768),
+        );
+        if file {
+            self.threshold = 0;
+        }
+    }
+    /// Preserve activity across intermediate unknown samples. Idle alone does
+    /// not imply that a just-inserted draft has been consumed.
+    pub fn observe(&mut self, state: AttentionState) -> std::io::Result<bool> {
+        use AttentionState::*;
+        match state {
+            Working | Asking => self.active = true,
+            Exited | Failed | Review => {}
+            Idle if self.active => {}
+            _ => return Ok(false),
+        }
+        if matches!(state, Working | Asking) {
+            return Ok(false);
+        }
+        self.finish_turn()?;
+        Ok(true)
+    }
+    pub fn finish_turn(&mut self) -> std::io::Result<()> {
+        while let Some((_, s)) = self.staged.last() {
+            s.turn_end()?;
+            self.staged.pop();
+        }
+        self.active = false;
+        Ok(())
+    }
+    pub fn rescue(&mut self, pocket: &mut crate::transfer::KarmanStore) -> std::io::Result<()> {
+        let cleanup = self.finish_turn();
+        while let Some(req) = self.queue.list().front() {
+            pocket
+                .capture(crate::transfer::Fragment::output(
+                    &req.text,
+                    None,
+                    crate::transfer::Provenance {
+                        agent_id: Some(self.pty.clone()),
+                        ..Default::default()
+                    },
+                ))
+                .map_err(|_| std::io::Error::other("queue rescue failed"))?;
+            self.queue.cancel(0);
+        }
+        cleanup
+    }
     pub fn turn_end(&mut self, id: &str) -> std::io::Result<()> {
         while let Some(i) = self.staged.iter().position(|(key, _)| key == id) {
-            self.staged.swap_remove(i).1.turn_end()?
+            self.staged[i].1.turn_end()?;
+            self.staged.swap_remove(i);
         }
         Ok(())
     }
@@ -135,6 +195,7 @@ impl DeliveryEngine {
         if let Some(reason) = r.held {
             r.prompt_human = req.human && reason == Hold::Unknown;
             if !queued {
+                self.queue.1.push_back((self.settle_ms, self.threshold));
                 self.queue.0.push_back(req)
             }
             p.save(&r)?;
@@ -147,7 +208,7 @@ impl DeliveryEngine {
         p.input();
         if p.structured(&req)? {
             if queued {
-                self.queue.0.pop_front();
+                self.queue.cancel(0);
             }
             r.input_accepted = true;
             if req.mode == DeliveryMode::SubmitNow {
@@ -156,7 +217,12 @@ impl DeliveryEngine {
             p.save(&r)?;
             return Ok(r);
         }
-        let staged = if text.len() > self.threshold {
+        let (settle, threshold) = if queued {
+            self.queue.1[0]
+        } else {
+            (self.settle_ms, self.threshold)
+        };
+        let staged = if text.len() > threshold {
             Some(offload::stage(&self.root, p.now(), &text).map_err(|_| Refusal::Storage)?)
         } else {
             None
@@ -179,7 +245,7 @@ impl DeliveryEngine {
             }
         };
         if queued {
-            self.queue.0.pop_front();
+            self.queue.cancel(0);
         }
         if let Some(s) = staged {
             self.staged.push((req.id, s))
@@ -192,7 +258,7 @@ impl DeliveryEngine {
             text: &text,
             bytes: &bytes,
             cursor: self.cursor,
-            settle: self.settle_ms,
+            settle,
             initial,
             submit,
         };
@@ -204,5 +270,11 @@ impl DeliveryEngine {
         }
         p.save(&r)?;
         Ok(r)
+    }
+}
+
+impl Drop for DeliveryEngine {
+    fn drop(&mut self) {
+        let _ = self.finish_turn();
     }
 }

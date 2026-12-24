@@ -230,3 +230,48 @@ fn bulk() {
         1
     );
 }
+
+#[test]
+fn automatic_cleanup_and_orphans() {
+    let mut p = Stand::new(Idle);
+    let mut e = p.engine();
+    let root = p.dir.path().to_owned();
+    fs::create_dir(root.join(".git")).unwrap();
+    let dir = root.join(".vibe/tmp/prompts");
+    for finish in [Idle, Failed, Exited, Review] {
+        e.deliver(&mut p, &Default::default(), req(&"a".repeat(40960)))
+            .unwrap();
+        assert!(!e.observe(Idle).unwrap());
+        e.observe(Working).unwrap();
+        e.observe(Unknown).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert!(e.observe(finish).unwrap());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+    offload::stage(&root, 3, "orphan").unwrap();
+    fs::write(dir.join("notes.txt"), "keep").unwrap();
+    assert_eq!(offload::sweep(&root, SystemTime::now()).unwrap(), 0);
+    assert_eq!(
+        offload::sweep(&root, SystemTime::now() + Duration::from_secs(8 * 86400)).unwrap(),
+        1
+    );
+    assert!(dir.join("notes.txt").exists());
+}
+#[test]
+fn rescue_is_visible_to_a_second_handle() {
+    use crate::transfer::KarmanStore;
+    let mut p = Stand::new(Working);
+    let mut e = p.engine();
+    let path = p.dir.path().join("ring.json");
+    let mut reader = KarmanStore::open_persisted(&path).unwrap();
+    let mut writer = KarmanStore::open_persisted(&path).unwrap();
+    e.deliver(&mut p, &Default::default(), req("queued"))
+        .unwrap();
+    e.rescue(&mut writer).unwrap();
+    reader.reload().unwrap();
+    assert_eq!(
+        reader.search(None, Some("p"), "").next().unwrap().text,
+        "queued"
+    );
+    assert!(e.queue.list().is_empty());
+}

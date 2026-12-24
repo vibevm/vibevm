@@ -3,6 +3,7 @@ mod engine;
 pub mod gate;
 pub mod holds;
 pub mod offload;
+pub mod policy;
 #[cfg(test)]
 mod tests;
 use crate::AttentionState;
