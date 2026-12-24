@@ -307,7 +307,11 @@ impl NewDialog {
             h - 1,
             p.tr(
                 "F7 Command   Tab Field   Left/Right Choose   Esc Cancel",
-                "F7 Команда   Tab Поле   ←/→ Выбор   Esc Отмена",
+                if p.ascii {
+                    "F7 Команда   Tab Поле   Влево/Вправо Выбор   Esc Отмена"
+                } else {
+                    "F7 Команда   Tab Поле   ←/→ Выбор   Esc Отмена"
+                },
             ),
             p.theme.text(),
         )

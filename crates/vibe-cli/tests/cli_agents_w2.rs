@@ -69,6 +69,13 @@ fn reconnect() {
     let row = r.json(&["launch", "shell", "--name", "temporary"]);
     assert_eq!(row["external"], true);
     let id = row["id"].as_str().unwrap();
+    let missing = r.run(&["attach", "unknown"]);
+    assert!(!missing.status.success());
+    let msg = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        msg.contains("Terminal not found.") || msg.contains("Терминал не найден."),
+        "{missing:?}"
+    );
     assert_eq!(r.json(&["attach", id])["target"], row);
     assert_eq!(r.json(&["daemon", "--status"])["count"], 1);
     assert!(!r.run(&["daemon", "--stop"]).status.success());

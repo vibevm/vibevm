@@ -395,12 +395,12 @@ pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     raw.into()
 }
 
-fn glyph(c: char, lang: UiLang) -> Option<&'static str> {
+fn glyph(c: char, _lang: UiLang) -> Option<&'static str> {
     Some(match c {
-        '←' => lang.tr("Left", "Влево"),
-        '→' => lang.tr("Right", "Вправо"),
-        '↑' => lang.tr("Up", "Вверх"),
-        '↓' => lang.tr("Down", "Вниз"),
+        '←' => "<",
+        '→' => ">",
+        '↑' => "^",
+        '↓' => "v",
         '«' | '»' => "\"",
         '…' => "...",
         '⇧' => "Shift+",

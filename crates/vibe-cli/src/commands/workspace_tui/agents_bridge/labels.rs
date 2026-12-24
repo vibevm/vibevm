@@ -79,3 +79,15 @@ fn named_placement() {
     let p = placement(&r.snapshot.rows[0], &names(&r.pult));
     assert_eq!((p.title, p.branch), ("Build · main".into(), "main".into()));
 }
+
+#[test]
+fn text_and_hints() {
+    for (lang, keys) in [(UiLang::Ru, "Вверх/Вниз"), (UiLang::En, "Up/Down")] {
+        assert_eq!(display_text("Tab →", true, lang), "Tab >");
+        assert_eq!(display_text("← → ↑ ↓", true, lang), "< > ^ v");
+        assert_eq!(
+            display_text(lang.tr("Up/Down", "Вверх/Вниз"), true, lang),
+            keys
+        );
+    }
+}

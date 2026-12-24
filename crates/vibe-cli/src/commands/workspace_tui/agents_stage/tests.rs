@@ -412,3 +412,18 @@ fn invalid_limit() {
         assert!(page.localized(&s.settings, ru).1[0].contains(warning));
     }
 }
+
+#[test]
+fn missing_reply() {
+    let err =
+        crate::commands::agents::runtime::raw_reply(Err(std::io::Error::other("pty_missing")))
+            .unwrap_err();
+    assert_eq!(
+        sentence(&err.to_string(), true),
+        "Терминал больше не доступен."
+    );
+    assert_eq!(
+        sentence(&err.to_string(), false),
+        "The terminal is no longer available."
+    );
+}

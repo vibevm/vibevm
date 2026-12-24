@@ -293,13 +293,29 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
     let footer = if title == "Profile recovery" || title == "Восстановление профиля"
     {
         p.tr(
-            " ↑/↓ Select   Enter Confirm   C Copy command   Esc Exit",
-            " ↑/↓ Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти",
+            if p.ascii {
+                " Up/Down Select   Enter Confirm   C Copy command   Esc Exit"
+            } else {
+                " ↑/↓ Select   Enter Confirm   C Copy command   Esc Exit"
+            },
+            if p.ascii {
+                " Вверх/Вниз Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти"
+            } else {
+                " ↑/↓ Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти"
+            },
         )
     } else {
         p.tr(
-            " ↑/↓ Select   Enter Confirm   Esc Close",
-            " ↑/↓ Выбор   Enter Подтвердить   Esc Закрыть",
+            if p.ascii {
+                " Up/Down Select   Enter Confirm   Esc Close"
+            } else {
+                " ↑/↓ Select   Enter Confirm   Esc Close"
+            },
+            if p.ascii {
+                " Вверх/Вниз Выбор   Enter Подтвердить   Esc Закрыть"
+            } else {
+                " ↑/↓ Выбор   Enter Подтвердить   Esc Закрыть"
+            },
         )
     };
     p.line(

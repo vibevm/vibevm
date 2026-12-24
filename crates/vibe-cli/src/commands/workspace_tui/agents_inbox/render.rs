@@ -195,7 +195,11 @@ pub(crate) fn draw(
         area.width,
         l.tr(
             "J/K Move  Enter Open  U Read  E/Backspace Clear",
-            "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать",
+            if ascii {
+                "Вверх/Вниз Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+            } else {
+                "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+            },
         ),
         theme.text(),
     );
@@ -205,7 +209,11 @@ pub(crate) fn draw(
         area.width,
         l.tr(
             "Z Snooze 15m  Shift+U Read visible  Right/Left History",
-            "О Отложить 15 мин  Shift+П Прочитать все  →/← История",
+            if ascii {
+                "О Отложить 15 мин  Shift+П Прочитать все  Вправо/Влево История"
+            } else {
+                "О Отложить 15 мин  Shift+П Прочитать все  →/← История"
+            },
         ),
         iris,
     );

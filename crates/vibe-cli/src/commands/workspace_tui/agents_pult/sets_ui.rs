@@ -155,7 +155,11 @@ impl Manager {
             3,
             p.tr(
                 "Alt+Up/Down Move   c Collapse   p Phone default",
-                "Alt+↑↓ Двигать   c Свернуть   p На телефоне по умолчанию",
+                if p.ascii {
+                    "Alt+Вверх/Вниз Двигать   c Свернуть   p На телефоне по умолчанию"
+                } else {
+                    "Alt+↑↓ Двигать   c Свернуть   p На телефоне по умолчанию"
+                },
             ),
             p.theme.dim(),
         );

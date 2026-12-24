@@ -49,6 +49,12 @@ pub(crate) fn root() -> Result<PathBuf> {
     Ok(super::state_dir()?.join("runtime"))
 }
 pub fn request(method: &str, p: Value) -> Result<Value> {
+    raw_reply(local::call(&root()?, None, method, p))
+}
+pub(crate) fn raw_reply(reply: io::Result<Value>) -> Result<Value> {
+    Ok(reply?)
+}
+pub fn cli_request(method: &str, p: Value) -> Result<Value> {
     local::call(&root()?, None, method, p).map_err(local_error)
 }
 fn health(socket: Option<&Path>) -> Result<Value> {
@@ -128,7 +134,7 @@ pub fn launch(o: Launch) -> Result<Value> {
     let cwd = o.cwd.unwrap_or(std::env::current_dir()?).canonicalize()?;
     ensure!(cwd.is_dir(), "not a directory");
     ensure_running()?;
-    let v = request(
+    let v = cli_request(
         "pty.open",
         json!({"cwd":cwd,"provider":o.provider_or_shell,"name":o.name,"automated":o.automated}),
     )?;
@@ -136,7 +142,7 @@ pub fn launch(o: Launch) -> Result<Value> {
     Ok(v)
 }
 pub fn stop(o: Stop) -> Result<Value> {
-    let rows = request("pty.roster", json!({}))?;
+    let rows = cli_request("pty.roster", json!({}))?;
     let ids: Vec<_> = rows
         .as_array()
         .context("missing roster")?
@@ -162,7 +168,7 @@ pub fn stop(o: Stop) -> Result<Value> {
             return Ok(json!({"cancelled":true}));
         }
     }
-    request(
+    cli_request(
         "pty.terminate",
         json!({"ids":ids,"confirmed":true,"en":lang==UiLang::En}),
     )
