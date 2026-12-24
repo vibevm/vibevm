@@ -12,11 +12,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::Path, sync::atomic::AtomicBool, time::Instant};
 use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
+mod delivery;
 mod dormant;
 mod signals;
 mod transfers;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
+    mail: delivery::Mailbox,
     signals: signals::Signals,
     line_count: u64,
     row: Value,
@@ -27,6 +29,7 @@ struct Entry {
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
 pub struct Bridge {
+    pub(super) receipts: Option<std::path::PathBuf>,
     transfers: transfers::Transfers,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
@@ -52,6 +55,12 @@ impl Bridge {
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
         for name in [
+            "delivery.send",
+            "delivery.observe",
+            "delivery.queue.list",
+            "delivery.queue.edit",
+            "delivery.queue.remove",
+            "delivery.queue.reorder",
             "artifacts.grant",
             "artifacts.read",
             "artifacts.write",
@@ -111,6 +120,7 @@ impl Bridge {
         rpc.gates.open(Phase::Accounts);
         rpc.gates.open(Phase::UnshownPlacement);
         Ok(Self {
+            receipts: None,
             transfers: Default::default(),
             consent: Default::default(),
             rpc,
@@ -131,6 +141,7 @@ impl Bridge {
             if self.host.session(id).is_some() {
                 true
             } else {
+                item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);
                 if self.finished.len() >= 256 {
                     self.finished.pop_first();
@@ -181,6 +192,12 @@ impl Bridge {
         ) && caller != Caller::Owner
         {
             return Err("forbidden");
+        }
+        if r.method.starts_with("delivery.") {
+            if caller != Caller::Owner {
+                return Err("forbidden");
+            }
+            return self.deliver_rpc(&r.method, &r.params);
         }
         if ["artifacts.", "karman.", "presets."]
             .iter()

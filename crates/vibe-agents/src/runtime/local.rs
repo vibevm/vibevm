@@ -113,6 +113,7 @@ pub fn serve(root: &Path, socket: Option<&Path>) -> io::Result<()> {
         &d.token,
         Limit::environment()?,
     )?));
+    bridge.lock().map_err(|_| io::ErrorKind::Other)?.receipts = Some(root.into());
     // Blocking accept must not keep an exited session's files or power lease alive.
     let weak = std::sync::Arc::downgrade(&bridge);
     std::thread::Builder::new()

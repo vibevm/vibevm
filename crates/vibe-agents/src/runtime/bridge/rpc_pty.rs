@@ -239,6 +239,7 @@ impl Bridge {
         self.live.insert(
             id,
             Entry {
+                mail: Default::default(),
                 signals: Default::default(),
                 row: row.clone(),
                 line_count: 0,

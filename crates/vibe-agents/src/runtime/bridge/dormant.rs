@@ -154,6 +154,7 @@ impl Bridge {
         self.live.insert(
             id.into(),
             Entry {
+                mail: Default::default(),
                 signals: Default::default(),
                 row: row.clone(),
                 token,
