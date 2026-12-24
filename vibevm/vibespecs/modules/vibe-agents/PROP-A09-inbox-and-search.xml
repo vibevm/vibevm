@@ -5,4 +5,160 @@
   <p><inbox fact="true" status="impl/done">Render the Shift+2 Inbox («Inbox» / «Входящие») side by side at width &gt;= 90 or stacked below 90 with canonical bilingual attention labels (including «interrupted» / «прерван»), preserving cursor selection by event identity across refreshes and ignoring editing keys while a text input is focused.</inbox></p>
   <p><navigation fact="true" status="impl/work">Share one next_waiting route between keyboard cycling (agents.next-waiting / agents.prev-waiting) and the ribbon indicator, leaving focus unchanged when no waiting or unseen-review target exists in the active scope. Today's code routes keyboard cycling and the agents.next-waiting / agents.prev-waiting catalog actions through agents_nav::next_waiting, while no clickable ribbon indicator is wired to next_waiting yet (the tab and sub-bar chrome only switch tabs and sub-views).</navigation></p>
   <p><search fact="true" status="impl/done">Integrate live and resumable agents into F1 Search Everywhere under badge AGT, deriving the footer activation hint («Enter: open in [1] Agents · Alt+Enter: enter agent» / «Enter: открыть в [1] Агенты · Alt+Enter: войти в агента») dynamically from the Agents screen digit.</search></p>
+  <W1-FEED title="Unified Activity inbox and live agent thread feed">
+    <p><W1-FEED-RULE fact="true" status="impl/work">Normative surface-neutral behavior for the Attention Inbox («Inbox» / «Входящие») and live agent thread feed: prioritized stable ordering, status/unread/Unicode filtering, bounded history retention, live detail preview, keyboard actions, and always-on availability on `Shift+2`. Today's code implements TUI Shift+2 Inbox status-grouped ordering, read-section expand/collapse, 80/5 bounded history retention, split/stacked rendering, and keyboard actions, while Inbox filter and grouping controls, preview_ready auto-ack wiring, GUI resize bounds, and structured chat opening are not wired yet.</W1-FEED-RULE></p>
+    <W1-FEED-001 title="Prioritize unread and asking items with visit-scoped stable ordering" kind="req" key="W1-FEED-001">
+      <p><W1-FEED-001-RULE fact="true" status="impl/work">The Inbox MUST order entries by section (`Ask`, `Failed`, `Review`, `Read` under `Grouping::Status`, or `Named`/`Flat`), then—when `prioritize_unreads` is active—rank unread items and active live `Asking` to-dos above read items, then newest-first by `created_ms` breaking timestamp ties deterministically by event identity (`EventId`). Each row MUST keep its committed visit section and priority while its `created_ms` timestamp is unchanged so marking a row read, toggling unread, answering an ask at the same timestamp, or running Mark all visible read never jumps rows under the keyboard cursor; once `created_ms` advances or the row leaves and re-enters the list, it MUST re-rank according to its current state. Today, production uses status grouping with visit-scoped stability, while prioritize-unreads ranking and the other grouping modes have no control yet.</W1-FEED-001-RULE></p>
+      <W1-FEED-001-S1 title="Prioritize-unreads ranks unread and active asking items above read and freezes visit order when marks flip" kind="scenario" key="W1-FEED-001-S1">
+        <list ordered="false">
+          <item>**WHEN** entries `[read-new@50(read), unread-old@10(unread), todo-read@20(read, asking-todo), read-old@1(read), unread-new@40(unread)]` under `Grouping::None` with `prioritize_unreads = true`, followed by flipping all read marks and clearing `asking-todo` at unchanged timestamps</item>
+          <item>**THEN** initial order is `["unread-new", "todo-read", "unread-old", "read-new", "read-old"]`, and flipping read/to-do state at unchanged timestamps preserves the exact same order; with `prioritize_unreads = false`, order is strictly newest-first `["read-new", "unread-new", "todo-read", "unread-old", "read-old"]`.</item>
+        </list>
+      </W1-FEED-001-S1>
+      <W1-FEED-001-S2 title="New activity timestamp re-ranks a previously read row to the top" kind="scenario" key="W1-FEED-001-S2">
+        <list ordered="false">
+          <item>**WHEN** committed visit `[u1@30(unread), r1@10(read)]`, then `r1` updates to `r1@40(unread)`</item>
+          <item>**THEN** `r1` re-ranks fresh into the unread group ahead of `u1`, producing `["r1", "u1"]`.</item>
+        </list>
+      </W1-FEED-001-S2>
+    </W1-FEED-001>
+    <W1-FEED-002 title="Filter Inbox entries by AttentionState, Unreads retention, Unicode search, and grouping controls" kind="req" key="W1-FEED-002">
+      <p><W1-FEED-002-RULE fact="true" status="spec/plan">The Inbox MUST support filtering by: (1) optional exact `AttentionState` filter (`Option&lt;AttentionState&gt;`: `None` for all, or `Asking`, `Failed`, `Review`, `Working`, `Unknown`, `Idle`, `Exited`); (2) `unreads_only` toggle that retains unread items, active live `Asking` to-dos, and rows opened during the current visit (`opened`, even once read) while removing gone rows not opened this visit and rows explicitly marked read via `U/П`, `Shift+U`/`Shift+П`, or GUI hover/bulk read (deferred until the GUI client exists); and (3) case-insensitive Unicode-normalized text search across agent identity, host identity, thread title, project, branch, keywords, worktree identity, prompts, interactive prompts, assistant messages, and tool inputs, rejecting queries exceeding `2,048` bytes. The Inbox list MUST additionally support grouping modes (`Status`, `None`, `Project`, `Worktree`, `Agent`), compact density, and hiding child subagent threads (`hide_children`).</W1-FEED-002-RULE></p>
+      <W1-FEED-002-S1 title="AttentionState filter separates Asking, Review, and Failed rows while NFC search matches NFD branch names" kind="scenario" key="W1-FEED-002-S1">
+        <list ordered="false">
+          <item>**WHEN** rows `[rev(Review), fail(Failed), ask(Asking, live=Asking)]` and an entry whose branch is NFD `"한글폴더"`</item>
+          <item>**THEN** filter `Some(Asking)` matches only `ask`, `Some(Review)` matches only `rev`, `Some(Failed)` matches only `fail`; NFC search query `"한글폴더"` matches the NFD branch (`true`).</item>
+        </list>
+      </W1-FEED-002-S1>
+      <W1-FEED-002-S2 title="Opened rows stay visible under Unreads after reading while hover or bulk read removes them" kind="scenario" key="W1-FEED-002-S2">
+        <list ordered="false">
+          <item>**WHEN** under `unreads_only` filtering with unread row a: (a) user opens row a (`Enter`), marking it read; (b) user toggles read (`U/П`) or runs Mark all visible read (`Shift+U`/`Shift+П`; GUI hover/bulk read deferred until the GUI client exists)</item>
+          <item>**THEN** (a) row a remains listed in the current visit (`["a"]`); (b) row a leaves the Unreads list (`[]`).</item>
+        </list>
+      </W1-FEED-002-S2>
+    </W1-FEED-002>
+    <W1-FEED-003 title="Bound activity event history per pane and globally while preserving all unread pane heads" kind="req" key="W1-FEED-003">
+      <p><W1-FEED-003-RULE fact="true" status="impl/done">The Activity feed projection MUST cap retained non-working history at `80` events total and at most `5` events per pane, reserving the single newest event per distinct pane before allocating remaining budget so one busy pane cannot starve other panes. Live `working` events MUST remain uncapped and MUST NOT evict retained history. When more than `80` distinct panes hold non-working heads, all unread pane heads past the `80`-event cap MUST remain in primary history while excess read pane heads move to an overflow list of read heads so inbox browsing still reaches them.</W1-FEED-003-RULE></p>
+      <W1-FEED-003-S1 title="Unread pane head past 80-event budget stays in primary history while read heads spill to overflow" kind="scenario" key="W1-FEED-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `90` distinct pane `done` heads `p0..p89` ordered newest-first where `p89` is unread and `p0..p88` are read</item>
+          <item>**THEN** primary history contains `81` events (`p0..p79` plus unread `p89`) and the read-overflow list contains the `9` read heads `p80..p88`.</item>
+        </list>
+      </W1-FEED-003-S1>
+    </W1-FEED-003>
+    <W1-FEED-004 title="Render live thread detail preview, auto-acknowledge once per turn, and handle missing targets gracefully" kind="req" key="W1-FEED-004">
+      <p><W1-FEED-004-RULE fact="true" status="impl/work">The Inbox surface MUST pair its event list with a live detail preview (in TUI: side by side at width `&gt;= 90` or stacked below `90`; in GUI: a resizable `320`–`720` px default `480` px thread list with an embedded terminal portal when a live tab exists, deferred until the GUI client exists), preserving selection by event identity and clearing stale targets cleanly. Selecting an unread item MUST auto-acknowledge its current turn at most once per agent identity and `created_ms` timestamp once its preview is ready (without overriding `manual_unread`) so remote clock skew cannot trigger repeated writes. Selecting a tabless structured chat thread MUST activate its workspace without seeding a spurious terminal tab and lazily open that chat session; selecting a terminal thread whose tab no longer exists MUST activate the workspace without focusing an unrelated tab, cancelling any superseded pending chat open. Today's code renders the TUI Inbox side by side (&gt;= 90 cols) or stacked (&lt; 90 cols) with current-turn detail preview and identity-preserving selection, while preview_ready auto-acknowledge wiring, tabless structured chat opening, and GUI resizable/portal views are not wired yet.</W1-FEED-004-RULE></p>
+      <W1-FEED-004-S1 title="Selecting a tabless chat opens it without seeding a terminal; selecting a vanished terminal tab opens nothing" kind="scenario" key="W1-FEED-004-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) select thread for structured chat `chat-1` in empty folder workspace `"fw-1"`; (b) select thread for terminal pane `tab-gone:leaf-1` whose tab was removed</item>
+          <item>**THEN** (a) activates folder workspace `"fw-1"`, creates 0 terminal tabs, and opens structured session `chat-1`; (b) activates folder workspace `"fw-1"`, opens no chat or unrelated tab, and cancels any earlier pending chat open intent.</item>
+        </list>
+      </W1-FEED-004-S1>
+    </W1-FEED-004>
+    <W1-FEED-005 title="Provide Inbox read, clear, snooze, answer, open, and keyboard navigation actions" kind="req" key="W1-FEED-005">
+      <p><W1-FEED-005-RULE fact="true" status="impl/work">The Inbox surface MUST expose actions to open/reveal a thread (marking it read on open), answer active `Asking` prompts in place, toggle read/unread, mark all visible rows read, clear an item, and snooze an item for 15 minutes (`DEFAULT_SNOOZE_MS`), persisting mark changes atomically. Focused Inbox keyboard controls MUST support J/`ArrowDown` (next), K/`ArrowUp` (previous), `Right`/`Left` (expand/collapse Read today section), `Enter` (open and mark read), digits 1–3 (answer active `Asking` prompt in place), `U/П` (toggle read, removing from `opened`), `Shift+U`/`Shift+П` (mark all visible rows read), `E/У`/`Backspace` (clear item), and `Z/О` (snooze 15 minutes), ignored while editing text or when non-Shift modifiers are held. On a GUI client (deferred until the GUI client exists), the filter-focus shortcut MUST follow the configured page-search keybinding (default `Ctrl+F` / `Cmd+F`), matching physical key on non-Latin layouts, logical letter on remapped Latin layouts, and yielding during IME composition. Today's code implements TUI Inbox navigation and actions (J/K/arrows, Left/Right, Enter, 1-3, U/П, Shift+U/Shift+П on visible rows, E/У/Backspace, and Z/О 15-minute snooze) in the TUI Inbox input handler—with digits 1-3 currently focusing the agent in foreground rather than injecting the choice digit directly—while GUI layout-aware filter-focus shortcuts are deferred until the GUI client exists.</W1-FEED-005-RULE></p>
+      <W1-FEED-005-S1 title="Inbox keyboard bindings navigate, answer asks, toggle read, clear, snooze, and ignore editing or modified chords" kind="scenario" key="W1-FEED-005-S1">
+        <list ordered="false">
+          <item>**WHEN** focused Inbox list with `[evt-ask (Asking, live), evt-rev (Review, unread)]` and cursor on `evt-ask`: (a) press digit 1; (b) press J then `U/П`; (c) press `Z/О`; (d) press `E/У` or `Backspace`; (e) press `Shift+U`/`Shift+П`; (f) press J while `editing = true` or `Ctrl+J`</item>
+          <item>**THEN** (a) emits `AnswerInPlace` with choice 1 for `evt-ask`; (b) J moves cursor to `evt-rev` and `U/П` toggles read; (c) `Z/О` snoozes the selected item for 15 minutes; (d) `E/У`/`Backspace` clears the selected item and clamps cursor safely; (e) `Shift+U`/`Shift+П` marks all visible rows read; (f) returns `Ignored`.</item>
+        </list>
+      </W1-FEED-005-S1>
+      <W1-FEED-005-S2 title="GUI client (deferred until the GUI client exists): filter focus shortcut respects layout, custom bindings, and IME" kind="scenario" key="W1-FEED-005-S2">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), filter-focus keydown events: (a) `Ctrl` plus Cyrillic letter «а» on physical key F; (b) Dvorak `Ctrl` plus logical letter u on physical key F vs logical letter f on physical key Y; (c) page-search shortcut rebound to `["Mod+Shift+L"]` with `Ctrl+Shift+L`; (d) `Ctrl+F` while IME composition is active</item>
+          <item>**THEN** (a) matches (`true`); (b) `false` then `true`; (c) `true` while `Ctrl+F` returns `false`; (d) `false` (deferred until the GUI client exists).</item>
+        </list>
+      </W1-FEED-005-S2>
+    </W1-FEED-005>
+    <W1-FEED-006 title="Keep the Attention Inbox always available without an experimental rollout toggle" kind="req" key="W1-FEED-006">
+      <p><W1-FEED-006-RULE fact="true" status="impl/work">The unified Attention Inbox (`Shift+2` «Inbox» / «Входящие» under Agents tab 1) MUST remain permanently available on all profiles (both new and existing) with no experimental rollout toggle gate (no experimental inbox toggle setting is registered in the settings specification). On a GUI client (deferred until the GUI client exists), the inbox remains directly accessible without requiring an experimental app-rail toggle or confirmation dialog to enable it. Today's code keeps the TUI Shift+2 Inbox permanently available without any experimental rollout toggle, while GUI direct-access without an app-rail toggle is deferred until the GUI client exists.</W1-FEED-006-RULE></p>
+      <W1-FEED-006-S1 title="Attention Inbox is available immediately on new and existing profiles without an experimental toggle" kind="scenario" key="W1-FEED-006-S1">
+        <list ordered="false">
+          <item>**WHEN** open Agents tab 1 and switch to `Shift+2` («Inbox» / «Входящие») on (a) a newly created profile and (b) an existing profile without any saved experimental inbox toggle; and (c) on a GUI client (deferred until the GUI client exists), access the inbox without enabling an experimental app-rail gate</item>
+          <item>**THEN** (a) and (b) the Attention Inbox is immediately available with no experimental toggle or confirmation prompt; (c) the GUI client exposes the inbox without requiring a separate experimental app-rail enablement flow (deferred until the GUI client exists).</item>
+        </list>
+      </W1-FEED-006-S1>
+    </W1-FEED-006>
+  </W1-FEED>
+  <W1-NEXT-SEC title="Attention-Ordered Agent Ranking and Next-Waiting Navigation">
+    <p><W1-NEXT-SEC-RULE fact="true" status="impl/work">Covers canonical waiting-order ranking (`waiting_order`) and global keyboard navigation across waiting agents (with GUI workspace stepping deferred until the GUI client exists; Inbox list keys are defined in `W1-FEED-005`). Today's code implements canonical waiting_order ranking and TUI grave/ё and tilde/Ё cycling scoped to the active set, while GUI workspace stepping (Mod+Shift+ArrowUp/Down) is deferred until the GUI client exists.</W1-NEXT-SEC-RULE></p>
+    <W1-NEXT-01 title="Order waiting and unseen-review agents deterministically via waiting_order" kind="req" key="W1-NEXT-01">
+      <p><W1-NEXT-01-RULE fact="true" status="impl/done">Canonical next-waiting order (`waiting_order`) MUST deduplicate records by `AgentId`, enforce the optional active `SetScope` (never escaping the selected set), and rank `AttentionState::Asking` (rank 0) before `AttentionState::Failed` (rank 1), oldest-first by `state_started_ms` (breaking ties by `AgentId`). Unseen `AttentionState::Review` records (rank 2, oldest-first) MUST appear ONLY as a fallback when zero `Asking` or `Failed` agents exist in the active scope; `Working`, `Unknown`, `Idle`, `Exited`, and seen `Review` records MUST NOT enter `waiting_order`. Inbox visit-scoped ordering is governed by `W1-FEED-001`.</W1-NEXT-01-RULE></p>
+      <W1-NEXT-01-S1 title="waiting_order ranks Asking oldest-first before Failed and falls back to unseen Review only when no waits remain" kind="scenario" key="W1-NEXT-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) snapshot records `[a1(Asking, t=200), a2(Asking, t=100), a3(Failed, t=50), a4(Review, unseen=true, t=10), a5(Working, t=5)]`; (b) second snapshot with only `[a4(Review, unseen=true, t=20), a6(Review, unseen=true, t=10), a7(Review, unseen=false, t=5)]`</item>
+          <item>**THEN** (a) `waiting_order` returns `["a2", "a1", "a3"]` (`Asking` oldest-first before `Failed`, omitting `a4` while waits exist); (b) `waiting_order` falls back to unseen reviews oldest-first `["a6", "a4"]`, excluding seen `a7`.</item>
+        </list>
+      </W1-NEXT-01-S1>
+      <W1-NEXT-01-S2 title="waiting_order never escapes an active SetScope even when an outside agent is waiting" kind="scenario" key="W1-NEXT-01-S2">
+        <list ordered="false">
+          <item>**WHEN** snapshot `[agt-rev (Review, unseen=true, t=100), agt-ask (Asking, t=50)]` evaluated with `SetScope = {"agt-rev"}` vs unscoped (`None`)</item>
+          <item>**THEN** scoped to `{"agt-rev"}`, `waiting_order` returns `["agt-rev"]` without escaping to `agt-ask`; unscoped (`None`), it returns `["agt-ask"]` and suppresses `agt-rev`.</item>
+        </list>
+      </W1-NEXT-01-S2>
+    </W1-NEXT-01>
+    <W1-NEXT-02 title="Cycle waiting agents globally by keyboard with bilingual empty notices and deferred GUI workspace stepping" kind="req" key="W1-NEXT-02">
+      <p><W1-NEXT-02-RULE fact="true" status="impl/work">Where tab-digit shortcuts are active (outside text fields and Agent mode, with no non-Shift modifiers), pressing the grave/backtick key (grave or ё on Russian layout) MUST cycle forward to the next waiting agent—and tilde (~ or Ё, or Shift+grave/ё) backward—along `waiting_order` (`W1-NEXT-01`), scoped to the active set when one is selected. When no target exists in scope, cycling MUST leave focus unchanged and display «No agents waiting» / «Никто не ждёт» (or «None waiting in set · outside set: N» / «В подборке никто не ждёт · вне подборки: N» when scoped to a set). Inbox list keyboard controls are defined in `W1-FEED-005`. On desktop GUI clients that expose workspace stepping (deferred until the GUI client exists), global workspace stepping MUST be bound by default to `Mod+Shift+ArrowUp` (previous workspace) and `Mod+Shift+ArrowDown` (next workspace) on all platforms, cycling deterministically through visible workspace order and acting as a no-op when empty. Today's code implements TUI grave/ё and tilde/Ё cycling with bilingual waiting notices in the TUI agent-navigation handler, while GUI Mod+Shift+ArrowUp/Down workspace stepping is deferred until the GUI client exists.</W1-NEXT-02-RULE></p>
+      <W1-NEXT-02-S1 title="GUI client (deferred until the GUI client exists): global workspace cycle steps deterministically and no-ops on empty list" kind="scenario" key="W1-NEXT-02-S1">
+        <list ordered="false">
+          <item>**WHEN** On a desktop GUI client (deferred until the GUI client exists), press `Mod+Shift+ArrowDown` with visible ordered workspace targets `[ws-waiting, ws-done, ws-idle]` and active `ws-waiting`, then repeat with empty target list `[]`</item>
+          <item>**THEN** first `Mod+Shift+ArrowDown` activates `ws-done`; empty target list performs a no-op without mutating active view or focus (deferred until the GUI client exists).</item>
+        </list>
+      </W1-NEXT-02-S1>
+      <W1-NEXT-02-S2 title="TUI grave/ё and tilde/Ё cycling wraps waiting_order and emits bilingual notices when empty" kind="scenario" key="W1-NEXT-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) tab digits active, unscoped `waiting_order = ["a1", "a2"]`, current `"a1"`: press grave (or ё), then tilde (or Ё); (b) empty unscoped snapshot; (c) active `SetScope` with 0 waiting inside and 2 waiting outside</item>
+          <item>**THEN** (a) forward moves to `"a2"`, backward returns to `"a1"`; (b) leaves focus unchanged and emits «No agents waiting» / «Никто не ждёт»; (c) leaves focus unchanged and emits «None waiting in set · outside set: 2» / «В подборке никто не ждёт · вне подборки: 2».</item>
+        </list>
+      </W1-NEXT-02-S2>
+    </W1-NEXT-02>
+  </W1-NEXT-SEC>
+  <W1-SRCH-SEC title="Listing and Searching Live Agents from Global Search">
+    <p><W1-SRCH-SEC-RULE fact="true" status="impl/work">Defines live-agent indexing, filtering, ranking, status display, and activation within global search. The existing Search Everywhere categories and fuzzy matcher remain unchanged. Today's code integrates live and resumable agents into F1 Search Everywhere (AGT) with Unicode folding, urgency-aware ranking, live badge/age refresh, and two-phase Enter/Alt+Enter activation, while async pending/dropped query guards and GUI cross-window or structured-chat routing are not wired yet.</W1-SRCH-SEC-RULE></p>
+    <W1-SRCH-01 title="Query, filter, and rank live agent sessions and agent-occupied tabs via unified search" kind="req" key="W1-SRCH-01">
+      <p><W1-SRCH-01-RULE fact="true" status="impl/work">The agent search query (`agents_search::rank`) MUST index live and resumable agent sessions across title, worktree name, branch name, repository name, type aliases (`chat`, `terminal tab`), and fallback agent metadata snippets (prompts, last assistant message, agent type, provider slug, session ID, canonical EN/RU status labels, and agent ID), with Unicode folding and host/repository filter chips (with merged-host alias expansion). Queries larger than `2,048` bytes or exceeding 32 whitespace tokens MUST return empty results; single-character Latin queries MUST NOT match secondary keyword sections whereas single Han/Kana/Hangul characters MUST match title prefixes only as `Partial` quality. Non-empty matches MUST rank by semantic `Quality` (`Intent`, `Visible`, `Prefix`, `Evidence`, `Partial`, `Fuzzy`, with fallback snippet matches assigned `Fuzzy` and highlight spans returned as UTF-8 byte ranges mapped onto original grapheme boundaries), then attention `urgency` (`Asking` &lt; `Failed` &lt; `Review` &lt; `Working` &lt; other), then activity age bucket (`&lt;1h`, `&lt;24h`, `&lt;7d`, weekly thereafter), placement (current tab, current worktree), newest activity timestamp, tab order, and collision-safe `Identity`; empty queries list available live and resumable sessions ordered by recent stage usage and placement/recency without an artificial 6-tab/5-workspace/10-row cap. Global agent search MUST open through the unified `F1` Search Everywhere entry point under the «Agents» / «Агенты» tab and `AGT` badge. Today's code indexes and ranks live and resumable agent sessions with Unicode folding, single-character Latin/CJK rules, urgency/age ordering, and F1 AGT integration via agents_search::rank, while host and repository filter chips are not wired in production (the TUI search bridge always passes default empty filters with no chip picker UI).</W1-SRCH-01-RULE></p>
+      <W1-SRCH-01-S1 title="Match decomposed NFD agent prompt snippet against composed NFC query as fuzzy-evidence" kind="scenario" key="W1-SRCH-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Agent-occupied terminal tab with snippet candidate `"Re: "` + NFD-decomposed `"회의록"` + `" 정리"` and text parts `["claude", "idle"]`, searched with composed NFC query `"회의록"`</item>
+          <item>**THEN** returns the tab with `Fuzzy` match quality, UTF-8 byte highlight range `4..25` slicing the exact original NFD text `"회의록"`, and deduplicates identical strings across snippet candidates.</item>
+        </list>
+      </W1-SRCH-01-S1>
+      <W1-SRCH-01-S2 title="Filter search results by host chip and gate single-character Latin vs CJK queries" kind="scenario" key="W1-SRCH-01-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Filter results to host `"local"` (no repository filter) across one local repo and one remote SSH repo on host `"box"`; (b) search secondary keyword sections with Latin single-character query `"t"` vs CJK single-character query `"终"`</item>
+          <item>**THEN** (a) retains only local-host targets (plus merged-host aliases of `local`) and excludes the remote `"box"` repo; (b) `"t"` returns `[]`, while `"终"` returns only rows whose title starts with `"终"` with partial-evidence match quality.</item>
+        </list>
+      </W1-SRCH-01-S2>
+    </W1-SRCH-01>
+    <W1-SRCH-02 title="Display live agent status badges, unread markers, and compact session age on global search rows" kind="req" key="W1-SRCH-02">
+      <p><W1-SRCH-02-RULE fact="true" status="impl/work">While the global search surface is open (and during its `300` ms close linger), each agent search row MUST project its canonical bilingual status label, overlaying ● when `unseen` is `true`, from the shared status snapshot without re-ordering visible hits on status churn, sharing one `30,000` ms freshness tick so age tokens refresh consistently. Each row with a valid latest activity timestamp (max of `received_ms`, `focused_ms`, and `created_ms` not exceeding `now`, non-zero) MUST display a compact bilingual session-age token: `&lt;N&gt;s` / `&lt;N&gt;с` for under 60 s, `&lt;N&gt;m` / `&lt;N&gt;м` for 1–59 min, `&lt;N&gt;h` / `&lt;N&gt;ч` for 1–23 h, `&lt;N&gt;d` / `&lt;N&gt;д` for 24 h or more, and omitted (`None`) when no valid timestamp is available. Today's code refreshes live bilingual status labels, unseen ● markers, and compact session-age tokens (&lt;N&gt;s/&lt;N&gt;m/&lt;N&gt;h/&lt;N&gt;d) on a shared 30,000 ms tick without reordering while F1 Search Everywhere is open, while the 300 ms close linger is not wired in production (LiveRows.closed_ms is never set in the TUI search bridge and the TUI shell loop stops calling sync_agent_hits() as soon as search closes).</W1-SRCH-02-RULE></p>
+      <W1-SRCH-02-S1 title="Format bilingual compact session age across second, minute, hour, 24-hour day, and absent-timestamp boundaries" kind="scenario" key="W1-SRCH-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Format session age for elapsed time since last activity equal to `45_000` ms, `300_000` ms, `10_800_000` ms, `86_400_000` ms, `172_800_000` ms, and missing timestamp (0) in English and Russian</item>
+          <item>**THEN** English returns `"45s"`, `"5m"`, `"3h"`, `"1d"`, `"2d"`, and `None` (omitted); Russian returns `"45с"`, `"5м"`, `"3ч"`, `"1д"`, `"2д"`, and `None` (omitted).</item>
+        </list>
+      </W1-SRCH-02-S1>
+      <W1-SRCH-02-S2 title="LiveRows refreshes subtitles during the 300 ms close linger without reordering and stops at 300 ms" kind="scenario" key="W1-SRCH-02-S2">
+        <list ordered="false">
+          <item>**WHEN** ranked `LiveRows` closed at `t = 100` ms while agent a transitions to `Working` at `t = 399` ms and then `Unknown` at `t = 400` ms</item>
+          <item>**THEN** refresh at `t = 399` ms updates agent a subtitle to include `"working"` without changing row order; refresh at `t = 400` ms (past the `300` ms linger) is a no-op and leaves the subtitle unchanged.</item>
+        </list>
+      </W1-SRCH-02-S2>
+    </W1-SRCH-02>
+    <W1-SRCH-03 title="Validate target ownership and activate/focus the chosen live agent from global search" kind="req" key="W1-SRCH-03">
+      <p><W1-SRCH-03-RULE fact="true" status="impl/work">Activating a selected agent result from global search MUST validate host-qualified workspace ownership, unique group/tab identity, and live or resumable session availability both before and after revealing the workspace; if the worktree, tab, or agent vanished or is ambiguous, activation MUST return a typed failure notice («Worktree removed» / «Дерево удалено», «Tab closed» / «Вкладка закрыта», or «Agent already closed» / «Агент уже закрыт») without changing focus. On valid activation, the surface MUST dismiss without restoring prior focus and select the agent in the Console («Пульт»): pressing `Enter` MUST open and focus the agent in Console mode, and pressing `Alt+Enter` MUST open the agent and enter Agent mode (cross-window routing, structured chat composer focus, and remote session notifications are deferred until the GUI client exists). Pressing `Enter` while the live query differs from the deferred ranked query (or while asynchronous ranking is pending without a matching explicit selection) MUST defer activation rather than opening a stale row, and MUST discard if prior keyboard navigation was dropped or the displayed item changed. Today's code executes two-phase host/worktree/group/tab/live-agent validation and Enter vs Alt+Enter Console handoff in agents_search::activate, while the TUI search bridge hard-wires pending=false and dropped=false for synchronous TUI ranking and GUI cross-window or structured-chat routing is deferred until the GUI client exists.</W1-SRCH-03-RULE></p>
+      <W1-SRCH-03-S1 title="Defer implicit Enter while query ranking lags and activate explicit matching selection" kind="scenario" key="W1-SRCH-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Palette Enter evaluation with (a) live query `"terminal "` ahead of deferred query `"terminal"`, settings loaded, the new-terminal item selected, no explicit selection, and navigation not dropped; (b) live and deferred query both `"terminal"`, waiting for settings, explicit selection matching query `"terminal"` and the new-terminal item, and navigation previously dropped; (c) same as (b) with no explicit selection</item>
+          <item>**THEN** (a) defers activation; (b) activates the selected item; (c) discards the activation.</item>
+        </list>
+      </W1-SRCH-03-S1>
+      <W1-SRCH-03-S2 title="Reject vanished or host-ambiguous tab and focus active terminal pane on valid activation" kind="scenario" key="W1-SRCH-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Activate terminal search target for worktree `"wt-1"`, group `"g-1"`, tab `"t-1"`, entity `"term-1"` on host `"local"` (a) while tab `"t-1"` is open with active leaf `"leaf-2"` vs (b) after tab `"t-1"` was closed</item>
+          <item>**THEN** (a) reveals `"wt-1"`, activates group `"g-1"` and tab `"t-1"`, focuses terminal surface (`"term-1"`, `"leaf-2"`), dismisses search without restoring prior focus, and reports activated; (b) returns a typed missing-tab failure refusal and notifies that the tab no longer exists.</item>
+        </list>
+      </W1-SRCH-03-S2>
+    </W1-SRCH-03>
+  </W1-SRCH-SEC>
 </spec>

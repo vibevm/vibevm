@@ -4,4 +4,100 @@
   <status stage="impl" state="work"/>
   <p><wire fact="true" status="spec/plan">Keep OSC 7501 stream observation strictly passive without accepting any terminal input sink, and ensure observed query or capability-answer frames never mutate a status row.</wire></p>
   <p><rules fact="true" status="spec/plan">Resolve bundled, user, and repository `.vibe/agents/rules` layers locally without polling, and keep all rule verdicts advisory (`SignalSource::ScreenHint`, low confidence) so rules never drive terminal input.</rules></p>
+  <W1-RULE-SEC title="Custom Layered Agent State-Matching Rules">
+    <p><W1-RULE-SEC-RULE fact="true" status="spec/plan">Three-tier local resolution (bundled &lt; user `~/.vibe/agents/rules` &lt; repository `.vibe/agents/rules`), schema and regex safety validation, and priority-ordered terminal state rule evaluation.</W1-RULE-SEC-RULE></p>
+    <W1-RULE-01 title="Three-tier `.vibe/agents/rules` precedence, per-agent overlay, and bundled-only kill switch" kind="req" key="W1-RULE-01">
+      <p><W1-RULE-01-RULE fact="true" status="spec/plan">Each host MUST resolve its own active rule set locally without consulting environment variables or accepting paired-client overrides, using strict three-tier precedence: (1) bundled embedded rules, (2) user-level `~/.vibe/agents/rules`, and (3) repository-level `.vibe/agents/rules`, loading regular `.json` and `.toml` bundle files (at most `64` entries per directory in sorted order, refusing symlinks). Active override rule files MUST overlay lower tiers by rule-file `id` (any known tier-1 agent slug or `unregistered-pane`) so any omitted agent retains its lower-tier rules; if any loaded bundle sets `bundledOnly: true`, resolution MUST reset cleanly to bundled rules without applying overrides. Reloading layers MUST switch downstream matchers atomically without restarting running agents and emit an activation event carrying the active `version` and `source` (`bundled|override`) whenever version or source changes.</W1-RULE-01-RULE></p>
+      <W1-RULE-01-S1 title="User and repository `.vibe/agents/rules` layers overlay a single agent by ID while preserving bundled rules" kind="scenario" key="W1-RULE-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Bundled rules contain `claude` and `codex` entries at version 1; `/home/qa/.vibe/agents/rules/codex-rules.json` (schema engine version 1, bundle version 2) overrides `codex`, and `/work/repo/.vibe/agents/rules/codex-rules.toml` (bundle version 3) further overrides `codex`</item>
+          <item>**THEN** Active rules switch atomically to source `override`, version 3, emitting an activation event for version 3 / source `override`; `codex` uses the repository override while `claude` retains its bundled definition.</item>
+        </list>
+      </W1-RULE-01-S1>
+      <W1-RULE-01-S2 title="Bundled-only kill switch and absent `.vibe/agents/rules` directories resolve directly to bundled rules" kind="scenario" key="W1-RULE-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Bundled version 1; (a) `/work/repo/.vibe/agents/rules/reset.json` at version 3 sets `bundledOnly: true` with an empty `files` list; (b) neither `/home/qa/.vibe/agents/rules` nor `/work/repo/.vibe/agents/rules` exists</item>
+          <item>**THEN** (a) Resolves to bundled rules (source `bundled`, version 1) without applying overrides; (b) resolves directly to bundled rules (source `bundled`, version 1).</item>
+        </list>
+      </W1-RULE-01-S2>
+    </W1-RULE-01>
+    <W1-RULE-02 title="Rule bundle schema validation, unsafe-regex rejection, and atomic invalid-JSON fallback" kind="req" key="W1-RULE-02">
+      <p><W1-RULE-02-RULE fact="true" status="spec/plan">Before activating any local override rule bundle (JSON or TOML), the rule loader MUST refuse symlinks and non-regular files and validate the entire payload atomically against strict bounds and safety checks: (1) raw UTF-8 byte length &lt;= 262,144 bytes (256 KiB) and at most 64 files per `.vibe/agents/rules` directory; (2) valid object matching schema engine version 1, positive integer `version`, optional boolean `bundledOnly` kill switch, and `files` array with unique rule-file `id`s (either `unregistered-pane` or a known tier-1 agent slug), unique `anchor` and `rule` `id`s within each file, at most 32 anchors and 32 rules per file, pattern strings 1–200 chars, at most 12 screen rows and 8 matcher terms, lowercase-only literals on tail text tests, a declared screen source (`trusted|live`) whenever screen rules exist, and every `text` rule citing an `idle` text anchor in the same file; (3) every regex pattern MUST compile and MUST be rejected if it uses capture-group back-links (`\1`–`\9` or `\k&lt;...&gt;`), lookbehinds (`(?&lt;=...)` or `(?&lt;!...)`), or repeated variable-body groups (star, plus, or brace repetition applied to a group containing quantifiers, optional markers, or alternation). If any check fails (including unreadable file, symlink, or malformed JSON/TOML), the entire bundle MUST be rejected without partial application, retaining the last valid lower-precedence layer (falling back to bundled rules) and recording a diagnostic warning.</W1-RULE-02-RULE></p>
+      <W1-RULE-02-S1 title="Unsafe regex patterns reject the entire rule bundle atomically" kind="scenario" key="W1-RULE-02-S1">
+        <list ordered="false">
+          <item>**WHEN** override JSON bundle containing a rule with regex pattern `"(a+)+$"`, `"(?&lt;=ready)&gt; "`, or `"(\\w+)\\1"`</item>
+          <item>**THEN** bundle parse returns a typed refusal naming the unsafe pattern reason; zero rules from the bundle are activated and the previously active bundled rules remain in effect.</item>
+        </list>
+      </W1-RULE-02-S1>
+      <W1-RULE-02-S2 title="Oversized, malformed, or duplicate-ID bundle falls back to bundled rules" kind="scenario" key="W1-RULE-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) override file containing invalid JSON `"{broken"`; (b) override bundle of 262,145 UTF-8 bytes; (c) bundle containing two file entries with `id: "claude"`</item>
+          <item>**THEN** all three return a typed refusal, emit a diagnostic warning, leave no partial rules loaded, and resolve active rules to the next lower valid tier (bundled rules).</item>
+        </list>
+      </W1-RULE-02-S2>
+    </W1-RULE-02>
+    <W1-RULE-03 title="Priority-ordered state rule matching, anchor settling, first-party precedence, and idle shell-refusal verdicts" kind="req" key="W1-RULE-03">
+      <p><W1-RULE-03-RULE fact="true" status="spec/plan">When evaluating terminal state rules for a pane's agent (falling back to the `unregistered-pane` rule file when launch identity is absent), the engine MUST evaluate compiled rules in descending `priority` order (preserving file order on ties) and return the first matching verdict (carrying rule ID, `idle` with `strong` or `weak` strength and quiet-window flag, or `hold`, or `null` when unmatched), skipping rules configured to skip without an output clock when the pane lacks an output clock and skipping rules whose target region (`screen`, `text`, or `title`) is unreadable. A `hold` verdict MUST block weaker readiness signals. For lowercased terminal text tails, `blocked` anchors (scanned within the last 12 non-blank lines unless whole-text grid scan is requested) classify interactive/trust/update/approval prompts, the latest `live` or `idle` prompt anchor cancels earlier blockers, and an `idle` text rule settles ONLY when no later blocker and no active `hold` anchor match. A fresh or recorded first-party `working` status MUST outrank positive rule/composer idle evidence. When judging a status-free idle pane after sending a prompt, localized shell command-not-found or staged-launch-script permission refusals matching the launched agent command within the last 6 non-blank lines MUST yield a `failed` verdict carrying the offending command line rather than completing after the 120,000 ms startup grace, whereas a fresh `done` status row (started at or after the prompt send time) wins over refusal-shaped tail text and yields a `completed` verdict.</W1-RULE-03-RULE></p>
+      <W1-RULE-03-S1 title="Higher-priority hold rule blocks idle composer and first-party working outranks positive composer" kind="scenario" key="W1-RULE-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Screen lines showing an active compaction line `"■ Compacting conversation history..."` above an empty composer `["&gt;", "────"]`; (b) screen lines showing clean composer while a fresh first-party `working` status updated at timestamp `1000000` is present</item>
+          <item>**THEN** (a) Returns a `hold` verdict (for in-progress compaction) rather than `idle`; (b) TUI-idle ranking returns `working` despite positive composer evidence.</item>
+        </list>
+      </W1-RULE-03-S1>
+      <W1-RULE-03-S2 title="Status-free idle pane fails on localized shell refusal unless a fresh done status row exists" kind="scenario" key="W1-RULE-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Prompt sent at timestamp `1_000_000`, launched commands `["claude"]`, tail `["$ claude \"fix\"", "bash: claude: Kommando nicht gefunden", "$"]`: (a) no status rows at `1_120_000`; (b) a `done` status row started at `1_000_001` at `1_000_001`; (c) no status rows and tail `["bash: rg: Kommando nicht gefunden", "$"]` at `1_120_000`</item>
+          <item>**THEN** (a) Failed verdict reporting the missing-command line `"bash: claude: Kommando nicht gefunden"`; (b) non-interrupted `completed` verdict; (c) non-interrupted `completed` verdict (unrelated command refusal ignored).</item>
+        </list>
+      </W1-RULE-03-S2>
+    </W1-RULE-03>
+  </W1-RULE-SEC>
+  <W1-OSC-SEC title="OSC 7501 Program Status Protocol">
+    <p><W1-OSC-SEC-RULE fact="true" status="impl/work">In-band terminal capability negotiation, strict OSC 7501 wire parsing and bounds enforcement, record lifecycle, unified agent-status projection, and hybrid facet presentation. Today, term::Terminal answers live OSC 7501 queries (ending with BEL) and suppresses replies during replay, while osc7501::Scanner, Records, and Event::Status projection are not yet wired into live status ingestion.</W1-OSC-SEC-RULE></p>
+    <W1-OSC-01 title="OSC 7501 capability advertisement and query/response handshake" kind="req" key="W1-OSC-01">
+      <p><W1-OSC-01-RULE fact="true" status="impl/work">A terminal runtime supporting the Program Status Protocol MUST advertise its Program Status Protocol capability on its runtime API. When a live terminal output stream delivers an OSC 7501 capability query (`ESC ] 7501 ; ? BEL` or `ESC ] 7501 ; ? ESC \`, ignoring leading/trailing whitespace around `?`), the single owning terminal emulator MUST write back the exact reply `ESC ] 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ESC \` to the PTY input stream before answering any subsequent device-attributes sentinel. During historical buffer replay/restoration, query replies MUST be suppressed so replayed bytes never inject responses into a live session. Today, term::Terminal replies to live OSC 7501 queries with BEL (\x07) instead of ST (ESC \), suppresses replayed queries, and does not yet advertise a runtime Program Status Protocol capability.</W1-OSC-01-RULE></p>
+      <W1-OSC-01-S1 title="Live OSC 7501 query receives exact states and kinds capability reply" kind="scenario" key="W1-OSC-01-S1">
+        <list ordered="false">
+          <item>**WHEN** live terminal stream emits `\x1b]7501; ? \x1b\\`</item>
+          <item>**THEN** owning terminal writes exact bytes `\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\` to the PTY input stream and emits no status-row mutation.</item>
+        </list>
+      </W1-OSC-01-S1>
+      <W1-OSC-01-S2 title="Replayed OSC 7501 query produces no terminal reply" kind="scenario" key="W1-OSC-01-S2">
+        <list ordered="false">
+          <item>**WHEN** restored-scrollback replay stream (with reply suppression active) delivers `\x1b]7501;?\x07`</item>
+          <item>**THEN** zero bytes written to the PTY input stream.</item>
+        </list>
+      </W1-OSC-01-S2>
+    </W1-OSC-01>
+    <W1-OSC-02 title="OSC 7501 wire-format parsing, strict UTF-8/base64 bounds, and malformed/oversized rejection" kind="req" key="W1-OSC-02">
+      <p><W1-OSC-02-RULE fact="true" status="spec/plan">The terminal stream scanner MUST non-destructively scan OSC 7501 sequences (`ESC ] 7501 ; body` terminated by `BEL` (`U+0007`) or `ST` `ESC \`), `OSC 133;A` prompt-start marks, and `ESC c` full resets across arbitrary chunk boundaries, aborting frames interrupted by `CAN`/`SUB` (`U+0018`/`U+001A`). Each OSC 7501 report body MUST satisfy all wire constraints: (1) total body &lt;= 4,087 UTF-8 bytes (4,096-byte whole-sequence cap); (2) `:`-delimited `key=value` pairs with trimmed keys (`^[a-z]+$`, &lt;= 16 UTF-8 bytes) where the last valid repeat wins and out-of-grammar non-cap pairs are skipped; (3) required `state` in `idle|working|done|blocked|error|clear`; (4) `kind` retained only on `state=blocked` when in `permission|question|auth`; (5) `progress` retained only on `state=working|blocked` as integer `0..100` (leading zeros permitted); (6) `app` &gt; 32 UTF-8 bytes MUST discard the report, while an `app` within 32 bytes that fails `^[A-Za-z0-9_.+-]+$` is skipped rather than discarding the report; (7) optional hierarchical `id` &lt;= 128 chars with at most 8 `/`-separated segments each matching `^[A-Za-z0-9_.+-]{1,32}$`; (8) optional standard base64 (padded or unpadded) UTF-8 `title` (&lt;= 256 encoded / 192 decoded bytes) and `msg` (&lt;= 2,732 encoded / 2,048 decoded bytes) containing zero C0/DEL/C1 control characters (`U+0000..U+001F`, `U+007F..U+009F`). Any body-cap, key-cap, `app`-cap, `id`-grammar/cap, text-cap (checked on every occurrence so a later duplicate cannot launder an over-limit value), missing/unknown `state`, invalid base64/UTF-8, or decoded control-character violation MUST discard the entire report. Decoded `title`/`msg` text MUST strip invisible/bidi formatting characters (`U+200B..U+200F`, `U+202A..U+202E`, `U+2060..U+2069`, `U+FEFF`) and truncate safely at `800` characters with `…` (with surface presentation truncating further to `400` code units) without splitting a Unicode scalar value.</W1-OSC-02-RULE></p>
+      <W1-OSC-02-S1 title="Valid OSC 7501 reports parse base64 UTF-8, apply state-scoped kind/progress, and skip bad pairs" kind="scenario" key="W1-OSC-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) `state=blocked:kind=permission:app=terraform:msg=QXBwbHkgMyB0byBhZGQsIDEgdG8gY2hhbmdlLCAwIHRvIGRlc3Ryb3k/`; (b) `state=working:kind=permission:progress=0050:junk:app=a:app=b`; (c) `state=done:progress=50`</item>
+          <item>**THEN** (a) parsed report with no id, state `blocked`, kind `permission`, app `"terraform"`, and message `"Apply 3 to add, 1 to change, 0 to destroy?"`; (b) parsed report with no id, state `working`, progress 50, and app `"b"` (`kind` dropped on `working`, `junk` skipped, last `app` wins); (c) parsed report with no id and state `done` (`progress` dropped on `done`).</item>
+        </list>
+      </W1-OSC-02-S1>
+      <W1-OSC-02-S2 title="Oversized, control-char, malformed-id, and duplicate-over-limit reports are discarded whole" kind="scenario" key="W1-OSC-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) body of 4,088 UTF-8 bytes (`state=idle:x=` + 2037 `é` + `a`); (b) `state=done:msg=` + base64(`"two\nlines"`); (c) `state=working:id=a/a/a/a/a/a/a/a/a` (depth 9); (d) `state=done:msg=` followed by base64 of 2,049 `x` characters and `:msg=` followed by base64 of `"ok"`; (e) surface display text of 398 `a` characters followed by `"🔥tail"`</item>
+          <item>**THEN** (a)–(d) all discard the entire report; (e) display text truncates to 398 `a` characters followed by `"…"` without splitting the trailing multi-byte emoji scalar.</item>
+        </list>
+      </W1-OSC-02-S2>
+    </W1-OSC-02>
+    <W1-OSC-03 title="OSC 7501 record lifecycle, unified agent-status projection, hybrid facet presentation, and child-hold lapse" kind="req" key="W1-OSC-03">
+      <p><W1-OSC-03-RULE fact="true" status="spec/plan">For each terminal stream, the core MUST maintain root and descendant OSC 7501 records (bounded at 256 records with LRU eviction, inheriting `app` from the nearest ancestor, deleting a subtree on `state=clear` with `id` or all records on root `clear`/`ESC c`, and retaining only `done`/`error` records past `OSC 133;A` prompt-start boundaries) and project changes into the unified agent-status API and event stream: (1) root `working` -&gt; `working`; `blocked` with `kind` in `permission|question` -&gt; `waiting` and other `blocked` (`auth` or unspecified) -&gt; `blocked`; `done` -&gt; `done` (`success` outcome); `error` -&gt; `done` (`failure` outcome); `idle` -&gt; `done` (session boundary, except `opencode` idle after work which ends the turn without a session boundary, and preserving an unseen `done` outcome within the same invocation); (2) known `app` identifiers map to canonical agent types via an explicit alias map (`claude-code` -&gt; `claude`, etc.) while unknown `app` IDs pass through verbatim; (3) live non-root descendants (except when root `app` is `"opencode"`) project as `subagents`, holding a finished root `done` row in `working` while any child is `working`/`waiting`, and lapsing an unrefreshed child hold back to the lead's `done` state (marked as a hold lapse) once the hold timeout (30 minutes) expires; (4) the root record also attaches a live-only (never persisted) program-status facet (state, optional kind, progress, message, and observation timestamp) to the status row without overriding hook-owned state, so surfaces display determinate `progress` (0–100) and fallback `message` (when no structured active tool name is present) only while both row and facet are live, and surface attention banners (indicating sign-in required for `auth`, approval needed for `permission`, an answer needed for `question`, or general user attention needed when `kind` is absent) whenever a `blocked` facet would otherwise be hidden by a `working` row or (for non-turn-scoped kinds such as `auth`/omitted) a `done` row.</W1-OSC-03-RULE></p>
+      <W1-OSC-03-S1 title="OSC 7501 app-ID mapping and hybrid facet presentation for auth blocks and progress" kind="scenario" key="W1-OSC-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Stream emits `\x1b]7501;state=working:app=claude-code:progress=42\x07`; (b) status row has hook-owned state `done` and a live program-status facet with `state=blocked`, `kind=auth`, `message="Session expired"` observed at `1000`</item>
+          <item>**THEN** (a) Projects agent `claude`, state `working`, and live facet with `working` and progress `42` so surfaces show 42% progress; (b) row state remains `done` while resolved presentation exposes an `auth` attention banner indicating sign-in required with detail `"Session expired"` (and omits `progress`).</item>
+        </list>
+      </W1-OSC-03-S1>
+      <W1-OSC-03-S2 title="OSC 7501 child hold keeps finished root working and lapses cleanly after 30 minutes" kind="scenario" key="W1-OSC-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Terminal stream emits `\x1b]7501;state=working:app=pi\x1b\\\x1b]7501;state=working:id=subagents/run1:app=pi-subagents\x1b\\\x1b]7501;state=done:app=pi\x1b\\`, then 1,800,000 ms (30 minutes) elapse with no child refresh</item>
+          <item>**THEN** Immediately after root `done`, emitted status event has combined state `working`, lead state `done` with `success` outcome, and active subagent `subagents/run1` (`working`, agent `pi-subagents`); after 30 minutes, a status event is emitted with state `done` and a child-hold lapse flag set to `true` (subagents cleared).</item>
+        </list>
+      </W1-OSC-03-S2>
+    </W1-OSC-03>
+  </W1-OSC-SEC>
 </spec>
