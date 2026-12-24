@@ -583,3 +583,6 @@ fn wave_one_frames() -> Result<()> {
 
 #[path = "pane_frames.rs"]
 mod pane_frames;
+
+#[path = "w3_frames.rs"]
+mod w3_frames;
