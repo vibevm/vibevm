@@ -164,7 +164,12 @@ impl Stage {
             rows.push(format!("> {source}"));
             rows.push(format!("> {}", text.lines().next().unwrap_or_default()));
         }
-        rows.extend(m.draft.lines().take(6).map(str::to_owned));
+        rows.extend(
+            m.draft
+                .lines()
+                .take(6)
+                .map(|s| s.chars().take(60).collect::<String>()),
+        );
         rows.resize(11, String::new());
         let mut modes = tr("How:", "Как:").to_owned();
         for (i, label) in [

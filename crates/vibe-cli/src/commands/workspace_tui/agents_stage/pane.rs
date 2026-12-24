@@ -147,6 +147,13 @@ impl Display {
                     }
                 }
                 let mut symbol = if c.text.is_empty() { " " } else { &c.text };
+                if ascii {
+                    symbol = match symbol {
+                        "⎇" => "#",
+                        "↩" => "<",
+                        other => other,
+                    };
+                }
                 if x + 1 == r.width as usize && row.cells.get(x + 1).is_some_and(|c| c.continuation)
                 {
                     symbol = " "
