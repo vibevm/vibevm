@@ -28,25 +28,22 @@ pub struct Report {
     pub title: Option<String>,
     pub msg: Option<String>,
 }
-pub fn display_text(s: &str, limit: usize) -> String {
-    let clean:String=s.chars().filter(|c|!matches!(*c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2060}'..='\u{2069}'|'\u{feff}')).collect();
-    if clean.encode_utf16().count() <= limit {
-        return clean;
-    }
-    if limit == 0 {
-        return String::new();
-    }
-    let mut left = limit - 1;
-    let mut out = String::new();
-    for c in clean.chars() {
-        if c.len_utf16() > left {
-            break;
+pub use vibe_mux::term::display_text;
+pub struct Osc7501Extension;
+impl vibe_mux::term::OscExtension for Osc7501Extension {
+    fn handle(&mut self, code: u16, body: &str, _bell: bool) -> term::OscAction {
+        use term::{Event, OscAction};
+        if code != 7501 {
+            return OscAction::Ignore;
         }
-        left -= c.len_utf16();
-        out.push(c)
+        match parse(body){Some(Frame::Query)=>OscAction::Reply(b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07".to_vec()),Some(_)=>OscAction::Event(Event::CustomOsc{code,body:body.into()}),None=>OscAction::Ignore}
     }
-    out.push('…');
-    out
+}
+pub fn terminal_config() -> term::TerminalConfig {
+    term::TerminalConfig {
+        extension: Some(Box::new(Osc7501Extension)),
+        ..Default::default()
+    }
 }
 fn decode(s: &str, max: usize) -> Option<String> {
     if s.len() > max.div_ceil(3) * 4 {
@@ -217,3 +214,12 @@ impl Scanner {
 
 #[cfg(test)]
 mod tests;
+#[test]
+fn queries() {
+    let mut t = term::Terminal::configured(20, 5, 0, terminal_config());
+    let q=b"\x1b[>0q\x1b[?u\x1b]7501;?\x1b\\\x1b[0c\x1b[?2026$p\x1b_Ga=q;AAA\x1b\\xx\x1b[6n\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
+    let got: Vec<_> = q.iter().flat_map(|b| t.feed(&[*b])).collect();
+    assert_eq!(got,b"\x1bP>|vibe(1)\x1b\\\x1b[?0u\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b[?1;2c\x1b[?2026;2$y\x1b[1;3R\x1b]10;rgb:dddd/eeee/ffff\x1b\\\x1b]11;rgb:1010/1818/2020\x1b\\");
+    t.replay(q);
+    assert!(t.feed(b"").is_empty())
+}

@@ -125,9 +125,17 @@ pub struct Listener {
 }
 impl Listener {
     pub fn bind(root: &std::path::Path, id: &str) -> io::Result<Self> {
-        crate::state_api::private(root)?;
+        Self::bind_with(root, id, super::MuxPaths::DEFAULT)
+    }
+    pub fn bind_with(
+        root: &std::path::Path,
+        id: &str,
+        paths: super::MuxPaths<'_>,
+    ) -> io::Result<Self> {
+        crate::private(root)?;
         let endpoint = std::path::PathBuf::from(format!(
-            r"\\.\pipe\vibe-{}-{}",
+            r"\\.\pipe\{}{}-{}",
+            paths.pipe_prefix,
             std::process::id(),
             super::suffix(id)
         ));
@@ -151,9 +159,15 @@ impl Listener {
         Ok(std::mem::replace(&mut self.pipe, next))
     }
     pub fn connect(path: &std::path::Path) -> io::Result<File> {
+        Self::connect_with(path, super::MuxPaths::DEFAULT)
+    }
+    pub fn connect_with(path: &std::path::Path, paths: super::MuxPaths<'_>) -> io::Result<File> {
         let s = path
             .to_str()
-            .and_then(|s| s.strip_prefix(r"\\.\pipe\vibe-"))
+            .and_then(|s| {
+                s.strip_prefix(r"\\.\pipe\")
+                    .and_then(|s| s.strip_prefix(paths.pipe_prefix))
+            })
             .ok_or_else(refused)?;
         if !s
             .bytes()

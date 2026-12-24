@@ -10,11 +10,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::Path, sync::atomic::AtomicBool, time::Instant};
-pub(super) fn nonce() -> io::Result<String> {
-    let mut b = [0u8; 32];
-    getrandom::fill(&mut b).map_err(|_| io::Error::other("entropy unavailable"))?;
-    Ok(b.iter().map(|v| format!("{v:02x}")).collect())
-}
+pub(super) use vibe_mux::nonce;
 mod dormant;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
@@ -24,7 +20,7 @@ struct Entry {
     size: Ownership,
     announced: bool,
     automated: bool,
-    pastes: super::images::Pastes,
+    pastes: vibe_mux::daemon::pastes::Pastes,
 }
 pub struct Bridge {
     rpc: Dispatcher,
@@ -99,7 +95,7 @@ impl Bridge {
             awake: Default::default(),
             power: Default::default(),
             finished: Default::default(),
-            host: Daemon::new(Instant::now(), limit),
+            host: Daemon::configured(Instant::now(), limit, crate::daemon::service::config()),
             live: BTreeMap::new(),
             sleeping: BTreeMap::new(),
             launch_session: spawn,
@@ -533,13 +529,14 @@ fn spawn(
             }
             line.push_str(&format!(" \"{arg}\""));
         }
-        Ok(Box::new(crate::daemon::windows::Pty::spawn_in_dir(
+        Ok(Box::new(crate::daemon::windows::Pty::configured(
             &exe,
             &line,
             80,
             24,
             2000,
             Some(cwd),
+            crate::osc7501::terminal_config(),
         )?))
     }
 }

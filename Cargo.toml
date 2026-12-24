@@ -11,6 +11,7 @@ members = [
     "crates/vibe-bootstrap",
     "crates/vibe-actions",
     "crates/vibe-agent-projection",
+    "crates/vibe-mux",
     "crates/vibe-agents",
     "crates/vibe-agents-stand",
     "crates/vibe-app",
@@ -63,6 +64,7 @@ default-members = [
     "crates/vibe-bootstrap",
     "crates/vibe-actions",
     "crates/vibe-agent-projection",
+    "crates/vibe-mux",
     "crates/vibe-agents",
     "crates/vibe-agents-stand",
     "crates/vibe-app",
@@ -136,6 +138,7 @@ vibe-actions = { path = "crates/vibe-actions", version = "1.0.16" }
 # The R7.4 §5 cycle-breaking extraction: agent-facing package-skill
 # projection + agent profiles below the MCP surface.
 vibe-agent-projection = { path = "crates/vibe-agent-projection", version = "1.0.16" }
+vibe-mux = { path = "crates/vibe-mux", version = "1.0.16" }
 vibe-agents = { path = "crates/vibe-agents", version = "1.0.16" }
 vibe-app = { path = "crates/vibe-app", version = "1.0.16" }
 vibe-settings = { path = "crates/vibe-settings", version = "1.0.16" }

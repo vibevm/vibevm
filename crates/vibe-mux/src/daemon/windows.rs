@@ -56,11 +56,6 @@ impl Pty {
     pub fn spawn(exe: &Path, line: &str, cols: u16, rows: u16, limit: usize) -> io::Result<Self> {
         Self::spawn_in_dir(exe, line, cols, rows, limit, None)
     }
-    #[specmark::spec(
-        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
-    )]
-    #[allow(unsafe_code)]
     pub fn spawn_in_dir(
         exe: &Path,
         line: &str,
@@ -68,6 +63,22 @@ impl Pty {
         rows: u16,
         limit: usize,
         cwd: Option<&Path>,
+    ) -> io::Result<Self> {
+        Self::configured(exe, line, cols, rows, limit, cwd, Default::default())
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
+    )]
+    #[allow(unsafe_code)]
+    pub fn configured(
+        exe: &Path,
+        line: &str,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        cwd: Option<&Path>,
+        config: crate::term::TerminalConfig,
     ) -> io::Result<Self> {
         if !exe.is_absolute()
             || !exe
@@ -108,7 +119,12 @@ impl Pty {
         let console = Console(handle);
         drop(read);
         drop(write);
-        let terminal = Arc::new(Mutex::new(Terminal::new(cols.into(), rows.into(), limit)));
+        let terminal = Arc::new(Mutex::new(Terminal::configured(
+            cols.into(),
+            rows.into(),
+            limit,
+            config,
+        )));
         let screen = terminal.clone();
         let mut reply = input.try_clone()?;
         let reader = thread::Builder::new().spawn(move || {

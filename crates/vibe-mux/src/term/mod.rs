@@ -2,7 +2,50 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A12-term-emulator#grid");
 mod frame;
 mod grid;
-use crate::osc7501::{self, Frame};
+pub mod images;
+pub mod theme;
+pub trait OscExtension: Send {
+    fn handle(&mut self, code: u16, body: &str, bell: bool) -> OscAction;
+}
+pub enum OscAction {
+    Ignore,
+    Reply(Vec<u8>),
+    Event(Event),
+    ReplyAndEvent(Vec<u8>, Event),
+}
+pub struct TerminalConfig {
+    pub extension: Option<Box<dyn OscExtension>>,
+    pub xtversion: String,
+}
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        Self {
+            extension: None,
+            xtversion: "vibe(1)".into(),
+        }
+    }
+}
+pub fn display_text(s: &str, limit: usize) -> String {
+    let clean:String=s.chars().filter(|c|!matches!(*c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2060}'..='\u{2069}'|'\u{feff}')).collect();
+    if clean.encode_utf16().count() <= limit {
+        return clean;
+    }
+    if limit == 0 {
+        return String::new();
+    }
+    let mut left = limit - 1;
+    let mut out = String::new();
+    for c in clean.chars() {
+        if c.len_utf16() > left {
+            break;
+        }
+        left -= c.len_utf16();
+        out.push(c)
+    }
+    out.push('…');
+    out
+}
+
 pub use grid::*;
 use std::{
     collections::VecDeque,
@@ -25,7 +68,7 @@ pub struct Modes {
 pub enum Event {
     Bell,
     ClipboardStore(String),
-    Status(Frame),
+    CustomOsc { code: u16, body: String },
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct Notification {
@@ -38,8 +81,9 @@ pub struct Terminal {
     state: State,
 }
 struct State {
+    config: TerminalConfig,
     line_count: u64,
-    images: crate::runtime::images::Decoder,
+    images: crate::term::images::Decoder,
     image_id: u64,
     grid: Grid,
     other: Grid,
@@ -57,10 +101,14 @@ struct State {
 }
 impl Terminal {
     pub fn new(cols: usize, rows: usize, scrollback: usize) -> Self {
+        Self::configured(cols, rows, scrollback, Default::default())
+    }
+    pub fn configured(cols: usize, rows: usize, scrollback: usize, config: TerminalConfig) -> Self {
         let (w, h) = (cols.clamp(2, 4096), rows.clamp(1, 4096));
         Self {
             parser: Parser::new(),
             state: State {
+                config,
                 line_count: 0,
                 images: Default::default(),
                 image_id: 0,
@@ -76,7 +124,7 @@ impl Terminal {
                 link: None,
                 links: Vec::new(),
                 sync: None,
-                colors: crate::runtime::theme::Theme::terminal_colors(false),
+                colors: crate::term::theme::Theme::terminal_colors(false),
             },
         }
     }
@@ -128,7 +176,7 @@ impl Terminal {
         std::mem::take(&mut self.state.notifications)
     }
     pub fn set_light_theme(&mut self, light: bool) {
-        let [fg, bg] = crate::runtime::theme::Theme::terminal_colors(light);
+        let [fg, bg] = crate::term::theme::Theme::terminal_colors(light);
         self.colors(fg, bg);
     }
     pub fn colors(&mut self, fg: [u8; 3], bg: [u8; 3]) {
@@ -298,10 +346,39 @@ impl Perform for State {
             }
             return;
         }
-        match code{
- "0"|"2"=>self.title=osc7501::display_text(body,512),"8"=>self.hyperlink(body.split_once(';').map_or("",|x|x.1)),"52"=>if let Some((_,data))=body.split_once(';')&&data!="?"{self.emit(Event::ClipboardStore(data.into()))},
- "7501"=>match osc7501::parse(body){Some(Frame::Query)=>self.send("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07"),Some(f)=>self.emit(Event::Status(f)),None=>()},
- "10"|"11" if body=="?"=>{let [r,g,b]=self.colors[usize::from(code=="11")].map(|x|u16::from(x)*257);let end=if bell{"\x07"}else{"\x1b\\"};self.send(&format!("\x1b]{code};rgb:{r:04x}/{g:04x}/{b:04x}{end}"))},_=>()}
+        match code {
+            "0" | "2" => self.title = display_text(body, 512),
+            "8" => self.hyperlink(body.split_once(';').map_or("", |x| x.1)),
+            "52" => {
+                if let Some((_, data)) = body.split_once(';')
+                    && data != "?"
+                {
+                    self.emit(Event::ClipboardStore(data.into()))
+                }
+            }
+
+            "10" | "11" if body == "?" => {
+                let [r, g, b] = self.colors[usize::from(code == "11")].map(|x| u16::from(x) * 257);
+                let end = if bell { "\x07" } else { "\x1b\\" };
+                self.send(&format!("\x1b]{code};rgb:{r:04x}/{g:04x}/{b:04x}{end}"))
+            }
+            _ => {
+                if !self.replay
+                    && let Ok(code) = code.parse()
+                    && let Some(ext) = self.config.extension.as_mut()
+                {
+                    match ext.handle(code, body, bell) {
+                        OscAction::Ignore => (),
+                        OscAction::Reply(bytes) => self.reply.extend(bytes),
+                        OscAction::Event(event) => self.emit(event),
+                        OscAction::ReplyAndEvent(bytes, event) => {
+                            self.reply.extend(bytes);
+                            self.emit(event)
+                        }
+                    }
+                }
+            }
+        }
     }
     fn csi_dispatch(&mut self, p: &Params, i: &[u8], ignore: bool, c: char) {
         if ignore {
@@ -314,7 +391,7 @@ impl Perform for State {
         let h = g.rows.len();
         let col = args.get(1).copied().unwrap_or(0).max(1) as usize;
         match (i, c) {
-            (b">", 'q') if n == 0 => self.send("\x1bP>|vibe(1)\x1b\\"),
+            (b">", 'q') if n == 0 => self.send(&format!("\x1bP>|{}\x1b\\", self.config.xtversion)),
             (b"", 'c') if n == 0 => self.send("\x1b[?1;2c"),
             (b"?", 'u') => {
                 let f = g.flags();

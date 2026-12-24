@@ -72,11 +72,21 @@ impl Pty {
         Self::recorded(cmd, cols, rows, limit, None)
     }
     pub fn recorded(
+        cmd: Command,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        sink: Option<super::record::Sink>,
+    ) -> io::Result<Self> {
+        Self::configured(cmd, cols, rows, limit, sink, Default::default())
+    }
+    pub fn configured(
         mut cmd: Command,
         cols: u16,
         rows: u16,
         limit: usize,
         sink: Option<super::record::Sink>,
+        config: crate::term::TerminalConfig,
     ) -> io::Result<Self> {
         let output = sink.clone();
         let pair = openpty(Some(&size(cols, rows)?), None)?;
@@ -92,7 +102,12 @@ impl Pty {
         session(&mut cmd);
         let mut child = cmd.spawn()?;
         drop(cmd);
-        let terminal = Arc::new(Mutex::new(Terminal::new(cols.into(), rows.into(), limit)));
+        let terminal = Arc::new(Mutex::new(Terminal::configured(
+            cols.into(),
+            rows.into(),
+            limit,
+            config,
+        )));
         let grid = terminal.clone();
         let done = Arc::new(AtomicBool::new(false));
         let closing = done.clone();

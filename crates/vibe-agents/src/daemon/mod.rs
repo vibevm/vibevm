@@ -1,36 +1,45 @@
 #![deny(unsafe_code)]
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#sessions");
-pub mod history;
-
-use crate::term::Terminal;
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
-pub mod admission;
-pub mod service;
-pub trait Session: Send {
-    fn foreground(&self) -> io::Result<Option<String>> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn write(&mut self, data: &[u8]) -> io::Result<usize>;
-    fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()>;
-    fn exited(&mut self) -> io::Result<bool>;
-    fn screen(&self) -> Arc<Mutex<Terminal>>;
-}
-#[cfg(unix)]
-pub mod endpoint;
+pub use vibe_mux::daemon::*;
 #[cfg(unix)]
 pub mod launch;
-pub mod observe;
-pub mod record;
-#[cfg(unix)]
-pub mod runtime;
-#[cfg(all(test, unix))]
-mod runtime_tests;
-pub mod shell;
-pub mod transport;
-#[cfg(unix)]
-pub mod unix;
-#[cfg(windows)]
-pub mod windows;
+pub mod service {
+    pub use vibe_mux::daemon::service::*;
+    pub fn config() -> DaemonConfig {
+        DaemonConfig {
+            profile: MuxProfile {
+                exit_summary,
+                declined: DECLINED,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+    pub const DECLINED: &str =
+        "Демон прежней версии · агенты целы · обновится, когда они завершатся";
+    pub fn exit_summary(n: usize) -> Option<String> {
+        (n != 0).then(|| format!("Агенты работают в фоне: {n} · vibe agents ls"))
+    }
+    pub fn restart_choices(n: usize) -> [String; 2] {
+        [
+            format!(
+                "Перезапустить и остановить {n} {}",
+                match (n % 100, n % 10) {
+                    (11..=14, _) => "агентов",
+                    (_, 1) => "агента",
+                    (_, 2..=4) => "агентов",
+                    _ => "агентов",
+                }
+            ),
+            "Отложить".into(),
+        ]
+    }
+    pub fn restart_choices_en(n: usize) -> [String; 2] {
+        [
+            format!(
+                "Restart and stop {n} agent{}",
+                if n == 1 { "" } else { "s" }
+            ),
+            "Postpone".into(),
+        ]
+    }
+}

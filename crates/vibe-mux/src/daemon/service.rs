@@ -9,32 +9,38 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-pub const DECLINED: &str = "Демон прежней версии · агенты целы · обновится, когда они завершатся";
-pub fn exit_summary(n: usize) -> Option<String> {
-    (n != 0).then(|| format!("Агенты работают в фоне: {n} · vibe agents ls"))
+#[derive(Clone, Copy)]
+pub struct MuxProfile {
+    pub exit_summary: fn(usize) -> Option<String>,
+    pub declined: &'static str,
+    pub notice: fn(String) -> String,
+    pub error: fn(&str) -> String,
 }
-pub fn restart_choices(n: usize) -> [String; 2] {
-    [
-        format!(
-            "Перезапустить и остановить {n} {}",
-            match (n % 100, n % 10) {
-                (11..=14, _) => "агентов",
-                (_, 1) => "агента",
-                (_, 2..=4) => "агентов",
-                _ => "агентов",
-            }
-        ),
-        "Отложить".into(),
-    ]
+impl Default for MuxProfile {
+    fn default() -> Self {
+        Self {
+            exit_summary: |n| (n > 0).then(|| n.to_string()),
+            declined: "handover_declined",
+            notice: std::convert::identity,
+            error: str::to_owned,
+        }
+    }
 }
-pub fn restart_choices_en(n: usize) -> [String; 2] {
-    [
-        format!(
-            "Restart and stop {n} agent{}",
-            if n == 1 { "" } else { "s" }
-        ),
-        "Postpone".into(),
-    ]
+pub struct DaemonConfig {
+    pub idle_timeout: Duration,
+    pub build_version: String,
+    pub build_hash: String,
+    pub profile: MuxProfile,
+}
+impl Default for DaemonConfig {
+    fn default() -> Self {
+        Self {
+            idle_timeout: Duration::from_secs(120),
+            build_version: env!("CARGO_PKG_VERSION").into(),
+            build_hash: option_env!("GIT_HASH").unwrap_or_default().into(),
+            profile: Default::default(),
+        }
+    }
 }
 struct Entry {
     session: Box<dyn Session>,
@@ -42,6 +48,7 @@ struct Entry {
     owned: bool,
 }
 pub struct Daemon {
+    pub config: DaemonConfig,
     born: Instant,
     adopted: bool,
     clients: HashSet<String>,
@@ -68,7 +75,11 @@ pub struct Eligibility {
 }
 impl Daemon {
     pub fn new(now: Instant, limit: Limit) -> Self {
+        Self::configured(now, limit, DaemonConfig::default())
+    }
+    pub fn configured(now: Instant, limit: Limit, config: DaemonConfig) -> Self {
         Self {
+            config,
             born: now,
             adopted: false,
             clients: HashSet::new(),
@@ -90,7 +101,7 @@ impl Daemon {
     }
     pub fn disconnect(&mut self, id: &str) -> Option<String> {
         self.clients.remove(id);
-        exit_summary(self.sessions.values().filter(|e| e.owned).count())
+        (self.config.profile.exit_summary)(self.sessions.values().filter(|e| e.owned).count())
     }
     pub fn idle(&self, now: Instant) -> bool {
         self.sessions.is_empty()
@@ -99,7 +110,7 @@ impl Daemon {
             && self.clients.is_empty()
             && (self.adopted
                 || self.retired
-                || now.saturating_duration_since(self.born) >= Duration::from_secs(120))
+                || now.saturating_duration_since(self.born) >= self.config.idle_timeout)
     }
     pub fn reap(&mut self) {
         self.sessions
@@ -146,7 +157,7 @@ impl Daemon {
         };
         if !confirmed {
             if entry.owned {
-                return Err("agent_owned".into());
+                return Err((self.config.profile.error)("agent_owned"));
             }
             if let Some(name) = entry.session.foreground().map_err(|_| "unverifiable")? {
                 return Err(super::shell::teardown(&name));
@@ -159,7 +170,7 @@ impl Daemon {
         if self.notices.len() >= 256 {
             self.notices.pop_front();
         }
-        self.notices.push_back(text)
+        self.notices.push_back((self.config.profile.notice)(text))
     }
     pub fn pause(&mut self, reason: &str) {
         let msg = self.admission.pause(reason);
@@ -190,8 +201,8 @@ impl Daemon {
             || next.held_calls != 0
             || publish().is_err()
         {
-            self.notice(DECLINED.into());
-            return Err(DECLINED);
+            self.notice(self.config.profile.declined.into());
+            return Err(self.config.profile.declined);
         }
         next.sessions = std::mem::take(&mut self.sessions);
         std::mem::swap(&mut self.admission, &mut next.admission);
@@ -242,7 +253,7 @@ impl Background {
 #[cfg(all(test, unix))]
 #[test]
 fn transfer() {
-    use super::unix::Pty;
+    use crate::daemon::unix::Pty;
     let now = Instant::now();
     let limit = Limit::resolve(None).unwrap();
     let mut old = Daemon::new(now, limit);
@@ -254,11 +265,11 @@ fn transfer() {
     })
     .unwrap();
     let screen = old.session("a").unwrap().screen();
-    assert_eq!(old.disconnect("ui"), exit_summary(1));
+    assert_eq!(old.disconnect("ui"), Some(1.to_string()));
     assert!(!old.idle(now));
     assert_eq!(
         old.handover(&mut new, Eligibility::default(), || panic!()),
-        Err(DECLINED)
+        Err("handover_declined")
     );
     let eligible = || Eligibility {
         committed: true,

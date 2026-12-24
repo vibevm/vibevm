@@ -10,6 +10,7 @@ repository.workspace = true
 description = "Agent status, terminal observations and process execution contracts"
 
 [dependencies]
+vibe-mux.workspace = true
 rusqlite.workspace = true
 vte = "0.15.0"
 unicode-width = "0.2.2"

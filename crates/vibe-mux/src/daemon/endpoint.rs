@@ -31,11 +31,7 @@ fn socket_dir(root: &Path) -> io::Result<PathBuf> {
     private(&dir)?;
     Ok(dir)
 }
-fn nonce() -> io::Result<String> {
-    let mut b = [0; 32];
-    getrandom::fill(&mut b).map_err(|_| io::Error::other("entropy unavailable"))?;
-    Ok(format!("{:x}", Sha256::digest(b)))
-}
+use crate::{MuxPaths, nonce};
 pub struct Endpoint {
     listener: UnixListener,
     path: PathBuf,
@@ -48,8 +44,11 @@ impl Endpoint {
         self.listener.set_nonblocking(true)
     }
     pub fn bind(root: &Path) -> io::Result<Self> {
+        Self::bind_with(root, MuxPaths::DEFAULT)
+    }
+    pub fn bind_with(root: &Path, paths: MuxPaths<'_>) -> io::Result<Self> {
         let dir = socket_dir(root)?;
-        let path = dir.join("agents-ctl.sock");
+        let path = dir.join(paths.socket_filename);
         let token = nonce()?;
         let tmp = dir.join(&token[..12]);
         let listener = UnixListener::bind(&tmp)?;
@@ -95,7 +94,10 @@ impl Endpoint {
         Ok((id.into(), role.into(), binary, r))
     }
     pub fn probe(root: &Path) -> io::Result<bool> {
-        let path = socket_dir(root)?.join("agents-ctl.sock");
+        Self::probe_with(root, MuxPaths::DEFAULT)
+    }
+    pub fn probe_with(root: &Path, paths: MuxPaths<'_>) -> io::Result<bool> {
+        let path = socket_dir(root)?.join(paths.socket_filename);
         let file = root.join("token");
         let meta = file.symlink_metadata()?;
         if !meta.is_file()

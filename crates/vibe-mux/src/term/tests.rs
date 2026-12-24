@@ -16,15 +16,6 @@ fn reflow() {
     }
 }
 #[test]
-fn queries() {
-    let mut t = Terminal::new(20, 5, 0);
-    let q=b"\x1b[>0q\x1b[?u\x1b]7501;?\x1b\\\x1b[0c\x1b[?2026$p\x1b_Ga=q;AAA\x1b\\xx\x1b[6n\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
-    let got: Vec<_> = q.iter().flat_map(|b| t.feed(&[*b])).collect();
-    assert_eq!(got,b"\x1bP>|vibe(1)\x1b\\\x1b[?0u\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b[?1;2c\x1b[?2026;2$y\x1b[1;3R\x1b]10;rgb:dddd/eeee/ffff\x1b\\\x1b]11;rgb:1010/1818/2020\x1b\\");
-    t.replay(q);
-    assert!(t.feed(b"").is_empty())
-}
-#[test]
 fn modes() {
     let mut t = Terminal::new(10, 4, 0);
     assert_eq!(

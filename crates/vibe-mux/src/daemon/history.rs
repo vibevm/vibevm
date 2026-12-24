@@ -84,31 +84,7 @@ pub fn decode(bytes: &[u8]) -> io::Result<Replay> {
     }
     Ok(replay)
 }
-pub(super) fn private(dir: &Path) -> io::Result<()> {
-    let builder = &mut fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    if let Err(e) = builder.create(dir)
-        && e.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(e);
-    }
-    let m = dir.symlink_metadata()?;
-    if !m.is_dir() {
-        return Err(BAD.into());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if m.mode() & 0o077 != 0 || m.uid() != nix::unistd::geteuid().as_raw() {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-    }
-    Ok(())
-}
+pub(super) use crate::private;
 pub(super) fn publish(dir: &Path, name: &str, data: &[u8]) -> io::Result<File> {
     let mut f = NamedTempFile::new_in(dir)?;
     f.write_all(data)?;

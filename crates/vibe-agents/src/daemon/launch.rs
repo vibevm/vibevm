@@ -1,11 +1,7 @@
 #![deny(unsafe_code)]
 use super::{Session, unix::Pty};
 use crate::launch_seam::*;
-use std::{
-    io,
-    os::unix::process::ExitStatusExt,
-    process::{Command, ExitStatus},
-};
+use std::{io, os::unix::process::ExitStatusExt, process::ExitStatus};
 /// PTY variant of the local launch seam. The host owns the output drain.
 pub struct TerminalExecutor {
     pub scrollback: usize,
@@ -26,26 +22,20 @@ impl TerminalExecutor {
         {
             return Err(LaunchError::Invalid);
         }
-        let mut cmd = Command::new(s.program);
-        cmd.current_dir(s.cwd).env_clear().args(s.args);
-        if let EnvPolicy::AllowList(keys) = s.policy {
-            for key in keys {
-                if !key.starts_with("VIBE_")
-                    && !key.contains(['=', '\0'])
-                    && let Some(v) = std::env::var_os(&key)
-                {
-                    cmd.env(key, v);
-                }
-            }
+        let allow = if let EnvPolicy::AllowList(keys) = s.policy {
+            Some(keys)
+        } else {
+            None
+        };
+        let mut cmd = super::spawn::PtyCommandSpec {
+            program: s.program,
+            args: s.args,
+            env: s.env.clone(),
+            allow,
+            cwd: s.cwd,
         }
-        cmd.env("TERM", "xterm-256color")
-            .env("LANG", "en_US.UTF-8")
-            .envs(&s.env)
-            .env("COLORTERM", "truecolor")
-            .env("TERM_PROGRAM", "vibe")
-            .env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))
-            .env("FORCE_HYPERLINK", "1")
-            .env("VIBE_AGENT_LAUNCH_TOKEN", &s.launch_token)
+        .command();
+        cmd.env("VIBE_AGENT_LAUNCH_TOKEN", &s.launch_token)
             .env("VIBE_AGENT_LAUNCH", &s.launch_token)
             .env_remove("VIBE_AGENT_PANE");
         if let Some(key) = s.env.get("VIBE_PANE_KEY").filter(|k| !k.is_empty()) {
@@ -67,7 +57,14 @@ impl TerminalExecutor {
         if let PromptChannel::Argument { flag, text } = s.prompt {
             cmd.args(flag).arg(text);
         }
-        Ok(Pty::spawn(cmd, cols, rows, self.scrollback)?)
+        Ok(Pty::configured(
+            cmd,
+            cols,
+            rows,
+            self.scrollback,
+            None,
+            crate::osc7501::terminal_config(),
+        )?)
     }
 }
 struct Handle {
