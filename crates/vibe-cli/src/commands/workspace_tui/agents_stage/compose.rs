@@ -161,8 +161,14 @@ impl Stage {
             String::new(),
         ];
         if let Some((source, text)) = &m.quote {
-            rows.push(format!("> {source}"));
-            rows.push(format!("> {}", text.lines().next().unwrap_or_default()));
+            if !source.is_empty() {
+                rows.push(format!("> {source}"));
+            }
+            rows.extend(
+                text.lines()
+                    .take(3)
+                    .map(|s| format!("> {}", s.chars().take(62).collect::<String>())),
+            );
         }
         rows.extend(
             m.draft

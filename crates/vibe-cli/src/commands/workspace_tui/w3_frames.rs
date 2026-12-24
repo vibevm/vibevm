@@ -244,7 +244,7 @@ fn w3_replay() -> Result<()> {
             for row in 6..10 {
                 let m = MouseEvent {
                     kind: MouseEventKind::Down(MouseButton::Left),
-                    column: 4,
+                    column: if tier == Tier::T0 { 8 } else { 4 },
                     row,
                     modifiers: M::NONE,
                 };
@@ -264,7 +264,7 @@ fn w3_replay() -> Result<()> {
                 &doc,
                 "# Search\n\nCheck the retry path.\n\n```rust\nrun_checks();\n```\n",
             )?;
-            let mut md = roster(home.path(), 1);
+            let mut md = roster(std::path::Path::new("project"), 1);
             md.lang = lang;
             md.theme = Theme::new(PaletteName::RosePine, tier);
             md.navigate(Screen::Files, NavIntent::SingleFiles(doc.clone()));
