@@ -1,0 +1,13 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-104#frame"
+base = "sha256:d3cb2ae592c666a28ddf2b5ad808dd62e1c11df1c7764c3cc1dcd6edafa79419"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-104#zen"
+base = "sha256:51cbbe503a18803c4ea9a37e1edc6196fc1731a97d529face000a90023c83abd"
+payload = "payload/op-002.xml"
