@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>Universal terminal multiplexer core</title>
+  <BOUNDARY title="Boundary">
+    <p>The universal core owns PTY lifetime, terminal emulation, history, framing, layout, search and link detection. Hosts supply paths, identity, authorization, labels and clipboard policy. OscExtension handles private codes without introducing provider dependencies. The host owns delivery queues, permissions and command presets.</p>
+  </BOUNDARY>
+  <WIRE title="Wire">
+    <p>VS frames use the two ASCII signature bytes, version 1, tag 0x11 for JSON or 0x12 for text chunks, then a little-endian u32 payload length and exactly that many bytes. Reject unknown versions, tags and excessive lengths before allocation. VIBEHLOG starts with the eight signature bytes, 00 01 00 00 and a big-endian generation u32. Records contain big-endian sequence and size u32 fields, a kind and three reserved zero bytes. O carries output, R carries big-endian u16 rows then columns, C clears and K carries a sequence-zero SHA-256 checkpoint. A VT screen snapshot positions each row with CSI, encodes styled cells, restores input modes and resets style before positioning the cursor. Replay must not repeat queries or clipboard writes.</p>
+  </WIRE>
+  <LAYOUT title="Layout">
+    <p>SplitNode is a pane identity leaf or a binary split with axis, finite interior ratio and two child nodes. Horizontal partitions width, vertical partitions height. Reserve a divider cell and enforce minimum sizes. Client focus, search, scroll and selection do not belong to the shared terminal.</p>
+  </LAYOUT>
+  <NESTING title="Nesting">
+    <p>Increment VIBE_MUX_DEPTH and pass VIBE_MUX_PARENT_ID and VIBE_MUX_PANE to children. Reject cyclic_attach before binding an ancestor. F12 toggles pass-through; only the unlock key stays local. The one-shot exit chord writes byte 0x1d. Encode SGR coordinates from the pane origin, one-based, with Shift 4, Alt 8 and Control 16; report free motion in mode 1003. Reply to terminal queries only on the originating PTY. Keep separate keyboard stacks for each grid and skip duplicate resizes. Cap outbound OSC 52 at 64 KiB raw and inbound at 128 KiB encoded; refuse reads. A nested alternate-screen OSC 133 completion must not complete the outer command.</p>
+  </NESTING>
+</spec>

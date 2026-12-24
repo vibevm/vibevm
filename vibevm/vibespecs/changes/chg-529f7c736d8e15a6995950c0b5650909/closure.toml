@@ -1,0 +1,32 @@
+schema = 1
+change = "chg-529f7c736d8e15a6995950c0b5650909"
+delta_identity = "sha256:4d1991a4f179d31cb886fa8b7314de83b875be6f837162295a3c6a2a1eb8eebf"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#BOUNDARY"
+base = "absent"
+result = "sha256:a522e939259a5fef77df679c5cf231ba133921a80267eb393d3c400b316f11c1"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#WIRE"
+base = "absent"
+result = "sha256:228f47a70fff95a8ecd066ea3fc925c22fc79cf47d549c692a456a8f5c3e83cc"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#LAYOUT"
+base = "absent"
+result = "sha256:bd4ec7cd7eb69a815fdabf5b257212e65a4e6cf57ad75d7099edb36b0ce2dce9"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#NESTING"
+base = "absent"
+result = "sha256:2791b1a47fe803ff95b0c85689d28683cad7ccb4586fc1aff211e3fe27b09b9f"

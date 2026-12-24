@@ -1,0 +1,35 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add-doc"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+base = "absent"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#BOUNDARY"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#WIRE"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#LAYOUT"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#NESTING"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-005.xml"

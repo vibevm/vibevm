@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <WIRE title="Wire">
+    <p>VS frames use the two ASCII signature bytes, version 1, tag 0x11 for JSON or 0x12 for text chunks, then a little-endian u32 payload length and exactly that many bytes. Reject unknown versions, tags and excessive lengths before allocation. VIBEHLOG starts with the eight signature bytes, 00 01 00 00 and a big-endian generation u32. Records contain big-endian sequence and size u32 fields, a kind and three reserved zero bytes. O carries output, R carries big-endian u16 rows then columns, C clears and K carries a sequence-zero SHA-256 checkpoint. A VT screen snapshot positions each row with CSI, encodes styled cells, restores input modes and resets style before positioning the cursor. Replay must not repeat queries or clipboard writes.</p>
+  </WIRE>
+</spec>

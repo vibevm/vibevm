@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <NESTING title="Nesting">
+    <p>Increment VIBE_MUX_DEPTH and pass VIBE_MUX_PARENT_ID and VIBE_MUX_PANE to children. Reject cyclic_attach before binding an ancestor. F12 toggles pass-through; only the unlock key stays local. The one-shot exit chord writes byte 0x1d. Encode SGR coordinates from the pane origin, one-based, with Shift 4, Alt 8 and Control 16; report free motion in mode 1003. Reply to terminal queries only on the originating PTY. Keep separate keyboard stacks for each grid and skip duplicate resizes. Cap outbound OSC 52 at 64 KiB raw and inbound at 128 KiB encoded; refuse reads. A nested alternate-screen OSC 133 completion must not complete the outer command.</p>
+  </NESTING>
+</spec>
