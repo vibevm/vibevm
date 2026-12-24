@@ -41,6 +41,14 @@ pub fn valid(key: &str, v: &Value) -> bool {
     let range = |a, b| v.as_integer().is_some_and(|n| (a..=b).contains(&n));
     let one = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
     match key {
+        "osc52_policy" | "delivery" | "links" | "karman" => {
+            let mut raw = crate::loader::LayeredRaw::new();
+            raw.l1.insert(
+                "agents".into(),
+                Value::Table(Table::from_iter([(key.into(), v.clone())])),
+            );
+            crate::agents::AgentSettings::resolve(&raw).is_ok()
+        }
         "shell" => one(&[
             "default",
             "bash",
@@ -264,7 +272,12 @@ impl LayerFile {
                     self.values.retain(|k, _| self.observed.contains_key(k));
                     let keys = defaults();
                     for (k, v) in &self.observed {
-                        if !keys.contains_key(k) {
+                        if !keys.contains_key(k)
+                            && !matches!(
+                                k.as_str(),
+                                "osc52_policy" | "delivery" | "links" | "karman"
+                            )
+                        {
                             s.ignored_keys.push(k.clone())
                         } else if !valid(k, v) {
                             s.invalid_keys.push(k.clone())

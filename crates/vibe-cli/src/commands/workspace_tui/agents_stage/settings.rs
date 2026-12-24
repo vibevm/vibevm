@@ -6,6 +6,10 @@ use vibe_agents::{Tier1Agent, daemon::admission::Limit};
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
+    pub threshold: usize,
+    pub ring: usize,
+    pub policy: usize,
+    pub click: usize,
     pub shell: String,
     pub args: String,
     pub windows: String,
@@ -34,6 +38,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            threshold: 32768,
+            ring: 50,
+            policy: 0,
+            click: 0,
             shell: String::new(),
             args: String::new(),
             windows: String::new(),
@@ -115,7 +123,7 @@ pub struct Page {
     pub(super) edit: Option<String>,
     pub resume: Vec<String>,
 }
-const TABS: [&str; 5] = ["Терминал", "Сон", "Питание", "Лимиты", "Запуск"];
+const TABS: [&str; 6] = ["Терминал", "Сон", "Питание", "Лимиты", "Запуск", "Доставка"];
 impl Page {
     pub fn title(&self) -> String {
         format!(
@@ -200,6 +208,18 @@ impl Page {
                     if l.editable { "Enter" } else { l.source }
                 )]
             }
+            5 => vec![
+                format!("Передать файлом от: {} КБ", s.threshold / 1024),
+                format!("Карман: {}", s.ring),
+                format!(
+                    "Запись в буфер от программ в окнах: {}",
+                    ["спрашивать", "разрешать", "запрещать"][s.policy.min(2)]
+                ),
+                format!(
+                    "Щелчок по ссылке в Пульте: {}",
+                    ["меню действий", "открыть", "ничего"][s.click.min(2)]
+                ),
+            ],
             _ => s
                 .launch
                 .iter()
@@ -230,8 +250,25 @@ impl Page {
         }
         let title = format!(
             "0 Settings ▸ Agents ▸ {}   Tab →   Enter · Esc",
-            ["Terminal", "Sleep", "Power", "Limits", "Launch"][self.tab]
+            ["Terminal", "Sleep", "Power", "Limits", "Launch", "Delivery"][self.tab]
         );
+        if self.tab == 5 {
+            return (
+                title,
+                vec![
+                    format!("Send as file above: {} KB", s.threshold / 1024),
+                    format!("Pocket: {}", s.ring),
+                    format!(
+                        "Clipboard writes from programs: {}",
+                        ["ask", "allow", "deny"][s.policy.min(2)]
+                    ),
+                    format!(
+                        "Link clicks in Pult: {}",
+                        ["menu", "open", "none"][s.click.min(2)]
+                    ),
+                ],
+            );
+        }
         let labels: &[&str] = match self.tab {
             0 => &[
                 "Shell",
@@ -349,7 +386,7 @@ impl Page {
             K::Tab | K::BackTab => {
                 self.row = 0;
                 loop {
-                    self.tab = (self.tab + if k == K::Tab { 1 } else { 4 }) % 5;
+                    self.tab = (self.tab + if k == K::Tab { 1 } else { 5 }) % 6;
                     if self.tab != 1 && !(cfg!(windows) && self.tab == 2) {
                         break;
                     }
@@ -388,6 +425,10 @@ impl Page {
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),
                 (2, 1) => s.screen = !s.screen,
                 (3, 0) if s.limit().editable => self.edit = Some(String::new()),
+                (5, 0) => s.threshold = next(&[8192, 16384, 32768, 65536], s.threshold),
+                (5, 1) => s.ring = next(&[10, 25, 50, 100], s.ring),
+                (5, 2) => s.policy = next(&[0, 1, 2], s.policy),
+                (5, 3) => s.click = next(&[0, 1, 2], s.click),
                 (4, i) => {
                     if k == K::Enter {
                         if s.launch[i].0 != "shell" {

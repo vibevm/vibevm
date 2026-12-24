@@ -6,6 +6,7 @@ use vibe_settings::portable::LayerFile;
 pub(super) struct Preferences {
     layers: Vec<LayerFile>,
     before: Table,
+    delivery: Table,
 }
 fn values(s: &Settings) -> Table {
     let mut t = Table::new();
@@ -79,7 +80,23 @@ impl Preferences {
                 )?);
             }
         }
-        let s = &mut app.roster.pult.stage.settings;
+        let mut projection = vibe_settings::agents::AgentSettings::default();
+        if layers.len() == 3 {
+            let raw = vibe_settings::loader::load_all(
+                &layers[0].status().path,
+                &layers[1].status().path,
+                &layers[2].status().path,
+            )?;
+            projection =
+                vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
+        }
+        let stage = &mut app.roster.pult.stage;
+        stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
+        let s = &mut stage.settings;
+        s.threshold = projection.large_text_threshold_bytes;
+        s.ring = projection.ring_capacity;
+        s.policy = projection.osc52_policy as usize;
+        s.click = projection.click_mode as usize;
         let t = LayerFile::resolve(&layers.iter().collect::<Vec<_>>());
         for (k, v) in [
             ("closeGuard", &mut s.guard),
@@ -115,10 +132,35 @@ impl Preferences {
         Ok(Self {
             layers,
             before: values(s),
+            delivery: delivery(s),
         })
     }
     pub fn save(&mut self, s: &Settings) -> Result<()> {
         let current = values(s);
+        let next = delivery(s);
+        if let Some(layer) = self.layers.first_mut() {
+            for (key, value) in &next {
+                if self.delivery.get(key) != Some(value) {
+                    let mut merged = value.clone();
+                    if let Some(new) = merged.as_table_mut() {
+                        let raw = vibe_settings::loader::load_layer(&layer.status().path)?;
+                        if let Some(prev) = raw
+                            .get("agents")
+                            .and_then(|v| v.get(key))
+                            .and_then(V::as_table)
+                        {
+                            for (k, v) in prev {
+                                if !new.contains_key(k) {
+                                    new.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                    layer.set(key, merged)?;
+                }
+            }
+        }
+        self.delivery = next;
         if let Some(layer) = self.layers.first_mut() {
             for (k, v) in &current {
                 if self.before.get(k) != Some(v) {
@@ -135,4 +177,34 @@ impl Preferences {
             .flat_map(|l| l.status().messages())
             .collect()
     }
+}
+
+fn delivery(s: &Settings) -> Table {
+    Table::from_iter([
+        (
+            "osc52_policy".into(),
+            V::String(["ask", "allow", "deny"][s.policy.min(2)].into()),
+        ),
+        (
+            "delivery".into(),
+            V::Table(Table::from_iter([(
+                "large_text_threshold_bytes".into(),
+                V::Integer(s.threshold as i64),
+            )])),
+        ),
+        (
+            "links".into(),
+            V::Table(Table::from_iter([(
+                "click_mode".into(),
+                V::String(["menu", "open", "none"][s.click.min(2)].into()),
+            )])),
+        ),
+        (
+            "karman".into(),
+            V::Table(Table::from_iter([(
+                "ring_capacity".into(),
+                V::Integer(s.ring as i64),
+            )])),
+        ),
+    ])
 }
