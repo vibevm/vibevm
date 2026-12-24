@@ -1,0 +1,520 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <widget title="4. Embeddable editing widget">
+    <p><EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE fact="true" status="impl/done">`TextEditorWidget` is the shared, embeddable editing component. It exposes a left-gutter slot (`GutterProvider`), a registry of `DecorationProvider`s, a virtual-row projection with a block-row renderer, and a right-margin slot (`RightMarginProvider`) fed with margin markers. In the product these slots carry syntax colouring and search highlighting (decoration providers), inline review of Git changes (review decorations, projection and block rows, PROP-108), change and search markers in the right margin, and the minimap. Git blame and the change lane are painted by the editor shell beside the widget, not through `GutterProvider` (PROP-107, PROP-108), and bookmarks have a reserved margin kind but no producer yet. `SourceEditor` embeds the widget with a bounded right-margin minimap (`Braille`, `HalfBlock`, `Overview` or `Off`) and an incremental search bar; help is the workspace's bilingual shortcuts view opened with `?` (PROP-102). Modal scrims quantize the backdrop's background and foreground for the active tier on T1–T3 within the modal wire budget; T0 draws no scrim.</EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE></p>
+    <p><WGT-SCOPE fact="true" status="impl/done">This section specifies the widget in the editor module (`ui/editor/`): the embedding contract, decorations and reveal, line layout, virtual rows, gutter and right margin, frame drawing, commands and keys, the clipboard, the shared search bar, the syntax-style seam and the performance bounds. Minimap styles and geometry, the source editor's own chrome and the Markdown modes are specified in other sections of this spec; syntax colours and themes in PROP-100; the action registry in PROP-102; Editor Zen in PROP-104; the file-sheet page mode and the editor shell in PROP-107; anchors, change marks, inline review and blame in PROP-108.</WGT-SCOPE></p>
+    <p><WGT-HOSTS fact="true" status="impl/done">Two product hosts embed the widget. `SourceEditor` turns on surface fill, caret painting and the cursor-line highlight, shows the gutter and the right margin but not the widget's status bar, and switches the clipboard to `Osc52` when `SSH_CONNECTION` is set. The commit message buffer turns all three chrome elements off, paints no surface fill, paints the caret only while focused, and keeps 100 undo steps. The latency gate drives a widget directly. The Markdown editor keeps its own renderer and does not draw through the widget.</WGT-HOSTS></p>
+    <widget-embedding title="4.1 Embedding contract">
+      <p><WGT-MODULE-SURFACE fact="true" status="impl/done">The editor module `tree::tui::ui::editor` is crate-visible. The curated `pub(crate) use` re-exports are the embedding surface: `ClipboardBridge`, `ClipboardMode`; `EditorCommand`, `EditorPosition`; `DecorationAction`, `DecorationKind`, `DecorationProvider`, `DecorationRegistry`, `DecorationSpan`, `DiagnosticSeverity`, `RevealPolicy`; `DeletePreflight`, `HistoryEvent`, `HistoryOpKind`, `HistorySink`, `NoopHistorySink`, `PreDeleteReport`, `TextDocument`; `EncodeError`, `EncodingInfo`, `Eol`, `OpenClass`; `GutterProvider`, `LineNumberGutter`, `LineNumberMode`; `KeyStroke`, `Keymap`; `LineLayoutCache`; `CompareBase`, `LineMap`, `LineMapHunk`, `LineMapHunkKind`, `LineMapKey`, `LineMapStatus`, `LineMapRequest`, `LineMapService`; `MinimapCapabilities`, `MinimapConfig`, `MinimapProvider`, `MinimapStyle`, `MinimapWidth`, `effective_minimap_style`; `AnchoredNavLocation`, `EditLocationStack`, `NavLocation`, `NavResolution`, `NavigationStack`, `ResolvedNav`; `EditPolicy`, `FillerMapProjection`, `IdentityProjection`, `VirtualInsert`, `VirtualRow`, `VirtualRowProjection`; `BlockRowRenderer`; `ReviewProjection`, `ReviewProjectionBuilder`, `ReviewViewMode`, `base_line_number_digits`; `MarginMarker`, `OverviewRulerMargin`, `RightMarginMode`, `RightMarginProvider`; `SearchOptions`; `SearchBarView`, `render_search_bar`; `Selection`, `SelectionSet`; `EditorAction`, `TextEditorWidget`; `WrapMode`.</WGT-MODULE-SURFACE></p>
+      <p><WGT-SAFE-SMALL-FILES fact="true" status="impl/done">The editor, theme and workspace TUI code is safe Rust: the `vibe-cli` binary root declares `#![deny(unsafe_code)]` for the whole crate, and every non-test file of the editor module repeats the attribute. Every Rust source file under the TUI `tree/tui` and `workspace_tui` trees stays strictly under 600 lines.</WGT-SAFE-SMALL-FILES></p>
+      <p><WGT-DEFAULTS fact="true" status="impl/done">`TextEditorWidget::new(doc)` starts with: edit policy `Editable`, or `ReadOnly` when the document's round trip is lossy (so every edit returns `EditorAction::None`); `RevealPolicy::Cursor`; `WrapMode::None`; tab width 4; a caret at offset 0; gutter, right margin and status bar all shown; `LineNumberGutter { mode: Absolute }`; `OverviewRulerMargin { mode: Overview }`; `IdentityProjection`; an empty decoration registry; `Keymap::default_editor()`; `ClipboardBridge::new(ClipboardMode::InternalOnly)`, so tests never touch an X11 or Wayland clipboard; no block renderer; caret painting, surface fill and cursor-line highlight off; all scroll offsets 0; no markers; page size 20 until the first draw. `from_str(text)` wraps a new `TextDocument` without a path.</WGT-DEFAULTS></p>
+      <p><WGT-SETTERS fact="true" status="impl/done">Accessors: `document()`; `document_mut()`; `selections()`; `scroll_top()` and `set_scroll_top(vrow)`; `scroll_subrow()` and `set_scroll_subrow(subrow)`; `wrap_calls_last_frame()`; `first_wrap_rows()`. Setters: `set_edit_policy(policy)`; `set_reveal_policy(policy)`; `set_wrap_mode(mode)`; `set_projection(proj)`, which bumps the projection revision, and a changed revision (also through `set_projection_revision`) makes the next frame lay the view out again; `set_gutter`, `set_right_margin`, `set_markers`, `set_block_renderer`, `set_paint_caret`, `set_surface_fill`, `set_highlight_cursor_line`; `set_clipboard_mode(mode)`, which replaces the bridge and so drops its internal buffer; `decorations_mut()` for the registry.</WGT-SETTERS></p>
+      <p><WGT-CHROME-TOGGLES fact="true" status="impl/done">`set_chrome(show_gutter, show_right_margin, show_status_bar)` toggles each chrome element independently, so a host can show any subset. `display_state()` snapshots the three flags, the wrap mode, `scroll_subrow` and `scroll_left`, and `restore_display` puts them back; Editor Zen (PROP-104 UI-ZEN) uses the pair to hide and restore the widget chrome (owner decision, CONTRACT: groundwork for Zen).</WGT-CHROME-TOGGLES></p>
+      <p><WGT-CURSOR-SCREEN-POS fact="true" status="impl/done">`cursor_screen_pos() -&gt; Option&lt;(u16, u16)&gt;` returns the screen cell of the primary cursor head recorded by the last draw. Each draw clears it first and sets it only when the head falls on a drawn row inside the horizontal view, so it is `None` while the cursor is scrolled out. It is the anchor slot for overlays at the cursor and for the terminal cursor; no product host reads it yet.</WGT-CURSOR-SCREEN-POS></p>
+      <p><WGT-COMPLETION-POPUP fact="true" status="spec/plan">A completion popup anchored at `cursor_screen_pos` belongs to the later spec-editor and LSP campaigns; no popup exists yet (owner decision, CONTRACT).</WGT-COMPLETION-POPUP></p>
+      <p><WGT-ACTIONS fact="true" status="impl/done">`EditorAction` is `None`, `Edited(EditDelta)`, `SaveRequested`, `CloseRequested`, `FindRequested`, `ReplaceRequested`, `GotoLineRequested`, `LastEditLocationRequested`, `ToggleMinimapRequested` or `Osc52(String)`. `Save`, `Close`, `Find`, `Replace`, `GotoLine`, `LastEditLocation` and `ToggleMinimap` only return their request, and the host acts on it.</WGT-ACTIONS></p>
+      <WGT-EDIT-POLICY title="Edit policy" kind="req" key="WGT-EDIT-POLICY">
+        <p><WGT-EDIT-POLICY-RULE fact="true" status="impl/done">`EditPolicy` is `Editable`, `ReadOnly` or `EditableRegions(Vec&lt;Range&lt;usize&gt;&gt;)` over document line ranges. `can_edit_range(line_range)` is always true for `Editable`, always false for `ReadOnly`, and for `EditableRegions` true only when one region holds the whole range (`r.start &lt;= start &amp;&amp; end &lt;= r.end`): `2..4` fits `2..5`, while `1..3` and `4..6` do not. Diff hosts use regions to allow edits only in the changed right-hand blocks.</WGT-EDIT-POLICY-RULE></p>
+        <p><WGT-EDIT-POLICY-RULE-2 fact="true" status="impl/done">After an edit, `shift_after_delta(delta)` moves `EditableRegions` by `line_diff = new_end_line - old_end_line` (signed): a region with `r.start &gt; old_end_line` shifts both ends, saturating at 0; otherwise a region with `r.end &gt;= start_line` moves only its end, never below its start.</WGT-EDIT-POLICY-RULE-2></p>
+        <WGT-EDIT-POLICY-S1 title="Regions contain, refuse and shift" kind="scenario" key="WGT-EDIT-POLICY-S1">
+          <list ordered="false">
+            <item>**GIVEN** `Editable`, `ReadOnly` and `EditableRegions([2..5, 10..12])`</item>
+            <item>**WHEN** `Editable.can_edit_range(0..10)`, `ReadOnly.can_edit_range(0..1)` and the regions policy is asked for `2..4`, `1..3` and `4..6`</item>
+            <item>**THEN** the answers are true, false, true, false and false</item>
+            <item>**WHEN** `shift_after_delta({ start_line 3, old_end_line 3, new_end_line 5, char_start 0, old_char_len 0, new_char_len 10 })`</item>
+            <item>**THEN** `can_edit_range(2..7)` and `can_edit_range(12..14)` are both true</item>
+          </list>
+        </WGT-EDIT-POLICY-S1>
+      </WGT-EDIT-POLICY>
+      <WGT-POSITION title="Position token and restore" kind="req" key="WGT-POSITION">
+        <p><WGT-POSITION-RULE fact="true" status="impl/done">`EditorPosition { line: usize, col: usize, scroll_top: usize, view_mode: u8 }` (Clone, Copy, Debug, Default, PartialEq, Eq) is the save-and-restore token. `position(view_mode)` captures the line and column of the primary head, `scroll_top` and the given view mode. `restore_position(pos)` clamps through `line_col_to_char` (a line past the end gives the document end; the column stops before the line terminator), clears the preferred column, sets a caret there and restores `scroll_top`; with `RevealPolicy::Cursor` the reveal follows the restored cursor line.</WGT-POSITION-RULE></p>
+        <WGT-POSITION-S1 title="Token keeps its fields" kind="scenario" key="WGT-POSITION-S1">
+          <list ordered="false">
+            <item>**GIVEN** `EditorPosition { line: 12, col: 4, scroll_top: 8, view_mode: 1 }`</item>
+            <item>**WHEN** its fields are read</item>
+            <item>**THEN** `line == 12` and `scroll_top == 8`</item>
+          </list>
+        </WGT-POSITION-S1>
+      </WGT-POSITION>
+      <WGT-EMBED-PROOF title="Embedding proof" kind="req" key="WGT-EMBED-PROOF">
+        <p><WGT-EMBED-PROOF-RULE fact="true" status="impl/done">The embedding proof is an integration test: two independent widgets render side by side into one shared buffer as a synchronised dual-pane diff, the left pane `ReadOnly`, the right `EditableRegions`, alignment fillers from `FillerMapProjection`, gutters on and right margin and status bar off, on T3 and on T0. A second test drives a line with a Conceal and a Replace range through reveal, collapse, raw search, selection, copy and position restore (`WGT-SOURCE-TRUTH`) (owner decision, CONTRACT T-4).</WGT-EMBED-PROOF-RULE></p>
+        <WGT-EMBED-PROOF-S1 title="Read-only and region panes" kind="scenario" key="WGT-EMBED-PROOF-S1">
+          <list ordered="false">
+            <item>**GIVEN** a left widget over `"old-0\nold-1\nold-2\nold-3\n"` with `ReadOnly`, chrome (gutter on, margin off, status off) and a `Filler` labelled `"added"` after line 0, and a right widget over `"new-0\nnew-1\nnew-2\nnew-3\n"` with `EditableRegions([1..3])`, the same chrome and two `Filler` rows labelled `"deleted"` after line 1</item>
+            <item>**WHEN** the left widget executes `InsertChar('X')`</item>
+            <item>**THEN** it returns `EditorAction::None` and the document version stays 0</item>
+            <item>**WHEN** the right widget executes `InsertChar('X')` on line 0</item>
+            <item>**THEN** it returns `None` and `line_text(0) == "new-0"`</item>
+            <item>**WHEN** the right widget executes `MoveDown` and `InsertChar('!')`</item>
+            <item>**THEN** it returns `Edited(_)` and `line_text(1) == "!new-1"`</item>
+          </list>
+        </WGT-EMBED-PROOF-S1>
+        <WGT-EMBED-PROOF-S2 title="Shared buffer on T3 and T0" kind="scenario" key="WGT-EMBED-PROOF-S2">
+          <list ordered="false">
+            <item>**GIVEN** the two panes of `WGT-EMBED-PROOF-S1` after the edit, a shared 100×12 buffer, the left pane at x 0..50 and the right at x 50..100, both with `scroll_top` 0</item>
+            <item>**WHEN** both are drawn at T3</item>
+            <item>**THEN** left row 0 contains `"old-0"`, right row 1 contains `"!new-1"`, and each widget reports `wrap_calls_last_frame() &lt;= 12`</item>
+            <item>**WHEN** both are drawn at T0</item>
+            <item>**THEN** right row 1 still contains `"!new-1"`</item>
+          </list>
+        </WGT-EMBED-PROOF-S2>
+      </WGT-EMBED-PROOF>
+    </widget-embedding>
+    <widget-decorations title="4.2 Decorations, reveal and source truth">
+      <p><WGT-DECORATION-TYPES fact="true" status="impl/done">`DecorationKind` (Clone, Debug, PartialEq, Eq, Hash) is `Style(Style)`, `Insert { text: String, style: Style, order: u8 }`, `Conceal` or `Replace { text: String, style: Style }`. `DecorationAction` is `Jump { target: String }`. `DiagnosticSeverity` is `Error`, `Warning`, `Info` or `Hint`. `RevealPolicy` (Hash) is `Cursor`, `AlwaysRevealed` or `NeverReveal`. `DecorationSpan { char_range: Range&lt;usize&gt;, kind, priority: u8, reveal_range: Option&lt;Range&lt;usize&gt;&gt;, action: Option&lt;DecorationAction&gt;, diagnostic: Option&lt;DiagnosticSeverity&gt; }` counts offsets in Unicode scalar values (chars) from the start of the line, never in bytes.</WGT-DECORATION-TYPES></p>
+      <p><WGT-DECORATION-PROVIDER fact="true" status="impl/done">`trait DecorationProvider: Send + Sync` has one method, `decorate_line(&amp;self, rope: &amp;Rope, line: usize, theme: &amp;Theme, out: &amp;mut SmallVec&lt;[DecorationSpan; 8]&gt;)`: a provider decorates one visible line at a time into an inline vector, not a line range keyed by document version. Several providers compose by priority. The widget knows nothing about Markdown, spec dialects or languages; such knowledge lives only in providers (owner decision, CONTRACT).</WGT-DECORATION-PROVIDER></p>
+      <p><WGT-DECORATION-LAYERS fact="true" status="impl/done">Priorities are `u8`. The decorations module defines `SYNTAX_PRIORITY = 20`, `DIALECT_PRIORITY = 40` and `INTERACTIVE_PRIORITY = 100` (their use is PROP-100 SYNTAX-PRIORITIES-RULE). It declares the layer catalogue Caret, Selection, ActiveMatch, Match, ReviewInsert, ReviewDelete, CaretLine, CodeOrQuoteTint, SectionTint, Problem, Spell, Link, Todo, SpecDialect, Syntax, FoldPlaceholder, NonPrintingMark, with default priorities 20 for Syntax, 40 for SpecDialect, 10 for FoldPlaceholder, 0 for NonPrintingMark and `INTERACTIVE_PRIORITY` minus the layer ordinal for the rest (Caret 100 down to Todo 88). Layer channels and T0 overlay signatures are specified in PROP-108 (GIE-R5-CHANNELS, GIE-R5-T0-SIGNATURES).</WGT-DECORATION-LAYERS></p>
+      <p><WGT-STYLE-CHANNELS fact="true" status="impl/done">A visible raw grapheme takes the base style patched by the covering `Style` spans one channel at a time: background, foreground, underline and the other modifiers are resolved separately, and each channel is won by the highest-priority covering span that writes it (on equal priority the later span in collection order wins), so a span that sets only a foreground never clears another span's background. A replacement cell starts from the base style patched by the Replace style and then takes only covering `Style` spans of higher priority than the Replace span.</WGT-STYLE-CHANNELS></p>
+      <p><WGT-INSERT-TEXT fact="true" status="impl/done">`DecorationKind::Insert` adds zero-width virtual text: a span with `char_range.start == char_range.end` within the line inserts the graphemes of `text` at that offset. An insert that falls inside a collapsed span moves to the nearest exposed grapheme boundary (a tie moves it to the later boundary); inserts at one offset follow `order`. Inserted cells stand for the empty source range at their offset, expand tabs, never collapse and never shift raw offsets. Inline review is the product user (PROP-108 GIE-R5-INSERT).</WGT-INSERT-TEXT></p>
+      <p><WGT-CONCEAL-REPLACE-CELLS fact="true" status="impl/done">At the start of an active `Conceal`, layout skips every raw grapheme that starts before the span end. At the start of an active `Replace { text, style }`, it draws each grapheme of `text` as a cell that stands for the whole span's source range and is `UnicodeWidthStr::width(g).max(1)` columns wide (a replacement cell is never zero-width), then skips the raw graphemes up to the span end.</WGT-CONCEAL-REPLACE-CELLS></p>
+      <p><WGT-ACTIVE-RANGES fact="true" status="impl/done">Active ranges are computed for each visible document line, relative to its start, and only under `RevealPolicy::Cursor`: every non-empty selection clipped to the line, plus a caret point for each selection head on the line (the line end counts). Under the other policies the list is empty. So `Cursor` reveals the spans the cursor or a selection touches and collapses the untouched ones.</WGT-ACTIVE-RANGES></p>
+      <p><WGT-REVEAL-INVALIDATION fact="true" status="impl/done">A reveal switch recomputes only the affected lines. With `RevealPolicy::Cursor`, a cursor move to another line lays out again the old and the new cursor line and any other line whose active ranges changed; no other line is laid out again. `scroll_top` does not change on a reveal, so the lines above the cursor do not move (owner decision, CONTRACT).</WGT-REVEAL-INVALIDATION></p>
+      <p><WGT-REVEAL-BUDGET fact="true" status="impl/work">A reveal switch must stay within the cursor budget: &lt;= 8 ms at p95 and &lt;= 600 B of terminal output when one line changes. No latency-gate row measures a reveal switch on the widget; the gated Markdown Live rows draw through the Markdown renderer, not through widget decorations (owner decision, CONTRACT).</WGT-REVEAL-BUDGET></p>
+      <p><WGT-DECORATION-DATA fact="true" status="impl/done">A span's `action` (`Jump { target }`) and `diagnostic` severity are data for hosts: the widget neither draws nor executes them, and no product host reads them yet.</WGT-DECORATION-DATA></p>
+      <WGT-DECORATION-REGISTRY title="Decoration registry" kind="req" key="WGT-DECORATION-REGISTRY">
+        <p><WGT-DECORATION-REGISTRY-RULE fact="true" status="impl/done">`DecorationRegistry` (Default) holds boxed providers plus an optional built-in review provider. It offers `new`, `push`, `clear` (which also drops the review provider), `is_empty` and `len` (both count the review provider). `collect_line(rope, line, theme)` runs the review provider first, then every provider in push order, into one `SmallVec`, and stably sorts the spans by `(priority, char_range.start)`.</WGT-DECORATION-REGISTRY-RULE></p>
+        <WGT-DECORATION-REGISTRY-S1 title="Two providers, three spans" kind="scenario" key="WGT-DECORATION-REGISTRY-S1">
+          <list ordered="false">
+            <item>**GIVEN** the line `"[docs](https://v) tail\n"`, a link provider (Conceal `0..1` priority 10, Replace `5..17` with `" ↗"` fg Cyan priority 10, both with `reveal_range 0..17` and action `Jump { target: "https://v" }`) and a diagnostic provider (Style UNDERLINED on `1..5`, priority 20, `Warning`)</item>
+            <item>**WHEN** the registry collects line 0</item>
+            <item>**THEN** it returns 3 spans</item>
+          </list>
+        </WGT-DECORATION-REGISTRY-S1>
+      </WGT-DECORATION-REGISTRY>
+      <WGT-REVEAL title="Reveal policy" kind="req" key="WGT-REVEAL">
+        <p><WGT-REVEAL-RULE fact="true" status="impl/done">Only `Conceal` and `Replace` spans collapse, and only valid ones: non-empty and ending within the line. `AlwaysRevealed` collapses nothing, while style spans still apply. `NeverReveal` collapses every valid span. `Cursor` collapses a span unless an active range touches its reveal range `rr` (`reveal_range`, or `char_range` when absent): a caret `p..p` touches `a..b` when `a &lt;= p &amp;&amp; p &lt;= b`, and a non-empty range `s..e` touches it when `s &lt; b &amp;&amp; a &lt; e`. When the cursor or selection enters the reveal range, the widget shows the source text (owner decision, CONTRACT).</WGT-REVEAL-RULE></p>
+        <p><WGT-REVEAL-RULE-2 fact="true" status="impl/done">The collapsing spans resolve to a non-overlapping set in ascending start order: the higher priority wins a conflict, and on equal priority the earlier start wins.</WGT-REVEAL-RULE-2></p>
+        <WGT-REVEAL-S1 title="Cursor outside collapses" kind="scenario" key="WGT-REVEAL-S1">
+          <list ordered="false">
+            <item>**GIVEN** the three spans of `WGT-DECORATION-REGISTRY-S1`</item>
+            <item>**WHEN** `build("[docs](https://v) tail", spans, Cursor, [20..20], None, 80, 4, default)`</item>
+            <item>**THEN** the cells join to `"docs ↗ tail"`, `raw_to_visual(1) == (0, 0)` and `visual_to_raw(0, 0) == 1`</item>
+          </list>
+        </WGT-REVEAL-S1>
+        <WGT-REVEAL-S2 title="Cursor inside reveals" kind="scenario" key="WGT-REVEAL-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same spans</item>
+            <item>**WHEN** the line is built with `Cursor` and active ranges `[3..3]`</item>
+            <item>**THEN** the cells join to `"[docs](https://v) tail"`, `raw_to_visual(3) == (0, 3)` and `visual_to_raw(0, 3) == 3`</item>
+          </list>
+        </WGT-REVEAL-S2>
+        <WGT-REVEAL-S3 title="NeverReveal stays collapsed" kind="scenario" key="WGT-REVEAL-S3">
+          <list ordered="false">
+            <item>**GIVEN** the same spans</item>
+            <item>**WHEN** the line is built with `NeverReveal` and active ranges `[3..3]`</item>
+            <item>**THEN** the cells join to `"docs ↗ tail"`, the policy a non-revealing preview uses (Markdown: [MD-INV-047](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-047))</item>
+          </list>
+        </WGT-REVEAL-S3>
+      </WGT-REVEAL>
+      <WGT-SOURCE-TRUTH title="Source text is the truth" kind="req" key="WGT-SOURCE-TRUTH">
+        <p><WGT-SOURCE-TRUTH-RULE fact="true" status="impl/done">Cursor movement, selection, search, copy and undo work on the source text in the rope, never on the displayed text. Commands move by raw char indices, so the cursor never sticks at a Conceal or Replace boundary, and hidden text is found by search and copied. `search_raw(needle) -&gt; Option&lt;Range&lt;usize&gt;&gt;` returns the first match in the rope as a char range; an empty needle gives `Some(0..0)`. `selected_raw_text()` is the rope slice of the primary selection, clamped to the document, never the concealed rendering (owner decision, CONTRACT).</WGT-SOURCE-TRUTH-RULE></p>
+        <WGT-SOURCE-TRUTH-S1 title="Collapsed link stays searchable and copyable" kind="scenario" key="WGT-SOURCE-TRUTH-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"[docs](https://v) tail\nsecond line\n"` with chrome off, `RevealPolicy::Cursor` and a link provider (Conceal `0..1`, Replace `5..17` with `" ↗"`, both revealed by `0..17`)</item>
+            <item>**WHEN** `MoveDown` runs and `position(2)` is saved</item>
+            <item>**THEN** the saved position has line 1 and `view_mode` 2</item>
+            <item>**WHEN** the widget is drawn into 60×6</item>
+            <item>**THEN** row 0 starts with `"docs ↗ tail"`, `cursor_screen_pos().1 == 1`, and `search_raw("https://v") == Some(7..16)` while the link is collapsed</item>
+            <item>**WHEN** `MoveUp` runs and the widget is redrawn</item>
+            <item>**THEN** row 0 starts with `"[docs](https://v) tail"`</item>
+            <item>**WHEN** `MoveLineStart`, `SelectLineEnd` and `Copy` run</item>
+            <item>**THEN** `selected_raw_text()` and `clipboard_paste()` both equal `"[docs](https://v) tail"`</item>
+            <item>**WHEN** `restore_position(saved)` runs</item>
+            <item>**THEN** `position(2).line == 1`</item>
+          </list>
+        </WGT-SOURCE-TRUTH-S1>
+        <WGT-SOURCE-TRUTH-S2 title="Search across rope chunks" kind="scenario" key="WGT-SOURCE-TRUTH-S2">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"界"` repeated 2000 times followed by `"b"`</item>
+            <item>**WHEN** `search_raw` looks for the whole text</item>
+            <item>**THEN** it returns `Some(0..2001)`, a match that crosses rope chunk boundaries</item>
+          </list>
+        </WGT-SOURCE-TRUTH-S2>
+      </WGT-SOURCE-TRUTH>
+    </widget-decorations>
+    <widget-layout title="4.3 Line layout, wrapping and scrolling">
+      <p><WGT-LAYOUT-TYPES fact="true" status="impl/done">`WrapMode` (Hash) is `None`, `Word` or `Char`. Layout turns one logical line into one or more visual rows of cells; each cell is one grapheme with its display width, its style and the source char range it stands for, and in page mode a continuation row starts with an indent.</WGT-LAYOUT-TYPES></p>
+      <p><WGT-LAYOUT-BUILD fact="true" status="impl/done">Layout works on one decorated logical line without its trailing `\r\n` or `\n` and walks its extended grapheme clusters. A `\t` expands to spaces up to the next multiple of `tab_width.max(1)` (1 to `tab_width` cells) and is drawn as those spaces, so the cells reproduce the line text. Other widths come from `UnicodeWidthStr::width`. In page mode (PROP-107) a control character always takes 2 cells and a bidi mark 1, and zero-width and soft-hyphen marks take 1 cell while hidden characters are shown.</WGT-LAYOUT-BUILD></p>
+      <p><WGT-WRAP-MODES fact="true" status="impl/done">`WrapMode::None` puts every cell into one row. `Char` starts a new row whenever the row is non-empty and `row.width + cell.width &gt; max_width.max(1)`. `Word` does the same but prefers to break after the last whitespace cell of the row when one exists past index 0, so a word moves whole to the next row; a word wider than the row breaks by character. A laid-out line always has at least one row, possibly empty. In page mode `Word` uses the shared code-wrap rules instead: continuation indent = leading indent + tab width, capped at half the width, with glue and soft-hyphen handling (PROP-107).</WGT-WRAP-MODES></p>
+      <p><WGT-RAW-VISUAL-MAP fact="true" status="impl/done">The layout's raw-to-visual map takes a source offset to the first cell whose source range ends after it, counting columns from the row's indent, so an offset inside a concealed prefix lands on the next visible cell; past all cells it lands after the end of the last row. Its visual-to-raw map treats a row past the last as the last row and takes a screen column back to the source start of the cell under it, a zero-width cell counting as one column; past the end of the last row it gives the line end, and past the end of an earlier row the source end of that row's last cell (the line end when the row is empty).</WGT-RAW-VISUAL-MAP></p>
+      <p><WGT-LAYOUT-CACHE-RULE fact="true" status="impl/done">The widget lays out only the lines a frame draws and never scans the whole rope. Laid-out lines stay in a bounded least-recently-used cache whose eviction never scans the cache, and a line whose reveal state, wrap width or decorations changed is laid out again. Each layout counts one wrap call for the frame (`wrap_calls_last_frame()`) and copies only that line, O(line length), never the whole rope.</WGT-LAYOUT-CACHE-RULE></p>
+      <p><WGT-LAYOUT-CACHE-RULE-2 fact="true" status="impl/done">After an edit only the lines `start_line..=old_end_line` are laid out again when `old_end_line == new_end_line`, and every line `&gt;= start_line` otherwise. Lines before `start_line` always stay cached.</WGT-LAYOUT-CACHE-RULE-2></p>
+      <WGT-SCROLL title="Scrolling" kind="req" key="WGT-SCROLL">
+        <p><WGT-SCROLL-RULE fact="true" status="impl/done">`scroll_top` counts virtual rows. `scroll_subrow` makes the frame skip that many wrapped subrows of the topmost visible document line cleanly (it resets at a filler or block row). `scroll_left` shifts the view horizontally only with `WrapMode::None`. Outside page mode a cursor command scrolls minimally: `scroll_top` is clamped to `[row + 1 - page_size, row]`, where `row` is the cursor line's virtual row and `page_size` is the text height of the last draw (20 before the first draw). `PageUp` and `PageDown` move the cursor by `page_size` lines and keep the preferred column. Page mode scrolls and moves by visual rows (PROP-107).</WGT-SCROLL-RULE></p>
+        <WGT-SCROLL-S1 title="Subrow offset round-trips" kind="scenario" key="WGT-SCROLL-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget</item>
+            <item>**WHEN** `set_scroll_subrow(1)` runs</item>
+            <item>**THEN** `scroll_subrow() == 1`</item>
+          </list>
+        </WGT-SCROLL-S1>
+      </WGT-SCROLL>
+      <WGT-WIDE-CELLS title="Wide and blank cells" kind="req" key="WGT-WIDE-CELLS">
+        <p><WGT-WIDE-CELLS-RULE fact="true" status="impl/done">A wide cell (width &gt; 1) writes its grapheme at `x` and blanks the continuation columns up to `x + width` in the same style; a cell that would cross the left scroll edge or the right edge of the text area is not drawn. Zero-width cells are skipped, and tab spaces and control characters paint as blanks.</WGT-WIDE-CELLS-RULE></p>
+        <WGT-WIDE-CELLS-S1 title="Wide char wraps by character" kind="scenario" key="WGT-WIDE-CELLS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"界ab"` with chrome off, `WrapMode::Char` and one `SelectRight`</item>
+            <item>**WHEN** it is drawn into the 2×2 area at (4, 2)</item>
+            <item>**THEN** cell (4, 2) is `"界"`, cell (5, 2) is `" "` and `cursor_screen_pos() == Some((4, 3))`</item>
+          </list>
+        </WGT-WIDE-CELLS-S1>
+      </WGT-WIDE-CELLS>
+    </widget-layout>
+    <widget-projection title="4.4 Virtual rows and block rows">
+      <p><WGT-VIRTUAL-ROW-TYPES fact="true" status="impl/done">`VirtualRow` is `DocLine(usize)`, `Filler { label: String, height_index: usize }` or `BlockRow { owner_line: usize, block_id: u64, row_index: usize }`. `VirtualInsert { after_line: Option&lt;usize&gt;, rows: Vec&lt;VirtualRow&gt; }` places its rows before document line 0 (`None`) or right after line `l` (`Some(l)`). `trait VirtualRowProjection: Send + Sync` offers `total_rows(doc_lines)`, `row_at(doc_lines, vrow) -&gt; Option&lt;VirtualRow&gt;`, `doc_line_to_vrow(doc_lines, doc_line)` and `nearest_doc_line(doc_lines, vrow) -&gt; Option&lt;usize&gt;`.</WGT-VIRTUAL-ROW-TYPES></p>
+      <p><WGT-FILLER-DRAW fact="true" status="impl/done">A `Filler` row draws its label in `theme.dim()` with a blank gutter; on T0 only the ASCII graphic characters and spaces of the label are kept. A `BlockRow` without a renderer draws the muted placeholder `[block]` in `theme.dim()`. Neither draws anything when the text area has zero width.</WGT-FILLER-DRAW></p>
+      <p><WGT-PROJECTION-USES fact="true" status="impl/done">Projections carry diff alignment rows, image blocks and previews without widget changes. In the product, inline review installs a `FillerMapProjection` of deleted-line block rows with its own block renderer (PROP-108 GIE-R5-BLOCKROW); the Markdown image projection exists and passes its tests but is not installed, and dual-pane alignment is exercised by the embedding proof (owner decision, CONTRACT).</WGT-PROJECTION-USES></p>
+      <WGT-IDENTITY-PROJECTION title="Identity projection" kind="req" key="WGT-IDENTITY-PROJECTION">
+        <p><WGT-IDENTITY-PROJECTION-RULE fact="true" status="impl/done">`IdentityProjection` maps rows one to one: `total_rows = doc_lines`; `row_at` is `DocLine(vrow)` when `vrow &lt; doc_lines` and `None` otherwise; `doc_line_to_vrow = min(doc_line, doc_lines)`; `nearest_doc_line = min(vrow, doc_lines - 1)` when `doc_lines &gt; 0`, else `None`.</WGT-IDENTITY-PROJECTION-RULE></p>
+        <WGT-IDENTITY-PROJECTION-S1 title="Five lines" kind="scenario" key="WGT-IDENTITY-PROJECTION-S1">
+          <list ordered="false">
+            <item>**GIVEN** `IdentityProjection` and 5 document lines</item>
+            <item>**WHEN** it is queried</item>
+            <item>**THEN** `total_rows(5) == 5`, `row_at(5, 3) == DocLine(3)` and `doc_line_to_vrow(5, 3) == 3`</item>
+          </list>
+        </WGT-IDENTITY-PROJECTION-S1>
+      </WGT-IDENTITY-PROJECTION>
+      <WGT-FILLER-MAP title="Filler map projection" kind="req" key="WGT-FILLER-MAP">
+        <p><WGT-FILLER-MAP-RULE fact="true" status="impl/done">`FillerMapProjection::new(inserts)` drops inserts without rows, stably sorts the rest by `after_line` (`None` before `Some(0) &lt; Some(1) &lt; …`) and merges inserts that share an anchor in the caller's row order. Lookups cost O(log F) in the number of inserts, never a scan over document lines.</WGT-FILLER-MAP-RULE></p>
+        <p><WGT-FILLER-MAP-RULE-2 fact="true" status="impl/done">`total_rows(doc_lines)` is the document lines plus the rows of inserts anchored at `None` or at `Some(l)` with `l &lt; doc_lines`. `doc_line_to_vrow(doc_lines, doc_line)` clamps the line to `doc_lines` and adds the rows of every insert anchored at `None` or `Some(l)` with `l &lt; doc_line`. `row_at(doc_lines, vrow)` finds the last insert starting at or before `vrow`: inside `[start_vrow, start_vrow + rows.len())` it returns a clone of that row, otherwise the document line left after subtracting the preceding inserted rows, and `None` past `total_rows`. `nearest_doc_line` is `None` for an empty document; a `DocLine` gives its line, a `BlockRow` its `owner_line`, a `Filler` its insert's `after_line` (0 for `None`), each clamped to the last line, and a row past the end gives the last line.</WGT-FILLER-MAP-RULE-2></p>
+        <WGT-FILLER-MAP-S1 title="Fillers and a block row" kind="scenario" key="WGT-FILLER-MAP-S1">
+          <list ordered="false">
+            <item>**GIVEN** 5 document lines, two `Filler { label: "deleted", height_index: 0 / 1 }` rows after line 1 and `BlockRow { owner_line: 3, block_id: 7, row_index: 0 }` after line 3</item>
+            <item>**WHEN** the projection is queried</item>
+            <item>**THEN** `total_rows(5) == 8`; `doc_line_to_vrow(5, l)` for lines 0, 1, 2 and 4 gives 0, 1, 4 and 7; `row_at(5, 2)` is a `Filler` and `nearest_doc_line(5, 2) == Some(1)`; `row_at(5, 6)` is the `BlockRow` with `block_id: 7` and `nearest_doc_line(5, 6) == Some(3)`</item>
+          </list>
+        </WGT-FILLER-MAP-S1>
+      </WGT-FILLER-MAP>
+      <WGT-BLOCK-RENDERER title="Block-row renderer" kind="req" key="WGT-BLOCK-RENDERER">
+        <p><WGT-BLOCK-RENDERER-RULE fact="true" status="impl/done">`trait BlockRowRenderer: Send + Sync` has `render_block_row(&amp;self, owner_line: usize, block_id: u64, row_index: usize, area: Rect, theme: &amp;Theme, buf: &amp;mut Buffer)`. `set_block_renderer(Box&lt;dyn BlockRowRenderer&gt;)` installs one; there is none by default. For a `BlockRow` with a renderer installed and a text width above 0, the frame calls `renderer.render_block_row(owner_line, block_id, row_index, Rect::new(text.x, y, text.width, 1), theme, buf)` instead of drawing `[block]`. The inline review projection is the product renderer (PROP-108).</WGT-BLOCK-RENDERER-RULE></p>
+        <WGT-BLOCK-RENDERER-S1 title="Renderer replaces the placeholder" kind="scenario" key="WGT-BLOCK-RENDERER-S1">
+          <list ordered="false">
+            <item>**GIVEN** `TextEditorWidget::from_str("hello\nworld\n")` with `set_chrome(false, false, false)`, `set_paint_caret(true)`, `set_surface_fill(true)`, a renderer that writes `IMG:{owner_line}:{block_id}:{row_index}` in `theme.text()`, and a `FillerMapProjection` with `VirtualInsert { after_line: Some(0), rows: [BlockRow { owner_line: 0, block_id: 42, row_index: 0 }] }`</item>
+            <item>**WHEN** it is drawn into 40×6 at T3 with MisanthropicDark</item>
+            <item>**THEN** screen row 1 starts with `IMG:0:42:0`</item>
+          </list>
+        </WGT-BLOCK-RENDERER-S1>
+      </WGT-BLOCK-RENDERER>
+    </widget-projection>
+    <widget-gutter-margin title="4.5 Gutter and right margin">
+      <p><WGT-GUTTER-PROVIDER fact="true" status="impl/done">`LineNumberMode` is `Off`, `Absolute` or `Relative`. `trait GutterProvider: Send + Sync` has `width(total_doc_lines, theme) -&gt; u16` and `format_row(row, wrap_subrow, cursor_line, total_doc_lines, theme, out: &amp;mut String) -&gt; Style`; the frame calls it for every drawn document row, passing the primary cursor line.</WGT-GUTTER-PROVIDER></p>
+      <p><WGT-GUTTER-LANES fact="true" status="impl/done">The widget has one left-gutter slot whose width adapts to the line-number digits. Lanes beyond line numbers attach without widget changes: in the file-edit session the editor shell paints the change lane and the blame column beside the widget (PROP-107, PROP-108). Bookmarks and pull-request markers are not built.</WGT-GUTTER-LANES></p>
+      <p><WGT-RIGHT-MARGIN-PROVIDER fact="true" status="impl/done">`RightMarginMode` is `Off` or `Overview`. `trait RightMarginProvider: Send + Sync` has `width(theme) -&gt; u16` and `render_column(area, total_rows, scroll_top, viewport_rows, markers, theme, buf)`. `OverviewRulerMargin { mode }` is 1 column wide in `Overview` and 0 in `Off`, where rendering is a no-op; rendering also returns at once for a zero-width or zero-height area. The minimap is the other implementation (minimap section of this spec), so the renderer is swappable among off, overview, half block, Braille and the T0 fallback. The frame passes a column as tall as the text area, `total_rows` from the projection, and as `viewport_rows` the virtual rows it consumed.</WGT-RIGHT-MARGIN-PROVIDER></p>
+      <p><WGT-MARGIN-MARKERS fact="true" status="impl/done">`MarginMarker { line: usize, role: Role, kind: MarkKind }` marks a document line. `MarkKind` is `ProblemError`, `ProblemWarning`, `Bookmark`, `Comment`, `Change`, `Match`, `Todo` or `Fold`, and this order is the marker priority; there is no separate priority field. The product producers are search hits (`Match`, PROP-100 SYNTAX-SEARCH-MARKERS-RULE) and Git changes (`Change`, PROP-108).</WGT-MARGIN-MARKERS></p>
+      <WGT-LINE-NUMBERS title="Line-number gutter" kind="req" key="WGT-LINE-NUMBERS">
+        <p><WGT-LINE-NUMBERS-RULE fact="true" status="impl/done">`LineNumberGutter { mode }` in `Off` has width 0, leaves the text empty and returns `theme.dim()`. In `Absolute` and `Relative`, `digits = ilog10(max(total_doc_lines, 1)) + 1`, `col_w = max(digits, 3)` and the width is `col_w + 1` (one trailing space). On the first subrow of `DocLine(line)`, `Absolute` shows `line + 1`; `Relative` shows `line + 1` on the cursor line (or when there is no cursor line) and the distance from the cursor line elsewhere. The number is right-aligned in `col_w` columns and followed by one space, in `theme.text()` on the cursor line and `theme.dim()` elsewhere. Continuation subrows, `Filler` and `BlockRow` rows get `col_w + 1` spaces in `theme.dim()`.</WGT-LINE-NUMBERS-RULE></p>
+        <p><WGT-LINE-NUMBERS-RULE-2 fact="true" status="impl/done">Gutter and filler chrome use `theme.dim()` (foreground `Role::Muted`) and `theme.text()` (foreground `Role::Text`); the theme has no `muted()` style and nothing calls one (gate correction, GATE-F-E3A).</WGT-LINE-NUMBERS-RULE-2></p>
+        <WGT-LINE-NUMBERS-S1 title="Number on the first subrow only" kind="scenario" key="WGT-LINE-NUMBERS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `LineNumberGutter { mode: Absolute }` at T3 and a 100-line document with the cursor on line 9</item>
+            <item>**WHEN** `format_row(DocLine(9), 0, Some(9), 100, …)` and then `format_row(DocLine(9), 1, Some(9), 100, …)` run</item>
+            <item>**THEN** the first output contains `"10"` and the second is whitespace only</item>
+          </list>
+        </WGT-LINE-NUMBERS-S1>
+      </WGT-LINE-NUMBERS>
+      <WGT-OVERVIEW-RULER title="Overview ruler" kind="req" key="WGT-OVERVIEW-RULER">
+        <p><WGT-OVERVIEW-RULER-RULE fact="true" status="impl/done">Glyphs follow `theme.tier()`: on T0 the track is `|` and the thumb `#`, strictly ASCII; on T1 and above the track is `│` and the thumb `█`. Track and thumb use `theme.dim()` over `area.y..area.y + area.height`. The thumb spans `[start, end)` with `start = scroll_top * height / total` and `end = ceil((scroll_top + viewport_rows) * height / total)`, where `total = total_rows.max(1)` and rows are clamped to `total`, so a short viewport stays visible; it is drawn only when `total_rows &gt; viewport_rows`, and `viewport_rows == 0` gives an empty thumb.</WGT-OVERVIEW-RULER-RULE></p>
+        <p><WGT-OVERVIEW-RULER-RULE-2 fact="true" status="impl/done">Each marker sits at `y = area.y + min(line, total_rows - 1) * height / total` in foreground `theme.color(role)` with its kind's glyph: ProblemError `X`, ProblemWarning `!`, Bookmark `@`, Comment `†` (a double quote `"` on T0 or on terminals with wide ambiguous-width characters), Change `~`, Match `*`, Todo `t`, Fold `&gt;`. One marker wins each row: the active navigation kind first, then the `MarkKind` order. A `Match` marker on the thumb keeps the thumb glyph unless a navigation kind is active; on T0 a marker on the thumb is also `REVERSED`.</WGT-OVERVIEW-RULER-RULE-2></p>
+        <WGT-OVERVIEW-RULER-S1 title="Off is zero wide, T0 is ASCII" kind="scenario" key="WGT-OVERVIEW-RULER-S1">
+          <list ordered="false">
+            <item>**GIVEN** `OverviewRulerMargin { mode: Off }` and `OverviewRulerMargin { mode: Overview }` at T0</item>
+            <item>**WHEN** widths are read and the overview renders into 1×10 with `total_rows` 100, `scroll_top` 20, `viewport_rows` 10 and one marker (line 50, `Role::Accent`, `MarkKind::Match`)</item>
+            <item>**THEN** `Off` has width 0, `Overview` has width &gt;= 1, and every cell symbol is ASCII</item>
+          </list>
+        </WGT-OVERVIEW-RULER-S1>
+        <WGT-OVERVIEW-RULER-S2 title="Marker priority per row" kind="scenario" key="WGT-OVERVIEW-RULER-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 1×1 overview at T0 and markers `ProblemError`, `Bookmark` and `Comment`, all on line 0</item>
+            <item>**WHEN** it renders without and then with the active navigation kind `Comment`</item>
+            <item>**THEN** the cell shows `"X"` and then a double quote `"`</item>
+          </list>
+        </WGT-OVERVIEW-RULER-S2>
+      </WGT-OVERVIEW-RULER>
+    </widget-gutter-margin>
+    <widget-rendering title="4.6 Drawing a frame">
+      <p><WGT-DRAW-FRAME fact="true" status="impl/done">`draw(area, theme, buf)` clips the area to the buffer (an empty area draws nothing), records the text height as the page size, resets every cell of its own pane (blank gutters, continuations and the space below the end of the document included), then walks the virtual rows from `scroll_top` while they fit the text area, looking each one up with `projection.row_at(doc.len_lines(), vrow)`. A `DocLine(line)` draws its gutter and its visible wrapped rows with the line's decorations; filler and block rows take one row each.</WGT-DRAW-FRAME></p>
+      <p><WGT-SUB-RECTS fact="true" status="impl/done">The status bar takes one row at the bottom when `show_status_bar` is set and the area is at least 2 rows high. The right margin takes `right_margin.width(theme)` columns when `show_right_margin` is set, and the gutter `gutter.width(doc.len_lines(), theme)` columns when `show_gutter` is set, each capped to the remaining width; the rest is the text area. In page mode the gutter is `ilog10(lines) + 3` columns wide and the sheet padding sits between the text and the margin (PROP-107).</WGT-SUB-RECTS></p>
+      <p><WGT-SURFACE-FILL fact="true" status="impl/done">`set_surface_fill(enabled)` defaults to `false`. When on, every cell of the pane is filled with `theme.surface()` (bg Surface0, fg Text) before drawing; in page mode the fill is always `theme.page()`. With the fill off, cleared cells keep the terminal default.</WGT-SURFACE-FILL></p>
+      <p><WGT-SELECTION-PAINT fact="true" status="impl/done">A cell whose raw range overlaps the primary selection is painted with its style patched by `theme.selection()` (fg Base, bg Accent, BOLD, plus REVERSED on T0). Selection is drawn from raw offsets, so a concealed or replaced span is highlighted exactly when its source is selected.</WGT-SELECTION-PAINT></p>
+      <p><WGT-STATUS-BAR fact="true" status="impl/done">When shown, the widget's status bar fills its row with `theme.status_bar()` (bg Surface0, fg Subtext) and prints ` {line+1}:{col+1}  {EOL}{dirty}`: EOL is the document's line-ending label (`LF`, `CRLF` or `Mixed`) and dirty is ` *` while the document differs from its saved state.</WGT-STATUS-BAR></p>
+      <p><WGT-ZEN-DIM fact="true" status="impl/done">With Zen focus dimming on and a tier above T0, the rows of lines outside the cursor's paragraph are muted (PROP-104 UI-ZEN). The paragraph search reads at most the text height of lines on each side of the cursor, and a line counts as blank when its first `text.width + 1` chars are whitespace.</WGT-ZEN-DIM></p>
+      <WGT-CARET title="Caret painting" kind="req" key="WGT-CARET">
+        <p><WGT-CARET-RULE fact="true" status="impl/done">`set_paint_caret(enabled)` defaults to `false`, so plain hosts and older tests are unaffected. When the primary head falls on a drawn row, the frame records its screen cell for `cursor_screen_pos`; with caret painting on it paints only that one cell, never a full-row `Surface1` wash: on T1 and above it applies `theme.selection()` without `REVERSED` (fg Base, bg Accent, BOLD); on T0, and on T1 in page mode, it adds `REVERSED` and `UNDERLINED` to the cell. In page mode a caret past the last visible column sits on the padding column. Outside page mode a caret past the last visible column is neither drawn nor recorded.</WGT-CARET-RULE></p>
+        <p><WGT-CARET-RULE-2 fact="true" status="impl/done">Because the caret is one cell, moving the cursor in the source editor emits &lt;= 600 B of terminal output per frame with the minimap on or off (Tier 1 latency gate).</WGT-CARET-RULE-2></p>
+        <WGT-CARET-S1 title="Caret on T3" kind="scenario" key="WGT-CARET-S1">
+          <list ordered="false">
+            <item>**GIVEN** the widget of `WGT-BLOCK-RENDERER-S1`</item>
+            <item>**WHEN** it is drawn at T3</item>
+            <item>**THEN** cell (0, 0) has `bg == t3.selection().bg` and no `Modifier::REVERSED`</item>
+          </list>
+        </WGT-CARET-S1>
+        <WGT-CARET-S2 title="Caret on T0" kind="scenario" key="WGT-CARET-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same widget</item>
+            <item>**WHEN** it is drawn at T0</item>
+            <item>**THEN** cell (0, 0) has both `REVERSED` and `UNDERLINED`</item>
+          </list>
+        </WGT-CARET-S2>
+      </WGT-CARET>
+      <WGT-CURSOR-LINE title="Cursor-line highlight" kind="req" key="WGT-CURSOR-LINE">
+        <p><WGT-CURSOR-LINE-RULE fact="true" status="impl/done">`highlight_cursor_line` (default `false`, set with `set_highlight_cursor_line(bool)`) fills `Rect(text.x, y, text.width, 1)` of every drawn row of the cursor's line with a `Role::Surface1` background before the row text and the caret are painted. It is skipped on T0 and in page mode. `SourceEditor` turns it on at construction; a raw `TextEditorWidget::new` keeps it off, which keeps the commit message buffer and the latency gate lean. The Markdown editor's own cursor-line rule is [MD-INV-050](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-050).</WGT-CURSOR-LINE-RULE></p>
+        <WGT-CURSOR-LINE-S1 title="Surface1 on T3, none on T0" kind="scenario" key="WGT-CURSOR-LINE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"first line\nsecond line\nthird line\n"` with chrome `(false, false, false)`, surface fill and caret on, `highlight_cursor_line(true)` and area `Rect(0, 0, 30, 5)`</item>
+            <item>**WHEN** it is drawn at T3</item>
+            <item>**THEN** cell (25, 0) has bg Surface1 and cell (25, 1) does not</item>
+            <item>**WHEN** it is drawn at T0</item>
+            <item>**THEN** cell (25, 0) does not have the T3 Surface1 bg</item>
+          </list>
+        </WGT-CURSOR-LINE-S1>
+        <WGT-CURSOR-LINE-S2 title="Source editor capture" kind="scenario" key="WGT-CURSOR-LINE-S2">
+          <list ordered="false">
+            <item>**GIVEN** the source editor at 80×24, T3, with the cursor on line 120</item>
+            <item>**WHEN** the frame is drawn</item>
+            <item>**THEN** the header shows a left-truncated path, the status shows `Ln 120, Col 1`, zero-based row 3 holds 74 Surface1 cells and the adjacent rows hold none</item>
+          </list>
+        </WGT-CURSOR-LINE-S2>
+      </WGT-CURSOR-LINE>
+    </widget-rendering>
+    <widget-commands title="4.7 Commands, keys and editing">
+      <p><WGT-COMMAND-SET fact="true" status="impl/done">`EditorCommand` (Clone, Copy, Debug, PartialEq, Eq, Hash) has the motions `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown`, `MoveWordLeft`, `MoveWordRight`, `MoveLineStart`, `MoveLineEnd`, `MoveDocStart`, `MoveDocEnd`, `PageUp`, `PageDown`; the selections `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `SelectLineStart`, `SelectLineEnd`, `SelectAll`; the edits `InsertChar(char)`, `InsertNewline`, `InsertTab`, `Backspace`, `Delete`, `DeleteLine`, `DuplicateLine`, `MoveLineUp`, `MoveLineDown`, `Undo`, `Redo`; the clipboard commands `Copy`, `Cut`, `Paste`; and the actions `Save`, `Find`, `Replace`, `GotoLine`, `LastEditLocation`, `ToggleWrap`, `ToggleMinimap`, `ToggleSpecialChars`, `CycleRevealPolicy`, `Close`.</WGT-COMMAND-SET></p>
+      <p><WGT-KEYSTROKE fact="true" status="impl/done">`KeyStroke { code: KeyCode, modifiers: KeyModifiers }` (Clone, Copy, Debug, PartialEq, Eq, Hash) uses the event types of `ratatui_crossterm::crossterm::event`. `Keymap` (Clone, Debug, Default) is a table that keeps its stroke-to-command bindings in insertion order, so the first shortcut of a command is stable for menu labels; commands stay separate from key codes.</WGT-KEYSTROKE></p>
+      <p><WGT-HANDLE-KEY fact="true" status="impl/done">`handle_key(stroke)` resolves the stroke through the keymap and calls `execute(cmd)`; an unresolved stroke gives `EditorAction::None`. Outside page mode `ToggleSpecialChars`, and a `ToggleWrap` reached through an `F5` stroke (`Shift+F5`), are ignored. Every executed command ends a multi-click sequence, so the next click counts as a first click.</WGT-HANDLE-KEY></p>
+      <p><WGT-KEYMAP-REGISTRY fact="true" status="impl/done">In the workspace, editor keys resolve through the `vibe-actions` registry (PROP-102). Its `vibe.editor` group is seeded from `Keymap::default_editor().bindings()`, except `ToggleWrap` and `ToggleSpecialChars`, and user keymap overrides apply there; for example `last.edit.location` is `Alt+E` with EN "Last edit location" and RU "Последняя правка".</WGT-KEYMAP-REGISTRY></p>
+      <p><WGT-VIM-TABLE fact="true" status="spec/plan">Because the keymap separates commands from key codes, a second, Vim-style table plus a mode state machine can be added without changing the commands. No such table exists yet (architect's pass, PASS-1).</WGT-VIM-TABLE></p>
+      <p><WGT-EDIT-APPLY fact="true" status="impl/done">A successful edit goes through the document's `replace_range` as exactly one undo entry, with no grouping or coalescing of keystrokes, and the widget remembers its extent for the undo and redo guard (the last 1000 edits; a new edit forgets the undone ones). Editable regions shift with the edit (`shift_after_delta`), the selection becomes the post-edit caret, the preferred column is cleared, and the command returns `Edited(delta)`, or `Osc52(seq)` when a `Cut` produced a clipboard sequence.</WGT-EDIT-APPLY></p>
+      <p><WGT-EDIT-SEMANTICS fact="true" status="impl/done">Insertions (`InsertChar`, `InsertNewline` as `\n`, `InsertTab` as `\t`, `Paste`) replace the primary selection and leave a caret after the inserted text. `Backspace` and `Delete` remove the selection, or one char before or after a caret; in a `Mixed`-EOL document a preserved `\r\n` counts as one step. `DeleteLine`, and `Cut` with an empty selection, remove the selected lines with their terminators, and on the last line also the preceding line break. `DuplicateLine` inserts `\n` plus the line's text below it and keeps the column on the copy. `MoveLineUp` and `MoveLineDown` swap the cursor line with its neighbour, keep the column, and do nothing at the first or last line. An edit that would change nothing returns `None`.</WGT-EDIT-SEMANTICS></p>
+      <p><WGT-NAVIGATION fact="true" status="impl/done">Cursor and selection commands work strictly on raw rope char indices. `MoveLeft` and `MoveRight` step one char (a preserved `\r\n` in a `Mixed` document is one step); `MoveWordLeft` and `MoveWordRight` treat alphanumerics and `_` as word chars, moving right over the rest of the word and the following separators, and left over separators and then the previous word; `MoveLineStart` goes to the line start; `MoveLineEnd` stops before a trailing `\n` or `\r\n`; `MoveDocStart` and `MoveDocEnd` go to 0 and to the document end; vertical moves keep the preferred column. The `Select*` commands keep the anchor, `SelectAll` sets anchor 0 and the head at the end, and a plain motion collapses the selection to a caret.</WGT-NAVIGATION></p>
+      <p><WGT-VIEW-TOGGLES fact="true" status="impl/done">`ToggleWrap` cycles `None` → `Word` → `Char` → `None`; in page mode it toggles `None` ↔ `Word`, resets the horizontal and subrow scroll and persists the document's soft-wrap choice (PROP-107). `CycleRevealPolicy` cycles `Cursor` → `AlwaysRevealed` → `NeverReveal` → `Cursor`; it has no default key. `ToggleSpecialChars` acts only in page mode. All three return `EditorAction::None`.</WGT-VIEW-TOGGLES></p>
+      <WGT-DEFAULT-KEYMAP title="Default editor keymap" kind="req" key="WGT-DEFAULT-KEYMAP">
+        <p><WGT-DEFAULT-KEYMAP-RULE fact="true" status="impl/done">`Keymap::default_editor()` binds, in this order: `F2` and `Ctrl+S` Save; `Ctrl+Z` Undo; `Ctrl+Y` and `Ctrl+Shift+Z` Redo; `Ctrl+C` Copy; `Ctrl+X` Cut; `Ctrl+V` Paste; `Ctrl+A` SelectAll; `F7` and `Ctrl+F` Find; `Ctrl+R` Replace; `Ctrl+G` GotoLine; `Alt+E` LastEditLocation (`KeyStroke { code: Char('e'), modifiers: ALT }`); `Ctrl+D` DuplicateLine; `Ctrl+Shift+K` DeleteLine; `Alt+Up` MoveLineUp; `Alt+Down` MoveLineDown; `Alt+Z` ToggleWrap; `Alt+V` ToggleMinimap; `Alt+8` ToggleSpecialChars; `Shift+F5` ToggleWrap; `Shift+F8` ToggleSpecialChars; `Left`, `Right`, `Up`, `Down` the four moves; `Ctrl+Left` and `Ctrl+Right` the word moves; `Home` and `End` line start and end; `Ctrl+Home` and `Ctrl+End` document start and end; `PageUp` and `PageDown`; `Shift+Left`, `Shift+Right`, `Shift+Up`, `Shift+Down`, `Shift+Home`, `Shift+End` the six select commands; `Enter` InsertNewline; `Tab` InsertTab; `Backspace` Backspace; `Delete` Delete; `Esc` Close.</WGT-DEFAULT-KEYMAP-RULE></p>
+        <p><WGT-DEFAULT-KEYMAP-RULE-2 fact="true" status="impl/done">`Ctrl+H` is not bound in the editor: terminals send it as Backspace, so Replace moved to `Ctrl+R` in the F2/F7/F9/Ctrl+R key unification, and plain `F2` (Save) and `F7` (Find) are bound before their Ctrl chords.</WGT-DEFAULT-KEYMAP-RULE-2></p>
+        <WGT-DEFAULT-KEYMAP-S1 title="Function keys and Replace" kind="scenario" key="WGT-DEFAULT-KEYMAP-S1">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `F2`, `F7`, `Ctrl+R` and `Ctrl+H` are resolved</item>
+            <item>**THEN** they give `Save`, `Find`, `Replace` and something other than `Replace`</item>
+          </list>
+        </WGT-DEFAULT-KEYMAP-S1>
+        <WGT-DEFAULT-KEYMAP-S2 title="Alt+E" kind="scenario" key="WGT-DEFAULT-KEYMAP-S2">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `KeyStroke { code: Char('e'), modifiers: ALT }` is resolved</item>
+            <item>**THEN** it gives `Some(EditorCommand::LastEditLocation)`</item>
+          </list>
+        </WGT-DEFAULT-KEYMAP-S2>
+      </WGT-DEFAULT-KEYMAP>
+      <WGT-KEY-RESOLVE title="Resolve, bind and unbind" kind="req" key="WGT-KEY-RESOLVE">
+        <p><WGT-KEY-RESOLVE-RULE fact="true" status="impl/done">`resolve(stroke)` returns the explicitly bound command first; otherwise a `KeyCode::Char(c)` without `CONTROL` or `ALT` gives `InsertChar(c)`, and anything else gives `None`. `bind(stroke, cmd)` replaces an existing binding of the stroke in place (keeping its position) or appends a new one; `unbind(stroke) -&gt; Option&lt;EditorCommand&gt;` removes the binding and returns the old command, after which a plain or shifted character types again. `bindings()` iterates the table in order.</WGT-KEY-RESOLVE-RULE></p>
+        <WGT-KEY-RESOLVE-S1 title="Defaults and a custom chord" kind="scenario" key="WGT-KEY-RESOLVE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `Ctrl+S` and `Ctrl+Z` are resolved and `shortcut_label(Save)` is read</item>
+            <item>**THEN** they give `Save`, `Undo` and `Some(_)`</item>
+            <item>**WHEN** `Alt+M` is bound to `ToggleMinimap`, resolved, unbound and resolved again</item>
+            <item>**THEN** it first gives `ToggleMinimap` and then `None`, because an Alt-modified char does not fall back to text</item>
+          </list>
+        </WGT-KEY-RESOLVE-S1>
+        <WGT-KEY-RESOLVE-S2 title="Rebinding a character" kind="scenario" key="WGT-KEY-RESOLVE-S2">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()` and the stroke `Shift+'É'`</item>
+            <item>**WHEN** it is bound to `Find`, then to `Replace`, resolved, unbound and resolved again</item>
+            <item>**THEN** it resolves to `Replace`, `unbind` returns `Replace`, and it then resolves to `InsertChar('É')`</item>
+          </list>
+        </WGT-KEY-RESOLVE-S2>
+      </WGT-KEY-RESOLVE>
+      <WGT-SHORTCUT-LABEL title="Shortcut labels" kind="req" key="WGT-SHORTCUT-LABEL">
+        <p><WGT-SHORTCUT-LABEL-RULE fact="true" status="impl/done">`shortcut_label(cmd)` formats the first bound stroke of the command: modifier prefixes in the order `Ctrl+`, `Alt+`, `Shift+`, `Super+`, `Hyper+`, `Meta+`, then the ASCII-uppercased character, `Space`, or crossterm's key name. Because `F2` is bound first, `shortcut_label(Save)` is `"F2"`; `shortcut_label(ToggleWrap)` is `"Alt+Z"`.</WGT-SHORTCUT-LABEL-RULE></p>
+        <WGT-SHORTCUT-LABEL-S1 title="Label follows the first remaining binding" kind="scenario" key="WGT-SHORTCUT-LABEL-S1">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `shortcut_label(Redo)` is read, `Ctrl+Y` is unbound, and the label is read again</item>
+            <item>**THEN** it is first `"Ctrl+Y"`, `unbind` returns `Some(Redo)`, and then it is `"Ctrl+Shift+Z"`</item>
+          </list>
+        </WGT-SHORTCUT-LABEL-S1>
+        <WGT-SHORTCUT-LABEL-S2 title="Save and wrap labels" kind="scenario" key="WGT-SHORTCUT-LABEL-S2">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `shortcut_label(Save)` and `shortcut_label(ToggleWrap)` are read</item>
+            <item>**THEN** they are `"F2"` and `"Alt+Z"`</item>
+          </list>
+        </WGT-SHORTCUT-LABEL-S2>
+      </WGT-SHORTCUT-LABEL>
+      <WGT-EDIT-GUARD title="Edit policy guard" kind="req" key="WGT-EDIT-GUARD">
+        <p><WGT-EDIT-GUARD-RULE fact="true" status="impl/done">Every mutating command (`InsertChar`, `InsertNewline`, `InsertTab`, `Backspace`, `Delete`, `DeleteLine`, `DuplicateLine`, `MoveLineUp`, `MoveLineDown`, `Cut`, `Paste`, `Undo`, `Redo`) passes the edit policy twice: first on the selection's lines `start_line..end_line + 1` (a caret on line `l` gives `l..l + 1`), then on the lines the computed edit touches (`Backspace` at column 0 of line `l &gt; 0` touches `(l - 1)..l + 1`). A refusal returns `EditorAction::None` and leaves the document untouched.</WGT-EDIT-GUARD-RULE></p>
+        <p><WGT-EDIT-GUARD-RULE-2 fact="true" status="impl/done">`Undo` and `Redo` are guarded like edits: `Undo` checks the last recorded edit's `start_line..new_end_line + 1` and `Redo` the last undone edit's `start_line..old_end_line + 1`; history the widget did not record replays only under `Editable`. When the document version changed outside the widget since its last command, the widget forgets its edit extents and clamps the selection to the document end.</WGT-EDIT-GUARD-RULE-2></p>
+        <WGT-EDIT-GUARD-S1 title="Protected neighbours and history" kind="scenario" key="WGT-EDIT-GUARD-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"a\nb"` after `InsertChar('!')`, `MoveDown` and `MoveLineStart`, with policy `EditableRegions([1..2])`</item>
+            <item>**WHEN** `Undo`, `Backspace` and `MoveLineUp` run</item>
+            <item>**THEN** each returns `None` and the document version stays 1</item>
+            <item>**WHEN** the policy becomes `Editable` and `Undo`, then `Redo`, run</item>
+            <item>**THEN** `line_text(0)` is `"a"` and then `"!a"`</item>
+          </list>
+        </WGT-EDIT-GUARD-S1>
+      </WGT-EDIT-GUARD>
+      <WGT-MOUSE title="Mouse hit test, click and drag" kind="req" key="WGT-MOUSE">
+        <p><WGT-MOUSE-RULE fact="true" status="impl/done">`hit_test(area, x, y, theme) -&gt; Option&lt;EditorPosition&gt;` maps a cell inside the text rect through the gutter, scroll, subrow, projection and visual-row cells to `(line, col)`: an `x` past the end of a line clamps to the end of that visual row, a block row maps to its nearest document line at column 0, and a filler row or a point outside the text rect gives `None`. `click_at(area, x, y, extend, theme) -&gt; bool` sets the primary selection to that point, or extends it from the existing anchor when `extend` is set; `drag_to(area, x, y, theme) -&gt; bool` is a click with `extend`. Plain clicks on the same cell and offset within 400 ms count up: the second selects the identifier under the pointer (alphanumerics and `_`), the third the whole logical line with its terminator, and the next starts over.</WGT-MOUSE-RULE></p>
+        <WGT-MOUSE-S1 title="Click then drag" kind="scenario" key="WGT-MOUSE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the widget of `WGT-CURSOR-LINE-S1` at T3</item>
+            <item>**WHEN** `click_at(area, 3, 1, false, T3)` runs</item>
+            <item>**THEN** it returns true and the position is line 1, column 3</item>
+            <item>**WHEN** `drag_to(area, 7, 1, T3)` runs</item>
+            <item>**THEN** it returns true and the non-empty selection's text is `"ond "`</item>
+          </list>
+        </WGT-MOUSE-S1>
+        <WGT-MOUSE-S2 title="Timed multi-clicks" kind="scenario" key="WGT-MOUSE-S2">
+          <list ordered="false">
+            <item>**GIVEN** a widget over `"x имя_12!\nlast"` with chrome off in a 40×5 area at T3</item>
+            <item>**WHEN** cell (3, 0) is clicked at 0, 100, 200 and 250 ms</item>
+            <item>**THEN** the selected text is `""`, `"имя_12"`, `"x имя_12!\n"` and `""`</item>
+            <item>**WHEN** (3, 0) is clicked at 900 ms, (4, 0) at 950 ms and (6, 0) with `extend` at 960 ms</item>
+            <item>**THEN** the selection is `""`, `""` and then `"я_"`</item>
+            <item>**WHEN** (6, 0) is clicked at 970 ms and (1, 1) at 980, 990 and 1000 ms</item>
+            <item>**THEN** the selection is `""`, `""`, `"last"` and `"last"`</item>
+          </list>
+        </WGT-MOUSE-S2>
+      </WGT-MOUSE>
+    </widget-commands>
+    <widget-clipboard title="4.8 Clipboard">
+      <p><WGT-COPY-PASTE-COMMANDS fact="true" status="impl/done">`Copy` copies `selected_raw_text()`, or the current line with its terminator when the selection is empty, through the bridge, and returns `Osc52(seq)` when the bridge produced a sequence, else `None`. `Cut` copies the same text and then deletes it. `Paste` takes the bridge text, runs `sanitize_paste` with the text's own length as the cap (so the widget never truncates a paste), does nothing when the result is empty, and otherwise inserts it if the edit policy allows. `clipboard_paste()` exposes the bridge's paste.</WGT-COPY-PASTE-COMMANDS></p>
+      <p><WGT-CLIPBOARD-HOSTS fact="true" status="impl/done">In the product only `SourceEditor` changes the mode: `Osc52` when `SSH_CONNECTION` is set, otherwise the default `InternalOnly`. No host selects `System` or calls `select_mode`.</WGT-CLIPBOARD-HOSTS></p>
+      <WGT-CLIPBOARD-MODE title="Clipboard mode" kind="req" key="WGT-CLIPBOARD-MODE">
+        <p><WGT-CLIPBOARD-MODE-RULE fact="true" status="impl/done">`ClipboardMode` is `System`, `Osc52` or `InternalOnly`. `select_mode(is_ssh, has_system_clipboard)` gives `Osc52` over SSH, else `System` when a system clipboard exists, else `InternalOnly`.</WGT-CLIPBOARD-MODE-RULE></p>
+        <WGT-CLIPBOARD-MODE-S1 title="Mode selection" kind="scenario" key="WGT-CLIPBOARD-MODE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `select_mode`</item>
+            <item>**WHEN** it is called with `(true, false)`, `(false, true)` and `(false, false)`</item>
+            <item>**THEN** it returns `Osc52`, `System` and `InternalOnly`</item>
+          </list>
+        </WGT-CLIPBOARD-MODE-S1>
+      </WGT-CLIPBOARD-MODE>
+      <WGT-OSC52 title="Bounded OSC 52 copy" kind="req" key="WGT-OSC52">
+        <p><WGT-OSC52-RULE fact="true" status="impl/done">`OSC52_MAX_BYTES = 49_146` keeps the base64 payload under 65,536 bytes (65,528 B of base64; with the `ESC ] 52 ; c ;` prefix and BEL the sequence is exactly 65,536 B). `format_osc52(text)` returns `None` for empty text; otherwise it truncates the text to at most `OSC52_MAX_BYTES` on a valid UTF-8 char boundary, encodes it with `base64::engine::general_purpose::STANDARD` and returns `Some(format!("\x1b]52;c;{encoded}\x07"))` (OSC 52, clipboard `c`, BEL terminator). Only the wire copy is bounded; the internal buffer keeps the full text.</WGT-OSC52-RULE></p>
+        <WGT-OSC52-S1 title="Empty, framed and bounded" kind="scenario" key="WGT-OSC52-S1">
+          <list ordered="false">
+            <item>**GIVEN** `format_osc52`</item>
+            <item>**WHEN** it formats `""`, `"hello"` and `"a"` repeated `OSC52_MAX_BYTES + 1000` times</item>
+            <item>**THEN** the first is `None`, the second starts with `"\x1b]52;c;"` and ends with `'\x07'`, and the third sequence is at most `OSC52_MAX_BYTES * 2` long</item>
+          </list>
+        </WGT-OSC52-S1>
+        <WGT-OSC52-S2 title="Truncation on a char boundary" kind="scenario" key="WGT-OSC52-S2">
+          <list ordered="false">
+            <item>**GIVEN** a bridge from `select_mode(true, true)`</item>
+            <item>**WHEN** its mode is read and it pastes before any copy</item>
+            <item>**THEN** the mode is `Osc52` and `paste()` is `None`</item>
+            <item>**WHEN** it copies `"a"` repeated `OSC52_MAX_BYTES - 1` times followed by `"界"`</item>
+            <item>**THEN** the sequence encodes only the `"a"` prefix, because the 3-byte char would cross 49,146 bytes, and `paste()` returns the full text</item>
+          </list>
+        </WGT-OSC52-S2>
+      </WGT-OSC52>
+      <WGT-PASTE-SANITIZE title="Paste sanitising" kind="req" key="WGT-PASTE-SANITIZE">
+        <p><WGT-PASTE-SANITIZE-RULE fact="true" status="impl/done">`sanitize_paste(raw, max_bytes)` turns `\r\n` and a bare `\r` into `\n`, drops C0 control chars below `'\x20'` except `\n` and `\t`, drops `'\x7f'` (so `\x00`, `\x07` and `\x1b` are stripped), and stops at the first char that would push the result past `max_bytes`, so the cap falls on a UTF-8 char boundary.</WGT-PASTE-SANITIZE-RULE></p>
+        <WGT-PASTE-SANITIZE-S1 title="Normalise, strip, cap" kind="scenario" key="WGT-PASTE-SANITIZE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `sanitize_paste`</item>
+            <item>**WHEN** it cleans `"a\r\nb\x00c\x07\td"` with cap 64, `"abcdef"` with cap 4 and `"ok\x1b[31m!"` with cap 64</item>
+            <item>**THEN** it returns `"a\nbc\td"`, `"abcd"` and a string without ESC</item>
+          </list>
+        </WGT-PASTE-SANITIZE-S1>
+        <WGT-PASTE-SANITIZE-S2 title="Cap on a UTF-8 boundary" kind="scenario" key="WGT-PASTE-SANITIZE-S2">
+          <list ordered="false">
+            <item>**GIVEN** `sanitize_paste`</item>
+            <item>**WHEN** it cleans `"\x7f\r\r\n界a"` with caps 4 and 5, and `"x"` with cap 0</item>
+            <item>**THEN** it returns `"\n\n"`, `"\n\n界"` and `""`</item>
+          </list>
+        </WGT-PASTE-SANITIZE-S2>
+      </WGT-PASTE-SANITIZE>
+      <WGT-CLIPBOARD-BRIDGE title="Clipboard bridge" kind="req" key="WGT-CLIPBOARD-BRIDGE">
+        <p><WGT-CLIPBOARD-BRIDGE-RULE fact="true" status="impl/done">`ClipboardBridge::new(mode)` and `mode()`. `copy(text) -&gt; Option&lt;String&gt;` always stores the text in the internal buffer; `Osc52` returns `format_osc52(text)`, `System` tries the `arboard` `set_text`, ignores errors and returns `None`, and `InternalOnly` returns `None`. `paste()` under `System` tries `arboard` `get_text` and falls back to the internal buffer; `Osc52` and `InternalOnly` return a clone of the internal buffer (`None` before the first copy). Clipboard tests need no live X11 or Wayland display.</WGT-CLIPBOARD-BRIDGE-RULE></p>
+        <WGT-CLIPBOARD-BRIDGE-S1 title="Internal round trip" kind="scenario" key="WGT-CLIPBOARD-BRIDGE-S1">
+          <list ordered="false">
+            <item>**GIVEN** an `InternalOnly` bridge</item>
+            <item>**WHEN** it copies `"snippet"` and then pastes</item>
+            <item>**THEN** `copy` returns `None` and `paste()` returns `Some("snippet")`</item>
+          </list>
+        </WGT-CLIPBOARD-BRIDGE-S1>
+      </WGT-CLIPBOARD-BRIDGE>
+    </widget-clipboard>
+    <widget-search-bar title="4.9 Shared search bar">
+      <p><WGT-SEARCH-BAR-API fact="true" status="impl/done">The shared one-row search bar is `SearchBarView&lt;'a&gt; { query: &amp;'a str, replace: Option&lt;&amp;'a str&gt;, focus_replace: bool, current: Option&lt;usize&gt;, total: usize }`, drawn by `render_search_bar(area, buf, theme, lang: UiLang, view)`; the editor module re-exports both. The source find bar and the Markdown find bars ([MD-INV-112](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-112), [MD-INV-175](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-175)) all draw it, above the status bar and the KeyBar.</WGT-SEARCH-BAR-API></p>
+      <p><WGT-SEARCH-BAR-LAYOUT fact="true" status="impl/done">The bar clips to the buffer, clears its row with `theme.panel()` (bg Base, fg Text) and draws each field as `{label} {value}`, with the labels `Find:` / `Поиск:` and `Replace:` / `Замена:`. The counter is right-aligned; the fields share the rest of the row minus one gap column only when a counter is shown, and when a replace field is present the width is split in half. The focused field uses `theme.cursor_active()` (Accent badge, BOLD, plus UNDERLINED on T1) and the other field `theme.text()`.</WGT-SEARCH-BAR-LAYOUT></p>
+      <WGT-SEARCH-BAR-COUNTER title="Match counter" kind="req" key="WGT-SEARCH-BAR-COUNTER">
+        <p><WGT-SEARCH-BAR-COUNTER-RULE fact="true" status="impl/done">When `total &gt; 0` the counter is `[{current}/{total}]` in `theme.dim()`; without a current match it shows `–` in place of the number, or `-` on T0. With no matches and a non-empty query it shows `No matches` / `Нет совпадений` in `theme.warning()` (Gold); an empty query shows no counter.</WGT-SEARCH-BAR-COUNTER-RULE></p>
+        <WGT-SEARCH-BAR-COUNTER-S1 title="Counter on T3" kind="scenario" key="WGT-SEARCH-BAR-COUNTER-S1">
+          <list ordered="false">
+            <item>**GIVEN** an 80×1 area at T3, EN, and the view `{ query: "foo", replace: None, focus_replace: false, current: Some(2), total: 5 }`</item>
+            <item>**WHEN** the bar renders</item>
+            <item>**THEN** the row contains `"[2/5]"` and does not contain `"&gt; "`</item>
+          </list>
+        </WGT-SEARCH-BAR-COUNTER-S1>
+        <WGT-SEARCH-BAR-COUNTER-S2 title="No matches in both languages" kind="scenario" key="WGT-SEARCH-BAR-COUNTER-S2">
+          <list ordered="false">
+            <item>**GIVEN** the query `"zzz"` with `current: None` and `total: 0`</item>
+            <item>**WHEN** the bar renders in EN and in RU</item>
+            <item>**THEN** EN shows `"No matches"` and RU shows `"Нет совпадений"`</item>
+          </list>
+        </WGT-SEARCH-BAR-COUNTER-S2>
+        <WGT-SEARCH-BAR-COUNTER-S3 title="Find bars in the product" kind="scenario" key="WGT-SEARCH-BAR-COUNTER-S3">
+          <list ordered="false">
+            <item>**GIVEN** the source editor and the Markdown editor at 120×36, T3, with find open</item>
+            <item>**WHEN** the frames are drawn</item>
+            <item>**THEN** the source find bar shows `[1/7]` and the Markdown find bar `[1/2]`, each above the status bar and the KeyBar</item>
+          </list>
+        </WGT-SEARCH-BAR-COUNTER-S3>
+      </WGT-SEARCH-BAR-COUNTER>
+      <WGT-SEARCH-BAR-FOCUS title="Focus marker only on T0" kind="req" key="WGT-SEARCH-BAR-FOCUS">
+        <p><WGT-SEARCH-BAR-FOCUS-RULE fact="true" status="impl/done">The focused field carries the prefix `"&gt; "` only on T0; on T1–T3 focus is shown by the field style alone.</WGT-SEARCH-BAR-FOCUS-RULE></p>
+        <WGT-SEARCH-BAR-FOCUS-S1 title="T0 marker" kind="scenario" key="WGT-SEARCH-BAR-FOCUS-S1">
+          <list ordered="false">
+            <item>**GIVEN** T0, EN, and the view `{ query: "foo", replace: Some("bar"), focus_replace: false, current: Some(1), total: 1 }`</item>
+            <item>**WHEN** the bar renders</item>
+            <item>**THEN** the row contains `"&gt; "`</item>
+          </list>
+        </WGT-SEARCH-BAR-FOCUS-S1>
+      </WGT-SEARCH-BAR-FOCUS>
+    </widget-search-bar>
+    <widget-syntax-seam title="4.10 Syntax-style seam">
+      <p><THEME-SYNTAX-STYLE-SEAM fact="true" status="impl/done">`pub fn Theme::syntax_style(&amp;self, token: SyntaxToken) -&gt; Style` is the one seam between highlighting and the theme: it returns the style precomputed for the active palette, syntax theme and tier, so consumers never branch on tier themselves. The semantic set has 16 tokens. Grammars, capture mapping, syntax themes and every colour are PROP-100's.</THEME-SYNTAX-STYLE-SEAM></p>
+      <p><THEME-SYNTAX-TOKENS fact="true" status="impl/done">`SyntaxToken` is a public `Copy, Clone, Debug, PartialEq, Eq, Hash` enum of language-independent roles, kept separate from the UI `Role` palette: `Keyword`, `Type`, `Function`, `Method`, `Variable`, `Constant`, `String`, `Number`, `Comment`, `Operator`, `Punctuation`, `Attribute`, `Tag`, `Heading`, `Link`, `Escape`. `SyntaxToken::ALL: &amp;'static [Self]` lists all 16 in this order, and `const fn index()` gives the ordinal that indexes the 16-entry style table.</THEME-SYNTAX-TOKENS></p>
+      <p><THEME-SYNTAX-TIER-SHAPE fact="true" status="impl/done">Per tier the seam yields: on T3 a `Color::Rgb` foreground, on T2 a `Color::Indexed` foreground from the contrast-aware 256-colour projection, on T1 an ANSI-16 foreground, and on T0 `Color::Reset`, with structure carried by modifiers alone. On T1–T3 Keyword and Heading are BOLD, Comment is ITALIC and Link is UNDERLINED, while String gets colour only; on T0 String is also UNDERLINED. Every other token has no modifier. The colour tables are PROP-100's (SYNTAX-T1-T0-RULE, SYNTAX-T2-PROJECTION-RULE, SYNTAX-MODIFIERS).</THEME-SYNTAX-TIER-SHAPE></p>
+      <p><THEME-ROLES-UNCHANGED fact="true" status="impl/done">`Role` keeps all 17 variants (Base, Surface0, Surface1, Muted, Subtext, Text, Accent, Love, Gold, Foam, Rose, Selection, Border, Paper, ButtonOn, ButtonOff, VibeOrange), so existing palettes and theme tests stay valid.</THEME-ROLES-UNCHANGED></p>
+      <p><THEME-TIER-HELPERS fact="true" status="impl/done">`tier::quantize_256(Rgb) -&gt; Color` keeps its signature and return type (crate-visible). `tier::syntax_ansi_16(token, is_light) -&gt; Color` reuses the UI role-to-ANSI-16 mapping of the token's role, including light and dark text polarity; calm themes use it on T1.</THEME-TIER-HELPERS></p>
+      <THEME-SYNTAX-COVERAGE title="Every palette at every tier" kind="req" key="THEME-SYNTAX-COVERAGE">
+        <p><THEME-SYNTAX-COVERAGE-RULE fact="true" status="impl/done">The seam covers all 8 palettes (RosePine, Mocha, Macchiato, Frappe, Latte, MisanthropicDark, MisanthropicLight, Midnight) at every tier T3, T2, T1 and T0.</THEME-SYNTAX-COVERAGE-RULE></p>
+        <THEME-SYNTAX-COVERAGE-S1 title="Foreground kind per tier" kind="scenario" key="THEME-SYNTAX-COVERAGE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the 8 palettes and every `SyntaxToken`</item>
+            <item>**WHEN** `syntax_style` is read at each tier</item>
+            <item>**THEN** the T3 fg is `Color::Rgb(..)`, the T2 fg is `Color::Indexed(_)`, the T1 fg is `Some`, the T0 fg is `Some(Color::Reset)`, `ALL.len() &gt;= 12`, and on T0 Keyword contains BOLD, Comment ITALIC and String UNDERLINED</item>
+          </list>
+        </THEME-SYNTAX-COVERAGE-S1>
+        <THEME-SYNTAX-COVERAGE-S2 title="Calm theme of the UI palette" kind="scenario" key="THEME-SYNTAX-COVERAGE-S2">
+          <list ordered="false">
+            <item>**GIVEN** UI palette Mocha with `SyntaxTheme::Calm(Mocha)`</item>
+            <item>**WHEN** Keyword and Heading styles are read</item>
+            <item>**THEN** the T3 Keyword fg equals `theme.color(Role::Rose)` and the T2 Keyword fg equals the T2 Heading fg</item>
+          </list>
+        </THEME-SYNTAX-COVERAGE-S2>
+      </THEME-SYNTAX-COVERAGE>
+    </widget-syntax-seam>
+    <widget-performance title="4.11 Performance bounds">
+      <p><WGT-SCALING fact="true" status="impl/done">The scaling benchmark starts with `scroll_top` three rows above the cursor and reports the median as the mean of sorted samples 15 and 16. See `LAT-BUDGET-WIDGET-BENCH-RULE` for the workload and limits and `WGT-DRAW-BOUNDS` for viewport bounds.</WGT-SCALING></p>
+      <WGT-DRAW-BOUNDS title="Viewport-bounded frame" kind="req" key="WGT-DRAW-BOUNDS">
+        <p><WGT-DRAW-BOUNDS-RULE fact="true" status="impl/done">`draw()` performs no filesystem or other I/O and never scans document lines outside the viewport. Every displayed logical line, empty lines included, takes at least one screen row, so a frame visits at most `area.height` visible logical lines; wrapping can only lower that count. A frame costs O(visible_lines × visible_line_len + provider_line_cost + markers.len()) through `LineLayoutCache` and `VirtualRowProjection`: the cold copy of a long visible line (rope line to string, plus its char count) is charged to that line's length even when one line holds the whole document, and the provider work per visible line and the marker pass of the right margin are explicit terms. Zen focus dimming reads at most the text height of lines on each side of the cursor.</WGT-DRAW-BOUNDS-RULE></p>
+        <WGT-DRAW-BOUNDS-S1 title="Wrap calls per frame" kind="scenario" key="WGT-DRAW-BOUNDS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 120×36 area and documents of 1 KiB, 100 KiB and 2 MiB of 64-byte lines, with the cursor at column 4 of the middle line</item>
+            <item>**WHEN** the widget is drawn</item>
+            <item>**THEN** it makes 1 to 36 wrap calls and the cursor is on screen</item>
+            <item>**WHEN** it is drawn again</item>
+            <item>**THEN** it makes 0 wrap calls</item>
+            <item>**WHEN** `InsertChar('!')` runs and it is drawn again</item>
+            <item>**THEN** it makes exactly 1 wrap call and the cell left of the cursor on row 3 is `"!"`</item>
+          </list>
+        </WGT-DRAW-BOUNDS-S1>
+      </WGT-DRAW-BOUNDS>
+    </widget-performance>
+  </widget>
+</spec>

@@ -1,0 +1,520 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <modal title="2. Modal engine">
+    <p><MODAL-ENGINE-SCOPE fact="true" status="impl/done">The Workspace TUI shares one backdrop and frame engine. See `MODAL-FRAME-DESIGN` for layout, `MODAL-WINDOW-CONTRACT-RULE` for painting and `CMT-BUTTON-ROWS-RULE` for Commit buttons (owner decision, CONTRACT).</MODAL-ENGINE-SCOPE></p>
+    <p><MODAL-ENGINE-SHARED-MODAL fact="true" status="impl/done">The later UI-system campaign moved the screen modals onto the shared M1 Modal of PROP-104 (`UI-MODAL`). A `ModalSpec` names a `ModalKind` (Confirm, Danger, Form, List, Menu or Message), a title, content blocks, buttons, the focused button, `max_width`, `max_height` and hint entries. M1 paints its frame through `Window::paint_popup`, so every M1 modal gets this section's scrim, raised surface, `ModalAir` padding and centred buttons. This section states the engine and each screen's current modal; PROP-104 owns the M1 rules for kinds, focus, forms and hints.</MODAL-ENGINE-SHARED-MODAL></p>
+    <modal-surface title="2.1 Raised modal surface">
+      <p><MODAL-SURFACE-RGB fact="true" status="impl/done">The raised modal surface colour is exactly `#2b2a26` (`Rgb(43, 42, 38)`) on MisanthropicDark, one tone lighter than its Surface0 `#22211e` (34, 33, 30). On every other palette it lies between Surface0 and Surface1 at 56 % toward Surface1, computed per channel in integers as `(44·surface0 + 56·surface1 + 50) / 100`, so halves round up.</MODAL-SURFACE-RGB></p>
+      <MODAL-SURFACE-STYLE title="Modal surface style per tier" kind="req" key="MODAL-SURFACE-STYLE">
+        <p><MODAL-SURFACE-STYLE-RULE fact="true" status="impl/done">`Theme::modal_surface()` is the fill of every modal. Its background is the raised colour projected through the Surface0 role for the active tier: T3 keeps the exact RGB (`Rgb(43,42,38)` on MisanthropicDark), T2 takes the nearest xterm-256 `Indexed` colour, T1 the ANSI-16 colour of Surface0 and T0 `Color::Reset`. Its foreground is the Text role, and it never carries `Modifier::DIM`. `Theme::surface()` stays on Surface0, so non-modal panels such as Settings keep their colour, and on MisanthropicDark T3 the modal fill differs from them.</MODAL-SURFACE-STYLE-RULE></p>
+        <MODAL-SURFACE-STYLE-S1 title="Raised token on MisanthropicDark and tier safety" kind="scenario" key="MODAL-SURFACE-STYLE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `Theme::new(MisanthropicDark, T3)`</item>
+            <item>**WHEN** `modal_surface()` is read</item>
+            <item>**THEN** its bg is `Some(Rgb(43,42,38))`, differs from `surface().bg`, and it has no DIM</item>
+            <item>**WHEN** the theme is built at T2</item>
+            <item>**THEN** the bg matches `Some(Indexed(_))`</item>
+            <item>**WHEN** the theme is built at T0</item>
+            <item>**THEN** the bg is `Some(Reset)`</item>
+          </list>
+        </MODAL-SURFACE-STYLE-S1>
+      </MODAL-SURFACE-STYLE>
+    </modal-surface>
+    <modal-scrim title="2.2 Variant B backdrop">
+      <p><MODAL-SCRIM-VARIANT-B fact="true" status="impl/done">Variant B is the one modal backdrop: an open modal dims everything behind it by colour alone. T3 turns each colour into a neutral grey by luma, blended 55 % toward the palette Base; T2 maps that grey onto the xterm grey ramp; T1 paints one uniform grey pair; T0 leaves the backdrop untouched and marks the modal by its double frame instead (`MODAL-WINDOW-BORDERS`). The modal sits on the raised surface, a nested modal pushes the modal below it into the backdrop, the dimmed grid is cached so a repeated frame recomputes nothing, and SGR dim is never used (architect decision, PASS-1).</MODAL-SCRIM-VARIANT-B></p>
+      <p><MODAL-SCRIM-NO-DIM fact="true" status="impl/done">The scrim never emits `Modifier::DIM`. On T1–T3 it removes an existing DIM from every scrimmed cell (inside the scrim area, outside the exclusion) on every frame, whether the backdrop is recomputed or repeated; excluded cells, and every cell on T0, keep their modifiers.</MODAL-SCRIM-NO-DIM></p>
+      <p><MODAL-SCRIM-RESOLVE fact="true" status="impl/done">Before shading on T2 and T3 the scrim resolves each colour to RGB: `Rgb` as is; the named ANSI colours Black…White as ANSI indices 0–15; `Indexed(i)` for i in 0–15 through the ANSI table (0,0,0), (128,0,0), (0,128,0), (128,128,0), (0,0,128), (128,0,128), (0,128,128), (192,192,192), (128,128,128), (255,0,0), (0,255,0), (255,255,0), (0,0,255), (255,0,255), (0,255,255), (255,255,255), for 16–231 through the xterm 6×6×6 cube with channel ramp [0, 95, 135, 175, 215, 255], and for 232–255 to the grey level `8 + 10·(i − 232)`; a `Reset` foreground to the palette's Text RGB. A `Reset` background is not resolved and stays `Color::Reset` (`MODAL-WIRE-RESET-BG`).</MODAL-SCRIM-RESOLVE></p>
+      <p><MODAL-SCRIM-SHADE fact="true" status="impl/done">The shade of a resolved colour is one neutral value `v = round(0.45·luma(colour) + 0.55·luma(Base))`, clamped to 0..=255, with Rec. 709 luma `0.2126·R + 0.7152·G + 0.0722·B` (Base is `#141413` on MisanthropicDark). There is no per-channel Base tint: the tiers turn `v` into their output as the rules below state.</MODAL-SCRIM-SHADE></p>
+      <MODAL-SCRIM-T3-NEUTRAL title="T3 neutral grey with exact Base" kind="req" key="MODAL-SCRIM-T3-NEUTRAL">
+        <p><MODAL-SCRIM-T3-NEUTRAL-RULE fact="true" status="impl/done">On T3 a scrimmed colour is a pure neutral grey `Rgb(s, s, s)`, with no warm channel split (Foam on MisanthropicLight stays neutral too). The one exception: a colour exactly equal to the palette Base stays exact Base, which keeps clean Base blanks clean and keeps inverse pill text (Base foreground on an Accent tab) readable.</MODAL-SCRIM-T3-NEUTRAL-RULE></p>
+        <MODAL-SCRIM-T3-NEUTRAL-S1 title="Accent glyph over Surface0" kind="scenario" key="MODAL-SCRIM-T3-NEUTRAL-S1">
+          <list ordered="false">
+            <item>**GIVEN** an area of 20×10 with a modal rect (5,3,10,4), cells `"A"` whose fg alternates Accent and Foam by `(x+y)` parity on a Surface0 bg, cell (0,0) set to fg `Rgb(217,119,87)`, bg `Rgb(34,33,30)` and DIM, MisanthropicDark T3 and a fresh `ScrimCache`</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** (0,0) has no DIM; its fg is `Rgb(r,g,b)` with `|r−g| ≤ 2`, `|g−b| ≤ 2` and r in 65..=82 (luma 137.5244 gives v 73, which falls in the 80 band, so `Rgb(80,80,80)`); cell (6,4) inside the modal keeps its Surface0 bg</item>
+          </list>
+        </MODAL-SCRIM-T3-NEUTRAL-S1>
+        <MODAL-SCRIM-T3-NEUTRAL-S2 title="Mid greys merge and Base stays exact" kind="scenario" key="MODAL-SCRIM-T3-NEUTRAL-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 4×1 area on MisanthropicDark T3 with every bg Base: `"│"` in Border, `"●"` in Accent, `"m"` in Muted and `" "` in Text</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** the first three cells share one `Rgb` fg; the bg of (0,0) and (3,0) is exactly Base; the space at (3,0) keeps its Text fg</item>
+          </list>
+        </MODAL-SCRIM-T3-NEUTRAL-S2>
+      </MODAL-SCRIM-T3-NEUTRAL>
+      <MODAL-SCRIM-T3-BG-STEPS title="T3 background steps" kind="req" key="MODAL-SCRIM-T3-BG-STEPS">
+        <p><MODAL-SCRIM-T3-BG-STEPS-RULE fact="true" status="impl/done">On T3 a scrimmed background snaps to a 24-step grey ramp, `s = ((v + 12) / 24 · 24).min(240)` in integer arithmetic, so near-identical mid greys share one SGR pen while panels, selections and active tabs stay apart. Dark Surface0 becomes (24,24,24), darker than its unscrimmed (34,33,30); the raised modal surface of a lower modal (v 30) also becomes (24,24,24), unlike the (43,42,38) of the modal above it, so nested dimming shows.</MODAL-SCRIM-T3-BG-STEPS-RULE></p>
+        <MODAL-SCRIM-T3-BG-STEPS-S1 title="Background values on MisanthropicDark" kind="scenario" key="MODAL-SCRIM-T3-BG-STEPS-S1">
+          <list ordered="false">
+            <item>**GIVEN** MisanthropicDark T3 (Base (20,20,19))</item>
+            <item>**WHEN** backgrounds are scrimmed</item>
+            <item>**THEN** the modal surface (43,42,38) shifts to v 30 and snaps to (24,24,24); Surface0 (v 26) snaps to (24,24,24); an Accent bg (v 73) snaps to (72,72,72); an explicit Base bg stays (20,20,19), where the snap alone would give (24,24,24); an excluded raised surface keeps (43,42,38)</item>
+          </list>
+        </MODAL-SCRIM-T3-BG-STEPS-S1>
+      </MODAL-SCRIM-T3-BG-STEPS>
+      <MODAL-SCRIM-T3-FG-BANDS title="T3 foreground bands" kind="req" key="MODAL-SCRIM-T3-FG-BANDS">
+        <p><MODAL-SCRIM-T3-FG-BANDS-RULE fact="true" status="impl/done">On T3 a scrimmed foreground falls into one of four neutral bands, so backdrop text and metadata of similar luminance share one pen and no per-cell foreground SGR toggles appear: v 0–55 → 32, 56–144 → 80, 145–216 → 168, above 216 → 224. Backgrounds use the 24-step ramp, foregrounds the bands. On MisanthropicDark every text role (Text, Subtext, Muted, Border, Accent, Gold, Foam, Rose, Love) lands on (80,80,80).</MODAL-SCRIM-T3-FG-BANDS-RULE></p>
+        <p><MODAL-SCRIM-T3-FG-RAMP fact="true" status="impl/void">Dropped: a 40-step foreground ramp that kept primary Text distinct at (120,120,120) while Border, Muted, Accent, Gold, Foam and Subtext collapsed to (80,80,80); the banded foreground replaced it within the same wave.</MODAL-SCRIM-T3-FG-RAMP></p>
+        <MODAL-SCRIM-T3-FG-BANDS-S1 title="Text roles share one band and inverse pill text survives" kind="scenario" key="MODAL-SCRIM-T3-FG-BANDS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 6×1 area on MisanthropicDark T3 with Base bg: glyphs in Gold, Foam, Muted, Subtext and Text at x = 0..4, and `"4"` at x = 5 with fg Base on an Accent bg</item>
+            <item>**WHEN** it is scrimmed</item>
+            <item>**THEN** x = 1..4 share the fg of x = 0 (one neutral band); x = 5 keeps exactly the Base fg and its bg is not Base</item>
+            <item>**WHEN** Foam `"F"` and Text `"T"` are scrimmed on MisanthropicLight T3 over its Base</item>
+            <item>**THEN** they share one fg, a neutral grey with r = g = b</item>
+          </list>
+        </MODAL-SCRIM-T3-FG-BANDS-S1>
+        <MODAL-SCRIM-T3-FG-BANDS-S2 title="Band values per role" kind="scenario" key="MODAL-SCRIM-T3-FG-BANDS-S2">
+          <list ordered="false">
+            <item>**GIVEN** MisanthropicDark T3, whose roles blend to Accent 73, Border 76, Muted 76, Love 70, Subtext 96, Gold 94, Foam 87, Rose 87 and Text 123</item>
+            <item>**WHEN** they are scrimmed as foregrounds</item>
+            <item>**THEN** all of them become `Rgb(80,80,80)`</item>
+            <item>**WHEN** Foam and Text are scrimmed on MisanthropicLight, blending to 181 and 146</item>
+            <item>**THEN** both become (168,168,168); an inverse Base fg stays exactly (20,20,19); an Accent bg snaps to (72,72,72)</item>
+          </list>
+        </MODAL-SCRIM-T3-FG-BANDS-S2>
+      </MODAL-SCRIM-T3-FG-BANDS>
+      <MODAL-SCRIM-T2 title="Scrim on T2" kind="req" key="MODAL-SCRIM-T2">
+        <p><MODAL-SCRIM-T2-RULE fact="true" status="impl/done">On T2 the scrim computes the same shade `v` (without the T3 Base exception) and quantizes it onto the xterm grey ramp only, never onto the colour cube, as `Indexed(232 + min(23, ((v − 8, saturating) + 5) / 10))`. Foreground and background both land in `Indexed(232..=255)`; a `Reset` background stays `Reset`.</MODAL-SCRIM-T2-RULE></p>
+        <MODAL-SCRIM-T2-S1 title="Seeded backdrop on T2" kind="scenario" key="MODAL-SCRIM-T2-S1">
+          <list ordered="false">
+            <item>**GIVEN** the seeding of `MODAL-SCRIM-T3-NEUTRAL-S1` on T2</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** the fg and bg of (0,0) both match `Indexed(232..=255)` and it has no DIM</item>
+          </list>
+        </MODAL-SCRIM-T2-S1>
+        <MODAL-SCRIM-T2-S2 title="Window backdrop on T2" kind="scenario" key="MODAL-SCRIM-T2-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 40×14 area filled with `"a"`, fg `Rgb(220,80,60)`, bg `Rgb(40,60,110)`, on T2</item>
+            <item>**WHEN** `Window::centered(area, buf, "Confirm", 20, 6, theme)` draws</item>
+            <item>**THEN** the fg and bg of backdrop cell (2,2) lie in `Indexed(232..=255)` and no cell has DIM</item>
+          </list>
+        </MODAL-SCRIM-T2-S2>
+      </MODAL-SCRIM-T2>
+      <MODAL-SCRIM-T1 title="Scrim on T1" kind="req" key="MODAL-SCRIM-T1">
+        <p><MODAL-SCRIM-T1-RULE fact="true" status="impl/done">On T1 every scrimmed cell takes one uniform grey pair: fg `DarkGray` on bg `Black` for a dark palette, fg `Gray` on bg `White` for a light palette. The one exception is a clean blank (`MODAL-WIRE-CLEAN-BLANK`) on a `Reset` background, which keeps its fg and its Reset bg; visible cells on a Reset bg still take the pair.</MODAL-SCRIM-T1-RULE></p>
+        <MODAL-SCRIM-T1-S1 title="Seeded backdrop on T1" kind="scenario" key="MODAL-SCRIM-T1-S1">
+          <list ordered="false">
+            <item>**GIVEN** the seeding of `MODAL-SCRIM-T3-NEUTRAL-S1` on MisanthropicDark T1</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** (0,0) has fg `DarkGray`, bg `Black` and no DIM</item>
+          </list>
+        </MODAL-SCRIM-T1-S1>
+        <MODAL-SCRIM-T1-S2 title="Window backdrop on T1 dark and light" kind="scenario" key="MODAL-SCRIM-T1-S2">
+          <list ordered="false">
+            <item>**GIVEN** the 40×14 backdrop of `MODAL-SCRIM-T2-S2` on MisanthropicDark T1</item>
+            <item>**WHEN** `Window::centered` draws a 20×6 window</item>
+            <item>**THEN** backdrop cell (2,2) is `DarkGray` on `Black` with no DIM</item>
+            <item>**WHEN** the palette is MisanthropicLight T1</item>
+            <item>**THEN** (2,2) is `Gray` on `White`</item>
+          </list>
+        </MODAL-SCRIM-T1-S2>
+      </MODAL-SCRIM-T1>
+      <MODAL-SCRIM-T0 title="Scrim on T0" kind="req" key="MODAL-SCRIM-T0">
+        <p><MODAL-SCRIM-T0-RULE fact="true" status="impl/done">On T0 the scrim changes no cell: fg, bg and modifiers stay as drawn.</MODAL-SCRIM-T0-RULE></p>
+        <MODAL-SCRIM-T0-S1 title="Seeded backdrop on T0" kind="scenario" key="MODAL-SCRIM-T0-S1">
+          <list ordered="false">
+            <item>**GIVEN** the seeding of `MODAL-SCRIM-T3-NEUTRAL-S1` on T0</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** the fg and bg of (0,0) are unchanged</item>
+          </list>
+        </MODAL-SCRIM-T0-S1>
+      </MODAL-SCRIM-T0>
+      <MODAL-SCRIM-CACHE-MASK title="Exclusion as a write mask" kind="req" key="MODAL-SCRIM-CACHE-MASK">
+        <p><MODAL-SCRIM-CACHE-MASK-RULE fact="true" status="impl/done">The exclusion rect only masks writes: the scrim changes only cells inside the area and outside the exclusion, so excluded cells stay as drawn, and when the exclusion moves over an unchanged backdrop every cell it reveals is dimmed like the rest of the backdrop.</MODAL-SCRIM-CACHE-MASK-RULE></p>
+        <MODAL-SCRIM-CACHE-MASK-S1 title="Moving exclusion on a hit" kind="scenario" key="MODAL-SCRIM-CACHE-MASK-S1">
+          <list ordered="false">
+            <item>**GIVEN** an area (3,5,2,1) of cells `"x"` with DIM and BOLD, on MisanthropicLight, for each tier T0–T3</item>
+            <item>**WHEN** `apply` runs with the exclusion at (3,5), then again with the exclusion at (4,5)</item>
+            <item>**THEN** the excluded cell equals its seed; on T0 the whole buffer equals the seed; otherwise the other cell's modifier is exactly BOLD and its fg is not Reset, and on T1 it is (Gray, White)</item>
+          </list>
+        </MODAL-SCRIM-CACHE-MASK-S1>
+      </MODAL-SCRIM-CACHE-MASK>
+      <MODAL-SCRIM-NESTING title="Nested modals" kind="req" key="MODAL-SCRIM-NESTING">
+        <p><MODAL-SCRIM-NESTING-RULE fact="true" status="impl/done">Modals stack. A modal drawn over another dims the lower modal into the backdrop, while its own rect stays excluded and keeps the raised surface.</MODAL-SCRIM-NESTING-RULE></p>
+        <MODAL-SCRIM-NESTING-S2 title="Two stacked windows" kind="scenario" key="MODAL-SCRIM-NESTING-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 60×20 area on T3</item>
+            <item>**WHEN** `Window::centered("Outer", 44, 14)` draws (outer rect (8,3,44,14))</item>
+            <item>**THEN** (10,5) has bg `Rgb(43,42,38)`</item>
+            <item>**WHEN** `Window::centered_with(Line::styled(" Inner ", danger_badge), 22, 6, danger_border)` draws on top (rect (19,7,22,6))</item>
+            <item>**THEN** (10,5) no longer has bg `Rgb(43,42,38)`; (21,8) has bg `Rgb(43,42,38)`; no cell has DIM</item>
+          </list>
+        </MODAL-SCRIM-NESTING-S2>
+      </MODAL-SCRIM-NESTING>
+    </modal-scrim>
+    <modal-scrim-wire title="2.3 Scrim wire bytes">
+      <p><MODAL-WIRE-RESET-BG fact="true" status="impl/done">On T2 and T3 a `Color::Reset` background stays `Reset`. Reset already shows the terminal's Base, blending Base toward Base changes nothing, and turning it into explicit RGB would dirty every empty cell of the screen.</MODAL-WIRE-RESET-BG></p>
+      <p><MODAL-WIRE-CLEAN-BLANK fact="true" status="impl/done">A blank whose foreground cannot be seen is a cell whose symbol is `" "` and which has none of REVERSED, UNDERLINED and CROSSED_OUT. On T2 and T3 such a blank whose background the scrim leaves unchanged and which has no DIM keeps its original fg, so the cell stays clean and the terminal receives nothing for it.</MODAL-WIRE-CLEAN-BLANK></p>
+      <MODAL-WIRE-PEN title="Pen coalescing" kind="req" key="MODAL-WIRE-PEN">
+        <p><MODAL-WIRE-PEN-RULE fact="true" status="impl/done">Pen coalescing on T2 and T3: the scrim walks the area row by row with a running pen. A visible glyph, or a REVERSED, UNDERLINED or CROSSED_OUT space, takes its shaded fg and makes it the pen. A dirty blank (its bg changes or it has DIM) takes the current pen, or, before any pen exists, its own shaded fg, which becomes the pen. Dirty spaces therefore cost no foreground SGR switch between words; this matters wherever panels are filled with a non-Base colour, which makes every blank dirty.</MODAL-WIRE-PEN-RULE></p>
+        <MODAL-WIRE-PEN-S1 title="Clean blanks, Reset bg and coalesced dirty blanks" kind="scenario" key="MODAL-WIRE-PEN-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 6×2 area with exclusion (5,1,1,1), MisanthropicDark T3 and a fresh cache: (0,0) `" "` fg `Rgb(217,119,87)` on a Reset bg; (1,0) `"A"` with the same fg; (2,0) `" "` fg `Rgb(217,119,87)` on an Accent bg; (3,0) `" "` fg `Rgb(217,119,87)` with REVERSED; (4,0) `" "` with DIM</item>
+            <item>**WHEN** `ScrimCache::apply` runs</item>
+            <item>**THEN** (0,0) keeps fg `Rgb(217,119,87)` and bg Reset; (1,0) has a changed fg and bg Reset; (2,0) has the fg of (1,0) and a bg that is neither Accent nor Reset; (3,0) has a changed fg and bg Reset; (4,0) has no DIM, the fg of (3,0) and bg Reset</item>
+          </list>
+        </MODAL-WIRE-PEN-S1>
+      </MODAL-WIRE-PEN>
+      <MODAL-WIRE-GAP-BRIDGE title="Short-gap bridging" kind="req" key="MODAL-WIRE-GAP-BRIDGE">
+        <p><MODAL-WIRE-GAP-BRIDGE-RULE fact="true" status="impl/done">Short-gap bridging on T2 and T3 runs per row after the colours are computed. A cell is dirty when its new fg or bg differs from the drawn one or it has DIM. A run of clean cells is bridged only when a dirty cell precedes it and another follows it on the same row, it is 1–8 cells long, and every cell is a clean-blank candidate on the same new bg as the left dirty cell; each run cell then takes the left dirty cell's new fg. Nothing changes on screen, and the terminal prints spaces instead of a cursor move. The bound is 8 because a cursor move to a three-digit column such as `\x1b[25;105H` costs 9 bytes, so eight spaces tie an 8-byte move and save a byte against a 9-byte one. Row margins (leading and trailing clean runs), runs of 9 or more, T1 and T0 are never bridged; only whole eligible runs change, also when the area's origin is clipped to the buffer.</MODAL-WIRE-GAP-BRIDGE-RULE></p>
+        <MODAL-WIRE-GAP-BRIDGE-S1 title="Two-space gap bridged, ten-space run clean" kind="scenario" key="MODAL-WIRE-GAP-BRIDGE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 16×1 area on T3 where every cell is `" "` with fg Text on bg Base, then `"A"` at x = 0, `"B"` at x = 3 and `"C"` at x = 14</item>
+            <item>**WHEN** `apply` runs</item>
+            <item>**THEN** x = 1 and 2 take the fg of x = 0 and keep bg Base (2 bytes of spaces, no cursor move); every x in 4..14 keeps fg Text and bg Base (one cursor move)</item>
+          </list>
+        </MODAL-WIRE-GAP-BRIDGE-S1>
+        <MODAL-WIRE-GAP-BRIDGE-S2 title="Bridge bound against the cursor move" kind="scenario" key="MODAL-WIRE-GAP-BRIDGE-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 120-column terminal, where a cursor move such as `\x1b[25;105H` is 9 bytes</item>
+            <item>**WHEN** gaps of 8, 9 and 10 clean spaces separate dirty cells on one bg</item>
+            <item>**THEN** the 8-space gap is bridged (tying an 8-byte move, one byte under a 9-byte move) and the 9- and 10-space gaps stay clean</item>
+          </list>
+        </MODAL-WIRE-GAP-BRIDGE-S2>
+      </MODAL-WIRE-GAP-BRIDGE>
+      <MODAL-WIRE-BASE-PANELS title="Base-filled Log and Branches panels" kind="req" key="MODAL-WIRE-BASE-PANELS">
+        <p><MODAL-WIRE-BASE-PANELS-RULE fact="true" status="impl/done">Log and Branches panels fill with the `Role::Base` background, as Commit and Files do, not Surface0. `branch_tree::frame` and the panels of both screens paint through PROP-104's `Panel::paint`, which fills with `theme.panel()` (Base) plus the panel body fg. Their empty cells stay clean under the scrim, and the panels contrast with the raised modal surface (designer decision Z3, WAVE-2 designer review).</MODAL-WIRE-BASE-PANELS-RULE></p>
+        <MODAL-WIRE-BASE-PANELS-S1 title="Empty panel cell stays clean" kind="scenario" key="MODAL-WIRE-BASE-PANELS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 24×6 area on MisanthropicDark T3 and `frame(area, buf, theme, "Commits")`</item>
+            <item>**WHEN** the first inner cell is read</item>
+            <item>**THEN** its bg is the Base colour</item>
+            <item>**WHEN** `ScrimCache::apply(area, Rect::default())` runs</item>
+            <item>**THEN** that cell equals its pre-scrim copy exactly</item>
+          </list>
+        </MODAL-WIRE-BASE-PANELS-S1>
+      </MODAL-WIRE-BASE-PANELS>
+    </modal-scrim-wire>
+    <modal-window title="2.4 Window">
+      <p><MODAL-WINDOW-API fact="true" status="impl/done">M1 modals, Help, shortcut editing and search use `Window::paint_popup` with an explicitly styled title and draw in the returned inner rectangle.</MODAL-WINDOW-API></p>
+      <p><MODAL-WINDOW-TITLE fact="true" status="impl/done">Title padding: when the title has text, one space is added before the first non-empty span unless it already starts with a space, and one after the last non-empty span unless it already ends with one, so `" Title "` is never padded twice. The frame keeps the caller’s style verbatim: M1 styles a Danger title with the danger badge (plus REVERSED on T0) and any other title with the modal surface plus BOLD.</MODAL-WINDOW-TITLE></p>
+      <p><MODAL-WINDOW-T0-UTF8 fact="true" status="spec/void">Unicode double borders on T0 are void even on UTF-8 terminals: the tier always uses ASCII (`MODAL-WINDOW-BORDERS`; designer ruling 2026-12-24).</MODAL-WINDOW-T0-UTF8></p>
+      <MODAL-WINDOW-CONTRACT title="Shared window contract" kind="req" key="MODAL-WINDOW-CONTRACT">
+        <p><MODAL-WINDOW-CONTRACT-RULE fact="true" status="impl/done">Every modal frame goes through `Window::paint_popup`: it scrims the backdrop with the popup rect excluded (`MODAL-WINDOW-SCRIM-AREA`), clears the popup, then draws a bordered frame with the given border style and the padded title, filled with `theme.modal_surface()`, the raised surface (`#2b2a26` on MisanthropicDark T3), and returns the frame's inner rect, inset one cell on each side. No cell ever gets DIM.</MODAL-WINDOW-CONTRACT-RULE></p>
+        <MODAL-WINDOW-CONTRACT-S1 title="Centred window over a coloured backdrop" kind="scenario" key="MODAL-WINDOW-CONTRACT-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 40×14 area filled with `"a"`, fg `Rgb(220,80,60)`, bg `Rgb(40,60,110)`, on MisanthropicDark T3</item>
+            <item>**WHEN** `popup_rect(area, 20, 6)` is computed</item>
+            <item>**THEN** it is `(10,4,20,6)`</item>
+            <item>**WHEN** `Window::centered(area, buf, "Confirm", 20, 6, theme)` draws</item>
+            <item>**THEN** the inner rect is `(11,5,18,4)`; (11,5) has bg `Rgb(43,42,38)`; backdrop (2,2) has neither fg `Rgb(220,80,60)` nor bg `Rgb(40,60,110)`; row 4 contains `" Confirm "`; no cell has DIM</item>
+          </list>
+        </MODAL-WINDOW-CONTRACT-S1>
+      </MODAL-WINDOW-CONTRACT>
+      <MODAL-WINDOW-SCRIM-AREA title="Full-header scrim" kind="req" key="MODAL-WINDOW-SCRIM-AREA">
+        <p><MODAL-WINDOW-SCRIM-AREA-RULE fact="true" status="impl/done">The scrim covers the full buffer width from the top of the buffer down to the bottom of the modal's own area (`area.bottom()`). Workspace tabs and context strips above the area dim with the backdrop, while rows below `area.bottom()` (the key or hint bar) and anything drawn after the modal stay bright.</MODAL-WINDOW-SCRIM-AREA-RULE></p>
+        <MODAL-WINDOW-SCRIM-AREA-S1 title="Header tabs dim under a modal" kind="scenario" key="MODAL-WINDOW-SCRIM-AREA-S1">
+          <list ordered="false">
+            <item>**GIVEN** Screen::Log and Screen::Commit at 120×36, MisanthropicDark T3, EN</item>
+            <item>**WHEN** they are drawn without a modal</item>
+            <item>**THEN** some cell in header rows 0..2 has bg Accent (the active tab)</item>
+            <item>**WHEN** `F2` opens a modal and the shell redraws</item>
+            <item>**THEN** no cell in rows 0..2 has bg Accent, and the bottom row contains `Esc` or `Enter`</item>
+          </list>
+        </MODAL-WINDOW-SCRIM-AREA-S1>
+      </MODAL-WINDOW-SCRIM-AREA>
+      <MODAL-WINDOW-POPUP-RECT title="Popup centring" kind="req" key="MODAL-WINDOW-POPUP-RECT">
+        <p><MODAL-WINDOW-POPUP-RECT-RULE fact="true" status="impl/done">`Window::popup_rect(area, width, height)` centres the popup on both axes (`Flex::Center`) at the size `(width.min(area.width), height.min(area.height))`.</MODAL-WINDOW-POPUP-RECT-RULE></p>
+        <MODAL-WINDOW-POPUP-RECT-S1 title="Centred popup and inset inner rect" kind="scenario" key="MODAL-WINDOW-POPUP-RECT-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 40×12 area and a 20×6 window</item>
+            <item>**THEN** the popup sits at x = 10, y = 3, the inner rect starts at y ≥ 4 and is at most 4 rows tall</item>
+            <item>**GIVEN** a 30×10 area and a 16×6 window</item>
+            <item>**THEN** the popup sits at (7,2) and the inner rect is (8,3,14,4)</item>
+          </list>
+        </MODAL-WINDOW-POPUP-RECT-S1>
+      </MODAL-WINDOW-POPUP-RECT>
+      <MODAL-WINDOW-BORDERS title="Borders per tier" kind="req" key="MODAL-WINDOW-BORDERS">
+        <p><MODAL-WINDOW-BORDERS-RULE fact="true" status="impl/done">T1, T2 and T3 draw rounded borders (`╭╮╰╯`). T0 is the ASCII tier: every modal frame on T0 draws the ASCII double set, corners `+`, horizontals `=`, verticals `|`, whatever the terminal's character set (PROP-104 `UI-SIGNALS`) (designer ruling 2026-12-24).</MODAL-WINDOW-BORDERS-RULE></p>
+        <MODAL-WINDOW-BORDERS-S2 title="T0 default ASCII frame" kind="scenario" key="MODAL-WINDOW-BORDERS-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same backdrop and the default T0 theme</item>
+            <item>**WHEN** the same window draws</item>
+            <item>**THEN** (2,2) keeps its fg; (10,4) and (29,4) are `+`, (10,5) is `|`, (28,4) is `=`</item>
+          </list>
+        </MODAL-WINDOW-BORDERS-S2>
+        <MODAL-WINDOW-BORDERS-S3 title="RosePine window on T3 and T0" kind="scenario" key="MODAL-WINDOW-BORDERS-S3">
+          <list ordered="false">
+            <item>**GIVEN** RosePine T3, an area (2,1,16,8) and cell (16,6) = `"x"` with fg `Rgb(200,20,20)`</item>
+            <item>**WHEN** `Window::centered(area, buf, "Test", 12, 4, theme)` draws</item>
+            <item>**THEN** (5,4) has bg `modal_surface().bg`; (16,6) is still `"x"` with a changed fg; no cell has DIM</item>
+            <item>**WHEN** the theme is T0</item>
+            <item>**THEN** (4,3), (14,3) and (4,4) are `+`, `=` and `|`</item>
+          </list>
+        </MODAL-WINDOW-BORDERS-S3>
+        <MODAL-WINDOW-BORDERS-S4 title="M1 Log modal on T0" kind="scenario" key="MODAL-WINDOW-BORDERS-S4">
+          <list ordered="false">
+            <item>**GIVEN** a 120×36 backdrop of `"b"` cells, fg `Rgb(210,90,60)`, bg `Rgb(35,55,115)`, and `Overlay::DeleteTag("v1.0", "abcdef1", false)`</item>
+            <item>**WHEN** it is drawn on T0 with Unicode frames</item>
+            <item>**THEN** the frame shows `+` corners, not `╔`, and (1,1) keeps fg `Rgb(210,90,60)`</item>
+            <item>**WHEN** it is drawn on T0 with ASCII frames</item>
+            <item>**THEN** the frame shows `=`</item>
+          </list>
+        </MODAL-WINDOW-BORDERS-S4>
+      </MODAL-WINDOW-BORDERS>
+    </modal-window>
+    <modal-frame title="2.5 Modal frame">
+      <p><MODAL-FRAME-DESIGN fact="true" status="impl/done">ModalFrame: two-column side fields, a blank row between semantic blocks, centred buttons with a wide gap, checkboxes left-aligned with an indented sublabel, a title padded with spaces, air that collapses on small terminals, and a window sized to its content. M1 combines `ModalAir` and `render_centered_buttons` with its own sizing (architect decision, PASS-1).</MODAL-FRAME-DESIGN></p>
+      <p><MODAL-FRAME-PADDING fact="true" status="impl/done">Interior padding is `PAD_X = 2` columns and `PAD_Y = 1` row. `ModalAir { pad_x, pad_y, block_gap }` carries the air a modal actually gets, and `content_rect(inner)` insets the inner rect by `pad_x` and `pad_y` on each side, saturating.</MODAL-FRAME-PADDING></p>
+      <p><MODAL-FRAME-M1-SIZE fact="true" status="impl/done">M1 sizes every modal to its content (PROP-104 `UI-MODAL`): width = max(widest block + 6, title width + 4, 24) cells, capped at the spec's `max_width` and at viewport width − 2; height = content rows + gap rows · `block_gap` + 2·`pad_y` + 2, capped at `max_height` and at viewport height − 2; the popup is centred by `popup_rect`, so it never touches the viewport edge or covers (0,0). A width under 5 or a height limit under 3 yields an empty layout and draws nothing. One blank row separates consecutive non-empty blocks and the button row when `ModalAir` grants a block gap; when height runs short the gaps collapse first, then the vertical padding, so the buttons stay visible on the last content row. An overflowing body scrolls, keeps the active or focused row in view, and shows `↑`/`↓` edge arrows on the right border (`^`/`v` on T0).</MODAL-FRAME-M1-SIZE></p>
+      <p><MODAL-FRAME-CHECKBOX-RULE fact="true" status="impl/done">Checkboxes inside M1 modals are `[x]`/`[ ]` rows of the shared Modal (for example the HistoryDanger force-push acknowledgement).</MODAL-FRAME-CHECKBOX-RULE></p>
+      <MODAL-FRAME-AIR title="Air collapse" kind="req" key="MODAL-FRAME-AIR">
+        <p><MODAL-FRAME-AIR-RULE fact="true" status="impl/done">`ModalAir::for_inner(inner, content_rows, gap_slots, content_cols)` collapses air when space runs out, blank lines first and vertical padding second; the horizontal axis is independent. Vertically, `inner.height ≥ rows + 2·PAD_Y + gap_slots` gives `pad_y = 1`, `block_gap = 1`; else `≥ rows + 2·PAD_Y` gives `pad_y = 1`, `block_gap = 0`; else both are 0. Horizontally, `inner.width ≥ cols + 2·PAD_X` gives `pad_x = 2`; else `≥ cols + 2` gives 1; else 0. All additions saturate.</MODAL-FRAME-AIR-RULE></p>
+        <MODAL-FRAME-AIR-S1 title="Collapse thresholds" kind="scenario" key="MODAL-FRAME-AIR-S1">
+          <list ordered="false">
+            <item>**GIVEN** `for_inner` with 6 content rows, 2 gap slots and 30 content columns</item>
+            <item>**WHEN** the inner rect is 40×12, 40×8, 40×6, 32×6 and 30×6</item>
+            <item>**THEN** (pad_x, pad_y, block_gap) is (2,1,1), (2,1,0), (2,0,0), (1,0,0) and (0,0,0): height thresholds 10 (full air) and 8 (padding only), width thresholds 34 and 32</item>
+          </list>
+        </MODAL-FRAME-AIR-S1>
+      </MODAL-FRAME-AIR>
+      <MODAL-FRAME-BUTTONS title="Centred buttons" kind="req" key="MODAL-FRAME-BUTTONS">
+        <p><MODAL-FRAME-BUTTONS-RULE fact="true" status="impl/done">`render_centered_buttons(row, buf, buttons, hits) -&gt; Vec&lt;Rect&gt;` draws a button row centred in `row`. It measures labels by display width; the gap is `MODAL_BUTTON_GAP` = 4 spaces when all labels plus gaps fit the row, else 2, else 1; the row starts at `row.x + (row.width − total) / 2` (saturating); each label is clipped at the row's right edge, and drawing stops once the cursor reaches that edge; an empty row draws nothing. A button counts as clickable only when its whole label was written and it has a hit target (`ModalButton { label, style, hit: Option&lt;HitTarget&gt; }`); then `Rect(x, row.y, width, 1)` is pushed to the `HitMap` and returned. M1 draws every button row through this helper, so all modal buttons are centred with a 4-space gap, e.g. `[ Cancel ]    [ Amend commit ]`.</MODAL-FRAME-BUTTONS-RULE></p>
+        <MODAL-FRAME-BUTTONS-S1 title="Four-space gap in a prompt" kind="scenario" key="MODAL-FRAME-BUTTONS-S1">
+          <list ordered="false">
+            <item>**GIVEN** the Workspace TUI at 120×36, T3, in Russian, with a modified file open</item>
+            <item>**WHEN** `Esc` raises the unsaved-changes prompt</item>
+            <item>**THEN** the prompt names `shell.rs` and its buttons are separated by four spaces</item>
+          </list>
+        </MODAL-FRAME-BUTTONS-S1>
+      </MODAL-FRAME-BUTTONS>
+    </modal-frame>
+    <modal-danger title="2.6 Danger modals and focus marks">
+      <p><MODAL-DANGER-KINDS fact="true" status="impl/done">Danger-kind modals at base: Log DeleteTag, Log HistoryDanger when not blocked and Log push when force-with-lease is needed; Commit DangerConfirm except a branch switch, and Commit push when force is needed; the Telegram write gate when the action is destructive; worktree Remove and PurgeNow; contrib remove package and remove area; and the danger prompts of Branches, Files, Repos and Telegram. Log UndoConfirm is a Confirm-kind modal titled `Undo commit` / `Отменить коммит` or `Undo operation` / `Отменить операцию`, with the dismiss button `Keep` / `Оставить`, and carries no danger mark.</MODAL-DANGER-KINDS></p>
+      <p><MODAL-DANGER-STATE fact="true" status="impl/done">`DangerModalState` keeps danger prompts keyboard-safe: every fresh state selects the safe Cancel button (`confirmed_selected = false`) and draws a unique prompt id, and mouse focus and mouse actions apply only when their prompt id matches, so a stale click does nothing. Keys act on Press events only: `Esc`, `n` and `N` cancel; `Left`, `Right`, `Tab` and `BackTab` toggle the selection; `Enter` and `Space` activate the selected button. Worktree danger pages and contrib remove prompts keep this state and hand its selection to M1 as the focused button.</MODAL-DANGER-STATE></p>
+      <MODAL-DANGER-TITLE-MARK title="Danger title mark" kind="req" key="MODAL-DANGER-TITLE-MARK">
+        <p><MODAL-DANGER-TITLE-MARK-RULE fact="true" status="impl/done">M1 prefixes each Danger title with `⚠ ` on T1–T3 and `! ` on T0 (designer decision Z2).</MODAL-DANGER-TITLE-MARK-RULE></p>
+        <MODAL-DANGER-TITLE-MARK-S2 title="HistoryDanger on T3" kind="scenario" key="MODAL-DANGER-TITLE-MARK-S2">
+          <list ordered="false">
+            <item>**GIVEN** the Log screen at 120×36 on T3</item>
+            <item>**WHEN** the HistoryDanger modal opens</item>
+            <item>**THEN** its title carries `⚠` and its buttons have no prefix</item>
+          </list>
+        </MODAL-DANGER-TITLE-MARK-S2>
+        <MODAL-DANGER-TITLE-MARK-S3 title="HistoryDanger on T0" kind="scenario" key="MODAL-DANGER-TITLE-MARK-S3">
+          <list ordered="false">
+            <item>**GIVEN** the Log screen at 120×36 on T0</item>
+            <item>**WHEN** the HistoryDanger modal opens</item>
+            <item>**THEN** its title carries `!` and the focused button reads `&gt; [ Cancel ]`</item>
+          </list>
+        </MODAL-DANGER-TITLE-MARK-S3>
+      </MODAL-DANGER-TITLE-MARK>
+      <MODAL-DANGER-T0-MARKER title="Focus marker only on T0" kind="req" key="MODAL-DANGER-T0-MARKER">
+        <p><MODAL-DANGER-T0-MARKER-RULE fact="true" status="impl/done">A focused, enabled M1 button reads `&gt; [ Label ]` on T0 and `[ Label ]` elsewhere. An active list or menu row on T0 gets a single `&gt;` cell before its text (`&gt;Create tag`, `&gt;Recover rebase`). On T1–T3 there is no marker: the active row is filled across the full interior width with `cursor_active()` (the Accent badge plus BOLD, with UNDERLINED added on T1), so its cells carry the Accent background.</MODAL-DANGER-T0-MARKER-RULE></p>
+        <MODAL-DANGER-T0-MARKER-S1 title="Keyboard assistant marker" kind="scenario" key="MODAL-DANGER-T0-MARKER-S1">
+          <list ordered="false">
+            <item>**GIVEN** `KeyboardModal::assistant()` in a 100×24 area</item>
+            <item>**WHEN** it is drawn on T3</item>
+            <item>**THEN** the text has no `"&gt; "` and some cell has `bg == t3.color(Role::Accent)`</item>
+            <item>**WHEN** it is drawn on T0</item>
+            <item>**THEN** the text contains `"&gt; "`</item>
+          </list>
+        </MODAL-DANGER-T0-MARKER-S1>
+        <MODAL-DANGER-T0-MARKER-S2 title="Log menu rows" kind="scenario" key="MODAL-DANGER-T0-MARKER-S2">
+          <list ordered="false">
+            <item>**GIVEN** the Log screen at 120×36 with the `F2` actions menu open on its first item</item>
+            <item>**WHEN** it is drawn on T3</item>
+            <item>**THEN** it does not contain `&gt;Create tag`, and contains `  Create tag`, `! Delete tag` and `! Reset branch`</item>
+            <item>**WHEN** it is drawn on T0</item>
+            <item>**THEN** it contains `&gt;Create tag`; with a recoverable rebase the same holds for `&gt;Recover rebase` on T0 and `  Recover rebase` on T3</item>
+          </list>
+        </MODAL-DANGER-T0-MARKER-S2>
+      </MODAL-DANGER-T0-MARKER>
+    </modal-danger>
+    <modal-screens title="2.7 Screen modals">
+      <p><MODAL-SCREENS-SHARED-FRAME fact="true" status="impl/done">The keyboard modal and Log HistoryDanger use M1. Help uses `ShortcutsView` on `Window::paint_popup` with `ModalAir` (`MODAL-FRAME-DESIGN`; designer decision Z1).</MODAL-SCREENS-SHARED-FRAME></p>
+      <p><MODAL-SCREENS-MIGRATION fact="true" status="impl/done">Every modal frame in the Workspace TUI and in `vibe tree` now draws through `Window::paint_popup`: M1 modals of PROP-104 for the danger prompts of Branches, Commit, Contrib, Files, Log, Repos, Telegram and Worktrees, for the Commit and Log overlays, the cache wizard, the write gate, the keyboard modal, the editor menus and the `vibe tree` menus and quit dialog, plus the Help `ShortcutsView` and the search popup.</MODAL-SCREENS-MIGRATION></p>
+      <p><MODAL-SCREENS-COMMIT-OVERLAYS fact="true" status="impl/done">Commit overlays: `PushPreview` and `ConflictResolver` keep their own draw paths; every other overlay is an M1 modal with `max_width` 104 and no height cap below the viewport. The default is a Message modal with one `Close` / `Закрыть` button and the hint `Enter, Esc: close` / `Enter, Esc: закрыть`. DangerConfirm is a Danger modal titled `DANGER ZONE · {action}` / `ОПАСНАЯ ЗОНА · {action}` (shown after the danger mark) with the buttons `Cancel` / `Отмена` and the action verb, centred on the last content row with a blank row above when height allows, and the hint `Left/Right: choose · Enter: confirm · Esc: cancel` / `←/→: выбор · Enter: подтвердить · Esc: отмена`. A branch switch is instead a Confirm modal titled with the plain action, whose Enter hint reads `switch` / `переключить` or, with Cancel focused, `cancel` / `отмена`. On T0 the body's curly quotes `“”` become `"`.</MODAL-SCREENS-COMMIT-OVERLAYS></p>
+      <p><MODAL-SCREENS-LOG-OVERLAYS fact="true" status="impl/done">Log overlays other than the full-screen diff viewer are M1 modals with `max_width` 88 and `max_height` the area height. DeleteTag is Danger, titled `Delete tag` / `Удалить тег`, with the heading `Delete tag {name} ({short oid})?` and an undo note; CreateTag is a Form `Create tag` / `Создать тег` with fields `Name` / `Имя` (placeholder `v1.0.0`) and `Message` / `Сообщение` (`Optional` / `Необязательно`) and the action `Create` / `Создать`; Jump is a Form `Go to commit / ref` / `Перейти к коммиту / ссылке` with the field `Target` / `Цель` (`Hash, tag or branch` / `Хеш, тег или ветка`) and the action `Go` / `Перейти`; RewordInput is a Form `Commit message` / `Сообщение коммита` with the action `Review` / `Проверить`; Filter is a Form `Filter` / `Фильтр` with the action `Apply` / `Применить`; GitOutput is a Message `Git output` / `Вывод Git` with `max_width` 120; RebaseEditor is a List with `max_width` 114. Message modals get one `Close` / `Закрыть` button, Menu and List get none, and the others get `Cancel` / `Отмена` followed by the action; a Form focuses no button.</MODAL-SCREENS-LOG-OVERLAYS></p>
+      <p><MODAL-SCREENS-BRANCHES-MENU fact="true" status="impl/done">The Branches action menu is an M1 Menu (`max_width` 114, no height cap below the viewport) with the hints `Esc` Close / Закрыть and, for an enabled selection, `Enter` Choose / Выбрать. Each action's disabled reason or rule note is wrapped at `area.width − 10` (at most 106) into extra rows under it, and trash and purge actions are marked dangerous. Scrolling keeps the selected action and its whole note in view, and an overflow footer on the bottom border reads ` ↑ N more · ↓ M more · ↑↓ scroll ` (RU `выше`, `ниже`, `прокрутка`; `^`, `v` and ` | ` on T0).</MODAL-SCREENS-BRANCHES-MENU></p>
+      <p><MODAL-SCREENS-KEYBOARD fact="true" status="impl/done">The keyboard modal is an M1 List modal (`max_width` 76, `max_height` the area height; M1's minimum width of 24 applies). The assistant (`Keyboard Layout Assistant` / `Помощник раскладки`) lists the built-in presets with one leading space each, so T0 shows `&gt; Label`, with the hints `Enter` Choose / Выбрать, `a` Detect / Определить and `↑/↓` Preset / Раскладка.</MODAL-SCREENS-KEYBOARD></p>
+      <p><MODAL-SCREENS-HELP-MOUSE fact="true" status="impl/done">While Help is open the shell blocks hits across the whole area and routes mouse input to `ShortcutsView`. Clicking outside the popup does not close it.</MODAL-SCREENS-HELP-MOUSE></p>
+      <p><MODAL-SCREENS-HELP-STATIC fact="true" status="impl/void">Dropped: the wave-6 Help layout, replaced by the catalog-driven `ShortcutsView` (PROP-102 `KEYMAP-SHORTCUTS-AND-SEARCH`); a later change also removed its one-line `Editor: F2 F9 …` legend. It had two numbered screen lines `[1] Projects · [2] Files · [3] Commit · [4] Log · [5] Worktrees` and `[6] Branches · [7] Tree · [8] Repos · [9] Network · [0] Settings` (with RU equivalents) instead of bare screen names; headings `◆ [2] Files` / `◆ [2] Файлы` and `◆ [5] …`; a `◆ Editor` / `◆ Редактор` section (`F2 / Ctrl+S` Save, `Esc / F10 / Ctrl+W` Close, `F9` Actions menu, `F7 / Ctrl+F` Find, `Ctrl+R` Replace, `Ctrl+G` Go to line, `Ctrl+D` Duplicate line, `Ctrl+Z` Undo, `Ctrl+Y / Ctrl+Shift+Z` Redo, `Alt+V` Minimap, `Alt+Left / Alt+Right` Back / Forward, `Alt+E` Last edit location); and a `◆ Markdown editor` / `◆ Редактор Markdown` section (`F3/Ctrl+E` Cycle view, `F4/Alt+P` Split, `Alt+T` Telegram, `Alt+Z` Fit/column, `Alt+[/]` Width, `Ctrl+B/I/U/K`, `Alt+S/O/C/1/2/3/Q/G`) fitting 30 visible rows and 86 inner columns at 120×36.</MODAL-SCREENS-HELP-STATIC></p>
+      <p><MODAL-SCREENS-WORKTREES fact="true" status="impl/done">Worktree dialogs are M1 modals (`max_width` 120): a Danger modal orders its buttons Cancel, then the action, and focuses Cancel; the other kinds put the action first, then `Cancel` / `Отмена` (a Message has only the action), and a Form focuses no button. The agent selector is a Form `New worktree for agent` / `Новое рабочее дерево для агента` with the field `Branch` / `Ветка` (placeholder `Automatic name` / `Автоматическое имя`), the warning `Enter a valid literal branch name` / `Введите допустимое имя ветки`, and the action `Create and launch` / `Создать и запустить`, disabled while a non-empty branch is not a valid literal name. Create is a Form `New worktree` / `Новое рабочее дерево` with `Create worktree` / `Создать дерево` and the note `Tab: Child` or `Independent` (`Дочернее`, `Независимое`) `· F2: --no-stash` or `Transfer changes` (`Перенос изменений`). Remove without a mode is a Message `Choose removal mode` / `Способ удаления` with `r: Reparent children` / `s: Remove entire subtree` (RU `r: Сменить родителя потомков` / `s: Удалить всё поддерево`). PurgeNow is a Danger `Purge worktree permanently?` / `Удалить рабочее дерево навсегда?` with the warning `Permanent purge; cannot undo` / `Удаление навсегда; отменить нельзя` and the action `Purge permanently` / `Удалить навсегда`. Remove is a Danger `Remove worktree?` / `Удалить рабочее дерево?` with `Remove worktree` / `Удалить дерево`. Otherwise Merge is a Confirm `Merge` / `Слияние` with `Merge branches` / `Слить ветки`. A danger page takes the focused button from its `DangerModalState` and adds the note `Git safety checks remain enabled` / `Проверки безопасности Git остаются включены`.</MODAL-SCREENS-WORKTREES></p>
+      <p><MODAL-SCREENS-WORKTREE-PICKER fact="true" status="impl/done">The carry picker is an M1 List titled `Changes` / `Изменения`, sized up to the viewport, with the changes provider drawing in its body.</MODAL-SCREENS-WORKTREE-PICKER></p>
+      <MODAL-SCREENS-PUSH title="Push modals" kind="req" key="MODAL-SCREENS-PUSH">
+        <p><MODAL-SCREENS-PUSH-RULE fact="true" status="impl/done">Push modals are M1, Danger kind when force-with-lease is needed and Confirm otherwise, both with `max_width` 88. Log push: title `Force push with lease` / `Принудительная отправка` (so `⚠ Force push with lease` on T1–T3) or `Push · {remote}/{branch}` / `Отправка · …`; buttons `Cancel` / `Отмена` and `Force push` / `Отправить с заменой` or `Push` / `Отправить`. Commit push: title `DANGER ZONE · Force push with lease` / `ОПАСНАЯ ЗОНА · Принудительная отправка` or `Push · {remote}/{branch}` / `Отправка · …`; buttons `Cancel` / `Отмена` and `Force push` / `Отправить принудительно` or `Push` / `Отправить`. Both use the shared 4-space gap, show `&gt; ` only on T0, and give a disabled action (an unacknowledged force push) the muted `button_disabled()` style and no hit rect.</MODAL-SCREENS-PUSH-RULE></p>
+        <MODAL-SCREENS-PUSH-S1 title="Push button rows and titles" kind="scenario" key="MODAL-SCREENS-PUSH-S1">
+          <list ordered="false">
+            <item>**GIVEN** the Log push modal with force-with-lease needed, EN, T3</item>
+            <item>**THEN** it shows the title `⚠ Force push with lease` and the row `[ Cancel ]    [ Force push ]`</item>
+            <item>**GIVEN** the Commit push modal without force</item>
+            <item>**THEN** it shows `[ Cancel ]    [ Push ]`</item>
+            <item>**GIVEN** the Commit push modal with force</item>
+            <item>**THEN** it shows `DANGER ZONE · Force push with lease` and `[ Cancel ]    [ Force push ]`</item>
+          </list>
+        </MODAL-SCREENS-PUSH-S1>
+      </MODAL-SCREENS-PUSH>
+      <MODAL-SCREENS-LOG-MENU title="Log actions menu" kind="req" key="MODAL-SCREENS-LOG-MENU">
+        <p><MODAL-SCREENS-LOG-MENU-RULE fact="true" status="impl/done">The Log actions menu (`F2`) is an M1 Menu modal titled `Actions` / `Действия` with no buttons, `max_width` 88 and `max_height` 24, sized to its rows: its last item sits directly above the bottom border with no trailing empty rows. Group headings show as `View  ─…` lines, and dangerous items carry `! ` on every tier (`! Delete tag`, `! Reset branch`).</MODAL-SCREENS-LOG-MENU-RULE></p>
+        <MODAL-SCREENS-LOG-MENU-S1 title="Menu fits its rows" kind="scenario" key="MODAL-SCREENS-LOG-MENU-S1">
+          <list ordered="false">
+            <item>**GIVEN** the Log screen at 120×36, T3, with `Overlay::Menu(0)` and default state</item>
+            <item>**WHEN** it is drawn and the bottom row holding `╰` is found with its leftmost `╰` and rightmost `╯`</item>
+            <item>**THEN** some cell strictly between them on the row directly above is not `" "` (the menu fits its rows with no wasted trailing rows)</item>
+          </list>
+        </MODAL-SCREENS-LOG-MENU-S1>
+      </MODAL-SCREENS-LOG-MENU>
+      <MODAL-SCREENS-HISTORY-DANGER title="Log HistoryDanger" kind="req" key="MODAL-SCREENS-HISTORY-DANGER">
+        <p><MODAL-SCREENS-HISTORY-DANGER-RULE fact="true" status="impl/done">Log HistoryDanger is a content-sized M1 popup over the scrimmed backdrop. Blocked (a sibling worktree has the branch open), it is a Message modal titled `Cannot reset branch` / `Нельзя сбросить ветку` or `Cannot rewrite branch` / `Нельзя переписать ветку`, with the explanation and one `[ Close ]` / `[ Закрыть ]` button, which reads `&gt; [ Close ]` / `&gt; [ Закрыть ]` only on T0. Otherwise it is a Danger modal titled with the operation label (for example `⚠ Reset branch`; `Interactive rebase` / `Интерактивное перебазирование` for a rebase start) in which every row is its own block, so a blank row separates the rows when height allows: the question with the leaving-commit count, the Reset mode radio row Soft / Mixed / Hard with its caption (or the rebase plan), each warning marked `! `, the note `Reversible with Ctrl+Z` / `Можно отменить через Ctrl+Z.` with the live undo shortcut in place of `Ctrl+Z`, the checkbox `[x]` or `[ ] I understand a force push will be needed` / `Я понимаю, что потребуется принудительная отправка` when a force push is needed, and the button row `[ Cancel ]` plus the action. A disabled action shows the reason `confirm force push above to enable` / `подтвердите принудительную отправку выше` as a separate note and gets no hit rect. It follows M1 sizing (`max_width` 88, at most viewport − 2); when space runs out the blank rows collapse first, so the buttons stay visible (designer decision Z1).</MODAL-SCREENS-HISTORY-DANGER-RULE></p>
+        <MODAL-SCREENS-HISTORY-DANGER-S1 title="Popup over a coloured backdrop" kind="scenario" key="MODAL-SCREENS-HISTORY-DANGER-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 120×36 backdrop of `"b"` cells, fg `Rgb(210,90,60)`, bg `Rgb(35,55,115)`, T3, and `Overlay::HistoryDanger(HistoryDangerModal::new(Rewrite::Reset("1"×40), None, None))`</item>
+            <item>**WHEN** it is drawn</item>
+            <item>**THEN** (1,1) is `"b"` with neither fg `Rgb(210,90,60)` nor bg `Rgb(35,55,115)`; no cell has DIM; the last `│` on row 18 is at x &lt; 119 and the cell to its left has bg `Rgb(43,42,38)`</item>
+          </list>
+        </MODAL-SCREENS-HISTORY-DANGER-S1>
+        <MODAL-SCREENS-HISTORY-DANGER-S2 title="Blank rows between blocks at 120×36" kind="scenario" key="MODAL-SCREENS-HISTORY-DANGER-S2">
+          <list ordered="false">
+            <item>**GIVEN** `draw_sample_history_danger` at 120×36, T3, EN</item>
+            <item>**WHEN** the rows between the title row (containing `⚠ Reset branch`) and the last row containing both `╰` and `╯` are stripped of `│` borders</item>
+            <item>**THEN** at least 3 blank rows lie between the first and last non-empty inner rows</item>
+          </list>
+        </MODAL-SCREENS-HISTORY-DANGER-S2>
+        <MODAL-SCREENS-HISTORY-DANGER-S3 title="Buttons survive a short screen" kind="scenario" key="MODAL-SCREENS-HISTORY-DANGER-S3">
+          <list ordered="false">
+            <item>**GIVEN** the same sample at 80×14</item>
+            <item>**WHEN** it is drawn</item>
+            <item>**THEN** the screen contains `[ Cancel ]`</item>
+          </list>
+        </MODAL-SCREENS-HISTORY-DANGER-S3>
+      </MODAL-SCREENS-HISTORY-DANGER>
+      <MODAL-SCREENS-BRANCHES-LOADING title="Branches loading placeholder" kind="req" key="MODAL-SCREENS-BRANCHES-LOADING">
+        <p><MODAL-SCREENS-BRANCHES-LOADING-RULE fact="true" status="impl/done">While the Branches screen has no inventory and a load is in flight, its list panel shows `Loading branches…` / `Загрузка веток…` before any no-inventory fallback, centred horizontally (`x = inner.x + (inner.width − width) / 2`) and vertically (row `inner.height / 2`, or row 0 when `inner.height ≤ 1`, with no panic or underflow) in the muted `theme.dim()` style: Muted `#949086` on Base `#141413` on MisanthropicDark. The text passes through the tier display mapping before it is measured, so T0 shows `Loading branches...`. Without a load in flight the panel shows the last error, or `No branches loaded` / `Ветки не загружены`, on its first row.</MODAL-SCREENS-BRANCHES-LOADING-RULE></p>
+        <MODAL-SCREENS-BRANCHES-LOADING-S1 title="Placeholder centred in muted style" kind="scenario" key="MODAL-SCREENS-BRANCHES-LOADING-S1">
+          <list ordered="false">
+            <item>**GIVEN** `BranchesState::new(tmp)` followed by `start_refresh(tmp)` (no inventory, loading), a 100×24 area, the default theme and EN</item>
+            <item>**WHEN** the screen is drawn</item>
+            <item>**THEN** `Loading branches…` appears on a row y with 8 ≤ y ≤ 16, at a column x ≥ 10, with fg equal to `theme.dim().fg`</item>
+          </list>
+        </MODAL-SCREENS-BRANCHES-LOADING-S1>
+        <MODAL-SCREENS-BRANCHES-LOADING-S2 title="Placeholder at 120×36" kind="scenario" key="MODAL-SCREENS-BRANCHES-LOADING-S2">
+          <list ordered="false">
+            <item>**GIVEN** the Branches shell at 120×36, T3, with a branch refresh pending</item>
+            <item>**WHEN** it is drawn</item>
+            <item>**THEN** the centred `Loading branches…` starts at zero-based (21,19) inside the left panel, with fg `#949086` (Muted) on bg `#141413` (Role::Base)</item>
+          </list>
+        </MODAL-SCREENS-BRANCHES-LOADING-S2>
+      </MODAL-SCREENS-BRANCHES-LOADING>
+      <MODAL-SCREENS-BRANCHES-RELOAD title="Stable reload" kind="req" key="MODAL-SCREENS-BRANCHES-RELOAD">
+        <p><MODAL-SCREENS-BRANCHES-RELOAD-RULE fact="true" status="impl/done">A reload with an inventory present keeps drawing the existing list with the same selected ref and no cursor or scroll jump.</MODAL-SCREENS-BRANCHES-RELOAD-RULE></p>
+        <MODAL-SCREENS-BRANCHES-RELOAD-S1 title="Scrolled list survives a refresh" kind="scenario" key="MODAL-SCREENS-BRANCHES-RELOAD-S1">
+          <list ordered="false">
+            <item>**GIVEN** a git repository on `main` with branches `branch-0` … `branch-9`, refreshed, `move_selection(100)`, and `draw_list` at 80×7 (more rows than the list height)</item>
+            <item>**WHEN** `start_refresh` runs (loading with the inventory still present) and the list is redrawn</item>
+            <item>**THEN** `selected_ref` is unchanged and the buffer is byte-equal to before</item>
+          </list>
+        </MODAL-SCREENS-BRANCHES-RELOAD-S1>
+      </MODAL-SCREENS-BRANCHES-RELOAD>
+      <MODAL-SCREENS-EDITOR-MENU title="Editor actions menus" kind="req" key="MODAL-SCREENS-EDITOR-MENU">
+        <p><MODAL-SCREENS-EDITOR-MENU-RULE fact="true" status="impl/done">The SourceEditor and Markdown editor actions menus (`F9`) are centred M1 Menu modals titled `Actions` / `Действия`, with `max_width` 54 and `max_height` 24, over the full scrim. Every row paints on the raised modal surface, never on Base `#141413`; the selected row fills the full interior width with `cursor_active()` (the Accent fill); the `&gt;` marker appears only on T0. Inside a hosted file-edit session `F9` opens the editor ribbon of PROP-107 instead; the component menus remain for standalone use. The Markdown composer's F9 key and menu items are stated in [MD-INV-174](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-174), [MD-INV-093](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-093) and [MD-INV-100](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-100).</MODAL-SCREENS-EDITOR-MENU-RULE></p>
+        <MODAL-SCREENS-EDITOR-MENU-S1 title="Menu opens without a marker on T3" kind="scenario" key="MODAL-SCREENS-EDITOR-MENU-S1">
+          <list ordered="false">
+            <item>**GIVEN** the Markdown editor component at 100×28, MisanthropicDark T3</item>
+            <item>**WHEN** `F9` is pressed and the screen renders</item>
+            <item>**THEN** it contains `Save`, `Ctrl+G` and `Ctrl+D`, and does not contain `&gt; Save`</item>
+            <item>**WHEN** `Esc` is pressed</item>
+            <item>**THEN** the menu closes</item>
+          </list>
+        </MODAL-SCREENS-EDITOR-MENU-S1>
+        <MODAL-SCREENS-EDITOR-MENU-S2 title="Source menu on T3" kind="scenario" key="MODAL-SCREENS-EDITOR-MENU-S2">
+          <list ordered="false">
+            <item>**GIVEN** the SourceEditor at T3, MisanthropicDark</item>
+            <item>**WHEN** `F9` opens the 32×10 menu popup</item>
+            <item>**THEN** the full-area scrim dims everything outside the popup, the popup surface is `#2b2a26`, the selection is a 30-cell `#d97757` (Accent) fill, and there is no `&gt;` marker</item>
+          </list>
+        </MODAL-SCREENS-EDITOR-MENU-S2>
+      </MODAL-SCREENS-EDITOR-MENU>
+      <MODAL-SCREENS-HELP title="Help popup" kind="req" key="MODAL-SCREENS-HELP">
+        <p><MODAL-SCREENS-HELP-RULE fact="true" status="impl/done">Help (`?`) shows the `ShortcutsView` of PROP-102 in a centred popup drawn by `Window::paint_popup` with an empty frame title: 88 % of the area width clamped to 68..=112 (never above the area width) and 82 % of the height clamped to 18..=30 (never above the area height − 2). Nothing is drawn when the frame is under 12×8 or its content under 6×6. `ModalAir::for_inner(inner, 12, 0, 42)` supplies the padding, so at 120×36 the content starts 2 columns and 1 row inside the border; its first row is the heading `◆ Workspace Help / Keyboard Shortcuts` / `◆ Справка / Сочетания клавиш` (`*` instead of `◆` and `|` instead of `·` on ASCII tiers), and rows scroll inside the content rect. The hint bar (`Enter` Run / Выполнить, `Esc` Close / Закрыть, `Tab` Press keys / Клавиши, `F4` Edit / Правка, `F1` Search / Поиск) is drawn on the area's last row after the scrim, so it stays bright.</MODAL-SCREENS-HELP-RULE></p>
+        <MODAL-SCREENS-HELP-S1 title="Padding at 120×36" kind="scenario" key="MODAL-SCREENS-HELP-S1">
+          <list ordered="false">
+            <item>**GIVEN** Help open on `Screen::Log`, MisanthropicDark T3, 120×36, EN</item>
+            <item>**WHEN** it is drawn and the first `╭` is found at (bx, by)</item>
+            <item>**THEN** (bx+1, by+1), (bx+1, by+2) and (bx+2, by+2) are `" "` and (bx+3, by+2) is `"◆"`</item>
+          </list>
+        </MODAL-SCREENS-HELP-S1>
+        <MODAL-SCREENS-HELP-S2 title="Narrow Help still shows the heading" kind="scenario" key="MODAL-SCREENS-HELP-S2">
+          <list ordered="false">
+            <item>**GIVEN** Help open in a 40×12 area</item>
+            <item>**WHEN** it is drawn</item>
+            <item>**THEN** the text contains `Workspace`</item>
+          </list>
+        </MODAL-SCREENS-HELP-S2>
+      </MODAL-SCREENS-HELP>
+      <MODAL-SCREENS-HELP-CONTENT title="Help content from the catalog" kind="req" key="MODAL-SCREENS-HELP-CONTENT">
+        <p><MODAL-SCREENS-HELP-CONTENT-RULE fact="true" status="impl/done">Help lists catalog actions by scope (PROP-102 `KEYMAP-SHORTCUTS-AND-SEARCH`): headings read `◆ {title}` (`*` on ASCII tiers), with no numbered screen lines, no hand-written Editor or Markdown sections and no bare `Files` or `Bookmarks` row.</MODAL-SCREENS-HELP-CONTENT-RULE></p>
+        <MODAL-SCREENS-HELP-CONTENT-S1 title="Files help lists catalog actions" kind="scenario" key="MODAL-SCREENS-HELP-CONTENT-S1">
+          <list ordered="false">
+            <item>**GIVEN** Help open on `Screen::Files` at 120×36, T3</item>
+            <item>**WHEN** it is drawn in EN</item>
+            <item>**THEN** the text does not contain `Editor: F2`, contains `Previous file`, `Up/k`, `Swap panes` and `Ctrl+U`, and no box line equals `Bookmarks` or `Files`</item>
+            <item>**WHEN** it is drawn in RU</item>
+            <item>**THEN** the text does not contain `Редактор: F2` and contains `Предыдущий файл`, `Up/k`, `Поменять панели местами` and `Ctrl+U`</item>
+          </list>
+        </MODAL-SCREENS-HELP-CONTENT-S1>
+      </MODAL-SCREENS-HELP-CONTENT>
+      <MODAL-SCREENS-MERGE title="Merge popup" kind="req" key="MODAL-SCREENS-MERGE">
+        <p><MODAL-SCREENS-MERGE-RULE fact="true" status="impl/done">The merge popup, shared by Worktrees and Branches through `draw_rows`, is an M1 Confirm modal with `max_width` 120 and a content-sized height, so at 100×20 it is narrower than the screen and never touches the viewport edge. Rows pass through `repos::safe_text`, which must not normalise internal spaces; legacy button rows (starting `[ ` and containing `[ Cancel ]`) are dropped from the body, because M1 draws its own centred `[ Merge ]` and `[ Cancel ]`. `draw_rows` uses the fixed English title `Merge`; the full merge dialog is localised: title `Merge` / `Слияние`, action `Merge` / `Слить ветки`, or `Merge N items` / `Слить N деревьев` for a batch, and the hints `←/→` Target / Цель when several targets exist and `Tab` Keep worktree / Сохранить дерево.</MODAL-SCREENS-MERGE-RULE></p>
+        <MODAL-SCREENS-MERGE-S1 title="Merge popup over a seeded backdrop" kind="scenario" key="MODAL-SCREENS-MERGE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 100×20 seeded backdrop and the rows `From: feature`, `Into: main` and `[ Merge ]   [ Cancel ]`</item>
+            <item>**WHEN** `draw_rows` draws on T3</item>
+            <item>**THEN** (2,0) has fg and bg different from the seed, and (50,10) has bg `Rgb(43,42,38)`</item>
+            <item>**WHEN** it draws on T0 with Unicode frames</item>
+            <item>**THEN** the first `+` corner has x &gt; 0 and y &gt; 0, a `=` sits at (100 − corner.x − 2, corner.y), and (2,0) keeps the seed fg</item>
+            <item>**WHEN** it draws on T0 with ASCII frames</item>
+            <item>**THEN** the same `+` corner appears and every symbol is ASCII</item>
+          </list>
+        </MODAL-SCREENS-MERGE-S1>
+      </MODAL-SCREENS-MERGE>
+      <MODAL-SCREENS-SUBTREE title="Subtree modal" kind="req" key="MODAL-SCREENS-SUBTREE">
+        <p><MODAL-SCREENS-SUBTREE-RULE fact="true" status="impl/done">The subtree modal is an M1 Form (`max_width` 140) titled `Copy subtree` / `Копировать поддерево` or `Move subtree` / `Переместить поддерево`, whose buttons are the title action and `Cancel` / `Отмена`; the action is disabled while a refusal reason exists. Hints: `Tab: field · ←/→: choice · Space: toggle · Enter: confirm · Esc: cancel` (RU `поле`, `выбор`, `переключить`, `подтвердить`, `отмена`). Strategy explanations keep their indent and take the Text fg when selected, the Muted fg otherwise.</MODAL-SCREENS-SUBTREE-RULE></p>
+        <MODAL-SCREENS-SUBTREE-S1 title="Strategy explanation styles" kind="scenario" key="MODAL-SCREENS-SUBTREE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Copy subtree modal at 120×30 with the default theme, for each strategy AsIs, Accumulate and OwnWork</item>
+            <item>**WHEN** it is drawn and the rows holding `History`, `Work of` and `Replays` are found</item>
+            <item>**THEN** on each row the cell at x = 5 has `theme.text()` fg for the selected strategy and `theme.dim()` fg otherwise, and the explanation `Files stay byte-identical.` is shown</item>
+          </list>
+        </MODAL-SCREENS-SUBTREE-S1>
+      </MODAL-SCREENS-SUBTREE>
+      <MODAL-SCREENS-CACHE title="Cache restore wizard" kind="req" key="MODAL-SCREENS-CACHE">
+        <p><MODAL-SCREENS-CACHE-RULE fact="true" status="impl/done">The cache restore wizard returns early when the area is narrower or shorter than 4 cells, so tiny areas never panic. It is an M1 modal titled `Restore / Migrate Repository` / `Восстановление / перенос репозитория`, with `max_width` 90 and `max_height` 23, that scrolls to the end when focus reaches the buttons (focus ≥ 9). Hits come from the returned layout: `HitTarget::Pane(16)` over the body, `HitTarget::Row { pane: 16, index }` for each visible field row, and the Cancel and action buttons as rows 10 and 9.</MODAL-SCREENS-CACHE-RULE></p>
+        <MODAL-SCREENS-CACHE-S1 title="Tiny areas never panic" kind="scenario" key="MODAL-SCREENS-CACHE-S1">
+          <list ordered="false">
+            <item>**GIVEN** every area width in 0..15 and height in 0..8</item>
+            <item>**WHEN** the cache screen draws</item>
+            <item>**THEN** nothing panics</item>
+          </list>
+        </MODAL-SCREENS-CACHE-S1>
+      </MODAL-SCREENS-CACHE>
+      <MODAL-SCREENS-CONTRIB title="Contributor modals" kind="req" key="MODAL-SCREENS-CONTRIB">
+        <p><MODAL-SCREENS-CONTRIB-RULE fact="true" status="impl/done">Contrib modals are content-sized M1 modals (`max_width` 96, `max_height` 26, never above viewport − 2), each titled by its action. `draw_with_hits` still blocks hits over the whole area first, so the backdrop swallows clicks and the compact popup never covers (0,0). Name: field `Name` / `Название`, warning `Enter a name` / `Введите название`, action `Create area` / `Создать область` or `Rename area` / `Переименовать область`, plus Cancel. Add: field `Path` / `Путь`, mode rows `Single directory` / `Один каталог` and `Scan folder` / `Сканировать папку`, warning `Enter a directory path` / `Введите путь к каталогу`, action `Add package` / `Добавить пакет` or `Scan folder` / `Сканировать папку`, hint `←/→` Mode / Режим. Scan: List `Discovered packages` / `Найденные пакеты` with `Add packages` / `Добавить пакеты` and the warnings `Scan limit reached; narrow the folder.` / `Достигнут предел сканирования; уточните папку.` and `Select at least one package` / `Выберите хотя бы один пакет`. Members: List `Area members` / `Состав области` with `Add path` / `Добавить путь` and `Save members` / `Сохранить состав`, and the note `No packages` / `Нет пакетов`. Remove: Danger `Remove package` / `Убрать пакет` or `Remove area` / `Удалить область`, heading `Remove from contributor preferences?` / `Удалить из настроек контрибьютора?`, the note `Removes this package from all areas.` / `Удаляет пакет из всех областей.` or `Packages remain in Everything.` / `Пакеты остаются в области Всё.`, and `Files on disk are NEVER deleted.` / `Файлы на диске НИКОГДА не удаляются.`; its keys stay on `DangerModalState`. Mode rows register `HitTarget::ContribSwitch(index)` from the layout items, and `HitTarget::ContribModal` covers the first body row (focus 0 for Name, 1 for Add), the buttons and the list rows.</MODAL-SCREENS-CONTRIB-RULE></p>
+        <MODAL-SCREENS-CONTRIB-S1 title="Compact Name modal" kind="scenario" key="MODAL-SCREENS-CONTRIB-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 120×36 seeded backdrop, `Modal::Name { rename: false, value: "core", focus: 0 }`, the default `ContribState` and EN</item>
+            <item>**WHEN** it is drawn on T3</item>
+            <item>**THEN** `hits.hit(0,0)` is `Some(Block)`; (2,2) is `"b"` with fg and bg different from the seed; no cell has DIM; (60,5) is still `"b"`; (60,18) has bg `Rgb(43,42,38)`</item>
+            <item>**WHEN** it is drawn on T0 with Unicode frames</item>
+            <item>**THEN** the output is ASCII with `+` corners and (2,2) keeps the seed fg</item>
+            <item>**WHEN** it is drawn on T0 with ASCII frames</item>
+            <item>**THEN** a `=` border is present</item>
+          </list>
+        </MODAL-SCREENS-CONTRIB-S1>
+      </MODAL-SCREENS-CONTRIB>
+      <MODAL-SCREENS-WRITE-GATE title="Telegram write gate" kind="req" key="MODAL-SCREENS-WRITE-GATE">
+        <p><MODAL-SCREENS-WRITE-GATE-RULE fact="true" status="impl/done">The Telegram write-gate popup returns when the area is narrower than 8 or shorter than 6; the guard sits after the outer `hits.block(area)`, so even a 6×4 area keeps every cell blocked. It is an M1 modal (`max_width` 84, `max_height` 26), Danger kind when `summary.kind.destructive()` and Confirm otherwise, titled `Telegram write approval` / `Разрешение записи в Telegram`. Its body is the redacted `describe_in()` text plus `In-band TUI challenge` / `Подтверждение внутри TUI`; a `PIN` field (placeholder `Required` / `Обязателен`) appears when a PIN is required, and otherwise on SSH the note `SSH: configure a Write-PIN in [5] Network` / `SSH: настройте PIN записи в [5] Сеть`. The centred buttons are `No` / `Нет` and `Yes, approve` / `Да, разрешить`, approve disabled while a required PIN is empty; hints `Tab` Switch / Сменить, `Esc` Deny / Отказать and, when enabled, `Enter` Choose / Выбрать. `HitTarget::WriteGate { prompt: gate.id, approve }` rects exist for both deny and approve and cover exactly the label cells, measured in cells rather than UTF-8 bytes, excluding brackets, padding, the marker and clipped parts, with the same centring as the text. Redaction stays: `account_id` is cleared and the alias, peer label, detail and detail_ru pass through `clean`, so untrusted metadata cannot bypass the shared redactor.</MODAL-SCREENS-WRITE-GATE-RULE></p>
+        <MODAL-SCREENS-WRITE-GATE-S1 title="Write-gate hits" kind="scenario" key="MODAL-SCREENS-WRITE-GATE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a pending write gate at 90×24, in EN and in RU</item>
+            <item>**WHEN** it is drawn with hits</item>
+            <item>**THEN** `hits.hit(0,0)` is `Some(Block)`, and the cells of `Yes, approve` / `Да, разрешить` map to `WriteGate { prompt: id, approve: true }`</item>
+            <item>**WHEN** the area is 6×4</item>
+            <item>**THEN** every cell is `HitTarget::Block`</item>
+          </list>
+        </MODAL-SCREENS-WRITE-GATE-S1>
+      </MODAL-SCREENS-WRITE-GATE>
+    </modal-screens>
+  </modal>
+</spec>

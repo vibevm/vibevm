@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <document title="3. Text storage and file fidelity">
+    <p><EDITOR-TEXT-DOCUMENT-AND-ENCODING fact="true" status="impl/done">`TextDocument` stores text in a `ropey` rope and, when it is file-backed or opted in, journals every splice as a `SpliceRecord` (undo and redo replays included, an undo replay carrying the version it undoes) for incremental consumers such as syntax re-parsing and position anchors. The release scaling benchmark keeps the p95 of one edit (insert, backspace and redraw at 120×36) below 16,000 µs at every size from 1 KiB to 100 MiB. Input is classified before editing: `OpenClass::Full` for text up to 10 MiB, `PlainOnly` for text above 10 MiB that is still editable, `TooLarge { bytes }` above 100 MiB and `Binary` for binary input; the last two are refused. Unchanged UTF-8 and UTF-16 files round-trip byte for byte, preserving the BOM and LF, CRLF or mixed line endings; a file whose decoded text would not re-encode to the same bytes opens read-only. A save checks the file's external modification stamp before it overwrites the file.</EDITOR-TEXT-DOCUMENT-AND-ENCODING></p>
+    <p><DOC-DEPENDENCIES fact="true" status="impl/done">The editor core uses only crates already locked in the workspace: `ropey = "1.6"` (rope buffer with O(log N) insert, delete and line indexing and zero-copy slices; locked 1.6.1), `regex-cursor = "0.1"` (streaming search over rope chunks; locked 0.1.5), `unicode-segmentation = "1.13"` (grapheme clusters), `unicode-width = "0.2"` (display width), `encoding_rs = "0.8"` (BOM sniffing, decode and encode), `chardetng = "1.0"` (legacy-encoding detection) and `smallvec = "1.15"` (per-line decoration buffers). They are declared as workspace dependencies beside the TUI crates and `vibe-cli` takes all seven with `.workspace = true` (owner decision, CONTRACT).</DOC-DEPENDENCIES></p>
+    <p><DOC-DEPENDENCY-EXCLUSIONS fact="true" status="impl/done">No `blake3` dependency is added: the document digest is SHA-256 through the existing `sha2` crate. The `chardetng/multithreading` feature stays off.</DOC-DEPENDENCY-EXCLUSIONS></p>
+    <p><DOC-NO-IO-IN-DATA-STRUCTURES fact="true" status="impl/done">No data-structure method of the document, encoding, selection or undo modules performs blocking I/O; reading and writing files belongs to the hosting session.</DOC-NO-IO-IN-DATA-STRUCTURES></p>
+    <document-rope title="Rope document, versions and splice journal">
+      <p><DOC-EDIT-DELTA fact="true" status="impl/done">`EditDelta` (Clone, Copy, Debug, PartialEq, Eq) with the `usize` fields `start_line`, `old_end_line`, `new_end_line`, `char_start`, `old_char_len` and `new_char_len` is the single edit-extent contract between the document, the layout cache, the edit policy and the widget.</DOC-EDIT-DELTA></p>
+      <p><DOC-CONSTRUCTORS fact="true" status="impl/done">`from_bytes(raw, path)` decodes with `decode_bytes`, starts at version 0 with the default 1,000-entry undo history and treats the detected EOL as saved. `from_str(text, path)` goes through `from_bytes`, so EOL detection also applies to string input. `with_undo_limit(text, path, max_entries)` is `from_str` with an undo depth of `max_entries`. `from_verbatim_str` skips decoding (see the verbatim document below). A document built with a path journals splices from the start; `set_splice_journal(enabled)` opts any other document in or out, and the Markdown editor opts in.</DOC-CONSTRUCTORS></p>
+      <p><DOC-SPLICE-JOURNAL fact="true" status="impl/done">The splice journal keeps at most 64 `SpliceRecord`s, dropping the oldest; a splice that inserts more than 64 KiB clears it, so a consumer that finds a gap rebuilds. Each record holds the version it produces, the start, old end and new end in bytes and in chars relative to the version just before the splice, the inserted text and, for an undo replay, the version it undoes. `splice_records_since(v)` returns the records after `v` only when they cover every version since `v` (otherwise `None`); `edits_since` serves the anchor registry.</DOC-SPLICE-JOURNAL></p>
+      <p><DOC-ACCESSORS fact="true" status="impl/done">`TextDocument` exposes `rope()`, `path()`, `eol()`, `set_eol(eol)` (which bumps `version` only when the value changes), `encoding()`, `version()`, `len_lines()` and `len_chars()` from the rope, and `line_to_char(line)` / `char_to_line(char_idx)` clamped to the document.</DOC-ACCESSORS></p>
+      <p><DOC-REPLACE-RANGE fact="true" status="impl/done">`replace_range(range, text, before, after, label) -&gt; EditDelta` clamps the range to `0..=len_chars()` (the end never before the start), takes `start_line` and `old_end_line` before the splice, removes the range, inserts `text` at the start, takes `new_end_line` at `start + new_char_len`, bumps `version`, pushes one undo entry with the deleted and inserted text, the `before` and `after` selections, the label and the applied version, and returns the exact delta.</DOC-REPLACE-RANGE></p>
+      <p><DOC-DIGEST fact="true" status="impl/done">`sha256_digest()` returns the SHA-256 digest of the document text.</DOC-DIGEST></p>
+      <DOC-MIXED-TERMINATOR-LINES title="Lines with mixed terminators" kind="req" key="DOC-MIXED-TERMINATOR-LINES">
+        <p><DOC-MIXED-TERMINATOR-LINES-RULE fact="true" status="impl/done">`line_text(line)` strips a trailing `\r\n`, `\n` or standalone `\r` and returns an empty string when `line &gt;= len_lines()`. `line_col(char_idx)` returns `(line, col)`. `line_col_to_char(line, col)` clamps `col` to the line's terminator (the `\n`, the `\r` of a `\r\n`, or a standalone `\r`, which the rope treats as a line break) and maps a line past the end to `len_chars()`, so editing and clamping on a mixed document never land past a terminator. In the widget a preserved `\r\n` is one cursor and delete step.</DOC-MIXED-TERMINATOR-LINES-RULE></p>
+        <DOC-MIXED-TERMINATOR-LINES-S1 title="CRLF and lone CR lines" kind="scenario" key="DOC-MIXED-TERMINATOR-LINES-S1">
+          <list ordered="false">
+            <item>**GIVEN** a widget over the text `"a\r\nb\rc\n"`</item>
+            <item>**THEN** `line_text` of lines 0, 1 and 2 is `"a"`, `"b"` and `"c"`, and `line_col_to_char(line, usize::MAX) == line_to_char(line) + 1` for each line</item>
+            <item>**WHEN** `MoveLineEnd` and `MoveRight` run</item>
+            <item>**THEN** the cursor is on line 1</item>
+            <item>**WHEN** `Backspace` runs</item>
+            <item>**THEN** `to_bytes()` is `b"ab\rc\n"` (the `\r\n` pair went in one step)</item>
+            <item>**WHEN** `Undo` runs</item>
+            <item>**THEN** `to_bytes()` is `b"a\r\nb\rc\n"` again</item>
+          </list>
+        </DOC-MIXED-TERMINATOR-LINES-S1>
+      </DOC-MIXED-TERMINATOR-LINES>
+    </document-rope>
+    <document-open-classes title="Open classes, thresholds and refusals">
+      <p><DOC-OPEN-THRESHOLDS fact="true" status="impl/done">`PLAIN_THRESHOLD_BYTES = 10 * 1024 * 1024` (10 MiB): a larger file opens plain-only. `HARD_LIMIT_BYTES = 100 * 1024 * 1024` (100 MiB): a larger file is too large for the editor.</DOC-OPEN-THRESHOLDS></p>
+      <p><DOC-OPEN-CLASS-ENUM fact="true" status="impl/done">`OpenClass` has exactly the variants `Full`, `PlainOnly`, `TooLarge { bytes: usize }` and `Binary`; there is no read-only large-file class.</DOC-OPEN-CLASS-ENUM></p>
+      <p><DOC-PLAIN-ONLY-MODE fact="true" status="impl/work">Above 10 MiB through 100 MiB, Plain mode keeps the rope editable without soft wrap and shows `Plain · large file` in the status bar. Syntax highlighting and the minimap stay off and incremental search counts at most one match without a full match list or markers. Today the editor honours the soft-wrap preference and prefixes the title with `[PLAIN &gt;10 MiB] ` instead of showing the status marker (owner decision, CONTRACT §1.2 D1).</DOC-PLAIN-ONLY-MODE></p>
+      <p><DOC-OPEN-REFUSALS fact="true" status="impl/done">The file session refuses to open, and the editor does not open, when: the parent is not a real directory (`Expected a real parent directory`); the path is not a regular file (`Expected a regular file, not a link or directory`); a Markdown file is larger than 2 MiB (`File exceeds editor size limit`, checked from the stamp before any byte is read); a source file is larger than 100 MiB (`File exceeds editor size limit`; see `DOC-TOO-LARGE-VIEWER-HINT` for the planned screen); the file changes while it is opened or read (`File changed while opening` / `File changed while reading`); a source file is binary (`Binary file — open with F3 Viewer`). The Markdown binary refusal is [MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152). The refusal text appears in the status line of the Files (or embedded Files) panel that asked, and as a notice in an editor that is already open. These texts are English only.</DOC-OPEN-REFUSALS></p>
+      <p><DOC-TOO-LARGE-VIEWER-HINT fact="true" status="impl/work">Above 100 MiB, F4 must show a refusal screen with `File exceeds 100 MiB ({bytes} B) — open with F3 Viewer` and actions `Open in Viewer (F3)`, `Open External (F2)` and `Cancel` / `Отмена`. Today the file session refuses first with `File exceeds editor size limit` and shows no choice of actions (owner decision, CONTRACT §1.2 D1).</DOC-TOO-LARGE-VIEWER-HINT></p>
+      <DOC-CLASSIFY-OPEN title="Open classification" kind="req" key="DOC-CLASSIFY-OPEN">
+        <p><DOC-CLASSIFY-OPEN-RULE fact="true" status="impl/done">`classify_open(total_bytes, head)` returns `TooLarge { bytes: total_bytes }` first when `total_bytes &gt; HARD_LIMIT_BYTES`. It then probes at most the first 8192 bytes of `head`: a NUL byte there means `Binary`, unless the head starts with a UTF-16 BOM (`FF FE` or `FE FF`). Otherwise `total_bytes &gt; PLAIN_THRESHOLD_BYTES` gives `PlainOnly` and anything else `Full`. NUL is the only binary signal.</DOC-CLASSIFY-OPEN-RULE></p>
+        <DOC-CLASSIFY-OPEN-S1 title="Small text is Full" kind="scenario" key="DOC-CLASSIFY-OPEN-S1">
+          <list ordered="false">
+            <item>**GIVEN** `total_bytes = 1024` and head `b"plain text\n"`</item>
+            <item>**WHEN** `classify_open` runs</item>
+            <item>**THEN** the result is `Full`</item>
+          </list>
+        </DOC-CLASSIFY-OPEN-S1>
+        <DOC-CLASSIFY-OPEN-S2 title="Above 10 MiB is PlainOnly" kind="scenario" key="DOC-CLASSIFY-OPEN-S2">
+          <list ordered="false">
+            <item>**GIVEN** `total_bytes = PLAIN_THRESHOLD_BYTES + 1` and head `b"plain text\n"`</item>
+            <item>**WHEN** `classify_open` runs</item>
+            <item>**THEN** the result is `PlainOnly`</item>
+          </list>
+        </DOC-CLASSIFY-OPEN-S2>
+        <DOC-CLASSIFY-OPEN-S3 title="Above 100 MiB is TooLarge" kind="scenario" key="DOC-CLASSIFY-OPEN-S3">
+          <list ordered="false">
+            <item>**GIVEN** `total_bytes = HARD_LIMIT_BYTES + 1` and head `b"plain text\n"`</item>
+            <item>**WHEN** `classify_open` runs</item>
+            <item>**THEN** the result is `TooLarge { bytes: HARD_LIMIT_BYTES + 1 }`</item>
+          </list>
+        </DOC-CLASSIFY-OPEN-S3>
+        <DOC-CLASSIFY-OPEN-S4 title="NUL in the head is Binary" kind="scenario" key="DOC-CLASSIFY-OPEN-S4">
+          <list ordered="false">
+            <item>**GIVEN** `total_bytes = 64` and head `b"\x00ELF\x01\x02\x00\x00"`</item>
+            <item>**WHEN** `classify_open` runs</item>
+            <item>**THEN** the result is `Binary`</item>
+          </list>
+        </DOC-CLASSIFY-OPEN-S4>
+        <DOC-CLASSIFY-OPEN-S5 title="Probe and size boundaries" kind="scenario" key="DOC-CLASSIFY-OPEN-S5">
+          <list ordered="false">
+            <item>**GIVEN** a head of 8193 bytes `'a'` with a NUL at index 8192</item>
+            <item>**THEN** `classify_open(PLAIN_THRESHOLD_BYTES, head)` is `Full` and `classify_open(HARD_LIMIT_BYTES, head)` is `PlainOnly` (the NUL lies outside the 8192-byte probe)</item>
+            <item>**WHEN** index 8191 is also set to NUL</item>
+            <item>**THEN** `classify_open(HARD_LIMIT_BYTES, head)` is `Binary` and `classify_open(usize::MAX, head)` is `TooLarge { bytes: usize::MAX }`</item>
+          </list>
+        </DOC-CLASSIFY-OPEN-S5>
+      </DOC-CLASSIFY-OPEN>
+    </document-open-classes>
+    <document-encoding title="Encodings, line endings and the verbatim document">
+      <p><DOC-EOL-ENUM fact="true" status="impl/done">`Eol` (Clone, Copy, Debug, PartialEq, Eq) has the variants `Lf`, `CrLf` and `Mixed`; `label()` returns `"LF"`, `"CRLF"` and `"Mixed"`, which the editor status lines show (the widget status bar, the `SourceEditor` status line and the file-session chrome of PROP-107).</DOC-EOL-ENUM></p>
+      <p><DOC-ENCODING-INFO fact="true" status="impl/done">`EncodingInfo { encoding: &amp;'static encoding_rs::Encoding, has_bom: bool, roundtrip_lossy: bool }` (Clone, Copy, Debug, PartialEq, Eq) records the detected encoding, whether a BOM was present and whether re-encoding the decoded text would fail to reproduce the original bytes.</DOC-ENCODING-INFO></p>
+      <p><DOC-DECODE-DETECTION fact="true" status="impl/done">`decode_bytes(raw) -&gt; (String, EncodingInfo, Eol)` picks the encoding in this order: a BOM (the BOM is skipped and `has_bom = true`); valid UTF-8 (`UTF_8`, no BOM); otherwise the `chardetng` guess over at most the first 64 KiB, with ISO-2022-JP detection allowed, no TLD hint and UTF-8 allowed. It decodes the bytes after the BOM and records whether decoding had errors.</DOC-DECODE-DETECTION></p>
+      <p><DOC-ROUNDTRIP-CHECK fact="true" status="impl/done">`roundtrip_lossy` is set when re-encoding the decoded text with the detected encoding and EOL (`encode_text`) fails or differs from the raw bytes. A UTF-8 file without decode errors whose EOL is `Lf` or `Mixed` is never lossy.</DOC-ROUNDTRIP-CHECK></p>
+      <p><DOC-MARKDOWN-CODEC fact="true" status="impl/done">Markdown files opened in a `FileEditSession` go through the same `decode_bytes` / `encode_text` codec as source documents, so both editors follow the lossless-codec rules of this section. The session keeps the decoded `EncodingInfo` and `Eol` of the Markdown buffer and encodes with them on save; a path that does not exist yet decodes from empty input (UTF-8, no BOM, not lossy, `Eol::Lf`). What a Markdown open accepts, how a new Markdown file behaves and what a Markdown save keeps are [MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152), [MD-INV-153](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-153) and [MD-INV-154](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-154).</DOC-MARKDOWN-CODEC></p>
+      <p><DOC-MARKDOWN-TRAILING-EOL fact="true" status="impl/done">Before the Markdown editor gets the text, the session splits off the trailing line ending: `\r\n` when the EOL is `Mixed` and the text ends with it, else a final `\n`, else a final `\r`, else nothing. The body goes to the editor and the stripped string is appended again on save, which is how a Markdown save keeps the final newline ([MD-INV-154](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-154)).</DOC-MARKDOWN-TRAILING-EOL></p>
+      <DOC-EOL-DETECTION title="Line-ending detection" kind="req" key="DOC-EOL-DETECTION">
+        <p><DOC-EOL-DETECTION-RULE fact="true" status="impl/done">`decode_bytes` counts `\r\n` pairs, standalone `\n` and standalone `\r` in the decoded text. Any standalone `\r`, or both `\r\n` and standalone `\n`, gives `Eol::Mixed` and keeps the text verbatim, so mixed endings and lone CRs save losslessly. Otherwise any `\r\n` gives `Eol::CrLf` and the buffer is normalised from `\r\n` to `\n`. Otherwise the EOL is `Lf` and the text is kept as it is. There is no majority rule.</DOC-EOL-DETECTION-RULE></p>
+        <DOC-EOL-DETECTION-S1 title="UTF-8 BOM with CRLF" kind="scenario" key="DOC-EOL-DETECTION-S1">
+          <list ordered="false">
+            <item>**GIVEN** the bytes `EF BB BF` followed by `"hello\r\nworld\r\n"`</item>
+            <item>**WHEN** `decode_bytes` runs</item>
+            <item>**THEN** the text is `"hello\nworld\n"`, `has_bom` is true, the EOL is `CrLf`, and `encode_text(text, info, eol)` returns the identical input bytes</item>
+          </list>
+        </DOC-EOL-DETECTION-S1>
+        <DOC-EOL-DETECTION-S2 title="CRLF and LF together are Mixed" kind="scenario" key="DOC-EOL-DETECTION-S2">
+          <list ordered="false">
+            <item>**GIVEN** raw bytes `b"a\r\nb\nc\n"`</item>
+            <item>**WHEN** `decode_bytes` runs</item>
+            <item>**THEN** the EOL is `Mixed` with `label() == "Mixed"`, the info is not lossy, and `encode_text(text, info, eol)` equals the raw bytes</item>
+          </list>
+        </DOC-EOL-DETECTION-S2>
+        <DOC-EOL-DETECTION-S3 title="A lone CR is Mixed" kind="scenario" key="DOC-EOL-DETECTION-S3">
+          <list ordered="false">
+            <item>**GIVEN** raw bytes `b"a\rb\n"`</item>
+            <item>**WHEN** `decode_bytes` runs</item>
+            <item>**THEN** the EOL is `Mixed`, the info is not lossy, and encoding returns the same bytes</item>
+          </list>
+        </DOC-EOL-DETECTION-S3>
+      </DOC-EOL-DETECTION>
+      <DOC-ENCODE-TEXT title="Encoding text back to bytes" kind="req" key="DOC-ENCODE-TEXT">
+        <p><DOC-ENCODE-TEXT-RULE fact="true" status="impl/done">`encode_text(text, info, eol) -&gt; Result&lt;Vec&lt;u8&gt;, EncodeError&gt;` writes `Lf` and `Mixed` text verbatim and turns every `\n` into `\r\n` for `CrLf`. For UTF-16LE and UTF-16BE it emits U+FEFF first when `has_bom` and then UTF-16 code units in the original byte order, surrogate pairs included. Every other encoding is written in that encoding; a UTF-8 document with a BOM gets `EF BB BF` prepended. Unmappable output is an error, never a substitute (see the save rules).</DOC-ENCODE-TEXT-RULE></p>
+        <DOC-ENCODE-TEXT-S1 title="UTF-16 byte order and surrogate pairs" kind="scenario" key="DOC-ENCODE-TEXT-S1">
+          <list ordered="false">
+            <item>**GIVEN** UTF-16LE bytes `FF FE 41 00 3D D8 00 DE` and UTF-16BE bytes `FE FF 00 41 D8 3D DE 00`</item>
+            <item>**WHEN** each is classified, decoded and encoded again</item>
+            <item>**THEN** `classify_open` gives `Full` despite the NUL bytes, the decoded text is `"A😀"`, and `encode_text` reproduces each input byte for byte</item>
+          </list>
+        </DOC-ENCODE-TEXT-S1>
+      </DOC-ENCODE-TEXT>
+      <DOC-VERBATIM-DOCUMENT title="Verbatim document for decoded text" kind="req" key="DOC-VERBATIM-DOCUMENT">
+        <p><DOC-VERBATIM-DOCUMENT-RULE fact="true" status="impl/done">`TextDocument::from_verbatim_str(text, path, max_entries)` is for text the caller already decoded: it keeps the text exactly as given, without decoding or line-ending normalisation, records UTF-8 with no BOM and not lossy, takes `Mixed` as its EOL when the text contains any `\r` and `Lf` otherwise, treats that EOL as saved, keeps at most `max_entries` undo steps and starts at version 0. `MarkdownEditor::with_config` builds its document this way with the splice journal on, so every `\r` survives in the Markdown buffer; its undo depth is [MD-INV-088](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-088).</DOC-VERBATIM-DOCUMENT-RULE></p>
+        <DOC-VERBATIM-DOCUMENT-S1 title="Markdown keeps CR bytes" kind="scenario" key="DOC-VERBATIM-DOCUMENT-S1">
+          <list ordered="false">
+            <item>**GIVEN** Markdown editors built from `"a\r\nb\nc"`, `"a\rb"` and `"a\r\nb"`</item>
+            <item>**WHEN** their values are read, and the last editor is cloned</item>
+            <item>**THEN** the values are `"a\r\nb\nc"`, `"a\rb"` and `"a\r\nb"`, and the clone's value is also `"a\r\nb"`</item>
+          </list>
+        </DOC-VERBATIM-DOCUMENT-S1>
+      </DOC-VERBATIM-DOCUMENT>
+    </document-encoding>
+    <document-save title="Lossless save and refusals">
+      <p><DOC-ENCODE-ERROR fact="true" status="impl/done">`EncodeError` (Clone, Debug, PartialEq, Eq) has the variants `Unrepresentable { ch: char, line: usize, encoding: &amp;'static str }` and `LossyRoundtrip { encoding: &amp;'static str }` and implements `Display` and `std::error::Error`. Its English `Display` texts are `Cannot encode {ch:?} on line {line} in {encoding}` and `Read-only: saving as {encoding} would change the original bytes`; the session shows these in English and the Russian texts `Символ {ch:?} в строке {line} нельзя записать в кодировке {encoding}` and `Только чтение: сохранение в {encoding} изменит исходные байты`.</DOC-ENCODE-ERROR></p>
+      <p><DOC-TO-BYTES fact="true" status="impl/done">`TextDocument::roundtrip_lossy()` reports the decode verdict. `to_bytes() -&gt; Result&lt;Vec&lt;u8&gt;, EncodeError&gt;` returns `Err(LossyRoundtrip { encoding })` at once for a lossy document, edited or not, so the original bytes on disk can never be silently corrupted; otherwise it encodes the document text with the document's encoding and EOL through `encode_text`.</DOC-TO-BYTES></p>
+      <p><DOC-DIRTY-AND-SAVED-MARK fact="true" status="impl/done">`mark_saved()` records the current EOL as the saved one and marks the current undo position as saved. `dirty()` is true when the undo position is not at its saved mark or the EOL differs from the saved one (an EOL change is the one modification that is not on the undo stack), and `TextDocument::is_at_saved()` is `!dirty()`. `undo_len()` and `redo_len()` count the steps that can be undone and redone.</DOC-DIRTY-AND-SAVED-MARK></p>
+      <p><DOC-SAVE-SEQUENCE fact="true" status="impl/done">A file-session save refuses with `Read-only` while the review view shows the original (PROP-108) and with `Worktree operation in progress; save refused` while a worktree operation runs. It then encodes the buffer, so an encoding error stops the save before any temporary file exists, writes the bytes to a temporary file in the same directory, flushes and syncs it. For an existing file it runs the pre-save external check: unchanged content continues; a change under a clean buffer reloads it and refuses with `Reloaded external change` / `Файл обновлён снаружи`; a change under a dirty buffer is a conflict and refuses with `File changed externally; save refused` / `Файл изменён снаружи; сохранение отменено`; an unreadable file refuses with `Cannot reload file: {err}` / `Не удалось перечитать файл: {err}`. It then compares the stamp (size and modification time of the regular file) with the one recorded at open, reload or the last save; a difference refuses with `File changed externally; save refused` (English only). Only then does the temporary file take the existing permissions and atomically replace the file; a new file is persisted without overwriting anything that appeared meanwhile. On success the session records the saved bytes and the new stamp, marks the editor saved, shows `Saved` / `Сохранено` and refreshes the Files panels; on failure it shows the error as the editor notice.</DOC-SAVE-SEQUENCE></p>
+      <DOC-LOSSLESS-SAVE title="Unchanged files save byte for byte" kind="req" key="DOC-LOSSLESS-SAVE">
+        <p><DOC-LOSSLESS-SAVE-RULE fact="true" status="impl/done">Both editors, Source and Markdown, save an unchanged file byte for byte: mixed line endings are kept verbatim and encoded verbatim, and a standalone `\r` forces `Mixed` and survives the save. The status line shows `Mixed` for such a file.</DOC-LOSSLESS-SAVE-RULE></p>
+        <DOC-LOSSLESS-SAVE-S1 title="Mixed CRLF and LF survive F2" kind="scenario" key="DOC-LOSSLESS-SAVE-S1">
+          <list ordered="false">
+            <item>**GIVEN** for each extension `rs` and `md` a file `mixed.&lt;ext&gt;` with the bytes `a\r\nb\nc\n`</item>
+            <item>**WHEN** it is opened with `open_editor(Origin::Files, path, None)` and `F2` is pressed with no edits</item>
+            <item>**THEN** the editor is open and the disk bytes are exactly `a\r\nb\nc\n`</item>
+          </list>
+        </DOC-LOSSLESS-SAVE-S1>
+        <DOC-LOSSLESS-SAVE-S2 title="A lone CR survives F2" kind="scenario" key="DOC-LOSSLESS-SAVE-S2">
+          <list ordered="false">
+            <item>**GIVEN** for each extension `rs` and `md` a file `cr.&lt;ext&gt;` with the bytes `a\rb\n`</item>
+            <item>**WHEN** it is opened and `F2` is pressed</item>
+            <item>**THEN** the editor is open and the disk bytes are exactly `a\rb\n`</item>
+          </list>
+        </DOC-LOSSLESS-SAVE-S2>
+      </DOC-LOSSLESS-SAVE>
+      <DOC-UNREPRESENTABLE-REFUSAL title="Unrepresentable characters refuse the save" kind="req" key="DOC-UNREPRESENTABLE-REFUSAL">
+        <p><DOC-UNREPRESENTABLE-REFUSAL-RULE fact="true" status="impl/done">When the target encoding cannot map the text, `encode_text` encodes character by character to find the first unrepresentable character and returns `Err(Unrepresentable { ch, line, encoding })` with the encoding's name and the 1-based line, where a `\n` and a standalone `\r` each start a new line and `\r\n` counts once. It never writes an HTML numeric entity such as `&amp;#8594;`. If no single character fails (a stateful encoder rejecting only a sequence) it fails closed with `LossyRoundtrip`. In both editors the save is refused, the session notice names the character and its line, and the bytes on disk stay untouched because encoding happens before any temporary file is written.</DOC-UNREPRESENTABLE-REFUSAL-RULE></p>
+        <DOC-UNREPRESENTABLE-REFUSAL-S1 title="Arrow in windows-1251" kind="scenario" key="DOC-UNREPRESENTABLE-REFUSAL-S1">
+          <list ordered="false">
+            <item>**GIVEN** `EncodingInfo { encoding: WINDOWS_1251, has_bom: false, roundtrip_lossy: false }`</item>
+            <item>**WHEN** `encode_text("Привет\nмир→\n", info, Eol::Lf)` runs</item>
+            <item>**THEN** it returns `Err(EncodeError::Unrepresentable { ch: '→', line: 2, encoding: "windows-1251" })`</item>
+          </list>
+        </DOC-UNREPRESENTABLE-REFUSAL-S1>
+        <DOC-UNREPRESENTABLE-REFUSAL-S2 title="Typed arrow refuses F2 in both editors" kind="scenario" key="DOC-UNREPRESENTABLE-REFUSAL-S2">
+          <list ordered="false">
+            <item>**GIVEN** for each extension `rs` and `md` a file `cp1251.&lt;ext&gt;` holding the windows-1251 encoding of `Привет, мир! Проверка кодировки Windows-1251 в текстовом редакторе.\nВторая строка текста на русском языке для точного определения.\n` (which encodes without error)</item>
+            <item>**WHEN** the file is opened, `→` is typed at the start and `F2` is pressed</item>
+            <item>**THEN** the session notice contains `→` and `line 1` (EN `Cannot encode '→' on line 1 in windows-1251`) and the disk bytes still equal the original windows-1251 bytes, with no `&amp;#8594;` written</item>
+          </list>
+        </DOC-UNREPRESENTABLE-REFUSAL-S2>
+      </DOC-UNREPRESENTABLE-REFUSAL>
+      <DOC-LOSSY-READ-ONLY title="Lossy round trips open read-only" kind="req" key="DOC-LOSSY-READ-ONLY">
+        <p><DOC-LOSSY-READ-ONLY-RULE fact="true" status="impl/done">Bytes whose decode and re-encode would differ (`roundtrip_lossy`) open read-only in both editors with the notice `Read-only: saving as {encoding} would change the original bytes` / `Только чтение: сохранение в {encoding} изменит исходные байты`. Source creates its `TextEditorWidget` with `EditPolicy::ReadOnly` and also refuses search-bar replacement; Markdown opens locked in Reading mode ([MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152)). Typing does not dirty the buffer. Save is refused with `LossyRoundtrip` (`to_bytes` for Source, the session encoder for Markdown) and the disk bytes stay untouched. A reload from disk that would decode lossily is refused with `Lossy decoding` / `Декодирование с потерями`.</DOC-LOSSY-READ-ONLY-RULE></p>
+        <DOC-LOSSY-READ-ONLY-S1 title="Invalid UTF-8 after a BOM" kind="scenario" key="DOC-LOSSY-READ-ONLY-S1">
+          <list ordered="false">
+            <item>**GIVEN** raw bytes `b"\xef\xbb\xbfhello\xffworld\n"`</item>
+            <item>**WHEN** `decode_bytes` runs</item>
+            <item>**THEN** `roundtrip_lossy` is true</item>
+            <item>**WHEN** `TextDocument::from_bytes(raw, None)` is built</item>
+            <item>**THEN** `roundtrip_lossy()` is true and `to_bytes()` matches `Err(LossyRoundtrip { .. })`</item>
+            <item>**WHEN** `TextEditorWidget::new(doc).execute(InsertChar('x'))` runs</item>
+            <item>**THEN** it returns `EditorAction::None`</item>
+          </list>
+        </DOC-LOSSY-READ-ONLY-S1>
+        <DOC-LOSSY-READ-ONLY-S2 title="Lossy file stays clean and unsaved in both editors" kind="scenario" key="DOC-LOSSY-READ-ONLY-S2">
+          <list ordered="false">
+            <item>**GIVEN** for each extension `rs` and `md` a file `lossy.&lt;ext&gt;` with the bytes `\xef\xbb\xbfhello\xffworld\n` (UTF-8 BOM and an invalid byte)</item>
+            <item>**WHEN** it is opened</item>
+            <item>**THEN** the session notice is not empty</item>
+            <item>**WHEN** `x` is typed</item>
+            <item>**THEN** the file is not dirty</item>
+            <item>**WHEN** `F2` is pressed</item>
+            <item>**THEN** the disk bytes are unchanged</item>
+          </list>
+        </DOC-LOSSY-READ-ONLY-S2>
+      </DOC-LOSSY-READ-ONLY>
+    </document-save>
+    <document-selection-undo title="Selections and undo">
+      <p><DOC-SELECTION fact="true" status="impl/done">`Selection { anchor: usize, head: usize }` (Clone, Copy, Debug, PartialEq, Eq) offers `point(pos)`, `start()` (the minimum), `end()` (the maximum), `range()` (`start..end`), `is_empty()` (`anchor == head`) and `len()` (the absolute difference).</DOC-SELECTION></p>
+      <p><DOC-SINGLE-CARET-EDITING fact="true" status="impl/done">`SelectionSet` is multi-cursor groundwork: the widget edits through the primary selection and every edit leaves a single caret, so in production the set holds one selection.</DOC-SINGLE-CARET-EDITING></p>
+      <p><DOC-UNDO-PER-COMMAND fact="true" status="impl/done">Every widget editing command pushes exactly one undo entry, with no grouping or coalescing of consecutive characters. Before an undo or redo the widget checks the edit policy against the extents of its last 1,000 edits; history it did not record replays only under `EditPolicy::Editable`.</DOC-UNDO-PER-COMMAND></p>
+      <p><DOC-UNDO-GROUPING fact="true" status="spec/plan">Undo transactions that group consecutive characters and word deletions into one undo step are accepted and not built (owner decision, CONTRACT).</DOC-UNDO-GROUPING></p>
+      <DOC-UNDO-STACK title="Bounded undo stack" kind="req" key="DOC-UNDO-STACK">
+        <p><DOC-UNDO-STACK-RULE fact="true" status="impl/done">The document's undo history is bounded: 1,000 steps by default, or the depth given at construction. A new edit discards the redo branch, and a saved state that lay on that branch is forgotten, so the document stays dirty until it is saved again. An edit beyond the cap evicts the oldest step and the saved state moves down with it. With depth 0 a document is dirty after any edit.</DOC-UNDO-STACK-RULE></p>
+        <DOC-UNDO-STACK-S3 title="Document undo limit" kind="scenario" key="DOC-UNDO-STACK-S3">
+          <list ordered="false">
+            <item>**GIVEN** `TextDocument::with_undo_limit("one\ntwo\n", None, 2)`</item>
+            <item>**THEN** `is_at_saved()` is true and `undo_len() == 0`</item>
+            <item>**WHEN** three edits insert `"a"` at 0, `"b"` at 1 and `"c"` at 2</item>
+            <item>**THEN** `undo_len() == 2` (the limit dropped the oldest) and `is_at_saved()` is false</item>
+            <item>**WHEN** `undo()` runs</item>
+            <item>**THEN** `undo_len() == 1` and `redo_len() == 1`</item>
+          </list>
+        </DOC-UNDO-STACK-S3>
+      </DOC-UNDO-STACK>
+      <DOC-EDIT-UNDO-REDO title="Document undo and redo" kind="req" key="DOC-EDIT-UNDO-REDO">
+        <p><DOC-EDIT-UNDO-REDO-RULE fact="true" status="impl/done">`undo() -&gt; Option&lt;(EditDelta, SelectionSet)&gt;` reverts the last entry and returns its delta with the entry's `before` selections; `redo()` re-applies the next entry and returns its delta with the entry's `after` selections. Neither pushes an entry or discards the redo branch; both bump the version and are journalled like a fresh edit.</DOC-EDIT-UNDO-REDO-RULE></p>
+        <DOC-EDIT-UNDO-REDO-S1 title="Edit, undo and redo a CRLF document" kind="scenario" key="DOC-EDIT-UNDO-REDO-S1">
+          <list ordered="false">
+            <item>**GIVEN** `TextDocument::from_bytes(b"alpha\r\nbeta\r\n", Some("demo.txt"))` and its initial digest</item>
+            <item>**THEN** the EOL is `CrLf` and the document is not dirty</item>
+            <item>**WHEN** `replace_range(6..10, "GAMMA!", point(6), point(12), "type")` runs</item>
+            <item>**THEN** `delta.start_line == 1`, `line_text(1) == "GAMMA!"`, the document is dirty and its digest differs from the initial one</item>
+            <item>**WHEN** `undo()` runs</item>
+            <item>**THEN** the undo delta has `start_line == 1`, the restored selection is `point(6)`, `line_text(1) == "beta"` and the digest equals the initial one</item>
+            <item>**WHEN** `redo()` runs</item>
+            <item>**THEN** the selection is `point(12)`, `line_text(1) == "GAMMA!"` and `to_bytes()` is `b"alpha\r\nGAMMA!\r\n"` (CRLF restored on save)</item>
+          </list>
+        </DOC-EDIT-UNDO-REDO-S1>
+      </DOC-EDIT-UNDO-REDO>
+    </document-selection-undo>
+  </document>
+</spec>

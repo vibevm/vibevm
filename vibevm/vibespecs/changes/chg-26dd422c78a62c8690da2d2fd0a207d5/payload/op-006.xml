@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <source title="5. Source editor and file sessions">
+    <p><SRC-SCOPE fact="true" status="impl/done">This section covers `SourceEditor`, the built-in editor for text files other than Markdown, which embeds `TextEditorWidget`, and `FileEditSession`, which hosts one `SourceEditor` or one `MarkdownEditor` for a file opened from Files or from the embedded Files panel of Worktrees. Section 6 covers movement between locations. Keys resolve through the action registry of PROP-102; syntax highlighting and the language picker are PROP-100's; local history storage is PROP-101's; the shared Modal, the HintBar, Editor Zen and workspace full screen are PROP-104's; the Word-style editor chrome and ribbon are PROP-107's; live Git changes, anchors and external-change reload are PROP-108's.</SRC-SCOPE></p>
+    <p><SRC-HOSTED-CHROME fact="true" status="impl/done">`FileEditSession` is the only production host of `SourceEditor`. There the editor chrome of PROP-107 paints the ribbon, the status bar and the key bar and takes F9, and `SourceEditor` paints only its Find or Go-to bar, on the last row of its pane directly above that status bar; in Editor Zen it also paints only that bar. The title row, status line, KeyBar and Actions menu specified in this section are what `SourceEditor` paints when it renders on its own, as in component tests and latency rows.</SRC-HOSTED-CHROME></p>
+    <source-session title="File sessions, F4 and saving">
+      <p><SRC-SESSION-MODEL fact="true" status="impl/done">`FileEditSession` hosts one editor — `MarkdownEditor` or `SourceEditor` — for one file and remembers whether it was opened from Files or from the embedded Files panel. It loads and saves the file, tracks dirtiness, confirms closing a dirty buffer with Cancel focused and keeps the file's encoding and line endings (text storage and file fidelity section); language detection is PROP-100's and external-change detection by the disk stamp (size and modification time) plus the SHA-256 of the bytes last loaded or saved is PROP-108's (GIE-RELOAD-TRIGGERS) (architect decision, PASS-1 D5).</SRC-SESSION-MODEL></p>
+      <p><SRC-WORKSPACE-STATE fact="true" status="impl/done">The workspace reads the editor preferences with `read_editor_prefs` at start-up and keeps at most one open file session, the two location stacks of section 6 and one `HistorySink`, shared with the Files panel and the embedded Files panel. The sink defaults to `NoopHistorySink`, and the running application installs `LocalHistorySink` at launch (PROP-101).</SRC-WORKSPACE-STATE></p>
+      <p><SRC-PREFS-APPLY fact="true" status="impl/done">`apply_editor_prefs(prefs)` stores the preferences and applies them to the open session at once. Saving the Settings screen reloads and resolves the preference layers and calls `apply_editor_prefs(read_editor_prefs(..))`. `SourceEditor::apply_prefs` maps the minimap style (`Braille`, `HalfBlock`, `Overview`, `Off`), width (`Normal`, `Narrow`, `Wide`), visibility and page preferences onto the widget.</SRC-PREFS-APPLY></p>
+      <p><SRC-PREFER-EXTERNAL fact="true" status="impl/done">The setting `vibe.editor.prefer-external` (boolean, default `false`, label "Prefer external editor" / "Внешний редактор по умолчанию") on the Settings page `vibe.prefs.appearance.editor` ("Code editor") sends F4 to the external editor. By default F4 opens the built-in editor on any text file (owner decision, CONTRACT).</SRC-PREFER-EXTERNAL></p>
+      <p><SRC-EXTERNAL-ACTION fact="true" status="spec/plan">An "Open in external editor" action in the editor's own menu was accepted but is not built: neither the Actions menu nor the ribbon offers it. Today the external editor is reached only through `vibe.editor.prefer-external` and, for Markdown, the Files toggle of SRC-F4-RULE (owner decision, CONTRACT; architect decision, PASS-1 D5).</SRC-EXTERNAL-ACTION></p>
+      <p><SRC-EDITOR-STATE fact="true" status="impl/done">`SourceEditor` wraps `TextEditorWidget` and shows at most one overlay at a time: the Actions menu, the language picker, the Find bar or the Go-to bar.</SRC-EDITOR-STATE></p>
+      <p><SRC-CONSTRUCTOR fact="true" status="impl/done">`SourceEditor::from_document(doc, title, lang, prefs, plain_only)` turns on the widget's surface fill, painted caret and cursor-line highlight, sets the widget chrome to line numbers on, right slot on and the widget's own status bar off, and switches the clipboard to OSC 52 when `SSH_CONNECTION` is set. `from_text(text, title, lang, prefs, plain_only)` exists for tests and latency rows only.</SRC-CONSTRUCTOR></p>
+      <p><SRC-EDITOR-API fact="true" status="impl/done">`SourceEditor` exposes `position`, `restore_position` (section 6), `is_dirty`, `mark_saved`, `document`, `to_bytes() -&gt; Result&lt;Vec&lt;u8&gt;, EncodeError&gt;`, `minimap_style`, `minimap_visible`, `apply_prefs(prefs)`, `take_osc52_sequence`, `set_lang(lang)`, `take_nav_checkpoint()` and `revision()`, which is the document version.</SRC-EDITOR-API></p>
+      <p><SRC-OUTCOME fact="true" status="impl/done">`SourceEditorOutcome` has exactly `Keep`, `Save`, `ToggleZen`, `PromptDiscard`, `Cancel`, `NavigateBack`, `NavigateForward` and `NavigateLastEdit`. A file session treats MarkdownEditor's outcomes alike: `Accept(_)` saves, a Zen request toggles Editor Zen, and `Cancel`, `PromptDiscard`, `NavigateBack`, `NavigateForward`, `NavigateLastEdit` and `Keep` act as their namesakes.</SRC-OUTCOME></p>
+      <p><SRC-WIDGET-ACTIONS fact="true" status="impl/done">Widget actions map as follows: `SaveRequested` → `Save`; `CloseRequested` → `PromptDiscard` when dirty, else `Cancel`; `FindRequested` → the Find bar without a replace field; `ReplaceRequested` → the Find bar with an empty replace field; `GotoLineRequested` → an empty Go-to bar; `ToggleMinimapRequested` → flips minimap visibility; `LastEditLocationRequested` → `NavigateLastEdit`; `Osc52(seq)` stores the sequence and returns `Keep`, and the session writes it to the terminal once the input is handled.</SRC-WIDGET-ACTIONS></p>
+      <p><SRC-PASTE fact="true" status="impl/done">Pasted text is cleaned with `clipboard::sanitize_paste` first. With the Find bar open it goes to the focused field — into the query it re-runs the live search, into the replace field it does not; with the Go-to bar open only ASCII digits are kept; with the Actions menu or the language picker open it is dropped; otherwise each character is inserted through the widget, which applies the document's `EditPolicy`.</SRC-PASTE></p>
+      <p><SRC-PLAIN-ONLY fact="true" status="impl/done">A source file larger than 10 MiB (10 × 1,048,576 bytes), up to the 100 MiB limit, opens in plain-only mode (`OpenClass::PlainOnly`): the title row carries `[PLAIN &gt;10 MiB] `, the minimap stays hidden, highlighting stays off (PROP-100 SYNTAX-LARGE-FILE) and the Find bar counts matches by presence only. Files up to 10 MiB open as `OpenClass::Full`. Both are decoded with `TextDocument::from_bytes`.</SRC-PLAIN-ONLY></p>
+      <p><SRC-OPEN-SUCCESS fact="true" status="impl/done">After a successful open the session records `Opened` with the raw bytes in the history sink (PROP-101), builds its editor shell, applies the requested position with `restore_position` and, for a lossy file, shows the read-only notice of SRC-LOSSY-READ-ONLY.</SRC-OPEN-SUCCESS></p>
+      <p><SRC-LOSSY-READ-ONLY fact="true" status="impl/done">A file whose bytes would not survive a decode and re-encode round trip opens read-only and shows "Read-only: saving as {encoding} would change the original bytes" / "Только чтение: сохранение в {encoding} изменит исходные байты". In `SourceEditor` typing leaves the document clean and `SourceEditor::replace` refuses to change it; the Markdown lock is [MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152).</SRC-LOSSY-READ-ONLY></p>
+      <p><SRC-LOSSY-SAVE fact="true" status="impl/done">Saving a lossy file — even an explicit F2 on the untouched buffer — fails with that localised notice before any temporary file is written, so the bytes on disk stay as they were; Markdown sessions refuse through the same lossy flag. A character that the file's encoding cannot represent fails the same way with "Cannot encode {ch:?} on line {line} in {encoding}" / "Символ {ch:?} в строке {line} нельзя записать в кодировке {encoding}".</SRC-LOSSY-SAVE></p>
+      <p><SRC-DIRTY fact="true" status="impl/done">`SourceEditor` is dirty while the undo cursor is away from the saved point or the line-ending style differs from the saved one, so undoing back to the saved point makes the buffer clean again; `mark_saved` moves the saved point after a successful save. MarkdownEditor's dirty flag is [MD-INV-160](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-160). Closing a dirty buffer always asks first (SRC-CLOSE-PROMPT).</SRC-DIRTY></p>
+      <p><SRC-SAVE fact="true" status="impl/done">Save writes atomically: the session encodes the buffer, writes the bytes to a temporary file in the file's directory, flushes it and syncs it to disk, runs the pre-save external-change check of PROP-108, re-checks the size and modification-time stamp, copies the original permissions and renames the temporary file over the target. A file that does not exist yet is created without overwriting a file that appeared there in the meantime. Afterwards the session records `Saved` with the bytes (PROP-101), stores the new SHA-256 and stamp, marks the editor saved, reloads live Git changes, refreshes both Files panels and shows "Saved" / "Сохранено".</SRC-SAVE></p>
+      <p><SRC-SAVE-REFUSALS fact="true" status="impl/done">A refused save leaves the target file untouched and shows its reason as the notice: "Read-only" in the Original review view (PROP-108); "Worktree operation in progress; save refused" while a worktree job runs; an encoding error (SRC-LOSSY-SAVE); "Cannot reload file: {err}" / "Не удалось перечитать файл: {err}" when the pre-save check cannot read the disk; "Reloaded external change" / "Файл обновлён снаружи" when that check reloaded a clean buffer from disk; "File changed externally; save refused" / "Файл изменён снаружи; сохранение отменено" on a conflict. When only the final stamp check sees the change, the notice is the English text and a conflict event goes to the history sink.</SRC-SAVE-REFUSALS></p>
+      <p><SRC-NO-IO fact="true" status="impl/done">`SourceEditor::render` performs no file-system I/O. The only disk access on the session's draw path is the external-change poll of PROP-108, which runs at most once every 2 s and reads the file only when its stamp changed.</SRC-NO-IO></p>
+      <p><SRC-LANG-SYNC fact="true" status="impl/done">A change of the UI language applies to an open source editor on the next frame.</SRC-LANG-SYNC></p>
+      <SRC-F4 title="F4 opens the built-in or the external editor" kind="req" key="SRC-F4">
+        <p><SRC-F4-FILES-DEFAULTS fact="true" status="impl/done">Files initially focuses the left pane, sorts by name ascending and skips the synthetic parent for the initial selection. Down advances one row; F4 opens the selected file without moving the Files cursor.</SRC-F4-FILES-DEFAULTS></p>
+        <p><SRC-F4-RULE fact="true" status="impl/done">F4 on a Files row (the `RunExternalEditor` action, despite its name) and the edit action `EditFile(path, line)` call `open_editor`, which calls `open_at(origin, path, pos)`. When `vibe.editor.prefer-external` is on, or the path is a Markdown file that the Files widget's own external-Markdown toggle sends out ([MD-INV-147](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-147), [MD-INV-151](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-151); off by default), `open_at` hands the file to the external editor as a foreground request, `EditorAt(path, line + 1)` when a position is given and `Editor(path)` otherwise, and the app returns `Quit` to run it. Otherwise it opens the built-in editor and returns `Changed`: `.md` / `.markdown` (any case) in MarkdownEditor, every other file in `SourceEditor`.</SRC-F4-RULE></p>
+        <p><SRC-F4-RULE-2 fact="true" status="impl/done">While a worktree job runs, F4 and the other file operations are refused with "Worktree operation in progress; Files operation refused" in the Files status.</SRC-F4-RULE-2></p>
+        <SRC-F4-S1 title="Open at a saved position" kind="scenario" key="SRC-F4-S1">
+          <list ordered="false">
+            <item>**GIVEN** `demo.rs` = `"fn main() {}\nlet x = 1;\n"` and preferences Braille / Normal / visible / `prefer_external = false`</item>
+            <item>**WHEN** `open_at(Files, demo.rs, Some({line 1, col 4, scroll_top 0, view_mode 0}))`</item>
+            <item>**THEN** an editor is open on `demo.rs` with minimap style `Braille` and minimap visible `true`</item>
+          </list>
+        </SRC-F4-S1>
+        <SRC-F4-S2 title="F4 follows prefer-external" kind="scenario" key="SRC-F4-S2">
+          <list ordered="false">
+            <item>**GIVEN** `test.txt` = `"data"` selected on the Files screen</item>
+            <item>**WHEN** `F4` with `prefer_external = false`</item>
+            <item>**THEN** `Control::Changed`, an editor is open and its minimap style is `Some`</item>
+            <item>**WHEN** `Esc`, then `prefer_external = true`, then `F4`</item>
+            <item>**THEN** `Control::Quit`, the active screen is Files and the foreground request is `ForegroundRequest::Editor(test.txt)`</item>
+          </list>
+        </SRC-F4-S2>
+        <SRC-F4-S3 title="Embedded Files hands off to the external editor" kind="scenario" key="SRC-F4-S3">
+          <list ordered="false">
+            <item>**GIVEN** the embedded Files panel focused on an entry `file`, with `prefer_external = true` set explicitly by the test while the default open policy stays built-in</item>
+            <item>**WHEN** `F4`</item>
+            <item>**THEN** `Control::Quit`, the foreground request is `Editor(path)` and the active screen is Worktrees</item>
+          </list>
+        </SRC-F4-S3>
+      </SRC-F4>
+      <SRC-OPEN-REFUSALS title="Open refusals" kind="req" key="SRC-OPEN-REFUSALS">
+        <p><SRC-OPEN-REFUSALS-RULE fact="true" status="impl/done">Opening reads the file once. Its parent must be a real directory, else "Expected a real parent directory"; it must be a regular file, else "Expected a regular file, not a link or directory"; its size, read from the stamp, may be at most 2 MiB for MarkdownEditor, else "File exceeds editor size limit", and at most 100 MiB for `SourceEditor`, else "File exceeds editor size limit" (see `DOC-TOO-LARGE-VIEWER-HINT`); and its stamp must not change during the read, else "File changed while opening" or "File changed while reading". A missing Markdown path is [MD-INV-153](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-153). A refusal goes to the status line of the Files widget the request came from and, when another session is open, into that session's notice too; `open_at` still returns `Changed`.</SRC-OPEN-REFUSALS-RULE></p>
+        <p><SRC-OPEN-REFUSALS-RULE-2 fact="true" status="impl/done">A source file is classified by `encoding::classify_open(size, first 8192 bytes)`. `OpenClass::Binary` — a NUL byte in that head, unless the file starts with a UTF-16 byte-order mark — refuses the built-in editor with "Binary file — open with F3 Viewer". MarkdownEditor's binary rule is [MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152).</SRC-OPEN-REFUSALS-RULE-2></p>
+        <SRC-OPEN-REFUSALS-S1 title="Binary file refused" kind="scenario" key="SRC-OPEN-REFUSALS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `bin.dat` = `b"\x00ELF\x01\x02\x00\x00"` and `prefer_external = false`</item>
+            <item>**WHEN** `open_at(Files, bin.dat, None)`</item>
+            <item>**THEN** no editor is open and the Files status, lowercased, contains `binary`</item>
+          </list>
+        </SRC-OPEN-REFUSALS-S1>
+      </SRC-OPEN-REFUSALS>
+      <SRC-CLOSE-PROMPT title="Close confirmation" kind="req" key="SRC-CLOSE-PROMPT">
+        <p><SRC-CLOSE-PROMPT-RULE fact="true" status="impl/done">The close keys return `Cancel` for a clean buffer and `PromptDiscard` for a dirty one. `PromptDiscard` opens the "Save changes?" prompt with Cancel (index 2) focused, in both editors. Choice 0 saves and closes when the save succeeds; a failed save keeps the editor open with its notice. Choice 1 closes without saving. Choice 2 dismisses the prompt and editing continues. A closing session records its return point (section 6), and the app returns to Files, to Worktrees for the embedded panel, or to the previous Log frame when the editor was opened from Log.</SRC-CLOSE-PROMPT-RULE></p>
+        <p><SRC-CLOSE-PROMPT-RULE-2 fact="true" status="impl/done">The prompt is the shared system Modal of kind `Confirm` (PROP-104 UI-MODAL), sized to content and at most 80 columns wide. Title "Save changes?" / "Сохранить изменения?"; body "Save changes to {name}?" / "Сохранить изменения в {name}?" with the file name, or `file` when the path has none; buttons `[ Save ]`, `[ Discard ]`, `[ Cancel ]` / `[ Сохранить ]`, `[ Не сохранять ]`, `[ Отмена ]`, centred with equal gaps of `MODAL_BUTTON_GAP` = 4 cells, narrowed to 2 and then 1 only when the row is too short; a hint bar with `Left/Right` choose, `Enter` confirm, `Esc` cancel / `Влево/вправо` выбор, `Enter` подтвердить, `Esc` отмена. Only on T0 does the focused button carry a `&gt; ` prefix; on T1–T3 the active-selection style marks it (designer decision, WAVE-6-FOR-DESIGNER C3).</SRC-CLOSE-PROMPT-RULE-2></p>
+        <p><SRC-CLOSE-PROMPT-RULE-3 fact="true" status="impl/done">Prompt keys: `Left` or `BackTab` focuses the previous button and `Right` or `Tab` the next, wrapping over the three; `Enter` chooses the focused button; `s` chooses Save, `d` Discard, and `Esc` or `c` Cancel; a left click on a button chooses it, hit-tested against the exact rectangle of every button as last drawn. Key releases are ignored.</SRC-CLOSE-PROMPT-RULE-3></p>
+        <p><SRC-CLOSE-PROMPT-RULE-4 fact="true" status="impl/done">The close prompt is drawn only when no external-change dialog, go-to picker or review popup of PROP-108 is showing.</SRC-CLOSE-PROMPT-RULE-4></p>
+        <SRC-CLOSE-PROMPT-S1 title="Russian prompt with equal gaps" kind="scenario" key="SRC-CLOSE-PROMPT-S1">
+          <list ordered="false">
+            <item>**GIVEN** a file session on the dirty `one.rs`, `lang = Ru`, T3, with the ribbon opened by `F9`</item>
+            <item>**WHEN** `Esc`, then `Esc` again</item>
+            <item>**THEN** no prompt is open after either press: the ribbon's Esc ladder (PROP-107) takes both</item>
+            <item>**WHEN** `Esc` and a draw at 100×24</item>
+            <item>**THEN** the screen contains `Сохранить изменения?`, `one.rs`, `[ Сохранить ]`, `[ Не сохранять ]` and `[ Отмена ]`, and does not contain `&gt; [ Отмена ]`</item>
+            <item>**THEN** the gaps g01 = btn1.x − btn0.right and g12 = btn2.x − btn1.right satisfy g01 ≥ 2 and g01 == g12</item>
+          </list>
+        </SRC-CLOSE-PROMPT-S1>
+      </SRC-CLOSE-PROMPT>
+    </source-session>
+    <source-chrome title="Source editor chrome">
+      <p><SRC-CHROME-LAYOUT fact="true" status="impl/done">Rendered on its own, `SourceEditor` stacks from top to bottom, each full width: a one-row title row, the `TextEditorWidget` body with its minimap matched to the area width and tier, the optional one-row Find or Go-to bar, a one-row status line and a one-row KeyBar (designer review, WAVE-5-FOR-DESIGNER §2.2).</SRC-CHROME-LAYOUT></p>
+      <p><SRC-CHROME-TITLE fact="true" status="impl/done">The title row uses the panel style across the full width and reads `* ` when the buffer is dirty, then `[PLAIN &gt;10 MiB] ` in plain-only mode, then the path. When the path does not fit in the width left after the markers it is cut from the left on grapheme boundaries behind `…` (`...` on T0), so the file name at its end stays visible even at 80×24; a path that fits, such as `src/main.rs`, is shown whole (designer finding, WAVE-5-FOR-DESIGNER §2.2, WAVE-6-FOR-DESIGNER C1).</SRC-CHROME-TITLE></p>
+      <p><SRC-CHROME-STATUS fact="true" status="impl/done">The status line uses the panel style and reads `{language} {sep} {encoding} {sep} {eol} {sep} {N} {unit} {sep} {location}`, without the path: the syntax-language label of PROP-100, the encoding name such as `UTF-8`, the line-ending label (`LF`, `CRLF` or the mixed label), the line count with its unit, and the 1-based caret location. `sep` is `·` on T1–T3 and `|` on T0. The unit is `line` / `lines` in EN; in RU it is `строк` when n mod 100 is 11–14, else `строка` when n mod 10 is 1, `строки` when n mod 10 is 2–4 and `строк` otherwise. The location is `Ln X, Col Y` / `Стр. X, Кол. Y`. The whole line is cut from the left like the title, so the location stays visible at 80×24 (designer decision, WAVE-6-FOR-DESIGNER C1).</SRC-CHROME-STATUS></p>
+      <p><SRC-CHROME-KEYBAR fact="true" status="impl/done">The KeyBar is the system `McKeyBar` (PROP-104 UI-HINTS) with four slots: `F2` Save / Сохранить (compact Сохр.), `F7` Find / Поиск, `F9` Menu / Меню and `F10` Close / Закрыть. A close caption that resolves to `Esc` is left blank. Every painted slot is a click target that sends its key — `F2`, `F7`, `F9` or `F10` — to the editor.</SRC-CHROME-KEYBAR></p>
+      <p><SRC-KEY-LABEL-HOOK fact="true" status="impl/done">SourceEditor shows fixed default shortcut captions in its KeyBar and Actions menu. Rebinding an action does not change either caption.</SRC-KEY-LABEL-HOOK></p>
+      <p><SRC-CHROME-T0 fact="true" status="impl/done">On T0 the chrome is ASCII from the start — `...` for truncation, `|` between status fields and the ASCII form of the language label — so nothing is converted afterwards.</SRC-CHROME-T0></p>
+      <p><SRC-CURSOR-LINE fact="true" status="impl/done">On T1–T3 the widget washes the caret's line with `Role::Surface1` across the text row. T0 and the page (sheet) layout get no wash. The Markdown caret is [MD-INV-050](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-050) (line wash: WAVE-6-FOR-DESIGNER C6).</SRC-CURSOR-LINE></p>
+      <SRC-CHROME-FILL title="No unfilled cells" kind="req" key="SRC-CHROME-FILL">
+        <p><SRC-CHROME-FILL-RULE fact="true" status="impl/done">Every cell of a standalone render is filled: the title row, status line and Find bar with the panel style, the KeyBar with the hint-bar style and the body with the surface style. A final pass gives any cell still on a `Reset` background the surface colour, except in Editor Zen and in the page (sheet) layout, so on T1–T3 no cell keeps `Color::Reset` and a modal scrim (PROP-104) dims the editor evenly.</SRC-CHROME-FILL-RULE></p>
+        <SRC-CHROME-FILL-S1 title="Filled T3 frame" kind="scenario" key="SRC-CHROME-FILL-S1">
+          <list ordered="false">
+            <item>**GIVEN** the `src/main.rs` editor of SRC-KEY-SAVE-S1</item>
+            <item>**WHEN** it renders at 120×30, MisanthropicDark T3</item>
+            <item>**THEN** no cell has `bg == Color::Reset`, and the screen contains `src/main.rs`, `Save`, `Find` and `Menu`</item>
+          </list>
+        </SRC-CHROME-FILL-S1>
+        <SRC-CHROME-FILL-S2 title="T0 at 80×24" kind="scenario" key="SRC-CHROME-FILL-S2">
+          <list ordered="false">
+            <item>**GIVEN** the `sample.rs` editor of SRC-SEARCH-LIVE-S1</item>
+            <item>**WHEN** it renders at 80×24, MisanthropicDark T0</item>
+            <item>**THEN** the render completes</item>
+          </list>
+        </SRC-CHROME-FILL-S2>
+      </SRC-CHROME-FILL>
+    </source-chrome>
+    <source-search title="Search, replace and go to line">
+      <p><SRC-SEARCH-UI-OPTIONS fact="true" status="impl/done">The Find bar always searches with `SearchOptions::default()`, which is literal and case-insensitive. The UI offers no regex or case toggle, so regex search and regex replace exist only in the engine API; an invalid pattern simply finds nothing.</SRC-SEARCH-UI-OPTIONS></p>
+      <p><SRC-SEARCH-PLACEMENT fact="true" status="impl/done">`SourceEditor` draws the shared search bar on the row directly above the status line, so it never covers the KeyBar; in a file session at 100×24 that is row 21, with the status bar on row 22 and the key bar on row 23 (designer decision, WAVE-6-FOR-DESIGNER C2).</SRC-SEARCH-PLACEMENT></p>
+      <p><SRC-SEARCH-OPEN fact="true" status="impl/done">`F7` or `Ctrl+F` opens the Find bar and `Ctrl+R` opens it with an empty Replace field; there is no `Ctrl+H` Replace. Opening remembers the caret position with its viewport and the primary selection head as the search origin, clears the last match and starts a fresh search session with empty fields, no replacement made and no return point recorded.</SRC-SEARCH-OPEN></p>
+      <p><SRC-SEARCH-REPLACE fact="true" status="impl/done">With the Replace field present, `Tab` moves focus between the two fields. `Enter` replaces the next match when it starts at the caret and leaves the caret after the inserted text; otherwise it jumps to that match. `Alt+A` replaces every match through `replace_all` as one undoable edit of the whole document. A lossy read-only document refuses both. Only a replacement that actually changed the document counts as a change for `Esc` (SRC-SEARCH-ESC), not a miss or a refusal.</SRC-SEARCH-REPLACE></p>
+      <p><SRC-SEARCH-ESC fact="true" status="impl/done">`Esc` closes the bar and the editor returns `Keep`. Unless a replacement changed the document, the caret and viewport go back to the search origin, after explicit jumps too; a pending return point that no jump confirmed is dropped; the last match and the search markers are cleared.</SRC-SEARCH-ESC></p>
+      <p><SRC-SEARCH-OTHER-KEYS fact="true" status="impl/done">While the bar is open, `F2` / `Ctrl+S` save and keep it open, `F10` clears the markers and closes the editor (asking first when dirty), and `Alt+Left`, `Alt+Right` and `Alt+E` still navigate (section 6). In a file session `Alt+PageUp` / `Alt+PageDown` act as `Shift+F3` / `F3` while the bar is open.</SRC-SEARCH-OTHER-KEYS></p>
+      <SRC-SEARCH-ENGINE title="Streaming search engine" kind="req" key="SRC-SEARCH-ENGINE">
+        <p><SRC-SEARCH-ENGINE-RULE fact="true" status="impl/done">The search engine shared by both editors searches with `SearchOptions { regex: bool, case_sensitive: bool }`, by default literal and case-insensitive. It streams the regex over the `ropey::Rope` chunks in both directions and never builds a whole-document `String`. Literal mode escapes each of `\ . ^ $ | ? * + ( ) [ ] { }`, so they match as typed, and every match is reported as a char range.</SRC-SEARCH-ENGINE-RULE></p>
+        <p><SRC-SEARCH-ENGINE-RULE-2 fact="true" status="impl/done">`find_all(rope, query, opts) -&gt; Result&lt;Vec&lt;Range&lt;usize&gt;&gt;, String&gt;` returns every match as a char range. An empty query gives `Ok(vec![])`; an invalid pattern gives `Err` with the compiler's message.</SRC-SEARCH-ENGINE-RULE-2></p>
+        <p><SRC-SEARCH-ENGINE-RULE-3 fact="true" status="impl/done">`find_next(rope, query, from_char, opts)` returns the first match starting at or after `from_char`, wrapping to the first match of the document; `find_prev(rope, query, before_char, opts)` returns the last match starting before `before_char`, wrapping to the last match of the document.</SRC-SEARCH-ENGINE-RULE-3></p>
+        <p><SRC-SEARCH-ENGINE-RULE-4 fact="true" status="impl/done">`replace_all(rope, query, replacement, opts) -&gt; Result&lt;(String, usize), String&gt;` replaces every non-overlapping match, copies the text between matches verbatim and returns the new text and the match count. The replacement is inserted literally, with no capture-group expansion, in regex mode too.</SRC-SEARCH-ENGINE-RULE-4></p>
+        <SRC-SEARCH-ENGINE-S1 title="find_all ignores case" kind="scenario" key="SRC-SEARCH-ENGINE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the rope `"alpha 10\nbeta 20\nALPHA 30\n"` and options `{regex: false, case_sensitive: false}`</item>
+            <item>**WHEN** `find_all("alpha")`</item>
+            <item>**THEN** `[0..5, 17..22]`</item>
+          </list>
+        </SRC-SEARCH-ENGINE-S1>
+        <SRC-SEARCH-ENGINE-S2 title="find_next" kind="scenario" key="SRC-SEARCH-ENGINE-S2">
+          <list ordered="false">
+            <item>**GIVEN** the rope and options of SRC-SEARCH-ENGINE-S1</item>
+            <item>**WHEN** `find_next("alpha", 6)`</item>
+            <item>**THEN** `Some(17..22)`</item>
+          </list>
+        </SRC-SEARCH-ENGINE-S2>
+        <SRC-SEARCH-ENGINE-S3 title="find_prev" kind="scenario" key="SRC-SEARCH-ENGINE-S3">
+          <list ordered="false">
+            <item>**GIVEN** the rope and options of SRC-SEARCH-ENGINE-S1</item>
+            <item>**WHEN** `find_prev("alpha", 16)`</item>
+            <item>**THEN** `Some(0..5)`</item>
+          </list>
+        </SRC-SEARCH-ENGINE-S3>
+        <SRC-SEARCH-ENGINE-S4 title="Regex replace_all" kind="scenario" key="SRC-SEARCH-ENGINE-S4">
+          <list ordered="false">
+            <item>**GIVEN** the rope of SRC-SEARCH-ENGINE-S1 and options `{regex: true, case_sensitive: true}`</item>
+            <item>**WHEN** `replace_all(r"\d+", "NUM")`</item>
+            <item>**THEN** the count is `3` and the text is `"alpha NUM\nbeta NUM\nALPHA NUM\n"`</item>
+          </list>
+        </SRC-SEARCH-ENGINE-S4>
+        <SRC-SEARCH-ENGINE-S5 title="Long literal with metacharacters across chunks" kind="scenario" key="SRC-SEARCH-ENGINE-S5">
+          <list ordered="false">
+            <item>**GIVEN** the query `"[" + "é"×1500 + "]+"`, the rope `"🦀" + query + "!"` and default (literal) options</item>
+            <item>**WHEN** `find_next(query, 2)`</item>
+            <item>**THEN** `Some(1..1504)`</item>
+            <item>**WHEN** `find_prev(query, 1)`</item>
+            <item>**THEN** `Some(1..1504)` (wrapped)</item>
+            <item>**WHEN** `replace_all(query, "$")`</item>
+            <item>**THEN** `("🦀$!", 1)`</item>
+          </list>
+        </SRC-SEARCH-ENGINE-S5>
+      </SRC-SEARCH-ENGINE>
+      <SRC-SEARCH-BAR title="Shared search bar" kind="req" key="SRC-SEARCH-BAR">
+        <p><SRC-SEARCH-BAR-RULE fact="true" status="impl/done">Both editors draw Find with one shared renderer, `editor::render_search_bar`. It resets its row and fills it with the panel style. The query field reads `Find:` / `Поиск:`; with a replace field the width splits in half and the second field reads `Replace:` / `Замена:`. The focused field takes the active-cursor style on T1–T3 and a `&gt; ` prefix only on T0; the other field uses the text style (designer decision, WAVE-6-FOR-DESIGNER C2).</SRC-SEARCH-BAR-RULE></p>
+        <p><SRC-SEARCH-BAR-RULE-2 fact="true" status="impl/done">The counter sits at the right end of the row. With hits it reads `[n/total]` in the dim style, n being the 1-based current match, and `[–/total]` (en dash; `[-/total]` on T0) when no match is current — it never defaults to 1. A non-empty query without hits shows `No matches` / `Нет совпадений` in the warning style; an empty query shows no counter.</SRC-SEARCH-BAR-RULE-2></p>
+        <SRC-SEARCH-BAR-S1 title="Counter without a current match" kind="scenario" key="SRC-SEARCH-BAR-S1">
+          <list ordered="false">
+            <item>**GIVEN** `render_search_bar` on an 80×1 area with query `shell`, no replace field, `current: None` and `total: 7`</item>
+            <item>**WHEN** it renders on T3, then on T0</item>
+            <item>**THEN** the T3 row contains `[–/7]` and the T0 row contains `[-/7]`</item>
+          </list>
+        </SRC-SEARCH-BAR-S1>
+        <SRC-SEARCH-BAR-S2 title="No matches" kind="scenario" key="SRC-SEARCH-BAR-S2">
+          <list ordered="false">
+            <item>**GIVEN** the file session of SRC-SEARCH-STEP-S2 with the Find bar still open</item>
+            <item>**WHEN** `zzzz` is typed into the query and the session redraws at 100×24</item>
+            <item>**THEN** row 21 contains `No matches`; `Esc` then closes the bar</item>
+          </list>
+        </SRC-SEARCH-BAR-S2>
+      </SRC-SEARCH-BAR>
+      <SRC-SEARCH-LIVE title="Live search while typing" kind="req" key="SRC-SEARCH-LIVE">
+        <p><SRC-SEARCH-LIVE-RULE fact="true" status="impl/done">Typing, `Backspace` or pasting into the query of a normal document searches live: the caret jumps to the nearest match at or after the search origin's selection head, the counter's current match and total are updated, and the search markers follow. An empty query returns the caret and viewport to the search origin, clears the last match and leaves no current match and a total of 0; a query without hits returns to the origin the same way, with no current match and a total of 0. Editing the replace field does not search, and live search records no return point (designer decision, WAVE-6-FOR-DESIGNER C2).</SRC-SEARCH-LIVE-RULE></p>
+        <p><SRC-SEARCH-LIVE-RULE-2 fact="true" status="impl/done">On a plain-only document (over 10 MiB) counting is presence-only, to keep searching 100 MiB bounded: one `find_next` from 0 gives a total of 0 or 1 and no match is current while typing, so the counter shows `[–/1]` (`[-/1]` on T0) without stalling, and match 1 becomes current only after an explicit `Enter`, `F3`, `Shift+F3` or `Up` jump.</SRC-SEARCH-LIVE-RULE-2></p>
+        <SRC-SEARCH-LIVE-S1 title="Live jump and Esc restore" kind="scenario" key="SRC-SEARCH-LIVE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `SourceEditor::from_text("alpha 1\nbeta 2\nalpha 3\n", "sample.rs", En, default prefs, plain_only = false)`</item>
+            <item>**WHEN** `Down`</item>
+            <item>**THEN** the caret is on line 1</item>
+            <item>**WHEN** `Ctrl+F` and `alpha` is typed without `Enter`</item>
+            <item>**THEN** the caret is on line 2, the nearest match after the origin</item>
+            <item>**WHEN** the editor renders at 100×16, T3</item>
+            <item>**THEN** row 13 contains `[2/2]`</item>
+            <item>**WHEN** `Esc`</item>
+            <item>**THEN** the caret is back on line 1</item>
+          </list>
+        </SRC-SEARCH-LIVE-S1>
+        <SRC-SEARCH-LIVE-S2 title="Live search on a real source file" kind="scenario" key="SRC-SEARCH-LIVE-S2">
+          <list ordered="false">
+            <item>**GIVEN** a file session on the repository's `shell.rs`</item>
+            <item>**WHEN** `Ctrl+F` and `shell` is typed without `Enter`</item>
+            <item>**THEN** the status shows `ShellMode`, the bar reads `Find: shell` with the counter `[1/7]`, and the caret is at line 47, column 45</item>
+          </list>
+        </SRC-SEARCH-LIVE-S2>
+      </SRC-SEARCH-LIVE>
+      <SRC-SEARCH-STEP title="Stepping through matches" kind="req" key="SRC-SEARCH-STEP">
+        <p><SRC-SEARCH-STEP-RULE fact="true" status="impl/done">`Enter` or `F3` searches forward with `find_next` from the caret, stepping past a match that is already under the caret; `Shift+F3` or `Up` searches backward with `find_prev`. Both wrap around the document, move the caret to the hit and update the counter's current match (1-based) and total (designer decision, WAVE-6-FOR-DESIGNER C2).</SRC-SEARCH-STEP-RULE></p>
+        <SRC-SEARCH-STEP-S1 title="Wrap forward, then Esc" kind="scenario" key="SRC-SEARCH-STEP-S1">
+          <list ordered="false">
+            <item>**GIVEN** the `sample.rs` editor of SRC-SEARCH-LIVE-S1 with the caret on line 1</item>
+            <item>**WHEN** `Ctrl+F` and `alpha` is typed</item>
+            <item>**THEN** the caret is on line 2</item>
+            <item>**WHEN** `Enter`</item>
+            <item>**THEN** the caret wraps to line 0</item>
+            <item>**WHEN** `Esc`</item>
+            <item>**THEN** the editor returns `Keep` and the caret is back on line 1</item>
+          </list>
+        </SRC-SEARCH-STEP-S1>
+        <SRC-SEARCH-STEP-S2 title="Forward, backward and bar row in a session" kind="scenario" key="SRC-SEARCH-STEP-S2">
+          <list ordered="false">
+            <item>**GIVEN** a file session on `one.rs` holding 20 lines `token line 01 body` … `token line 20 body`, T3</item>
+            <item>**WHEN** `Ctrl+F`, `token` is typed, `Enter`</item>
+            <item>**THEN** the caret is on the first hit line</item>
+            <item>**WHEN** `Enter`</item>
+            <item>**THEN** the caret line differs from the first hit line</item>
+            <item>**WHEN** `Shift+F3`</item>
+            <item>**THEN** the caret is back on the first hit line</item>
+            <item>**WHEN** the session draws at 100×24</item>
+            <item>**THEN** row 21 contains `Find:` and `/20]` and does not contain `&gt; Find:`</item>
+          </list>
+        </SRC-SEARCH-STEP-S2>
+      </SRC-SEARCH-STEP>
+      <SRC-GOTO title="Go to line" kind="req" key="SRC-GOTO">
+        <p><SRC-GOTO-RULE fact="true" status="impl/done">`Ctrl+G` opens the Go-to bar `Go to line:` / `Перейти к строке:`. It accepts ASCII digits, typed or pasted, and `Backspace`. `Enter` with a number n records the current position as a return point, moves the caret to line n − 1 (saturating at 0 and clamped to the last line), column 0, reveals it and closes the bar; `Enter` with no number keeps the bar open; `Esc` closes it.</SRC-GOTO-RULE></p>
+        <SRC-GOTO-S1 title="Go to line 2" kind="scenario" key="SRC-GOTO-S1">
+          <list ordered="false">
+            <item>**GIVEN** the `sample.rs` editor of SRC-SEARCH-LIVE-S1</item>
+            <item>**WHEN** `Ctrl+G`, `2`, `Enter`</item>
+            <item>**THEN** `position().line == 1`</item>
+          </list>
+        </SRC-GOTO-S1>
+      </SRC-GOTO>
+    </source-search>
+    <source-keys title="Editor keys and the actions menu">
+      <p><SRC-KEYS-TABLE fact="true" status="impl/done">Both editors share one key table; the facts below give each action with the keys the code binds. Bindings live in the action registry: `SourceEditor` resolves the source-editor scope `vibe.editor`, then the editor-shell scope `vibe.editor.shell`, against the user's effective keymap; a default the user removed does not fall back to the widget, and key releases are ignored. Registry, rebinding and conflict rules are PROP-102's (owner decision, WAVE-5-FOR-DESIGNER §3).</SRC-KEYS-TABLE></p>
+      <p><SRC-KEY-CLOSE fact="true" status="impl/done">Close, asking first when dirty: `Esc`, `F10` and `Ctrl+W` in both editors. In a file session an active ribbon takes `Esc` first, along its Esc ladder (PROP-107).</SRC-KEY-CLOSE></p>
+      <p><SRC-KEY-FIND fact="true" status="impl/done">Find: `F7` and `Ctrl+F` in both editors.</SRC-KEY-FIND></p>
+      <p><SRC-KEY-REPLACE fact="true" status="impl/done">Replace: `Ctrl+R` in both editors; MarkdownEditor's exception for its Reading view is [MD-INV-116](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-116). `Ctrl+H` no longer opens Replace in `SourceEditor`; MarkdownEditor's own `Ctrl+H` is [MD-INV-097](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-097).</SRC-KEY-REPLACE></p>
+      <p><SRC-KEY-MENU fact="true" status="impl/done">Menu: `F9`, and also `Ctrl+T`, is `vibe.editor.shell/ribbon.menu`; the legacy addresses `vibe.editor/menu` and `vibe.markdown.editor/menu` are aliases of it. In a file session it opens the ribbon of PROP-107; a standalone `SourceEditor` opens the Actions menu.</SRC-KEY-MENU></p>
+      <p><SRC-KEY-GOTO fact="true" status="impl/done">Go to line: `Ctrl+G` in both editors, a change for MarkdownEditor, whose image insertion is [MD-INV-100](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-100).</SRC-KEY-GOTO></p>
+      <p><SRC-KEY-DUPLICATE fact="true" status="impl/done">Duplicate line: `Ctrl+D` in both editors, a change for MarkdownEditor, whose strikethrough is [MD-INV-093](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-093).</SRC-KEY-DUPLICATE></p>
+      <p><SRC-KEY-UNDO fact="true" status="impl/done">Undo: `Ctrl+Z`. Redo: `Ctrl+Y` and `Ctrl+Shift+Z`. Both editors.</SRC-KEY-UNDO></p>
+      <p><SRC-KEY-CLIPBOARD fact="true" status="impl/done">Copy, Cut and Paste: `Ctrl+C`, `Ctrl+X` and `Ctrl+V` in both editors. MarkdownEditor's `Ctrl+C` without a selection is [MD-INV-083](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-083).</SRC-KEY-CLIPBOARD></p>
+      <p><SRC-KEY-MINIMAP fact="true" status="impl/done">Minimap: `Alt+V`, in `SourceEditor` only, ignored in Editor Zen. The new visibility is written to `vibe.editor.minimap-visible` (minimap section).</SRC-KEY-MINIMAP></p>
+      <p><SRC-KEY-MD-VIEWS fact="true" status="impl/done">Markdown view keys have no `SourceEditor` counterpart; they are [MD-INV-007](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-007) and [MD-INV-008](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-008).</SRC-KEY-MD-VIEWS></p>
+      <p><SRC-KEY-MD-WIDTH fact="true" status="impl/done">Markdown width toggles with `Alt+U` (PROP-107); `Alt+Z` stays word wrap (SRC-KEY-WRAP); the toggle is the editor shell's `vibe.editor.shell/toggle.fit`, which `vibe.markdown.editor/width` aliases. Its keys and the narrow and widen chords are [MD-INV-126](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-126) and [MD-INV-127](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-127).</SRC-KEY-MD-WIDTH></p>
+      <p><SRC-KEY-WRAP fact="true" status="impl/done">Word wrap: `Alt+Z`, also `Shift+F5`, is the editor shell's `vibe.editor.shell/toggle.wrap`, which `vibe.editor/toggle.wrap` aliases.</SRC-KEY-WRAP></p>
+      <p><SRC-KEY-FULLSCREEN fact="true" status="impl/done">`F11` toggles the workspace full screen (PROP-104 UI-FULL-SCREEN). Its global action `zen` is bound to `F11`, `Ctrl+Shift+Z`, `Alt+Z` and `Alt+Shift+Z`, but while a file editor is open only the `F11` key reaches it and the other chords go to the editor, which resolves the `Alt+Z` / `F11` conflict. Editor Zen is `F12` (PROP-104 UI-ZEN) (owner decision #1a, CONTRACT).</SRC-KEY-FULLSCREEN></p>
+      <p><SRC-KEY-NAVIGATION fact="true" status="impl/done">Back `Alt+Left`, Forward `Alt+Right` and Last edit location `Alt+E` in both editors, each also an entry of the F9 menu (section 6).</SRC-KEY-NAVIGATION></p>
+      <p><SRC-MENU-OPEN fact="true" status="impl/done">`F9` or `Ctrl+T` in a standalone `SourceEditor` opens the Actions menu with the first item selected; its title is "Actions" / "Действия". In a file session `F9` opens the ribbon of PROP-107 instead, so the Actions menu is not reachable there.</SRC-MENU-OPEN></p>
+      <p><SRC-MENU-COMMON fact="true" status="impl/done">The first eight items — Save, Find, Replace, Go to line, Duplicate line, Back, Forward, Last edit location — appear in the same order and with the same EN/RU labels in MarkdownEditor's menu; the tails differ (designer decision, WAVE-6-FOR-DESIGNER C4).</SRC-MENU-COMMON></p>
+      <p><SRC-MENU-KEYS fact="true" status="impl/done">In the menu `Up` and `Down` move the selection and wrap. `Enter` runs the selected item by replaying its key chord; the Zen item returns `ToggleZen` and the Language item opens the language picker. `Esc` or `F9` closes the menu; other keys, `F2` among them, leave it open. The mouse is ignored while it is open.</SRC-MENU-KEYS></p>
+      <p><SRC-MENU-RENDER fact="true" status="impl/done">The menu is painted by the shared system Modal (PROP-104 UI-MODAL) as `ModalKind::Menu`, sized to its widest row up to 54 columns by 24 rows, each row a label with its key text; the Zen item reads `[x] Toggle Editor Zen (F12)` while Editor Zen is on. The modal scrim dims the whole editor. The selected row takes the accent badge style and gets a `&gt;` marker only on T0, never on T3; on MisanthropicDark the menu surface is `#2b2a26` and the selection `#d97757` (designer review, WAVE-5-FOR-DESIGNER §2.3).</SRC-MENU-RENDER></p>
+      <SRC-KEY-SAVE title="Save keys" kind="req" key="SRC-KEY-SAVE">
+        <p><SRC-KEY-SAVE-RULE fact="true" status="impl/done">Save: `F2` and `Ctrl+S` in both editors; `F2` returns `Save` directly in `SourceEditor`, as it does in MarkdownEditor.</SRC-KEY-SAVE-RULE></p>
+        <SRC-KEY-SAVE-S1 title="F2 saves" kind="scenario" key="SRC-KEY-SAVE-S1">
+          <list ordered="false">
+            <item>**GIVEN** `SourceEditor::from_text("fn main() {\n    println!(\"hi\");\n}\n", "src/main.rs", En, EditorPrefs { Braille, Normal, visible, prefer_external: false, column_width: 78, zen_focus_dim: false, page: default }, false)`</item>
+            <item>**WHEN** `F2`</item>
+            <item>**THEN** `SourceEditorOutcome::Save`</item>
+          </list>
+        </SRC-KEY-SAVE-S1>
+      </SRC-KEY-SAVE>
+      <SRC-MENU-ITEMS title="Actions menu items" kind="req" key="SRC-MENU-ITEMS">
+        <p><SRC-MENU-ITEMS-RULE fact="true" status="impl/done">The Actions menu has exactly 12 items, in this order: `Save (F2 / Ctrl+S)` / `Сохранить (F2 / Ctrl+S)`; `Find (F7 / Ctrl+F)` / `Поиск (F7 / Ctrl+F)`; `Replace (Ctrl+R)` / `Замена (Ctrl+R)`; `Go to line (Ctrl+G)` / `Перейти к строке (Ctrl+G)`; `Duplicate line (Ctrl+D)` / `Дублировать строку (Ctrl+D)`; `Back (Alt+Left)` / `Назад (Alt+Left)`; `Forward (Alt+Right)` / `Вперёд (Alt+Right)`; `Last edit location (Alt+E)` / `Место последней правки (Alt+E)`; `Toggle wrap (Alt+Z)` / `Перенос строк (Alt+Z)`; `Toggle Editor Zen (F12)` / `Режим дзен (F12)`; `Minimap (Alt+V)` / `Мини-карта (Alt+V)`; `Language` / `Язык`, the syntax-language picker of PROP-100 (SYNTAX-F9-LANGUAGE-RULE).</SRC-MENU-ITEMS-RULE></p>
+        <SRC-MENU-ITEMS-S1 title="Minimap entry visible" kind="scenario" key="SRC-MENU-ITEMS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `SourceEditor::from_text("alpha 1\nbeta 2\nalpha 3\n", "sample.rs", En, Braille / Normal / visible, plain_only = false)`</item>
+            <item>**WHEN** `F9` and a render at 120×36, MisanthropicDark T3</item>
+            <item>**THEN** the screen contains `Minimap` and `Alt+V`</item>
+            <item>**WHEN** `Esc`</item>
+            <item>**THEN** the menu is closed</item>
+          </list>
+        </SRC-MENU-ITEMS-S1>
+        <SRC-MENU-ITEMS-S2 title="No marker on T3" kind="scenario" key="SRC-MENU-ITEMS-S2">
+          <list ordered="false">
+            <item>**GIVEN** the `src/main.rs` editor of SRC-KEY-SAVE-S1 rendered at 120×30, MisanthropicDark T3</item>
+            <item>**WHEN** `F9` and a re-render</item>
+            <item>**THEN** the screen contains `Minimap` and `Alt+V` and does not contain `&gt; Save`</item>
+          </list>
+        </SRC-MENU-ITEMS-S2>
+        <SRC-MENU-ITEMS-S3 title="Russian menu" kind="scenario" key="SRC-MENU-ITEMS-S3">
+          <list ordered="false">
+            <item>**GIVEN** a standalone `SourceEditor` with `lang = Ru`</item>
+            <item>**WHEN** `F9` and a draw at 100×24</item>
+            <item>**THEN** the screen contains `Действия`, `Сохранить`, `Дублировать`, `Назад` and `Alt+E`</item>
+          </list>
+        </SRC-MENU-ITEMS-S3>
+        <SRC-MENU-ITEMS-S4 title="F9 in a file session opens the ribbon" kind="scenario" key="SRC-MENU-ITEMS-S4">
+          <list ordered="false">
+            <item>**GIVEN** a file session on `one.rs` with `lang = Ru`</item>
+            <item>**WHEN** `F9` and a draw at 100×24</item>
+            <item>**THEN** the screen shows the ribbon tabs `Файл`, `Макет` and `Вид` of PROP-107 instead of the Actions menu</item>
+          </list>
+        </SRC-MENU-ITEMS-S4>
+      </SRC-MENU-ITEMS>
+    </source-keys>
+    <source-mouse title="Mouse">
+      <p><SRC-MOUSE-SEAM fact="true" status="impl/done">Every mouse event is hit-tested against the exact body and minimap rectangles of the last render, and a file session hands keys, mouse events and pastes to whichever editor it hosts.</SRC-MOUSE-SEAM></p>
+      <p><SRC-MOUSE-DRAG fact="true" status="impl/done">A left drag while text dragging is active extends the selection to the dragged cell; any button release ends text dragging.</SRC-MOUSE-DRAG></p>
+      <p><SRC-MOUSE-MINIMAP fact="true" status="impl/done">A left press inside the minimap records the current position as a return point and scrolls to the row that `row_for_click` maps the press to (section 6).</SRC-MOUSE-MINIMAP></p>
+      <p><SRC-MOUSE-WHEEL fact="true" status="impl/done">The wheel scrolls 3 rows per step, clamped to the document.</SRC-MOUSE-WHEEL></p>
+      <p><SRC-MOUSE-PRIORITY fact="true" status="impl/done">While the Actions menu or the language picker is open the editor ignores the mouse. A left press on a KeyBar slot is handled first and sends that slot's key. In a file session plain mouse moves are not passed to the editor.</SRC-MOUSE-PRIORITY></p>
+      <SRC-MOUSE-CLICK title="Click, Shift+click and drag" kind="req" key="SRC-MOUSE-CLICK">
+        <p><SRC-MOUSE-CLICK-RULE fact="true" status="impl/done">A left press inside the body places the caret at the pressed cell and starts text dragging; with `Shift` held it extends the selection from the existing anchor; dragging selects, and the minimap click and the wheel keep working beside it. A second press on the same cell within 400 ms selects the identifier there (letters, digits and `_`), and a third selects the whole line (designer decision, WAVE-6-FOR-DESIGNER C5).</SRC-MOUSE-CLICK-RULE></p>
+        <SRC-MOUSE-CLICK-S1 title="Click then drag right" kind="scenario" key="SRC-MOUSE-CLICK-S1">
+          <list ordered="false">
+            <item>**GIVEN** the file session of SRC-SEARCH-STEP-S2 drawn at 100×24 with the Find bar closed</item>
+            <item>**WHEN** mouse `Down(Left)` at column 10, row 3, then `Drag(Left)` to column 15, row 3, then `Up(Left)` at column 15, row 3</item>
+            <item>**THEN** the caret line after the drag equals the line after the click, and the caret column is greater than after the click</item>
+          </list>
+        </SRC-MOUSE-CLICK-S1>
+      </SRC-MOUSE-CLICK>
+    </source-mouse>
+  </source>
+</spec>

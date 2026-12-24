@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <markdown title="8. Shared Markdown layout">
+    <p><EDITOR-MARKDOWN-UNIFIED-MODES fact="true" status="impl/done">Live, Source, Split and Reading are four views of one `MarkdownEditor`: they share one `TextDocument`, its metrics and search, and one Markdown renderer (the framed composer's panes and the file session's frameless page sheets, both over the shared visual-row layout), without losing editing or preview capabilities. What each view shows and accepts is stated in the capability ledger: Live [MD-INV-001](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-001), Source [MD-INV-002](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-002), Reading [MD-INV-003](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-003), Split [MD-INV-004](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-004) to [MD-INV-006](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-006), reveal at the cursor [MD-INV-036](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-036), vertical motion by visual rows [MD-INV-104](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-104). Image previews are drawn in the composer presentation only; file-session pages draw none ([MD-INV-052](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-052), [MD-INV-069](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-069)). This renderer is the Markdown editor's own, not `TextEditorWidget` (see `MD-WIDGET-MIGRATION`).</EDITOR-MARKDOWN-UNIFIED-MODES></p>
+    <p><MD-LEDGER-SCOPE fact="true" status="impl/done">Markdown-specific behaviour (modes, rendered elements, reveal rules, images, editing and formatting keys, selection, clipboard, undo, search in Reading, width, Telegram mode, composers, file sessions, status line, toolbars and tier glyphs) is stated once, in the capability ledger of PROP-100 section 11, rows [MD-INV-001](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-001) to [MD-INV-186](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-186). This section keeps the generic rules the Markdown editor shares with the rest of the editor core: the shared document and the widget migration, incremental indexes and latency bounds, the shared key table, navigation stack and search bar, native T0 glyphs, and the inventory verdict.</MD-LEDGER-SCOPE></p>
+    <p><MD-WIDGET-MIGRATION fact="true" status="impl/work">All four Markdown modes, asynchronous images and the Telegram composer must use `TextEditorWidget` without losing editing or preview capabilities. Today storage, undo, metrics, fence and image indexes and search share the rope document, while Markdown still uses its own renderer (owner decision, CONTRACT §1.2 D5/D6).</MD-WIDGET-MIGRATION></p>
+    <p><MD-DECORATION-PROVIDER fact="true" status="impl/work">Markdown is meant to draw through `TextEditorWidget`: a Markdown `DecorationProvider` conceals, replaces and styles the markup and reveals the source at the cursor, and an image projection places pictures as block rows. The glyphs and reveal rules users see are those of the PROP-100 ledger, [MD-INV-011](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-011) to [MD-INV-048](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-048). Today the Markdown editor's own renderer draws every mode; the provider and the image projection exist in code, but nothing in the product calls them (owner decision, CONTRACT §1.2, D5).</MD-DECORATION-PROVIDER></p>
+    <markdown-document title="Rope document, incremental indexes and viewport bounds">
+      <p><MD-DOC-ROPE fact="true" status="impl/done">The editor keeps its text in the shared `TextDocument`, so pure CRLF, mixed line endings and lone CR survive loading byte for byte (save fidelity: [MD-INV-154](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-154)). Undo keeps up to 64 entries, each restoring the caret and scroll with the text, and edits, undo and redo cost O(log N) without copying the document (undo semantics: [MD-INV-088](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-088), [MD-INV-089](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-089)); reading the line count or one line is O(log N) as well.</MD-DOC-ROPE></p>
+      <p><MD-DOC-EDIT fact="true" status="impl/done">An edit that leaves the text unchanged is a no-op and records no undo step. Every other edit is one undo step, and it reloads images only when it changes the image destinations (see `MD-IMAGE-LOAD`).</MD-DOC-EDIT></p>
+      <p><MD-DOC-DIRTY fact="true" status="impl/done">The dirty check is exact (the visible flag: [MD-INV-160](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-160)): the editor is dirty exactly when its text differs from the saved text, so editing back to the saved text reads as clean.</MD-DOC-DIRTY></p>
+      <p><MD-FENCE-INDEX fact="true" status="impl/done">Fence lines follow the rule of [MD-INV-026](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-026), applied by one shared implementation, so rendering, image discovery and syntax injection always agree on which lines are fenced. The fence state at any line is looked up without scanning the lines above it.</MD-FENCE-INDEX></p>
+      <p><MD-RENDER-BOUNDS fact="true" status="impl/done">Markdown rendering does not scan all lines per frame (the viewport window below), does not recount words or characters per frame (O(1) metrics), does not clone the document per edit, does no file I/O while drawing (see `MD-IMAGE-LOAD`), and wraps a line in one pass.</MD-RENDER-BOUNDS></p>
+      <p><MD-API-COMPAT fact="true" status="impl/done">`MarkdownEditor` exposes the same public editing API to the repository message source, the settings message editor, file sessions and the latency gate.</MD-API-COMPAT></p>
+      <p><MD-FENCE-REPAIR-RULE fact="true" status="impl/done">After every edit the fence state of every line is what a full rescan would give, while the repair rescans only from the edited line until, past the edit, the state agrees with the stored one again: removing a closing fence leaves the block open over the lines below it.</MD-FENCE-REPAIR-RULE></p>
+      <p><MD-METRICS-RULE fact="true" status="impl/done">The status-line word count counts whitespace-separated words over the whole document; an edit recounts only the edited lines, so the word and character counts and every Telegram issue lookup (status hint and issue gutter) are O(1) per frame. The Telegram issue map, from a 1-based line to its first issue, is built only in Telegram mode and kept per document version. What they display is [MD-INV-133](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-133) to [MD-INV-137](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-137) and [MD-INV-173](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-173).</MD-METRICS-RULE></p>
+      <p><MD-SEARCH-ROPE-RULE fact="true" status="impl/done">Find and replace run over the document through the shared `editor::search` engine and never join the document on find (user-visible search: [MD-INV-112](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-112) to [MD-INV-115](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-115)). Markdown find is literal and case-insensitive; replace-all replaces every match as one whole-document edit, undone in one step, and leaves the text unchanged on error.</MD-SEARCH-ROPE-RULE></p>
+      <MD-VIEWPORT-WINDOW title="Viewport-bounded body" kind="req" key="MD-VIEWPORT-WINDOW">
+        <p><MD-VIEWPORT-WINDOW-RULE fact="true" status="impl/done">A pane never lays out the whole of a large document. Up to `height × 2 + 16` lines it lays out every line; above that it lays out from `anchor − height` (saturating) to `min(anchor + height + 8, total)`, at most `2 × height + 8` lines per pane (about 80 per pane and 160 in Split, for a 100 KiB file of about 15,300 lines as for a 2 MiB file of about 313,000). The anchor is the cursor row in Live and Source (the scroll row after a mouse scroll); in a Reading pane it is the cursor row in Split or while search is open, otherwise the preview scroll (how the preview follows: [MD-INV-005](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-005)); it is clamped to `total − 1`. The fence state at the window start is looked up without scanning the lines above it. The gate counts the lines laid out per render, summed over the panes.</MD-VIEWPORT-WINDOW-RULE></p>
+        <p><MD-VIEWPORT-WINDOW-RULE-2 fact="true" status="impl/done">At 120 × 36 with Telegram mode off the composer's Split pane height is 30 (36 − 2 header − 2 footer − 2 frame), so the large-document bound across both panes is 2 × (2 × 30 + 8) = 136 ≤ 160 lines per render. The bound belongs to that size, not to arbitrary heights (Split layout: [MD-INV-004](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-004), [MD-INV-006](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-006)).</MD-VIEWPORT-WINDOW-RULE-2></p>
+        <MD-VIEWPORT-WINDOW-S1 title="Large document in all four modes" kind="scenario" key="MD-VIEWPORT-WINDOW-S1">
+          <list ordered="false">
+            <item>**GIVEN** a document of at least 100 KiB built by repeating `` "## Section {i}\nParagraph with [link](https://example.org/{i}) and **bold** text.\n```rust\nlet v_{i} = {i};\n```\n" ``</item>
+            <item>**THEN** it has more than 2,000 lines, `metrics_telegram_parse_count() == 0`, `word_count() &gt; 5,000` and `char_count() &gt; 90,000`</item>
+            <item>**WHEN** in each of Live, Split, Source and Reading at 120 × 36 with the default theme the editor renders, takes `Down` and renders again</item>
+            <item>**THEN** `0 &lt; last_layout_lines() ≤ 160` and the parse count is still 0</item>
+            <item>**WHEN** in Live the user types a space and `x`</item>
+            <item>**THEN** the editor is dirty and `char_count` is the initial count + 2</item>
+            <item>**WHEN** the user presses `Ctrl+Z` twice</item>
+            <item>**THEN** the editor is clean and `char_count` and `word_count` equal their initial values</item>
+          </list>
+        </MD-VIEWPORT-WINDOW-S1>
+        <MD-VIEWPORT-WINDOW-S2 title="Split bound at 120 × 36" kind="scenario" key="MD-VIEWPORT-WINDOW-S2">
+          <list ordered="false">
+            <item>**GIVEN** Split at 120 × 36 with Telegram mode off</item>
+            <item>**WHEN** the pane height is derived</item>
+            <item>**THEN** it is 36 − 2 − 2 − 2 = 30 and the bound is 2 × (2 × 30 + 8) = 136 ≤ 160 (not 2 × (2 × 29 + 8) = 132)</item>
+          </list>
+        </MD-VIEWPORT-WINDOW-S2>
+      </MD-VIEWPORT-WINDOW>
+    </markdown-document>
+    <markdown-images title="Image loading off the draw path">
+      <p><MD-IMAGE-LOAD fact="true" status="impl/done">Image loading never happens while drawing: drawing does zero file I/O. Loads run on the UI thread outside drawing: when the editor is created, when an edit changes the set of image destinations or the base folder, and on the file session's 2-second revalidation. Path safety, size and cache bounds, the content digest and the messages are stated in [MD-INV-057](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-057), [MD-INV-060](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-060) to [MD-INV-062](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-062) and [MD-INV-064](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-064) to [MD-INV-067](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-067).</MD-IMAGE-LOAD></p>
+      <p><MD-METADATA-CLIPPING fact="true" status="impl/done">Image metadata drops control characters and U+00AD, U+061C, U+200B–U+200F, U+2028–U+202E, U+2060–U+206F and U+FEFF before clipping to `max_chars`. Truncated text ends with `…` or, in ASCII, `...` within the limit. Below three characters the truncated ASCII result is exactly `max_chars` dots; a zero limit gives empty text.</MD-METADATA-CLIPPING></p>
+      <p><MD-IMAGE-ASYNC fact="true" status="spec/plan">Decode and scale images on a worker and cache frames by `(path, mtime, cols, rows)`. Draw a placeholder immediately until the frame is ready (CONTRACT §2 W5; PASS-1 D5).</MD-IMAGE-ASYNC></p>
+      <p><MD-IMAGE-INDEX-RULE fact="true" status="impl/done">Inline images are found only on lines outside fenced blocks, fence edge lines excluded. After each edit the lines whose fence state flipped are rechecked as well as the edited lines, so an edit that opens or closes a fence adds or removes the images below it, and images are reloaded only when the image destinations in the edited range changed.</MD-IMAGE-INDEX-RULE></p>
+    </markdown-images>
+    <markdown-telegram title="Lazy Telegram diagnostics">
+      <p><MD-TELEGRAM-LAZY fact="true" status="impl/done">Telegram diagnostics ([MD-INV-138](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-138)) run only when Telegram mode is on: with it off, opening and every edit neither join the text nor parse it for Telegram. With it on, or right after `Alt+T` turns it on ([MD-INV-132](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-132)), the diagnostics are parsed at most once per document version and reused for that version; an edit drops them.</MD-TELEGRAM-LAZY></p>
+      <p><MD-TELEGRAM-DEBOUNCE fact="true" status="spec/plan">Debounce Telegram diagnostics so that individual keystrokes never require joining the entire document into a string (PASS-1 §2.1).</MD-TELEGRAM-DEBOUNCE></p>
+    </markdown-telegram>
+    <markdown-keys title="Shared keys, navigation and the Actions menu">
+      <p><MD-KEYS-SCOPE fact="true" status="impl/done">The Markdown editor follows the shared key table in section 5. Its actions live in the `vibe.markdown.editor` scope of the action registry (PROP-102); its legacy width and menu actions are aliases of the editor shell's `toggle.fit`, `width.narrow`, `width.widen` and `ribbon.menu`; and in file sessions every Markdown key is translated through the user's keymap, so a rebinding changes both the key and its labels. The Markdown-only bindings and meanings are stated in the ledger: modes [MD-INV-007](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-007), [MD-INV-008](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-008); save and close [MD-INV-010](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-010); selection and clipboard [MD-INV-078](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-078), [MD-INV-082](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-082) to [MD-INV-087](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-087); undo [MD-INV-088](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-088); formatting [MD-INV-090](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-090) to [MD-INV-101](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-101); search [MD-INV-112](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-112) to [MD-INV-117](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-117); width [MD-INV-126](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-126), [MD-INV-127](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-127); Telegram [MD-INV-132](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-132) (owner decision, WAVE-5 designer review: one key table for both editors).</MD-KEYS-SCOPE></p>
+      <p><MD-READING-LOCK fact="true" status="impl/done">Embedding contract for a read-only document (used for a file whose round trip would change its bytes, [MD-INV-152](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-152)): a new editor is not locked; `set_reading_locked(true)` forces Reading and clears the replacement field and replace focus; while locked, `F3` / `Ctrl+E`, `F4` / `Alt+P` and `restore_position` cannot leave Reading ([MD-INV-008](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-008)).</MD-READING-LOCK></p>
+      <p><MD-OUTCOME-CONSUMERS fact="true" status="impl/done">The settings message editor and the repository message source treat the three navigation outcomes as no-ops. The file session maps `NavigateBack`, `NavigateForward` and `NavigateLastEdit` to the matching `SourceEditorOutcome` values and runs the shared editor navigation.</MD-OUTCOME-CONSUMERS></p>
+      <MD-SHARED-KEYS title="Owner key changes for the shared table" kind="req" key="MD-SHARED-KEYS">
+        <p><MD-SHARED-KEYS-RULE fact="true" status="impl/done">`Ctrl+D` (duplicate line) and `Ctrl+G` (go to line) have their shared meanings in both editors. The Markdown strikethrough and image commands use `Alt+S` and `Alt+G`, as [MD-INV-093](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-093) and [MD-INV-100](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-100) state.</MD-SHARED-KEYS-RULE></p>
+        <p><MD-SHARED-KEYS-RULE-2 fact="true" status="impl/done">In the Markdown editor `Ctrl+G` opens a one-row Go-to-line bar on the bottom row, `Go to line: &lt;digits&gt;` / `Перейти к строке: &lt;digits&gt;` in the `cursor_active()` style, in every view including Reading; it owns every key while open. Digits edit the 1-based target, `Backspace` deletes the last digit and `Esc` closes. `Enter` with digits records a navigation checkpoint, puts the cursor on line `n` clamped to 1..=line_count at column 0, sets the source and preview scroll to that line, keeps it visible and closes the bar; `Enter` with an empty field just closes.</MD-SHARED-KEYS-RULE-2></p>
+        <MD-SHARED-KEYS-S1 title="Go to line, duplicate, strike and image" kind="scenario" key="MD-SHARED-KEYS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `MarkdownEditor::new("first\nsecond\nthird", "doc.md", En)`</item>
+            <item>**WHEN** the user presses `Ctrl+G`, `3`, `Enter`</item>
+            <item>**THEN** `cursor_row == 2`</item>
+            <item>**WHEN** the user presses `Ctrl+D`</item>
+            <item>**THEN** `line_count() == 4`, `line_text(2) == "third"`, `line_text(3) == "third"` and `cursor_row == 3`</item>
+            <item>**GIVEN** an editor over `"word"`</item>
+            <item>**WHEN** the user presses `Alt+S`</item>
+            <item>**THEN** the value contains `~~word~~`</item>
+            <item>**GIVEN** an editor over `""`</item>
+            <item>**WHEN** the user presses `Alt+G`</item>
+            <item>**THEN** the value contains `![`</item>
+          </list>
+        </MD-SHARED-KEYS-S1>
+      </MD-SHARED-KEYS>
+      <MD-NAV title="Back, forward and last edit in every view" kind="req" key="MD-NAV">
+        <p><MD-NAV-RULE fact="true" status="impl/done">`EditorOutcome` has `NavigateBack`, `NavigateForward` and `NavigateLastEdit`. Ahead of the menu, search and Reading handling, `Alt` without `Ctrl` or `Shift` maps `Left` → `NavigateBack`, `Right` → `NavigateForward` and `e` / `E` → `NavigateLastEdit`, in every view including Reading. `Alt+Left` / `Alt+Right` never move by one character, while `Ctrl+Home` / `Ctrl+End` and `Ctrl+Left` / `Ctrl+Right` keep working.</MD-NAV-RULE></p>
+        <MD-NAV-S1 title="Navigation outcomes in Live and Reading" kind="scenario" key="MD-NAV-S1">
+          <list ordered="false">
+            <item>**GIVEN** an editor over `"l1\nl2\nl3\nl4\nl5\nl6\nmatch here"`</item>
+            <item>**WHEN** the user presses `Alt+Left`, `Alt+Right`, `Alt+e`</item>
+            <item>**THEN** they return `NavigateBack`, `NavigateForward`, `NavigateLastEdit`</item>
+            <item>**WHEN** the user presses `F3`, `F3`</item>
+            <item>**THEN** the view is Reading and the same three keys return the same three outcomes; a further `F3` returns to Live</item>
+          </list>
+        </MD-NAV-S1>
+      </MD-NAV>
+      <MD-POSITION title="Position save and restore" kind="req" key="MD-POSITION">
+        <p><MD-POSITION-RULE fact="true" status="impl/done">`position()` returns `EditorPosition { line: cursor_row, col: cursor_col, scroll_top: scroll_row, view_mode }` with view_mode Live = 0, Source = 1, Reading = 2, Split = 3; inside a horizontally scrolled table `col` is the first visible table column. `restore_position(pos)` drops any selection and the remembered column for vertical motion, and restores the clamped cursor, the source and preview scroll, and the view unless Reading is locked. `revision()` returns the edit revision and `take_nav_checkpoint()` takes the pending navigation checkpoint.</MD-POSITION-RULE></p>
+        <MD-POSITION-S1 title="Restore a position" kind="scenario" key="MD-POSITION-S1">
+          <list ordered="false">
+            <item>**GIVEN** the editor of `MD-NAV-S1`</item>
+            <item>**WHEN** `restore_position({ line: 2, col: 1, scroll_top: 0, view_mode: 0 })` runs</item>
+            <item>**THEN** `position()` gives line 2, column 1</item>
+          </list>
+        </MD-POSITION-S1>
+      </MD-POSITION>
+      <MD-MENU title="Actions menu" kind="req" key="MD-MENU">
+        <p><MD-MENU-RULE fact="true" status="impl/done">`F9` opens the component's Actions menu, titled `Actions` / `Действия` and drawn by the shared system Modal (PROP-104) at its natural width, capped at 54 columns and 24 rows, so Russian labels are not cut. Items in order, each followed by its key in parentheses from the live keymap's primary binding: Save / Сохранить (F2); Find / Поиск (F7); Replace / Замена (Ctrl+R); Go to line / Перейти к строке (Ctrl+G); Duplicate line / Дублировать строку (Ctrl+D); Back / Назад (Alt+Left); Forward / Вперёд (Alt+Right); Last edit location / Место последней правки (Alt+E); Next mode / Режим (F3); Image / Изображение (Alt+G); Toggle Split / Рядом (F4); Toggle Editor Zen / Режим дзен (F12, file sessions only, prefixed `[x] ` while on); Toggle width / Ширина колонки (Alt+U); Toggle Telegram / Режим Telegram (Alt+T). `Up` / `Down` move the selection with wrap-around; `Enter` closes the menu and the search bar and runs the item by re-dispatching its key; `Esc` and `F9` close the menu.</MD-MENU-RULE></p>
+        <p><MD-MENU-RULE-2 fact="true" status="impl/done">Inside a file session `F9` is the alias of `vibe.editor.shell/ribbon.menu` (also `Ctrl+T`) and opens the Word-style ribbon (PROP-107; the file-session KeyBar labels F9 Ribbon, [MD-INV-174](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-174)); the component menu above serves the editor outside that chrome. The scrim, the surface and the full-width accent selection, with `&gt;` only on T0, belong to the shared Modal (PROP-104).</MD-MENU-RULE-2></p>
+        <MD-MENU-S1 title="Duplicate a line from the menu" kind="scenario" key="MD-MENU-S1">
+          <list ordered="false">
+            <item>**GIVEN** an editor over `"αβ\nlast"`</item>
+            <item>**WHEN** the user presses `Right`, `F9`, `Down` × 4, `Enter` (Duplicate line)</item>
+            <item>**THEN** the value is `"αβ\nαβ\nlast"` and the cursor is at (1, 1)</item>
+            <item>**WHEN** the user presses `Ctrl+Z`</item>
+            <item>**THEN** the value is `"αβ\nlast"`</item>
+            <item>**WHEN** the user presses `F9`, `Enter` (Save)</item>
+            <item>**THEN** the outcome is `EditorOutcome::Accept(value)`</item>
+          </list>
+        </MD-MENU-S1>
+        <MD-MENU-S2 title="Russian menu" kind="scenario" key="MD-MENU-S2">
+          <list ordered="false">
+            <item>**GIVEN** `MarkdownEditor::new("тест", "doc.md", Ru)`</item>
+            <item>**WHEN** the user presses `F9` and the editor renders at 100×24 on T3</item>
+            <item>**THEN** the screen contains `Действия`, `Сохранить`, `Дублировать`, `Назад`, `Alt+Left` and `Alt+E`</item>
+          </list>
+        </MD-MENU-S2>
+        <MD-MENU-S3 title="Shared first eight actions" kind="scenario" key="MD-MENU-S3">
+          <list ordered="false">
+            <item>**GIVEN** a source editor and a Markdown editor in Russian at 120×36 on T3</item>
+            <item>**WHEN** each opens its Actions menu</item>
+            <item>**THEN** both menus list the same first eight actions, through `Alt+E`, over a dimmed editor</item>
+          </list>
+        </MD-MENU-S3>
+      </MD-MENU>
+    </markdown-keys>
+    <markdown-t0 title="Native ASCII on T0">
+      <MD-T0-ASCII title="Markdown editor on T0" kind="req" key="MD-T0-ASCII">
+        <p><MD-T0-ASCII-RULE fact="true" status="impl/done">How the Markdown editor draws on tier T0 is stated in [MD-INV-180](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-180) and [MD-INV-181](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-181). The spoiler mask, status separators and image placeholder use ASCII directly.</MD-T0-ASCII-RULE></p>
+        <MD-T0-ASCII-S1 title="Sample document on T0" kind="scenario" key="MD-T0-ASCII-S1">
+          <list ordered="false">
+            <item>**GIVEN** `MarkdownEditor::new(sample, "notes.md", En)` with sample `` "# Heading\n\n**bold** ||hidden spoiler|| [docs](https://v) - [x] task\n\n```rust\nlet x = 1;\n```\n\n![very long image alt description that clips cleanly](./missing-image-file.png)\n" ``</item>
+            <item>**WHEN** it renders at 120×36 on T0</item>
+            <item>**THEN** no cell symbol is non-ASCII</item>
+          </list>
+        </MD-T0-ASCII-S1>
+        <MD-T0-ASCII-S2 title="Capture on T0" kind="scenario" key="MD-T0-ASCII-S2">
+          <list ordered="false">
+            <item>**GIVEN** the Markdown editor at 120×36 on T0 with a missing image</item>
+            <item>**WHEN** the frame is drawn</item>
+            <item>**THEN** all cells are ASCII, and the missing-image fallback shows</item>
+          </list>
+        </MD-T0-ASCII-S2>
+      </MD-T0-ASCII>
+    </markdown-t0>
+    <markdown-inventory title="Inventory verdict">
+      <p><MD-INVENTORY fact="true" status="impl/done">PROP-100 §11 defines Markdown modes and rendering (MD-INV-001–069), editing and navigation (070–123), width, Telegram, sessions and chrome (124–177), and terminal constraints (178–186). See `MD-SHARED-KEYS` for the common shortcuts.</MD-INVENTORY></p>
+      <p><MD-DOUBTFUL fact="true" status="impl/done">Formatting applies to the selected text. Save and close remain available with search open. T0 chrome uses native ASCII, both editors use the shared lossless codec, and Reading has no Replace command. PROP-104 owns dialog translations and the save-error banner (review items #1, #7, #9, #16, #21, #13 and #14).</MD-DOUBTFUL></p>
+      <p><MD-FORMAT-SELECTION fact="true" status="impl/done">From the start of `hello world again`, Shift+Right × 11 then Ctrl+B gives `**hello world** again`. From the start of `click here now`, Shift+Right × 10 then Ctrl+K gives `[click here](https://) now`.</MD-FORMAT-SELECTION></p>
+    </markdown-inventory>
+    <markdown-search title="Shared search bar">
+      <MD-SEARCH-BAR title="Shared search bar row" kind="req" key="MD-SEARCH-BAR">
+        <p><MD-SEARCH-BAR-RULE fact="true" status="impl/done">When search is open and the body is taller than one row, the row directly above the status bar holds the shared search bar (`editor::render_search_bar`), with the replacement field and replace focus only outside Reading and, when there are matches, the 1-based current match and the total; the status bar and the KeyBar stay visible below it ([MD-INV-175](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-175)). With search closed every row is laid out exactly as before. The query is kept when `Esc` closes the bar and when `Ctrl+F` or `Ctrl+R` opens it again. Match stepping, the keys that pass through the open bar and the Reading guard on replace are stated in [MD-INV-113](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-113), [MD-INV-116](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-116) and [MD-INV-117](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-117).</MD-SEARCH-BAR-RULE></p>
+        <MD-SEARCH-BAR-S1 title="Search row above status and KeyBar" kind="scenario" key="MD-SEARCH-BAR-S1">
+          <list ordered="false">
+            <item>**GIVEN** an editor over `"alpha beta alpha"` after `Ctrl+R`, typing `alpha`, `Tab` and typing `BETA`, with width mode `FitToScreen`, area 100×16, T3</item>
+            <item>**WHEN** it renders</item>
+            <item>**THEN** the row containing `Find:` and `[1/2]` is row 13, row 15 holds the KeyBar with `F2: Save` and `F10: Close`, and row 13 does not contain `&gt; Find:`</item>
+          </list>
+        </MD-SEARCH-BAR-S1>
+        <MD-SEARCH-BAR-S2 title="No replace in Reading" kind="scenario" key="MD-SEARCH-BAR-S2">
+          <list ordered="false">
+            <item>**GIVEN** the editor of `MD-SEARCH-BAR-S1`</item>
+            <item>**WHEN** the user presses `Esc`, `Ctrl+R`, `Esc`, `F3` (Source), `F3` (Reading)</item>
+            <item>**THEN** the view is Reading</item>
+            <item>**WHEN** the user presses `Ctrl+R`, `Alt+A`, `Enter`</item>
+            <item>**THEN** the value is still `"alpha beta alpha"`</item>
+            <item>**WHEN** the user presses `F3` (Live) and `Ctrl+R`, the host calls `set_reading_locked(true)`, and the user presses `Alt+A`, `Enter`</item>
+            <item>**THEN** the value is still `"alpha beta alpha"`</item>
+          </list>
+        </MD-SEARCH-BAR-S2>
+        <MD-SEARCH-BAR-S3 title="Save and close pass through the open bar" kind="scenario" key="MD-SEARCH-BAR-S3">
+          <list ordered="false">
+            <item>**GIVEN** an editor over `"alpha beta alpha"`</item>
+            <item>**WHEN** the user presses `Ctrl+R`, types `alpha`, presses `Tab` and types `BETA`</item>
+            <item>**THEN** `F2` returns `Accept(_)`, `Ctrl+S` returns `Accept(_)` and `F10` returns `Cancel`</item>
+          </list>
+        </MD-SEARCH-BAR-S3>
+      </MD-SEARCH-BAR>
+    </markdown-search>
+  </markdown>
+</spec>

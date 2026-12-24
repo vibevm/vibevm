@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <minimap title="7. Minimap">
+    <p><MAP-SCOPE fact="true" status="impl/done">The minimap is the source editor's right-margin column: `MinimapProvider` implements the widget's `RightMarginProvider` and `SourceEditor` installs it; its `Overview` style is the one-column overview ruler `OverviewRulerMargin`. This section owns the minimap's styles, widths, fallbacks, geometry, sampling, toggle, settings and persistence. The colours it takes from syntax and the colours of search markers are PROP-100's (section 8, `SYNTAX-MINIMAP-SCOPE`, `SYNTAX-MINIMAP-CELL-COLOUR`, `SYNTAX-MINIMAP-AND-SEARCH-MARKERS`). The Markdown editor and the commit message field have no minimap.</MAP-SCOPE></p>
+    <minimap-styles title="Styles, widths and configuration">
+      <p><MAP-CONFIG fact="true" status="impl/done">`MinimapCapabilities { area_width: u16, supports_braille: bool, tier: Tier }` defaults to `{ 120, true, T3 }`. `MinimapConfig { style, width, visible, capabilities }` defaults to `Braille`, `Normal`, `visible = true` and the default capabilities.</MAP-CONFIG></p>
+      <p><MAP-PROVIDER-API fact="true" status="impl/done">`MinimapProvider::new(rope, config)` builds the provider; `set_rope(rope)` replaces the document and drops any attached syntax snapshot; `config()` and `set_config(config)` read and replace the configuration; `with_syntax_tokens(Arc&lt;MinimapTokenColors&gt;)` attaches the immutable syntax sample that PROP-100 defines.</MAP-PROVIDER-API></p>
+      <MAP-STYLES title="Four styles, Braille by default" kind="req" key="MAP-STYLES">
+        <p><MAP-STYLES-RULE fact="true" status="impl/done">`MinimapStyle` has four styles: `Off`, `Overview`, `HalfBlock` and `Braille`. The default is `Braille` (owner decision, CONTRACT §1.2).</MAP-STYLES-RULE></p>
+        <MAP-STYLES-S1 title="Default style" kind="scenario" key="MAP-STYLES-S1">
+          <list ordered="false">
+            <item>**GIVEN** no configuration</item>
+            <item>**WHEN** `MinimapStyle::default()` is read</item>
+            <item>**THEN** it is `Braille`</item>
+          </list>
+        </MAP-STYLES-S1>
+      </MAP-STYLES>
+      <MAP-WIDTHS title="Width steps and reported columns" kind="req" key="MAP-WIDTHS">
+        <p><MAP-WIDTHS-RULE fact="true" status="impl/work">HalfBlock and Braille widths must be configurable from 8 to 14 columns, defaulting to 10. Today `MinimapWidth` offers `Narrow` = 6, `Normal` = 10 (default) and `Wide` = 14 columns (owner decision, CONTRACT §1.2).</MAP-WIDTHS-RULE></p>
+        <p><MAP-EFFECTIVE-WIDTH fact="true" status="impl/done">The provider uses the theme tier to determine the effective style. Hidden and Off maps take no columns, Overview takes one (including fallbacks), and HalfBlock and Braille take the selected width.</MAP-EFFECTIVE-WIDTH></p>
+        <MAP-WIDTHS-S1 title="Hidden minimap takes no columns" kind="scenario" key="MAP-WIDTHS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a provider over `Rope "a\n"` with `MinimapConfig { visible: false, ..default }`</item>
+            <item>**WHEN** `width(t3)` is asked</item>
+            <item>**THEN** it is `0`</item>
+          </list>
+        </MAP-WIDTHS-S1>
+      </MAP-WIDTHS>
+    </minimap-styles>
+    <minimap-fallbacks title="Automatic fallbacks">
+      <p><MAP-FALLBACK-WIRING fact="true" status="impl/done">`SourceEditor` measures the capabilities on every frame: `area_width` is the width of the whole editor area it draws into, `tier` is the theme's tier, and `supports_braille` is false only while the Word-style chrome's right panel is docked (PROP-107). While that panel is docked, any style other than `Off` is replaced by `Overview` before the fallback rules run. A plain-only (large) document hides the minimap. Editor Zen (PROP-104 `UI-ZEN`) hides it and restores the saved visibility, style and width on exit.</MAP-FALLBACK-WIRING></p>
+      <p><MAP-FALLBACK-TERM fact="true" status="impl/done">A terminal with `TERM=linux` or `TERM=dumb` and no truecolour `COLORTERM` is detected as tier T0, so its minimap falls back to the ASCII `Overview`.</MAP-FALLBACK-TERM></p>
+      <p><MAP-FALLBACK-PLANNED fact="true" status="spec/plan">A pane narrower than 90 columns falls back to `Overview`. Without Braille support (`VWT_ASCII=1`, `TERM=vt100`, `TERM=linux`, `TERM=dumb` or an ASCII / no-Braille font setting), use `HalfBlock` on T1–T3 and ASCII `Overview` on T0 (owner decision, CONTRACT §1.2).</MAP-FALLBACK-PLANNED></p>
+      <MAP-FALLBACK title="Effective style" kind="req" key="MAP-FALLBACK">
+        <p><MAP-FALLBACK-RULE fact="true" status="impl/done">`effective_minimap_style(requested, caps)` applies these rules in order: a requested `Off` stays `Off`; otherwise tier T0 or `area_width &lt; 110` columns gives `Overview` (the ASCII overview on T0); otherwise a requested `Braille` without Braille support gives `HalfBlock`; otherwise the requested style is used. Inside the provider the theme's tier replaces the configured tier, and a hidden minimap counts as `Off`.</MAP-FALLBACK-RULE></p>
+        <MAP-FALLBACK-S1 title="Narrow terminal" kind="scenario" key="MAP-FALLBACK-S1">
+          <list ordered="false">
+            <item>**GIVEN** requested `Braille` and capabilities `{ area_width: 90, supports_braille: true, tier: T3 }`</item>
+            <item>**WHEN** `effective_minimap_style` runs</item>
+            <item>**THEN** the result is `Overview`</item>
+          </list>
+        </MAP-FALLBACK-S1>
+        <MAP-FALLBACK-S2 title="No Braille support" kind="scenario" key="MAP-FALLBACK-S2">
+          <list ordered="false">
+            <item>**GIVEN** requested `Braille` and capabilities `{ 140, false, T3 }`</item>
+            <item>**WHEN** `effective_minimap_style` runs</item>
+            <item>**THEN** the result is `HalfBlock`</item>
+          </list>
+        </MAP-FALLBACK-S2>
+        <MAP-FALLBACK-S3 title="Tier T0" kind="scenario" key="MAP-FALLBACK-S3">
+          <list ordered="false">
+            <item>**GIVEN** requested `Braille` and capabilities `{ 140, true, T0 }`</item>
+            <item>**WHEN** `effective_minimap_style` runs</item>
+            <item>**THEN** the result is `Overview`</item>
+          </list>
+        </MAP-FALLBACK-S3>
+        <MAP-FALLBACK-S4 title="Rendered fallback by terminal width" kind="scenario" key="MAP-FALLBACK-S4">
+          <list ordered="false">
+            <item>**GIVEN** a long source file of 180 lines with `Braille` requested on T3</item>
+            <item>**WHEN** the source editor renders at 90×24, then at 120 and at 80 columns</item>
+            <item>**THEN** at 90×24 the minimap is the one-column `Overview` fallback; at 120 columns it shows Braille and half-block shapes for those styles; at 80 columns it shows a single Overview track</item>
+          </list>
+        </MAP-FALLBACK-S4>
+      </MAP-FALLBACK>
+    </minimap-fallbacks>
+    <minimap-geometry title="Geometry and glyphs per style">
+      <p><MAP-RENDER-SKIP fact="true" status="impl/done">`render_column` draws nothing when the area has zero width or height, the minimap is hidden, or the effective style is `Off`.</MAP-RENDER-SKIP></p>
+      <p><MAP-OVERVIEW fact="true" status="impl/done">The `Overview` style delegates to the one-column `OverviewRulerMargin`. Its track is `│` and its viewport thumb `█` on T1–T3, `|` and `#` on T0, all in the subdued `theme.dim()` style. A short document (`total_rows &lt;= viewport_rows`) draws only the track, with no bright wall. A long document draws a proportional thumb from row `scroll_top × height / total_rows` to `(scroll_top + viewport_rows) × height / total_rows`, with the bottom edge rounded up so even a short viewport stays visible.</MAP-OVERVIEW></p>
+      <p><MAP-OVERVIEW-MARKERS fact="true" status="impl/done">Markers on the `Overview` track are drawn one per row; the winning kind is the active navigation kind first, then error, warning, bookmark, comment, change, match, to-do, fold. Glyphs: error `X`, warning `!`, bookmark `@`, comment `†` (`"` on T0 or with wide ambiguous-width glyphs), change `~`, match `*`, to-do `t`, fold `&gt;`, each in its role colour. A match marker on the thumb keeps the thumb glyph unless a navigation kind is active, and on T0 a marker on the thumb is drawn REVERSED.</MAP-OVERVIEW-MARKERS></p>
+      <p><MAP-HALFBLOCK fact="true" status="impl/done">`HalfBlock` gives each cell 2 document lines × 1 horizontal bucket and draws `▀` (top line only), `▄` (bottom line only), `█` (both) or a blank.</MAP-HALFBLOCK></p>
+      <p><MAP-VIEWPORT-BAND fact="true" status="impl/done">In `HalfBlock` and `Braille`, only when `total_rows &gt; viewport_rows` (and the viewport is not empty) the rows covering the visible viewport get a soft `Role::Surface1` background. The band is scaled onto the rows the map actually uses, with the bottom edge rounded up. A document that fits shows no band.</MAP-VIEWPORT-BAND></p>
+      <p><MAP-TRACK-DIM fact="true" status="impl/done">Every `HalfBlock` and `Braille` glyph cell is drawn in the Muted `theme.dim()` style. Only the viewport band and, when a syntax snapshot is attached, the per-cell syntax foreground of PROP-100 change it.</MAP-TRACK-DIM></p>
+      <p><MAP-MARKERS fact="true" status="impl/done">In `HalfBlock` and `Braille`, each `MarginMarker` is a `▪` tick on the rightmost minimap column at the marker's proportional row, in the marker role's colour; a `Role::Selection` marker (the active search hit) takes the active-cursor background colour. Search hits are binned one per minimap row, secondary hits Gold and the active hit Selection (colours per PROP-100).</MAP-MARKERS></p>
+      <MAP-BRAILLE title="Braille dot grid" kind="req" key="MAP-BRAILLE">
+        <p><MAP-BRAILLE-RULE fact="true" status="impl/done">`Braille` gives each cell 4 document lines × 2 horizontal buckets and draws the character U+2800 + mask with dot bits (column, line): (0,0) = 0x01, (0,1) = 0x02, (0,2) = 0x04, (0,3) = 0x40, (1,0) = 0x08, (1,1) = 0x10, (1,2) = 0x20, (1,3) = 0x80. An empty mask is a blank.</MAP-BRAILLE-RULE></p>
+        <MAP-BRAILLE-S1 title="Braille render, marker and click order" kind="scenario" key="MAP-BRAILLE-S1">
+          <list ordered="false">
+            <item>**GIVEN** 80 lines `fn item_{i}(x: usize) -&gt; usize { x + {i} }` (i = 0..79), a provider with `Braille`, `Normal`, visible, capabilities `{ 140, true, T3 }`, and theme MisanthropicDark T3</item>
+            <item>**WHEN** `width(t3)` is asked</item>
+            <item>**THEN** it is at least 6</item>
+            <item>**WHEN** `render_column(Rect(0, 0, width, 16), total_rows 80, scroll_top 10, viewport_rows 20, markers [{ kind Match, line 40, role Accent }])` runs</item>
+            <item>**THEN** at least one cell holds a character in U+2800..=U+28FF, and `row_for_click(0, area, 80) &lt; row_for_click(15, area, 80)`</item>
+          </list>
+        </MAP-BRAILLE-S1>
+      </MAP-BRAILLE>
+      <MAP-T0-OVERVIEW title="ASCII on T0" kind="req" key="MAP-T0-OVERVIEW">
+        <p><MAP-T0-OVERVIEW-RULE fact="true" status="impl/done">On T0 every minimap cell is ASCII: any style other than `Off` falls back to the `Overview` ruler, drawn with `|`, `#` and the ASCII marker glyphs.</MAP-T0-OVERVIEW-RULE></p>
+        <MAP-T0-OVERVIEW-S1 title="Provider render on T0" kind="scenario" key="MAP-T0-OVERVIEW-S1">
+          <list ordered="false">
+            <item>**GIVEN** the 80-line rope of `MAP-BRAILLE-S1` with capabilities at tier T0 and theme MisanthropicDark T0</item>
+            <item>**WHEN** it renders into `Rect(0, 0, width(t0), 12)` with total 80, scroll 0, viewport 12 and no markers</item>
+            <item>**THEN** every cell symbol is ASCII</item>
+          </list>
+        </MAP-T0-OVERVIEW-S1>
+        <MAP-T0-OVERVIEW-S2 title="Editor on T0" kind="scenario" key="MAP-T0-OVERVIEW-S2">
+          <list ordered="false">
+            <item>**GIVEN** the long source file with `Braille` requested, on T0 at 120×30</item>
+            <item>**WHEN** the source editor renders</item>
+            <item>**THEN** all 3,600 cells are ASCII</item>
+          </list>
+        </MAP-T0-OVERVIEW-S2>
+      </MAP-T0-OVERVIEW>
+      <MAP-SHORT-DOC title="Short files are not stretched" kind="req" key="MAP-SHORT-DOC">
+        <p><MAP-SHORT-DOC-RULE fact="true" status="impl/done">A short file is never stretched: when the document has fewer lines than `area.height × stride` (stride 2 for `HalfBlock`, 4 for `Braille`), each row samples consecutive lines and rows past the document's end stay blank. Lines are never repeated to fill space, so three lines never fill the full height, and no thumb or solid wall appears.</MAP-SHORT-DOC-RULE></p>
+        <MAP-SHORT-DOC-S1 title="Three-line document in a 2 × 8 area" kind="scenario" key="MAP-SHORT-DOC-S1">
+          <list ordered="false">
+            <item>**GIVEN** the minimap area `Rect(1, 2, 2, 8)` at MisanthropicDark T3 and the document `"x\n" + " " × indent + "x\nx"`</item>
+            <item>**WHEN** each style renders with `render_column(area, 3, 0, 8, [])`</item>
+            <item>**THEN** `HalfBlock` with indent 60 (bucket 60 × 2 / 120 = 1) gives `▀` at (1,2) and `▀` at (1,3)</item>
+            <item>**THEN** `Braille` with indent 30 (bucket 30 × 4 / 120 = 1) gives `⠕` at (1,2) and a blank at (1,3)</item>
+            <item>**THEN** `Overview` gives `│` at (1,2) and (1,3)</item>
+            <item>**THEN** cell (1,9) is blank for `HalfBlock` and `Braille` and `│` for `Overview`; lines 1 and 3 stay in bucket 0</item>
+          </list>
+        </MAP-SHORT-DOC-S1>
+        <MAP-SHORT-DOC-S2 title="Short and long documents per style" kind="scenario" key="MAP-SHORT-DOC-S2">
+          <list ordered="false">
+            <item>**GIVEN** a short source of 8 lines at 120×24, and a long source of 180 lines at 120×30 with first visible line 40 and the cursor on line 46, all on T3</item>
+            <item>**WHEN** each is drawn with `Braille`, `HalfBlock`, `Overview` and `Off`</item>
+            <item>**THEN** the short file shows no stretched rows and no wall, the long file shows the viewport band or thumb, and the editor reports 10 minimap columns for the full maps, 1 for `Overview` and 0 for `Off`</item>
+          </list>
+        </MAP-SHORT-DOC-S2>
+      </MAP-SHORT-DOC>
+    </minimap-geometry>
+    <minimap-sampling title="Sampling, horizontal compression and cost">
+      <p><MAP-SAMPLING-BOUND fact="true" status="impl/done">Rendering samples in proportion to the area, never the whole rope: with `samples = area.height × stride`, row `y` reads the logical indices `y × stride + dy` (at most 4 lines for `Braille`, 2 for `HalfBlock`), each mapped to document line `index × (max(lines, samples) − 1) / (samples − 1)`, and each line contributes at most its first 120 source columns. A frame therefore costs O(area.height × width); a short file maps one to one, a long one is compressed proportionally, and no line is repeated.</MAP-SAMPLING-BOUND></p>
+      <p><MAP-HCOMPRESS fact="true" status="impl/done">Horizontally the silhouette compresses up to `SOURCE_COLS` = 120 source columns onto the map: `total_buckets = cells × buckets_per_cell` (2 per cell for `Braille`, 1 for `HalfBlock`), so a 10-column Braille map has 20 buckets and a 10-column HalfBlock map 10. The sampler walks each line tracking the visual column: `\t` advances to the next multiple of 4, the walk stops at column 120, whitespace is not inked, and every other character at `col &lt; 120` lights bucket `col × total_buckets / 120`. A line's shape past the first map width therefore still shows, and long lines do not turn the map into a wall.</MAP-HCOMPRESS></p>
+      <p><MAP-CACHE fact="true" status="impl/work">Cache the minimap raster outside the keypress path so that Down changes only the viewport band. Today the provider samples O(area.height × width) cells again each frame without a raster cache, though syntax sampling runs off the UI thread (PROP-100).</MAP-CACHE></p>
+      <MAP-SILHOUETTE title="Distinct silhouettes past column 20" kind="req" key="MAP-SILHOUETTE">
+        <p><MAP-SILHOUETTE-RULE fact="true" status="impl/done">Two lines that are identical in columns 0..20 and differ after column 20 render distinct `Braille` and `HalfBlock` silhouettes.</MAP-SILHOUETTE-RULE></p>
+        <MAP-SILHOUETTE-S1 title="Short and long lines" kind="scenario" key="MAP-SILHOUETTE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a short document `"fn alpha_func(x: u32)\n"` × 4 and a long one `"fn alpha_func(x: u32) -&gt; Result&lt;Vec&lt;String&gt;, Error&gt; { compute_more_value(x) }\n"` × 4, with style `Braille` or `HalfBlock`, width `Normal`, visible, capabilities `{ area_width: 120, supports_braille: true, tier: T3 }`</item>
+            <item>**WHEN** each renders into `Rect(0, 0, width, 4)` with `render_column(area, 4, 0, 4, [], t3)`</item>
+            <item>**THEN** the first rows of the two silhouettes differ, for both styles</item>
+          </list>
+        </MAP-SILHOUETTE-S1>
+      </MAP-SILHOUETTE>
+    </minimap-sampling>
+    <minimap-toggle title="Toggle key, menu entry and conflicts">
+      <p><MAP-TOGGLE-KEY fact="true" status="impl/done">The default `Alt+V` runs `EditorCommand::ToggleMinimap`. The action registry exposes `vibe.editor/toggle.minimap`, “Toggle minimap” / “Мини-карта” (PROP-102). Help follows the live keymap; the source Actions menu keeps its default caption (`SRC-KEY-LABEL-HOOK`) (designer decision, WAVE-4 designer review).</MAP-TOGGLE-KEY></p>
+      <p><MAP-TOGGLE-AUDIT fact="true" status="impl/done">The Markdown editor binds no `Alt+V`, the editor shell reserves `Alt+M` for `editor.bookmark.toggle`, and the Packages screen binds `Alt+V` to "Sort by version" in its own scope, which does not reach the editor.</MAP-TOGGLE-AUDIT></p>
+      <p><MAP-TOGGLE-MENU fact="true" status="impl/done">The toggle is reachable without Settings: the source editor's Actions menu lists `Minimap (Alt+V)` / `Мини-карта (Alt+V)` with the fixed default key, and in file sessions the Word-style ribbon's View tab carries it in the `Code` / `Код` group with key tip `V`, label `Minimap` / `Мини-карта` and an on/off state (`включена` / `выключена`) (PROP-107).</MAP-TOGGLE-MENU></p>
+      <p><MAP-COMMIT-FIELD fact="true" status="impl/done">The commit message field has no minimap: its embedded editor draws no right margin, and `Alt+V` does nothing there.</MAP-COMMIT-FIELD></p>
+      <MAP-TOGGLE title="Toggle keeps the style" kind="req" key="MAP-TOGGLE">
+        <p><MAP-TOGGLE-RULE fact="true" status="impl/done">In the source editor `Alt+V` flips `minimap_visible`, keeps the chosen `minimap_style` and width and returns `Keep`. It is ignored in Editor Zen.</MAP-TOGGLE-RULE></p>
+        <MAP-TOGGLE-S1 title="Hide and show again" kind="scenario" key="MAP-TOGGLE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a source editor with a visible `Braille` minimap</item>
+            <item>**WHEN** the user presses `Alt+V`</item>
+            <item>**THEN** the minimap is hidden and the style is still `Braille`</item>
+            <item>**WHEN** the user presses `Alt+V` again</item>
+            <item>**THEN** the minimap is visible</item>
+          </list>
+        </MAP-TOGGLE-S1>
+        <MAP-TOGGLE-S2 title="Default keymap binding" kind="scenario" key="MAP-TOGGLE-S2">
+          <list ordered="false">
+            <item>**GIVEN** `Keymap::default_editor()`</item>
+            <item>**WHEN** `Alt+Char('v')` is resolved</item>
+            <item>**THEN** it gives `Some(ToggleMinimap)`, and `shortcut_label(ToggleMinimap)` is `Some` (`"Alt+V"`)</item>
+          </list>
+        </MAP-TOGGLE-S2>
+      </MAP-TOGGLE>
+    </minimap-toggle>
+    <minimap-settings title="Settings keys and labels">
+      <p><MAP-SETTINGS-KEYS fact="true" status="impl/done">Settings keys and registered defaults: `vibe.editor.minimap-style` (string, `"braille"`, "Minimap style / Стиль мини-карты"), `vibe.editor.minimap-width` (string, `"normal"`, "Minimap width / Ширина мини-карты"), `vibe.editor.minimap-visible` (bool, `true`, "Show minimap / Показывать мини-карту") and `vibe.editor.prefer-external` (bool, `false`, "Prefer external editor / Внешний редактор по умолчанию"); the constants are `EDITOR_MINIMAP_STYLE`, `EDITOR_MINIMAP_WIDTH`, `EDITOR_MINIMAP_VISIBLE` and `EDITOR_PREFER_EXTERNAL`.</MAP-SETTINGS-KEYS></p>
+      <p><MAP-SETTINGS-PAGE fact="true" status="impl/done">The keys sit on the Settings page `vibe.prefs.appearance.editor`, titled "Code editor" / "Редактор кода", in this order: `vibe.editor.width`, `vibe.editor.zen-focus-dim`, minimap style, minimap width, minimap visible, prefer external, external diff tool. Short labels: "Minimap style" / "Стиль мини-карты", "Minimap width" / "Ширина мини-карты", "Show minimap" / "Показывать мини-карту", "Prefer external editor" / "Внешний редактор по умолчанию".</MAP-SETTINGS-PAGE></p>
+      <p><MAP-SETTINGS-LIVE fact="true" status="impl/done">After the Settings screen saves, the workspace re-reads the editor preferences and applies them to the open file session, so a new style or width shows at once.</MAP-SETTINGS-LIVE></p>
+      <MAP-SETTINGS-ENUMS title="Closed style and width values" kind="req" key="MAP-SETTINGS-ENUMS">
+        <p><MAP-SETTINGS-ENUMS-RULE fact="true" status="impl/done">`MinimapStylePref` is a closed enum stored as `braille`, `half-block`, `overview`, `off` (`OPTIONS` in that order, default `Braille`); `MinimapWidthPref` is stored as `normal`, `narrow`, `wide` (default `Normal`). Both render as radio selections. Option labels: RU `Брайль`, `полублоки`, `обзор`, `выкл.`, `узкая`, `обычная`, `широкая`; EN shows the stored value except `half-block`, shown as `half block`.</MAP-SETTINGS-ENUMS-RULE></p>
+        <MAP-SETTINGS-ENUMS-S1 title="Selection controls" kind="scenario" key="MAP-SETTINGS-ENUMS-S1">
+          <list ordered="false">
+            <item>**GIVEN** the application schema</item>
+            <item>**WHEN** `build_control(schema[minimap-style], None)` and the same for minimap-width run</item>
+            <item>**THEN** both are `FieldControl::Selection`, with options `["braille", "half-block", "overview", "off"]` and `["normal", "narrow", "wide"]`</item>
+          </list>
+        </MAP-SETTINGS-ENUMS-S1>
+      </MAP-SETTINGS-ENUMS>
+      <MAP-SETTINGS-READ title="Reading editor preferences" kind="req" key="MAP-SETTINGS-READ">
+        <p><MAP-SETTINGS-READ-RULE fact="true" status="impl/done">`read_editor_prefs(&amp;ResolvedPrefs)` returns `EditorPrefs` (Copy, Eq) with `minimap_style` (default `Braille`), `minimap_width` (default `Normal`), `minimap_visible` (default `true`) and `prefer_external` (default `false`); an unknown stored value falls back to the default. The struct also carries `column_width` (default 78, clamped to 40..160), `zen_focus_dim` (default false) and the page preferences.</MAP-SETTINGS-READ-RULE></p>
+        <MAP-SETTINGS-READ-S1 title="Defaults with empty layers" kind="scenario" key="MAP-SETTINGS-READ-S1">
+          <list ordered="false">
+            <item>**GIVEN** `LayerPaths { l1: settings.toml, l2: project-settings.toml, l3: local-settings.toml }` in one temporary directory and the schema from `build_schema()`</item>
+            <item>**WHEN** the layers are resolved and `read_editor_prefs` runs</item>
+            <item>**THEN** it returns `Braille`, `Normal`, `minimap_visible == true` and `prefer_external == false`</item>
+          </list>
+        </MAP-SETTINGS-READ-S1>
+      </MAP-SETTINGS-READ>
+      <MAP-SETTINGS-WRITE title="Writing editor preferences" kind="req" key="MAP-SETTINGS-WRITE">
+        <p><MAP-SETTINGS-WRITE-RULE fact="true" status="impl/done">`set_editor_pref_key(paths, key, value)` writes to the user layer L1 and accepts only editor keys: the four minimap and external-editor keys, `vibe.editor.zen-focus-dim`, `vibe.editor.column-width`, `vibe.editor.shell.ribbon`, `vibe.editor.shell.ruler`, `vibe.editor.shell.keytips` and the page keys. Any other key fails with "not an editor preference".</MAP-SETTINGS-WRITE-RULE></p>
+        <MAP-SETTINGS-WRITE-S1 title="Round trip through L1" kind="scenario" key="MAP-SETTINGS-WRITE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the layers of `MAP-SETTINGS-READ-S1`</item>
+            <item>**WHEN** `set_editor_pref_key` writes `minimap-style = "half-block"`, `minimap-width = "wide"`, `minimap-visible = false` and `prefer-external = true`, and the layers are reloaded</item>
+            <item>**THEN** `read_editor_prefs` returns `HalfBlock`, `Wide`, `false` and `true`</item>
+          </list>
+        </MAP-SETTINGS-WRITE-S1>
+      </MAP-SETTINGS-WRITE>
+    </minimap-settings>
+    <minimap-persistence title="Installation and persistence">
+      <p><MAP-INSTALL fact="true" status="impl/done">`SourceEditor` installs a `MinimapProvider` as the widget's right margin with the style from `minimap_style`, the width from `minimap_width` and `visible = minimap_visible &amp;&amp; !plain_only`, plus the current capabilities and syntax snapshot. Any document version change reveals the cursor, updates syntax and gives the minimap the new text.</MAP-INSTALL></p>
+      <p><MAP-PERSIST fact="true" status="impl/done">In a file session, when the source editor's minimap visibility differs from the session's preference after a key, the session updates that preference and writes `vibe.editor.minimap-visible` to the user layer L1 through `set_editor_pref_key`, best effort: a missing preferences home or a write error is ignored, and nothing is written while Editor Zen is on. Style and width are untouched, so the visibility survives restarts without losing the chosen style.</MAP-PERSIST></p>
+    </minimap-persistence>
+    <minimap-columns title="Column hand-back and click to jump">
+      <p><MAP-COLUMN-HANDBACK fact="true" status="impl/done">A hidden or `Off` minimap reports width 0, and the widget's text area is the editor area minus the right margin and the gutter, so the text takes the freed columns; `Overview` keeps one column. On the Word-style page (PROP-107) the one-column overview is moved to the pane's right edge.</MAP-COLUMN-HANDBACK></p>
+      <p><MAP-CLICK fact="true" status="impl/done">A left click inside the last drawn minimap rectangle records a navigation checkpoint and scrolls the view so that line `offset × (lines − 1) / max(height − 1, 1)` is on top, where `offset = min(click_y − area.y, height − 1)` and `lines` is the document's line count; the cursor does not move. The mouse wheel scrolls by 3 lines, clamped to the last line. Mouse input is ignored while the Actions menu or the language picker is open.</MAP-CLICK></p>
+    </minimap-columns>
+  </minimap>
+</spec>

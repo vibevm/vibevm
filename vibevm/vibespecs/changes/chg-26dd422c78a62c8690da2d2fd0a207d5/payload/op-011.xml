@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <history title="10. Local history integration">
+    <p><EDITOR-LOCAL-HISTORY-SEAM fact="true" status="impl/done">The editor reports open, save and external-change events and the file manager reports its mutations (rename, move, copy and overwrite, create, chmod, link, extract and shell commands) through `HistoryEvent` and `HistorySink`; a delete runs the sink's synchronous pre-delete capture instead of an event. See `HIST-OWNERSHIP` for the storage boundary.</EDITOR-LOCAL-HISTORY-SEAM></p>
+    <p><HIST-OWNERSHIP fact="true" status="impl/done">This PROP owns only the seam: the `HistorySink` trait, the event shapes and the call points in the editor and the file manager. Storage, retention, secret exclusion, `.gitignore` handling, the `vwt` hooks, the `vwt history` CLI, the background worker and the semantics of `HistorySink` v2 (typed reasons, raw byte payloads, begin, commit and abort, pre-delete capture and its messages) are specified in PROP-101 (owner decision, CONTRACT).</HIST-OWNERSHIP></p>
+    <p><HIST-RUNTIME-SINK fact="true" status="impl/done">Every sink slot defaults to `NoopHistorySink`; the running Workspace installs `LocalHistorySink` at launch. `WorkspaceApp::set_history_sink(sink)` updates the app's own sink and the sinks of both the Files and the embedded Files widgets.</HIST-RUNTIME-SINK></p>
+    <history-seam title="Events and sink">
+      <p><HIST-EVENT-VARIANTS fact="true" status="impl/done">`HistoryEvent` has five variants: `Opened`, `Saved` and `ExternalChange`, each `{ path: Option&lt;PathBuf&gt;, sha256: [u8; 32], bytes: Option&lt;Arc&lt;[u8]&gt;&gt; }`; `PreExternalOp { op: HistoryOpKind, dst: Option&lt;PathBuf&gt;, op_id: Option&lt;String&gt;, path: Option&lt;PathBuf&gt;, label: String }`; and `OpOutcome { op: HistoryOpKind, path: Option&lt;PathBuf&gt;, dst: Option&lt;PathBuf&gt;, op_id: String, committed: bool }`.</HIST-EVENT-VARIANTS></p>
+      <p><HIST-OP-KIND fact="true" status="impl/done">`HistoryOpKind` has the variants `Delete`, `Rename`, `Move`, `Copy`, `Extract`, `ExternalEditor`, `Shell`, `Create`, `Chmod` and `Link`.</HIST-OP-KIND></p>
+      <p><HIST-SINK-TRAIT fact="true" status="impl/done">`trait HistorySink: Send + Sync` has one required method, `record(&amp;self, event: HistoryEvent)`, and defaulted methods: `preflight_delete(paths) -&gt; DeletePreflight` (default empty), `capture_before_delete(paths) -&gt; Result&lt;PreDeleteReport, String&gt;` (default `Ok` with an empty report), `capture_before_delete_cancellable(paths, cancel, on_progress)` (default delegates to `capture_before_delete`) and `flush()` (default does nothing). `LocalHistorySink` implements it.</HIST-SINK-TRAIT></p>
+      <p><HIST-NOOP-SINK fact="true" status="impl/done">`NoopHistorySink` (Clone, Copy, Debug, Default) implements `HistorySink` and records nothing; with it the delete capture reports success and captures nothing.</HIST-NOOP-SINK></p>
+    </history-seam>
+    <history-editor-calls title="Editor call points">
+      <p><HIST-FOREGROUND-CALLS fact="true" status="impl/done">Foreground launches bracket their run with `PreExternalOp` and `OpOutcome { committed }` sharing the op id `foreground-&lt;pid&gt;-&lt;nanos&gt;`: the agent picker (label `agent`) and the subshell (label `subshell`) as `Shell`, and the external editor (`$VISUAL` / `$EDITOR`) and a writable external diff as `ExternalEditor` (label `external editor`). The external-editor bracket is preceded by `Opened` with the file's bytes and contains an `ExternalChange` when the bytes changed, for files up to 10 MiB. What these events capture is PROP-101's.</HIST-FOREGROUND-CALLS></p>
+      <HIST-EDITOR-SESSION-CALLS title="File-session call points" kind="req" key="HIST-EDITOR-SESSION-CALLS">
+        <p><HIST-EDITOR-SESSION-CALLS-RULE fact="true" status="impl/done">A `FileEditSession` records through the app's sink with the exact bytes: opening an existing regular file records `Opened` with the raw bytes read (a new, not-yet-existing Markdown file records nothing); a successful save records `Saved` with the bytes written; an external change detected with different content (on focus return, on the periodic poll at most every 2 s, on an explicit notify or in the pre-save check) records `ExternalChange` with the disk bytes; a reload over a dirty buffer first records the unsaved buffer as `Opened`, never as `Saved`; a save refused because the stamp changed records `ExternalChange` with the current disk bytes when they fit the local-history save limit (PROP-101).</HIST-EDITOR-SESSION-CALLS-RULE></p>
+        <HIST-EDITOR-SESSION-CALLS-S1 title="Type and save records Opened and Saved" kind="scenario" key="HIST-EDITOR-SESSION-CALLS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a source file opened from Files with a recording sink installed</item>
+            <item>**WHEN** `Z` is typed and Ctrl+S is pressed</item>
+            <item>**THEN** the file on disk contains `Z` and the sink recorded `Opened` and `Saved { bytes: Some(raw) }` with `raw` equal to the disk bytes</item>
+          </list>
+        </HIST-EDITOR-SESSION-CALLS-S1>
+      </HIST-EDITOR-SESSION-CALLS>
+    </history-editor-calls>
+    <history-file-manager-calls title="File manager call points">
+      <p><HIST-FM-WORKER-THREADS fact="true" status="impl/done">`FileManagerWidget` takes its sink through `set_history_sink(sink)` (default the no-op sink) and hands it out through `history_sink()`; every live Files mutation (file operations, transfers and shell commands requested through the Files bridge), including those run on background worker threads, records through that sink.</HIST-FM-WORKER-THREADS></p>
+      <p><HIST-GUARD-BEFORE-EVENT fact="true" status="impl/done">A `PreExternalOp` is recorded only after the operation's guards (the path and parent-directory guards and the name and existence checks) and any conflict approval have passed, immediately before the mutating filesystem or shell call; skipped, aborted and refused operations record nothing. Rename and move record a bracketed pair instead, and delete records no event.</HIST-GUARD-BEFORE-EVENT></p>
+      <p><HIST-FM-CREATE-EVENTS fact="true" status="impl/done">`CreateFile(path)` records `PreExternalOp { op: Create, path, label: "create" }` after the parent guard, the relative-name check and the existence check (`Destination exists: {path}`), then creates the file exclusively. `Mkdir(parent, n)` records `PreExternalOp { op: Create, path: parent.join(n), label: "mkdir" }` after the name, parent and existence checks. `MkdirNested(base, rel)` creates each missing component through `Mkdir`, so it records one event per directory it actually creates.</HIST-FM-CREATE-EVENTS></p>
+      <p><HIST-FM-CHMOD-LINK-EXTRACT fact="true" status="impl/done">`Chmod(path, _)` and `Link(path, _)` record `PreExternalOp` with `op: Chmod` / `Link` and the label `"chmod"` / `"link"` after the parent-directory and path guards, immediately before the change is applied. `ExtractArchive(_, dest_dir)` records `PreExternalOp { op: Extract, path: dest_dir, label: "extract" }` after the parent-directory guard on `dest_dir`, before extraction.</HIST-FM-CHMOD-LINK-EXTRACT></p>
+      <p><HIST-FM-COPY-EVENT fact="true" status="impl/done">`Copy(paths, dir)` checks the batch with the batch guard, stages each payload in a `.vibe-copy-` temporary directory inside `dir`, then records `PreExternalOp { op: Copy, path: target, label: "copy" }` and publishes the payload to the target. The result text is `Copied`, or `Copied · CoW ✓ ({n} cloned)` when files were reflinked.</HIST-FM-COPY-EVENT></p>
+      <p><HIST-FM-SHELL-EVENT fact="true" status="impl/done">A Files shell command checks the parent-directory guard on its working directory and refuses one that is not a plain directory, symlinks and junctions included, with `Not a plain directory`; it then records `PreExternalOp { op: Shell, path: cwd, label: "shell:{cmd}" }` before spawning `sh -c` (`cmd /C` on Windows). The combined output is capped at 64 KiB.</HIST-FM-SHELL-EVENT></p>
+      <p><HIST-DELETE-CAPTURE fact="true" status="impl/done">`Delete(paths)` records no `PreExternalOp`. After the batch guard and the path guard on each path it runs the sink's synchronous `capture_before_delete_cancellable(paths, cancel, progress)` barrier and only then deletes. Cancellation is all-or-nothing: when capture returns with the cancel flag set nothing is deleted and the result is `Delete cancelled` / `Удаление отменено`; a capture failure aborts the deletion; once deletion begins it never stops halfway. With the default no-op sink a delete records nothing.</HIST-DELETE-CAPTURE></p>
+      <HIST-RELOCATE-BRACKET title="Rename and move brackets" kind="req" key="HIST-RELOCATE-BRACKET">
+        <p><HIST-RELOCATE-BRACKET-RULE fact="true" status="impl/work">Rename and move are bracketed: `PreExternalOp { op: Rename | Move, label: "rename" | "move", path: src, dst, op_id: Some("files-&lt;pid&gt;-&lt;nanos&gt;-&lt;n&gt;") }` before the transfer and `OpOutcome { op, path: src, dst, op_id, committed }` after it, `committed` telling whether it succeeded. As for every other operation, the bracket opens only after the operation's guards, the leaf-overwrite guard included, have passed, so a refused rename or move records nothing. `Rename(p, n)` checks the name and `guard::check(p)` and refuses `Destination exists: {dst}` with no event, then publishes. `Move(paths, dir)` checks the batch and each path, then runs a strict `TransferPlan::Move` in which a conflict aborts. A cross-device move copies through a `.vibe-move-` temporary directory, publishes and removes the source inside the same bracket, with no separate event. A successful rename or move of a file also moves the editor's per-document overrides in the document store (`DocStore`) to the new path. Today the move bracket opens before the leaf-overwrite guard, so a guard refusal is recorded as a bracket closed by `OpOutcome { committed: false }` (gate correction, GATE-F-E4A).</HIST-RELOCATE-BRACKET-RULE></p>
+        <HIST-RELOCATE-BRACKET-S1 title="Rename pair, silent delete, shell event" kind="scenario" key="HIST-RELOCATE-BRACKET-S1">
+          <list ordered="false">
+            <item>**GIVEN** a root with `beta.txt` = "two" and a spy sink that already holds one copy event</item>
+            <item>**WHEN** `FsOp::Rename(beta.txt, "beta2.txt")` runs, then `FsOp::Delete([beta2.txt])` with the default capture, then `run_shell_command_with_sink(root, "true")`</item>
+            <item>**THEN** the events after the first are exactly `[PreExternalOp { op: Rename, op_id: Some(id), path: beta.txt, dst: beta2.txt }, OpOutcome { op: Rename, op_id: id, committed: true }, PreExternalOp { op: Shell, .. }]`, and the delete added none</item>
+          </list>
+        </HIST-RELOCATE-BRACKET-S1>
+        <HIST-RELOCATE-BRACKET-S2 title="Rename moves document overrides" kind="scenario" key="HIST-RELOCATE-BRACKET-S2">
+          <list ordered="false">
+            <item>**GIVEN** `before.md` with a document-store override `soft_wrap = false`</item>
+            <item>**WHEN** `FsOp::Rename(before.md, "after.md")` runs</item>
+            <item>**THEN** `before.md` has no override and `after.md` has `soft_wrap == Some(false)`</item>
+          </list>
+        </HIST-RELOCATE-BRACKET-S2>
+      </HIST-RELOCATE-BRACKET>
+      <HIST-TRANSFER-OVERWRITE title="Transfer overwrite confirmation" kind="req" key="HIST-TRANSFER-OVERWRITE">
+        <p><HIST-TRANSFER-OVERWRITE-RULE fact="true" status="impl/done">A transfer (`TransferPlan`) handles each pair in order: a cancelled run fails with `Cancelled`; the parent-directory guard on the source (and, for a move, the path guard) must pass; when the destination exists the `ask` callback (the overwrite prompt) decides unless a batch policy is set: `Skip` and `SkipAll` continue and `Abort` fails with `Aborted`, all with no event, and `SkipAll` / `OverwriteAll` become the policy for the rest of the batch; then the parent-directory guard on the destination must pass. When publishing, the cancel flag is checked again and, for an occupied destination, the leaf-overwrite guard; for a copy the `PreExternalOp { op: Copy, path: dst, label: "copy" }` follows those checks and comes right before the destination is published or replaced. A move records its bracket instead (gate correction, GATE-F-E4A).</HIST-TRANSFER-OVERWRITE-RULE></p>
+        <HIST-TRANSFER-OVERWRITE-S1 title="Skipped overwrite records nothing" kind="scenario" key="HIST-TRANSFER-OVERWRITE-S1">
+          <list ordered="false">
+            <item>**GIVEN** root files `alpha.txt` = "one", `beta.txt` = "two" and `target.txt` = "old" and a spy sink</item>
+            <item>**WHEN** `TransferPlan(Copy, [alpha.txt], [target.txt]).run_with_sink(..)` runs with `ask` answering `Skip`</item>
+            <item>**THEN** the sink holds zero events</item>
+          </list>
+        </HIST-TRANSFER-OVERWRITE-S1>
+        <HIST-TRANSFER-OVERWRITE-S2 title="Approved overwrite records one copy event" kind="scenario" key="HIST-TRANSFER-OVERWRITE-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same files and sink</item>
+            <item>**WHEN** the same plan runs with `ask` answering `Overwrite`</item>
+            <item>**THEN** the sink holds exactly one event, `PreExternalOp { op: Copy, path: Some(target.txt), .. }`</item>
+          </list>
+        </HIST-TRANSFER-OVERWRITE-S2>
+      </HIST-TRANSFER-OVERWRITE>
+    </history-file-manager-calls>
+  </history>
+</spec>

@@ -1,0 +1,478 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <latency title="1. Workspace latency and terminal traffic">
+    <p><TUI-LATENCY-GATE fact="true" status="impl/done">Every subsequent Workspace TUI campaign must retain the Tier 1 checks and the Tier 2 release latency and wire-byte gate. The strict Tier 2 gate `w1_tier2_release_latency_gate` covers: 33 workspace rows (Files, the 2 MiB Markdown ghost rows, Viewer, DiffViewer, Commit, Log, Branches, Commit Message and four tab switches), 8 Markdown mode rows and 36 SourceEditor rows. Typing, single-step scrolling and cursor movement must take &lt;= 8 ms at p95. Modal transitions must take &lt;= 16 ms at p95 and emit &lt;= 10,240 B per frame. See `SCOPE-ENG-DRAW-NO-IO` for drawing constraints.</TUI-LATENCY-GATE></p>
+    <latency-event-loop title="1.1 Event loop and terminal output">
+      <p><LAT-OWN-EVENT-LOOP fact="true" status="impl/done">The Workspace TUI runs its own blocking event loop instead of `rat_salsa::run_tui`; of rat-salsa only `Control` remains, as the result type of event dispatch. The standalone Tree TUI keeps its rat-salsa loop.</LAT-OWN-EVENT-LOOP></p>
+      <p><LAT-UI-THREAD-WORK fact="true" status="impl/done">The UI thread does only bounded work per input: it coalesces the pending input batch so the batch ends in one render, mutates the rope in O(log N), renders the visible viewport in O(viewport height) through the buffered writer inside CSI 2026, and blocks again in `poll(deadline)` (owner refinement, CONTRACT §1.1).</LAT-UI-THREAD-WORK></p>
+      <p><LAT-BACKGROUND-WORK fact="true" status="impl/work">Heavy work runs off the UI thread and the loop picks up its results by polling: syntax highlighting (the syntax worker, PROP-100), search in large files in the F3 Viewer, the Branches inventory and other Git loads (Log loading, Commit operations, editor gutter line maps), Telegram network work and the local history sink (PROP-101). Not yet on a worker: Markdown preview rendering and image decoding, plus Telegram diagnostics (`telegram_diagnostics`), which run synchronously but never while drawing ([MD-INV-065](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-065)), and the Markdown word count, which is read from the document metrics (CONTRACT §1.1).</LAT-BACKGROUND-WORK></p>
+      <p><LAT-WORKER-WAKEUP fact="true" status="spec/plan">A worker delivering a result must wake the blocked poll immediately (CONTRACT §1.1; PASS-1 G1).</LAT-WORKER-WAKEUP></p>
+      <p><LAT-BLOCKING-POLL fact="true" status="impl/done">The loop draws one frame on session entry, then blocks waiting for input, returning as soon as input arrives on stdin. The tick interval is 100 ms; each wait runs until the next tick, capped at 4 ms while blame or syntax work is pending and at the Editor Zen hint deadline. There is no sleep, no spin polling and no backoff; this replaced rat-salsa's growing poll sleeps (0.1 → 10.1 → 20.1 → 30.1 → 36.3 ms), which added 19–38 ms to the first key on every screen. Every iteration then picks up syntax results and expires the Editor Zen hint when due; when the tick is due it schedules the next tick 100 ms later and runs the tick work. Each of these marks the frame dirty when it reports a change.</LAT-BLOCKING-POLL></p>
+      <p><LAT-BATCH-DRAIN fact="true" status="impl/done">When input is ready the loop reads the first event, then keeps reading while the batch holds fewer than 64 events and more input is already pending (batch cap 64). The batch is coalesced and processed in order as one queue.</LAT-BATCH-DRAIN></p>
+      <p><LAT-ONE-FRAME-PER-ITERATION fact="true" status="impl/done">At the end of an iteration a dirty loop draws exactly one framed frame (`draw_framed_csi2026`) and clears `dirty`. An iteration in which nothing changed draws nothing.</LAT-ONE-FRAME-PER-ITERATION></p>
+      <p><LAT-TICK-POLLS fact="true" status="impl/done">Each 100 ms tick polls the active screen's background work: Log (a commit chosen there to open navigates to Commit), Worktrees, Commit, Branches, Repos and Network. When Branches applies a result, the workspace refreshes the header coordinates. An expired flash toast is cleared. Every tick also polls the probes, the workspace cache, the composer, navigation and background jobs. A tick that changed anything marks the frame for redraw.</LAT-TICK-POLLS></p>
+      <p><LAT-BUFFERED-OUTPUT fact="true" status="impl/done">The session writes to the terminal through a 64 KiB (`64 * 1024`) buffered writer, and each frame is flushed once. Buffered output is flushed before `TerminalGuard` restores the terminal, and an event-loop error takes precedence over that flush's error; the guard itself writes to unbuffered stdout. CSI 2026 synchronized output is emitted on every frame; the code does not probe the terminal for support.</LAT-BUFFERED-OUTPUT></p>
+      <p><LAT-FOREGROUND-HANDOFF fact="true" status="impl/done">A foreground program handed off by the TUI runs after the terminal is fully restored to canonical mode, and returning to the TUI starts a fresh terminal, tick and first frame. Before the first session the TUI refreshes worktrees unless Worktrees is active, starts the Repos index and prepares search providers. When a session ends, a fatal error ends the TUI with that error; in worktree-selector mode (`Purpose::SelectWorktree`) the selector's choice is returned; with no foreground request the TUI exits. Otherwise the request runs (its error is printed to stderr and is not fatal) and probes that a foreground program can invalidate are reset; after a Login request the TUI prints `Press Enter to return to Vibe TUI…` / `Нажмите Enter для возврата в Vibe TUI…` on stderr and waits for a line (non-terminal stdin or EOF exits). The TUI then marks Repos for reload on its next activation, reloads Telegram, refreshes worktrees when Worktrees is active and starts a new session. UI state is saved when the TUI exits normally, outside selector mode.</LAT-FOREGROUND-HANDOFF></p>
+      <LAT-COALESCE title="Batch coalescing" kind="req" key="LAT-COALESCE">
+        <p><LAT-COALESCE-RULE fact="true" status="impl/done">Batch coalescing collapses each run of consecutive `Event::Resize` to its latest and each run of consecutive mouse `Moved` events to its latest. It keeps every `Event::Key` (Release included), every `Event::Paste` and every mouse event other than `Moved`, in their exact order.</LAT-COALESCE-RULE></p>
+        <LAT-COALESCE-S1 title="Resizes and moves collapse, keys and clicks stay" kind="scenario" key="LAT-COALESCE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the batch `[Resize(80,24), Resize(100,30), Resize(120,36), Moved(col 1,row 3), Moved(2,3), Moved(9,3), Key 'a', Key 'b', LeftShift Press (mods SHIFT), LeftShift Release (mods NONE), Mouse Down(Left) at (4,4)]`</item>
+            <item>**WHEN** `coalesce_batch` runs</item>
+            <item>**THEN** the output has length 7: `[Resize(120,36), Moved(9,3), 'a', 'b', ShiftPress, ShiftRelease, click]`</item>
+          </list>
+        </LAT-COALESCE-S1>
+      </LAT-COALESCE>
+      <LAT-QUEUE-ORDER title="Forwarded events and control results" kind="req" key="LAT-QUEUE-ORDER">
+        <p><LAT-QUEUE-ORDER-RULE fact="true" status="impl/done">Every rat-salsa `Control` result is handled. `Quit` ends the session at once without consuming later queued events; `Changed` sets `dirty = true`; `Continue` and `Unchanged` leave `dirty` as it is; `Event(next)` forwarded by a handler is pushed to the front of the queue and processed before the rest of the batch input.</LAT-QUEUE-ORDER-RULE></p>
+        <LAT-QUEUE-ORDER-S1 title="Forwarded input precedes the batch and Quit stops it" kind="scenario" key="LAT-QUEUE-ORDER-S1">
+          <list ordered="false">
+            <item>**GIVEN** the queue `[FocusLost, FocusGained, Resize(1,1)]`, where FocusLost forwards `Paste("first")` (which returns `Changed`) and FocusGained returns `Quit`</item>
+            <item>**WHEN** the batch is processed</item>
+            <item>**THEN** the dispatch order is FocusLost, `Paste("first")`, FocusGained; quit is true; dirty is true; `Resize(1,1)` is never dispatched</item>
+          </list>
+        </LAT-QUEUE-ORDER-S1>
+      </LAT-QUEUE-ORDER>
+      <LAT-REDRAW-BEFORE-MOUSE title="Pending change redraws before a mouse event" kind="req" key="LAT-REDRAW-BEFORE-MOUSE">
+        <p><LAT-REDRAW-BEFORE-MOUSE-RULE fact="true" status="impl/done">Inside a batch, when `dirty` is already true and the next queued event is a mouse event (Moved for hover, clicks, wheels), the loop draws a framed frame and clears `dirty` before dispatching it, so hover and clicks always see current hit geometry.</LAT-REDRAW-BEFORE-MOUSE-RULE></p>
+        <LAT-REDRAW-BEFORE-MOUSE-S1 title="Redraw only ahead of mouse events" kind="scenario" key="LAT-REDRAW-BEFORE-MOUSE-S1">
+          <list ordered="false">
+            <item>**GIVEN** the queue `[Resize(10,10) → Changed, FocusLost → Unchanged, Moved → Changed, Down(Left) → Continue]`</item>
+            <item>**WHEN** the batch is processed</item>
+            <item>**THEN** the redraw flag passed to dispatch is true exactly for the two mouse events, and dirty ends false</item>
+          </list>
+        </LAT-REDRAW-BEFORE-MOUSE-S1>
+      </LAT-REDRAW-BEFORE-MOUSE>
+      <LAT-HIT-MAP title="Hit-map invalidation and hover" kind="req" key="LAT-HIT-MAP">
+        <p><LAT-HIT-MAP-RULE fact="true" status="impl/done">Dispatch invalidates the mouse hit map (its click targets and the hovered target) after a non-mouse event only when the result is `Control::Changed`; never on `Continue`, `Unchanged` or a bare forwarded `Control::Event`, and the result is passed on unchanged. A mouse event does not clear the hit map before its outcome is known: the map and the hover are cleared only when the activated target returns `Changed` or `Quit`, so a no-op wheel over a tab (`Continue`) leaves the map intact for the next click. Mouse `Moved` returns `Changed` only when the hovered target changes (a `Block` target counts as no hover) and `Continue` otherwise; a hover-only `Changed` does not clear the hit map.</LAT-HIT-MAP-RULE></p>
+        <LAT-HIT-MAP-S1 title="Inert wheel keeps a tab clickable" kind="scenario" key="LAT-HIT-MAP-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Network app with a tab hit `Rect(0,1,8,1)` → `Key(Char(Repos.digit()))`, where `Repos.digit()` is `'8'`</item>
+            <item>**WHEN** ScrollDown at (3,1) is dispatched</item>
+            <item>**THEN** it returns `Continue`</item>
+            <item>**WHEN** Down(Left) at (3,1) is dispatched</item>
+            <item>**THEN** the active screen is Repos and the hit map is cleared</item>
+          </list>
+        </LAT-HIT-MAP-S1>
+        <LAT-HIT-MAP-S2 title="Only a hover transition requests a redraw" kind="scenario" key="LAT-HIT-MAP-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same tab hit</item>
+            <item>**WHEN** `Moved` at (3,1) is dispatched twice</item>
+            <item>**THEN** the first returns `Changed`, the second `Continue`, and `hovered` is Some</item>
+          </list>
+        </LAT-HIT-MAP-S2>
+        <LAT-HIT-MAP-S3 title="Hover on every screen and blocked targets" kind="scenario" key="LAT-HIT-MAP-S3">
+          <list ordered="false">
+            <item>**GIVEN** each of Tree, Repos, Network, Contribute and Settings with hit `Pane(0)` over `Rect(0,0,10,10)`</item>
+            <item>**WHEN** `Moved` is dispatched twice</item>
+            <item>**THEN** the first returns `Changed` and the second `Continue`</item>
+            <item>**WHEN** `block(Rect(0,0,10,10))` is applied and a click is dispatched</item>
+            <item>**THEN** the click returns `Continue`, the active screen is unchanged and `hit(3,3) == Block`</item>
+          </list>
+        </LAT-HIT-MAP-S3>
+      </LAT-HIT-MAP>
+      <LAT-CSI2026-FRAME title="Framed synchronized draw" kind="req" key="LAT-CSI2026-FRAME">
+        <p><LAT-CSI2026-FRAME-RULE fact="true" status="impl/done">`draw_framed_csi2026` writes `\x1b[?2026h` and draws the frame only if that write succeeded. It always attempts `\x1b[?2026l` and the flush, each independently, so a failed begin or draw never leaves the terminal inside synchronized output, and it returns the earliest error in the order begin, draw, end, flush.</LAT-CSI2026-FRAME-RULE></p>
+        <LAT-CSI2026-FRAME-S1 title="Frame bytes are bracketed" kind="scenario" key="LAT-CSI2026-FRAME-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Files app in an 80×24 fixed viewport over a shared capture buffer</item>
+            <item>**WHEN** `draw_framed_csi2026` runs</item>
+            <item>**THEN** the bytes start with `\x1b[?2026h` ("missing CSI 2026 begin") and end with `\x1b[?2026l` ("missing CSI 2026 end")</item>
+          </list>
+        </LAT-CSI2026-FRAME-S1>
+        <LAT-CSI2026-FRAME-S2 title="End and flush survive a failed begin or draw" kind="scenario" key="LAT-CSI2026-FRAME-S2">
+          <list ordered="false">
+            <item>**GIVEN** a writer that fails once, at offset 0 or at offset 8 (`len("\x1b[?2026h")`)</item>
+            <item>**WHEN** `draw_framed_csi2026` runs</item>
+            <item>**THEN** the error is "injected write failure", the writer is flushed and the bytes end with `\x1b[?2026l`</item>
+          </list>
+        </LAT-CSI2026-FRAME-S2>
+      </LAT-CSI2026-FRAME>
+      <LAT-TERMINAL-GUARD title="Terminal setup and restore" kind="req" key="LAT-TERMINAL-GUARD">
+        <p><LAT-TERMINAL-GUARD-RULE fact="true" status="impl/done">`TerminalGuard` is armed before the first fallible setup command and records each step that succeeded, so a partial setup failure unwinds only the enabled steps. Setup order: `EnterAlternateScreen`, `EnableMouseCapture`, `EnableBracketedPaste`, `EnableFocusChange` (recorded together with bracketed paste), `EnableBlinking`, `SetCursorStyle::DefaultUserShape`, then on non-Windows a best-effort `PushKeyboardEnhancementFlags(REPORT_EVENT_TYPES | DISAMBIGUATE_ESCAPE_CODES | REPORT_ALTERNATE_KEYS | REPORT_ALL_KEYS_AS_ESCAPE_CODES)` whose error is ignored on terminals without support, then `enable_raw_mode()`.</LAT-TERMINAL-GUARD-RULE></p>
+        <p><LAT-TERMINAL-GUARD-RULE-2 fact="true" status="impl/done">`TerminalGuard::drop` restores each enabled step independently and ignores individual errors, so one failed write never skips `disable_raw_mode` or `LeaveAlternateScreen`. Order: `\x1b[?2026l`, `Show`, `disable_raw_mode` (if enabled), non-Windows `PopKeyboardEnhancementFlags` (if pushed), `SetCursorStyle::DefaultUserShape`, `DisableBlinking` (if enabled), `DisableFocusChange` and `DisableBracketedPaste` (if bracketed paste was enabled), `DisableMouseCapture` (if enabled), `LeaveAlternateScreen` (if enabled), `flush()`.</LAT-TERMINAL-GUARD-RULE-2></p>
+        <LAT-TERMINAL-GUARD-S1 title="Partial setup restores only enabled modes" kind="scenario" key="LAT-TERMINAL-GUARD-S1">
+          <list ordered="false">
+            <item>**GIVEN** a writer that fails right after `EnterAlternateScreen` and `EnableMouseCapture`</item>
+            <item>**WHEN** `TerminalGuard::enter` runs</item>
+            <item>**THEN** it returns an error and the written bytes are exactly the setup prefix + `\x1b[?2026l` + `Show` + `SetCursorStyle::DefaultUserShape` + `DisableMouseCapture` + `LeaveAlternateScreen`, flushed</item>
+          </list>
+        </LAT-TERMINAL-GUARD-S1>
+        <LAT-TERMINAL-GUARD-S2 title="Unwind leaves the alternate screen even if the reset fails" kind="scenario" key="LAT-TERMINAL-GUARD-S2">
+          <list ordered="false">
+            <item>**GIVEN** a guard with every flag set except raw mode and a writer that fails its first write</item>
+            <item>**WHEN** a panic unwinds through the guard</item>
+            <item>**THEN** the bytes are `Show`, `PopKeyboardEnhancementFlags`, `DefaultUserShape`, `DisableBlinking`, `DisableFocusChange`, `DisableBracketedPaste`, `DisableMouseCapture`, `LeaveAlternateScreen`, flushed</item>
+          </list>
+        </LAT-TERMINAL-GUARD-S2>
+      </LAT-TERMINAL-GUARD>
+      <LAT-GHOST-EVENTS title="Ghost events cause no redraw" kind="req" key="LAT-GHOST-EVENTS">
+        <p><LAT-GHOST-EVENTS-RULE fact="true" status="impl/done">The blame overlay gets first refusal. Remaining input goes, in order, to the external-error modal, the keyboard probe modal (which still records every key event, releases included), the open Help or focused Settings shortcuts view, selector paste and lifecycle events. Then the double-Shift detector observes the event before any Release filtering, so it sees Shift releases (two Shift press/release pairs with no other modifier, the second release within 400 ms of the first). Right after it, a key `Release` that does not complete a double Shift returns `Control::Continue` with no redraw. `FocusLost` returns `Continue`; `FocusGained` returns `Continue` too, except that with a file editor open it runs the external-change check and returns `Changed`. The file editor route applies only outside Settings with a file open and navigation, jobs, Help, cache, composer and project picker closed. It handles the `search` action (including double Shift) before dispatch to the editor. Otherwise F11 bound to the `zen` action toggles workspace Full screen (PROP-104), mouse `Moved` returns `Continue`, and every other event goes to the editor and returns `Changed`.</LAT-GHOST-EVENTS-RULE></p>
+        <p><LAT-GHOST-EVENTS-RULE-2 fact="true" status="impl/done">`Moved` is never swallowed ahead of hover: in the Worktrees route it returns `Continue` only when the embedded Files pane captures input or the pointer is over the embedded Files area; otherwise the route falls through and `mouse.rs` hover still updates. The inert Files mouse route returns `Continue` for `Moved`, and on Screen::Log and Screen::Commit `Moved`, `FocusGained` and `FocusLost` return `Continue`. `Event::Resize(..)` returns `Changed` and also clears the worktree geometry and the hit map.</LAT-GHOST-EVENTS-RULE-2></p>
+        <LAT-GHOST-EVENTS-S1 title="Ignored Release and Moved keep chrome hits" kind="scenario" key="LAT-GHOST-EVENTS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Files app, a 100×30 buffer, `note.md` = `"# Hello\n\nBody line\n"`, a first draw with `last_draw_skipped_background() == false`, and the first tab hit at chrome row 1</item>
+            <item>**WHEN** a Down-key `Release` and a mouse `Moved` at (10,5) are dispatched</item>
+            <item>**THEN** both return `Continue` and the row-1 hit is unchanged ("ignored Release/Moved must not wipe chrome hit targets")</item>
+          </list>
+        </LAT-GHOST-EVENTS-S1>
+        <LAT-GHOST-EVENTS-S2 title="Ghost events over the full-screen editor" kind="scenario" key="LAT-GHOST-EVENTS-S2">
+          <list ordered="false">
+            <item>**GIVEN** the full-screen Markdown editor open on `note.md`</item>
+            <item>**WHEN** a key `Release` and a mouse `Moved` are dispatched</item>
+            <item>**THEN** both return `Continue`</item>
+          </list>
+        </LAT-GHOST-EVENTS-S2>
+        <LAT-GHOST-EVENTS-S3 title="Double Shift still opens Quick Open" kind="scenario" key="LAT-GHOST-EVENTS-S3">
+          <list ordered="false">
+            <item>**GIVEN** the editor open on `note.md`</item>
+            <item>**WHEN** LeftShift Press, Release, Press, Release are dispatched</item>
+            <item>**THEN** the last returns `Changed` and `navigation_open()` is true</item>
+          </list>
+        </LAT-GHOST-EVENTS-S3>
+      </LAT-GHOST-EVENTS>
+      <LAT-HIDDEN-SCREEN-SKIP title="Occluded background is not drawn" kind="req" key="LAT-HIDDEN-SCREEN-SKIP">
+        <p><LAT-HIDDEN-SCREEN-SKIP-RULE fact="true" status="impl/done">While a file editor is open and the active screen is not Settings, a frame draws only the editor and skips everything it occludes: the chrome, the selector frame, the panel background, the active screen, the lifecycle view, the project picker and the composer; otherwise background and chrome are drawn as before. Every frame rebuilds the mouse hit map. In both cases the top overlays are drawn exactly once, in order: navigation, cache, help, jobs, keyboard modal, flash toast, external-error modal and the blame overlay. Each open overlay blocks clicks to what lies beneath it, and clicking the flash toast dismisses it. The dimmed modal backdrop is cached separately by the scrim cache (modal section).</LAT-HIDDEN-SCREEN-SKIP-RULE></p>
+        <LAT-HIDDEN-SCREEN-SKIP-S1 title="Help still renders over the full-screen editor" kind="scenario" key="LAT-HIDDEN-SCREEN-SKIP-S1">
+          <list ordered="false">
+            <item>**GIVEN** the full-screen Markdown editor open on `note.md` and `app.help.open = true`</item>
+            <item>**WHEN** `shell::draw` runs</item>
+            <item>**THEN** `last_draw_skipped_background() == true` and the buffer contains "Help" or "Справка" ("top help overlay must still render over full-screen editor"); the shortcuts help title is "Справка / Сочетания клавиш"</item>
+          </list>
+        </LAT-HIDDEN-SCREEN-SKIP-S1>
+      </LAT-HIDDEN-SCREEN-SKIP>
+    </latency-event-loop>
+    <latency-screens title="1.2 Screen hot paths">
+      <p><LAT-BRANCHES-ASYNC fact="true" status="impl/done">Switching to Branches never runs Git on the UI thread (the Log → Branches switch used to stall for 249 ms). Plain navigation to Branches starts an asynchronous refresh that itself makes zero Git or repository-inspection calls; a background thread reads the branch-tree inventory, the live worktree-family overlay and the tags (a failed tag read yields no tags), and the loop tick picks up its result. While loading with no inventory yet, the list shows a centred muted placeholder `Loading branches…` / `Загрузка веток…`; an inventory already on screen stays until the new one applies. The analysis targeted a first frame under 1 ms; the gate holds the switch to the 16 ms tab budget.</LAT-BRANCHES-ASYNC></p>
+      <p><LAT-VIEWER-ASYNC-OPEN fact="true" status="impl/done">F3 on a Files row starts an asynchronous viewer load; Files reports `is_busy()` until its tick consumes the reply. Success opens the Viewer, which captures input; a read error sets the status text and returns to Files without capture; a load that has not answered keeps Files busy. While loading the status reads `Reading preview…` / `Чтение файла…`. Viewer `Down` changes the displayed offset and line number even on files with repeated rows; `Esc` closes the viewer and releases capture.</LAT-VIEWER-ASYNC-OPEN></p>
+      <p><LAT-COMMIT-DIFF-ONCE fact="true" status="impl/done">The Commit diff is a shared-diff-view `ui::diff::DiffViewState` (PROP-105) built once when the diff loads and drawn each frame with the live theme, so palette and tier changes show at once and nothing is rebuilt per frame. Since no rendered rows are cached, the non-selectable fallbacks (absent, masked, binary) can never show one another's content; a masked diff becomes `DiffLimitState::Empty`.</LAT-COMMIT-DIFF-ONCE></p>
+      <p><LAT-COMMIT-MESSAGE-NO-FILL fact="true" status="impl/done">The Commit message editor turns surface fill off (`set_surface_fill(false)`), so unchanged cells add no ANSI bytes; the 450 B Commit Message budget depends on it.</LAT-COMMIT-MESSAGE-NO-FILL></p>
+      <p><LAT-MARKDOWN-DOWN-WORK fact="true" status="impl/done">Work bound per Down key in the Markdown editor (the movement itself: [MD-INV-104](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-104), [MD-INV-005](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-005), [MD-INV-003](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-003)): Live moves the caret one visual row, adjusts the scroll if needed and redraws the old and new rows plus Ln/Col; Split does the same and syncs the preview position for the visible window only; Source moves the caret and redraws two rows plus Ln/Col; Reading shifts the scroll by one line (Reading Variant A, 1.4). Nothing else depends on the key press; the 8 strict Markdown rows check it at 100 KiB and 2 MiB.</LAT-MARKDOWN-DOWN-WORK></p>
+      <LAT-BRANCHES-LATEST-WINS title="Branches refresh generations" kind="req" key="LAT-BRANCHES-LATEST-WINS">
+        <p><LAT-BRANCHES-LATEST-WINS-RULE fact="true" status="impl/done">Branches refreshes are generation-stamped and the latest one wins. `start_refresh(repo_hint)` never replaces the displayed repository while its inventory is on screen: it marks the state loading and starts a background load stamped with a new generation, and the displayed repository (`repo_root`) changes only when the matching result applies. `is_loading()` reports a pending refresh. `poll()` first polls the Branches comparison worker (true if that changed), then checks for a result without ever blocking: nothing yet returns false; a vanished worker ends loading and returns true; a result from an older generation or for another repository than the pending one is dropped (false). A matching result ends loading and returns true: success applies the new inventory, a failure records it in `last_error` and keeps `repo_root` consistent with the displayed inventory. The synchronous `refresh_from_repo(repo_hint) -&gt; bool` first invalidates any pending asynchronous refresh, even when its own load then fails, so async A → sync B → late A can never overwrite B.</LAT-BRANCHES-LATEST-WINS-RULE></p>
+        <p><LAT-BRANCHES-LATEST-WINS-RULE-2 fact="true" status="impl/done">Applying a loaded inventory for the same repository (the same Git `common_dir`) keeps the selected ref and the collapsed nodes. A changed `common_dir`, or no previous inventory, resets the dual-slot state, the snapshot viewer, the selected ref and the collapsed nodes and clears the repository-bound overlay, so a confirmation opened for repository A can never run against repository B. Applying then installs places, tags and inventory, makes the loaded repository the displayed one, revalidates the selection and clears the last error.</LAT-BRANCHES-LATEST-WINS-RULE-2></p>
+        <LAT-BRANCHES-LATEST-WINS-S1 title="Async refresh is non-blocking and the latest repository wins" kind="scenario" key="LAT-BRANCHES-LATEST-WINS-S1">
+          <list ordered="false">
+            <item>**GIVEN** repository A with 10 branches `alpha/b-00..09` and repository B with 30 branches `beta/b-00..29`, created by Git with `user.name=Test`, `user.email=test@example.invalid`, `commit.gpgsign=false`, `init -b main` and README `"hello\n"`</item>
+            <item>**WHEN** `start_refresh(A)` runs</item>
+            <item>**THEN** `is_loading()` is true, the inventory is None and a 100×24 draw contains "Loading"</item>
+            <item>**WHEN** `start_refresh(B)` runs and the state is polled for up to 10 s with 5 ms sleeps</item>
+            <item>**THEN** the inventory contains `beta/b-29` and no `alpha/` node</item>
+            <item>**WHEN** `start_refresh(A)` runs and then `refresh_from_repo(B)`</item>
+            <item>**THEN** that returns true, `is_loading()` is false, `poll()` is false and `beta/b-29` is still present</item>
+          </list>
+        </LAT-BRANCHES-LATEST-WINS-S1>
+        <LAT-BRANCHES-LATEST-WINS-S2 title="Newer channel wins over a delayed repository A" kind="scenario" key="LAT-BRANCHES-LATEST-WINS-S2">
+          <list ordered="false">
+            <item>**GIVEN** state synced on A with `overlay = Menu(0)`, then a delayed refresh of A followed by a refresh of B</item>
+            <item>**THEN** before delivery `repo_root` is still A and `poll()` is false</item>
+            <item>**WHEN** B's result is delivered</item>
+            <item>**THEN** `poll()` is true</item>
+            <item>**WHEN** A's worker tries to send</item>
+            <item>**THEN** the send fails (receiver replaced); `poll()` is false, not loading, overlay None, `repo_root == B` and the `common_dir` is B's</item>
+          </list>
+        </LAT-BRANCHES-LATEST-WINS-S2>
+        <LAT-BRANCHES-LATEST-WINS-S3 title="Sync refresh supersedes a delayed load even on failure" kind="scenario" key="LAT-BRANCHES-LATEST-WINS-S3">
+          <list ordered="false">
+            <item>**GIVEN** a delayed refresh of A</item>
+            <item>**WHEN** `refresh_from_repo(B)` runs (returns true) and A's worker then tries to send</item>
+            <item>**THEN** the send fails, `poll()` is false, not loading, root B</item>
+            <item>**WHEN** another delayed refresh of A is followed by `refresh_from_repo(missing dir)` (returns false) and A's send</item>
+            <item>**THEN** the send fails, `poll()` is false, not loading, `last_error` is Some, and root and `common_dir` are still B's</item>
+          </list>
+        </LAT-BRANCHES-LATEST-WINS-S3>
+      </LAT-BRANCHES-LATEST-WINS>
+      <LAT-BRANCHES-PAGING title="Branches paging" kind="req" key="LAT-BRANCHES-PAGING">
+        <p><LAT-BRANCHES-PAGING-RULE fact="true" status="impl/done">Branches pages by the drawn height. In the branch tree the page step is the list viewport height (the inner height minus the column-header row; in Columns mode the inner height) minus 1, at least 1, or 20 before the first draw; in the snapshot viewer it is the body height minus 1 on the same rule. `PageDown` and `PageUp` (without Ctrl) move the tree selection or the snapshot cursor by one page, and `Home` and `End` jump to the first and the last entry. `Backspace` and `Ctrl+PageUp` go up a level: at the repository root anchor that returns `BranchActionOutcome::JumpToRepos`; inside a `BranchNode` anchor (entered with Enter) it goes to the parent node or the repository root and returns `Handled`. Key events other than Press are ignored.</LAT-BRANCHES-PAGING-RULE></p>
+        <LAT-BRANCHES-PAGING-S1 title="PageDown, PageUp and going up" kind="scenario" key="LAT-BRANCHES-PAGING-S1">
+          <list ordered="false">
+            <item>**GIVEN** 30 branches `feat/b-NN`, a synchronous refresh and a 120×20 draw</item>
+            <item>**WHEN** `PageDown` is pressed</item>
+            <item>**THEN** the selection index is greater than start + 1</item>
+            <item>**WHEN** `PageUp` is pressed</item>
+            <item>**THEN** the index is less than the PageDown index</item>
+            <item>**WHEN** `Ctrl+PageUp` is pressed</item>
+            <item>**THEN** the outcome is `JumpToRepos`</item>
+            <item>**WHEN** `Enter` is pressed, then `Ctrl+PageUp`</item>
+            <item>**THEN** after Enter the anchor is `BranchNode`; after Ctrl+PageUp the outcome is `Handled` and the anchor is `RepoRoot`</item>
+          </list>
+        </LAT-BRANCHES-PAGING-S1>
+      </LAT-BRANCHES-PAGING>
+      <LAT-FILES-LISTING-REV title="Files listing revisions" kind="req" key="LAT-FILES-LISTING-REV">
+        <p><LAT-FILES-LISTING-REV-RULE fact="true" status="impl/done">Each pane's listing carries a revision (`listing_rev`). It is 0 for a new pane and returns to 0 when the pane enters a directory (before the new listing arrives), is panelized or receives a listing error; it takes the next value of a process-wide increasing sequence (first value 1) only when a new directory listing is accepted, and local view, sort, reverse and metadata re-sorts never change it. The Files column cache publishes a pane's rows for its root only when the pane is not pending, its revision is above 0 and newer than the one last published for that root. Hence (a) entering an already-cached root whose `pending` cleared before completion can never publish empty rows over a valid cache entry, and (b) when both panes share a root, re-sorting an older listing on one pane can never overwrite a fresher accepted listing from the other. Probe updates for a pane that is still `pending` or panelized are ignored; this production guard is not weakened for tests.</LAT-FILES-LISTING-REV-RULE></p>
+        <LAT-FILES-LISTING-REV-S1 title="Shared root publishes only fresh listings" kind="scenario" key="LAT-FILES-LISTING-REV-S1">
+          <list ordered="false">
+            <item>**GIVEN** both panes rooted at `shared`, a left listing `[a]` and then a right listing `[b]`, each followed by `sync_slots`</item>
+            <item>**WHEN** the left sort is set to Size and an empty `EntryMeta` batch is applied, then synced</item>
+            <item>**THEN** cache row 0 is `shared/b`</item>
+            <item>**WHEN** the left pane runs `enter(shared)`, is marked ready and synced</item>
+            <item>**THEN** the shared listing still contains `b`</item>
+          </list>
+        </LAT-FILES-LISTING-REV-S1>
+      </LAT-FILES-LISTING-REV>
+      <LAT-VIEWER-LINE-STARTS title="Viewer draws by precomputed line starts" kind="req" key="LAT-VIEWER-LINE-STARTS">
+        <p><LAT-VIEWER-LINE-STARTS-RULE fact="true" status="impl/done">The F3 Viewer keeps the raw line-start offsets of its window for the position, window boundaries and byte search, and a separate line index over the sanitized display text, rebuilt after every load in text and hex mode. Empty lines are kept, there is no phantom trailing row, and sanitized text is never indexed by raw offsets. Drawing is O(1) in the file position: the body starts at the scroll line's index entry and draws at most the viewport height of lines, and an out-of-range scroll draws an empty body. With the blame gutter on, the blame path paints the body (PROP-108).</LAT-VIEWER-LINE-STARTS-RULE></p>
+        <LAT-VIEWER-LINE-STARTS-S1 title="No phantom row and O(1) scroll" kind="scenario" key="LAT-VIEWER-LINE-STARTS-S1">
+          <list ordered="false">
+            <item>**GIVEN** 2500 lines `line-NNNN-payload\n` (N = 0001..2500)</item>
+            <item>**THEN** `line_starts_len == 2500`</item>
+            <item>**WHEN** `scroll_by(2000)` runs and an 80×20 view is drawn</item>
+            <item>**THEN** the view contains `line-2001-payload`</item>
+          </list>
+        </LAT-VIEWER-LINE-STARTS-S1>
+      </LAT-VIEWER-LINE-STARTS>
+      <LAT-VIEWER-SEARCH title="Viewer search off the UI thread" kind="req" key="LAT-VIEWER-SEARCH">
+        <p><LAT-VIEWER-SEARCH-RULE fact="true" status="impl/done">Interactive search (`/` prompt + Enter, `n`, `N`) runs synchronously when the file total is at most `WINDOW_BYTES` (256 KiB); a larger file-backed view scans on a generation-stamped background thread that reopens the file and checks its identity (length, modification time and, on Unix, device and inode) before and after the scan, so a file replaced on disk never mixes offsets with the open viewer. The scan steps through the file in windows overlapping by 8 KiB (`STEP_BYTES` = window − overlap), so a match across a window boundary is found, and reports the nearest match in the search direction with absolute byte and line positions and hex alignment. The viewer opens only a regular file that is not a symlink or junction (else `Preview requires a regular file`), read-only, with `O_NONBLOCK | O_NOFOLLOW` on Unix.</LAT-VIEWER-SEARCH-RULE></p>
+        <p><LAT-VIEWER-SEARCH-RULE-2 fact="true" status="impl/done">A new query, scroll, goto (F5), hex toggle (F4) or viewer close (F3/F10/Esc/`q`) cancels a pending scan, and the scan thread stops early once the viewer is gone. A miss or a lost scan ends the pending search; a completed scan is discarded when a newer search superseded it or the backing file's identity changed (re-checked when the result arrives). Scan results are picked up on the Files tick only while the Viewer is open.</LAT-VIEWER-SEARCH-RULE-2></p>
+        <LAT-VIEWER-SEARCH-S1 title="Async search and stale completion" kind="scenario" key="LAT-VIEWER-SEARCH-S1">
+          <list ordered="false">
+            <item>**GIVEN** the file `"hit\n" + "x"×(STEP_BYTES−5) + "hit\nhit"` + `"y"×WINDOW_BYTES` and the query "hit"</item>
+            <item>**WHEN** successive searches run</item>
+            <item>**THEN** they find offsets 0, STEP_BYTES−1, STEP_BYTES+3, then (backwards) STEP_BYTES−1, and `first == 2`</item>
+            <item>**WHEN** a search starts and `scroll_by(1)` follows</item>
+            <item>**THEN** no scan is pending and `poll_scan()` is false</item>
+            <item>**WHEN** the query "missing" runs</item>
+            <item>**THEN** it completes</item>
+            <item>**WHEN** the file is renamed and replaced with "new" and "new" is searched</item>
+            <item>**THEN** the result is None</item>
+          </list>
+        </LAT-VIEWER-SEARCH-S1>
+        <LAT-VIEWER-SEARCH-S2 title="Sanitized read, window and regular-file check" kind="scenario" key="LAT-VIEWER-SEARCH-S2">
+          <list ordered="false">
+            <item>**GIVEN** the file `"\x1b[31mred\x1b[0m\x1b]0;title\x07\n" + "x"×600 KiB`</item>
+            <item>**THEN** the text starts with `"red\nx"` and its length is at most WINDOW_BYTES</item>
+            <item>**WHEN** `scroll_by(10)` runs</item>
+            <item>**THEN** `window_offset &gt; 0`</item>
+            <item>**GIVEN** the bytes `"Hello\0world"`</item>
+            <item>**THEN** the hex text contains `48 65 6c 6c 6f 00 77 6f 72 6c 64`</item>
+            <item>**WHEN** a directory is read</item>
+            <item>**THEN** the read fails</item>
+          </list>
+        </LAT-VIEWER-SEARCH-S2>
+      </LAT-VIEWER-SEARCH>
+      <LAT-DIFFVIEWER-PAGING title="DiffViewer pair open and paging" kind="req" key="LAT-DIFFVIEWER-PAGING">
+        <p><LAT-DIFFVIEWER-PAGING-RULE fact="true" status="impl/done">In dual-pane mode `..` and directories return silently. For a selected file, the opposite path is the other pane’s root plus the same file name; both must be regular non-symlink files or the status reads `Select same-named regular files in both panes`. The left pane supplies the left file regardless of focus. The pair diff loads asynchronously (Files stays busy until it is ready) and the Diff modal captures input. `DiffViewer` is the shared `PairViewer` over `ui::diff::DiffViewState` (PROP-105). It handles `PageDown`, `PageUp`, `Home` and `End`, paging by the drawn viewport height (at least 1) over projection rows; hidden unchanged context is folded into `Fold` rows, so `PageDown`/`End` never land inside hidden context.</LAT-DIFFVIEWER-PAGING-RULE></p>
+        <LAT-DIFFVIEWER-PAGING-S1 title="DiffViewer pages and returns" kind="scenario" key="LAT-DIFFVIEWER-PAGING-S1">
+          <list ordered="false">
+            <item>**GIVEN** `a.txt` = 200 lines `row-NNN-old`, `b.txt` = 200 lines `row-NNN-new` and a DiffViewer drawn in 80×20</item>
+            <item>**THEN** `top_for_test() == 0`</item>
+            <item>**WHEN** `PageDown` is pressed</item>
+            <item>**THEN** `top &gt; 1`</item>
+            <item>**WHEN** `PageUp` is pressed</item>
+            <item>**THEN** `top == 0`</item>
+          </list>
+        </LAT-DIFFVIEWER-PAGING-S1>
+      </LAT-DIFFVIEWER-PAGING>
+    </latency-screens>
+    <latency-gate title="1.3 Measurement gate">
+      <p><LAT-GATE-TEST-ONLY fact="true" status="impl/done">The latency gate is the test-only module `workspace_tui::latency_gate`: it costs nothing at runtime.</LAT-GATE-TEST-ONLY></p>
+      <p><LAT-COUNTING-WRITER fact="true" status="impl/done">`CountingWriter` is the byte sink under the measured backend: it counts bytes written, flushes and occurrences of `\x1b[?2026h` (begin) and `\x1b[?2026l` (end), including sequences split across writes, and records an end that comes before any begin; its counters are reset before each measured frame.</LAT-COUNTING-WRITER></p>
+      <p><LAT-MEASURING-BACKEND fact="true" status="impl/done">`MeasuringBackend` is the gate's instrument: it wraps the production `CrosstermBackend`, delegates every backend operation to it unchanged and counts the exact dirty cells each frame hands to `Backend::draw`; raw writes, such as the CSI 2026 brackets, pass straight through to the same backend.</LAT-MEASURING-BACKEND></p>
+      <p><LAT-MEASURE-DRAW fact="true" status="impl/done">A measured frame mirrors `draw_framed_csi2026`: the counters are reset, then `\x1b[?2026h`, the draw, `\x1b[?2026l` and a flush are written, and the frame reports dirty cells, ANSI bytes, flushes, whether it is sync-balanced (exactly one begin and one end, with no end before the begin) and the elapsed time. Rows that time a wider operation extend the elapsed time to cover it without touching the backend counts.</LAT-MEASURE-DRAW></p>
+      <p><LAT-MEASURE-EVENT fact="true" status="impl/done">An event row dispatches the event, or a batch of events followed by one frame, through the production event dispatch and draws a measured frame only when a dispatch returns `Control::Changed`. Otherwise it reports not rendered, 0 dirty cells, 0 ANSI bytes, 0 flushes and a balanced frame. Its elapsed time covers dispatch plus frame.</LAT-MEASURE-EVENT></p>
+      <p><LAT-TIER1 fact="true" status="impl/done">Tier 1 runs in the default `cargo test`, so `tools/self-check.sh` (`cargo test --workspace`) covers it. It is deterministic and flake-free: it asserts work units and bytes, not debug-build time. It drives the full path event → `shell::handle` → draw → buffer diff → ANSI encode → flush over a real `CrosstermBackend&lt;CountingWriter&gt;` in a `Viewport::Fixed` with no terminal, and checks dirty cells, ANSI bytes, CSI 2026 balance and zero frames on Release/Moved.</LAT-TIER1></p>
+      <p><LAT-TIER1-WORK-COUNTERS fact="true" status="impl/work">Tier 1 should also count lines laid out (≤ viewport rows + 8), lines highlighted (≤ viewport rows + 8), filesystem or Git I/O during draw (zero) and lines processed per key (the same at 100 KiB and 2 MiB). Only layout is counted today, by the editor widget's own frame test (wrap calls per frame bounded by the viewport at 1 KiB, 100 KiB and 2 MiB); the highlight and I/O counters do not exist (CONTRACT §1.1; PASS-1 §3.2).</LAT-TIER1-WORK-COUNTERS></p>
+      <p><LAT-TIER1-EDITOR-FRAMES fact="true" status="impl/done">Tier 1 also measures the hosted file editor at 120×36: plain text and Markdown, each with and without Editor Zen, on the file `hello\n\nworld`. For 40 alternating `x`/Backspace keys (typing) and 40 alternating Right/Left keys (cursor) every key must render, the p95 of ANSI bytes (the 38th of 40 sorted samples) must be ≤ 600, and in release builds the p95 time must be ≤ 8000 µs.</LAT-TIER1-EDITOR-FRAMES></p>
+      <p><LAT-TIER2-COMPOSITION fact="true" status="impl/done">Tier 2 is the test `w1_tier2_release_latency_gate`, marked `#[ignore = "Tier 2 --release latency budget gate"]`, which asserts it runs in release mode ("run this gate with --release"). It measures and prints the 33 workspace rows, then the 8 Markdown mode rows and the 36 SourceEditor rows into the same failure list, and one final assertion `budget violations: …` fails the test on any violating row.</LAT-TIER2-COMPOSITION></p>
+      <p><LAT-TIER2-REPORT fact="true" status="impl/done">Tier 2 prints Markdown tables to stdout for the wave report (`-- --ignored --nocapture`). The workspace table has the header line `Было / стало · 120×36 · N=30 · peak cells and bytes` (before / after) and the columns `| Scenario | Baseline p50/p95 (ms) | W1 p50/p95 (ms) | Dirty cells | ANSI B | Budget | Status |`; it replays the non-editor, tab-switch, viewer, diff and Markdown `Release`/`Moved` scenarios of the baseline measurements and each row carries its baseline p50/p95. The Markdown table is headed `Markdown · 120×36 · N=15 · peak cells and bytes` and the SourceEditor table `SourceEditor · strict &lt;= 8 ms / &lt;= 600 B · N=15`, both with `| Scenario | p50/p95 (ms) | Dirty cells | ANSI B | Budget | Status |`. Status is PASS or FAIL. Rows judge p95 time and peak ANSI bytes, and report peak dirty cells; screenshot file sizes are never a gate input.</LAT-TIER2-REPORT></p>
+      <p><LAT-TIER2-NOT-IN-SELF-CHECK fact="true" status="impl/work">Tier 2 should run in `vibe self-check` as well as in each wave's acceptance. Today it is an ignored test run by hand with `cargo test --release … -- --ignored --nocapture`; `tools/self-check.sh` runs `cargo test --workspace` in debug, which skips it (CONTRACT §1.1; PASS-1 §3.2).</LAT-TIER2-NOT-IN-SELF-CHECK></p>
+      <p><LAT-OTHER-RELEASE-GATES fact="true" status="impl/done">The same module holds further ignored release gates with their own budgets: `w1c_syntax_release_probe` (syntax budgets, PROP-100); `w2_diff_rust_sbs_budget_ruling_t3_and_t2` (diff navigation, PROP-105); `w1d_keymap_search_release_latency_gate`, where ShortcutsView (`?`) and Search Everywhere (F1) over a catalogue of at least 551 actions must open in ≤ 16 ms and take a typed key (`branch`, six Backspaces, `bra`) in ≤ 8 ms at p95, both ≤ 10,240 B per frame, N = 15 at 120×36; `w1_editor_word_scroll_fills_gate`, where Markdown Live, Source and Reading on 100 KiB and a 100 KiB Rust file, at 120×36 and 80×24 on T3 and T2, take Down within 8 ms and 600 B (Reading 8,192 B) and a wheel scroll within 8 ms and 8,192 B at 120×36 or 4,096 B at 80×24, over 40 samples each; and `editor_node_region_change`, where Down/Up across a heading, a code-fence injection and in Editor Zen focus stays within 8 ms and 4,096 B at 80×24 or 8,192 B at 120×36.</LAT-OTHER-RELEASE-GATES></p>
+      <LAT-SURFACE-REGISTRY title="Exhaustive latency surface registry" kind="req" key="LAT-SURFACE-REGISTRY">
+        <p><LAT-SURFACE-REGISTRY-RULE fact="true" status="impl/done">Coverage of new screens and modes is enforced at compile time. `enum OverlaySurface { Viewer, DiffViewer }` and `enum LatencySurface { Screen(Screen), MarkdownMode(PreviewMode), Overlay(OverlaySurface) }` (both `Debug, Clone, Copy, PartialEq, Eq`) use the crate-visible re-export `crate::commands::tree::tui::ui::PreviewMode`. `surface_spec(surface) -&gt; SurfaceSpec` is a strictly exhaustive match with no wildcard arm over all 12 `Screen` variants (Tree, Worktrees, Files, Repos, Network, Contribute, Settings, Projects, Bookmarks, Commit, Log, Branches), all 4 `PreviewMode` variants (Live, Split, Source, Reading) and both overlays, so a new variant breaks the test build until it is budgeted. `ALL_SURFACES: &amp;[LatencySurface]` lists exactly 12 + 4 + 2 = 18 distinct surfaces. `SurfaceSpec { name: &amp;'static str, max_nav_bytes: usize, max_p95_ms: f64, strict_in_w1: bool }`: the name is the variant name, `max_nav_bytes` is 8192 for `Overlay(_)` and `MarkdownMode(PreviewMode::Reading)` and 600 for every other surface, `max_p95_ms` is 8.0 for all, and `strict_in_w1` is true for all 18. The four Markdown modes were non-strict until Wave 5 moved them to strict timing.</LAT-SURFACE-REGISTRY-RULE></p>
+        <LAT-SURFACE-REGISTRY-S1 title="Registry covers 18 unique strict surfaces" kind="scenario" key="LAT-SURFACE-REGISTRY-S1">
+          <list ordered="false">
+            <item>**GIVEN** `ALL_SURFACES`</item>
+            <item>**THEN** its length is 18 and the entries are pairwise distinct</item>
+            <item>**AND** each of the 12 screens is present and strict ("{screen:?} must be strict"); each of the 4 Markdown modes is present and strict ("Markdown {mode:?} strict timing unlocked in W5"); Viewer and DiffViewer are present and strict</item>
+            <item>**AND** every spec has a non-empty name, `max_nav_bytes &gt; 0` and `max_p95_ms &gt; 0.0`</item>
+          </list>
+        </LAT-SURFACE-REGISTRY-S1>
+      </LAT-SURFACE-REGISTRY>
+      <LAT-TIER1-SCENARIOS title="Tier 1 ghost, navigation and message budgets" kind="req" key="LAT-TIER1-SCENARIOS">
+        <p><LAT-TIER1-SCENARIOS-RULE fact="true" status="impl/done">Tier 1 asserts, at 120×36: Files key `Release` and mouse `Moved` give no render, 0 dirty cells and 0 B; Files `Down` on a 40-file pane renders with dirty cells and ≤ 600 B; with the Markdown editor open, `Release` and `Moved` give 0/0/0 and the background is skipped. Commit and Log `Release`/`Moved` give 0/0/0; Commit `Down` and Log `Down`, each after one warm-up Down that leaves the section header or the tagged HEAD, render with dirty cells and ≤ 600 B; Commit Message `Char('a')` renders with dirty cells and ≤ 450 B. The Log → Branches switch (`Alt+6`) renders and leaves Branches loading; once loaded, Branches `Down` renders with dirty cells and ≤ 600 B, and `PageDown` renders with dirty cells and changes `selected_ref`. A 2 MiB Viewer opened with a real `F3` loads asynchronously, then `Down` renders dirty and balanced; a DiffViewer on 200 differing lines, opened with `open_diff_for_selected_pair()` and awaited with `wait_diff()`, renders dirty and balanced on `PageDown`.</LAT-TIER1-SCENARIOS-RULE></p>
+        <LAT-TIER1-SCENARIOS-S1 title="Files and editor ghost events and Files Down" kind="scenario" key="LAT-TIER1-SCENARIOS-S1">
+          <list ordered="false">
+            <item>**GIVEN** 40 files `fNN.txt` with `"hello\n"`, `doc.md` = `"# Title\n\nParagraph line\n"`, a 120×36 measured terminal, a key Release of Down and a mouse Moved at (20,10)</item>
+            <item>**THEN** the first frame is balanced with flushes ≥ 1</item>
+            <item>**WHEN** Release and Moved are dispatched</item>
+            <item>**THEN** each gives `!rendered`, 0 cells and 0 B</item>
+            <item>**WHEN** Down is dispatched</item>
+            <item>**THEN** it renders with cells &gt; 0 and ≤ 600 B ("Files Down exceeded 600 B SSH budget")</item>
+            <item>**WHEN** the editor opens on `doc.md` and Release and Moved are dispatched</item>
+            <item>**THEN** the editor frame is balanced, the background is skipped, and Release and Moved give 0/0/0</item>
+          </list>
+        </LAT-TIER1-SCENARIOS-S1>
+        <LAT-TIER1-SCENARIOS-S2 title="Commit and Log ghost, navigation and message bytes" kind="scenario" key="LAT-TIER1-SCENARIOS-S2">
+          <list ordered="false">
+            <item>**GIVEN** a seeded Commit screen, and a Log over a real repository with 5 commits and the tag `release`</item>
+            <item>**WHEN** Release and Moved are dispatched on Commit</item>
+            <item>**THEN** each gives 0/0/0</item>
+            <item>**WHEN** Down is dispatched twice on Commit</item>
+            <item>**THEN** the second renders with cells &gt; 0 and ≤ 600 B ("Commit Down exceeded 600 B budget")</item>
+            <item>**WHEN** the message is focused (`focus_message`) and the key `a` is typed</item>
+            <item>**THEN** the frame renders with cells &gt; 0 and ≤ 450 B ("Commit Message Char exceeded 450 B budget")</item>
+            <item>**WHEN** Release and Moved, then Down twice, are dispatched on Log</item>
+            <item>**THEN** Release and Moved give 0/0/0, and the second Down renders with cells &gt; 0 and ≤ 600 B ("Log Down exceeded 600 B budget")</item>
+          </list>
+        </LAT-TIER1-SCENARIOS-S2>
+        <LAT-TIER1-SCENARIOS-S3 title="Branches async switch, Down budget and real paging" kind="scenario" key="LAT-TIER1-SCENARIOS-S3">
+          <list ordered="false">
+            <item>**GIVEN** a repository with 30 branches `feat/b-NN` and Log active</item>
+            <item>**WHEN** `Alt+6` is dispatched</item>
+            <item>**THEN** it renders, the active screen is Branches and `is_loading()` is true ("Branches tab switch must load asynchronously")</item>
+            <item>**WHEN** the state is polled for up to 10 s with 5 ms sleeps</item>
+            <item>**THEN** the inventory is present</item>
+            <item>**WHEN** Down is dispatched</item>
+            <item>**THEN** it renders with cells &gt; 0 and ≤ 600 B</item>
+            <item>**WHEN** PageDown is dispatched</item>
+            <item>**THEN** it renders with cells &gt; 0 ("Branches PageDown must update cells") and `selected_ref` changes ("Branches PageDown must advance selected_ref")</item>
+          </list>
+        </LAT-TIER1-SCENARIOS-S3>
+        <LAT-TIER1-SCENARIOS-S4 title="2 MiB Viewer Down and DiffViewer paging" kind="scenario" key="LAT-TIER1-SCENARIOS-S4">
+          <list ordered="false">
+            <item>**GIVEN** `left/big.txt` = the 64-byte line `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n` × 32 768 (2 MiB), and `same.txt` in `left/` and `right/` with 200 lines `row-NNN-old` and `row-NNN-new`</item>
+            <item>**WHEN** Down moves onto `big.txt` and F3 is dispatched</item>
+            <item>**THEN** the frame renders balanced and `is_busy()` is true ("F3 must launch async Viewer load")</item>
+            <item>**WHEN** `tick()` is polled for up to 10 s with 5 ms sleeps</item>
+            <item>**THEN** Files is not busy and captures input ("F3 Viewer must finish loading and capture input before Down"), and Down renders dirty and balanced</item>
+            <item>**WHEN** Esc is dispatched</item>
+            <item>**THEN** capture is released ("Esc must close Viewer modal")</item>
+            <item>**WHEN** Down moves onto `same.txt`, `open_diff_for_selected_pair()` and `wait_diff()` run</item>
+            <item>**THEN** Files captures input ("DiffViewer modal must capture input"), and PageDown renders dirty and balanced ("DiffViewer PageDown must advance visible diff rows")</item>
+          </list>
+        </LAT-TIER1-SCENARIOS-S4>
+      </LAT-TIER1-SCENARIOS>
+      <LAT-TIER2-STATS title="Tier 2 sampling and pass rule" kind="req" key="LAT-TIER2-STATS">
+        <p><LAT-TIER2-STATS-RULE fact="true" status="impl/done">Each workspace row uses a 120×36 `Viewport::Fixed` over `MeasuringBackend&lt;CountingWriter&gt;`, one warm-up sample and then N = 30 samples. Times are sorted: the median is the mean of the 15th and 16th, p95 is the nearest rank ⌈0.95 · 30⌉ = the 29th. Every sample must be CSI 2026 balanced (a panic otherwise). A ghost sample must not render, dirty a cell or flush (a panic otherwise); every other sample must render, flush and dirty at least one cell. A row passes when that holds, p95 ≤ the row's ms budget and the peak ANSI bytes ≤ its byte budget; dirty cells and bytes are reported as peaks. Fixtures that wait for background work poll for up to 10 s in 2 ms steps.</LAT-TIER2-STATS-RULE></p>
+        <LAT-TIER2-STATS-S1 title="Order statistics" kind="scenario" key="LAT-TIER2-STATS-S1">
+          <list ordered="false">
+            <item>**GIVEN** 30 sorted sample times `times`</item>
+            <item>**WHEN** a row is judged</item>
+            <item>**THEN** p95 = `times[28]` and p50 = `(times[14] + times[15]) / 2`</item>
+          </list>
+        </LAT-TIER2-STATS-S1>
+      </LAT-TIER2-STATS>
+    </latency-gate>
+    <latency-budgets title="1.4 Budget classes and per-row budgets">
+      <p><LAT-BUDGET-WIRE-MODEL fact="true" status="impl/done">Byte budgets stand for wire time over SSH. With one round trip plus serialisation, a frame of B bytes costs 50 + B/10 ms at 10 KB/s and 20 + B/50 ms at 50 KB/s; the model leaves out host processing, compression, framing, queueing and paint.</LAT-BUDGET-WIRE-MODEL></p>
+      <p><LAT-BUDGET-CURSOR fact="true" status="impl/done">Cursor movement without scrolling (Down/Right in an editor, Down in a list) must take ≤ 8 ms at p95 and emit ≤ 600 B per frame, independent of file size (target sizes 1 KiB / 100 KiB / 2 MiB / 10 MiB). The gate checks screen and Markdown Down rows; its SourceEditor Cursor rows cover only 100 KiB, 2 MiB and 100 MiB (CONTRACT §1.1).</LAT-BUDGET-CURSOR></p>
+      <p><LAT-BUDGET-TYPING fact="true" status="impl/work">Typing or deleting a character (Char/Backspace) must take ≤ 8 ms at p95 and emit ≤ 450 B per frame (≤ 2 KiB when the line re-wraps), independent of file size. Today the Commit Message and syntax typing rows (PROP-100) enforce 450 B, the SourceEditor Typing rows and the Tier 1 hosted-editor typing check allow 600 B, and no row has a separate re-wrap allowance (CONTRACT §1.1).</LAT-BUDGET-TYPING></p>
+      <p><LAT-BUDGET-GHOST fact="true" status="impl/done">Ghost events — `KeyEventKind::Release`, and `MouseEventKind::Moved` with no hover change — must take ≤ 1 ms at p95 and produce 0 dirty cells and 0 B: ghost rendering is forbidden (CONTRACT §1.1; PASS-1 §3.1).</LAT-BUDGET-GHOST></p>
+      <p><LAT-BUDGET-PAGE-TAB-MODAL fact="true" status="impl/done">Page scroll (PageDown), tab switch (Alt+N, including Log → Branches) and modal open (including the scrim backdrop) must take ≤ 16 ms at p95 and emit ≤ 10 KiB (10,240 B) per frame, or ≤ 8 KiB (8,192 B) for PageDown (CONTRACT §1.1).</LAT-BUDGET-PAGE-TAB-MODAL></p>
+      <p><LAT-BUDGET-OPEN fact="true" status="impl/work">Open to first frame: a 2 MiB file within 100 ms at p95 (200 ms at p99) without blocking on full highlighting or images; a 100 MiB file in plain mode within 500 ms at p95 (1,000 ms at p99), streaming into the rope without full wrapping. Syntax work already runs on a worker and files over 10 MiB open plain-only, but no gate row measures open-to-first-frame (CONTRACT §1.1; PASS-1 §3.1).</LAT-BUDGET-OPEN></p>
+      <p><LAT-BUDGET-P99 fact="true" status="spec/plan">The p99 ceilings are cursor and typing ≤ 16 ms, ghost events ≤ 2 ms, page, tab switch and modal open ≤ 33 ms (CONTRACT §1.1).</LAT-BUDGET-P99></p>
+      <p><LAT-BUDGET-CLASSES fact="true" status="impl/done">Tier 2 budget classes: Nav uses the surface spec (8.0 ms; 600 B for screens and Markdown Live/Split/Source, 8,192 B for Viewer, DiffViewer and Markdown Reading); Page is 16 ms / 8,192 B; Modal and Tab switch are 16 ms / 10,240 B (Modal also covers Viewer Search and DiffViewer Open); Message is 8 ms / 450 B; Ghost is 1 ms / 0 B with `rendered == false`, `dirty_cells == 0` and `flushes == 0`.</LAT-BUDGET-CLASSES></p>
+      <p><LAT-BUDGET-GHOST-ROWS fact="true" status="impl/done">Ghost rows at 1 ms / 0 B with no render, 0 dirty cells and 0 flushes: Files Release, Files Moved, Markdown 2 MiB Live Release and Markdown 2 MiB Live Moved (formerly 340.38 ms and 338.67 ms at p95 for the Markdown pair).</LAT-BUDGET-GHOST-ROWS></p>
+      <p><LAT-BUDGET-DOWN-ROWS fact="true" status="impl/done">Down rows follow the surface spec: Files, Commit, Log and Branches Down at 8 ms / 600 B; Viewer 100 KiB, Viewer 2 MiB, Viewer long and DiffViewer Down at 8 ms / 8,192 B.</LAT-BUDGET-DOWN-ROWS></p>
+      <p><LAT-BUDGET-PAGE-ROWS fact="true" status="impl/done">PageDown rows at 16 ms / 8,192 B: Files, Viewer 100 KiB, Viewer 2 MiB, Viewer long, DiffViewer, Commit, Log and Branches; Branches and DiffViewer PageDown must also dirty cells.</LAT-BUDGET-PAGE-ROWS></p>
+      <p><LAT-BUDGET-MESSAGE-ROW fact="true" status="impl/done">Commit Message — one character typed into the focused commit message — at 8 ms / 450 B.</LAT-BUDGET-MESSAGE-ROW></p>
+      <p><LAT-BUDGET-READING-VARIANT-A fact="true" status="impl/done">Markdown Reading Down ([MD-INV-003](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-003)) keeps scrolling the whole sheet by one line (`preview_scroll += 1`) with the same budget as Viewer Down, ≤ 8 ms at p95 and ≤ 8,192 B per keypress; Live, Split and Source stay strictly within ≤ 8 ms and ≤ 600 B per Down at 100 KiB and 2 MiB (designer decision, WAVE-4 designer review, answered in WAVE-5, Variant A).</LAT-BUDGET-READING-VARIANT-A></p>
+      <p><LAT-BUDGET-MARKDOWN-ROWS fact="true" status="impl/done">The 8 Markdown rows (100 KiB and 2 MiB × Live, Split, Source, Reading Down; 120×36; N = 15) are strict: Live, Split and Source at 8 ms / 600 B, Reading at 8 ms / 8,192 B, and a failing row is pushed to the gate's failures. Until Wave 5 they were tracked at 100 KiB only, N = 6, as expected failures outside the strict count; no expected-fail list remains.</LAT-BUDGET-MARKDOWN-ROWS></p>
+      <p><LAT-BUDGET-SOURCE-EDITOR fact="true" status="impl/done">All 36 SourceEditor rows — {100 KiB, 2 MiB, 100 MiB} × {80×24, 120×36, 240×70} × minimap {on, off} × {Cursor, Typing}, N = 15 — are strict at ≤ 8 ms and ≤ 600 B: every sample must be sync-balanced, flushed and dirty, p95 (nearest rank `ceil(0.95 · N) − 1`, the maximum for N = 15) ≤ 8 ms and peak ANSI bytes ≤ 600. There are no exceptions and no expected-fail rows; a failing label is pushed to the gate's failures.</LAT-BUDGET-SOURCE-EDITOR></p>
+      <LAT-BUDGET-MODAL-ROWS title="Modal-open rows" kind="req" key="LAT-BUDGET-MODAL-ROWS">
+        <p><LAT-BUDGET-MODAL-ROWS-RULE fact="true" status="impl/done">Modal rows at 16 ms / 10,240 B: Files Modal (F7, closed with Esc), Commit, Log and Branches Modal (the F2 menu), Viewer 100 KiB, 2 MiB and long Search (`/` `i` `t` Enter) and DiffViewer Open. A modal row measures event plus frame, scrim, diff and ANSI output included, not the scrim CPU time alone, on the T3 fixture theme. Opening a modal (scrim plus popup) over a screen at 120×36 must therefore emit ≤ 10,240 B (CONTRACT §1.1 modal cap).</LAT-BUDGET-MODAL-ROWS-RULE></p>
+        <p><LAT-BUDGET-MODAL-ROWS-RULE-2 fact="true" status="impl/done">Log Modal and Branches Modal stay under 10,240 B with the full-header scrim, without raising the limit or adding exceptions. The rows measure the F2 menu, not HistoryDanger or Help; the menus size their frame to their items (modal section) instead of fixed 68/96-column frames, and blank air rows on the uniform modal surface cost about 20 B each (designer decision, WAVE-2 designer review, item Z4).</LAT-BUDGET-MODAL-ROWS-RULE-2></p>
+        <LAT-BUDGET-MODAL-ROWS-S1 title="Log and Branches menus under the cap" kind="scenario" key="LAT-BUDGET-MODAL-ROWS-S1">
+          <list ordered="false">
+            <item>**GIVEN** the full-header scrim on T3 at 120×36</item>
+            <item>**WHEN** F2 opens the Log menu and the Branches menu</item>
+            <item>**THEN** both modal opens take ≤ 16 ms at p95 and emit ≤ 10,240 B per frame</item>
+          </list>
+        </LAT-BUDGET-MODAL-ROWS-S1>
+      </LAT-BUDGET-MODAL-ROWS>
+      <LAT-BUDGET-TABS title="Tab-switch rows" kind="req" key="LAT-BUDGET-TABS">
+        <p><LAT-BUDGET-TABS-RULE fact="true" status="impl/done">Every tab switch is held to 16 ms / 10,240 B: Files → Commit (`Alt+3`), Commit → Log (`Alt+4`), Log → Branches (`Alt+6`, Branches must still be loading right after the switch and is then polled until loaded) and Branches → Files (`Alt+2`). See PROP-104 UI-GATES.</LAT-BUDGET-TABS-RULE></p>
+        <LAT-BUDGET-TABS-S1 title="Tab keys" kind="scenario" key="LAT-BUDGET-TABS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a fresh workspace on the source screen of each row</item>
+            <item>**WHEN** `Alt+3`, `Alt+4`, `Alt+6` and `Alt+2` are measured</item>
+            <item>**THEN** they switch Files → Commit, Commit → Log, Log → Branches (Branches shows its loading state first and is then polled until loaded) and Branches → Files</item>
+          </list>
+        </LAT-BUDGET-TABS-S1>
+      </LAT-BUDGET-TABS>
+      <LAT-BUDGET-WIDGET-BENCH title="Editor widget scaling bench" kind="req" key="LAT-BUDGET-WIDGET-BENCH">
+        <p><LAT-BUDGET-WIDGET-BENCH-RULE fact="true" status="impl/done">An ignored release bench measures the editor widget at 120×36 with N = 30, starting mid-document (64-byte lines of 63 × `x` + `\n`, cursor on the middle line at column 4): `edit` = `InsertChar` + `Backspace` + draw, `move` = `MoveDown` + draw, restoring the start position when the cursor reaches the last line. At 1 KiB, 100 KiB, 2 MiB and 100 MiB the p95 (the 29th of 30 sorted samples) of each must be &lt; 16 ms; the median is the mean of the 15th and 16th.</LAT-BUDGET-WIDGET-BENCH-RULE></p>
+        <LAT-BUDGET-WIDGET-BENCH-S1 title="100 MiB edit and move" kind="scenario" key="LAT-BUDGET-WIDGET-BENCH-S1">
+          <list ordered="false">
+            <item>**GIVEN** a 120×36 area, N = 30 and a 100 MiB document positioned mid-document</item>
+            <item>**WHEN** the bench runs</item>
+            <item>**THEN** the edit p95 and the move p95 are below 16 ms</item>
+          </list>
+        </LAT-BUDGET-WIDGET-BENCH-S1>
+      </LAT-BUDGET-WIDGET-BENCH>
+    </latency-budgets>
+    <latency-matrix title="1.5 Scenario rows and fixtures">
+      <p><LAT-MATRIX-WORKSPACE-ROWS fact="true" status="impl/done">The 33 workspace rows: Files Release, Moved, Down, PageDown, Modal; Markdown 2 MiB Live Release, Moved; Viewer 100 KiB, Viewer 2 MiB and Viewer long Down, PageDown, Search each; DiffViewer Open, Down, PageDown; Commit, Log and Branches Down, PageDown, Modal each; Commit Message; Tabs: Files → Commit, Commit → Log, Log → Branches, Branches → Files. Labels read `Files Release`, `Markdown 2 MiB Live Moved`, `Viewer 100 KiB Search`, `DiffViewer Open`, `Commit Down`, `Commit Message` and `Tabs: Files → Commit`.</LAT-MATRIX-WORKSPACE-ROWS></p>
+      <p><LAT-MATRIX-GHOST-EVENTS fact="true" status="impl/done">The ghost events are a key Release of Down and a mouse Moved at (20,10), with no modifiers.</LAT-MATRIX-GHOST-EVENTS></p>
+      <p><LAT-MATRIX-SAMPLING fact="true" status="impl/done">Sampling per group. Files: each sample measures the key and then sends an unmeasured reset (Down/Up, PageDown/PageUp, F7/Esc). Markdown 2 MiB Live: the file is opened in the editor and the gate asserts that the background draw is skipped. Viewer: each sample opens the file with F3, polls the Files tick until Files is no longer busy and captures input, draws a ready baseline frame outside the timed sample, measures the action as one batch, then closes with Esc. DiffViewer: Open times opening the selected pair plus the first frame; Down and PageDown first wait for the async diff and draw a baseline. Commit, Log and Branches: each sample builds a fresh workspace (Commit and Log loaded synchronously, Branches reached by `Alt+6` from Log and polled until loaded); Commit and Log Down are preceded by one Down, Commit PageDown by Tab. Commit Message focuses the message, draws, and types `a`. Tabs start from a fresh workspace on the source screen and assert the target screen.</LAT-MATRIX-SAMPLING></p>
+      <p><LAT-MATRIX-EDITOR-LABELS fact="true" status="impl/done">SourceEditor row labels read `&lt;size&gt; &lt;W&gt;x&lt;H&gt; &lt;mode&gt; &lt;Cursor|Typing&gt;` and name the minimap mode actually rendered (the effective minimap style), not the requested setting. Minimap off: `PlainOnly (OFF)` at 100 MiB, `Braille OFF` otherwise. Minimap on with grid width &lt; 110 (every size, 100 MiB at 80×24 included): `Overview (fallback)`; the narrow-grid fallback label takes precedence over the size-stress label. Minimap on with width ≥ 110: `Braille (stress ON)` at 100 MiB (120×36, 240×70) and `Braille ON` otherwise. `HalfBlock (fallback)` and `OFF` are the labels for the remaining effective styles.</LAT-MATRIX-EDITOR-LABELS></p>
+      <LAT-MATRIX-FIXTURES title="Workspace row fixtures and baselines" kind="req" key="LAT-MATRIX-FIXTURES">
+        <p><LAT-MATRIX-FIXTURES-RULE fact="true" status="impl/done">Workspace fixtures: Files has 500 files `file-NNN.txt`; the Markdown ghost file is 2 MiB of synthetic headings, lists and code fences opened in Live with the background draw skipped; the Viewer files are 100 KiB (102400 B), 2 MiB (2097152 B) and "long" (lines of (1 + i mod 4) · 4096 B, 102400 B total), opened with F3, with Search sent as one batch `/`, `i`, `t`, Enter; the DiffViewer pair is a 1500-row file where every 7th row differs; the Git rows share one repository. The baselines printed beside each row are the measurements before the event-loop rework.</LAT-MATRIX-FIXTURES-RULE></p>
+        <LAT-MATRIX-FIXTURES-S1 title="Files and Markdown ghost fixture" kind="scenario" key="LAT-MATRIX-FIXTURES-S1">
+          <list ordered="false">
+            <item>**GIVEN** 500 files `file-000.txt..file-499.txt` and a 2 MiB Markdown file of synthetic headings, lists and code fences opened in Live</item>
+            <item>**WHEN** the Files and Markdown rows run</item>
+            <item>**THEN** their printed baselines p50/p95 (ms) are Files Release 0.191/0.276, Moved 0.249/0.293, Down (reset Up) 0.281/0.333, PageDown (reset PageUp) 0.279/0.334, Modal F7 (reset Esc) 0.288/0.306, Markdown 2 MiB Live Release 333.480/340.375 and Moved 333.695/338.665</item>
+          </list>
+        </LAT-MATRIX-FIXTURES-S1>
+        <LAT-MATRIX-FIXTURES-S2 title="Viewer fixtures" kind="scenario" key="LAT-MATRIX-FIXTURES-S2">
+          <list ordered="false">
+            <item>**GIVEN** `view.txt` at 100 KiB (102400 B), 2 MiB (2097152 B) and long-line (102400 B, line widths (1 + i mod 4) × 4096), and Search = `/`, `i`, `t`, Enter</item>
+            <item>**WHEN** the Viewer rows run</item>
+            <item>**THEN** their printed baselines for Down / PageDown / Search are 100 KiB 0.198/0.217, 0.201/0.211, 0.571/0.599; 2 MiB 0.200/0.219, 0.201/0.216, 1.074/1.151; long 0.149/0.164, 0.135/0.148, 0.560/0.577</item>
+          </list>
+        </LAT-MATRIX-FIXTURES-S2>
+        <LAT-MATRIX-FIXTURES-S3 title="DiffViewer fixture" kind="scenario" key="LAT-MATRIX-FIXTURES-S3">
+          <list ordered="false">
+            <item>**GIVEN** `diff.txt` on both sides with 1500 rows `row NNNN same`, where every 7th row is `old` on the left and `new` on the right</item>
+            <item>**WHEN** the DiffViewer rows run</item>
+            <item>**THEN** their printed baselines are Open 7.377/9.292, Down 0.088/0.099 and PageDown 0.079/0.095</item>
+          </list>
+        </LAT-MATRIX-FIXTURES-S3>
+        <LAT-MATRIX-FIXTURES-S4 title="Git fixture" kind="scenario" key="LAT-MATRIX-FIXTURES-S4">
+          <list ordered="false">
+            <item>**GIVEN** a repository with 50 files `f00..f49` (`f00` has 200 lines), 200 empty commits `change NNN`, 49 branches `feat/b-00..48`, and then every file rewritten to "new"</item>
+            <item>**WHEN** the Git rows run</item>
+            <item>**THEN** their printed baselines for Down / PageDown / Modal (F2) are Commit 0.290/0.313, 0.466/0.491, 0.575/0.593; Log 0.181/0.210, 0.187/0.259, 0.287/0.303; Branches 0.199/0.206, 0.177/0.269, 0.369/0.389; Commit Message 0.433/0.448; Tabs Files → Commit (Alt+3) 0.203/0.224, Commit → Log (Alt+4) 0.281/0.338, Log → Branches (Alt+6) 248.865/249.879, Branches → Files (Alt+2) 0.286/0.348</item>
+          </list>
+        </LAT-MATRIX-FIXTURES-S4>
+      </LAT-MATRIX-FIXTURES>
+      <LAT-MATRIX-MARKDOWN title="Markdown mode rows" kind="req" key="LAT-MATRIX-MARKDOWN">
+        <p><LAT-MATRIX-MARKDOWN-RULE fact="true" status="impl/done">The Markdown mode rows measure `TRACKED_SIZES` = 100 KiB and 2 MiB (`102400` and `2097152` bytes), and each of the 4 `PreviewMode` scenarios is reached from Live with the default mode keys ([MD-INV-007](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-007), [MD-INV-008](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-008)): Live = no keys, Split = `F4`, Source = `F3`, Reading = `F3`, `F3`. A row writes a temporary Markdown file of the size, opens it in the workspace editor, switches to the mode, draws a steady-state baseline and measures one `Down` as an event row. The 8 strict rows run at 120×36 with no expected-fail list, N = 15 samples per row, each followed by an unmeasured `Up` reset, and every failing row is pushed to the gate's failures. A sample is valid only if it is sync-balanced, rendered, flushed and dirty; p95 is the nearest rank `ceil(0.95 × N) − 1` and the median the middle sample. Labels read `Markdown {size/1024} KiB {Mode} Down` (the 2 MiB rows read 2048 KiB).</LAT-MATRIX-MARKDOWN-RULE></p>
+        <LAT-MATRIX-MARKDOWN-S1 title="Every preview mode is reachable from Live" kind="scenario" key="LAT-MATRIX-MARKDOWN-S1">
+          <list ordered="false">
+            <item>**GIVEN** `MarkdownEditor::new("# Test", "doc.md", En)` in Live</item>
+            <item>**WHEN** the keys [] / [F4] / [F3] / [F3, F3] are sent</item>
+            <item>**THEN** `preview_mode()` is Live / Split / Source / Reading, and the registry has 4 entries</item>
+          </list>
+        </LAT-MATRIX-MARKDOWN-S1>
+        <LAT-MATRIX-MARKDOWN-S2 title="Strict Markdown budgets at 100 KiB" kind="scenario" key="LAT-MATRIX-MARKDOWN-S2">
+          <list ordered="false">
+            <item>**GIVEN** `TRACKED_SIZES`</item>
+            <item>**THEN** it contains `102400` and `2097152`, and for Live, Split, Source and Reading `surface_spec(MarkdownMode(mode)).strict_in_w1` is true and `max_nav_bytes` is `8192` for Reading and `600` otherwise</item>
+            <item>**WHEN** `measure_markdown_mode_down(100 * 1024, mode)` runs for each mode</item>
+            <item>**THEN** the frame is sync-balanced and rendered, `flushes &gt; 0`, `dirty_cells &gt; 0` and `ansi_bytes ≤ max_nav_bytes`</item>
+          </list>
+        </LAT-MATRIX-MARKDOWN-S2>
+      </LAT-MATRIX-MARKDOWN>
+      <LAT-MATRIX-EDITOR title="SourceEditor rows" kind="req" key="LAT-MATRIX-EDITOR">
+        <p><LAT-MATRIX-EDITOR-RULE fact="true" status="impl/done">The SourceEditor rows cover all 18 combinations (`EDITOR_SCENARIOS`) of size {100 KiB, 2 MiB, 100 MiB} × grid {80×24, 120×36, 240×70} × Braille minimap {on, off}. The document repeats the 64-byte line `    let value = source.read_line().unwrap_or_default();` padded to 63 columns plus `\n`. The widget is built with `set_chrome(true, true, true)` and a `MinimapProvider` right margin with style Braille, width Normal, visibility per scenario and capabilities { area width = grid width, Braille supported, tier = the theme's tier }. The theme is `Theme::new(MisanthropicDark, T3)` and the terminal a `MeasuringBackend` over a `CountingWriter` with `Viewport::Fixed(Rect(0, 0, grid.0, grid.1))`.</LAT-MATRIX-EDITOR-RULE></p>
+        <p><LAT-MATRIX-EDITOR-RULE-2 fact="true" status="impl/done">Each sample starts from a steady-state baseline frame with the cursor on the middle line (line = lines / 2, column 4, top row = line − rows / 2), so `MoveDown` and `InsertChar` never scroll the whole viewport. A Cursor sample runs `MoveDown`; a Typing sample runs `InsertChar('x')` and, with the minimap on, refreshes the minimap from the rope; the elapsed time covers the editor command, the minimap refresh and the measured draw. Each scenario takes N = 15 Cursor samples alternating `MoveDown`/`MoveUp` and N = 15 Typing samples alternating `InsertChar('x')`/`Backspace`; after an odd N the unfinished pair is completed outside the budget to restore the shared document.</LAT-MATRIX-EDITOR-RULE-2></p>
+        <LAT-MATRIX-EDITOR-S1 title="Scenario matrix is complete" kind="scenario" key="LAT-MATRIX-EDITOR-S1">
+          <list ordered="false">
+            <item>**GIVEN** sizes {102400, 2097152, 104857600} × grids {(80,24), (120,36), (240,70)} × braille {true, false}</item>
+            <item>**WHEN** `EDITOR_SCENARIOS` is checked</item>
+            <item>**THEN** every combination is present</item>
+          </list>
+        </LAT-MATRIX-EDITOR-S1>
+        <LAT-MATRIX-EDITOR-S2 title="100 KiB cursor and typing within 600 B" kind="scenario" key="LAT-MATRIX-EDITOR-S2">
+          <list ordered="false">
+            <item>**GIVEN** a 100 KiB document at 120×36</item>
+            <item>**WHEN** `measure_source_editor_sample` runs with braille_on ∈ {true, false} and typing ∈ {false, true}</item>
+            <item>**THEN** each frame is `sync_balanced` with `flushes &gt; 0`, `dirty_cells &gt; 0` and `ansi_bytes ≤ 600`</item>
+          </list>
+        </LAT-MATRIX-EDITOR-S2>
+      </LAT-MATRIX-EDITOR>
+    </latency-matrix>
+  </latency>
+</spec>
