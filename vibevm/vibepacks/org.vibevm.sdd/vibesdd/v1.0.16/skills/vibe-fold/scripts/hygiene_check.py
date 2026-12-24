@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 from urllib.parse import unquote
 
@@ -402,8 +403,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Check Markdown #fragment ATX heading anchors.",
     )
     parser.add_argument("root", help="Repository root directory.")
-    parser.add_argument("sources", nargs="+", help="Markdown source files to inspect.")
+    parser.add_argument("sources", nargs="*", help="Markdown source files to inspect.")
+    parser.add_argument("--merge-gate", action="store_true", help="Check all changes and landing maps before integration.")
     args = parser.parse_args(argv)
+    if not args.sources and not args.merge_gate:
+        parser.error("provide Markdown sources or --merge-gate")
 
     check_refs = args.task_refs or not args.anchors
     check_anchors = args.anchors or not args.task_refs
@@ -418,6 +422,13 @@ def main(argv: list[str] | None = None) -> int:
 
     anchor_cache: dict[Path, set[str]] = {}
     all_findings: list[str] = []
+    if args.merge_gate:
+        try:
+            result = subprocess.run(["vibe", "change", "check", "--merge-gate", "--path", str(root)], check=False)
+            if result.returncode:
+                all_findings.append("merge gate refused; reconcile changes before integration")
+        except OSError as exc:
+            all_findings.append(f"cannot run merge gate: {exc}")
     for src in args.sources:
         all_findings.extend(
             inspect_source(root, src, check_refs, check_anchors, anchor_cache)
