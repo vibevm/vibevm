@@ -8,6 +8,7 @@ mod actions;
 mod bridge;
 mod clipboard;
 pub mod copy;
+mod find;
 mod input;
 mod karman;
 pub mod layout;
@@ -87,6 +88,7 @@ pub struct Stage {
     pub sessions: BTreeMap<Id, Session>,
     pub order: Vec<Id>,
     pub agent: bool,
+    pub pass_all: bool,
     pub activated: bool,
     pub requests: VecDeque<Request>,
     pub dialog: Option<Dialog>,
@@ -139,7 +141,8 @@ impl Stage {
         .collect();
         self.order.extend(more);
         if self.agent && !self.layout.current().is_some_and(|id| self.live(id)) {
-            self.agent = false
+            self.agent = false;
+            self.pass_all = false;
         }
     }
     pub fn captures(&self) -> bool {
@@ -335,6 +338,14 @@ impl Stage {
         self.dialog = Some(Dialog::recent(ids, index, self))
     }
     pub fn status_line(&self) -> String {
+        if self.agent && self.pass_all {
+            return if self.ru {
+                "Проброс · F12 — вернуть внешний"
+            } else {
+                "Pass-through · F12 to unlock"
+            }
+            .into();
+        }
         if !self.agent
             && self.status.is_empty()
             && self
@@ -391,6 +402,10 @@ mod tests;
 
 pub(super) fn sentence(error: &str, ru: bool) -> String {
     let (r, e) = match error {
+        "cyclic_attach" => (
+            "Нельзя подключиться к панели, в которой запущен этот клиент.",
+            "Cannot attach to a pane containing this client.",
+        ),
         "text-too-large" => (
             "Текст слишком большой для буфера обмена.",
             "The text is too large for the clipboard.",

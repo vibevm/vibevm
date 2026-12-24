@@ -189,6 +189,7 @@ impl Stage {
                         }
                         self.dialog = Some(d);
                     }
+                    "send-exit" => self.write(&id, vec![vec![29]]),
                     "pane.menu" => {
                         let mut d = Dialog::pane(s, self.ru);
                         if s.title.is_empty() {

@@ -43,6 +43,7 @@ pub struct Display {
     pub images: Vec<(u16, i32, u32, u32)>,
     pub selection: Option<Selection>,
     pub scroll: usize,
+    pub find: Option<vibe_agents::term::PaneSearch>,
 }
 use crate::commands::tree::tui::snapshot::{
     TERMINAL_DIM, TERMINAL_IMAGE, TERMINAL_NOTICE, terminal_ink,
@@ -126,6 +127,22 @@ impl Display {
                         style = style.add_modifier(flag)
                     } else {
                         style = style.remove_modifier(flag)
+                    }
+                }
+                if let Some(find) = &self.find {
+                    let i = find.matches.partition_point(|&(line, _, end)| {
+                        line < skip + y || line == skip + y && end <= x
+                    });
+                    if find
+                        .matches
+                        .get(i)
+                        .is_some_and(|&(line, start, _)| line == skip + y && start <= x)
+                    {
+                        style = style.add_modifier(if find.active == Some(i) {
+                            Modifier::REVERSED
+                        } else {
+                            Modifier::UNDERLINED
+                        });
                     }
                 }
                 let mut symbol = if c.text.is_empty() { " " } else { &c.text };

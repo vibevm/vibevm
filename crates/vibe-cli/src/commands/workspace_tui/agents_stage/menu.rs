@@ -150,6 +150,11 @@ impl Dialog {
                 "Копировать как на экране",
             ),
             ("pocket", "Pocket", "Карман"),
+            (
+                "send-exit",
+                "Send Ctrl+] to pane",
+                "Передать Ctrl+] в панель",
+            ),
             ("paste", "Paste", "Вставить"),
             ("quick", "Quick commands", "Быстрые команды"),
             ("context", "Copy context", "Копировать контекст"),

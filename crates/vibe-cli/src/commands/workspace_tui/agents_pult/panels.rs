@@ -122,7 +122,13 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             } else {
                 &session.title
             };
-            p.line(cell, 0, format!("{marker}{slot} · {title}"), style);
+            let depth = std::env::var("VIBE_MUX_DEPTH")
+                .ok()
+                .and_then(|d| d.parse::<u32>().ok())
+                .filter(|d| *d > 0)
+                .map(|d| format!(" L{}", d.saturating_add(1)))
+                .unwrap_or_default();
+            p.line(cell, 0, format!("{marker}{slot}{depth} · {title}"), style);
             if session.sleeping {
                 p.line(
                     cell,
@@ -142,7 +148,23 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 }
                 continue;
             }
-            let body = Rect::new(cell.x, cell.y + 1, cell.width, cell.height - 1);
+            let mut body = Rect::new(cell.x, cell.y + 1, cell.width, cell.height - 1);
+            if let Some(find) = &session.display.find
+                && body.height >= 3
+            {
+                body.height -= 1;
+                p.line(
+                    cell,
+                    usize::from(cell.height - 1),
+                    format!(
+                        "{} {} | {}",
+                        p.tr("Find", "Найти"),
+                        find.counter(),
+                        find.query
+                    ),
+                    iris,
+                );
+            }
             st.sizes.insert(id.clone(), body);
             if let Some(term) = &session.terminal
                 && let Ok(t) = term.lock()

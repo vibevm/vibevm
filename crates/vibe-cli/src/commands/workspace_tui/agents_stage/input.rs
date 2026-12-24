@@ -42,6 +42,24 @@ impl Stage {
             return true;
         }
         let id = self.layout.current().cloned();
+        if self.dialog.is_none()
+            && k.code == K::F(12)
+            && k.modifiers.is_empty()
+            && (self.agent || !self.layout.rail)
+        {
+            if k.kind == KeyEventKind::Press {
+                if !self.agent {
+                    self.enter();
+                    self.pass_all = self.agent;
+                } else {
+                    self.pass_all = !self.pass_all;
+                }
+            }
+            return true;
+        }
+        if !self.agent && self.dialog.is_none() && self.find_key(k) {
+            return true;
+        }
         let selected_text = id
             .as_ref()
             .and_then(|i| self.sessions.get(i))
@@ -87,11 +105,12 @@ impl Stage {
             return true;
         }
         if self.agent {
-            if name == Some("agents.mode.exit") {
+            if !self.pass_all && name == Some("agents.mode.exit") {
                 self.agent = false;
                 return true;
             }
-            if selected_text
+            if !self.pass_all
+                && selected_text
                 && k.modifiers.contains(M::CONTROL)
                 && matches!(k.code, K::Char('c' | 'C'))
             {
@@ -102,7 +121,18 @@ impl Stage {
                 && let Some(t) = self.sessions.get(&id).and_then(|s| s.terminal.clone())
                 && let Ok(t) = t.lock()
             {
-                self.write(&id, vec![pane::encode(&t, k).into_bytes()])
+                let input =
+                    if self.pass_all && press.modifiers == M::CONTROL && press.code == K::Char(']')
+                    {
+                        if k.kind == KeyEventKind::Release {
+                            String::new()
+                        } else {
+                            "\u{1d}".into()
+                        }
+                    } else {
+                        pane::encode(&t, k)
+                    };
+                self.write(&id, vec![input.into_bytes()])
             }
             return true;
         }
@@ -170,9 +200,10 @@ impl Stage {
         if matches!(m.kind, Mouse::Down(_)) {
             self.status.clear();
         }
+        let locked = self.agent && self.pass_all;
         let (x, y) = (m.column, m.row);
         match m.kind {
-            Mouse::Down(B::Left) if self.layout.toggle.contains((x, y).into()) => {
+            Mouse::Down(B::Left) if !locked && self.layout.toggle.contains((x, y).into()) => {
                 if self.agent {
                     self.agent = false;
                 } else {
@@ -202,7 +233,7 @@ impl Stage {
         let Some(s) = self.sessions.get(&id) else {
             return true;
         };
-        let ctrl = m.modifiers.contains(M::CONTROL);
+        let ctrl = !locked && m.modifiers.contains(M::CONTROL);
         let x = m.column - r.x;
         let y = m.row - r.y;
         if self.agent && self.layout.current() != Some(&id) {
@@ -213,7 +244,7 @@ impl Stage {
             self.action("pane.menu", None);
             return true;
         }
-        if y == 1 && s.display.cropped && m.kind == Mouse::Down(B::Left) {
+        if !locked && y == 1 && s.display.cropped && m.kind == Mouse::Down(B::Left) {
             self.take_size(&id);
             return true;
         }
@@ -226,6 +257,7 @@ impl Stage {
             1 + u16::from(s.display.cropped || !matches!(s.display.notice, pane::Notice::None)),
         );
         if m.kind == Mouse::Down(B::Left)
+            && !locked
             && let Some((left, top, _, _)) = s.display.images.iter().find(|(left, top, _, _)| {
                 *top + scroll as i32 == i32::from(y) && x >= *left && x < left.saturating_add(32)
             })
@@ -235,7 +267,7 @@ impl Stage {
             return true;
         }
         if m.kind == Mouse::Down(B::Left)
-            && (ctrl || self.settings.plain_links)
+            && (ctrl || !self.agent && self.settings.plain_links)
             && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
         {
             if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
@@ -252,11 +284,7 @@ impl Stage {
             }
             return true;
         }
-        if m.modifiers.is_empty()
-            && t.modes().mouse != 0
-            && self.agent
-            && self.layout.current() == Some(&id)
-        {
+        if t.modes().mouse != 0 && self.agent && self.layout.current() == Some(&id) {
             let button = match m.kind {
                 Mouse::Down(b) | Mouse::Up(b) | Mouse::Drag(b) => {
                     (match b {
@@ -269,13 +297,21 @@ impl Stage {
                         0
                     }
                 }
+                Mouse::Moved if t.modes().mouse == 1003 => 35,
                 Mouse::ScrollUp => 64,
                 Mouse::ScrollDown => 65,
                 _ => return true,
             };
+            let button = button
+                + 4 * u8::from(m.modifiers.contains(M::SHIFT))
+                + 8 * u8::from(m.modifiers.contains(M::ALT))
+                + 16 * u8::from(m.modifiers.contains(M::CONTROL));
             if let Some(bytes) = t.mouse(button, x, y, matches!(m.kind, Mouse::Up(_))) {
                 self.write(&id, vec![bytes.into_bytes()])
             }
+            return true;
+        }
+        if locked {
             return true;
         }
         match m.kind {
