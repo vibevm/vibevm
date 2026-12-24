@@ -36,6 +36,7 @@ pub(super) struct Host {
     attached: BTreeSet<String>,
 
     prefs: preferences::Preferences,
+    limit_synced: bool,
 }
 impl Host {
     pub fn start<W: Write>(
@@ -124,20 +125,20 @@ impl Host {
     pub(super) fn connect(app: &mut WorkspaceApp, en: bool) -> Result<Self> {
         let prefs = preferences::Preferences::open(app)?;
         app.roster.pult.stage.settings.normalize();
-        if !app.is_selector() {
-            request(
+        let limit_synced = !app.is_selector()
+            && request(
                 "vibe.limit.set",
                 json!({"count":app.roster.pult.stage.settings.limit}),
-            )?;
-        }
+            )
+            .is_ok();
         Ok(Self {
             quit: false,
             saved: Default::default(),
             client: format!("local-{}", std::process::id()),
             en,
             attached: Default::default(),
-
             prefs,
+            limit_synced,
         })
     }
     pub fn detach(&mut self) {
@@ -234,7 +235,13 @@ impl Host {
         let visible = app.active == Screen::Agents && !app.roster.inbox_active;
         let st = &mut app.roster.pult.stage;
         st.notices = self.prefs.messages();
+        if !self.limit_synced
+            && request("vibe.limit.set", json!({"count": st.settings.limit})).is_ok()
+        {
+            self.limit_synced = true;
+        }
         let Ok(status) = request("service.health", json!({})) else {
+            self.limit_synced = false;
             return false;
         };
         use vibe_agents::daemon::admission::{LIMIT_ENV, Limit};
@@ -446,7 +453,8 @@ impl Host {
             }
             Request::SaveSettings => {
                 self.prefs.save(&st.settings)?;
-                request("vibe.limit.set", json!({"count":st.settings.limit}))?;
+                self.limit_synced =
+                    request("vibe.limit.set", json!({"count": st.settings.limit})).is_ok();
             }
             Request::Navigate(links::Target::Editor {
                 path,
