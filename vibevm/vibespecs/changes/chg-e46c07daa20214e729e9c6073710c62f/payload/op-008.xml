@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <scrolling title="7. Scrolling">
+    <p><EW-SCROLL-BAND fact="true" status="impl/done">The scroll safety band («запас прокрутки») keeps `band = min(N, rows / 4, (rows − 1) / 2)` rows between the caret and the viewport edge (`editor_chrome::scroll::band`). N is `vibe.editor.page.scroll-off` (default 3, range 0..=10, section 4); tiny panes degrade to plain follow. The band counts visual rows: wrapped sub-rows in both editors and the Markdown virtual spacing rows.</EW-SCROLL-BAND></p>
+    <p><EW-SCROLL-FOLLOW fact="true" status="impl/done">`scroll::follow_caret(start, caret, rows, total, n)` keeps an already-good first row, so caret steps inside the view never scroll. Otherwise it clamps the first visible row into `[caret − (rows − 1 − band), caret − band]` and caps it at `total − (rows − band)`. The view may therefore scroll up to `band` rows past the end of the document, so the bottom band also works on the last line. The caret is clamped to the last row first, and a pane of zero rows never scrolls.</EW-SCROLL-FOLLOW></p>
+    <p><EW-SCROLL-CLICK fact="true" status="impl/done">A mouse click or a wheel step calls `ScrollState::mouse_click()`, which sets `suppress_scroll_until_key`, so clicking a row near the top or bottom edge never scrolls the view. While the flag is set `ScrollState::follow` returns the current first row unchanged, and the Markdown page also freezes its horizontal follow. The next keyboard command calls `key()`, which clears the flag, and the band applies again. Both editors use it: Markdown in `markdown_editor/mouse.rs` (click, and the wheel that moves 3 rows) with `key()` in `markdown_editor/page.rs`; the Source text core in `editor/clicks.rs` and `editor/page_scroll.rs` (click and wheel) with `key()` in `editor/page_scroll.rs` and `editor/widget.rs`. Double and triple clicks keep the rule (section 18). (BRIEF-EDITOR-WORD §8, §23 #3)</EW-SCROLL-CLICK></p>
+    <p><EW-SCROLL-VISUAL fact="true" status="impl/done">The Source editor scrolls by visual sub-rows. `follow_page` locates the caret as a (line, sub-row) pair, applies the band to visual rows, and returns early while a click suppresses scrolling. The wheel scrolls visual rows (`scroll_visual_rows`, `mouse_scroll`). A long wrapped line therefore scrolls row by row instead of jumping by whole logical lines.</EW-SCROLL-VISUAL></p>
+    <p><EW-SCROLL-MD fact="true" status="impl/done">The Markdown page applies the band to its laid-out visual rows, virtual spacing rows included, and limits the first row to `rows − (h − band)`. In Reading the preview follows the source caret, centred (`caret row − h / 2`), while Split or search is open. Documents of more than `4 × h + 128` lines use a bounded viewport anchored at a source line plus a sub-row (section 21).</EW-SCROLL-MD></p>
+    <p><EW-SCROLL-PAGE fact="true" status="impl/done">In page mode PgUp and PgDn move by `scroll::page_step(rows) = max(rows − 2, 1)`, so two rows of the previous page stay on screen; both editors use it (`MarkdownEditor::page_step`, `TextEditorWidget::page_step`). Outside page mode (embedded editors) the step stays one full viewport.</EW-SCROLL-PAGE></p>
+    <p><EW-SCROLL-HORIZONTAL fact="true" status="impl/done">With soft wrap off, the view follows the caret horizontally with `scroll::follow_x(left, x, width, n)` and a band of `min(n, (width − 1) / 2)` columns. Here n is `vibe.editor.page.scroll-off-horizontal` (default 8, range 0..=20, section 4). The Markdown page resets the left offset to 0 while soft wrap is on, except on a table-grid row, which scrolls horizontally (section 10). The Source editor follows horizontally when its wrap mode is None. Unwrapped overflow shows `‹` and `›` in the margin cells (sections 6.4 and 9).</EW-SCROLL-HORIZONTAL></p>
+    <p><EW-SCROLL-THUMB fact="true" status="impl/done">The Markdown page draws a scrollbar thumb in the window's last column (`body.right() − 1`) when there is room to the right of the text and the document has more visual rows than the viewport or uses the bounded viewport. The thumb sits at the window edge, not against the sheet edge, where it would look like a right border (mockups 1 and 8). Its length is `max(1, h × h / count)` and its offset is `(h − length) × min(pos, count − h) / (count − h)` for the first visible row `pos`. The glyph is `ChromeGlyphs::scrollbar()`: `┃` on T1–T3, `#` on T0, `|` under wide ambiguous width. It is drawn in the `theme.page_mark()` foreground, and the cell keeps the background of its location: canvas where canvas reaches the window edge, page where the sheet does (64 columns, Split at 120), nothing on T1 and T0. No canvas patch is ever painted where there is no canvas. In Split only the preview pane draws the thumb. (W6-14, W6-15 / В-6, ACCEPTANCE-REVIEW)</EW-SCROLL-THUMB></p>
+    <p><EW-SCROLL-THUMB-SRC fact="true" status="impl/done">The Source editor follows the same rule. Below 110 columns, or on T0, its one-column overview moves to the window edge, its thumb becomes the same thin glyph (`┃`, `#` on T0, `|` under wide ambiguous width) in `theme.page_mark()`, and no `█` block is drawn anywhere. At 80 columns the thumb is in column 79 (0-based) and the size lock `◆` is in column 78 (section 12). From 110 columns on T1–T3 the minimap itself shows the position (section 6.2). (W6-15 / В-6, REACCEPTANCE-f8814e2e7)</EW-SCROLL-THUMB-SRC></p>
+    <EW-SCROLL-BAND-REQ title="Band and follow values" kind="req" key="EW-SCROLL-BAND-REQ">
+      <p><EW-SCROLL-BAND-REQ-RULE fact="true" status="impl/done">The unit tests in `editor_chrome/scroll.rs` (`band_is_clamped_on_small_heights`, `steps_inside_the_view_do_not_scroll`, `edges_of_the_document_clamp`) pin the band and the follow.</EW-SCROLL-BAND-REQ-RULE></p>
+      <EW-SCROLL-BAND-REQ-S1 title="Band on small heights" kind="scenario" key="EW-SCROLL-BAND-REQ-S1">
+        <list ordered="false">
+          <item>**GIVEN** a scroll-off N and a viewport of a given number of rows</item>
+          <item>**WHEN** the band is computed</item>
+          <item>**THEN** N 3 at 30 rows gives 3, N 3 at 8 rows gives 2, N 3 at 3 rows gives 0, N 10 at 20 rows gives 5, N 0 at 30 rows gives 0</item>
+        </list>
+      </EW-SCROLL-BAND-REQ-S1>
+      <EW-SCROLL-BAND-REQ-S2 title="Steps inside the view" kind="scenario" key="EW-SCROLL-BAND-REQ-S2">
+        <list ordered="false">
+          <item>**GIVEN** 20 rows, 100 total rows, N 3</item>
+          <item>**WHEN** the caret moves while the first row is 0, then 10</item>
+          <item>**THEN** carets 3..=16 keep first row 0, caret 17 gives 1; from first row 10, caret 12 gives 9 and caret 40 gives 24</item>
+        </list>
+      </EW-SCROLL-BAND-REQ-S2>
+      <EW-SCROLL-BAND-REQ-S3 title="Document edges" kind="scenario" key="EW-SCROLL-BAND-REQ-S3">
+        <list ordered="false">
+          <item>**GIVEN** 20 rows, N 3</item>
+          <item>**WHEN** the caret reaches the document edges</item>
+          <item>**THEN** first row 5 with caret 0 gives 0; with 100 rows, caret 99 gives 83 and caret 98 gives 82 (three rows past the end); with 10 rows, first row 70 and caret 5 give 0</item>
+        </list>
+      </EW-SCROLL-BAND-REQ-S3>
+    </EW-SCROLL-BAND-REQ>
+    <EW-SCROLL-CLICK-REQ title="Click freezes until a key" kind="req" key="EW-SCROLL-CLICK-REQ">
+      <p><EW-SCROLL-CLICK-REQ-RULE fact="true" status="impl/done">A click freezes the view until the next key in the shared state and in both editors (`click_freezes_scroll_until_key`, `scrolloff_click_freezes_then_key_resumes_and_pages_overlap`, `visual_scroll_band_mouse_freeze_and_page_overlap`).</EW-SCROLL-CLICK-REQ-RULE></p>
+      <EW-SCROLL-CLICK-REQ-S1 title="Shared state" kind="scenario" key="EW-SCROLL-CLICK-REQ-S1">
+        <list ordered="false">
+          <item>**GIVEN** first row 10, 20 rows, 100 total rows, N 3, after a click</item>
+          <item>**WHEN** the caret is at row 10, then row 29, and then a key is pressed with the caret at 29</item>
+          <item>**THEN** the first row stays 10 twice, and becomes 13 after the key</item>
+        </list>
+      </EW-SCROLL-CLICK-REQ-S1>
+      <EW-SCROLL-CLICK-REQ-S2 title="Markdown at 80×24" kind="scenario" key="EW-SCROLL-CLICK-REQ-S2">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown session of 80 lines at 80×24 on T3, with the caret on the last line and the first visible row 65</item>
+          <item>**WHEN** the first text row is clicked, then Down is pressed</item>
+          <item>**THEN** after the click the caret is on row 65 and the first row stays 65; after Down the first row is 63, so three rows stay above the caret</item>
+        </list>
+      </EW-SCROLL-CLICK-REQ-S2>
+      <EW-SCROLL-CLICK-REQ-S3 title="Source text core with wrapped sub-rows" kind="scenario" key="EW-SCROLL-CLICK-REQ-S3">
+        <list ordered="false">
+          <item>**GIVEN** a page-mode text widget 32×12 holding one long wrapped line, after 15 MoveDown steps (caret on screen row 8, first sub-row 7, `↪` drawn at column 2 of row 0)</item>
+          <item>**WHEN** PageDown, PageUp, a click on row 0, MoveRight and MoveDocEnd follow</item>
+          <item>**THEN** the first sub-row is 17, then 7, stays 7 after the click, becomes 4 after MoveRight, and after MoveDocEnd the caret is on screen row 8 with the band below it</item>
+        </list>
+      </EW-SCROLL-CLICK-REQ-S3>
+    </EW-SCROLL-CLICK-REQ>
+    <EW-SCROLL-PAGE-REQ title="Page overlap" kind="req" key="EW-SCROLL-PAGE-REQ">
+      <p><EW-SCROLL-PAGE-REQ-RULE fact="true" status="impl/done">A page step keeps two rows of overlap (`horizontal_band_and_page_step`: `page_step(20)` = 18, `page_step(1)` = 1).</EW-SCROLL-PAGE-REQ-RULE></p>
+      <EW-SCROLL-PAGE-REQ-S1 title="Markdown 80×24" kind="scenario" key="EW-SCROLL-PAGE-REQ-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown session of 80 lines at 80×24 on T3 (18 text rows), caret on row 0</item>
+          <item>**WHEN** PgDn, then PgUp is pressed</item>
+          <item>**THEN** the caret moves to row 16, then back to row 0</item>
+        </list>
+      </EW-SCROLL-PAGE-REQ-S1>
+      <EW-SCROLL-PAGE-REQ-S2 title="Source editor 80×24" kind="scenario" key="EW-SCROLL-PAGE-REQ-S2">
+        <list ordered="false">
+          <item>**GIVEN** a 200-line file in a Source editor session at 80×24 on T3 (19 text rows)</item>
+          <item>**WHEN** Down is pressed 15 times, once more, and then PgDn</item>
+          <item>**THEN** the first 15 steps do not scroll; the 16th scrolls so that three rows stay below the caret; PgDn moves the caret 17 lines (`scroll_band_keeps_three_rows_and_pages_overlap_by_two`)</item>
+        </list>
+      </EW-SCROLL-PAGE-REQ-S2>
+    </EW-SCROLL-PAGE-REQ>
+    <EW-SCROLL-X-REQ title="Horizontal follow" kind="req" key="EW-SCROLL-X-REQ">
+      <p><EW-SCROLL-X-REQ-RULE fact="true" status="impl/done">The horizontal band keeps `n` columns on either side of the caret (`horizontal_band_and_page_step`, `soft_wrap_toggles_and_unwrapped_lines_scroll_horizontally`).</EW-SCROLL-X-REQ-RULE></p>
+      <EW-SCROLL-X-REQ-S1 title="follow_x values" kind="scenario" key="EW-SCROLL-X-REQ-S1">
+        <list ordered="false">
+          <item>**GIVEN** a 40-column text area and n 8</item>
+          <item>**WHEN** the caret is at column 10 or 35 with left offset 0, or at column 22 with left offset 20</item>
+          <item>**THEN** the left offset becomes 0, 4 and 14</item>
+        </list>
+      </EW-SCROLL-X-REQ-S1>
+      <EW-SCROLL-X-REQ-S2 title="Unwrapped Rust line at 80" kind="scenario" key="EW-SCROLL-X-REQ-S2">
+        <list ordered="false">
+          <item>**GIVEN** a Source editor at 80×24 with soft wrap on by default and a long line ending in `// end`</item>
+          <item>**WHEN** Alt+Z turns wrap off, End is pressed, and Alt+Z is pressed again</item>
+          <item>**THEN** with wrap off the text spans columns 6..76, the right air 76..78 and the canvas 78..80, and `›` (`&gt;` on T0) is in column 76; after End the view follows the caret, the left offset is above 0 and `‹` (`&lt;` on T0) is in column 5; the second Alt+Z turns wrap back on (a two-state toggle)</item>
+        </list>
+      </EW-SCROLL-X-REQ-S2>
+    </EW-SCROLL-X-REQ>
+    <EW-SCROLL-THUMB-REQ title="Thumb position and background" kind="req" key="EW-SCROLL-THUMB-REQ">
+      <p><EW-SCROLL-THUMB-REQ-RULE fact="true" status="impl/done">The thumb follows the content and takes the background of the window-edge column (`scrollbar_follows_content`, `thumb_inherits_window_edge_background`, `source_editor_thin_scrollbar_at_window_edge`).</EW-SCROLL-THUMB-REQ-RULE></p>
+      <EW-SCROLL-THUMB-REQ-S1 title="Thumb follows content" kind="scenario" key="EW-SCROLL-THUMB-REQ-S1">
+        <list ordered="false">
+          <item>**GIVEN** a 60-line Markdown document in Zen at 120×24 on T3 and on T0</item>
+          <item>**WHEN** the caret is on the first line, then on line 59</item>
+          <item>**THEN** the thumb (`┃` on T3, `#` on T0) is on row 1, then no longer on row 1 but on row 22</item>
+        </list>
+      </EW-SCROLL-THUMB-REQ-S1>
+      <EW-SCROLL-THUMB-REQ-S2 title="Background of the edge column" kind="scenario" key="EW-SCROLL-THUMB-REQ-S2">
+        <list ordered="false">
+          <item>**GIVEN** a long Markdown document, 24 rows high, Midnight</item>
+          <item>**WHEN** it is drawn at 120 Live T3, 80 Live T3, 64 Live T3, 120 Split T3 and 80 Live T1</item>
+          <item>**THEN** the thumb is in column width − 1 each time, on the canvas background at 120 and 80 Live, on the page background at 64 Live and 120 Split, and on no fill at 80 T1</item>
+        </list>
+      </EW-SCROLL-THUMB-REQ-S2>
+      <EW-SCROLL-THUMB-REQ-S3 title="Source editor thumb at 80" kind="scenario" key="EW-SCROLL-THUMB-REQ-S3">
+        <list ordered="false">
+          <item>**GIVEN** a long Rust file with the minimap visible at 80×24</item>
+          <item>**WHEN** it is drawn on T3, on T0, and on T3 with wide ambiguous width</item>
+          <item>**THEN** the slot is column 79 and holds `┃`, `#` and `|` respectively, and no cell shows `█`</item>
+        </list>
+      </EW-SCROLL-THUMB-REQ-S3>
+    </EW-SCROLL-THUMB-REQ>
+  </scrolling>
+</spec>

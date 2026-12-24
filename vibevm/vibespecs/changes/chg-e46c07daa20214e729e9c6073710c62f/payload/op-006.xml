@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <height title="5. Vertical layout">
+    <p><EW-HEIGHT fact="true" status="impl/done">Editor chrome rows are scheduled monotonically for window heights 4 through 60: the text area never loses a row when the window grows by one row, and it keeps at least 3 rows from H ≥ 6. The top-margin row appears at H ≥ 14 and the bottom-margin row at H ≥ 16, so an 80×24 file session has air both above and below the text. A transient problem row for an Error or Warning under the caret (ProblemBus; Info and Spell never open it) borrows a text row from H ≥ 10. An optional pinned bottom panel takes 8 rows when H ≥ 30 and the unpinned plan leaves at least 20 text rows; it never displaces a row of the preset's chrome. Custom vertical margins 0..=4 add their extra rows at staggered heights (top 20, 24, 30; bottom 22, 28, 36), never several at once.</EW-HEIGHT></p>
+    <p><EW-HEIGHT-ORDER fact="true" status="impl/done">`editor_chrome::height_plan::plan_with_panel(h, ribbon, ruler, top, bottom, search_open, problem_row, bottom_panel_pinned)` returns a `HeightPlan` (`keybar`, `status`, `tabs`, `top`, `bottom`, `commands`, `labels`, `ruler`, `search`, `problem_row`, `bottom_panel`, `text`); `plan(…)` is the same call with the bottom panel unpinned. Three rows come off the text budget unconditionally: the McKeyBar row when H ≥ 4, the search row while search is open, and the problem row when requested and H ≥ 10. Every other row is taken only while more than 3 text rows remain, in this priority order and from these heights: status bar H ≥ 8; tab row H ≥ 12 unless the ribbon is Hidden; first top-margin row H ≥ 14 when the top margin is above 0; first bottom-margin row H ≥ 16 when the bottom margin is above 0; first command row H ≥ 18 when the ribbon is Full or Compact; the extra margin rows; the full ruler row H ≥ 26 when the ruler is Full; the second command row H ≥ 32 and the group-label row H ≥ 34, both only for a Full ribbon.</EW-HEIGHT-ORDER></p>
+    <p><EW-HEIGHT-STAGGER fact="true" status="impl/done">Margins above one row add each extra row at its own height: top rows 2, 3 and 4 at H ≥ 20, 24 and 30; bottom rows 2, 3 and 4 at H ≥ 22, 28 and 36. The full schedules are top [14, 20, 24, 30] and bottom [16, 22, 28, 36]. Without the stagger, custom margins 2..4 would all arrive at H = 14 and the text curve would drop there; the Mode 1 audit caught this edge case and found 0 violations after the stagger. (MODE1 §22.3)</EW-HEIGHT-STAGGER></p>
+    <p><EW-HEIGHT-RULER fact="true" status="impl/done">The plan degrades the ruler row. The ruler is Full when the full-ruler row was taken (H ≥ 26 and ruler Full). Otherwise it is Thin, drawn inside the top-margin row, when a top-margin row exists and the ruler is not Off. Otherwise it is Off. Ruler painting is section 12.</EW-HEIGHT-RULER></p>
+    <p><EW-HEIGHT-SHED fact="true" status="impl/done">Rows are reserved in priority order and only while text keeps more than 3 rows, so a shortage sheds chrome in the exact reverse order of appearance: group labels, second command row, full ruler, extra margin rows, first command row, bottom margin, top margin, tab row, status bar. The key bar, an open search row and the problem row are never shed; they borrow from the text.</EW-HEIGHT-SHED></p>
+    <p><EW-HEIGHT-PROBLEM fact="true" status="impl/done">The problem row is a transient full-width row that shows the message of the Error or Warning under the caret. In the editor shell `EditorShell::sync_problems` refills the ProblemBus from the editor (`feed_problems`, Telegram lint is the first live provider) and requests the row when `ProblemBus::transient_banner(line, byte_column)` returns an entry; that call returns only Error and Warning entries, so Info and Spell never open the row. The shell paints the message with `theme.warning()` on the row directly above the pinned bottom panel, the status bar and the key bar, and requests no problem row in Zen. A Markdown page drawn without the shell requests the row for a Telegram issue on the caret line, also outside Zen. Severities and the bus contract are section 20.</EW-HEIGHT-PROBLEM></p>
+    <p><EW-HEIGHT-PANEL fact="true" status="impl/done">`height_plan::can_pin_bottom_panel(h, …)` is true when H ≥ 30 and the plan without a pinned panel leaves at least 20 text rows. A pinned bottom panel takes `min(8, text − 12)` rows after every preset row is placed, so it never displaces preset chrome and never leaves fewer than 12 text rows. The shell passes `bottom_panel_pinned` only when a bottom panel is requested, the session is not in Zen and `can_pin_bottom_panel` holds, so in practice a pinned panel always gets 8 rows; otherwise the panel opens as an overlay. The docked bottom height is `min(preferred 8, plan.bottom_panel)` (section 6). No shipped editor contributes a bottom panel at this base; the contract is section 20.</EW-HEIGHT-PANEL></p>
+    <p><EW-HEIGHT-SHELL fact="true" status="impl/done">`EditorShell::body(area, zen, search)` turns the plan into the editor body: tab row, command rows, group labels and a Full ruler row sit above it; the key bar, status bar, problem row and docked bottom panel sit below it. The top and bottom margin rows stay inside the body as the sheet's top and bottom air (`SheetSpec::pad_top` / `pad_bottom`), so the sheet fill covers them. In Zen the shell clears tabs, command rows, labels, ruler, key bar and status bar but keeps the margin rows. A Zen Markdown page at 24 rows has 22 text rows starting on row 1, with row 0 blank (`fit_and_zen_preserve_padding_and_source_origin`). Zen behaviour as a whole is section 19.</EW-HEIGHT-SHELL></p>
+    <p><EW-HEIGHT-EDITORS fact="true" status="impl/done">Both editors take their air rows from the same planner. The Markdown page calls `height_plan::plan` with its search state and problem request; the Source editor calls it with an open overlay counted as the temporary row and no problem row. When the shell supplies air rows, an editor uses them in place of its own plan.</EW-HEIGHT-EDITORS></p>
+    <p><EW-HEIGHT-PROPERTY fact="true" status="impl/done">The unit test `exact_rows_and_monotonicity` in `editor_chrome/height_plan.rs` pins the text-row table below and sweeps H = 4..=60 for each ribbon/ruler pair × top margin 0..=4 × bottom margin 0..=4 × search off/on × problem row off/on × bottom panel unpinned/pinned. It asserts that text never decreases as H grows, that text ≥ 3 for H ≥ 6, that a pinned panel leaves at least 12 text rows, and that the panel is exactly 8 rows whenever `can_pin_bottom_panel` holds. The original sweep without the pinned axis covered 22,800 states (4 presets × 25 margin pairs × 2 × 2 × 57 heights); the pinned axis doubles it to 45,600. With default margins 1/1, all 16 curves are monotonic. (MODE1 §22.3)</EW-HEIGHT-PROPERTY></p>
+    <EW-HEIGHT-ROWS title="Text rows per preset at 24 and 36 rows" kind="req" key="EW-HEIGHT-ROWS">
+      <p><EW-HEIGHT-ROWS-RULE fact="true" status="impl/done">With default margins 1/1, no search row, no problem row and no pinned panel, the text area has 18/27 rows at H = 24/36 for the Word preset (ribbon Full, ruler Full), 18/30 for Keyboard (Compact, Thin), 19/31 for Minimum (Tabs, Thin) and 20/32 with the ribbon Hidden and the ruler Off.</EW-HEIGHT-ROWS-RULE></p>
+      <EW-HEIGHT-ROWS-S1 title="Word preset" kind="scenario" key="EW-HEIGHT-ROWS-S1">
+        <list ordered="false">
+          <item>**GIVEN** ribbon Full, ruler Full, margins 1/1</item>
+          <item>**WHEN** the window is 24 rows, then 36 rows</item>
+          <item>**THEN** the text area is 18 rows (tab row, command row 1, top air with the Thin ruler, bottom air, status bar, key bar), then 27 rows (plus the Full ruler row, command row 2 and group labels)</item>
+        </list>
+      </EW-HEIGHT-ROWS-S1>
+      <EW-HEIGHT-ROWS-S2 title="Keyboard preset" kind="scenario" key="EW-HEIGHT-ROWS-S2">
+        <list ordered="false">
+          <item>**GIVEN** ribbon Compact, ruler Thin, margins 1/1</item>
+          <item>**WHEN** the window is 24 rows, then 36 rows</item>
+          <item>**THEN** the text area is 18 rows, then 30 rows</item>
+        </list>
+      </EW-HEIGHT-ROWS-S2>
+      <EW-HEIGHT-ROWS-S3 title="Minimum preset" kind="scenario" key="EW-HEIGHT-ROWS-S3">
+        <list ordered="false">
+          <item>**GIVEN** ribbon Tabs, ruler Thin, margins 1/1</item>
+          <item>**WHEN** the window is 24 rows, then 36 rows</item>
+          <item>**THEN** the text area is 19 rows, then 31 rows</item>
+        </list>
+      </EW-HEIGHT-ROWS-S3>
+      <EW-HEIGHT-ROWS-S4 title="Hidden ribbon, ruler off" kind="scenario" key="EW-HEIGHT-ROWS-S4">
+        <list ordered="false">
+          <item>**GIVEN** ribbon Hidden, ruler Off, margins 1/1</item>
+          <item>**WHEN** the window is 24 rows, then 36 rows</item>
+          <item>**THEN** the text area is 20 rows, then 32 rows</item>
+        </list>
+      </EW-HEIGHT-ROWS-S4>
+      <EW-HEIGHT-ROWS-S5 title="Air rows at 24 rows in every mode" kind="scenario" key="EW-HEIGHT-ROWS-S5">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown file session with the Word preset on T3, T2, T1 or T0</item>
+          <item>**WHEN** it is drawn at 120×36, 80×24 and 64×24 in Live, Source, Reading and Split</item>
+          <item>**THEN** at 24 rows row 2 (top air) and row 21 (bottom air) are blank and the first text line is on row 3 (`sheet_matrix_preserves_document_and_has_no_frames`)</item>
+        </list>
+      </EW-HEIGHT-ROWS-S5>
+      <EW-HEIGHT-ROWS-S6 title="Pinned bottom panel" kind="scenario" key="EW-HEIGHT-ROWS-S6">
+        <list ordered="false">
+          <item>**GIVEN** the Word preset with margins 1/1, no search row and no problem row</item>
+          <item>**WHEN** a bottom panel is pinned at H = 30, then at H = 29</item>
+          <item>**THEN** at 30 rows the unpinned plan has 23 text rows, the panel docks with 8 rows and 15 text rows remain; at 29 rows `can_pin_bottom_panel` is false and the panel stays an overlay</item>
+        </list>
+      </EW-HEIGHT-ROWS-S6>
+    </EW-HEIGHT-ROWS>
+  </height>
+</spec>

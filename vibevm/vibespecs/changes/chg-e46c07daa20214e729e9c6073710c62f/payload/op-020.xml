@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <shell title="19. Editor shell integration, Zen and per-document state">
+    <p><EW-SHELL-SCOPE fact="true" status="impl/done">Both file-session editors, Markdown and Source, draw and take input through one `EditorShell` (`tree/tui/ui/editor_chrome/shell.rs` with `shell/input.rs` and `shell/navigation.rs`). `workspace_tui/file_edit_session/word.rs`, `word/frame.rs`, `word/toggles.rs` and `file_edit_session/zen.rs` wire it into `FileEditSession`.</EW-SHELL-SCOPE></p>
+    <shell-composition title="19.1 Session and composition">
+      <p><EW-SHELL-OPEN fact="true" status="impl/done">Opening a file session binds the page first: a Markdown editor gets `set_page_with_layout` when the workspace has a TUI store layout and `set_page` without a store otherwise; a Source editor gets `set_page_in` or `set_page`. The session then computes the sheet geometry, builds the `EditorShell` from the editor's contribution, restores the caret position, and puts a lossy round-trip encoding warning into the shell notice. Nothing forces fit-to-screen on open: a Markdown document starts from `vibe.editor.width` (default centered column) and `vibe.editor.column-width` (default 78), and its per-document overrides apply on top.</EW-SHELL-OPEN></p>
+      <p><EW-SHELL-STATE fact="true" status="impl/done">`EditorShell` holds the ribbon state, the ruler state, the active modal, the notice, the focus (`ShellFocus`: Panel(side), Editor, Ribbon or Ruler), the last status, key-bar and ruler hit plans, the panel host and resolved docks, the problem bus, the current sheet spec and the page preferences.</EW-SHELL-STATE></p>
+      <p><EW-SHELL-MODALS fact="true" status="impl/done">`ShellModal` has four kinds: Stats (with the fenced-code line count for Markdown, none for Source), FileInfo (byte size from the on-disk snapshot, or the buffer size when there is none), Margins, and Prompt for Markdown requests. A Prompt is a message modal titled «Язык» / "Language", «Адрес ссылки» / "Link target" or «Ссылка» / "Link", with one "OK" button, at most 72×12. The File menu is a ribbon focus state, not a shell modal, and the separate All Commands modal no longer exists (section 16). (W6-32)</EW-SHELL-MODALS></p>
+      <p><EW-SHELL-BODY fact="true" status="impl/done">`EditorShell::body` asks `height_plan::plan_with_panel` for the rows and gives the editor the rest. The top takes the tab row, the command rows, the label row and the full-ruler row; the bottom takes the key bar, the status bar, the problem row and a pinned bottom panel. The status bar sits directly above the key bar, which is the last row. Row thresholds are section 5.</EW-SHELL-BODY></p>
+      <p><EW-SHELL-DRAW-ORDER fact="true" status="impl/done">A frame paints in this order. The session refreshes the shell, previews any ruler drag on a draft spec, syncs problems and computes the body; the editor paints the sheet into the body. The shell then paints the problem row, the ruler (single or split), the status bar, the key bar, the ribbon, and the active modal last. The ribbon paints after the document, so in Tabs, Hidden, short-terminal and Zen modes an entered ribbon borrows cells over the text without moving it. After the frame the shell spec returns to the saved spec, so a drag preview never persists.</EW-SHELL-DRAW-ORDER></p>
+      <p><EW-SHELL-STATUS-FIELDS fact="true" status="impl/done">The session fills the status bar from live state. `read_only` is true only for Markdown in Reading mode outside the original-version view; `file_name` is the basename; `dirty` is the editor's dirty flag; `ribbon_hidden` is true whenever the height plan shows no tab row, which covers both the Hidden ribbon and short terminals. Source documents report 0 words and count only selected words; Markdown takes words from the revision-cached statistics. The shell keeps flag labels «все знаки» / "all marks" (special characters = all), «без переноса» / "no wrap" (wrap off) and «замок открыт» / "unlocked" (lock open) for the status flags segment. Segment rendering is section 13.</EW-SHELL-STATUS-FIELDS></p>
+      <p><EW-SHELL-NOTICES fact="true" status="impl/done">Transient messages go into the shell notice slot, which the status bar shows. They include the lossy-encoding warning, open errors, save errors, «Сохранено» / "Saved", settings write errors, the size-lock notice and the "Save or discard changes before navigating" refusal. Row 0 carries no toast. `set_notice` treats empty text as no notice, and the session clears the notice before it passes the next event to the shell.</EW-SHELL-NOTICES></p>
+      <EW-SHELL-TOGGLES title="Live ribbon toggle state" kind="req" key="EW-SHELL-TOGGLES">
+        <p><EW-SHELL-TOGGLES-RULE fact="true" status="impl/done">On every frame `SessionEditor::toggles` rebuilds `RibbonToggleState` from live state. `in_code_injection` is set for Markdown with the caret inside a fenced code block and is always false for Source, and `is_dirty` comes from the editor. The pressed actions are: the margin preset matching the effective padding (`margins.normal` 4/4/1/1, `margins.narrow` 2/2/1/1, `margins.wide` 8/8/1/1, otherwise `margins.custom`); `toggle.fit`, `toggle.zen`, `toggle.wrap` and `toggle.marks` (marks not off); and `layout.symmetric` when the resolved left offset is −(sheet width / 2). Markdown adds `bold`, `italic`, `underline`, `strike`, `spoiler`, `code`, `list.bullet`, `list.numbered`, `list.task`, `quote`, `toggle.compact`, the heading style (`style.normal`, `one` … `six`) and the mode (`mode.live`, `mode.reading`, `mode.source` or `split`). Source adds `toggle.line.numbers` and `toggle.minimap` and sets `active_lang` from its language label. The shell then sets `size_locked`, `text_width` and `clamped_width` (the visible width when the window clamps). `size_locked` and the ruler lock both come from the same `PagePrefs::size_lock`, so the ribbon lock and the ruler lock never disagree. (W6-19)</EW-SHELL-TOGGLES-RULE></p>
+        <EW-SHELL-TOGGLES-S1 title="Margin preset follows padding" kind="scenario" key="EW-SHELL-TOGGLES-S1">
+          <list ordered="false">
+            <item>**GIVEN** effective padding 2/2/1/1</item>
+            <item>**WHEN** the ribbon toggles are rebuilt</item>
+            <item>**THEN** `margins.narrow` is pressed; with compact on (padding 0/0/0/0) `margins.custom` is pressed instead</item>
+          </list>
+        </EW-SHELL-TOGGLES-S1>
+        <EW-SHELL-TOGGLES-S2 title="Lock state is shared" kind="scenario" key="EW-SHELL-TOGGLES-S2">
+          <list ordered="false">
+            <item>**GIVEN** `vibe.editor.page.size-lock = true`</item>
+            <item>**WHEN** the frame is drawn</item>
+            <item>**THEN** the ribbon receives `size_locked = true` and the ruler is set locked from the same value</item>
+          </list>
+        </EW-SHELL-TOGGLES-S2>
+      </EW-SHELL-TOGGLES>
+    </shell-composition>
+    <shell-routing title="19.2 Event routing">
+      <p><EW-SHELL-ROUTING fact="true" status="impl/done">While a file session is open, the Settings screen is not active, and no navigation, jobs, help, cache, composer or project-picker overlay is open, the workspace routes every event to the session ahead of global screen keys. The exceptions are the global search action, F11 bound to the workspace zen action, and plain mouse moves.</EW-SHELL-ROUTING></p>
+      <p><EW-SHELL-EVENT-ORDER fact="true" status="impl/done">A session event goes, in order: focus-gained handling, an open compare view, the external-change prompt, the pickers and review handlers, the go-to picker. Next the shell notice is cleared, and `EditorShell::handle` receives the event unless the discard prompt is open or an inner editor dialog owns input. A `Pass` result then goes through the Markdown chord translation, the Zen key check and the editor input.</EW-SHELL-EVENT-ORDER></p>
+      <p><EW-SHELL-MODAL-FIRST fact="true" status="impl/done">An open shell modal takes every event first. Esc closes it. A left click on its first button acts as Enter and on any other button as Esc. Paste appends trimmed text to a Prompt, typing edits it, and Enter returns the Prompt text as an action. Keys in the Margins modal go to the dialog together with the lock state, and a committed result closes it.</EW-SHELL-MODAL-FIRST></p>
+      <p><EW-SHELL-FOCUS fact="true" status="impl/done">Unless the File menu is open, F6 and Shift+F6 move focus through `Docks::next_focus` (editor, ribbon, ruler and docked panels). Ctrl with the physical L key, matched through the keymap bridge so a Cyrillic layout works, sends `toggle.lock`. Entering the ruler sends it an F6; leaving it cancels any ruler edit and closes the ribbon focus.</EW-SHELL-FOCUS></p>
+      <p><EW-SHELL-RIBBON-EVENTS fact="true" status="impl/done">Ribbon events become shell actions. While locked, a width or margin preset gives the size-lock notice. `SetWidthPreset(Some(w))` sets the text width to w clamped to 40..=160 in a centred column, and `SetWidthPreset(None)` runs `layout.fit`. `SetMarginPreset` applies Normal 4/4/1/1, Narrow 2/2/1/1, Wide 8/8/1/1 or Compact 0/0/0/0 as the document's margins. A ribbon mode change from the ▾ menu writes only `vibe.editor.shell.ribbon`. Invoked ribbon items pass through as `Invoke` actions.</EW-SHELL-RIBBON-EVENTS></p>
+      <p><EW-SHELL-KEYS fact="true" status="impl/done">With the editor focused, the shell maps these keys to shell commands before the editor sees them: F5 → `goto.open`; Alt+PageDown / Alt+PageUp → `goto.next` / `goto.prev`; Alt+- / Alt+= → `markup.less` / `markup.more`; Alt+[, Alt+, or Ctrl+- → `width.narrow`; Alt+], Alt+., Ctrl+= or Ctrl++ → `width.widen`; Alt+U → `toggle.fit`; Alt+8 or Shift+F8 → `toggle.marks`; Alt+Z or Shift+F5 → `toggle.wrap`. The action catalog and rebinding are section 15.</EW-SHELL-KEYS></p>
+      <p><EW-SHELL-MOUSE fact="true" status="impl/done">A left click on a ruler hit focuses the ruler, and a click elsewhere while the ruler has focus returns focus to the editor. Key-bar clicks map F5 to `goto.open`, F9 to ribbon focus and other cells to their F-key. Status-bar clicks map: the flags segment shows its flag labels joined by " · " as a notice; position → `goto`; statistics → `file.stats`; the mode cycler → F3; a mode cell → `mode.reading`, `mode.live`, `mode.source` or `split`, otherwise `syntax.language`; width minus/plus → `width.narrow` / `width.widen`; the width slider sets 40 + 120 × (x − left) / (width − 1) columns, or gives the size-lock notice while locked; a contributed segment runs its action.</EW-SHELL-MOUSE></p>
+      <p><EW-SHELL-DISPATCH fact="true" status="impl/done">For `Invoke` and `Command` actions the session strips an `action://vibe.editor.shell/` prefix, offers the id to `EditorShell::command` first and runs the result through `run_shell_action`. `OpenSearchActions` and F1 open Search Everywhere (section 16). After any action, a pending Markdown request becomes a Prompt modal and the shell is refreshed with the new geometry.</EW-SHELL-DISPATCH></p>
+      <EW-SHELL-ESC title="Esc ladder" kind="req" key="EW-SHELL-ESC">
+        <p><EW-SHELL-ESC-RULE fact="true" status="impl/done">Esc unwinds one level per press. An open modal closes. A focused ribbon steps back through its own levels (the 300 ms swallow is section 11). A focused ruler cancels to the editor. Zen exits. Only at the editor's base level does Esc close the session: it closes at once when clean and asks to save or discard when dirty. Tests `appearance_page_and_ribbon_escape_stack` and `editor_zen_deadline_geometry_and_escape_stack` pin this.</EW-SHELL-ESC-RULE></p>
+        <EW-SHELL-ESC-S1 title="Ribbon depth never reaches Close" kind="scenario" key="EW-SHELL-ESC-S1">
+          <list ordered="false">
+            <item>**GIVEN** a dirty document with a ribbon gallery or dropdown open (F9 and two letters)</item>
+            <item>**WHEN** Esc is pressed four times</item>
+            <item>**THEN** the ribbon is unfocused and no discard prompt is open</item>
+          </list>
+        </EW-SHELL-ESC-S1>
+        <EW-SHELL-ESC-S2 title="Zen unwinds before Close" kind="scenario" key="EW-SHELL-ESC-S2">
+          <list ordered="false">
+            <item>**GIVEN** a clean Markdown document in Split mode, in Zen</item>
+            <item>**WHEN** F11, F9, Esc, F7, Esc, F1 and Esc are pressed, then Esc twice more</item>
+            <item>**THEN** Zen stays on through the first seven keys, the next Esc exits Zen and restores Split, and the last Esc closes the editor</item>
+          </list>
+        </EW-SHELL-ESC-S2>
+      </EW-SHELL-ESC>
+    </shell-routing>
+    <shell-actions title="19.3 Shell commands and their effects">
+      <p><EW-SHELL-COMMANDS fact="true" status="impl/done">`EditorShell::command` owns these ids. `open.appearance` opens Settings. `toggle.lock` writes the inverse of `size-lock` and `toggle.compact` the inverse of `compact`. `spacing.menu` writes `paragraph-spacing` (n + 1) mod 3. `margins.menu` and `margins.dialog` open the Margins modal. `width.narrow` / `width.widen` change the text width by −4 / +4 within 40..=160. `width.focus` focuses the ruler. `layout.symmetric` sets the offsets to −w/2 and w − w/2 of the current sheet width, and `layout.reset.doc` drops the document's layout overrides. `ribbon.mode` opens the ribbon collapse dropdown, and `ribbon.pin` acts as Shift+F9. `keytips.mode` cycles on-entry → tabs → always, and `ruler.menu` cycles off → thin → full; both write the shell key.</EW-SHELL-COMMANDS></p>
+      <p><EW-SHELL-LOCK-GATE fact="true" status="impl/done">While the size lock is on, `width.narrow`, `width.widen`, `width.focus`, `toggle.fit`, `layout.symmetric`, `layout.reset.doc`, `margins.menu` and `margins.dialog` do nothing except show the size-lock notice. Section 12 has the notice text and the full lock behaviour.</EW-SHELL-LOCK-GATE></p>
+      <p><EW-SHELL-RUN fact="true" status="impl/done">`run_shell_action` applies the remaining actions in the session. A layout or margins change goes to the editor's `change_layout`; Markdown keeps its width mode and saves the width when only the margins change. A ruler list-indent or table-column result becomes a Markdown edit, and a Prompt result edits a link, declares a code-block language or shows the text as a notice. `layout.fit` sets fit-to-screen (Markdown) or fit on the current preview (Source). `goto.open` falls back to the Ctrl+G go-to-line dialog, and `goto.next` / `goto.prev` step through the outline nodes. `markup.less` / `markup.more` step the Markdown mode between Reading, Live and Source. `toggle.zen`, `save` and `close` return their outcomes; `close` asks to discard only when dirty. `file.stats` and `file.info` open their modals. Source passes any other id to `execute_action` (`goto` becomes `goto.line`); Markdown handles the mode ids, sends `toggle.fit`, `toggle.wrap` and `toggle.marks` as Alt+U, Alt+Z and Alt+8, and otherwise calls `execute_action`, falling back to the action's first key binding. Section 15 covers what the actions do.</EW-SHELL-RUN></p>
+      <p><EW-SHELL-APPEARANCE fact="true" status="impl/done">`open.appearance` («Файл → Оформление…») activates the Settings screen, navigates to it and opens `vibe.prefs.editor.appearance` with focus. The file session stays open with its unsaved changes, and an activation error becomes a notice. Test `appearance_page_and_ribbon_escape_stack` drives F9, F, A on a dirty document and finds the Appearance page open and the document still dirty.</EW-SHELL-APPEARANCE></p>
+      <p><EW-SHELL-PREF-WRITE fact="true" status="impl/done">A `Pref` action writes one key to L1 through `set_editor_pref_key`, using the real settings layer paths (test sessions use injected temporary paths). On a write error the session shows the error as a notice and changes nothing. On success it updates the in-memory preference for size-lock, compact, paragraph-spacing, the ribbon, ruler and keytips modes, the four paddings, the two offsets, code-width or column-width, and applies the preferences live. Test `size_lock_survives_l1_reload_and_fresh_session` toggles the lock with Ctrl+L, finds `vibe.editor.page.size-lock = false` in the L1 file and sees a fresh session open unlocked.</EW-SHELL-PREF-WRITE></p>
+      <p><EW-SHELL-SAVE-DEFAULT fact="true" status="impl/done">`layout.save.default` writes seven values from the ruler preview to L1 as the new global default: the text width (`vibe.editor.column-width` for Markdown, `vibe.editor.page.code-width` for Source), the four paddings and the two sheet offsets.</EW-SHELL-SAVE-DEFAULT></p>
+      <p><EW-SHELL-OUTCOMES fact="true" status="impl/done">On Save the session saves and shows «Сохранено» / "Saved", or shows the save error. It then refreshes both file panels and closes if the save came from the discard prompt. `PromptDiscard` opens the discard prompt. `Cancel` closes the session and returns to the previous Log frame, to Worktrees for an embedded session, or to Files.</EW-SHELL-OUTCOMES></p>
+      <p><EW-SHELL-MINIMAP-PERSIST fact="true" status="impl/done">Outside Zen, when the Source minimap visibility differs from the stored preference after an action, the session updates the preference and writes `EDITOR_MINIMAP_VISIBLE` to L1.</EW-SHELL-MINIMAP-PERSIST></p>
+    </shell-actions>
+    <zen-mode title="19.4 Zen in file sessions">
+      <p><EW-ZEN-ENTER fact="true" status="impl/done">`toggle_editor_zen` does nothing while the discard prompt is open. Entering Zen saves the workspace shell mode and the caret position. For Source it also saves the minimap visibility, style and width and the widget display state (gutter, right margin, status flags, wrap, scroll sub-row and left scroll), then hides those flags. For Markdown it saves the mode and the reading anchor; Split shows as Live while in Zen. The exit hint is armed for 2 seconds.</EW-ZEN-ENTER></p>
+      <p><EW-ZEN-EXIT fact="true" status="impl/done">Leaving Zen restores the workspace shell mode, the Source minimap and display state (keeping the current wrap mode), and the Markdown mode and reading anchor. The saved scroll position comes back only if the caret has not moved; otherwise Source resets the sub-row and left scroll, and Markdown keeps the current scroll.</EW-ZEN-EXIT></p>
+      <p><EW-ZEN-KEYS fact="true" status="impl/done">In Zen, Esc with no modifiers exits when no inner editor dialog is open, and an Esc release is swallowed. In Markdown, F12 toggles Zen unless an inner dialog is open, and the shell or catalog action `toggle.zen` toggles it in both editors. The key comes from the live binding: in test `editor_zen_bindings_and_fallback` a rebind to Alt+Y moves the toggle off F12, and after unbinding neither key toggles while the catalog entry still does.</EW-ZEN-KEYS></p>
+      <p><EW-ZEN-CHROME fact="true" status="impl/done">Zen hides the tab row, the command and label rows, the ruler, the key bar, the status bar, the problem row, the bottom panel and the docked panels. The session paints its own one-row Zen status line instead. In Source, Zen removes the line-number and change lanes and the right slot, and the minimap toggle does nothing. Live change markers are not painted. F9 opens the ribbon as an overlay (strip plus two body rows) without leaving Zen.</EW-ZEN-CHROME></p>
+      <p><EW-ZEN-SHEET fact="true" status="impl/done">Zen keeps the sheet, its margins and spacing, and the per-document wrap and marks, and never scrolls the text back to the top: test `editor_zen_deadline_geometry_and_escape_stack` finds the first text line on row 1 at 120×24, 80×24 and 64×24 in both editors, and `fit_and_zen_preserve_padding_and_source_origin` pins the Markdown padding. The workspace preferences are unchanged after a Zen round trip.</EW-ZEN-SHEET></p>
+      <p><EW-ZEN-DIM fact="true" status="impl/done">Each Zen frame clears the whole area to the base style and passes `vibe.editor.zen-focus-dim` to the editor, which dims text outside the current block (rendering in section 10).</EW-ZEN-DIM></p>
+      <EW-ZEN-STATUS title="Zen status line" kind="req" key="EW-ZEN-STATUS">
+        <p><EW-ZEN-STATUS-RULE fact="true" status="impl/done">The last row of the Zen area is one muted line: the file name, a `*` when dirty, two spaces, then the position «Строка N, столбец M» / "Line N, Col M" (the M12 rule of PROP-104 carries the matching change). The position falls back to "N:M" when it plus 5 columns does not fit beside the hint, and the file name is cut at the tail to the room left. In Markdown Reading mode the position is the reading anchor line, column 1. Test `source_editor_and_markdown_editor_match_zen_location` pins this. (§5.4, CAPTURE-REVIEW)</EW-ZEN-STATUS-RULE></p>
+        <EW-ZEN-STATUS-S1 title="Position text" kind="scenario" key="EW-ZEN-STATUS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `README.md` or `route.rs` opened at line 3, column 1 in a 64×24 area</item>
+            <item>**WHEN** Zen is drawn in Russian and in English</item>
+            <item>**THEN** row 23 contains «Строка 3, столбец 1» and "Line 3, Col 1" respectively</item>
+          </list>
+        </EW-ZEN-STATUS-S1>
+        <EW-ZEN-STATUS-S2 title="Tight width" kind="scenario" key="EW-ZEN-STATUS-S2">
+          <list ordered="false">
+            <item>**GIVEN** a Zen area too narrow for the full position text plus 5 columns beside the hint</item>
+            <item>**WHEN** the status line is drawn</item>
+            <item>**THEN** the position reads "3:1"</item>
+          </list>
+        </EW-ZEN-STATUS-S2>
+      </EW-ZEN-STATUS>
+      <EW-ZEN-HINT title="Zen exit hint" kind="req" key="EW-ZEN-HINT">
+        <p><EW-ZEN-HINT-RULE fact="true" status="impl/done">For 2 seconds after entering Zen, the right end of the Zen status line shows «Esc или &lt;key&gt; — выйти из дзен-режима» / "Esc or &lt;key&gt; to exit Zen". &lt;key&gt; is the live primary binding of `toggle.zen` in the editor's group, and the part with it is left out when the action is unbound. The text passes through the tier display filter. If hint plus position plus 6 columns does not fit, the hint shortens to «Esc: выход» / "Esc: exit"; if even that plus 6 columns does not fit, there is no hint. The hint expires at exactly 2000 ms.</EW-ZEN-HINT-RULE></p>
+        <EW-ZEN-HINT-S1 title="Default binding" kind="scenario" key="EW-ZEN-HINT-S1">
+          <list ordered="false">
+            <item>**GIVEN** default bindings and a Russian Markdown session</item>
+            <item>**WHEN** Zen is entered</item>
+            <item>**THEN** the hint reads «Esc или F12 — выйти из дзен-режима»</item>
+          </list>
+        </EW-ZEN-HINT-S1>
+        <EW-ZEN-HINT-S2 title="Rebound key" kind="scenario" key="EW-ZEN-HINT-S2">
+          <list ordered="false">
+            <item>**GIVEN** `toggle.zen` rebound to Alt+Y in English</item>
+            <item>**WHEN** Zen is entered</item>
+            <item>**THEN** the frame contains "Esc or Alt+Y"</item>
+          </list>
+        </EW-ZEN-HINT-S2>
+        <EW-ZEN-HINT-S3 title="Expiry" kind="scenario" key="EW-ZEN-HINT-S3">
+          <list ordered="false">
+            <item>**GIVEN** Zen entered at time t</item>
+            <item>**WHEN** the hint is checked at t + 1999 ms, t + 2000 ms and t + 2001 ms</item>
+            <item>**THEN** only the check at t + 2000 ms expires it, no deadline remains, and "exit Zen" is gone from the frame</item>
+          </list>
+        </EW-ZEN-HINT-S3>
+      </EW-ZEN-HINT>
+    </zen-mode>
+    <doc-store title="19.5 Per-document state">
+      <p><EW-DOC-STORE fact="true" status="impl/done">`DocStore` (`tree/tui/ui/editor_chrome/doc_store.rs`) keeps per-document overrides in `TuiStoreLayout::editor_docs_file()`, which is `tui/editor/docs.toml` under the settings directory (`~/.vibe` unless overridden). Each `DocOverrides` entry is kebab-case TOML with the optional fields `soft-wrap`, `column-width`, `sheet-left-offset`, `sheet-right-offset`, `margins` ([left, right, top, bottom]), `width-mode` and `special-chars`, plus `last-used`. Reads and writes go through the TUI store helpers: the write is staged and renamed into place, the file is limited to 2 MiB, and a missing or unreadable file loads as an empty store. Nothing about it enters the repository.</EW-DOC-STORE></p>
+      <p><EW-DOC-KEY fact="true" status="impl/done">An entry's key is the lowercase SHA-256 hex digest of the canonical path, so the file never contains a file name and the TUI store's path filter never sees one. When the leaf no longer exists, e.g. after a rename, the key uses the absolute path with a canonicalised parent, so a symlinked parent still matches. Loading drops every key that is not 64 hex digits.</EW-DOC-KEY></p>
+      <p><EW-DOC-LRU fact="true" status="impl/done">The store keeps at most 512 entries and evicts the least recently used. Recency is a logical counter (one more than the largest `last-used`), so ties and clock rollback cannot occur; before the counter would pass the TOML signed limit, entries are renumbered in order. `get`, `set` and `rename_path` refresh recency. Test `private_roundtrip_reset_and_lru` checks round trip, eviction of the oldest entry, absence of file names in the file, and reset.</EW-DOC-LRU></p>
+      <p><EW-DOC-BIND fact="true" status="impl/done">`MarkdownEditor::set_page`, `set_page_with_layout` and `update_page_prefs`, and `TextEditorWidget::set_page`, `set_page_in` and `update_page_prefs` (with `SourceEditor` wrappers), bind a document path and store. A borrowed store is read through a private snapshot, so reading never changes the caller's recency data. `update_page_prefs` re-applies global changes without dropping the document's own toggles.</EW-DOC-BIND></p>
+      <p><EW-DOC-APPLY fact="true" status="impl/done">Overrides sit on top of the global preferences. Markdown takes its column width (clamped to 40..=160), width mode, special characters, soft wrap, margins and sheet offsets from the entry. Source takes its code width, sheet offsets, margins, fit (width mode fit-to-screen), special characters and soft wrap.</EW-DOC-APPLY></p>
+      <p><EW-DOC-WRITES fact="true" status="impl/work">These changes are saved per document: Alt+Z / Shift+F5 (soft wrap), Alt+8 / Shift+F8 (special characters), width changes (Markdown saves column width and width mode), and any ruler, Margins or width-preset layout change (margins, offsets, width and width mode). Source merges wrap, marks and code width into the stored entry. Tests `toggles_are_local_persistent_and_lock_is_quiet`, `document_overrides_survive_reload_and_settings_refresh` and `locked_controls_and_document_wrap_roundtrip` reopen documents and find width, wrap and marks restored. A failed page-settings save shows a message in the user's language in both editors, «Не удалось сохранить настройки страницы» / "Could not save page settings"; neither editor ignores the failure. Today the Markdown editor shows the English text only and the Source editor ignores a failed save. (decision 2026-12-24)</EW-DOC-WRITES></p>
+      <p><EW-DOC-RESET fact="true" status="impl/done">`layout.reset.doc` («Сбросить для документа») replaces the document's overrides with an empty entry, so the global values apply again. `DocStore::reset` removes an entry outright; only its unit test calls it.</EW-DOC-RESET></p>
+      <EW-DOC-RENAME title="Overrides follow renames and moves" kind="req" key="EW-DOC-RENAME">
+        <p><EW-DOC-RENAME-RULE fact="true" status="impl/work">`DocStore::rename_path(old, new)` moves the entry from the old key to the new key, refreshes its recency, and returns `Ok(true)`, or `Ok(false)` when the old path has no entry. After a successful Files rename or move the file manager loads the store, migrates the entry and saves it, ignoring store errors; renaming or moving a directory migrates the entries of every document inside it. Tests `rename_after_file_left_its_original_directory` and `rename_migrates_editor_document_overrides` pin the single-file case. Today the file manager migrates an entry only when the destination is a file, so a directory rename or move leaves the entries of the files inside it under their old keys. (R12, EDITOR-SYNERGY-MAP; П-54 #24, BRIEF-EDITOR-WORD-ADDENDUM; decision 2026-12-24)</EW-DOC-RENAME-RULE></p>
+        <EW-DOC-RENAME-S1 title="Rename through a symlinked parent" kind="scenario" key="EW-DOC-RENAME-S1">
+          <list ordered="false">
+            <item>**GIVEN** an entry with `soft-wrap = false` for `alias/before.md`, where `alias` is a symlink to `source`</item>
+            <item>**WHEN** the file moves to `after.md` on disk and `rename_path` runs</item>
+            <item>**THEN** it returns true, a second call returns false, the moved entry has `last-used` 2, and `after.md` reads `soft-wrap = false`</item>
+          </list>
+        </EW-DOC-RENAME-S1>
+        <EW-DOC-RENAME-S2 title="Files rename migrates docs.toml" kind="scenario" key="EW-DOC-RENAME-S2">
+          <list ordered="false">
+            <item>**GIVEN** a saved entry with `soft-wrap = false` for `before.md`</item>
+            <item>**WHEN** the Files rename operation renames it to `after.md`</item>
+            <item>**THEN** the reloaded store has no entry for `before.md` and `after.md` has `soft-wrap = false`</item>
+          </list>
+        </EW-DOC-RENAME-S2>
+        <EW-DOC-RENAME-S3 title="Directory move migrates every document" kind="scenario" key="EW-DOC-RENAME-S3">
+          <list ordered="false">
+            <item>**GIVEN** saved entries for `notes/a.md` and `notes/sub/b.md`</item>
+            <item>**WHEN** the Files rename operation renames the directory `notes` to `archive`</item>
+            <item>**THEN** the reloaded store has the same entries for `archive/a.md` and `archive/sub/b.md` and none under `notes`</item>
+          </list>
+        </EW-DOC-RENAME-S3>
+      </EW-DOC-RENAME>
+    </doc-store>
+  </shell>
+</spec>

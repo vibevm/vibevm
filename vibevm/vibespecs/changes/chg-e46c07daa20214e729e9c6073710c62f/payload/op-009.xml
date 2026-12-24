@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <wrap title="8. Word wrap">
+    <p><EW-WRAP fact="true" status="impl/done">Both the Markdown and the Source editor wrap page-mode text through the shared UAX #14-lite rules in `editor_chrome/wrap_rules.rs`. A row never breaks before or after NBSP U+00A0, NNBSP U+202F, figure space U+2007, non-breaking hyphen U+2011, word joiner U+2060 or U+FEFF, and never before an em-dash; URLs and paths break after `/`, `.`, `?`, `&amp;` and after a `-` between alphanumerics, never inside `:/` or `://`; U+00AD is a break point that shows a trailing `-` when chosen and is never written raw to a buffer cell. Code rows use a continuation indent, and unwrapped lines show the horizontal overflow indicators of section 9. The `LanguageInjection` seam (`injection_at` / `injections_in`, innermost region wins; section 20) switches Markdown fenced blocks to code wrap, code marks (two trailing spaces are not a hard break), code ruler indent stops (section 12), exclusion from the prose word count, a separate code-lines row in Statistics (section 14) and the shell-owned Code Block contextual tab J (section 11).</EW-WRAP></p>
+    <p><EW-WRAP-ENGINE fact="true" status="impl/done">`wrap_rules::next_row(text, width, policy, continuation)` lays out one visual row at a time over the unchanged source and returns `RowBreak { end, cells, indent, hyphen }`: `end` is a byte offset into the source that includes hanging spaces and a chosen soft hyphen, `cells` the row width in terminal cells, `indent` the continuation indent and `hyphen` whether the row ends on a chosen U+00AD. The Markdown prose path calls it through `visual_layout::page_break` with `WrapPolicy::Prose`; Markdown fenced-code rows call it with `WrapPolicy::Code`; the Source editor calls it from `editor/wrap.rs` (`code_rows`) whenever a page-mode line is laid out with `WrapMode::Word`.</EW-WRAP-ENGINE></p>
+    <p><EW-WRAP-GLUE fact="true" status="impl/done">`is_no_break` holds exactly U+00A0, U+202F, U+2007, U+2011, U+2060 and U+FEFF. `is_break_space` is any Unicode whitespace that is not in that set, so the engine never relies on `char::is_whitespace` alone (Rust counts U+00A0 and U+202F as whitespace). No break is offered where either side of the boundary is a glue character.</EW-WRAP-GLUE></p>
+    <p><EW-WRAP-PUNCT fact="true" status="impl/done">No break is offered right after an opening mark `«`, `(`, `[`, `„`, `“` or right before `—`, `»`, `)`, `]`, `,`, `.`, `;`, `:`, `!`, `?`, `…`. An em-dash therefore never starts a continuation row: the break falls after the space that follows it («слово — » / «слово»).</EW-WRAP-PUNCT></p>
+    <p><EW-WRAP-PRIORITY fact="true" status="impl/done">Every fitting boundary gets a priority, and the row ends at the last fitting boundary of the best (lowest) priority present: 0 — after a break space, or after `-` / `–` with a letter on both sides; 1 — after U+00AD; 2 — after `/`, `.`, `?`, `&amp;`, or after `-` with an alphanumeric on both sides; 3 — any other grapheme boundary (emergency break). A hyphen that is not flanked by letters (`-5`, `--flag`) is never a priority-0 break.</EW-WRAP-PRIORITY></p>
+    <p><EW-WRAP-SPACE fact="true" status="impl/done">A row never breaks before a space and never before U+00AD. One ASCII space that arrives exactly at the row limit hangs on that row without taking a cell, so a space never wraps onto column 0 of the next row. A tab advances to the next multiple of 4 cells inside the engine (the Source editor expands tabs to its configured tab width before wrapping).</EW-WRAP-SPACE></p>
+    <p><EW-WRAP-SHY fact="true" status="impl/done">U+00AD has width 0 while it is not chosen. A soft-hyphen break is offered only while the row still has a free cell; when chosen it adds 1 cell and the row ends with a painted `-`. The raw U+00AD never reaches a buffer cell: the Markdown page paints it as an empty unit (or as `¬` when marks are Important or All, section 9), and the Source editor turns the cell at a chosen break into `-` with width 1.</EW-WRAP-SHY></p>
+    <p><EW-WRAP-CLUSTER fact="true" status="impl/done">The engine walks extended grapheme clusters and never splits one. When a single protected cluster is wider than the whole row, it is consumed whole on its own row instead of being split or looping.</EW-WRAP-CLUSTER></p>
+    <p><EW-WRAP-URL fact="true" status="impl/done">After `/` the engine offers no break when the text up to it ends in `:/` or `://`, so a scheme stays whole; later `/`, `.`, `?`, `&amp;` are priority-2 breaks. `https://example.org/a/b/c?x=1&amp;y=2` at width 16 wraps as `https://example.` / `org/a/b/c?x=1&amp;` / `y=2`.</EW-WRAP-URL></p>
+    <p><EW-WRAP-POLICY fact="true" status="impl/done">`WrapPolicy` is `Prose` or `Code { continuation_indent: u16 }`; a Code policy indents every continuation row by `continuation_indent.min(width - 1)` cells. The contribution method `wrap_policy()` returns `Code { continuation_indent: 4 }` for the Source editor and for the Markdown editor while the caret is inside a fenced block, `Prose` otherwise; `prose()` derives from it, and the shared row painter treats the caret line of a Code contribution as a code line for continuation marks (section 9).</EW-WRAP-POLICY></p>
+    <p><EW-WRAP-SOURCE-INDENT fact="true" status="impl/done">The Source editor computes the real continuation indent per line: the cell width of the line's leading spaces plus the tab width, capped at half the text width (`leading + tab`, `min(width / 2)`). Two-space-indented text at width 9 with tab width 4 continues at indent 4 (`shared_breaks_preserve_glue_and_use_code_indent`).</EW-WRAP-SOURCE-INDENT></p>
+    <p><EW-WRAP-SOURCE-STREAM fact="true" status="impl/done">The Source editor breaks a substitute stream with one entry per visual cell so marks keep their cells: a bidi control becomes `X`, a C0 control becomes one wide U+3000 so its two-cell `^M` label never splits, a visible zero-width mark becomes U+00A0 (for U+2060 and U+FEFF, which glue) or `!`, and a visible soft hyphen becomes `-`. Stream boundaries map back to whole cells and never fall inside an expanded tab.</EW-WRAP-SOURCE-STREAM></p>
+    <p><EW-WRAP-MD-BREAK-CLASS fact="true" status="impl/done">The Markdown page breaks the undecorated text, so a painted mark never changes a break class: bidi and C0 controls break as their glyph text, U+2060 and U+FEFF break as U+00A0, other zero-width marks as `¦`, and a hard-break dot or soft hyphen keeps the class of the raw character.</EW-WRAP-MD-BREAK-CLASS></p>
+    <p><EW-WRAP-MD-CODE fact="true" status="impl/done">A wrapped Markdown fenced-code row continues under the code line's own indentation (its leading indent cells, capped at width − 4), through `WrapPolicy::Code { continuation_indent: row inset }`, inside the block's code pad; a list marker inside code never becomes a hanging prefix, and a soft hyphen never adds `-` in code (`code_continuation_keeps_indent_not_list_prefix`).</EW-WRAP-MD-CODE></p>
+    <p><EW-WRAP-MD-WHEN fact="true" status="impl/done">A Markdown page row wraps when it is not a table grid row and either soft wrap is on, or the mode is Reading and the row is not code: Reading always reflows prose, fenced code in Reading follows the soft-wrap toggle, and table grids never wrap (they scroll, section 10).</EW-WRAP-MD-WHEN></p>
+    <p><EW-WRAP-TOGGLE fact="true" status="impl/done">Alt+Z / Shift+F5 toggle soft wrap per document in both editors (bindings in section 15; the default comes from `vibe.editor.page.soft-wrap`, section 4). Markdown flips `soft_wrap`, stores the per-document override and resets the horizontal offset to 0. The Source editor in page mode switches `WrapMode::None` ↔ `WrapMode::Word` (outside page mode the old three-state cycle through `WrapMode::Char` stays), resets the horizontal offset and sub-row scroll, stores `overrides.soft_wrap`, and persists the document store.</EW-WRAP-TOGGLE></p>
+    <p><EW-WRAP-CARET fact="true" status="impl/done">A caret at the end of a full-width row is never clipped. In Source page mode the caret column is clamped to `text.width - 1`, or one cell further into the right air when the sheet has right padding; on a 10-cell T0 area the caret after `1234567890` sits at (9, 0) (`full_row_end_keeps_caret`). The Markdown page clamps the caret to the last text cell and paints it REVERSED | UNDERLINED.</EW-WRAP-CARET></p>
+    <EW-WRAP-CORPUS title="Wrap corpus" kind="req" key="EW-WRAP-CORPUS">
+      <p><EW-WRAP-CORPUS-RULE fact="true" status="impl/done">The shared engine produces zero mid-word breaks on the Russian corpus and keeps glue, punctuation, URL, soft-hyphen and cluster rules exactly as below; `wrap_rules` tests `prose`, `discretionary_and_url` and `cluster_and_indent`, the Markdown test `wrapping_and_horizontal_overflow` and the Source test `shared_breaks_preserve_glue_and_use_code_indent` pin it.</EW-WRAP-CORPUS-RULE></p>
+      <EW-WRAP-CORPUS-S1 title="Russian prose" kind="scenario" key="EW-WRAP-CORPUS-S1">
+        <list ordered="false">
+          <item>**WHEN** «До дома 10\u{a0}км пешком» wraps at width 8</item>
+          <item>**THEN** the rows are «До дома », «10\u{a0}км », «пешком»</item>
+          <item>**WHEN** «слово — слово» wraps at width 7</item>
+          <item>**THEN** the rows are «слово — », «слово»</item>
+          <item>**WHEN** «Вот «цитата» здесь.» wraps at width 9</item>
+          <item>**THEN** the rows are «Вот », ««цитата» », «здесь.»</item>
+          <item>**WHEN** «северо-запад» wraps at width 7</item>
+          <item>**THEN** the rows are «северо-», «запад»</item>
+          <item>**WHEN** «Здесь живёт кошка.» wraps at width 6</item>
+          <item>**THEN** the rows are «Здесь », «живёт », «кошка.»</item>
+          <item>**WHEN** `a` + glue + `b` wraps at width 1, for each of U+00A0, U+202F, U+2007, U+2011, U+2060, U+FEFF</item>
+          <item>**THEN** it stays one row, consumed whole</item>
+        </list>
+      </EW-WRAP-CORPUS-S1>
+      <EW-WRAP-CORPUS-S2 title="Soft hyphen and URL" kind="scenario" key="EW-WRAP-CORPUS-S2">
+        <list ordered="false">
+          <item>**WHEN** «элек\u{ad}трификация» wraps at width 10</item>
+          <item>**THEN** the first row ends right after U+00AD with 5 cells and `hyphen = true`</item>
+          <item>**WHEN** the same word wraps at width 20</item>
+          <item>**THEN** it fits on one row of 14 cells</item>
+          <item>**WHEN** `https://example.org/a/b/c?x=1&amp;y=2` wraps at width 16</item>
+          <item>**THEN** the rows are `https://example.`, `org/a/b/c?x=1&amp;`, `y=2`</item>
+          <item>**WHEN** the Markdown page shows `abcdefghijklmnop\u{ad}qrstuvwxyz` at 28 columns in Zen with fit-to-window</item>
+          <item>**THEN** the first row ends with `-` and no cell holds U+00AD</item>
+          <item>**WHEN** the Source editor lays out `abc\u{ad}def` at width 4, with marks hidden or shown</item>
+          <item>**THEN** the last cell of row 0 is `-`</item>
+        </list>
+      </EW-WRAP-CORPUS-S2>
+      <EW-WRAP-CORPUS-S3 title="Glue, dash and scheme in the Markdown page" kind="scenario" key="EW-WRAP-CORPUS-S3">
+        <list ordered="false">
+          <item>**WHEN** «начало имя\u{a0}фамилия», «начало имя\u{202f}фамилия», «начало имя\u{2011}фамилия» or «начало имя\u{2060}фамилия» breaks at width 12</item>
+          <item>**THEN** the first row is «начало »</item>
+          <item>**WHEN** «начало слова — конец» breaks at width 13</item>
+          <item>**THEN** the second row does not start with `—`</item>
+          <item>**WHEN** `https://abc.org/path/to/page` breaks at width 18</item>
+          <item>**THEN** the first row ends with `/`</item>
+          <item>**WHEN** «Проверка русских слов без разрывов и пробелов перед концом строки» is drawn at 28 columns</item>
+          <item>**THEN** every word appears whole on screen</item>
+        </list>
+      </EW-WRAP-CORPUS-S3>
+      <EW-WRAP-CORPUS-S4 title="Clusters and code continuation" kind="scenario" key="EW-WRAP-CORPUS-S4">
+        <list ordered="false">
+          <item>**WHEN** `a\u{301}б` wraps at width 1</item>
+          <item>**THEN** the rows are `a\u{301}`, `б` (the combining accent stays with its base)</item>
+          <item>**WHEN** `abcdef` wraps at width 5 as a continuation row under `Code { continuation_indent: 2 }`</item>
+          <item>**THEN** the row ends at byte 3 with indent 2</item>
+          <item>**WHEN** the Source editor lays out `  abc xx{glue}yy next` at width 9 with tab width 4, for each of U+00A0, U+202F, U+2011, U+2060</item>
+          <item>**THEN** row 1 has indent 4 and the characters at raw positions 6 and 10 share one row</item>
+        </list>
+      </EW-WRAP-CORPUS-S4>
+    </EW-WRAP-CORPUS>
+  </wrap>
+</spec>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <marks title="9. Non-printing marks">
+    <p><EW-MARKS fact="true" status="impl/done">Non-printing marks render on top of the text and never enter it: copy, search and caret math see only the raw characters, at every level Off / Important / All. Exactly two trailing spaces (or an odd run of trailing backslashes) before a non-empty line of the same paragraph render as a hard break without the trailing-space warning. Other trailing spaces and bidi controls are always visible: trailing spaces in the high-contrast trailing-space style, bidi controls in the warning ink, never in the Danger role. T0 renders only the short reversed-video set (`$`, `_`, `\`, `!`, `^M`), names the special character under the caret in the status bar and never transliterates document text. The overview ruler (`OverviewRulerMargin`, section 20) draws the closed `MarkKind` glyph set `X` `!` `@` `†` `~` `*` `t` `&gt;` (`"` for a comment in ASCII) and collapses from the braille minimap (6, 10 or 14 columns) to 1 column when a right panel docks; the decoration model (`DecorationLayer`, section 20) has 5 channels and 17 closed layers whose T0 overlay signatures are pairwise distinct.</EW-MARKS></p>
+    <p><EW-MARK-KINDS fact="true" status="impl/done">`editor_chrome/marks.rs` defines the closed `Mark` set: `Space`, `TrailingSpace`, `Tab`, `ParagraphEnd`, `LineEnd`, `HardBreak(TwoSpaces | Backslash)`, `Nbsp`, `SoftHyphen`, `ZeroWidth`, `Bidi`, `Control(char)`, `Continuation`, `OverflowLeft`, `OverflowRight`. `Mark::of` classifies a character: space → `Space`; tab → `Tab`; U+00A0, U+202F, U+2007 → `Nbsp`; U+00AD → `SoftHyphen`; U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C → `Bidi` (`is_bidi_control`); U+200B–U+200D, U+2060, U+FEFF → `ZeroWidth` (`is_zero_width_mark`); any other character below U+0020 → `Control`.</EW-MARK-KINDS></p>
+    <p><EW-MARK-LEVELS fact="true" status="impl/done">`Mark::visible(level, code)` decides visibility: `Bidi`, `Control`, `OverflowLeft`, `OverflowRight` and `TrailingSpace` are visible at every level, Off included; `Continuation` is always visible on code lines; `Tab`, `HardBreak`, `Nbsp`, `SoftHyphen` and `ZeroWidth` appear at Important and All; `Space`, `ParagraphEnd`, `LineEnd` and prose continuations appear only at All. The level comes from `vibe.editor.page.special-chars` (default Off, section 4) unless the document stores an override.</EW-MARK-LEVELS></p>
+    <p><EW-MARK-GLYPHS fact="true" status="impl/done">Mark glyphs come from `ChromeGlyphs` (Full / Simple / wide-ambiguous / T0): space `·` `·` `.` none; no-break space `°` `°` `o` none; tab `→` `→` `&gt;` none; paragraph end `¶` `¶` `P` `$`; line end `↵` `↵` `P` `$`; soft hyphen `¬` `¬` `-` none; zero width `¦` `¦` `|` none; bidi `⇄` `⇄` `!` `!`; overflow left `‹` `‹` `&lt;` `&lt;`; overflow right `›` `›` `&gt;` `&gt;`. A trailing space uses the space glyph (`_` on T0); a two-space hard break is `··↵`, a backslash hard break `\↵` (`$` on T0); a C0 control is its caret label. The table's continuation entry is `↳` / `↳` / `&gt;` / `\`, but both renderers paint `↪` on T1–T3 (see `EW-MARK-CONTINUATION`).</EW-MARK-GLYPHS></p>
+    <p><EW-MARK-T0 fact="true" status="impl/done">On T0 `Space`, `Tab`, `Nbsp`, `SoftHyphen` and `ZeroWidth` have no glyph; the short set is paragraph and line end `$`, trailing space `_`, hard break `$`, continuation `\`, bidi `!` and C0 caret labels (`^M`, `^[`), all flagged reversed (SGR 7); the overflow indicators `&lt;` `&gt;` are the only T0 marks drawn without reverse video. The plain marker ink `page_mark()` is `Style::new()` on T0 and never reversed by itself (`t0_marker_never_reversed_and_only_allowed_elements_use_sgr7`: with marks Off only the caret cell carries SGR 7).</EW-MARK-T0></p>
+    <p><EW-MARK-HARD-BREAK fact="true" status="impl/done">`is_exact_markdown_hard_break(line, next_line_non_empty)` returns `TwoSpaces` when the line ends with exactly two ASCII spaces, `Backslash` when it ends with an odd number of backslashes, and `None` when the next line is empty or absent, when the line is blank, or for one, three or more trailing spaces. The Markdown page passes `next_line_non_empty = joins(this block, next block)`, so only a line that continues the same paragraph, list item text or same-depth quote can carry a hard break; fenced-code lines and front-matter lines never do. (П-54 #23, code marks)</EW-MARK-HARD-BREAK></p>
+    <p><EW-MARK-HARD-BREAK-PAINT fact="true" status="impl/done">On the Markdown page a hard break shows at Important and All: on T1–T3 each of its two trailing spaces is painted as the space glyph in marker ink and the line ends with the line-end glyph (`a··↵`); a backslash hard break keeps its `\` as text and adds the line-end glyph (`b\↵`). On T0 the spaces stay blank and the line ends with a reversed `$`. A hard break never gets the trailing-space warning. In Reading a hard break also stops paragraph reflow (`alpha  ` / `beta` stay on two rows).</EW-MARK-HARD-BREAK-PAINT></p>
+    <p><EW-MARK-TRAILING fact="true" status="impl/work">Trailing spaces that are not an exact hard break are visible at every level. Markdown: in Live and Source they paint the space glyph (`_` on T0) in the trailing-space style of section 2; in Reading and in Zen they are not marked at all — no dots, no warning, on every tier, T0 included. Source: trailing spaces paint in the trailing-space style everywhere except Zen, where the trailing index is pushed past the line end so nothing is flagged (`rust_zen_120x36_pads_inside_sheet_and_hides_trailing_warnings`). Source counts tabs as trailing whitespace when it finds the last printable character, but only spaces become `TrailingSpace` marks. Test `zen_and_reading_hide_trailing_dots` draws «Конец раздела.   » in Reading and Zen. Today the code meets this on T1–T3, but on T0 the Markdown page still paints the reversed `_` in Reading and Zen. (§5.3, CAPTURE-REVIEW; W6-29 / Д-8, ACCEPTANCE-REVIEW; decision 2026-12-24)</EW-MARK-TRAILING></p>
+    <p><EW-MARK-BIDI fact="true" status="impl/done">A bidi control is always visible, at every level and inside links: it occupies one visible cell painted `⇄` in the bidi warning style (warning ink and bold on T1–T3, never the Danger role), `!` reversed on T0. The Source editor gives the control a width-1 cell in page mode; the Markdown page paints the glyph as a unit mapped to the control's raw column (`dangerous_controls_are_visible_even_inside_links`, `bidi_and_trailing_space_are_visible_even_when_marks_off`).</EW-MARK-BIDI></p>
+    <p><EW-MARK-ZERO-WIDTH fact="true" status="impl/done">At Important and All a zero-width mark gets one visible `¦` cell and a soft hyphen one `¬` cell (`|` and `-` with wide ambiguous width; nothing on T0); at Off both stay zero-width and invisible. While marks are shown the Source editor splits a zero-width character out of its grapheme cluster so it takes its own cell; at Important the Markdown Reading view shows `x\u{200c}y\u{200d}z` as `x¦y¦z`.</EW-MARK-ZERO-WIDTH></p>
+    <p><EW-MARK-C0 fact="true" status="impl/done">A C0 control other than tab is always visible as the two-cell caret notation `^` + (code + 64) — `^M` for CR, `^[` for ESC, `^A` for U+0001 — and layout shifts the following columns by both cells. It uses marker ink on T1–T3 and reverse video on T0. In the Source editor's injected-marks line `a\u{202e}b\u{2069}c\u{200d}d\u{200b}\u{ad}\u{feff}\u{2060}\x01\r` the row is two cells wider than the character count. (MODE1-PASS1-AUDIT §22.6 fork 7)</EW-MARK-C0></p>
+    <p><EW-MARK-SYNTHETIC fact="true" status="impl/done">Every synthetic mark cell maps to its character's exact raw range (`raw_char_start..raw_char_end`), and inserted glyphs carry an empty raw range, so `raw_to_visual` / `visual_to_raw` round-trip for every raw column, selection and copy return the raw text, and search finds the raw control (`\u{202e}` at 1..2) but never the glyph `⇄` (`injected_marks_roundtrip_without_changing_raw_search_or_copy`). Toggling marks leaves the rope byte-identical (`special_characters_toggle_with_ascii_at_t0`).</EW-MARK-SYNTHETIC></p>
+    <p><EW-MARK-NO-TRANSLIT fact="true" status="impl/done">Document text is never transliterated for any tier: «Слово — мир ·» renders verbatim on T3, T2, T1 and T0 at 120×36, 80×24 and 64×24 in Live, Source, Reading and Split, while T0 chrome stays ASCII (`sheet_matrix_preserves_document_and_has_no_frames`).</EW-MARK-NO-TRANSLIT></p>
+    <p><EW-MARK-CONTINUATION fact="true" status="impl/done">A wrapped continuation row gets a mark in the cell left of the text. Source editor: whenever wrap is on and the gutter is shown, at every level, `↪` on T1–T3, `&gt;` with wide ambiguous width, `\` reversed on T0. Markdown page: in Source mode and on fenced-code rows always, on prose rows only at All, in the margin's wrap cell (`pad_left - 1`, at most 3 cells in) or just left of the text, only when the sheet has left air; `↪` in marker ink on T1–T3, `\` reversed on T0.</EW-MARK-CONTINUATION></p>
+    <p><EW-MARK-ENDS fact="true" status="impl/done">At All the Markdown page ends every non-empty line: `¶` (`$` on T0) at the end of a block and on every list item line (Live list items end with `¶`, not `↵`); `↵` where the next line continues the same paragraph or same-depth quote, and on every line in Source mode; the hard-break glyph after an exact hard break. No end mark is painted on fenced-code lines, table cells, blank lines, or a Reading line that reflows into the next. The Source editor paints `↵` (`P` wide, `$` T0) at All after the last row of each line when it fits inside the text width or the right air.</EW-MARK-ENDS></p>
+    <p><EW-MARK-SPACING-ROWS fact="true" status="impl/done">Blank inter-block spacing rows stay empty at every level: a blank line outside Source mode is painted with level Off, and virtual spacing rows carry no units, so no `¶` or `$` ever lands on a collapsed blank-line row or a virtual gap; `¶` sits only at the end of non-empty text lines (`spacing_rows_stay_empty_with_all_marks` on T3 and T0, Live and Reading). (Item 23, CAPTURE-REVIEW)</EW-MARK-SPACING-ROWS></p>
+    <p><EW-MARK-OVERFLOW fact="true" status="impl/done">With wrap off a line that runs past the text column shows `›` (`&gt;` on T0) on the right and, once scrolled, `‹` (`&lt;` on T0) on the left. Source editor: `‹` in the last gutter cell (only with a gutter and a scroll offset) and `›` in the first cell of the right air, both only when the sheet has right air; marker ink on T1–T3, plain on T0. Markdown page: on rows that do not wrap (wrap off, or a table grid) in the margin scroll cells or at the text edges, in marker ink; Reading prose never shows them because it always wraps (`wrapping_and_horizontal_overflow`, `soft_wrap_toggles_and_unwrapped_lines_scroll_horizontally`).</EW-MARK-OVERFLOW></p>
+    <p><EW-MARK-CYCLE fact="true" status="impl/done">Alt+8 / Shift+F8 change the level per document in both editors and store it as the document's `special_chars` override. Markdown cycles Off → Important → All → Off, except that Off goes straight to All when the configured level is All. The Source editor toggles: Off → Important when the configured level is Important, otherwise Off → All; Important or All → Off.</EW-MARK-CYCLE></p>
+    <p><EW-MARK-STATUS-NAME fact="true" status="impl/done">On T0, when the caret sits on a special character other than a plain space and no hint or notice occupies the message slot, the status bar names it as `U+XXXX` plus its kind (`describe_char_for_status`): «неразрывный пробел» / "non-breaking space", «табуляция» / "tab", «мягкий перенос» / "soft hyphen", «нулевая ширина» / "zero width", «смена направления» / "bidi control", «управляющий знак» / "control"; U+00A0 in Russian reads «U+00A0 неразрывный пробел».</EW-MARK-STATUS-NAME></p>
+    <p><EW-MARK-INK fact="true" status="impl/done">Marks use three inks: bidi controls the bidi warning style, flagged trailing spaces the trailing-space style, everything else the marker ink `page_mark()` (reverse video added for reversed T0 glyphs). The Source editor's general mark style on T0 is reverse video, so its continuation and end marks are reversed there.</EW-MARK-INK></p>
+    <EW-MARK-HARD-BREAK-CASES title="Hard-break classification" kind="req" key="EW-MARK-HARD-BREAK-CASES">
+      <p><EW-MARK-HARD-BREAK-CASES-RULE fact="true" status="impl/done">Classification follows these vectors exactly (`exact_breaks`).</EW-MARK-HARD-BREAK-CASES-RULE></p>
+      <EW-MARK-HARD-BREAK-CASES-S1 title="Classified lines" kind="scenario" key="EW-MARK-HARD-BREAK-CASES-S1">
+        <list ordered="false">
+          <item>**GIVEN** the next line is non-empty</item>
+          <item>**WHEN** the line is `x ` (one space), `x   ` (three), `x    ` (four), `x\\` (two backslashes) or `  ` (blank)</item>
+          <item>**THEN** the result is `None`</item>
+          <item>**GIVEN** the next line is empty</item>
+          <item>**WHEN** the line is `x  `</item>
+          <item>**THEN** the result is `None`</item>
+          <item>**GIVEN** the next line is non-empty</item>
+          <item>**WHEN** the line is `x  `</item>
+          <item>**THEN** the result is `TwoSpaces`</item>
+          <item>**GIVEN** the next line is non-empty</item>
+          <item>**WHEN** the line is `x\`</item>
+          <item>**THEN** the result is `Backslash`</item>
+        </list>
+      </EW-MARK-HARD-BREAK-CASES-S1>
+    </EW-MARK-HARD-BREAK-CASES>
+    <EW-MARK-T0-SET title="T0 short set" kind="req" key="EW-MARK-T0-SET">
+      <p><EW-MARK-T0-SET-RULE fact="true" status="impl/done">With the T0 glyph set the mark glyphs are exactly these (`mono`).</EW-MARK-T0-SET-RULE></p>
+      <EW-MARK-T0-SET-S1 title="T0 glyphs" kind="scenario" key="EW-MARK-T0-SET-S1">
+        <list ordered="false">
+          <item>**WHEN** the glyph of `Space`, `Tab`, `Nbsp`, `SoftHyphen` or `ZeroWidth` is asked on T0</item>
+          <item>**THEN** there is none</item>
+          <item>**WHEN** the glyph of `ParagraphEnd`, `LineEnd`, `TrailingSpace`, `HardBreak(TwoSpaces)`, `Continuation`, `Bidi`, `Control('\r')`, `Control('\x1b')` is asked on T0</item>
+          <item>**THEN** it is `$`, `$`, `_`, `$`, `\`, `!`, `^M`, `^[` respectively, each reversed</item>
+          <item>**WHEN** U+061C is classified</item>
+          <item>**THEN** it is `Bidi`</item>
+          <item>**WHEN** visibility of `TrailingSpace` at Off is asked</item>
+          <item>**THEN** it is visible</item>
+        </list>
+      </EW-MARK-T0-SET-S1>
+    </EW-MARK-T0-SET>
+    <EW-MARK-RENDER title="Marks on the sheet" kind="req" key="EW-MARK-RENDER">
+      <p><EW-MARK-RENDER-RULE fact="true" status="impl/done">Both editors paint marks with these exact results (`marks_and_warning_layers`, `special_characters_toggle_with_ascii_at_t0`, `bidi_and_trailing_space_are_visible_even_when_marks_off`, `trailing_warning_is_edit_only`, `zen_and_reading_hide_trailing_dots`).</EW-MARK-RENDER-RULE></p>
+      <EW-MARK-RENDER-S1 title="Markdown at Important, T3, Zen" kind="scenario" key="EW-MARK-RENDER-S1">
+        <list ordered="false">
+          <item>**GIVEN** `a  ` / `b\` / `c ` / `d   ` / `e  ` / blank / `f\u{202e}g\u{200b}\u{ad}` / `h  ` in Midnight T3 Zen with marks Important</item>
+          <item>**THEN** row 1 shows `a··↵`, row 2 shows `b\↵`, and the hard break carries no trailing-space background</item>
+          <item>**THEN** the trailing spaces of `c`, `d`, `e` (before a blank line) and `h` (at end of file) carry no warning background because Zen suppresses it</item>
+          <item>**THEN** row 7 shows `f⇄g¦¬` with `⇄` in the bidi warning foreground</item>
+        </list>
+      </EW-MARK-RENDER-S1>
+      <EW-MARK-RENDER-S2 title="Markdown at All, T0" kind="scenario" key="EW-MARK-RENDER-S2">
+        <list ordered="false">
+          <item>**GIVEN** `a b\tc\u{a0}d\u{202e}e\u{1} ` on T0 Zen with marks All</item>
+          <item>**THEN** the row contains `a b` and `!e^A_$` and no `·`, `→` or `°`</item>
+          <item>**THEN** every `!`, `_`, `$` and `^` cell is reversed</item>
+        </list>
+      </EW-MARK-RENDER-S2>
+      <EW-MARK-RENDER-S3 title="Trailing warning only while editing" kind="scenario" key="EW-MARK-RENDER-S3">
+        <list ordered="false">
+          <item>**GIVEN** `a  ` / `b   ` in Midnight T3 with marks Important</item>
+          <item>**WHEN** the mode is Live or Source without Zen</item>
+          <item>**THEN** the cell after `b` carries the trailing-space background and the cell after `a` (a hard break) does not</item>
+          <item>**WHEN** the mode is Live in Zen, or Reading</item>
+          <item>**THEN** neither carries it</item>
+          <item>**WHEN** «Конец раздела.   » is shown at Important in Live Zen or in Reading</item>
+          <item>**THEN** its row contains no `·`</item>
+        </list>
+      </EW-MARK-RENDER-S3>
+      <EW-MARK-RENDER-S4 title="Source editor marks" kind="scenario" key="EW-MARK-RENDER-S4">
+        <list ordered="false">
+          <item>**GIVEN** `fn a() {` / `\tlet b = 1;  ` / `}`</item>
+          <item>**WHEN** Alt+8 is pressed on T3</item>
+          <item>**THEN** the screen shows `fn·a()·{↵` and `→   let·b`; on T0 it shows `fn a() {$` and the tab as spaces</item>
+          <item>**WHEN** Alt+8 is pressed again</item>
+          <item>**THEN** `fn a() {` shows without marks, and the rope equals the original text throughout</item>
+          <item>**GIVEN** `код\u{202e}a\x01  ` with marks Off</item>
+          <item>**THEN** on T3, T2 and T1 the bidi cell is `⇄` in the bidi warning foreground, the row contains `a^A`, and the first trailing space has the trailing-space foreground; on T0 the bidi cell is `!`, the trailing cell `_`, and the cells at offsets 3, 5, 6, 7, 8 from `код` are reversed</item>
+        </list>
+      </EW-MARK-RENDER-S4>
+    </EW-MARK-RENDER>
+  </marks>
+</spec>

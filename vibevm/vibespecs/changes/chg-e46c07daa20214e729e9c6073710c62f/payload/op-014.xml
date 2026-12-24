@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <status-bar title="13. Status bar">
+    <p><EW-STATUS-SURFACE fact="true" status="impl/done">The status bar mode is `vibe.editor.shell.status-bar` = `word` | `quiet`, default `word` (keys and presets in section 4). Word mode paints the row on `theme.ribbon_band()` with ink `theme.editor_text_on(band)` and muted text `theme.chrome_muted_on(band)`; Quiet mode paints it on `theme.canvas()` with `theme.canvas_secondary_style()`. Neither mode uses DIM or a raw Accent role. Code: `editor_chrome/status_bar.rs`, `status_bar_segments.rs`, `status_draw.rs`; tests in `editor_chrome/status_tests.rs`.</EW-STATUS-SURFACE></p>
+    <p><EW-STATUS-GROUPS fact="true" status="impl/done">The row is a prefix, a left group painted from the left and a right group painted flush right, with at least 2 blank cells between the groups. Left-group segments are separated by ` · ` (` | ` when the glyph set is ASCII, that is T0 or ambiguous-wide), or by two spaces in the tight pass; right-group segments are separated by two spaces. Segments never run together (`Слов: 58 Живой ▾`, `без переноса Чтение` and similar are impossible). (W6-13, ACCEPTANCE-REVIEW)</EW-STATUS-GROUPS></p>
+    <p><EW-STATUS-PREFIX fact="true" status="impl/done">When the tab strip is not shown (`ribbon_hidden = !height_plan.show_tabs`: ribbon mode `hidden` or a window too low for tabs), the row starts with the file name, followed by ` ●` (` *` with ASCII glyphs) when the document is dirty. In Markdown Reading mode the flag `только чтение` / `read-only` follows, whether or not the ribbon is hidden. The name is cut by graphemes so the rest of the row keeps at least min(width / 2, 24) cells; the dirty mark and the read-only flag are never cut. A separator closes the prefix when 3 more cells fit. The prefix stays in place while a hint or notice is shown. (Item 3, Item 2, CAPTURE-REVIEW)</EW-STATUS-PREFIX></p>
+    <p><EW-STATUS-HEADING fact="true" status="impl/done">For prose documents in Word mode the left group starts with `Заголовок N из M` / `Heading N of M`, computed from `EditorShellContribution::outline()` at the caret line (the session's own heading when the outline is empty), and shown only when M &gt; 0. (R7, EDITOR-SYNERGY-MAP)</EW-STATUS-HEADING></p>
+    <p><EW-STATUS-POSITION fact="true" status="impl/done">Position reads `Строка N, столбец M` / `Line N, Col M`, and `N:M` in Quiet mode or once the position stage is reached; it never drops. A click on it opens the go-to-line prompt.</EW-STATUS-POSITION></p>
+    <p><EW-STATUS-WORDS fact="true" status="impl/done">Prose documents show `Слов: N` / `Words: N`, or `Слов: K из N` / `Words: K of N` with a selection; the segment never drops and a click on it opens Statistics. Code documents (`!contribution.prose()`) show no word segment, and the Source session skips the whole-file word census on each frame. (Item 12, CAPTURE-REVIEW)</EW-STATUS-WORDS></p>
+    <p><EW-STATUS-WORDS-SHARED fact="true" status="impl/done">The status bar and the Statistics modal read the same `FileEditSession::stats()` value, cached per document revision, so they always show the same word count. For Markdown the count is the prose count, which leaves out fenced code blocks and YAML front matter (section 20).</EW-STATUS-WORDS-SHARED></p>
+    <p><EW-STATUS-LANGUAGE fact="true" status="impl/done">A contributed `language` segment sits in the left group right after the word count: its full label (e.g. `Markdown › Rust` inside a Markdown fence), the compact label in Quiet mode, in the tight pass and whenever 64 or fewer cells remain after the prefix (`Rust`), and `›` becomes `&gt;` on T0 (`Markdown &gt; Rust`). A segment action makes it clickable. The label text belongs to the contributing editor (sections 18 and 20). (W6-13, ACCEPTANCE-REVIEW)</EW-STATUS-LANGUAGE></p>
+    <p><EW-STATUS-TELEGRAM fact="true" status="impl/done">With the Telegram meter active, Word mode shows `UTF-16: 870 / 1024` (`UTF-16:870/1024` in the tight pass); the meter never drops and is not shown in Quiet mode. The violation count is not part of it: when the count is above 0 and no `problems` segment is contributed, the bar adds a `problems` segment `! N` (compact `!N`) with rank NEVER, so the violation sign appears once. (R7, EDITOR-SYNERGY-MAP)</EW-STATUS-TELEGRAM></p>
+    <p><EW-STATUS-ENCODING fact="true" status="impl/done">Before the encoding stage, Word mode shows the encoding and line ending, e.g. `UTF-8 · LF` (inner separator as for the left group), followed by a contributed `indent` segment in lower case (e.g. `пробелы: 4` for code).</EW-STATUS-ENCODING></p>
+    <p><EW-STATUS-FLAGS fact="true" status="impl/done">Flags appear only when a state is not the default and never drop: all marks shown `¶ все` / `¶ all` (`$ знаки` / `$ marks` on T0), wrap off `без переноса` / `no wrap`, lock open `замок открыт` / `unlocked`. In the tight pass, when the flags do not fit, `без переноса` shortens to `без пер.` / `nowrap` and `замок открыт` to the open-lock glyph (`◇`, `□` or `[ ]`). (Item 2, CAPTURE-REVIEW)</EW-STATUS-FLAGS></p>
+    <p><EW-STATUS-MODE-SWITCH fact="true" status="impl/done">A contributed `modes` segment (rank 5) lists the choices; Markdown contributes `Чтение Живой Исходник Рядом` / `Read Live Source Split` with the active one as compact text. Expanded, each choice is its own segment separated by two spaces and a click selects that mode. Compact, it shows the active mode followed by the list glyph (`Живой ▾`), `[Живой]` on T0 and plain `Живой` in Quiet mode, and a click cycles the mode as F3 does.</EW-STATUS-MODE-SWITCH></p>
+    <p><EW-STATUS-MODE-ACTIVE fact="true" status="impl/done">The active mode in the expanded switcher is styled apart from the others: `theme.ribbon_active_tab_style()` on T3 and T2, BOLD and UNDERLINED ink on T1, and on T0 plain ink inside brackets (`[Живой]` / `[Live]`) without REVERSED, which T0 reserves for focus. Test `expanded_mode_is_distinct_at_every_tier`. (Item 2, CAPTURE-REVIEW)</EW-STATUS-MODE-ACTIVE></p>
+    <p><EW-STATUS-SEGMENTS fact="true" status="impl/done">Other contributed segments (`StatusSegment { label, compact, id, drop_rank, action }`) go to the right group: full label before their drop stage, compact label from it on and in Quiet mode, omitted when they have no compact label and their rank is not NEVER; a NEVER segment without a compact label keeps its full label. A segment with an action is clickable and runs that registry action.</EW-STATUS-SEGMENTS></p>
+    <p><EW-STATUS-RANKS fact="true" status="impl/done">Reserved segment ids (`status_id`): `path`, `language`, `problems`, `review`, `blame.caret`, `changelist`, `spell`; editors also use `modes` and `indent`. Numeric drop ranks (`drop_rank`): `WIDTH` 1, `ENCODING` 2, `BLAME_CARET` 3, `CHANGELIST` 3, `SPELL` 4, `MODES` 5, `PATH` 6 (the outline heading goes with it), `POSITION` 7, `NEVER` 255 (`REVIEW` is NEVER). Narrowing runs a pass with nothing dropped, then one pass per rank in ascending order (1 to 7 plus any contributed rank); at each stage everything with a rank at or below it is compact or gone, and the first pass that fits is painted. (R7, EDITOR-SYNERGY-MAP; W6-12, ACCEPTANCE-REVIEW)</EW-STATUS-RANKS></p>
+    <p><EW-STATUS-FALLBACK fact="true" status="impl/done">If the last stage still does not fit, the left group is rebuilt tight (two-space separators, compact language, tight Telegram meter, short flags), then the right group without the clamped-width suffix. If that still does not fit, or a NEVER segment is contributed, the bar shows one compact run instead of both groups: `N:M`, the word count (`K/N` with a selection, prose only), the compact language, the Telegram count `870/1024`, every other NEVER segment in compact form, and `флажки N ▾` / `flags N ▾` counting the active flags; a click on that last item lists the flags as a notice joined with ` · ` (`все знаки` / `all marks`, `без переноса` / `no wrap`, `замок открыт` / `unlocked`). (П-22, BRIEF-EDITOR-WORD-ADDENDUM)</EW-STATUS-FALLBACK></p>
+    <p><EW-STATUS-CHANGELIST fact="true" status="impl/done">When no `changelist` segment is contributed and the editor has a change provider, the bar adds the caret line's change-lane segment (section 20) with rank 3: `список: Docs` / `list: Docs` (with ` (неакт.)` / ` (inactive)` for an inactive list), compact `Docs`; a staged line with no list shows `в индексе` / `staged`, compact `индекс` / `staged`; both together read `список: Docs · в индексе`, compact `Docs · индекс`, with ` | ` on T0 and ambiguous-wide. From stage 3 on, and always in Quiet mode, only the list name shrinks, grapheme by grapheme, so the stage word stays visible. An unstaged line with no list adds nothing. (msg_4bc5bf1ac92f)</EW-STATUS-CHANGELIST></p>
+    <p><EW-STATUS-WIDTH fact="true" status="impl/done">Word mode ends the right group with the width control (not shown in Quiet mode): before any drop stage and with the width not clamped, `◂ ━●━━━ ▸ 78` — a 5-cell rail whose thumb index is (width clamped to 40..=160 − 40 + 15) / 30; otherwise `◂ 78 ▸`, and `◂ 78 (68) ▸` when the visible text width is smaller than the saved width, never with an inner `·` or words. On T0 and in the short right pass the visible width is left out (`&lt; 78 &gt;`). Glyphs per set: rail `━` / `─` / `-` / `-`, thumb `●` / `■` / `*` / `o`, arrows `◂ ▸` / `◄ ►` / `&lt; &gt;` / `&lt; &gt;` (Full / Simple / ambiguous-wide / T0). (W6-12, ACCEPTANCE-REVIEW)</EW-STATUS-WIDTH></p>
+    <p><EW-STATUS-WIDTH-CLICK fact="true" status="impl/done">With the lock open, `◂` runs `width.narrow` and `▸` runs `width.widen` (4 columns each, clamped to 40..=160), and a click on the rail or the number sets the width to 40 + 120 × offset / (cells − 1) of the clicked cell. With the lock closed the arrows, the rail and the number all target the width control, and a click shows the lock notice instead.</EW-STATUS-WIDTH-CLICK></p>
+    <p><EW-STATUS-CLICKS fact="true" status="impl/done">`draw_status_bar` returns a `StatusHitPlan` whose rectangles match the painted cells, with targets `FlagsMenu`, `GotoLine`, `Stats`, `CycleMode`, `SelectMode(usize)`, `WidthMinus`, `WidthPlus`, `WidthSlider` and `CustomAction(&amp;str)`. The shell routes them: `GotoLine` → `goto`, `Stats` → `file.stats`, `CycleMode` → F3, `SelectMode(i)` → `mode.reading` / `mode.live` / `mode.source` / `split`, `CustomAction` → the segment's action, `FlagsMenu` → the flags notice. Test `hit_rects_match_cells_and_lock`.</EW-STATUS-CLICKS></p>
+    <p><EW-STATUS-MESSAGE fact="true" status="impl/done">After the prefix, a message replaces every segment and carries no hit boxes. The chrome hint (ribbon or ruler focus, ruler drag) takes precedence over the transient notice. With neither, on T0 only, a non-printing character under the caret (any mark except a plain space) is described as `U+XXXX &lt;name&gt;`, e.g. `U+00A0 неразрывный пробел` (`marks::describe_char_for_status`, names in section 9). A chrome hint wider than the space left is compacted (` · ` and ` | ` become two spaces, `: ` becomes `:`) and then cut at the edge; under ambiguous-wide every message goes through the ASCII chrome map. Test `overrides_hide_hits`. (R3, EDITOR-SYNERGY-MAP; Item 12, CAPTURE-REVIEW)</EW-STATUS-MESSAGE></p>
+    <p><EW-STATUS-NOTICE fact="true" status="impl/done">The transient notice is the shell's one-message slot that replaced the old row-0 toast: `Сохранено` / `Saved` after a save, the lock refusal, I/O errors and similar. It is cleared at the next input event that reaches the shell.</EW-STATUS-NOTICE></p>
+    <p><EW-STATUS-WIDE fact="true" status="impl/done">Under ambiguous-wide the status bar paints only single-cell symbols: segment labels, compact labels and messages pass through the ASCII chrome map. Test `ambiguous_wide_status_uses_single_cell_symbols`. (Н-6, REACCEPTANCE-f8814e2e7)</EW-STATUS-WIDE></p>
+    <p><EW-STATUS-TABLE-COLUMNS fact="true" status="spec/plan">While a wide table is scrolled sideways, the status bar names the visible column range, e.g. `столбцы 3–8 из 12`. This is planned and nothing is built; the item stays open in BACKLOG as P3. Today the status bar column follows only the first visible table column. (Н-7, REACCEPTANCE-f8814e2e7; decision 2026-12-24)</EW-STATUS-TABLE-COLUMNS></p>
+    <EW-STATUS-DROP title="Drop order" kind="req" key="EW-STATUS-DROP">
+      <p><EW-STATUS-DROP-RULE fact="true" status="impl/done">As the row narrows, items go one step at a time in this order: the width rail (control becomes `◂ 78 ▸`), the encoding, the expanded mode list (becomes `Живой ▾`), the outline heading, then the long position form (becomes `N:M`); the word count and the flags stay. Test `exact_degradation_order`. (W6-12, ACCEPTANCE-REVIEW)</EW-STATUS-DROP-RULE></p>
+      <EW-STATUS-DROP-S1 title="160 down to 52 columns" kind="scenario" key="EW-STATUS-DROP-S1">
+        <list ordered="false">
+          <item>**GIVEN** Word mode, T3, Russian, a Markdown contribution, line 3 column 12, heading 1 of 4, 98 words, `UTF-8` `LF`, lock open, width 78 not clamped</item>
+          <item>**WHEN** the row is drawn at every width from 160 down to 52</item>
+          <item>**THEN** `━●━━━`, `UTF-8`, `Чтение`, `Заголовок` and `Строка` disappear in that order, never two at once and never coming back; the row shows `▸ 78` while the rail is there and `◂ 78 ▸` after; `Живой  Исходник` before the third step and `Живой ▾` from it; `Слов: 98` at every width; all five steps are taken by 52</item>
+        </list>
+      </EW-STATUS-DROP-S1>
+    </EW-STATUS-DROP>
+    <EW-STATUS-COMPACT title="All segments at 64 columns" kind="req" key="EW-STATUS-COMPACT">
+      <p><EW-STATUS-COMPACT-RULE fact="true" status="impl/done">With every reserved segment present, 64 columns still show a complete compact run and never cut a segment in the middle. Test `all_segments_at_64`. (П-22, BRIEF-EDITOR-WORD-ADDENDUM; R7, EDITOR-SYNERGY-MAP)</EW-STATUS-COMPACT-RULE></p>
+      <EW-STATUS-COMPACT-S1 title="64, 240 and 320 columns" kind="scenario" key="EW-STATUS-COMPACT-S1">
+        <list ordered="false">
+          <item>**GIVEN** T3, Russian, segments path, language `Rust`, problems `X 3 · ! 1` (compact `X3 !1`), a NEVER segment compact `Правки`, blame.caret, spell, modes `Живой Исходник`; Telegram 870 of 1024 with 3 violations; 45 of 98 words selected; wrap off, marks shown, lock open; the caret line staged and in list `Docs`; one outline heading</item>
+          <item>**WHEN** the row is drawn at 64, 240 and 320 columns</item>
+          <item>**THEN** at 64 the row is exactly `3:12  45/98  Rust  870/1024  X3 !1  Правки  флажки 3 ▾` with a `FlagsMenu` target; at 240 it contains `Docs · индекс`; at 320 it contains `список: Docs · в индексе`, `Заголовок 1 из 1` and `UTF-16: 870 / 1024`; no width shows `не для Telegram`, and `!` appears once</item>
+        </list>
+      </EW-STATUS-COMPACT-S1>
+    </EW-STATUS-COMPACT>
+    <EW-STATUS-THUMB title="Proportional width thumb" kind="req" key="EW-STATUS-THUMB">
+      <p><EW-STATUS-THUMB-RULE fact="true" status="impl/done">The thumb position on the 5-cell rail is proportional to the text width across 40..=160. Test `proportional_thumb_and_code_metadata`. (Item 12, CAPTURE-REVIEW)</EW-STATUS-THUMB-RULE></p>
+      <EW-STATUS-THUMB-S1 title="Thumb per width" kind="scenario" key="EW-STATUS-THUMB-S1">
+        <list ordered="false">
+          <item>**GIVEN** Word mode at 180 columns, width not clamped</item>
+          <item>**WHEN** the width is 40, 78, 100, 130 or 160</item>
+          <item>**THEN** the rail reads `●━━━━`, `━●━━━`, `━━●━━`, `━━━●━` or `━━━━●`</item>
+        </list>
+      </EW-STATUS-THUMB-S1>
+    </EW-STATUS-THUMB>
+    <EW-STATUS-CODE title="Code documents and Quiet mode" kind="req" key="EW-STATUS-CODE">
+      <p><EW-STATUS-CODE-RULE fact="true" status="impl/done">A code document's status bar carries position, language, encoding and indent but no word count; Quiet mode keeps position, the word count for prose, the compact language, the abnormal flags and the active mode. Tests `proportional_thumb_and_code_metadata` and `quiet_flags_and_source`.</EW-STATUS-CODE-RULE></p>
+      <EW-STATUS-CODE-S1 title="Code document in Word mode" kind="scenario" key="EW-STATUS-CODE-S1">
+        <list ordered="false">
+          <item>**GIVEN** a code contribution with language `Rust` and indent segment `пробелы: 4`, line 3 column 12, `UTF-8` `LF`, 180 columns</item>
+          <item>**WHEN** the row is drawn</item>
+          <item>**THEN** it contains `Строка 3, столбец 12 · Rust · UTF-8 · LF · пробелы: 4` and no `Слов`</item>
+        </list>
+      </EW-STATUS-CODE-S1>
+      <EW-STATUS-CODE-S2 title="Quiet mode" kind="scenario" key="EW-STATUS-CODE-S2">
+        <list ordered="false">
+          <item>**GIVEN** Quiet mode at 80 columns</item>
+          <item>**WHEN** the code document is drawn with the lock closed; then a Markdown document with marks shown, wrap off and the lock open</item>
+          <item>**THEN** the code row is exactly `3:12 · Rust` with `Rust` clicking `language`; the Markdown row contains `¶ все · без переноса · замок открыт` and ends with `Живой`</item>
+        </list>
+      </EW-STATUS-CODE-S2>
+    </EW-STATUS-CODE>
+    <EW-STATUS-LAYOUT title="Language, width and mode spacing" kind="req" key="EW-STATUS-LAYOUT">
+      <p><EW-STATUS-LAYOUT-RULE fact="true" status="impl/done">The language follows the word count with the group separator, the clamped width ends the row, and the mode switcher is preceded by two spaces. Test `width_language_and_mode_spacing`.</EW-STATUS-LAYOUT-RULE></p>
+      <EW-STATUS-LAYOUT-S1 title="T3 and T0 at 120, 80 and 64" kind="scenario" key="EW-STATUS-LAYOUT-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown contribution with language `Markdown › Rust` (compact `Rust`), 98 words, saved width 78, visible width 68, lock closed</item>
+          <item>**WHEN** the row is drawn at 120, 80 and 64 columns on T3 and T0</item>
+          <item>**THEN** it contains `Слов: 98 · Markdown › Rust` on T3 and `Слов: 98 | Markdown &gt; Rust` on T0 at 120 and 80, and `Слов: 98 · Rust` / `Слов: 98 | Rust` at 64; it ends with `◂ 78 (68) ▸` on T3 and `&lt; 78 &gt;` on T0; the mode text (`Чтение`, `Живой` or `[Живой]`) follows two spaces; a row showing `3:12` shows no `UTF-8`</item>
+        </list>
+      </EW-STATUS-LAYOUT-S1>
+    </EW-STATUS-LAYOUT>
+    <EW-STATUS-PREFIX-CASES title="Prefix cases" kind="req" key="EW-STATUS-PREFIX-CASES">
+      <p><EW-STATUS-PREFIX-CASES-RULE fact="true" status="impl/done">The prefix keeps the dirty mark and the read-only flag through notices and truncation. Test `status_prefix_survives_notices_and_truncation`. (Item 3, CAPTURE-REVIEW)</EW-STATUS-PREFIX-CASES-RULE></p>
+      <EW-STATUS-PREFIX-CASES-S1 title="Hidden ribbon" kind="scenario" key="EW-STATUS-PREFIX-CASES-S1">
+        <list ordered="false">
+          <item>**GIVEN** the ribbon hidden and file `guide.md` at 80 columns</item>
+          <item>**WHEN** the document is clean; then dirty and in Reading mode; then named with 80 wide characters while a hint shows, at every width from 16 to 79; then on T0 with marks shown at 180 columns, in Russian and in English</item>
+          <item>**THEN** the row starts `guide.md · `; then `guide.md ● · только чтение · `; then every row still contains `●` and `только чтение`; on T0 it starts `guide.md * | только чтение` and contains `$ знаки`; in English it contains `read-only` and `$ marks`</item>
+        </list>
+      </EW-STATUS-PREFIX-CASES-S1>
+    </EW-STATUS-PREFIX-CASES>
+    <EW-STATUS-MESSAGES title="Message precedence" kind="req" key="EW-STATUS-MESSAGES">
+      <p><EW-STATUS-MESSAGES-RULE fact="true" status="impl/done">A hint beats a notice, a notice beats the T0 character description, and a message hides every hit box. A ruler hint that fits is shown whole, with its action suffix. Tests `overrides_hide_hits` and `ruler_hints_keep_action_suffix`.</EW-STATUS-MESSAGES-RULE></p>
+      <EW-STATUS-MESSAGES-S1 title="Hint, notice and character" kind="scenario" key="EW-STATUS-MESSAGES-S1">
+        <list ordered="false">
+          <item>**GIVEN** T0 at 80 columns with U+00A0 under the caret</item>
+          <item>**WHEN** there is no hint and no notice; then hint `Жирный · Ctrl+B`; then hint `Ширина` with notice `Сохранено`</item>
+          <item>**THEN** the row reads `U+00A0 неразрывный пробел`, then `Жирный · Ctrl+B`, then `Ширина`; the hit plan is empty each time</item>
+        </list>
+      </EW-STATUS-MESSAGES-S1>
+      <EW-STATUS-MESSAGES-S2 title="Ruler hints keep their suffix" kind="scenario" key="EW-STATUS-MESSAGES-S2">
+        <list ordered="false">
+          <item>**GIVEN** hint `лист 86 (76) · текст 78 (68) · Tab · Ctrl+L · Esc: назад` at 80 columns, or `лист 86 · текст 78 · Ctrl: только эта сторона · Esc: отменить` at 120</item>
+          <item>**WHEN** the row is drawn</item>
+          <item>**THEN** the row is exactly that hint</item>
+        </list>
+      </EW-STATUS-MESSAGES-S2>
+    </EW-STATUS-MESSAGES>
+  </status-bar>
+</spec>
