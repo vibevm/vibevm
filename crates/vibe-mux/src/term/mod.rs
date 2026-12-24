@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A12-term-emulator#grid");
 mod frame;
 mod grid;
+mod host;
 pub mod images;
 pub mod osc133;
 pub mod osc52;
@@ -112,6 +113,7 @@ struct State {
     notifications: VecDeque<Notification>,
     reply: Vec<u8>,
     host: bool,
+    query_suffix: u8,
     replay: bool,
     link: Option<Arc<str>>,
     links: Vec<Arc<str>>,
@@ -143,6 +145,7 @@ impl Terminal {
                 notifications: VecDeque::new(),
                 reply: Vec::new(),
                 host: false,
+                query_suffix: 0,
                 replay: false,
                 link: None,
                 links: Vec::new(),
@@ -192,15 +195,6 @@ impl Terminal {
     pub fn alternate(&self) -> bool {
         self.state.alt
     }
-    pub fn host_events(&mut self) -> impl Iterator<Item = (Instant, bool, Event)> + '_ {
-        self.state.live_events.drain(..)
-    }
-    pub fn feed_host(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.state.host = true;
-        let reply = self.feed(bytes);
-        self.state.host = false;
-        reply
-    }
     pub fn events(&mut self) -> impl Iterator<Item = Event> + '_ {
         self.state.events.drain(..)
     }
@@ -233,7 +227,7 @@ impl Terminal {
             self.last_output_at = Some(Instant::now());
         }
         for chunk in bytes.chunks(4096) {
-            self.parser.advance(&mut self.state, chunk);
+            self.advance_chunk(chunk);
             if let Some((_, n)) = &mut self.state.sync {
                 *n += chunk.len();
                 if !self.synchronized(Instant::now()) {
@@ -444,7 +438,7 @@ impl Perform for State {
         match (i, c) {
             (b">", 'q') if n == 0 => self.send(&format!("\x1bP>|{}\x1b\\", self.config.xtversion)),
             (b"", 'c') if n == 0 => self.send(self.config.da1_override.unwrap_or("\x1b[?1;2c")),
-            (b"?", 'u') => {
+            (b"?", 'u') if self.query_suffix == b'?' => {
                 let f = g.flags();
                 self.send(&format!("\x1b[?{f}u"))
             }
