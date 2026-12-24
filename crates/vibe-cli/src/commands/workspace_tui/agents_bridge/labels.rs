@@ -24,7 +24,11 @@ pub(super) fn placement(r: &AgentStatusRecord, names: &Names) -> Placement {
         )
     });
     Placement {
-        title,
+        title: if branch.is_empty() {
+            title
+        } else {
+            format!("{title} · {branch}")
+        },
         branch,
         ..identity_placement(r)
     }
@@ -73,5 +77,5 @@ fn named_placement() {
     r.pult.stage.sync(&r.snapshot.rows);
     r.pult.stage.sessions.values_mut().next().unwrap().title = "Build".into();
     let p = placement(&r.snapshot.rows[0], &names(&r.pult));
-    assert_eq!((p.title, p.branch), ("Build".into(), "main".into()));
+    assert_eq!((p.title, p.branch), ("Build · main".into(), "main".into()));
 }

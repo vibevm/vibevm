@@ -33,6 +33,31 @@ fn pane_replay_frames() -> Result<()> {
                 }
                 let save = |name: &str, a: &mut WorkspaceApp| -> Result<()> {
                     let b = frame(a, w, h);
+                    let text = b.content.iter().map(|c| c.symbol()).collect::<String>();
+                    if tier == Tier::T0 {
+                        assert!(
+                            !text
+                                .replace("? Справка", "")
+                                .replace("? Help", "")
+                                .contains('?'),
+                            "{name}"
+                        );
+                    }
+                    if name == "zoomed-agent" {
+                        assert!(text.contains("Ctrl+]") && !text.contains("Z — вернуть"));
+                    }
+                    if name == "exit-card" {
+                        assert!(
+                            text.contains("Refactor auth")
+                                && !text.contains(lang.tr("Resume session", "Продолжить сессию"))
+                        );
+                    }
+                    if name == "ceiling-256-refusal" {
+                        assert!(text.contains(lang.tr(
+                            "* Pin  s Sets  f Finished",
+                            "* Закрепить s Подборки f Заверш."
+                        )));
+                    }
                     std::fs::write(
                         dir.join(format!("w2-{name}-{locale}-{tier:?}-{w}x{h}.ansi")),
                         ansi(&b),
@@ -50,7 +75,7 @@ fn pane_replay_frames() -> Result<()> {
                     term.feed(format!("\x1b[38;2;120;200;255m{}\x1b[0m  {}\r\n\r\n  src/main.rs:88:5\r\n  cargo test --lib\r\n\x1b[38;2;122;220;148m  {}\x1b[0m\r\n",s.title,s.cwd.display(),lang.tr("21 passed, 0 failed","Пройдено: 21, ошибок: 0")).as_bytes());
 
                     s.terminal = Some(Arc::new(Mutex::new(term)));
-                    s.resumable = true;
+                    s.resumable = false;
                     if i == 0 {
                         s.interrupt = vec![27];
                     }
@@ -69,6 +94,31 @@ fn pane_replay_frames() -> Result<()> {
                 st.used = 4;
                 if w == 120 {
                     save("presets-focus-pair-main-grid-focus", &mut a)?;
+                    for (restart, name) in [(true, "daemon-restart"), (false, "stop-all")] {
+                        a.roster.pult.stage.batch_prompt(restart);
+                        save(name, &mut a)?;
+                        a.roster.pult.stage.dialog = None;
+                    }
+                    a.roster.pult.stage.notices.push(lang.tr("Previous daemon version · sessions are safe · update after they finish",vibe_agents::daemon::service::DECLINED).into());
+                    save("declined-handover", &mut a)?;
+                    a.roster.pult.stage.notices.clear();
+                    a.roster.snapshot.rows[0].ended = true;
+                    a.roster.pult.stage.exit_card(&ids[0]);
+                    save("exit-card", &mut a)?;
+                    a.roster.snapshot.rows[0].ended = false;
+                    a.roster.pult.stage.dialog = None;
+                    let mut refusal = Buffer::empty(Rect::new(0, 0, w, h));
+                    refusal.set_string(0, 0, "$ vibe agents attach unknown", a.theme.text());
+                    refusal.set_string(
+                        0,
+                        1,
+                        crate::commands::agents::runtime::refusal("pty_missing", lang),
+                        a.theme.text(),
+                    );
+                    std::fs::write(
+                        dir.join(format!("w2-attach-unknown-{locale}-{tier:?}-{w}x{h}.ansi")),
+                        ansi(&refusal),
+                    )?;
                 }
                 let st = &mut a.roster.pult.stage;
                 st.layout.preset(Preset::Pair(None));
@@ -104,6 +154,10 @@ fn pane_replay_frames() -> Result<()> {
                 save("presets-focus-pair-main-grid-resized", &mut a)?;
                 a.roster.pult.stage.layout.zoom(false);
                 save("presets-focus-pair-main-grid-zoom", &mut a)?;
+                a.roster.pult.stage.enter();
+                assert!(a.roster.pult.stage.agent);
+                save("zoomed-agent", &mut a)?;
+                a.roster.pult.stage.agent = false;
                 let st = &mut a.roster.pult.stage;
                 st.layout.zoom(true);
                 st.action("stage.pane.remove", None);
@@ -158,6 +212,7 @@ fn pane_replay_frames() -> Result<()> {
                 let s = st.sessions.get_mut(&ids[0]).unwrap();
                 s.shell = true;
                 s.hosted = true;
+                st.status.clear();
                 s.title = "zsh".into();
                 s.running = Some("cargo test".into());
                 st.confirm(&ids[0], false);
@@ -220,7 +275,7 @@ fn pane_replay_frames() -> Result<()> {
                 // Renderer-only example: never contact a live terminal from a capture.
                 st.paste(
                     &agents_stage::copy::quote("/tmp/screenshot.png", false)?,
-                    true,
+                    false,
                 );
                 if let Some(agents_stage::Request::Write(_, chunks)) = st.requests.back() {
                     st.sessions[&ids[0]]
@@ -237,6 +292,11 @@ fn pane_replay_frames() -> Result<()> {
                 inbox.lang = lang;
                 inbox.theme = Theme::new(PaletteName::RosePine, tier);
                 inbox.roster.inbox_active = true;
+                inbox.roster.pult.stage.sync(&inbox.roster.snapshot.rows);
+                for (i, id) in inbox.roster.pult.stage.order.iter().enumerate() {
+                    inbox.roster.pult.stage.sessions.get_mut(id).unwrap().title =
+                        ["Build", "Search", "Docs", "Tests"][i].into();
+                }
                 let terminal = a.roster.pult.stage.sessions[&ids[0]]
                     .terminal
                     .as_ref()
@@ -291,10 +351,18 @@ fn pane_replay_frames() -> Result<()> {
                 p.rotate(1700000000)?;
                 drop(p);
                 std::fs::write(dir.join("agents-state.db"), b"broken")?;
-                let Err(Error::Recovery(plan)) = Profile::open(&dir, "local") else {
+                let Err(Error::Recovery(mut plan)) = Profile::open(&dir, "local") else {
                     panic!("expected recovery")
                 };
+                let Err(Error::Recovery(whole)) = Profile::open(&dir, "local") else {
+                    panic!("expected recovery")
+                };
+                plan.damaged = vec!["ui".into()];
+                plan.repairable_sections
+                    .insert("ui".into(), Some(1700000000));
                 a.roster.pult.stage.recovery = Some(Recovery::new(plan));
+                save("section-recovery", &mut a)?;
+                a.roster.pult.stage.recovery = Some(Recovery::new(whole));
                 save("profile-recovery", &mut a)?;
             }
         }

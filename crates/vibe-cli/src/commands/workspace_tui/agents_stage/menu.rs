@@ -197,11 +197,11 @@ impl Stage {
             (true, true) => (format!("Перезапустить демон · {n}"), restart_choices(n)),
             (true, false) => (format!("Restart daemon · {n}"), restart_choices_en(n)),
             (false, true) => (
-                format!("Остановить всех локальных агентов ({n})?"),
+                format!("Остановить всех локальных агентов ({n})"),
                 ["Остановить все".into(), "Отмена".into()],
             ),
             (false, false) => (
-                format!("Stop all local agents ({n})?"),
+                format!("Stop all local agents ({n})"),
                 ["Stop all".into(), "Cancel".into()],
             ),
         };

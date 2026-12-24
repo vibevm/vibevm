@@ -74,7 +74,11 @@ struct Client {
 }
 impl Client {
     fn open(cwd: &Path, out: &Path) -> Result<Self> {
+        Self::with_attach(cwd, out, None)
+    }
+    fn with_attach(cwd: &Path, out: &Path, attach: Option<String>) -> Result<Self> {
         let mut a = WorkspaceApp::new(Screen::Agents, None, cwd.into(), None, true);
+        a.roster.pult.stage.attach_id = attach;
         a.lang = UiLang::Ru;
         a.theme = Theme::new(PaletteName::RosePine, Tier::T3);
         let mut h = Host::connect(&mut a, false)?;
@@ -296,6 +300,30 @@ fn scenarios(cwd: &Path, out: &Path) -> Result<()> {
         );
     }
     c.save("06-quit-reopen-three-agents")?;
+    c.h.detach();
+    drop(c);
+    request("vibe.pty.bind", json!({"id":first.key().id}))?;
+    let mut c = Client::with_attach(cwd, out, Some(first.key().id.clone()))?;
+    assert_eq!(c.a.roster.pult.stage.layout.view.preset, Preset::Focus);
+    assert_eq!(c.a.roster.pult.stage.layout.current(), Some(&first));
+    c.find("build done");
+    c.save("07-attach-focus")?;
+    c.a.roster.pult.stage.action("pane.menu", None);
+    let menu = c.a.roster.pult.stage.dialog.as_mut().unwrap();
+    menu.index = menu
+        .rows
+        .iter()
+        .position(|(_, i)| matches!(i, agents_stage::menu::Item::Action("restart")))
+        .unwrap();
+    c.save("08-restart-menu")?;
+    c.key(KeyCode::Enter, M::NONE);
+    c.key(KeyCode::Down, M::NONE);
+    c.key(KeyCode::Enter, M::NONE);
+    let next = c.a.roster.pult.stage.layout.current().unwrap().clone();
+    assert_ne!(first, next);
+    c.write(&next, "printf 'restarted %s\\n' ready\r");
+    c.find("restarted ready");
+    c.save("08-restarted-pane")?;
     c.h.detach();
     Ok(())
 }

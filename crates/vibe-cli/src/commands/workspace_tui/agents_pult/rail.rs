@@ -21,6 +21,9 @@ struct Line {
     tick: bool,
 }
 pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord], wide: bool) {
+    if a.height < 2 {
+        return;
+    }
     let ru = p.lang == UiLang::Ru;
     let v = s.project(rows);
     let iris = p.style(Role::Iris);
@@ -40,7 +43,18 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         format!(
             "{}   {} · {} {}",
             p.tr("Roster", "Состав"),
-            v.total,
+            v.total.saturating_sub(
+                v.groups
+                    .get(&Finished)
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| s
+                        .stage
+                        .sessions
+                        .get(id)
+                        .is_some_and(|session| session.hosted && session.ended))
+                    .count()
+            ),
             v.waiting,
             p.tr("waiting", "ждут")
         ),

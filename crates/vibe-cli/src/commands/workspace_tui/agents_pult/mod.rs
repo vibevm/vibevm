@@ -220,7 +220,26 @@ impl Pult {
         panels::draw(self, &mut p, right, a, rows);
         if !overlay {
             left.height = self.stage.rail_height;
+            let full_footer = left.width < 34
+                && a.width >= 34
+                && self.view == View::All
+                && self.stage.activated
+                && left.height > 2;
+
             rail::draw(self, &mut p, left, rows, wide);
+            if full_footer {
+                let line = Rect::new(a.x, a.y + left.height - 1, a.width, 1);
+                p.clear(line);
+                p.line(
+                    line,
+                    0,
+                    p.tr(
+                        "* Pin  s Sets  f Finished",
+                        "* Закрепить s Подборки f Заверш.",
+                    ),
+                    p.style(Role::Iris),
+                );
+            }
         }
         if let Some(d) = &self.new_dialog {
             d.draw(&mut p, a)
