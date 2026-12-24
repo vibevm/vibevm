@@ -249,7 +249,7 @@ impl WorkspaceApp {
         let id = agents_host::Host::register(self, &row)
             .ok_or_else(|| anyhow::anyhow!("Agent status unavailable"))?;
         self.roster.pult.stage.agent = false;
-        self.focus_agent(id.key().id.as_str().into(), enter);
+        let _ = self.focus_agent(id.key().id.as_str().into(), enter);
         Ok(())
     }
 }

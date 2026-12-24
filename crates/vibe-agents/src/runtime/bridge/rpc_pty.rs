@@ -223,6 +223,7 @@ impl Bridge {
             return Err("unknown_provider");
         }
         let id = nonce().map_err(|_| "entropy_unavailable")?;
+        let id = if shell { id } else { format!("local:{id}") };
         let token = nonce().map_err(|_| "entropy_unavailable")?;
         let intent = if p["automated"] == true {
             Intent::Automation
