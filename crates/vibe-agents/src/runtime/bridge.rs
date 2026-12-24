@@ -50,34 +50,32 @@ impl Bridge {
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
         for name in [
-            "daemon.status",
-            "daemon.stop",
-            "daemon.handover",
+            "service.health",
+            "service.shutdown",
+            "service.handover",
             "automation.resume",
-            "terminal.create",
-            "terminal.paste",
-            "terminal.restart",
+            "pty.open",
+            "pty.paste",
+            "pty.restart",
             "power.reconcile",
             "terminal.park",
-            "terminal.wake",
-            "terminal.list",
-            "terminal.attach",
-            "terminal.acknowledge",
-            "terminal.preview",
-            "terminal.resize",
-            "terminal.detach",
-            "terminal.image",
-            "terminal.rename",
-            "terminal.write",
-            "terminal.stop",
+            "pty.wake",
+            "pty.roster",
+            "pty.attach",
+            "pty.ack",
+            "pty.snapshot",
+            "pty.geometry",
+            "pty.detach",
+            "pty.image",
+            "pty.title",
+            "pty.send",
+            "pty.terminate",
             "pairing.admin",
         ] {
             let scope = match name {
                 "pairing.admin" => Scope::PairingAdmin,
-                "terminal.paste" | "terminal.restart" | "power.reconcile" | "terminal.image" => {
-                    Scope::HostAdmin
-                }
-                "daemon.stop" | "daemon.handover" | "automation.resume" => Scope::HostAdmin,
+                "pty.paste" | "pty.restart" | "power.reconcile" | "pty.image" => Scope::HostAdmin,
+                "service.shutdown" | "service.handover" | "automation.resume" => Scope::HostAdmin,
                 _ => Scope::Workspace,
             };
             rpc.register(
@@ -151,11 +149,11 @@ impl Bridge {
         if matches!(
             r.method.as_str(),
             "terminal.park"
-                | "terminal.wake"
-                | "terminal.paste"
-                | "terminal.restart"
+                | "pty.wake"
+                | "pty.paste"
+                | "pty.restart"
                 | "power.reconcile"
-                | "terminal.acknowledge"
+                | "pty.ack"
         ) && caller != Caller::Owner
         {
             return Err("forbidden");
@@ -174,24 +172,24 @@ impl Bridge {
                 self.update_power();
                 Ok(json!({"badge":self.awake.badge(p["en"]==true)}))
             }
-            "daemon.status" => Ok(
+            "service.health" => Ok(
                 json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
             ),
-            "daemon.stop" => {
+            "service.shutdown" => {
                 if n != 0 {
                     return Err("stop_live_sessions_first");
                 }
                 self.stopping = true;
                 Ok(json!({"running":false}))
             }
-            "daemon.handover" => {
+            "service.handover" => {
                 self.declined = true;
                 Ok(json!({"accepted":false,"notice":DECLINED,"count":n}))
             }
             "automation.resume" => {
                 Ok(json!({"previous":self.host.admission.resume(),"paused":false}))
             }
-            "terminal.list" => {
+            "pty.roster" => {
                 let mut rows = vec![];
                 for e in self.live.values_mut() {
                     let mut row = e.row.clone();
@@ -207,12 +205,12 @@ impl Bridge {
                 rows.extend(self.sleeping.values().map(|s| s.row(p)));
                 Ok(json!(rows))
             }
-            "terminal.create" => self.launch(p),
-            "terminal.stop" => {
+            "pty.open" => self.launch(p),
+            "pty.terminate" => {
                 let ids: Vec<String> =
                     serde_json::from_value(p["ids"].clone()).map_err(|_| "invalid_argument")?;
                 if p["confirmed"] != true {
-                    return Err("confirmation_required");
+                    return Err("needs_confirmation");
                 }
                 if ids.len() > 4096
                     || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != ids.len()
@@ -227,11 +225,11 @@ impl Bridge {
                         skipped += 1;
                         continue;
                     }
-                    if p["idleOnly"] == true
+                    if p["only_when_idle"] == true
                         && self
                             .host
                             .session(&id)
-                            .ok_or("terminal_not_found")?
+                            .ok_or("pty_missing")?
                             .foreground()
                             .map_err(|_| "unverifiable")?
                             .is_some()
@@ -249,15 +247,15 @@ impl Bridge {
             "pairing.admin" => Err("method_not_supported"),
             method => {
                 let id = p["id"].as_str().ok_or("invalid_argument")?;
-                if method == "terminal.restart" {
+                if method == "pty.restart" {
                     if p["confirmed"] != true {
-                        return Err("confirmation_required");
+                        return Err("needs_confirmation");
                     }
                     if self.live.contains_key(id) {
                         self.host.close(id, true).map_err(|_| "stop_failed")?;
                         self.reap();
                     }
-                    let mut spec = self.finished.get(id).cloned().ok_or("terminal_not_found")?;
+                    let mut spec = self.finished.get(id).cloned().ok_or("pty_missing")?;
                     spec["client"] = p["client"].clone();
                     let row = self.launch(&spec)?;
                     if row["id"].is_string() {
@@ -268,32 +266,32 @@ impl Bridge {
                 if method == "terminal.park" {
                     return self.park(id, p);
                 }
-                if method == "terminal.wake" {
+                if method == "pty.wake" {
                     return self.wake(id);
                 }
                 if let Some(saved) = self.sleeping.get(id) {
                     return saved.read(method, p);
                 }
-                let e = self.live.get_mut(id).ok_or("terminal_not_found")?;
-                let s = self.host.session(id).ok_or("terminal_not_found")?;
-                if method == "terminal.acknowledge" {
+                let e = self.live.get_mut(id).ok_or("pty_missing")?;
+                let s = self.host.session(id).ok_or("pty_missing")?;
+                if method == "pty.ack" {
                     e.announced = true;
                     return Ok(json!({"acknowledged":true}));
                 }
-                if method == "terminal.paste" {
+                if method == "pty.paste" {
                     return e.pastes.upload(p).map_err(|_| "image_unavailable");
                 }
-                if method == "terminal.image" {
+                if method == "pty.image" {
                     let (x, y): (u16, i32) = serde_json::from_value(json!([p["x"], p["y"]]))
                         .map_err(|_| "invalid_argument")?;
                     s.screen()
                         .lock()
-                        .map_err(|_| "runtime_unavailable")?
+                        .map_err(|_| "host_unreachable")?
                         .open_image(x, y)
                         .map_err(|_| "image_unavailable")?;
                     return Ok(json!({"opened":true}));
                 }
-                if method == "terminal.rename" {
+                if method == "pty.title" {
                     let name = p["name"]
                         .as_str()
                         .filter(|n| {
@@ -305,15 +303,15 @@ impl Bridge {
                     e.row["name"] = json!(name);
                     return Ok(e.row.clone());
                 }
-                if method == "terminal.attach" || method == "terminal.preview" {
-                    let interactive = method == "terminal.attach" && p["frame"] == true;
+                if method == "pty.attach" || method == "pty.snapshot" {
+                    let interactive = method == "pty.attach" && p["frame"] == true;
                     let process = if interactive && e.row["kind"] == "shell" {
                         s.foreground().unwrap_or_else(|_| Some("?".into()))
                     } else {
                         None
                     };
                     let screen = s.screen();
-                    let mut t = screen.lock().map_err(|_| "runtime_unavailable")?;
+                    let mut t = screen.lock().map_err(|_| "host_unreachable")?;
                     if interactive
                         && p["client"].is_string()
                         && let Some(light) = p["light"].as_bool()
@@ -332,7 +330,7 @@ impl Bridge {
                             json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
                         );
                     }
-                    let size = if method == "terminal.preview" {
+                    let size = if method == "pty.snapshot" {
                         dimensions(p)?
                     } else {
                         Size(g.cols as u16, g.rows.len() as u16)
@@ -345,14 +343,14 @@ impl Bridge {
                     .as_str()
                     .filter(|s| !s.is_empty() && s.len() <= 128)
                     .ok_or("invalid_argument")?;
-                if method == "terminal.write" && !p["text"].is_string() {
+                if method == "pty.send" && !p["text"].is_string() {
                     return Err("invalid_argument");
                 }
                 let mut next = e.size.clone();
-                let resize = if method == "terminal.detach" {
+                let resize = if method == "pty.detach" {
                     next.detach(client)
                 } else {
-                    let action = if method == "terminal.write" {
+                    let action = if method == "pty.send" {
                         Action::Key
                     } else {
                         match p["action"].as_str() {
@@ -368,10 +366,10 @@ impl Bridge {
                     s.resize(w, h).map_err(|_| "resize_failed")?
                 }
                 e.size = next;
-                if method == "terminal.write" || p["action"] == "place" {
+                if method == "pty.send" || p["action"] == "place" {
                     e.announced = true;
                 }
-                if method == "terminal.write" {
+                if method == "pty.send" {
                     let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
                     return Ok(json!({"written":s.write(bytes).map_err(|_|"write_failed")?}));
                 }
@@ -562,13 +560,13 @@ fn authorization_and_stale_stop() {
         Err("forbidden")
     );
     assert_eq!(
-        b.handle(&call("daemon.stop", "unknown", json!({}))),
+        b.handle(&call("service.shutdown", "unknown", json!({}))),
         Err("unauthorized")
     );
     assert!(!b.stopping);
     assert_eq!(
         b.handle(&call(
-            "terminal.stop",
+            "pty.terminate",
             "owner",
             json!({"ids":["gone","gone2"],"confirmed":true})
         ))

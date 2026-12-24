@@ -49,7 +49,7 @@ impl Endpoint {
     }
     pub fn bind(root: &Path) -> io::Result<Self> {
         let dir = socket_dir(root)?;
-        let path = dir.join("daemon.sock");
+        let path = dir.join("agents-ctl.sock");
         let token = nonce()?;
         let tmp = dir.join(&token[..12]);
         let listener = UnixListener::bind(&tmp)?;
@@ -86,7 +86,7 @@ impl Endpoint {
         let result = hello(&msg, &self.token, known);
         let response = match result {
             Ok((_, _, binary)) => {
-                json!({"type":"hello","ok":true,"daemonIdentity":self.inode,"streamFraming":if binary{"binary-v1"}else{"ndjson"}})
+                json!({"type":"hello","ok":true,"service_identity":self.inode,"frame_mode":if binary{"vibe-frames-v1"}else{"ndjson"}})
             }
             Err(e) => json!({"type":"hello","ok":false,"error":e}),
         };
@@ -95,7 +95,7 @@ impl Endpoint {
         Ok((id.into(), role.into(), binary, r))
     }
     pub fn probe(root: &Path) -> io::Result<bool> {
-        let path = socket_dir(root)?.join("daemon.sock");
+        let path = socket_dir(root)?.join("agents-ctl.sock");
         let file = root.join("token");
         let meta = file.symlink_metadata()?;
         if !meta.is_file()

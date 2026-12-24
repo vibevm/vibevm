@@ -130,7 +130,7 @@ impl Log {
         private(dir)?;
         let mut f = NamedTempFile::new_in(dir)?;
         f.write_all(&header(0))?;
-        let file = f.persist_noclobber(dir.join("output.log"))?;
+        let file = f.persist_noclobber(dir.join("transcript.vblog"))?;
         Ok(Self {
             dir: dir.into(),
             file: Some(file),
@@ -173,7 +173,7 @@ impl Log {
             publish(&self.dir, &format!("checkpoint-{generation}"), &seed)?;
             // Windows requires closing the destination before replacing it.
             self.file = None;
-            self.file = Some(publish(&self.dir, "output.log", &h)?);
+            self.file = Some(publish(&self.dir, "transcript.vblog", &h)?);
             self.size = h.len();
             self.seq = 1;
             self.generation = generation;
@@ -209,7 +209,7 @@ fn bounded(path: &Path, cap: usize) -> io::Result<Vec<u8>> {
 }
 pub fn restore(dir: &Path) -> io::Result<(Vec<u8>, Replay)> {
     private(dir)?;
-    let r = decode(&bounded(&dir.join("output.log"), CAP)?)?;
+    let r = decode(&bounded(&dir.join("transcript.vblog"), CAP)?)?;
     let seed = match (r.generation, r.frames.first()) {
         (0, Some(Frame::Checkpoint(_))) => return Err(BAD.into()),
         (0, _) => vec![],
@@ -232,7 +232,7 @@ fn freeze_prefix() {
         let mut log = Log::create(&dir).unwrap();
         log.cap = 108;
         log.append(Frame::Output(vec![42; 80]), Vec::new).unwrap();
-        let file = dir.join("output.log");
+        let file = dir.join("transcript.vblog");
         let before = fs::read(&file).unwrap();
         match failure {
             0 => assert_eq!(log.append(Frame::Clear, Vec::new).unwrap_err().kind(), BAD),
@@ -266,7 +266,7 @@ fn rollover() {
         .unwrap();
     log.append(Frame::Clear, Vec::new).unwrap();
     log.sync().unwrap();
-    let file = dir.join("output.log");
+    let file = dir.join("transcript.vblog");
     let mut b = fs::read(&file).unwrap();
     assert_eq!(&b[..8], b"VIBEHLOG");
     let (seed, r) = restore(&dir).unwrap();

@@ -33,7 +33,7 @@ fn coexistence() {
     let mut plan = plan_install(home, &home.join("state"), &[Claude]);
     assert_eq!(
         plan.install(false).results[0].skip_reason,
-        Some("not_consented")
+        Some("consent_missing")
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), orig);
     let batch = plan.install(true);
@@ -168,7 +168,7 @@ fn http_contract() {
     assert!(http(ep, "POST", "/v1/bad", k, "", 0).contains("404"));
     assert!(http(ep, "POST", "/v1/hook", k, "{", 1).contains("204"));
     assert!(http(ep, "POST", "/v1/hook", k, "", LIMIT + 1).is_empty());
-    let body = "\u{feff}\u{feff}{\"paneKey\":\"tab:p\",\"launchToken\":\"launch\",\"payload\":{}}";
+    let body = "\u{feff}\u{feff}{\"slot_key\":\"tab:p\",\"run_token\":\"launch\",\"payload\":{}}";
     for path in ["/hook/claude?x=y", "/a/../hook/claude", "/%2e/hook/claude"] {
         assert!(http(ep, "POST", path, k, body, body.len()).contains("204"))
     }

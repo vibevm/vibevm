@@ -94,7 +94,7 @@ impl Profile {
         Ok(())
     }
     pub fn pre_migration(&self) -> Result<()> {
-        let p = self.dir.join("profile.db.pre-migration.db");
+        let p = self.dir.join("agents-state.db.pre-migration.db");
         if !regular(&p)? {
             self.backup(&p)?
         }
@@ -118,7 +118,7 @@ impl Profile {
 }
 impl RecoveryPlan {
     pub(super) fn scan(dir: &Path, id: &str) -> Result<Self> {
-        let path = dir.join("profile.db");
+        let path = dir.join("agents-state.db");
         let backups = retained(dir, id)?;
         let mut selected = BTreeMap::new();
         let mut revision = 0;
@@ -235,11 +235,11 @@ impl RecoveryPlan {
         private(&quarantine)?;
         let mut files = vec![];
         for name in [
-            "profile.db",
-            "profile.db-wal",
-            "profile.db-shm",
-            "profile.db-journal",
-            "profile.db.authority",
+            "agents-state.db",
+            "agents-state.db-wal",
+            "agents-state.db-shm",
+            "agents-state.db-journal",
+            "agents-state.authority",
         ] {
             let src = dir.join(name);
             if regular(&src)? {
@@ -247,19 +247,19 @@ impl RecoveryPlan {
                 files.push(name)
             }
         }
-        let mut manifest = create(&quarantine.join("manifest.json"))?;
+        let mut manifest = create(&quarantine.join("backup-index.json"))?;
         serde_json::to_writer(
             &mut manifest,
-            &serde_json::json!({"schemaVersion":1,"profileId":id,"capturedAt":time,"reason":"confirmed recovery","sourceFiles":files,"recoveryFiles":self.backups}),
+            &serde_json::json!({"schemaVersion":1,"profileId":id,"capturedAt":time,"reason":"confirmed recovery","sourceFiles":files,"backup_entries":self.backups}),
         )?;
         manifest.sync_all()?;
         sync_dir(&quarantine)?;
         sync_dir(dir)?;
         if let Some(tmp) = stage {
-            create(&dir.join("profile.db.authority"))?.sync_all()?;
+            create(&dir.join("agents-state.authority"))?.sync_all()?;
             sync_dir(dir)?;
             for name in files {
-                if name != "profile.db.authority" {
+                if name != "agents-state.authority" {
                     fs::remove_file(dir.join(name))?;
                 }
             }

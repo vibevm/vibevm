@@ -54,7 +54,7 @@ impl View {
             .filter(|t| !self.closed.contains(*t))
             .collect::<Vec<_>>();
         let active = self.active.as_deref().unwrap_or(default);
-        json!({"tabs":visible,"activeTabId":visible.iter().find(|t|t.as_str()==active).or(visible.first()),"stage":self.stage,"snapshotVersion":version.saturating_add(self.revision),"epoch":format!("{epoch}:navigation")})
+        json!({"tabs":visible,"selected_tab_id":visible.iter().find(|t|t.as_str()==active).or(visible.first()),"stage":self.stage,"state_revision":version.saturating_add(self.revision),"epoch":format!("{epoch}:navigation")})
     }
 }
 struct Sub {
@@ -89,7 +89,7 @@ impl Events {
             || owned.clone().count() >= 256
             || owned.map(|(_, s)| s.params).sum::<usize>() + params > 16777216
         {
-            return Err("runtime_busy");
+            return Err("host_overloaded");
         }
         self.version += 1;
         let id = format!("runtime-client-events-{conn}-{}", self.version);
@@ -110,7 +110,7 @@ impl Events {
         let snapshot = capture(self);
         let ready = json!({"type":"ready","subscriptionId":id,"snapshot":snapshot});
         let size = ready.to_string().len();
-        let s = self.streams.get_mut(&key).ok_or("runtime_unavailable")?;
+        let s = self.streams.get_mut(&key).ok_or("host_unreachable")?;
         if size > if s.mobile { 655360 } else { 1048576 } || s.bytes + size > 16777216 {
             self.streams.remove(&key);
             return Err("reply_too_large");
@@ -120,7 +120,7 @@ impl Events {
         Ok(id)
     }
     pub fn emit(&mut self, event: &Value) {
-        if event["partition"] == "team:homes" {
+        if event["partition"] == "shared:homes" {
             return;
         }
         for s in self.streams.values_mut() {
@@ -128,10 +128,7 @@ impl Events {
             if s.mobile
                 && matches!(
                     kind,
-                    "terminalSideEffects"
-                        | "agentOrchestrationChanged"
-                        | "activityMarksChanged"
-                        | "terminalAgentAttention"
+                    "pty_effects" | "swarm_updated" | "marks_updated" | "pty_attention"
                 )
             {
                 continue;
@@ -139,14 +136,11 @@ impl Events {
             let mut frame = event.clone();
             let mut size = frame.to_string().len();
             let mut omission = None;
-            if s.mobile && size > 636 * 1024 && frame.get("agentSenderAssociations").is_some() {
-                frame
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("agentSenderAssociations");
+            if s.mobile && size > 636 * 1024 && frame.get("sender_links").is_some() {
+                frame.as_object_mut().unwrap().remove("sender_links");
                 let rev = event["revision"].clone();
                 if s.omitted.as_ref() != Some(&rev) {
-                    frame["agentSenderAssociationsOmitted"] = rev.clone();
+                    frame["sender_links_trimmed"] = rev.clone();
                 }
                 omission = Some(rev);
                 size = frame.to_string().len();
@@ -209,7 +203,7 @@ impl Channels {
             return Ok(false);
         }
         if self.active.len() >= 256 {
-            return Err("runtime_busy");
+            return Err("host_overloaded");
         }
         self.ever = true;
         Ok(self.active.insert(n))

@@ -29,7 +29,7 @@ fn reconnect() {
             assert!(start.elapsed() < Duration::from_secs(5));
             thread::sleep(Duration::from_millis(5))
         };
-        let s = UnixStream::connect(dir.join("daemon.sock")).unwrap();
+        let s = UnixStream::connect(dir.join("agents-ctl.sock")).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let mut r = BufReader::new(s);
         writeln!(
@@ -48,11 +48,11 @@ fn reconnect() {
         response["payload"].clone()
     };
     let mut a = connect("one");
-    assert_eq!(call(&mut a, "createOrAttach")["created"], true);
+    assert_eq!(call(&mut a, "open_or_attach")["created"], true);
     call(&mut a, "write");
     drop(a);
     let mut b = connect("two");
-    assert_eq!(call(&mut b, "createOrAttach")["created"], false);
+    assert_eq!(call(&mut b, "open_or_attach")["created"], false);
     while !call(&mut b, "snapshot")["text"]
         .as_str()
         .unwrap()

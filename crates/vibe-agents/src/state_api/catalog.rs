@@ -62,8 +62,8 @@ impl Catalog {
                 })
                 .collect();
             envelope.as_object_mut().unwrap().remove("worktrees");
-            envelope["rowsFromBase"] = Value::Array(changes);
-            envelope["baseSnapshotId"] = key.into();
+            envelope["reused_rows"] = Value::Array(changes);
+            envelope["prior_snapshot_id"] = key.into();
         }
         envelope["snapshotId"] = id.into();
         Ok(envelope)
@@ -100,15 +100,15 @@ impl Hydrated {
             if let Some(dir) = settings["workspaceDir"].as_str() {
                 settings["workspaceDir"] = dir.trim().into();
             }
-            if let Some(history) = settings["workspaceDirHistory"].as_array_mut() {
+            if let Some(history) = settings["recent_workspace_dirs"].as_array_mut() {
                 history.retain(|x| {
                     x["path"].as_str().is_some_and(|p| !p.trim().is_empty())
-                        && x["nestWorkspaces"].is_boolean()
+                        && x["nested_workspaces"].is_boolean()
                 })
             }
         }
         let mut groups: [Vec<Value>; 3] = Default::default();
-        let names = ["bots", "botsUnreadable", "botsNewerAgents"];
+        let names = ["bots", "bots_store_unreadable", "bots_schema_newer"];
         for name in names {
             if let Some(v) = data.remove(name) {
                 let entries = match v {
@@ -140,7 +140,7 @@ impl Hydrated {
         let mut removed = vec![];
         if let Some(map) = self
             .data
-            .get_mut("worktreeMeta")
+            .get_mut("wt_records")
             .and_then(Value::as_object_mut)
         {
             map.retain(|key, row| {
@@ -156,7 +156,7 @@ impl Hydrated {
         }
         if let Some(map) = self
             .data
-            .get_mut("worktreeLineageById")
+            .get_mut("wt_ancestry_by_id")
             .and_then(Value::as_object_mut)
         {
             for k in &removed {
@@ -174,6 +174,6 @@ fn delta() -> Result<()> {
     let id = s["snapshotId"].as_str();
     assert_eq!(c.poll(data.clone(), id, true)?["unchanged"], true);
     data["worktrees"].as_array_mut().unwrap().reverse();
-    assert_eq!(c.poll(data, id, true)?["rowsFromBase"], json!([1, 0]));
+    assert_eq!(c.poll(data, id, true)?["reused_rows"], json!([1, 0]));
     Ok(())
 }

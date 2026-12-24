@@ -114,10 +114,10 @@ fn envelope(
                     .unwrap_or_default()
             }
         };
-        let pane_key = field(0, "paneKey", "x-vibe-pane-key");
+        let pane_key = field(0, "slot_key", "x-vibe-pane-key");
         let tab_id = field(1, "tabId", "x-vibe-tab-id");
-        let launch_token = field(2, "launchToken", "x-vibe-launch-token");
-        let agent_process = match obj.get("agentProcess") {
+        let launch_token = field(2, "run_token", "x-vibe-launch-token");
+        let agent_process = match obj.get("process_info") {
             Some(Value::String(s)) => Some(serde_json::from_value(json(s.as_bytes())?).ok()?),
             Some(v) => serde_json::from_value(v.clone()).ok()?,
             None => None,

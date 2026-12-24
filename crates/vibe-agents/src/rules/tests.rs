@@ -5,7 +5,7 @@ specmark::scope!(
 use super::*;
 use serde_json::json;
 fn bundle(version: u32, id: &str) -> serde_json::Value {
-    json!({"version":version,"engineVersion":1,"files":[{"id":"codex","profile":{"screenSource":"live"},"engineVersion":1,"anchors":[],"rules":[{"id":id,"region":"screen","state":"hold","regex":"ready","withoutClock":"skip"},{"id":"second","region":"screen","state":"idle","literal":"ready"}]}]})
+    json!({"version":version,"engineVersion":1,"files":[{"id":"codex","profile":{"screen_origin":"live"},"engineVersion":1,"anchors":[],"rules":[{"id":id,"region":"screen","state":"hold","regex":"ready","clockless_mode":"skip"},{"id":"second","region":"screen","state":"idle","literal":"ready"}]}]})
 }
 #[test]
 fn local_layers() {
@@ -75,10 +75,7 @@ fn manifest() {
         screen: Some("■ Compacting conversation history...\n>\n────"),
         ..Default::default()
     };
-    assert_eq!(
-        c.evaluate(None, &v).unwrap().rule_id,
-        "compaction_in_progress"
-    );
+    assert_eq!(c.evaluate(None, &v).unwrap().rule_id, "context_compacting");
     v.screen = Some(">\n────");
     v.recorded_work = true;
     assert!(c.evaluate(None, &v).is_none());

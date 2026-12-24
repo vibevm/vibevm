@@ -116,12 +116,12 @@ fn rich_and_quiet() {
     assert!(text.ends_with('…'));
     assert_eq!(plain_text("---", false, "finished"), "finished");
     assert_eq!(
-        plain_text("Checked logs.\nNO_REPLY", true, ""),
+        plain_text("Checked logs.\nVIBE_SILENT", true, ""),
         "Checked logs."
     );
-    assert_eq!(plain_text("`NO_REPLY`", false, ""), "NO_REPLY");
+    assert_eq!(plain_text("`VIBE_SILENT`", false, ""), "VIBE_SILENT");
     let mut r = row("a", Review);
-    r.lead.details.last_assistant_message = Some("NO_REPLY".into());
+    r.lead.details.last_assistant_message = Some("VIBE_SILENT".into());
     assert_eq!(
         router()
             .route(

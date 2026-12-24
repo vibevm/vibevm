@@ -49,14 +49,14 @@ fn w2_live_pty_captures() -> Result<()> {
     let dir = root()?;
 
     let daemon = thread::spawn(move || local::serve(&dir, None));
-    until(|| request("daemon.status", json!({})).is_ok());
+    until(|| request("service.health", json!({})).is_ok());
     let result = std::panic::catch_unwind(|| scenarios(&cwd, &out));
-    let rows = request("terminal.list", json!({}))?;
+    let rows = request("pty.roster", json!({}))?;
     let ids: Vec<_> = rows.as_array().unwrap().iter().map(|r| &r["id"]).collect();
     if !ids.is_empty() {
-        request("terminal.stop", json!({"ids":ids,"confirmed":true}))?;
+        request("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
     }
-    request("daemon.stop", json!({}))?;
+    request("service.shutdown", json!({}))?;
     daemon.join().unwrap()?;
     result.unwrap()
 }
@@ -132,7 +132,7 @@ impl Client {
     }
     fn create(&mut self, title: &str, slot: u32) -> Result<Id> {
         let row = request(
-            "terminal.create",
+            "pty.open",
             json!({"provider":"codex","name":title,"cwd":self.a.root,"client":"capture"}),
         )?;
         self.h.refresh(&mut self.a);
@@ -224,7 +224,7 @@ fn scenarios(cwd: &Path, out: &Path) -> Result<()> {
     c.h.detach();
     assert_eq!(fs::read(&path)?, png);
     request(
-        "terminal.stop",
+        "pty.terminate",
         json!({"ids":[id.key().id],"confirmed":true}),
     )?;
     until(|| !path.exists());
@@ -254,7 +254,7 @@ fn scenarios(cwd: &Path, out: &Path) -> Result<()> {
     c.find("shell ready");
     c.save("05-focus-zoom-resize-custom-shell")?;
     request(
-        "terminal.stop",
+        "pty.terminate",
         json!({"ids":[shell.key().id],"confirmed":true}),
     )?;
     let st = &mut c.a.roster.pult.stage;

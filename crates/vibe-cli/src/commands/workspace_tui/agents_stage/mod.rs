@@ -276,7 +276,7 @@ impl Stage {
         let mut chunks = png.chunks(384 * 1024).peekable();
         let mut reply = Value::Null;
         while let Some(bytes) = chunks.next() {
-            reply=crate::commands::agents::runtime::request("terminal.paste",json!({"id":target.0.key().id,"data":STANDARD.encode(bytes),"upload":upload,"last":chunks.peek().is_none()})).map_err(std::io::Error::other)?;
+            reply=crate::commands::agents::runtime::request("pty.paste",json!({"id":target.0.key().id,"data":STANDARD.encode(bytes),"upload":upload,"last":chunks.peek().is_none()})).map_err(std::io::Error::other)?;
             upload = reply["upload"].clone();
         }
         let path = copy::quote(
@@ -363,7 +363,7 @@ pub(super) fn sentence(error: &str, ru: bool) -> String {
             "Не удалось запустить терминал.",
             "The terminal could not start.",
         ),
-        "terminal_not_found" | "Terminal unavailable" => (
+        "pty_missing" | "Terminal unavailable" => (
             "Терминал больше не доступен.",
             "The terminal is no longer available.",
         ),

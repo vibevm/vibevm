@@ -19,7 +19,7 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("profile-state-revision-conflict: expected {expected}, actual {actual}")]
     Conflict { expected: u64, actual: u64 },
-    #[error("profile-state-recovery-required")]
+    #[error("state-store-needs-recovery")]
     Recovery(Box<RecoveryPlan>),
     #[error("corrupt-document: hash mismatch: {0}")]
     Corrupt(String),
@@ -90,7 +90,7 @@ pub(super) fn lease(dir: &Path, id: &str) -> Result<(Lease, bool)> {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
     {
-        return Err(Error::Denied("invalid-profile-id"));
+        return Err(Error::Denied("malformed-profile-id"));
     }
     private(dir)?;
     let file = create(&dir.join("profile.lock"))?;
@@ -123,7 +123,7 @@ pub(super) fn inspect(path: &Path, id: &str) -> Result<(Snapshot, i64)> {
     let version = db.query_row("pragma user_version", [], |r| r.get::<_, i64>(0))?;
     let owner = db.query_row("select profile_id from meta", [], |r| r.get::<_, String>(0))?;
     if owner != id {
-        return Err(Error::Denied("identity-mismatch"));
+        return Err(Error::Denied("profile-id-conflict"));
     }
     if version < 3 {
         return Err(Error::Denied("schema"));
@@ -161,15 +161,15 @@ fn snapshot(db: &Connection) -> Result<Snapshot> {
 impl Profile {
     pub fn read_only(dir: &Path, id: &str) -> Result<Snapshot> {
         private(dir)?;
-        Ok(inspect(&dir.join("profile.db"), id)?.0)
+        Ok(inspect(&dir.join("agents-state.db"), id)?.0)
     }
     pub fn open(dir: &Path, id: &str) -> Result<Self> {
         let (lock, reclaimed) = lease(dir, id)?;
-        let path = dir.join("profile.db");
-        let marker = dir.join("profile.db.authority");
+        let path = dir.join("agents-state.db");
+        let marker = dir.join("agents-state.authority");
         let existing = regular(&path)?;
         for suffix in ["-wal", "-shm", "-journal"] {
-            regular(&dir.join(format!("profile.db{suffix}")))?;
+            regular(&dir.join(format!("agents-state.db{suffix}")))?;
         }
         if existing
             || regular(&marker)?
@@ -180,10 +180,10 @@ impl Profile {
             match inspect(&path, id) {
                 Ok((s, v)) if s.damaged.is_empty() => {
                     if v > 3 {
-                        return Err(Error::Denied("newer-schema"));
+                        return Err(Error::Denied("unsupported-future-schema"));
                     }
                 }
-                Err(e @ Error::Denied("identity-mismatch")) => return Err(e),
+                Err(e @ Error::Denied("profile-id-conflict")) => return Err(e),
                 _ => return Err(Error::Recovery(Box::new(RecoveryPlan::scan(dir, id)?))),
             }
         }
@@ -198,7 +198,7 @@ impl Profile {
             db.execute("insert into meta values(?,0)", [id])?;
             db.execute_batch("COMMIT")?;
         }
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA checkpoint_fullfsync=ON; PRAGMA journal_size_limit=8388608;").map_err(|e|if e.sqlite_error().is_some_and(|x|matches!(x.extended_code,15|4618|4874|5130|5386)){Error::Denied("wal-shm-unsupported")}else{e.into()})?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA checkpoint_fullfsync=ON; PRAGMA journal_size_limit=8388608;").map_err(|e|if e.sqlite_error().is_some_and(|x|matches!(x.extended_code,15|4618|4874|5130|5386)){Error::Denied("wal-shared-mem-blocked")}else{e.into()})?;
         create(&marker)?.sync_all()?;
         sync_dir(dir)?;
         Ok(Self {
@@ -246,7 +246,8 @@ pub(super) fn write(db: &mut Connection, expected: u64, changes: Changes) -> Res
     let mut sections = vec![];
     let next = actual + 1;
     for (key, value) in changes {
-        if key.is_empty() || key == "team:homes" || key == "agents" || key.starts_with("agents.") {
+        if key.is_empty() || key == "shared:homes" || key == "agents" || key.starts_with("agents.")
+        {
             return Err(Error::Denied("reserved domain"));
         }
         if !current.damaged.contains(&key) && current.sections.get(&key) == value.as_ref() {
@@ -255,7 +256,7 @@ pub(super) fn write(db: &mut Connection, expected: u64, changes: Changes) -> Res
         if let Some(raw) = value {
             let parsed: Value = serde_json::from_str(&raw)?;
             if (key == "settings" && parsed.get("agents").is_some())
-                || parsed.get("team:homes").is_some()
+                || parsed.get("shared:homes").is_some()
             {
                 return Err(Error::Denied("reserved partition"));
             }
@@ -281,7 +282,7 @@ pub(super) fn write(db: &mut Connection, expected: u64, changes: Changes) -> Res
         if e.sqlite_error().is_some_and(|e| e.extended_code == 13) {
             return Err(e.into());
         }
-        return Err(Error::Denied("profile-state-write-indeterminate"));
+        return Err(Error::Denied("state-commit-uncertain"));
     }
     Ok(Dirty {
         revision: next,
@@ -290,15 +291,15 @@ pub(super) fn write(db: &mut Connection, expected: u64, changes: Changes) -> Res
 }
 fn parts(db: &Connection, key: &str, raw: &str, v: &Value) -> Result<()> {
     let depth = match key {
-        "workspaceSessionsByHostId" | "remoteLayoutSnapshots" => 3,
-        "workspaceSession" => 2,
-        "worktreeMeta"
-        | "worktreeMetaByIdentity"
-        | "worktreeIdentityAliases"
-        | "worktreeLineageById"
-        | "workspaceLineageByChildKey"
-        | "crossStoreLineageByChildKey"
-        | "automationRuns" => 1,
+        "ws_sessions_by_host" | "remote_stage_snapshots" => 3,
+        "ws_session" => 2,
+        "wt_records"
+        | "wt_records_by_identity"
+        | "wt_id_aliases"
+        | "wt_ancestry_by_id"
+        | "ws_lineage_by_child"
+        | "external_lineage_by_child"
+        | "job_runs" => 1,
         _ => return Ok(()),
     };
     fn emit(v: &Value, path: String, depth: usize, out: &mut Vec<(String, String)>) {

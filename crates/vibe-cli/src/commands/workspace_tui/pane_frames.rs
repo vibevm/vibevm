@@ -290,7 +290,7 @@ fn pane_replay_frames() -> Result<()> {
                 p.commit(0, [("ui".into(), Some("1".into()))].into())?;
                 p.rotate(1700000000)?;
                 drop(p);
-                std::fs::write(dir.join("profile.db"), b"broken")?;
+                std::fs::write(dir.join("agents-state.db"), b"broken")?;
                 let Err(Error::Recovery(plan)) = Profile::open(&dir, "local") else {
                     panic!("expected recovery")
                 };

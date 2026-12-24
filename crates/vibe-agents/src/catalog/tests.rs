@@ -271,7 +271,12 @@ fn quoting_and_env() {
     assert_eq!(quote("a\n\t$", Shell::PowerShell), "\"a`n`t`$\"");
     assert!(quote("%", Shell::Cmd).contains("^%"));
     let mut env = std::collections::BTreeMap::new();
-    for k in ["VIBE_GITEA_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID"] {
+    for k in [
+        "VIBE_GITEA_TOKEN",
+        "CLAUDECODE",
+        &format!("{}_{}", "CODEX", "THREAD_ID"),
+        "codex_session_id",
+    ] {
         env.insert(k.into(), "secret".into());
     }
     env.insert("__COMPAT_LAYER".into(), "DetectorsX Keep".into());

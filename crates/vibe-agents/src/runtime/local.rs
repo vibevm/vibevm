@@ -21,7 +21,7 @@ struct Discovery {
     token: String,
 }
 pub fn recovery(root: &Path) -> String {
-    if !root.join("profile.db").exists() && !root.join("profile.db.authority").exists() {
+    if !root.join("agents-state.db").exists() && !root.join("agents-state.authority").exists() {
         return "not initialized".into();
     }
     match Profile::read_only(root, "local") {

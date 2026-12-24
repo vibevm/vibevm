@@ -2,9 +2,9 @@
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 const MAPS: [&str; 3] = [
-    "acknowledgedAgentsByPaneKey",
-    "activityClearedAtByPaneKey",
-    "manuallyUnreadTurnsByPaneKey",
+    "acked_by_slot",
+    "cleared_at_by_slot",
+    "unread_turns_by_slot",
 ];
 pub struct Activity {
     epoch: String,
@@ -53,7 +53,7 @@ impl Activity {
                     };
                     updates.push((i, key, n));
                     if updates.len() > 1500 {
-                        return Err("too_many_marks");
+                        return Err("mark_limit_exceeded");
                     }
                 }
             }
@@ -113,16 +113,12 @@ impl Activity {
 #[test]
 fn catch_up() {
     let mut m = Activity::new().unwrap();
-    m.mark(
-        &json!({"acknowledgedAgentsByPaneKey":{"a":20}}),
-        &Default::default(),
-        10,
-    )
-    .unwrap();
+    m.mark(&json!({"acked_by_slot":{"a":20}}), &Default::default(), 10)
+        .unwrap();
     let full = m.marks("", 0);
     assert_eq!(full["marks"][MAPS[0]]["a"], 10);
     m.mark(
-        &json!({"acknowledgedAgentsByPaneKey":{"a":null}}),
+        &json!({"acked_by_slot":{"a":null}}),
         &Default::default(),
         10,
     )

@@ -76,7 +76,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::New(o) => new_cmd::run(o, ctx.is_json())?,
         Command::Ls => {
             let mut v = ls_cmd::run()?;
-            if let Ok(rows) = runtime::request("terminal.list", serde_json::json!({})) {
+            if let Ok(rows) = runtime::request("pty.roster", serde_json::json!({})) {
                 v["terminals"] = rows
             }
             v
@@ -86,7 +86,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::Launch(o) => runtime::launch(o)?,
         Command::Attach { id } => {
             use std::io::IsTerminal;
-            let v = runtime::request("terminal.attach", serde_json::json!({"id":id}))?;
+            let v = runtime::request("pty.attach", serde_json::json!({"id":id}))?;
             if !ctx.is_json() && std::io::stdout().is_terminal() {
                 return super::workspace_tui::attach_terminal(id);
             }

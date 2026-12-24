@@ -275,11 +275,15 @@ pub fn environment(
         .into_iter()
         .filter(|(k, _)| {
             let key = k.to_ascii_uppercase();
+            if key
+                .strip_prefix("CODEX_")
+                .is_some_and(|r| r.starts_with("THREAD") || r.starts_with("SESSION"))
+            {
+                return false;
+            }
             ![
                 "CLAUDECODE",
                 "CLAUDE_CODE_",
-                "CODEX_THREAD",
-                "CODEX_SESSION",
                 "VIBE_AGENT",
                 "VIBE_LAUNCH",
                 "VIBE_HOOK",
@@ -509,14 +513,14 @@ pub fn actions(
     profiles: Vec<(String, Agent, Request)>,
 ) -> Vec<Action> {
     let mut rows = vec![Action {
-        id: "tab.newAgent".into(),
+        id: "stage.spawn_agent".into(),
         agent: default,
         request: Request::default(),
         binding: cfg!(target_os = "macos").then_some("Mod+Alt+T"),
     }];
     for &agent in enabled {
         rows.push(Action {
-            id: format!("tab.newAgent.{}", agent.slug()),
+            id: format!("stage.spawn_agent.{}", agent.slug()),
             agent,
             request: Request::default(),
             binding: None,

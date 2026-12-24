@@ -43,7 +43,7 @@ impl Host {
         app: &mut WorkspaceApp,
     ) -> Result<Option<Self>> {
         let en = !matches!(app.lang, UiLang::Ru);
-        if !app.is_selector() && request("daemon.status", json!({})).is_err() {
+        if !app.is_selector() && request("service.health", json!({})).is_err() {
             match Profile::open(&root()?, "local") {
                 Ok(_) => (),
                 Err(Error::Recovery(plan)) => {
@@ -134,11 +134,11 @@ impl Host {
     }
     pub fn detach(&mut self) {
         for id in std::mem::take(&mut self.attached) {
-            let _ = request("terminal.detach", json!({"id":id,"client":self.client}));
+            let _ = request("pty.detach", json!({"id":id,"client":self.client}));
         }
     }
     pub fn summary(&self) {
-        if let Ok(rows) = request("terminal.list", json!({}))
+        if let Ok(rows) = request("pty.roster", json!({}))
             && let Some(list) = rows.as_array()
             && let Some(line) = plain_exit(
                 list.iter().filter(|v| v["kind"] == "agent").count(),
@@ -225,7 +225,7 @@ impl Host {
         let visible = app.active == Screen::Agents && !app.roster.inbox_active;
         let st = &mut app.roster.pult.stage;
         st.notices = self.prefs.messages();
-        let Ok(status) = request("daemon.status", json!({})) else {
+        let Ok(status) = request("service.health", json!({})) else {
             return false;
         };
         if status["declined"] == true {
@@ -253,8 +253,7 @@ impl Host {
         {
             st.notices.push(b.into());
         }
-        let Ok(Value::Array(rows)) =
-            request("terminal.list", json!({"roster":visible,"en":self.en}))
+        let Ok(Value::Array(rows)) = request("pty.roster", json!({"roster":visible,"en":self.en}))
         else {
             return false;
         };
@@ -278,7 +277,7 @@ impl Host {
                 let key = &id.key().id;
                 keep.insert(key.clone());
                 if let Ok(v) = request(
-                    "terminal.attach",
+                    "pty.attach",
                     json!({"id":key,"frame":true,"client":self.client,"light":app.theme.is_light()}),
                 ) && let Some(frame) = v["frame"].as_str()
                 {
@@ -309,7 +308,7 @@ impl Host {
             }
         }
         for id in self.attached.difference(&keep) {
-            let _ = request("terminal.detach", json!({"client":self.client,"id":id}));
+            let _ = request("pty.detach", json!({"client":self.client,"id":id}));
         }
         self.attached = keep;
         visible || st.paused.is_some()
@@ -337,7 +336,7 @@ impl Host {
         };
         match r {
             Request::Acknowledge(t) => {
-                request("terminal.acknowledge", json!({"id":checked(&t)?}))?;
+                request("pty.ack", json!({"id":checked(&t)?}))?;
             }
             Request::Attach(t) => {
                 checked(&t)?;
@@ -353,7 +352,7 @@ impl Host {
                 for chunk in chunks {
                     let text = String::from_utf8(chunk)?;
                     let result = request(
-                        "terminal.write",
+                        "pty.send",
                         json!({"client":self.client,"id":id,"cols":rect.width,"rows":rect.height,"text":text}),
                     )?;
                     ensure!(result["written"] == text.len(), "Incomplete terminal write");
@@ -362,7 +361,7 @@ impl Host {
             Request::TakeSize(t, rect) => {
                 let id = checked(&t)?;
                 request(
-                    "terminal.resize",
+                    "pty.geometry",
                     json!({"client":self.client,"id":id,"action":"take","cols":rect.width,"rows":rect.height}),
                 )?;
                 self.attached.insert(id);
@@ -372,13 +371,13 @@ impl Host {
                 let s = &st.sessions[&t.0];
                 let idle = s.shell && st.settings.guard && s.running.is_none();
                 request(
-                    "terminal.stop",
-                    json!({"ids":[id],"confirmed":true,"idleOnly":idle}),
+                    "pty.terminate",
+                    json!({"ids":[id],"confirmed":true,"only_when_idle":idle}),
                 )?;
                 self.refresh(app);
             }
             Request::Rename(t, name) => {
-                request("terminal.rename", json!({"id":checked(&t)?,"name":name}))?;
+                request("pty.title", json!({"id":checked(&t)?,"name":name}))?;
             }
             Request::Shell(t, slot) => {
                 ensure!(st.target(&t.0) == t, "Session changed");
@@ -394,7 +393,7 @@ impl Host {
                 };
                 ensure_running()?;
                 let v = request(
-                    "terminal.create",
+                    "pty.open",
                     json!({"provider":shell,"client":self.client,"cwd":cwd}),
                 )?;
                 ensure!(v["refused"] != true, "{}", v["message"]);
@@ -412,7 +411,7 @@ impl Host {
             Request::Quit(targets) => {
                 let ids: Vec<_> = targets.iter().map(checked).collect::<Result<_>>()?;
                 if !ids.is_empty() {
-                    request("terminal.stop", json!({"ids":ids,"confirmed":true}))?;
+                    request("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
                 }
                 self.quit = true;
             }
@@ -454,7 +453,7 @@ impl Host {
                             .is_some_and(|s| s.hosted && s.sleeping),
                     "Terminal unavailable"
                 );
-                request("terminal.wake", json!({"id":t.0.key().id}))?;
+                request("pty.wake", json!({"id":t.0.key().id}))?;
                 st.sessions.get_mut(&t.0).unwrap().sleeping = false;
                 st.place(t.0, st.layout.view.focus, true);
             }
@@ -467,7 +466,7 @@ impl Host {
                 );
                 let slot = st.layout.view.focus;
                 let row = request(
-                    "terminal.restart",
+                    "pty.restart",
                     json!({"id":t.0.key().id,"confirmed":true,"client":self.client}),
                 )?;
                 ensure!(row["id"].is_string(), "launch_failed");
@@ -481,7 +480,7 @@ impl Host {
                 anyhow::bail!("Verified resume locator unavailable")
             }
             Request::OpenImage(t, x, y) => {
-                request("terminal.image", json!({"id":checked(&t)?,"x":x,"y":y}))?;
+                request("pty.image", json!({"id":checked(&t)?,"x":x,"y":y}))?;
             }
             Request::Recovery(_) => anyhow::bail!("Profile already open"),
         }

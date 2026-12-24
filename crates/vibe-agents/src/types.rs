@@ -130,10 +130,12 @@ pub struct LeadStatus {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Details {
+    #[serde(rename = "exec_mode")]
     pub working_mode: Option<WorkingMode>,
     pub ask_kind: Option<AskKind>,
     pub outcome: Option<TurnOutcome>,
     pub failure: Option<serde_json::Value>,
+    #[serde(rename = "turn_boundary")]
     pub session_boundary: bool,
     pub prompt: Option<String>,
     pub tool_name: Option<String>,
@@ -142,6 +144,7 @@ pub struct Details {
     pub model: Option<String>,
     pub last_assistant_message: Option<String>,
     pub interactive_prompt: Option<String>,
+    #[serde(rename = "bg_commands")]
     pub background_commands: Vec<String>,
     pub children: Vec<ChildStatus>,
     pub tool_use_id: Option<ToolUseId>,

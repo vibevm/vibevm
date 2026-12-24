@@ -28,12 +28,11 @@ impl Saved {
         row
     }
     pub(super) fn read(&self, method: &str, p: &Value) -> Result<Value, Code> {
-        if !matches!(method, "terminal.attach" | "terminal.preview") {
+        if !matches!(method, "pty.attach" | "pty.snapshot") {
             return Err("sleeping");
         }
         let g = &self.grid;
-        let size = if method == "terminal.preview" && (!p["cols"].is_null() || !p["rows"].is_null())
-        {
+        let size = if method == "pty.snapshot" && (!p["cols"].is_null() || !p["rows"].is_null()) {
             dimensions(p)?
         } else {
             Size(g.cols as u16, g.rows.len() as u16)
@@ -50,7 +49,7 @@ impl Saved {
 }
 impl Bridge {
     pub(super) fn park(&mut self, id: &str, p: &Value) -> Result<Value, Code> {
-        let entry = self.live.get(id).ok_or("terminal_not_found")?;
+        let entry = self.live.get(id).ok_or("pty_missing")?;
         let provider = Tier1Agent::ALL
             .into_iter()
             .find(|a| entry.row["provider"] == a.slug())
@@ -68,7 +67,7 @@ impl Bridge {
                 .into(),
                 session_id: locator.into(),
                 owner_verified: true,
-                transcript_path: p["transcriptPath"].as_str().map(String::from),
+                transcript_path: p["history_file"].as_str().map(String::from),
                 ..Default::default()
             },
             false,
@@ -82,12 +81,12 @@ impl Bridge {
             idle: Default::default(),
             attached: entry.size.attached(),
             running_command: p["runningCommand"] == true,
-            pending_input: p["pendingInput"] == true,
+            pending_input: p["queued_input"] == true,
         };
         let mut sleep = Hibernate::default();
-        let screen = self.host.session(id).ok_or("terminal_not_found")?.screen();
+        let screen = self.host.session(id).ok_or("pty_missing")?.screen();
         let (grid, frame, line_count) = {
-            let t = screen.lock().map_err(|_| "runtime_unavailable")?;
+            let t = screen.lock().map_err(|_| "host_unreachable")?;
             (
                 t.grid().clone(),
                 t.frame(),
@@ -196,28 +195,27 @@ fn only_manual_wake() {
         )
     };
     let id = call(
-        "terminal.create",
+        "pty.open",
         "owner",
         json!({"provider":"codex","cwd":std::env::current_dir().unwrap()}),
     )["result"]["id"]
         .clone();
     for _ in 0..2 {
         assert!(
-            call("terminal.list", "owner", json!({"roster":true}))["result"][0]["badge"]
-                .is_string()
+            call("pty.roster", "owner", json!({"roster":true}))["result"][0]["badge"].is_string()
         );
     }
     assert_eq!(
-        call("terminal.acknowledge", "owner", json!({"id":id}))["result"]["acknowledged"],
+        call("pty.ack", "owner", json!({"id":id}))["result"]["acknowledged"],
         true
     );
-    assert!(call("terminal.list", "owner", json!({"roster":true}))["result"][0]["badge"].is_null());
+    assert!(call("pty.roster", "owner", json!({"roster":true}))["result"][0]["badge"].is_null());
     assert_eq!(
-        call("daemon.handover", "owner", json!({}))["result"]["accepted"],
+        call("service.handover", "owner", json!({}))["result"]["accepted"],
         false
     );
     assert_eq!(
-        call("daemon.status", "owner", json!({}))["result"]["declined"],
+        call("service.health", "owner", json!({}))["result"]["declined"],
         true
     );
     let p = json!({"id":id,"completed":true,"verifiedLocator":"exact"});
@@ -226,67 +224,55 @@ fn only_manual_wake() {
         "forbidden"
     );
     assert_eq!(call("terminal.park", "owner", p)["result"]["lineCount"], 2);
-    for method in ["terminal.attach", "terminal.preview"] {
+    for method in ["pty.attach", "pty.snapshot"] {
         let r = call(method, "owner", json!({"id":id}));
         assert_eq!(r["result"]["sleeping"], true);
         assert_eq!(r["result"]["history"], "old\nrow\nlast");
     }
     for token in ["other", "owner"] {
         for en in [true, false] {
-            let r = call(
-                "terminal.write",
-                token,
-                json!({"id":id,"text":"test","en":en}),
-            );
+            let r = call("pty.send", token, json!({"id":id,"text":"test","en":en}));
             assert_eq!(r["error"]["code"], "sleeping");
             assert_eq!(r["error"]["message"], if en { "sleeping" } else { "спит" });
         }
     }
     assert_eq!(
-        call("terminal.wake", "other", json!({"id":id}))["error"]["code"],
+        call("pty.wake", "other", json!({"id":id}))["error"]["code"],
         "forbidden"
     );
     assert_eq!(
-        call("terminal.list", "owner", json!({}))["result"][0]["state"],
+        call("pty.roster", "owner", json!({}))["result"][0]["state"],
         "sleeping"
     );
     assert_eq!(
-        call("terminal.wake", "owner", json!({"id":id}))["result"]["lineCount"],
+        call("pty.wake", "owner", json!({"id":id}))["result"]["lineCount"],
         2
     );
     assert_eq!(
-        call("terminal.attach", "owner", json!({"id":id}))["result"]["lineCount"],
+        call("pty.attach", "owner", json!({"id":id}))["result"]["lineCount"],
         3
     );
     let path = call(
-        "terminal.paste",
+        "pty.paste",
         "owner",
         json!({"id":id,"data":"iVBORw0KGgo=","last":true}),
     )["result"]["path"]
         .as_str()
         .unwrap()
         .to_owned();
-    call("terminal.detach", "owner", json!({"id":id,"client":"ui"}));
+    call("pty.detach", "owner", json!({"id":id,"client":"ui"}));
     assert!(Path::new(&path).exists());
     call(
-        "terminal.stop",
+        "pty.terminate",
         "owner",
         json!({"ids":[id],"confirmed":true}),
     );
     assert!(!Path::new(&path).exists());
-    let next = call(
-        "terminal.restart",
-        "owner",
-        json!({"id":id,"confirmed":true}),
-    )["result"]["id"]
-        .clone();
+    let next =
+        call("pty.restart", "owner", json!({"id":id,"confirmed":true}))["result"]["id"].clone();
     assert!(next.is_string() && id != next);
     assert!(
-        call(
-            "terminal.restart",
-            "owner",
-            json!({"id":next,"confirmed":true})
-        )["result"]["id"]
+        call("pty.restart", "owner", json!({"id":next,"confirmed":true}))["result"]["id"]
             .is_string()
     );
 }

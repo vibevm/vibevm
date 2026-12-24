@@ -45,7 +45,7 @@ pub fn hello<'a>(
     let role = msg["role"].as_str().ok_or("Invalid role")?;
     match role {
         "control" => (),
-        "stream" | "tool-relay" => {
+        "stream" | "helper-relay" => {
             if !known(id) {
                 return Err("Invalid client");
             }
@@ -55,7 +55,7 @@ pub fn hello<'a>(
     Ok((
         id,
         role,
-        role == "stream" && msg["streamFraming"] == "binary-v1",
+        role == "stream" && msg["frame_mode"] == "vibe-frames-v1",
     ))
 }
 const JSON: u8 = 0x11;
@@ -130,11 +130,11 @@ pub fn request(
     timeout: u64,
     grace: u64,
 ) -> io::Result<Value> {
-    if kind == "createOrAttach" {
+    if kind == "open_or_attach" {
         payload
             .as_object_mut()
             .ok_or(BAD)?
-            .insert("cancelAfterMs".into(), timeout.saturating_add(grace).into());
+            .insert("deadline_ms".into(), timeout.saturating_add(grace).into());
     }
     Ok(json!({"id":id,"type":kind,"payload":payload}))
 }
@@ -198,7 +198,7 @@ impl Queue {
 }
 #[test]
 fn paired() {
-    let mut b=br#"{"type":"hello","role":"stream","version":1,"token":"t","clientId":"c","streamFraming":"binary-v1"}
+    let mut b=br#"{"type":"hello","role":"stream","version":1,"token":"t","clientId":"c","frame_mode":"vibe-frames-v1"}
 "#.to_vec();
     let meta = json!({"type":"data"});
     frame(&mut b, &meta, Some("界")).unwrap();

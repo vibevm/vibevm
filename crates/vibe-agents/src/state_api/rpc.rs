@@ -94,14 +94,14 @@ impl Gates {
         let mut ready = self.0.lock().unwrap();
         loop {
             if cancel.load(Ordering::Acquire) {
-                return Err("runtime_unavailable");
+                return Err("host_unreachable");
             }
             if required.iter().all(|p| ready.contains(p)) {
                 return Ok(());
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err("runtime_unavailable");
+                return Err("host_unreachable");
             }
             ready = self
                 .1
@@ -179,14 +179,10 @@ impl Dispatcher {
                     .ok_or("bad_request")
             };
             let (src, rt) = (field("sourceId")?, field("runtimeId")?);
-            if src
-                != self
-                    .source_id
-                    .as_deref()
-                    .ok_or("runtime_source_unverifiable")?
+            if src != self.source_id.as_deref().ok_or("host_origin_unverified")?
                 || rt != self.runtime_id
             {
-                return Err("runtime_source_mismatch");
+                return Err("host_origin_mismatch");
             }
         }
         if m.streaming && !streaming {
@@ -198,16 +194,16 @@ impl Dispatcher {
             phases.push(Phase::Orchestration)
         }
         if match r.method.as_str() {
-            "agent.launch" => p["reuseTerminal"] != true,
-            "agentSession.ensure" => p["kind"] == "explicit",
-            "terminal.create" => {
+            "agents.spawn" => p["reuse_pty"] != true,
+            "managed_session.ensure" => p["kind"] == "explicit",
+            "pty.open" => {
                 [
                     "agent",
                     "agentId",
                     "launch",
                     "resume",
                     "fork",
-                    "launchAgent",
+                    "spawn_agent",
                     "resumeSessionId",
                     "forkSessionId",
                 ]
@@ -233,9 +229,9 @@ pub struct Version {
 impl Version {
     pub fn negotiate(self, server: Self) -> Result<(), Code> {
         if self.version < server.minimum {
-            Err("client-too-old")
+            Err("client-version-low")
         } else if server.version < self.minimum {
-            Err("server-too-old")
+            Err("server-version-low")
         } else {
             Ok(())
         }
@@ -264,7 +260,7 @@ pub fn reply(id: &str, runtime: &str, result: Result<Value, Code>, stream: bool)
             }
         }
         Err(code) => {
-            frame["error"] = json!({"code":code,"message":code,"retryable":matches!(code,"runtime_busy"|"runtime_unavailable"|"file_write_refused")});
+            frame["error"] = json!({"code":code,"message":code,"retryable":matches!(code,"host_overloaded"|"host_unreachable"|"write_denied")});
         }
     }
     frame
@@ -274,13 +270,13 @@ pub fn response(frame: &Value, id: &str, runtime: &str) -> Result<Option<Value>,
         return Ok(None);
     }
     if frame["id"] != id {
-        return Err("invalid_runtime_response");
+        return Err("malformed_host_reply");
     }
     if frame["_meta"]["runtimeId"]
         .as_str()
         .is_some_and(|s| s != runtime)
     {
-        return Err("runtime_unavailable");
+        return Err("host_unreachable");
     }
     match frame["ok"].as_bool() {
         Some(true) if frame["_meta"]["runtimeId"] == runtime && frame.get("result").is_some() => {
@@ -297,7 +293,7 @@ pub fn response(frame: &Value, id: &str, runtime: &str) -> Result<Option<Value>,
                 json!({"id":id,"ok":false,"_meta":{"runtimeId":runtime},"error":{"code":e["code"],"message":e["message"],"data":e["data"]}}),
             ))
         }
-        _ => Err("invalid_runtime_response"),
+        _ => Err("malformed_host_reply"),
     }
 }
 #[test]

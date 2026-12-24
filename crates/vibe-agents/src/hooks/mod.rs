@@ -16,12 +16,15 @@ pub const LIMIT: usize = 1_048_576;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
+    #[serde(rename = "slot_key")]
     pub pane_key: String,
     #[serde(default)]
     pub tab_id: String,
+    #[serde(rename = "run_token")]
     pub launch_token: String,
     pub provider: Tier1Agent,
     #[serde(default)]
+    #[serde(rename = "process_info")]
     pub agent_process: Option<Identity>,
     pub payload: serde_json::Value,
     #[serde(default)]

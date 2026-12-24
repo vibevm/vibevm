@@ -13,7 +13,7 @@ impl Framing {
         if bytes.len() > MAX {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "invalid_argument: requestSent=false effectsApplied=false",
+                "invalid_argument: requestSent=false mutations_committed=false",
             ));
         }
         if matches!(self, Self::Length) {
@@ -246,7 +246,7 @@ impl Limits {
             || a[2] + a[3] > 12
         {
             a[i] -= 1;
-            return Err("runtime_busy");
+            return Err("host_overloaded");
         }
         Ok(Permit(self, i))
     }

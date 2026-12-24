@@ -90,11 +90,17 @@ impl Workspace {
         refused
     }
     fn remove(&mut self, t: &str, l: &str, time: u64) -> Result<Pane> {
-        let tab = self.tabs.get_mut(t).ok_or(Error::Denied("not_held"))?;
+        let tab = self
+            .tabs
+            .get_mut(t)
+            .ok_or(Error::Denied("lease_not_owned"))?;
         if tab.pinned {
-            return Err(Error::Denied("terminal_tab_pinned"));
+            return Err(Error::Denied("pty_tab_locked"));
         }
-        let pane = tab.panes.remove(l).ok_or(Error::Denied("not_held"))?;
+        let pane = tab
+            .panes
+            .remove(l)
+            .ok_or(Error::Denied("lease_not_owned"))?;
         tab.order.retain(|v| v != l);
         if tab.panes.is_empty() {
             self.tabs.remove(t);
@@ -132,14 +138,14 @@ impl Topology {
     pub fn load(s: &Snapshot) -> Result<Self> {
         let mut hosts: Map<String, Map<String, Workspace>> = s
             .sections
-            .get("workspaceSessionsByHostId")
+            .get("ws_sessions_by_host")
             .map(|v| serde_json::from_str(v))
             .transpose()?
             .unwrap_or_default();
-        if hosts.contains_key("team:homes") {
+        if hosts.contains_key("shared:homes") {
             return Err(Error::Denied("reserved partition"));
         }
-        if let Some(local) = s.sections.get("workspaceSession") {
+        if let Some(local) = s.sections.get("ws_session") {
             hosts.insert("local".into(), serde_json::from_str(local)?);
         }
         Ok(Self {
@@ -176,23 +182,23 @@ impl Topology {
         for (id, m) in &self.hosts {
             if let Some(w) = m.get(workspace) {
                 if w.closed.contains(tab) {
-                    return Err(Error::Denied("tab_closed"));
+                    return Err(Error::Denied("tab_already_closed"));
                 }
                 if let Edit::Move { to, new_tab, .. } = op {
                     if to.is_empty() || to.contains(':') || to == tab {
                         return Err(Error::Denied("invalid_argument"));
                     }
                     if w.closed.contains(to) {
-                        return Err(Error::Denied("tab_closed"));
+                        return Err(Error::Denied("tab_already_closed"));
                     }
                     if new_tab && w.tabs.contains_key(to) {
-                        return Err(Error::Denied("target_tab_exists"));
+                        return Err(Error::Denied("destination_tab_occupied"));
                     }
                 }
                 for (t, row) in &w.tabs {
                     if row.panes.contains_key(leaf) {
                         if t != tab {
-                            return Err(Error::Denied("leaf_in_other_tab"));
+                            return Err(Error::Denied("slot_on_different_tab"));
                         }
                         owners.push(id.clone())
                     }
@@ -203,7 +209,7 @@ impl Topology {
             owners = vec![h]
         }
         if owners.is_empty() {
-            return Err(Error::Denied("not_held"));
+            return Err(Error::Denied("lease_not_owned"));
         }
         let mut status = "committed";
         let mut held = None;
@@ -241,7 +247,7 @@ impl Topology {
                     w.tabs
                         .get_mut(tab)
                         .and_then(|t| t.panes.get_mut(leaf))
-                        .ok_or(Error::Denied("not_held"))?
+                        .ok_or(Error::Denied("lease_not_owned"))?
                         .grid = Some((c, r))
                 }
                 Edit::Bind {
@@ -256,9 +262,9 @@ impl Topology {
                         .tabs
                         .get_mut(tab)
                         .and_then(|t| t.panes.get_mut(leaf))
-                        .ok_or(Error::Denied("not_held"))?;
+                        .ok_or(Error::Denied("lease_not_owned"))?;
                     if p.generation != expected {
-                        return Err(Error::Denied("pty_mismatch"));
+                        return Err(Error::Denied("pty_binding_mismatch"));
                     }
                     p.pty = Some(pty.into());
                     p.incarnation = Some(incarnation.into());
@@ -271,14 +277,14 @@ impl Topology {
                     ..
                 } => {
                     if keep_source && w.tabs[tab].panes.len() == 1 {
-                        return Err(Error::Denied("last_pane"));
+                        return Err(Error::Denied("sole_slot"));
                     }
                     let mut p = w.remove(tab, leaf, time)?;
                     if p.pty.as_deref() != pty {
-                        return Err(Error::Denied("pty_mismatch"));
+                        return Err(Error::Denied("pty_binding_mismatch"));
                     }
                     if held.as_ref().is_some_and(|v| v != &p.incarnation) {
-                        return Err(Error::Denied("pane_structure_changed"));
+                        return Err(Error::Denied("stage_layout_changed"));
                     }
                     held = Some(p.incarnation.clone());
                     p.generation = generation;
@@ -300,14 +306,11 @@ impl Topology {
         if let Some(local) = remote.remove("local")
             && self.hosts.get("local") != Some(&local)
         {
-            changes.insert(
-                "workspaceSession".into(),
-                Some(serde_json::to_string(&local)?),
-            );
+            changes.insert("ws_session".into(), Some(serde_json::to_string(&local)?));
         }
         if !remote.is_empty() {
             changes.insert(
-                "workspaceSessionsByHostId".into(),
+                "ws_sessions_by_host".into(),
                 Some(serde_json::to_string(&remote)?),
             );
         }

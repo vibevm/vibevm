@@ -137,7 +137,7 @@ fn claude() {
             .interactive_prompt
             .as_ref()
             .unwrap()
-            .contains("noAlways")
+            .contains("disallow_always")
     );
     f.check("PostToolUse", plugin, Done);
     assert!(!f.send("Notification", json!({})));
@@ -268,20 +268,20 @@ fn agy() {
         json!({"conversation_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","agent_state":"idle"}),
         Done,
     );
-    let cmd = json!({"stepIdx":1,"toolCall":{"id":"a","name":"run_command"}});
-    let ask = json!({"stepIdx":2,"toolCall":{"id":"b","name":"ask_question"}});
+    let cmd = json!({"step_index":1,"toolCall":{"id":"a","name":"run_command"}});
+    let ask = json!({"step_index":2,"toolCall":{"id":"b","name":"ask_question"}});
     f.check("PreToolUse", cmd.clone(), Working);
     f.check("PreToolUse", ask.clone(), Waiting);
     f.check("PostToolUse", cmd, Waiting);
     f.check("PostToolUse", ask, Working);
     f.check(
         "Stop",
-        json!({"terminationReason":"ERROR","fullyIdle":false}),
+        json!({"terminationReason":"ERROR","idle_complete":false}),
         Working,
     );
     f.check(
         "Stop",
-        json!({"terminationReason":"ERROR","fullyIdle":true,"error":"limit"}),
+        json!({"terminationReason":"ERROR","idle_complete":true,"error":"limit"}),
         Done,
     );
     assert_eq!(f.row().outcome, Some(TurnOutcome::Failure));

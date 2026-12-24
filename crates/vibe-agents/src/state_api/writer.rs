@@ -19,7 +19,7 @@ pub struct Writer {
 }
 use std::sync::atomic::Ordering::SeqCst;
 impl Writer {
-    pub fn start(mut profile: Profile) -> Self {
+    pub fn start(mut store: Profile) -> Self {
         let (tx, rx) = mpsc::channel();
         let (notify, status) = mpsc::channel();
         let active = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -45,17 +45,17 @@ impl Writer {
                         });
                         let result = (|| {
                             if halted {
-                                return Err(Error::Denied("profile-state-writer-closed"));
+                                return Err(Error::Denied("state-writer-stopped"));
                             }
                             if let Some(prior) = uncertain {
                                 let db = rusqlite::Connection::open_with_flags(
-                                    profile.dir.join("profile.db"),
+                                    store.dir.join("agents-state.db"),
                                     rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
                                         | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
                                 )?;
                                 db.execute_batch("pragma synchronous=FULL;pragma foreign_keys=ON;pragma checkpoint_fullfsync=ON;")?;
-                                profile.db = db;
-                                let actual = profile.snapshot()?.revision;
+                                store.db = db;
+                                let actual = store.snapshot()?.revision;
                                 if actual != prior {
                                     halted = true;
                                     let _ = notify.send("terminal-fault");
@@ -66,9 +66,8 @@ impl Writer {
                                 }
                                 uncertain = None;
                             }
-                            let r = profile.commit(expected, changes);
-                            if matches!(r, Err(Error::Denied("profile-state-write-indeterminate")))
-                            {
+                            let r = store.commit(expected, changes);
+                            if matches!(r, Err(Error::Denied("state-commit-uncertain"))) {
                                 uncertain = Some(expected)
                             }
                             r
@@ -80,7 +79,7 @@ impl Writer {
                     }
                     Ok(Command::Close(compact)) => {
                         if compact {
-                            profile.db.execute_batch(
+                            store.db.execute_batch(
                                 "pragma incremental_vacuum;pragma wal_checkpoint(TRUNCATE);",
                             )?
                         }
@@ -88,15 +87,12 @@ impl Writer {
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        profile.db.execute_batch("pragma shrink_memory")?
+                        store.db.execute_batch("pragma shrink_memory")?
                     }
                 }
-                if !halted
-                    && uncertain.is_none()
-                    && now() >= due
-                    && profile.snapshot()?.revision > 0
+                if !halted && uncertain.is_none() && now() >= due && store.snapshot()?.revision > 0
                 {
-                    due = profile.rotate(now()).unwrap_or_else(|_| now() + 60000);
+                    due = store.rotate(now()).unwrap_or_else(|_| now() + 60000);
                 }
             }
             Ok(())
@@ -110,22 +106,22 @@ impl Writer {
     }
     pub fn dispatch(&self, revision: u64, changes: Changes) -> Result<mpsc::Receiver<Result<u64>>> {
         if self.join.as_ref().is_none_or(|j| j.is_finished()) {
-            return Err(Error::Denied("profile-state-writer-closed"));
+            return Err(Error::Denied("state-writer-stopped"));
         }
         if self.active.swap(true, SeqCst) {
-            return Err(Error::Denied("profile-state-writer-busy"));
+            return Err(Error::Denied("state-writer-saturated"));
         }
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Command::Save(revision, changes, tx))
-            .map_err(|_| Error::Denied("profile-state-writer-closed"))?;
+            .map_err(|_| Error::Denied("state-writer-stopped"))?;
         Ok(rx)
     }
     pub fn drain(&mut self, compact: bool) -> Result<()> {
         if let Some(j) = self.join.take() {
             let _ = self.tx.send(Command::Close(compact));
             j.join()
-                .map_err(|_| Error::Denied("profile-state-writer-exit"))??
+                .map_err(|_| Error::Denied("state-writer-terminated"))??
         }
         Ok(())
     }

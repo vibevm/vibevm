@@ -235,14 +235,14 @@ impl Naming {
         }
         Outcome::Deferred
     }
-    /// The owner holds the checkout lock from rereading `current` through commit.
-    /// Include eligible companion refs in `current.refs`; move companions only after the anchor lands.
+    /// The owner holds the checkout lock from rereading `live` through commit.
+    /// Include eligible companion refs in `live.refs`; move companions only after the anchor lands.
     pub fn finish(
         &mut self,
         t: &Attempt,
         now: u64,
         enabled: bool,
-        current: &Checkout,
+        live: &Checkout,
         text: &str,
         prefix: &str,
         rename: impl FnOnce(&[&str]) -> Result<(), String>,
@@ -251,11 +251,11 @@ impl Naming {
             return Outcome::Stale;
         }
         if !enabled
-            || current.unavailable
-            || current.moving
-            || self.original != current.branch
-            || current.published
-            || self.original.is_none() && current.title != t.title
+            || live.unavailable
+            || live.moving
+            || self.original != live.branch
+            || live.published
+            || self.original.is_none() && live.title != t.title
         {
             return self.fail(t, now, Failure::Cancelled);
         }
@@ -265,7 +265,7 @@ impl Naming {
             return Outcome::Settled;
         }
         let occupied = |s: &str| {
-            current.refs.iter().any(|r| {
+            live.refs.iter().any(|r| {
                 let r = r.strip_prefix("refs/heads/").unwrap_or(r);
                 if cfg!(any(windows, target_os = "macos")) {
                     r.to_lowercase() == s.to_lowercase()
@@ -297,11 +297,11 @@ impl Naming {
                 }
             }
             self.title = if self.original.is_none()
-                || current.title.is_empty()
+                || live.title.is_empty()
                 || self
                     .original
                     .as_ref()
-                    .is_some_and(|s| s.rsplit('/').next() == Some(current.title.as_str()))
+                    .is_some_and(|s| s.rsplit('/').next() == Some(live.title.as_str()))
             {
                 let mut chars = suffix.chars();
                 format!(
@@ -310,7 +310,7 @@ impl Naming {
                     chars.as_str().replace('-', " ")
                 )
             } else {
-                current.title.clone()
+                live.title.clone()
             };
             self.dismiss();
             return Outcome::Renamed(name);

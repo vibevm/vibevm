@@ -45,13 +45,13 @@ impl Saved {
 pub(super) fn batch(ids: Vec<String>, restart: bool, en: bool) -> Result<String> {
     let mut notice = String::new();
     if !ids.is_empty() {
-        notice = request("terminal.stop", json!({"ids":ids,"confirmed":true,"en":en}))?["notice"]
+        notice = request("pty.terminate", json!({"ids":ids,"confirmed":true,"en":en}))?["notice"]
             .as_str()
             .unwrap_or_default()
             .into();
     }
     if restart {
-        request("daemon.stop", json!({}))?;
+        request("service.shutdown", json!({}))?;
         let file = root()?.join("runtime.json");
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while file.exists() {

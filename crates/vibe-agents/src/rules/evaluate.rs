@@ -55,7 +55,7 @@ impl Catalog {
     pub fn evaluate(&self, agent: Option<Tier1Agent>, v: &View<'_>) -> Option<Verdict> {
         let f = self
             .files
-            .get(agent.map_or("unknown-pane", Tier1Agent::slug))?;
+            .get(agent.map_or("missing-slot", Tier1Agent::slug))?;
         let tail = v.text.map(|s| s.to_lowercase());
         let region = |entry: &Entry| {
             if !v.clock && entry.without_clock.is_some() {

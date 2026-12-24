@@ -191,7 +191,7 @@ impl Catalog {
             return Ok(p);
         };
         if !self.model_input || creating && self.agent == OpenCode {
-            return Err("capability_unsupported");
+            return Err("unsupported_option");
         }
         if id.is_empty()
             || id.starts_with('-')

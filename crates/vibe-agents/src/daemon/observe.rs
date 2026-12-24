@@ -121,7 +121,7 @@ impl Cache {
         }
         let t = capture()?;
         if t.captured < after || t.rows.is_empty() {
-            return Err(io::Error::other("capture_before_request"));
+            return Err(io::Error::other("stale_process_snapshot"));
         }
         *slot = Some(t.clone());
         Ok(t)

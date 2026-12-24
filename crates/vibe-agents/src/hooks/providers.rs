@@ -121,7 +121,7 @@ fn lifecycle(
             SessionStart
         }
         (Agy, "PostInvocation" | "AskUserQuestion") => Update,
-        (Agy, "Stop") if v["fullyIdle"] == false => Update,
+        (Agy, "Stop") if v["idle_complete"] == false => Update,
         (Claude | Qwen | Codex | Agy, "Stop") | (Pi, "agent_end") => {
             if v["interrupted"] == true
                 || v["is_interrupt"] == true
@@ -149,7 +149,7 @@ pub(super) fn project(
     let old = &r.lead;
     let mut lead = old.clone();
     if p == Agy
-        && (text(v, &["parentConversationId", "rootConversationId"]).is_some()
+        && (text(v, &["parent_thread_id", "root_thread_id"]).is_some()
             || v["origin"] == "SYSTEM"
             || n == "PostToolUse" && r.outcome.is_some())
     {
@@ -246,7 +246,7 @@ pub(super) fn project(
     let id = text(v, &["tool_use_id", "toolCallId"])
         .or_else(|| text(call, &["id"]))
         .map(|s| ToolUseId(line(s, 512)));
-    let step = v["stepIdx"].as_u64().unwrap_or_default();
+    let step = v["step_index"].as_u64().unwrap_or_default();
     let plugin = id
         .as_ref()
         .is_some_and(|i| i.0.starts_with("toolu_plugin_"));
@@ -340,7 +340,7 @@ pub(super) fn project(
                     | "ask_user"
                     | "ask_question"
                     | "request_user_input"
-                    | "ask_user_question"
+                    | "user_prompt_tool"
             ) || n == "Elicitation");
     let permission = !post
         && (n == "PermissionRequest" && v["auto_reviewer"] != true

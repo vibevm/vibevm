@@ -160,9 +160,9 @@ pub(super) fn form_body(e: &Envelope, env: &Environment) -> Option<Vec<u8>> {
         }
         Some(())
     };
-    add("paneKey", &e.pane_key)?;
+    add("slot_key", &e.pane_key)?;
     add("tabId", &e.tab_id)?;
-    add("launchToken", &e.launch_token)?;
+    add("run_token", &e.launch_token)?;
     for (field, key) in [
         ("worktreeId", "VIBE_WORKTREE_ID"),
         ("env", "VIBE_ENV"),
@@ -175,7 +175,7 @@ pub(super) fn form_body(e: &Envelope, env: &Environment) -> Option<Vec<u8>> {
     }
     add("payload", &e.payload.to_string())?;
     if let Some(process) = &e.agent_process {
-        add("agentProcess", &serde_json::to_string(process).ok()?)?
+        add("process_info", &serde_json::to_string(process).ok()?)?
     }
     Some(bytes)
 }

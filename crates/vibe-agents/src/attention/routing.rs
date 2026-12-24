@@ -136,7 +136,7 @@ pub fn plain_text(input: &str, bot: bool, fallback: &str) -> String {
         .replace(['*', '`', '~'], "");
     let text = clean
         .split_whitespace()
-        .filter(|s| !bot || *s != "NO_REPLY")
+        .filter(|s| !bot || *s != "VIBE_SILENT")
         .map(|s| s.trim_matches(['#', '>', '_']))
         .filter(|s| !s.is_empty() && !s.chars().all(|c| c == '-'))
         .collect::<Vec<_>>()
@@ -227,7 +227,7 @@ impl Router {
             Some(Rejection::AlreadyRead)
         } else if c.muted {
             Some(Rejection::Muted)
-        } else if c.bot && message.trim() == "NO_REPLY" {
+        } else if c.bot && message.trim() == "VIBE_SILENT" {
             Some(Rejection::Quiet)
         } else if self.recent.iter().any(|(t, s, at)| {
             t.agent_id == target.agent_id

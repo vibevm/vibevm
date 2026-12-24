@@ -53,7 +53,7 @@ impl Recovery {
         }
         rows.extend(["Открыть только для чтения".into(), "Выйти".into()]);
         rows.push(if p.damaged.is_empty() {
-            "Повреждён файл: profile.db".into()
+            "Повреждён файл: agents-state.db".into()
         } else {
             format!("Повреждены разделы: {}", p.damaged.join(", "))
         });
@@ -137,13 +137,13 @@ fn database_recovery_actions() {
         .unwrap();
     p.rotate(1700000000).unwrap();
     drop(p);
-    std::fs::write(dir.join("profile.db"), b"broken").unwrap();
+    std::fs::write(dir.join("agents-state.db"), b"broken").unwrap();
     let Err(Error::Recovery(plan)) = Profile::open(&dir, "local") else {
         panic!()
     };
     let mut r = Recovery::new(plan);
     let rows = r.localized(false).join(" ");
-    assert!(rows.contains("profile.db") && rows.contains("vibe agents recover --backup"));
+    assert!(rows.contains("agents-state.db") && rows.contains("vibe agents recover --backup"));
     assert!(
         !rows.contains("Repair sections")
             && !rows.contains("1700000000")

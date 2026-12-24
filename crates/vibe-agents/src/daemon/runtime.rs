@@ -21,7 +21,7 @@ fn dispatch(d: &mut Daemon, m: &Value, spawn: &Factory) -> io::Result<Value> {
     let p = &m["payload"];
     let kind = m["type"].as_str().ok_or(BAD)?;
     match kind {
-        "resumeAutomaticWork" => return Ok(json!({"cleared":d.admission.resume()})),
+        "auto_resume_enabled" => return Ok(json!({"cleared":d.admission.resume()})),
         "limits" => {
             let l = d.admission.limit;
             return Ok(
@@ -46,17 +46,17 @@ fn dispatch(d: &mut Daemon, m: &Value, spawn: &Factory) -> io::Result<Value> {
             .map(|n| n as u16)
             .ok_or(BAD)
     };
-    if kind == "createOrAttach" {
+    if kind == "open_or_attach" {
         let c = dimension("cols")?;
         let r = dimension("rows")?;
         let intent = match p["intent"].as_str() {
             None | Some("interactive") => Intent::Interactive,
-            Some("user-resume") => Intent::UserResume,
-            Some("automatic-restore") => Intent::AutomaticRestore,
+            Some("manual-reopen") => Intent::UserResume,
+            Some("auto-reopen") => Intent::AutomaticRestore,
             Some("automation") => Intent::Automation,
             _ => return Err(BAD.into()),
         };
-        if p["cancelAfterMs"] == 0 {
+        if p["deadline_ms"] == 0 {
             return Err(io::ErrorKind::TimedOut.into());
         }
         return match d.attach_or_spawn(id, intent, true, || spawn(id, c, r)) {

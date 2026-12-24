@@ -73,7 +73,7 @@ fn transitions(s: &mut StatusEngine) -> Vec<Transition> {
 #[test]
 fn bounded_schema() {
     assert!(LeadStatus::parse_json(br#"{"state":"errored"}"#).is_none());
-    let l=LeadStatus::parse_json(br#"{"state":"working","workingMode":"monitoring","interrupted":true,"sessionBoundary":true,"prompt":"  fix\r\nbug  ","backgroundCommands":["a","b","c","d","e"]}"#).unwrap();
+    let l=LeadStatus::parse_json(br#"{"state":"working","exec_mode":"monitoring","interrupted":true,"turn_boundary":true,"prompt":"  fix\r\nbug  ","bg_commands":["a","b","c","d","e"]}"#).unwrap();
     assert_eq!(l.details.prompt.as_deref(), Some("fix bug"));
     assert_eq!(l.details.background_commands.len(), 4);
     assert!(!l.details.session_boundary);

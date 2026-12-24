@@ -124,7 +124,7 @@ pub(super) fn interactive(input: &Value, d: &Details, no_always: bool) -> String
         json!({"questions":questions,"summary":d.tool_input})
     };
     if no_always {
-        obj["noAlways"] = json!(true)
+        obj["disallow_always"] = json!(true)
     }
     let s = obj.to_string();
     if s.encode_utf16().count() > 16000 {

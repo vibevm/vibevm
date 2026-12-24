@@ -53,7 +53,7 @@ pub fn request(method: &str, p: Value) -> Result<Value> {
 }
 fn health(socket: Option<&Path>) -> Result<Value> {
     let dir = root()?;
-    match local::call(&dir, socket, "daemon.status", json!({})) {
+    match local::call(&dir, socket, "service.health", json!({})) {
         Ok(v) => Ok(v),
         Err(e) => Ok(
             json!({"running":false,"reason":e.to_string(),"count":0,"ceiling":Limit::environment()?.count,"recovery":local::recovery(&dir)}),
@@ -71,9 +71,9 @@ pub fn daemon(o: Daemon) -> Result<Value> {
             &dir,
             socket,
             if o.stop {
-                "daemon.stop"
+                "service.shutdown"
             } else {
-                "daemon.handover"
+                "service.handover"
             },
             json!({}),
         )?);
@@ -83,7 +83,7 @@ pub fn daemon(o: Daemon) -> Result<Value> {
 }
 pub(crate) fn ensure_running() -> Result<()> {
     let dir = root()?;
-    match local::call(&dir, None, "daemon.status", json!({})) {
+    match local::call(&dir, None, "service.health", json!({})) {
         Ok(_) => return Ok(()),
         Err(e)
             if matches!(
@@ -113,7 +113,7 @@ pub(crate) fn ensure_running() -> Result<()> {
     let mut child = cmd.spawn()?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if local::call(&dir, None, "daemon.status", json!({})).is_ok() {
+        if local::call(&dir, None, "service.health", json!({})).is_ok() {
             return Ok(());
         }
         if Instant::now() >= deadline {
@@ -128,14 +128,14 @@ pub fn launch(o: Launch) -> Result<Value> {
     ensure!(cwd.is_dir(), "not a directory");
     ensure_running()?;
     let v = request(
-        "terminal.create",
+        "pty.open",
         json!({"cwd":cwd,"provider":o.provider_or_shell,"name":o.name,"automated":o.automated}),
     )?;
     ensure!(v["refused"] != true, "{}", v["message"]);
     Ok(v)
 }
 pub fn stop(o: Stop) -> Result<Value> {
-    let rows = request("terminal.list", json!({}))?;
+    let rows = request("pty.roster", json!({}))?;
     let ids: Vec<_> = rows
         .as_array()
         .context("missing roster")?
@@ -143,7 +143,7 @@ pub fn stop(o: Stop) -> Result<Value> {
         .filter_map(|row| row["id"].as_str())
         .filter(|id| o.all || Some(*id) == o.id.as_deref())
         .collect();
-    ensure!(o.all || !ids.is_empty(), "terminal_not_found");
+    ensure!(o.all || !ids.is_empty(), "pty_missing");
     if !o.yes && !ids.is_empty() {
         ensure!(
             io::stdin().is_terminal(),
@@ -157,7 +157,7 @@ pub fn stop(o: Stop) -> Result<Value> {
             return Ok(json!({"cancelled":true}));
         }
     }
-    request("terminal.stop", json!({"ids":ids,"confirmed":true}))
+    request("pty.terminate", json!({"ids":ids,"confirmed":true}))
 }
 pub fn doctor() -> Result<Value> {
     let global = vibe_core::settings::settings_dir().context("missing settings directory")?;
@@ -226,7 +226,7 @@ pub fn recover(o: Recover) -> Result<Value> {
     };
     let dir = root()?;
     ensure!(
-        dir.join("profile.db").exists() || dir.join("profile.db.authority").exists(),
+        dir.join("agents-state.db").exists() || dir.join("agents-state.authority").exists(),
         "No profile to recover"
     );
     let plan = match Profile::open(&dir, &o.profile_id) {

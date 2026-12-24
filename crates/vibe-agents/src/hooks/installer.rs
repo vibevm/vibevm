@@ -330,11 +330,11 @@ impl ConsentPlan {
                 failure_kind: None,
             };
             if !t.detected {
-                status.skip_reason = Some("cli_not_found")
+                status.skip_reason = Some("binary_missing")
             } else if !t.selected {
-                status.skip_reason = Some("agent_disabled")
+                status.skip_reason = Some("provider_disabled")
             } else if only.is_some_and(|o| !o.contains(&t.provider)) {
-                status.skip_reason = Some("not_consented")
+                status.skip_reason = Some("consent_missing")
             } else {
                 let res = match &guard {
                     Some(Err(e)) => Err(io::Error::from(e.kind())),
