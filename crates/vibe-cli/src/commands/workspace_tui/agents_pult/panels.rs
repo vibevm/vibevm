@@ -3,6 +3,8 @@ use super::super::agents_stage::{Request, layout::Preset, menu::Item};
 use super::*;
 pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
     let st = &mut s.stage;
+    st.layout.toggle = Rect::default();
+    st.layout.dividers.clear();
     st.ru = matches!(p.lang, UiLang::Ru);
     st.sync(rows);
     st.layout.area = Rect::new(
@@ -31,12 +33,25 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     if st.activated || !st.layout.view.slots.is_empty() {
         let label = match st.layout.view.preset {
             Preset::Focus => p.tr("Focus", "Фокус"),
-            Preset::Pair(_) => p.tr("Pair · beside / stacked", "Пара · рядом / стопкой"),
+            Preset::Pair(axis) => {
+                if axis.map_or(r.width >= 160, |a| {
+                    a == super::super::agents_stage::layout::Axis::Across
+                }) {
+                    p.tr("Pair · [side] / stack", "Пара · [рядом] / стопкой")
+                } else {
+                    p.tr("Pair · side / [stack]", "Пара · рядом / [стопкой]")
+                }
+            }
             Preset::Main(_) => p.tr("Main", "Главный"),
             Preset::Grid(_) => p.tr("Grid", "Сетка"),
             Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
         };
-        let header = if st.agent {
+        let header = if st.layout.zoomed() {
+            format!(
+                "{} · {label}",
+                p.tr("Zoomed · Z — restore", "Развёрнуто · Z — вернуть")
+            )
+        } else if st.agent {
             format!(
                 "{label} · {}",
                 p.tr("Agent · Ctrl+] — to Pult", "Агент · Ctrl+] — к пульту")
@@ -49,7 +64,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         };
         p.line(r, 0, header, iris);
         let previous = std::mem::take(&mut st.sizes);
-        for (slot, mut cell) in st.layout.geometry() {
+        for (slot, mut cell) in st.layout.render_cells() {
             if cell.right() < st.layout.area.right() && cell.width > 0 {
                 cell.width -= 1;
                 for y in cell.y..cell.bottom() {
@@ -146,7 +161,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     } else {
         stage::draw(s, p, r, rows)
     }
-    let st = &s.stage;
+    let st = &mut s.stage;
     let mut status = st.status_line();
     if st.activated && st.dialog.is_none() {
         let switch = p.tr("Pult | Agent", "Пульт | Агент");
@@ -178,6 +193,10 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             lines.push(p.tr("Ctrl+] — to Pult", "Ctrl+] — к пульту").into());
         }
         let y = all.height.saturating_sub(lines.len() as u16);
+        let toggle = p.tr("Pult | Agent", "Пульт | Агент");
+        if lines[0].starts_with(toggle) {
+            st.layout.toggle = Rect::new(all.x, all.y + y, toggle.chars().count() as u16, 1);
+        }
         p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
         for (i, line) in lines.iter().enumerate() {
             p.line(all, y as usize + i, line, iris);

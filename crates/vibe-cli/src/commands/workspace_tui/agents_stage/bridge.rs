@@ -50,6 +50,7 @@ impl WorkspaceApp {
         let stage = &mut p.stage;
         stage.ru = matches!(self.lang, super::super::UiLang::Ru);
         stage.sync(&self.roster.snapshot.rows);
+        let opening = stage.dialog.is_none();
         let handled = match event {
             Event::Key(k) => stage.key(*k, self.user_keymap.effective_keymap(), selected),
             Event::Mouse(m) => stage.mouse(*m),
@@ -65,6 +66,14 @@ impl WorkspaceApp {
             }
             _ => false,
         };
+        if opening
+            && let Some(d) = &mut stage.dialog
+            && d.rows
+                .iter()
+                .any(|(_, i)| matches!(i, Item::Action("pane.copy.clean")))
+        {
+            d.shortcuts(self.user_keymap.effective_keymap());
+        }
         if !handled {
             return None;
         }

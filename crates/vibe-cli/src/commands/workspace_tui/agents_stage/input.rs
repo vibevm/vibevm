@@ -115,20 +115,12 @@ impl Stage {
             return true;
         }
         if let Some(name) = name {
-            self.action(name, selected);
-            return true;
-        }
-        match (k.code, k.modifiers) {
-            (K::Enter, M::NONE | M::ALT) if self.layout.rail => {
-                let Some(i) = selected else { return false };
-                self.place(i, self.layout.view.focus, k.modifiers == M::ALT)
-            }
-            (K::Enter, M::NONE) => self.enter(),
-            (K::Esc, M::NONE) if self.layout.zoomed() => self.layout.zoom(true),
-            (K::F(10), M::SHIFT) if !self.layout.rail => self.action("pane.menu", None),
-            (K::F(10), M::SHIFT) if self.layout.rail && selected.is_some() => {
+            if name == "pane.menu" && self.layout.rail {
+                let Some(id) = selected else {
+                    return false;
+                };
                 let mut d = Dialog::new(if self.ru { "Состав" } else { "Roster" });
-                let id = selected.unwrap();
+
                 for (name, en, ru) in [
                     ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
                     ("agents.stop", "Stop…", "Остановить…"),
@@ -139,8 +131,19 @@ impl Stage {
                     )
                 }
                 self.dialog = Some(d)
+            } else {
+                self.action(name, selected);
             }
-            (K::Char('v'), M::NONE) => self.action("stage.layout.choose", None),
+
+            return true;
+        }
+        match (k.code, k.modifiers) {
+            (K::Enter, M::NONE | M::ALT) if self.layout.rail => {
+                let Some(i) = selected else { return false };
+                self.place(i, self.layout.view.focus, k.modifiers == M::ALT)
+            }
+            (K::Enter, M::NONE) => self.enter(),
+            (K::Esc, M::NONE) if self.layout.zoomed() => self.layout.zoom(true),
             (K::Left | K::Right | K::Up | K::Down, M::NONE) if !self.layout.rail => self.action(
                 match k.code {
                     K::Left => "stage.focus.left",
@@ -157,6 +160,21 @@ impl Stage {
     pub fn mouse(&mut self, m: MouseEvent) -> bool {
         if self.dialog.is_some() || self.page.is_some() || self.recovery.is_some() {
             return true;
+        }
+        let (x, y) = (m.column, m.row);
+        match m.kind {
+            Mouse::Down(B::Left) if self.layout.toggle.contains((x, y).into()) => {
+                if self.agent {
+                    self.agent = false;
+                } else {
+                    self.enter();
+                }
+                return true;
+            }
+            Mouse::Down(B::Left) if !self.agent && self.layout.grab(x, y) => return true,
+            Mouse::Drag(B::Left) if self.layout.drag(x, y) => return true,
+            Mouse::Up(B::Left) if self.layout.release() => return true,
+            _ => (),
         }
         let Some((slot, r)) = self
             .layout

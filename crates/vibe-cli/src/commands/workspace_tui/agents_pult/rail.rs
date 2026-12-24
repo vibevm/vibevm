@@ -160,7 +160,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     WaitingForYou => p.glyph("!", "◆"),
                     ReadyForReview => p.glyph("+", "✓"),
                     Working if r.attention_state == AttentionState::Unknown => "?",
-                    Working => p.glyph(">", "⠹"),
+                    Working => p.glyph(["*", "+", "o", "x"][(s.now_ms / 250) as usize % 4], "⠹"),
                     Finished => "-",
                 };
                 let d = &r.lead.details;
@@ -184,7 +184,11 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     text.push(' ');
                     text.push_str(suffix);
                 }
-                text = format!("{glyph}{mark} {text} {}:{:02}", secs / 60, secs % 60);
+                text = if failed && !wide {
+                    format!("{glyph}{mark} {text}")
+                } else {
+                    format!("{glyph}{mark} {text} {}:{:02}", secs / 60, secs % 60)
+                };
                 if s.stage.sessions.get(m).is_some_and(|s| s.new) {
                     text.push_str(p.tr(" new", " новый"));
                     detail = p.tr("started outside vibevm", "запущен вне vibevm").into();
@@ -354,8 +358,8 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
     let foot = if s.view == View::All {
         p.tr(
             "* Pin  s Sets  f Finished",
-            if a.width >= 35 {
-                "* Закрепить  s Подборки  f Заверш."
+            if a.width >= 34 {
+                "* Закрепить s Подборки f Заверш."
             } else {
                 "* Закрепить  s Подборки"
             },

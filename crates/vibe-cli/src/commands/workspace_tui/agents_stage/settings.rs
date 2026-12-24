@@ -119,9 +119,24 @@ impl Page {
         let a = &s.appearance;
         let mut rows = match self.tab {
             0 => vec![
-                format!("Оболочка: {}", s.shell),
+                if matches!(s.shell.as_str(), "" | "default") {
+                    format!(
+                        "Оболочка: по умолчанию ({})",
+                        if cfg!(windows) { "cmd" } else { "sh" }
+                    )
+                } else {
+                    format!("Оболочка: {}", s.shell)
+                },
                 format!("Прокрутка: {} · 5k / 10k / 25k / 50k / своё", s.scrollback),
-                format!("Скорость прокрутки: {}", s.speed),
+                format!(
+                    "Скорость прокрутки: {} ({})",
+                    match s.speed {
+                        1 => "медленная",
+                        3 => "обычная",
+                        _ => "быстрая",
+                    },
+                    s.speed
+                ),
                 format!(
                     "Курсор по умолчанию: {}",
                     match a.cursor {
@@ -138,7 +153,9 @@ impl Page {
                 ),
                 format!("Копировать при выделении: {}", on(s.copy_on_select)),
                 format!("Убирать общий отступ: {}", on(s.trim)),
-                format!("ПКМ вставляет: {}", on(s.right)),
+                format!("Правая кнопка вставляет: {}", on(s.right)),
+                #[cfg(target_os = "linux")]
+                format!("Средняя кнопка вставляет: {}", on(s.middle)),
                 format!("Фокус за мышью: {}", on(s.follow)),
                 format!(
                     "Открывать ссылки: {}",
@@ -152,8 +169,6 @@ impl Page {
                     "Спрашивать перед остановкой оболочки с работающей командой: {}",
                     on(s.guard)
                 ),
-                #[cfg(target_os = "linux")]
-                format!("СКМ вставляет: {}", on(s.middle)),
                 #[cfg(windows)]
                 format!("Оболочка Windows: {}", s.windows),
                 #[cfg(windows)]
@@ -214,14 +229,12 @@ impl Page {
                 "Copy on select",
                 "Trim common gutter",
                 "Right click pastes",
+                #[cfg(target_os = "linux")]
+                "Middle click pastes",
                 "Focus follows mouse",
                 "Open links",
                 "Confirm before stopping a busy shell",
-                if cfg!(windows) {
-                    "Windows shell"
-                } else {
-                    "Middle click pastes"
-                },
+                "Windows shell",
                 "PowerShell version",
             ],
             1 => &["Hibernate completed agents", "", "Resume supported by"],
@@ -243,6 +256,23 @@ impl Page {
                     return r.replace("Оболочка · закреплено", "Shell · pinned");
                 }
                 let val = r.split_once(": ").map_or("", |(_, v)| v);
+                if self.tab == 0 && i == 0 && matches!(s.shell.as_str(), "" | "default") {
+                    return format!(
+                        "Shell: default ({})",
+                        if cfg!(windows) { "cmd" } else { "sh" }
+                    );
+                }
+                if self.tab == 0 && i == 2 {
+                    return format!(
+                        "Scroll speed: {} ({})",
+                        match s.speed {
+                            1 => "slow",
+                            3 => "normal",
+                            _ => "fast",
+                        },
+                        s.speed
+                    );
+                }
                 let translated = match val {
                     "да" => "yes",
                     "нет" => "no",
@@ -332,10 +362,12 @@ impl Page {
                 (0, 7) => s.copy_on_select = !s.copy_on_select,
                 (0, 8) => s.trim = !s.trim,
                 (0, 9) => s.right = !s.right,
-                (0, 10) => s.follow = !s.follow,
-                (0, 11) => s.plain_links = !s.plain_links,
-                (0, 12) => s.guard = !s.guard,
-                (0, 13) if cfg!(target_os = "linux") => s.middle = !s.middle,
+                (0, 10) if cfg!(target_os = "linux") => s.middle = !s.middle,
+                (0, i) if i == 10 + usize::from(cfg!(target_os = "linux")) => s.follow = !s.follow,
+                (0, i) if i == 11 + usize::from(cfg!(target_os = "linux")) => {
+                    s.plain_links = !s.plain_links
+                }
+                (0, i) if i == 12 + usize::from(cfg!(target_os = "linux")) => s.guard = !s.guard,
                 (0, 13) => self.edit = Some(s.windows.clone()),
                 (0, 14) => self.edit = Some(s.powershell.clone()),
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),

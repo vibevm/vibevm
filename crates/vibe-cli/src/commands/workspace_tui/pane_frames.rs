@@ -132,7 +132,9 @@ fn pane_replay_frames() -> Result<()> {
                 let shell = st.sessions.get_mut(&ids[0]).unwrap();
                 shell.shell = true;
                 shell.provider = None;
-                st.dialog = Some(Dialog::pane(shell, ru));
+                let mut menu = Dialog::pane(shell, ru);
+                menu.shortcuts(a.user_keymap.effective_keymap());
+                st.dialog = Some(menu);
                 shell.shell = false;
                 save("pane-menu-and-paste-hints-menu", &mut a)?;
                 let st = &mut a.roster.pult.stage;

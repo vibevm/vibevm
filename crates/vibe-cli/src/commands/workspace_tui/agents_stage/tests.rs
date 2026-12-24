@@ -298,3 +298,36 @@ fn legacy_exit_tracks_binding() {
         assert_eq!(s.agent, ch != 'e');
     }
 }
+
+#[test]
+fn divider_drag_and_toggle() {
+    use ratatui_crossterm::crossterm::event::{MouseButton::Left, MouseEvent, MouseEventKind::*};
+    let (mut s, a, _) = stage();
+    s.place(a, 1, false);
+    let mouse = |kind, column, row| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: M::NONE,
+    };
+    for axis in [layout::Axis::Across, layout::Axis::Down] {
+        assert!(s.layout.preset(Preset::Pair(Some(axis))));
+        let before = s.layout.render_cells();
+        let hit = s.layout.dividers[0].rect;
+        assert!(!s.layout.grab(0, 0));
+        assert!(s.mouse(mouse(Down(Left), hit.x, hit.y)));
+        for i in 1..4 {
+            assert!(s.mouse(mouse(Drag(Left), hit.x + i, hit.y + i)));
+        }
+        assert_ne!(before, s.layout.render_cells());
+        assert_eq!(s.layout.view.preset, Preset::Custom);
+        assert!(s.mouse(mouse(Up(Left), hit.x + 3, hit.y + 3)));
+        s.layout.history(false);
+        assert_eq!(before, s.layout.render_cells());
+    }
+    s.layout.toggle = Rect::new(0, 33, 12, 1);
+    for expected in [true, false] {
+        assert!(s.mouse(mouse(Down(Left), 4, 33)));
+        assert_eq!(s.agent, expected);
+    }
+}

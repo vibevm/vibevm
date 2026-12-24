@@ -120,8 +120,27 @@ impl Dialog {
         }
         d
     }
+    pub fn shortcuts(&mut self, km: &vibe_actions::Keymap) {
+        for (label, item) in &mut self.rows {
+            if let Item::Action(id) = item
+                && let Some(b) = km
+                    .bindings()
+                    .iter()
+                    .find(|b| b.addr.group() == "vibe.agents" && b.addr.name() == *id)
+            {
+                let key = vibe_actions::format_chord(&b.chord);
+                label.push_str("  ");
+                label.push_str(&if key.len() == 1 {
+                    key.to_ascii_uppercase()
+                } else {
+                    key
+                });
+            }
+        }
+    }
     pub fn pane(s: &Session, ru: bool) -> Self {
-        let mut d = Self::new(if ru { "Панель" } else { "Pane" });
+        let name = if ru { "Панель" } else { "Pane" };
+        let mut d = Self::new(&format!("{name} · {}", s.title));
         for (id, en, label) in [
             ("pane.copy.clean", "Copy", "Копировать"),
             (
@@ -142,7 +161,7 @@ impl Dialog {
             ("slot", "Copy pane ID", "Копировать ID панели"),
             ("pane.clear", "Clear screen", "Очистить экран"),
             ("reset", "Reset terminal", "Сбросить терминал"),
-            ("agents.interrupt", "F8 Interrupt", "F8 Прервать"),
+            ("agents.interrupt", "Interrupt", "Прервать"),
             ("agents.stop", "Stop…", "Остановить…"),
         ] {
             if id == "quick" && !s.shell

@@ -137,7 +137,13 @@ impl Tree {
         }
         true
     }
-    fn draw(&self, r: Rect, out: &mut Vec<(SlotId, Rect)>) {
+    fn draw(
+        &self,
+        r: Rect,
+        out: &mut Vec<(SlotId, Rect)>,
+        hits: &mut Vec<DividerHit>,
+        path: &mut Vec<bool>,
+    ) {
         match self {
             Leaf(i) => out.push((*i, r)),
             Split { dir, ratio, a, b } => {
@@ -155,8 +161,24 @@ impl Tree {
                     y.y += n;
                     y.height -= n
                 }
-                a.draw(x, out);
-                b.draw(y, out)
+                hits.push(DividerHit {
+                    axis: *dir,
+                    rect: if across {
+                        Rect::new(y.x - 1, r.y, 1, r.height)
+                    } else {
+                        Rect::new(r.x, y.y - 1, r.width, 1)
+                    },
+                    split_path: path.clone(),
+                    parent: r,
+                    lo: min(a),
+                    hi: len - min(b),
+                });
+                path.push(false);
+                a.draw(x, out, hits, path);
+                path.pop();
+                path.push(true);
+                b.draw(y, out, hits, path);
+                path.pop();
             }
         }
     }
@@ -182,7 +204,23 @@ impl Default for View {
         }
     }
 }
+#[derive(Clone)]
+pub struct DividerHit {
+    axis: Axis,
+    pub rect: Rect,
+    split_path: Vec<bool>,
+    parent: Rect,
+    lo: u16,
+    hi: u16,
+}
+struct Drag {
+    hit: DividerHit,
+    original: View,
+}
 pub struct Layout {
+    pub dividers: Vec<DividerHit>,
+    drag: Option<Drag>,
+    pub toggle: Rect,
     pub view: View,
     pub area: Rect,
     pub rail: bool,
@@ -193,6 +231,9 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         Self {
+            dividers: vec![],
+            drag: None,
+            toggle: Rect::default(),
             view: Default::default(),
             area: Default::default(),
             rail: true,
@@ -278,6 +319,15 @@ impl Layout {
         }
     }
     pub fn geometry(&self) -> Vec<(SlotId, Rect)> {
+        self.cells(&mut vec![])
+    }
+    pub fn render_cells(&mut self) -> Vec<(SlotId, Rect)> {
+        let mut hits = vec![];
+        let cells = self.cells(&mut hits);
+        self.dividers = hits;
+        cells
+    }
+    fn cells(&self, hits: &mut Vec<DividerHit>) -> Vec<(SlotId, Rect)> {
         let mut out = vec![];
         let mut tree = self.view.tree.clone();
         if let (Preset::Pair(None), Split { dir, .. }) = (self.view.preset, &mut tree) {
@@ -287,8 +337,58 @@ impl Layout {
         if !self.view.zoom.is_empty() || w > self.area.width || h > self.area.height {
             return vec![(self.view.focus, self.area)];
         }
-        tree.draw(self.area, &mut out);
+        tree.draw(self.area, &mut out, hits, &mut vec![]);
         out
+    }
+    pub fn grab(&mut self, x: u16, y: u16) -> bool {
+        let Some(hit) = self
+            .dividers
+            .iter()
+            .find(|h| h.rect.contains((x, y).into()))
+        else {
+            return false;
+        };
+        self.drag = Some(Drag {
+            hit: hit.clone(),
+            original: self.view.clone(),
+        });
+        true
+    }
+    pub fn drag(&mut self, x: u16, y: u16) -> bool {
+        let Some(Drag { hit, .. }) = &self.drag else {
+            return false;
+        };
+        let mut node = &mut self.view.tree;
+        for right in &hit.split_path {
+            let Split { a, b, .. } = node else {
+                return true;
+            };
+            node = if *right { b } else { a };
+        }
+        if let Split { dir, ratio, .. } = node {
+            let r = hit.parent;
+            let (pos, start, len) = if hit.axis == Across {
+                (x, r.x, r.width)
+            } else {
+                (y, r.y, r.height)
+            };
+            let n = pos
+                .saturating_add(1)
+                .saturating_sub(start)
+                .clamp(hit.lo, hit.hi);
+            *dir = hit.axis;
+            *ratio = (n as f32 / len as f32).clamp(0.1, 0.9);
+            self.view.preset = Preset::Custom;
+        }
+        true
+    }
+    pub fn release(&mut self) -> bool {
+        let Some(drag) = self.drag.take() else {
+            return false;
+        };
+        let resized = std::mem::replace(&mut self.view, drag.original);
+        self.change(|v| *v = resized);
+        true
     }
     pub fn resize(&mut self, step: f32) {
         self.change(|v| {

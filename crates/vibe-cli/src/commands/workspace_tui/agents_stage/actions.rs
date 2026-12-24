@@ -158,7 +158,13 @@ impl Stage {
                 };
                 let target = self.target(&id);
                 match name {
-                    "pane.menu" => self.dialog = Some(Dialog::pane(s, self.ru)),
+                    "pane.menu" => {
+                        let mut d = Dialog::pane(s, self.ru);
+                        if s.title.is_empty() {
+                            d.title.push_str(self.title(&id));
+                        }
+                        self.dialog = Some(d);
+                    }
                     "agent" => self.copy_text(id.key().id.clone()),
                     "session" => self.copy_text(s.session_id.clone()),
                     "slot" => self.copy_text(self.layout.view.focus.to_string()),

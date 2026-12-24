@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_AGENTS,"vibe.agents";
     "stage.layout.cycle","Cycle layout","Сменить раскладку","Ctrl+E",Safe;
-    "stage.layout.choose","Choose layout","Выбрать раскладку","",Safe;
+    "stage.layout.choose","Choose layout","Выбрать раскладку","v",Safe;
     "stage.focus.left","Focus left","Фокус влево","Alt+Left",Safe;
     "stage.focus.right","Focus right","Фокус вправо","Alt+Right",Safe;
     "stage.focus.up","Focus up","Фокус вверх","Alt+Up",Safe;
@@ -24,7 +24,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "agents.stop","Stop…","Остановить…","",Safe;
     "pane.copy.clean","Copy","Копировать","c,Ctrl+C",Safe;
     "pane.copy.screen","Copy as displayed","Копировать как на экране","Shift+C",Safe;
-    "pane.menu","Pane menu","Меню панели","",Safe;
+    "pane.menu","Pane menu","Меню панели","Shift+F10",Safe;
     "pane.clear","Clear screen","Очистить экран","",Safe;
     "agents.mode.exit","Leave agent","Выйти из агента","Ctrl+]",Safe;
     }

@@ -3,7 +3,7 @@
 pub(super) const ROUTES: &str = r#"
 [agents vibe.agents]
 stage.layout.cycle Ctrl+E
-stage.layout.choose unbound
+stage.layout.choose v
 stage.focus.left Alt+Left
 stage.focus.right Alt+Right
 stage.focus.up Alt+Up
@@ -23,7 +23,7 @@ agents.interrupt F8
 agents.stop unbound
 pane.copy.clean c,Ctrl+C
 pane.copy.screen Shift+C
-pane.menu unbound
+pane.menu Shift+F10
 pane.clear unbound
 stage.pane.place unbound
 agents.mode.exit Ctrl+]

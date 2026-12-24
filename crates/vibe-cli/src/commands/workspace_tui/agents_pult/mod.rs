@@ -82,6 +82,25 @@ impl Paint<'_> {
         }
         let text = text.as_ref();
         let clean = super::agents_bridge::display_text(text, self.ascii, self.lang);
+        use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+        let mut clean = clean;
+        let width = a.width as usize;
+        if clean.width() > width {
+            let end = if self.ascii { "..." } else { "…" };
+            let mut left = width.saturating_sub(end.chars().count());
+            if let Some((i, _)) = clean.char_indices().find(|(_, c)| {
+                let n = c.width().unwrap_or(0);
+                if n > left {
+                    true
+                } else {
+                    left -= n;
+                    false
+                }
+            }) {
+                clean.truncate(i);
+            }
+            clean.push_str(end);
+        }
         self.buf
             .set_stringn(a.x, a.y + y as u16, clean, a.width as usize, style);
     }
@@ -162,6 +181,12 @@ impl Pult {
             return;
         }
         p.clear(a);
+        if (self.stage.agent || !self.stage.layout.rail)
+            && !self.other_modal()
+            && let Some(id) = self.stage.layout.current()
+        {
+            self.selection = Some(id.clone());
+        }
         self.sync(rows);
         let wide = a.width >= 100;
         let w = if a.width < 75 {
