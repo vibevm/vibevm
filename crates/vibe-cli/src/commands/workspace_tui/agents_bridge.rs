@@ -108,16 +108,32 @@ impl Roster {
                         .as_deref()
                         .or(d.last_assistant_message.as_deref())
                         .or(d.prompt.as_deref())
-                        .unwrap_or(&row.owner.workspace.worktree_id),
+                        .unwrap_or(""),
                 ))
             });
-            agents_inbox::draw(area, buf, &self.inbox, theme, lang, preview);
-            let st = &self.pult.stage;
-            if st.paused.is_some() && area.height > 1 {
+            let st = &mut self.pult.stage;
+            st.ru = matches!(lang, UiLang::Ru);
+            let paused = st.paused.is_some() && area.height >= 6;
+            let body = Rect {
+                height: area.height - u16::from(paused),
+                ..area
+            };
+            agents_inbox::draw(body, buf, &self.inbox, theme, lang, preview);
+            if paused {
+                for y in (area.bottom() - 3..area.bottom() - 1).rev() {
+                    for x in area.x..area.right() {
+                        buf[(x, y + 1)] = buf[(x, y)].clone();
+                        buf[(x, y)].reset();
+                    }
+                }
                 buf.set_stringn(
                     area.x,
-                    area.bottom() - 1,
-                    format!("R · {}", st.status_line()),
+                    area.bottom() - 3,
+                    display_text(
+                        &format!("R · {}", st.status_line()),
+                        theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
+                        lang,
+                    ),
                     area.width as usize,
                     theme.text(),
                 );
@@ -373,24 +389,50 @@ pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     raw.into()
 }
 
+fn glyph(c: char, lang: UiLang) -> Option<&'static str> {
+    Some(match c {
+        '←' => lang.tr("Left", "Влево"),
+        '→' => lang.tr("Right", "Вправо"),
+        '↑' => lang.tr("Up", "Вверх"),
+        '↓' => lang.tr("Down", "Вниз"),
+        '«' | '»' => "\"",
+        '…' => "...",
+        '⇧' => "Shift+",
+        '×' => "x",
+        '▾' | '▼' => "v",
+        '▸' | '▶' => ">",
+        '◀' => "<",
+        '▲' => "^",
+        '│' | '▌' | '┃' | '▎' | '▏' => "|",
+        '·' | '—' | '–' | '─' | '━' => "-",
+        '•' | '◆' | '★' | '●' => "*",
+        '✓' => "+",
+        '○' => "o",
+        '⠀'..='⣿' => ">",
+        '─'..='◿' => "+",
+        _ => return None,
+    })
+}
+pub(super) fn display_text(text: &str, ascii: bool, lang: UiLang) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.push(' ')
+        } else if ascii && !c.is_ascii() && !matches!(c, 'А'..='я' | 'ё' | 'Ё') {
+            out.push_str(glyph(c, lang).unwrap_or(" "))
+        } else {
+            out.push(c)
+        }
+    }
+    out
+}
 pub(super) fn ascii_chrome(buf: &mut Buffer) {
     for cell in &mut buf.content {
-        let replacement = match cell.symbol() {
-            "│" | "▌" | "┃" | "▎" => "|",
-            "─" | "━" | "—" | "·" | "–" => "-",
-            "◆" | "★" | "●" | "•" => "*",
-            "▲" | "↑" => "^",
-            "▼" | "↓" => "v",
-            "→" | "▶" => ">",
-            "▸" => "+",
-            "▾" => "-",
-            "←" | "◀" => "<",
-            "…" => ".",
-            "×" => "x",
-            s if s.chars().any(|c| matches!(c, '\u{2500}'..='\u{25ff}')) => "+",
-            _ => continue,
-        };
-        cell.set_symbol(replacement);
+        if let Some(c) = cell.symbol().chars().next()
+            && let Some(s) = glyph(c, UiLang::En)
+        {
+            cell.set_symbol(&s[..1]);
+        }
     }
 }
 use agents_search::{self as ag, Placement};

@@ -138,8 +138,6 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     text.push_str(p.tr(" · sleeping", " · спит"))
                 } else if session.queued {
                     text.push_str(p.tr(" · queued", " · в очереди · предел автоматики"))
-                } else if session.new {
-                    text.push_str(p.tr(" · started outside vibevm", " · запущен вне vibevm"))
                 }
             }
             let mut role = Role::Iris;
@@ -187,18 +185,23 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     text.push_str(suffix);
                 }
                 text = format!("{glyph}{mark} {text} {}:{:02}", secs / 60, secs % 60);
-                detail = if failed {
-                    state.to_owned()
+                if s.stage.sessions.get(m).is_some_and(|s| s.new) {
+                    text.push_str(p.tr(" new", " новый"));
+                    detail = p.tr("started outside vibevm", "запущен вне vibevm").into();
                 } else {
-                    format_agent_detail(
-                        d.interactive_prompt
-                            .as_ref()
-                            .or(d.last_assistant_message.as_ref())
-                            .or(d.prompt.as_ref())
-                            .map_or(state, String::as_str),
-                        p.lang,
-                    )
-                };
+                    detail = if failed {
+                        state.to_owned()
+                    } else {
+                        format_agent_detail(
+                            d.interactive_prompt
+                                .as_ref()
+                                .or(d.last_assistant_message.as_ref())
+                                .or(d.prompt.as_ref())
+                                .map_or(state, String::as_str),
+                            p.lang,
+                        )
+                    };
+                }
             } else {
                 text = format!(
                     "{} {text}",

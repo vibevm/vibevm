@@ -68,12 +68,12 @@ impl Host {
                                 buf.set_stringn(
                                     0,
                                     i as u16 + 1,
-                                    format!("{} {line}", if i == r.index { ">" } else { " " }),
+                                    super::agents_bridge::display_text(&format!("{} {line}", if i == r.index { ">" } else { " " }),app.theme.tier()==crate::commands::tree::tui::theme::Tier::T0,app.lang),
                                     a.width as usize,
                                     app.theme.text(),
                                 );
                             }
-                            if !a.is_empty(){let hint=if inspection.is_some(){app.lang.tr(" Esc Back"," Esc Назад")}else{app.lang.tr(" Up/Down Select   Enter Confirm   C Copy command   Esc Exit"," Вверх/вниз Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти")};buf.set_stringn(0,a.bottom()-1,format!("{hint:<width$}",width=a.width as usize),a.width as usize,app.theme.status_bar());}
+                            if !a.is_empty(){let hint=if inspection.is_some(){app.lang.tr(" Esc Back"," Esc Назад")}else{app.lang.tr(" Up/Down Select   Enter Confirm   C Copy command   Esc Exit"," Вверх/Вниз Выбор   Enter Подтвердить   C Копировать команду   Esc Выйти")};buf.set_stringn(0,a.bottom()-1,format!("{hint:<width$}",width=a.width as usize),a.width as usize,app.theme.status_bar());}
                         })?;
                         let Event::Key(k) = event::read()? else {
                             continue;
@@ -119,7 +119,10 @@ impl Host {
             .iter()
             .map(|a| a.display_name().to_owned())
             .collect();
-        Ok(Some(Self {
+        Self::connect(app, en).map(Some)
+    }
+    pub(super) fn connect(app: &mut WorkspaceApp, en: bool) -> Result<Self> {
+        Ok(Self {
             quit: false,
             saved: Default::default(),
             client: format!("local-{}", std::process::id()),
@@ -127,7 +130,7 @@ impl Host {
             attached: Default::default(),
 
             prefs: preferences::Preferences::open(app)?,
-        }))
+        })
     }
     pub fn detach(&mut self) {
         for id in std::mem::take(&mut self.attached) {
@@ -190,7 +193,12 @@ impl Host {
         if !s.hosted {
             return None;
         }
-        s.title = v["name"].as_str().unwrap_or(key).into();
+        s.title = v["name"]
+            .as_str()
+            .filter(|n| !n.is_empty() && *n != key)
+            .or_else(|| v["provider"].as_str())
+            .unwrap_or("—")
+            .into();
         s.sleeping = v["sleeping"] == true;
         s.new = !s.sleeping && v["badge"].is_string();
         if !app.roster.snapshot.rows.iter().any(|r| Id::agent(r) == id) {
@@ -385,7 +393,7 @@ impl Host {
             }
             Request::Batch(targets, restart) => {
                 let ids = targets.iter().map(checked).collect::<Result<Vec<_>>>()?;
-                reopen::batch(ids, restart)?;
+                st.status = reopen::batch(ids, restart, self.en)?;
                 self.refresh(app);
             }
             Request::Quit(targets) => {

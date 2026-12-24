@@ -161,10 +161,23 @@ impl Stage {
     pub fn valid(&self, t: &Target) -> bool {
         self.live(&t.0) && self.target(&t.0) == *t
     }
+    pub fn title(&self, id: &Id) -> &str {
+        let Some(s) = self.sessions.get(id) else {
+            return "—";
+        };
+        if !s.title.is_empty() && s.title != id.key().id {
+            return &s.title;
+        }
+        if s.shell {
+            return if self.ru { "оболочка" } else { "shell" };
+        }
+        s.provider
+            .map_or(if self.ru { "Агент" } else { "Agent" }, Tier1Agent::slug)
+    }
     pub fn place(&mut self, id: Id, slot: SlotId, enter: bool) {
         self.activated = true;
         if self.sessions.get(&id).is_some_and(|s| s.sleeping) {
-            self.dialog = Some(Dialog::wake(self.target(&id), self.ru));
+            self.dialog = Some(Dialog::wake(self.title(&id), self.target(&id), self.ru));
             return;
         }
         self.layout.place(slot, id.clone());
@@ -182,9 +195,9 @@ impl Stage {
             return;
         };
         self.dialog = Some(if s.sleeping {
-            Dialog::wake(self.target(id), self.ru)
+            Dialog::wake(self.title(id), self.target(id), self.ru)
         } else {
-            Dialog::exit(self.target(id), s.resumable, self.ru)
+            Dialog::exit(self.title(id), self.target(id), s.resumable, self.ru)
         })
     }
     pub fn enter(&mut self) {
@@ -210,7 +223,12 @@ impl Stage {
             return;
         }
         if self.requests.len() >= 1024 {
-            self.status = "Очередь ввода заполнена".into();
+            self.status = if self.ru {
+                "Очередь ввода заполнена"
+            } else {
+                "Input queue is full"
+            }
+            .into();
             return;
         }
         let s = self.sessions.get_mut(id).unwrap();
@@ -291,11 +309,13 @@ impl Stage {
         let index = pos.map_or(0, |i| {
             (i as isize + step).rem_euclid(ids.len() as isize) as usize
         });
-        self.dialog = Some(Dialog::recent(ids, index, self.ru))
+        self.dialog = Some(Dialog::recent(ids, index, self))
     }
     pub fn status_line(&self) -> String {
         let mut segments = vec![self.status.clone()];
-        if let Some(w) = self.settings.limit().warning(self.used) {
+        if self.used < self.settings.limit().count
+            && let Some(w) = self.settings.limit().warning(self.used)
+        {
             segments.push(if self.ru {
                 w
             } else {

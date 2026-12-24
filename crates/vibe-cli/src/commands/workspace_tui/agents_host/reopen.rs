@@ -42,9 +42,13 @@ impl Saved {
         }
     }
 }
-pub(super) fn batch(ids: Vec<String>, restart: bool) -> Result<()> {
+pub(super) fn batch(ids: Vec<String>, restart: bool, en: bool) -> Result<String> {
+    let mut notice = String::new();
     if !ids.is_empty() {
-        request("terminal.stop", json!({"ids":ids,"confirmed":true}))?;
+        notice = request("terminal.stop", json!({"ids":ids,"confirmed":true,"en":en}))?["notice"]
+            .as_str()
+            .unwrap_or_default()
+            .into();
     }
     if restart {
         request("daemon.stop", json!({}))?;
@@ -56,5 +60,5 @@ pub(super) fn batch(ids: Vec<String>, restart: bool) -> Result<()> {
         }
         ensure_running()?;
     }
-    Ok(())
+    Ok(notice)
 }

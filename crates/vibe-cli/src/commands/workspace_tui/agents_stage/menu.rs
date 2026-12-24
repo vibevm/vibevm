@@ -65,17 +65,17 @@ impl Dialog {
     pub fn add(&mut self, label: impl Into<String>, item: Item) {
         self.rows.push((label.into(), item))
     }
-    pub fn wake(t: Target, ru: bool) -> Self {
+    pub fn wake(title: &str, t: Target, ru: bool) -> Self {
         let mut d = Self::new(if ru {
             "Агент спит · Enter — разбудить и продолжить сессию"
         } else {
             "Sleeping · Enter to wake and resume"
         });
-        d.add(t.0.key().id.clone(), Item::Wake(t));
+        d.add(title, Item::Wake(t));
         d
     }
-    pub fn exit(t: Target, resume: bool, ru: bool) -> Self {
-        let mut d = Self::new(&t.0.key().id);
+    pub fn exit(title: &str, t: Target, resume: bool, ru: bool) -> Self {
+        let mut d = Self::new(title);
         d.add(
             if ru {
                 "Перезапустить"
@@ -96,7 +96,8 @@ impl Dialog {
         }
         d
     }
-    pub fn recent(ids: Vec<Id>, index: usize, ru: bool) -> Self {
+    pub fn recent(ids: Vec<Id>, index: usize, stage: &Stage) -> Self {
+        let ru = stage.ru;
         let mut d = Self::new(if ru {
             "Недавние агенты"
         } else {
@@ -104,18 +105,18 @@ impl Dialog {
         });
         d.index = index;
         for id in ids {
-            d.add(
-                format!(
-                    "{} · {}",
-                    id.key().id,
-                    if ru && id.key().host.0 == "local" {
-                        "локально"
-                    } else {
-                        &id.key().host.0
-                    }
-                ),
-                Item::Pick(id),
-            )
+            let s = &stage.sessions[&id];
+            let kind = if s.shell {
+                if ru { "оболочка" } else { "shell" }
+            } else {
+                s.provider
+                    .map_or(if ru { "агент" } else { "agent" }, Tier1Agent::slug)
+            };
+            let mut label = format!("{} · {kind} · {}", stage.title(&id), s.cwd.display());
+            if !s.local && !matches!(id.key().host.0.as_str(), "local" | "") {
+                label.push_str(&format!(" · {}", id.key().host.0));
+            }
+            d.add(label, Item::Pick(id));
         }
         d
     }
@@ -141,7 +142,7 @@ impl Dialog {
             ("slot", "Copy pane ID", "Копировать ID панели"),
             ("pane.clear", "Clear screen", "Очистить экран"),
             ("reset", "Reset terminal", "Сбросить терминал"),
-            ("agents.interrupt", "Interrupt", "Прервать"),
+            ("agents.interrupt", "F8 Interrupt", "F8 Прервать"),
             ("agents.stop", "Stop…", "Остановить…"),
         ] {
             if id == "quick" && !s.shell
@@ -264,14 +265,13 @@ impl Stage {
         d.add(label, Item::Stop(targets.clone(), sleep));
         for t in targets {
             let s = &self.sessions[&t.0];
+            let title = self.title(&t.0);
             d.add(
-                format!(
-                    "{} · {}",
-                    t.0.key().id,
-                    s.running.as_deref().unwrap_or(&s.title)
-                ),
+                s.running
+                    .as_ref()
+                    .map_or_else(|| title.to_owned(), |cmd| format!("{title} · {cmd}")),
                 Item::Cancel,
-            )
+            );
         }
         self.dialog = Some(d)
     }
@@ -298,7 +298,15 @@ impl Stage {
                         && (!sleep || self.sessions[&t.0].shell || self.sessions[&t.0].resumable)
                 });
                 if n != targets.len() {
-                    self.status = format!("Уже завершились или недоступны: {}", n - targets.len())
+                    self.status = format!(
+                        "{}: {}",
+                        if self.ru {
+                            "Уже завершились или недоступны"
+                        } else {
+                            "Already exited or unavailable"
+                        },
+                        n - targets.len()
+                    )
                 }
                 if !targets.is_empty() {
                     if sleep {

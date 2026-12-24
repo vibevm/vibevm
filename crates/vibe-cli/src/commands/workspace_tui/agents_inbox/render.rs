@@ -70,18 +70,7 @@ pub(crate) fn draw(
         if x >= area.width || y >= area.height {
             return;
         }
-        let safe: String = text
-            .chars()
-            .map(|c| {
-                if c.is_control() {
-                    ' '
-                } else if ascii && !c.is_ascii() && !matches!(c, 'А'..='я' | 'ё' | 'Ё') {
-                    '?'
-                } else {
-                    c
-                }
-            })
-            .collect();
+        let safe = super::super::agents_bridge::display_text(text, ascii, l);
         buf.set_stringn(
             area.x + x,
             area.y + y,
@@ -200,11 +189,7 @@ pub(crate) fn draw(
         area.width,
         l.tr(
             "J/K Move  Enter Open  U Read  E/Backspace Clear",
-            if ascii {
-                "Up/Dn Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
-            } else {
-                "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
-            },
+            "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать",
         ),
         theme.text(),
     );

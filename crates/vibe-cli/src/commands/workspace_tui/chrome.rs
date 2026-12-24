@@ -301,9 +301,19 @@ impl WorkspaceApp {
                 x = (end + 3).min(bar.right());
             }
             if !self.roster.inbox_active && !self.roster.pult.stage.captures() {
-                for (restart, label) in [
-                    (false, l.tr("Stop all", "Остановить все")),
-                    (true, l.tr("Restart daemon…", "Перезапустить демон…")),
+                for (hit, label) in [
+                    (
+                        HitTarget::QuitStop,
+                        l.tr("Quit and stop agents…", "Выйти и остановить агентов…"),
+                    ),
+                    (
+                        HitTarget::SessionBatch(false),
+                        l.tr("Stop all", "Остановить все"),
+                    ),
+                    (
+                        HitTarget::SessionBatch(true),
+                        l.tr("Restart daemon…", "Перезапустить демон…"),
+                    ),
                 ] {
                     let end = buf
                         .set_stringn(
@@ -314,10 +324,9 @@ impl WorkspaceApp {
                             theme.tab_block(1, false),
                         )
                         .0;
-                    self.mouse.hits.push(
-                        Rect::new(x, bar.y + 2, end.saturating_sub(x), 1),
-                        HitTarget::SessionBatch(restart),
-                    );
+                    self.mouse
+                        .hits
+                        .push(Rect::new(x, bar.y + 2, end.saturating_sub(x), 1), hit);
                     x = (end + 3).min(bar.right());
                 }
             }

@@ -11,7 +11,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         r.width,
         r.height.saturating_sub(2),
     );
-    let iris = p.style(Role::Iris);
+    let iris = p.style(if st.agent { Role::Gold } else { Role::Iris });
     let normal = p.theme.text();
     if let Some(recovery) = &st.recovery {
         overlay(
@@ -36,17 +36,18 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             Preset::Grid(_) => p.tr("Grid", "Сетка"),
             Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
         };
-        let mode = if st.agent {
-            p.tr("Agent · Ctrl+]", "Агент · Ctrl+]")
+        let header = if st.agent {
+            format!(
+                "{label} · {}",
+                p.tr("Agent · Ctrl+] — to Pult", "Агент · Ctrl+] — к пульту")
+            )
         } else {
-            p.tr("Console · V View", "Пульт · V Вид")
+            format!(
+                "{label} · {} · Ctrl+E · Z · Shift+F10",
+                p.tr("Console · V View", "Пульт · V Вид")
+            )
         };
-        p.line(
-            r,
-            0,
-            format!("{label} · {mode} · Ctrl+E · Z · Shift+F10"),
-            iris,
-        );
+        p.line(r, 0, header, iris);
         let previous = std::mem::take(&mut st.sizes);
         for (slot, mut cell) in st.layout.geometry() {
             if cell.right() < st.layout.area.right() && cell.width > 0 {
@@ -146,14 +147,36 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         stage::draw(s, p, r, rows)
     }
     let st = &s.stage;
-    let status = st.status_line();
+    let mut status = st.status_line();
+    if st.activated && st.dialog.is_none() {
+        let switch = p.tr("Pult | Agent", "Пульт | Агент");
+        if status.is_empty() && !st.agent && st.layout.view.preset == Preset::Focus {
+            status = p
+                .tr(
+                    "Enter — enter agent · 1 2 3 — answer from Pult · Ctrl+] — to Pult",
+                    "Enter — войти в агента · 1 2 3 — ответить с пульта · Ctrl+] — к пульту",
+                )
+                .into();
+        }
+        status = format!("{switch}  {status}");
+    }
     if !status.is_empty() {
-        let lines: Vec<_> = status
-            .chars()
-            .collect::<Vec<_>>()
-            .chunks(all.width.max(1) as usize)
-            .map(|c| c.iter().collect::<String>())
-            .collect();
+        let text = super::super::agents_bridge::display_text(&status, p.ascii, p.lang);
+        let mut lines = vec![String::new()];
+        for word in text.split_whitespace() {
+            let line = lines.last_mut().unwrap();
+            if line.is_empty() {
+                line.push_str(word)
+            } else if line.chars().count() + 1 + word.chars().count() <= all.width as usize {
+                line.push(' ');
+                line.push_str(word)
+            } else {
+                lines.push(word.to_owned())
+            }
+        }
+        if st.agent {
+            lines.push(p.tr("Ctrl+] — to Pult", "Ctrl+] — к пульту").into());
+        }
         let y = all.height.saturating_sub(lines.len() as u16);
         p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
         for (i, line) in lines.iter().enumerate() {
@@ -199,7 +222,7 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
         let marker = if i == index { ">" } else { " " };
         let line = format!("{marker} {row}");
         let width = if p.ascii {
-            line.replace('…', "...").width()
+            super::super::agents_bridge::display_text(&line, true, p.lang).width()
         } else {
             line.width()
         };

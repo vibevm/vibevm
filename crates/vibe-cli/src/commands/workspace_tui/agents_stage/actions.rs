@@ -11,6 +11,7 @@ impl Stage {
     pub fn action(&mut self, name: &str, selected: Option<Id>) {
         use Preset::*;
         use layout::Axis::*;
+        let tr = |en: &'static str, ru: &'static str| if self.ru { ru } else { en };
         let current = self.layout.current().cloned();
         let target = if self.layout.rail {
             selected.or(current.clone())
@@ -23,30 +24,22 @@ impl Stage {
                 self.layout.cycle()
             }
             "stage.layout.choose" => {
-                let mut d = Dialog::new("Вид");
+                let mut d = Dialog::new(tr("View", "Вид"));
                 for (label, p) in [
-                    ("Фокус", Focus),
-                    ("Пара · рядом", Pair(Some(Across))),
-                    ("Пара · стопкой", Pair(Some(Down))),
-                    ("Главный", Main(3)),
-                    ("Сетка 2×2", Grid(2)),
-                    ("Сетка 3×3", Grid(3)),
+                    (tr("Focus", "Фокус"), Focus),
+                    (tr("Pair · beside", "Пара · рядом"), Pair(Some(Across))),
+                    (tr("Pair · stacked", "Пара · стопкой"), Pair(Some(Down))),
+                    (tr("Main", "Главный"), Main(3)),
+                    (tr("Grid 2×2", "Сетка 2×2"), Grid(2)),
+                    (tr("Grid 3×3", "Сетка 3×3"), Grid(3)),
                 ] {
                     if p.compile(self.layout.area).is_some() {
                         d.add(label, Item::Layout(p))
                     }
                 }
-                d.add(
-                    if self.ru {
-                        "Выйти и остановить агентов…"
-                    } else {
-                        "Quit and stop agents…"
-                    },
-                    Item::Action("quit.stop"),
-                );
-                d.add("Выровнять", Item::Action("stage.equalize"));
+                d.add(tr("Equalize", "Выровнять"), Item::Action("stage.equalize"));
                 if self.paused.is_some() {
-                    d.add("Продолжить", Item::Action("resume"))
+                    d.add(tr("Resume", "Продолжить"), Item::Action("resume"))
                 }
                 self.dialog = Some(d);
                 self.activated = true
@@ -88,14 +81,14 @@ impl Stage {
             }
             "stage.pane.place" => {
                 if let Some(id) = target {
-                    let mut d = Dialog::new("Поставить в панель…");
+                    let mut d = Dialog::new(tr("Place in pane…", "Поставить в панель…"));
                     for (i, (slot, _)) in self.layout.geometry().into_iter().take(9).enumerate() {
                         let label = self
                             .layout
                             .view
                             .slots
                             .get(&slot)
-                            .map_or("—", |m| m.key().id.as_str());
+                            .map_or("—", |m| self.title(m));
                         d.add(
                             format!("{} · {label}", i + 1),
                             Item::Place(id.clone(), slot),
@@ -137,7 +130,7 @@ impl Stage {
                     self.requests
                         .push_back(Request::Shell(self.target(&id), slot))
                 } else {
-                    self.status = "Нет свободной панели".into()
+                    self.status = tr("No free pane", "Нет свободной панели").into()
                 }
             }
             "agents.interrupt" => {
@@ -149,7 +142,12 @@ impl Stage {
                     } else {
                         s.interrupt.clone()
                     };
-                    self.write(&id, vec![bytes])
+                    let n = self.requests.len();
+                    self.write(&id, vec![bytes]);
+                    if self.requests.len() > n {
+                        self.status =
+                            format!("{}: {}", tr("Interrupted", "Прервано"), self.title(&id));
+                    }
                 }
             }
             _ => {
@@ -184,7 +182,7 @@ impl Stage {
                         self.dialog = Some(d)
                     }
                     "rename" => {
-                        let mut d = Dialog::new("Переименовать");
+                        let mut d = Dialog::new(tr("Rename", "Переименовать"));
                         d.rename = Some(s.title.clone());
                         d.add("", Item::Rename(target));
                         self.dialog = Some(d)
@@ -203,7 +201,7 @@ impl Stage {
                             "context" | "fork" => {
                                 let text = t.grid().clean_copy();
                                 if text.trim().is_empty() {
-                                    self.status = "Нет контекста".into()
+                                    self.status = tr("No context", "Нет контекста").into()
                                 } else if name == "fork" {
                                     if let Some(cli) = s.provider {
                                         let slug = id

@@ -81,34 +81,7 @@ impl Paint<'_> {
             return;
         }
         let text = text.as_ref();
-        let expanded;
-        let text = if self.ascii && text.contains('…') {
-            expanded = text.replace('…', "...");
-            expanded.as_str()
-        } else {
-            text
-        };
-        let clean: String = text
-            .chars()
-            .map(|c| {
-                if c.is_control() {
-                    ' '
-                } else if self.ascii && !c.is_ascii() && !matches!(c, 'А'..='я' | 'ё' | 'Ё') {
-                    match c {
-                        '·' | '─' | '—' => '-',
-                        '★' => '*',
-                        '▲' | '↑' => '^',
-                        '↓' => 'v',
-                        '▸' => '>',
-                        '│' | '▌' => '|',
-                        '→' => '>',
-                        _ => '?',
-                    }
-                } else {
-                    c
-                }
-            })
-            .collect();
+        let clean = super::agents_bridge::display_text(text, self.ascii, self.lang);
         self.buf
             .set_stringn(a.x, a.y + y as u16, clean, a.width as usize, style);
     }
@@ -191,9 +164,7 @@ impl Pult {
         p.clear(a);
         self.sync(rows);
         let wide = a.width >= 100;
-        let w = if a.width >= 180 {
-            20
-        } else if a.width < 75 {
+        let w = if a.width < 75 {
             a.width.saturating_sub(40)
         } else {
             a.width.min(if wide { 35 } else { 30 })
@@ -201,8 +172,16 @@ impl Pult {
         let left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
         if w > 0 {
             for y in a.y..a.bottom() {
-                p.buf
-                    .set_string(left.right(), y, p.glyph("|", "│"), theme.dim());
+                p.buf.set_string(
+                    left.right(),
+                    y,
+                    p.glyph("|", "│"),
+                    p.style(if self.stage.agent {
+                        Role::Gold
+                    } else {
+                        Role::Iris
+                    }),
+                );
             }
         }
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);

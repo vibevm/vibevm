@@ -122,6 +122,12 @@ fn activate(
     }
     let double = app.mouse.double_click(target, Instant::now());
     let result = match target {
+        HitTarget::QuitStop => {
+            if app.active == Screen::Agents && !app.roster.pult.stage.captures() {
+                app.roster.pult.stage.quit_prompt();
+            }
+            return Some(Ok(Control::Changed));
+        }
         HitTarget::SessionBatch(restart) => {
             if app.active == Screen::Agents && !app.roster.pult.stage.captures() {
                 app.roster.pult.stage.batch_prompt(restart);

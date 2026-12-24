@@ -87,6 +87,20 @@ impl Stage {
             }
             return true;
         }
+        if k.code == K::F(10) && k.modifiers == M::NONE {
+            let mut d = Dialog::new(if self.ru { "Выход" } else { "Exit" });
+            d.add(if self.ru { "Выйти" } else { "Quit" }, Item::Quit(vec![]));
+            d.add(
+                if self.ru {
+                    "Выйти и остановить агентов…"
+                } else {
+                    "Quit and stop agents…"
+                },
+                Item::Action("quit.stop"),
+            );
+            self.dialog = Some(d);
+            return true;
+        }
         if let Some(name) = name {
             self.action(name, selected);
             return true;

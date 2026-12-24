@@ -7,6 +7,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HitTarget {
     SessionBatch(bool),
+    QuitStop,
     SearchTab(usize),
     DismissToast,
     UnsavedSettings(usize),

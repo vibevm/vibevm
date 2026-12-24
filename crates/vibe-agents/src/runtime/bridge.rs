@@ -243,7 +243,7 @@ impl Bridge {
                 }
                 self.reap();
                 Ok(
-                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{format!("{skipped} агента уже завершились")}else{String::new()}}),
+                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{exited(skipped,p["en"]==true)}else{String::new()}}),
                 )
             }
             "pairing.admin" => Err("method_not_supported"),
@@ -520,6 +520,23 @@ fn spawn(
     }
 }
 
+fn exited(n: usize, en: bool) -> String {
+    let tail = if en {
+        if n == 1 {
+            "agent already exited"
+        } else {
+            "agents already exited"
+        }
+    } else {
+        match (n % 10, n % 100) {
+            (_, 11..=14) => "агентов уже завершились",
+            (1, _) => "агент уже завершился",
+            (2..=4, _) => "агента уже завершились",
+            _ => "агентов уже завершились",
+        }
+    };
+    format!("{n} {tail}")
+}
 #[test]
 fn authorization_and_stale_stop() {
     let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();
