@@ -247,7 +247,7 @@ impl Grid {
         let cursor = all.len() + self.y;
         let old_history = all.len();
         all.extend(std::mem::take(&mut self.rows));
-        if cols != self.cols {
+        if pull && cols != self.cols {
             let mut packed = VecDeque::new();
             let mut line = Row::default();
             let mut pos = None;
@@ -285,6 +285,14 @@ impl Grid {
             self.y = y;
             all = packed;
         } else {
+            if cols != self.cols {
+                for row in &mut all {
+                    // Rows are sparse; clear also removes a split wide glyph.
+                    row.clear(cols, row.cells.len());
+                    row.wrapped = false;
+                }
+                self.x = self.x.min(cols.saturating_sub(1));
+            }
             self.y = cursor
         }
         while all.len() > height
@@ -294,7 +302,7 @@ impl Grid {
             all.pop_back();
         }
         let mut split = all.len().saturating_sub(height);
-        if !pull && self.cols == cols {
+        if !pull {
             split = split.max(old_history)
         }
         self.rows = all.split_off(split).into();

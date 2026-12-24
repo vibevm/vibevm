@@ -76,8 +76,13 @@ impl Terminal {
     }
     pub fn paste_forced(&self, text: &str, forced: bool) -> Vec<Vec<u8>> {
         let s = sanitize(text);
-        let s = if forced { s } else { s.replace('\n', "\r") };
-        let s = if forced || self.modes().bracketed_paste {
+        let win32 = self.modes().win32_input_mode;
+        let s = if forced {
+            s
+        } else {
+            s.replace('\n', if win32 { "\x1b\r" } else { "\r" })
+        };
+        let s = if forced || (self.modes().bracketed_paste && !win32) {
             format!("\x1b[200~{s}\x1b[201~")
         } else {
             s

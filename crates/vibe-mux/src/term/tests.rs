@@ -170,3 +170,26 @@ fn typed_live_only() {
         "\x1b[200~a\t\n␛[201~\x1b[201~".as_bytes()
     );
 }
+
+#[test]
+fn conpty_keeps_physical_rows_and_history() {
+    let mut t = Terminal::new(4, 2, 20);
+    t.feed("old\r\nab界cde".as_bytes());
+    assert!(t.grid().rows[0].wrapped);
+    t.resize(3, 3, true);
+    let g = t.grid();
+    assert_eq!(g.history.len(), 1);
+    assert_eq!((g.x, g.y), (2, 1));
+    assert_eq!(g.rows[0].cells.len(), 2);
+    assert_eq!(g.rows[1].cells[0].text, "c");
+    assert!(!g.rows[0].wrapped);
+    t.resize(9, 4, true);
+    assert_eq!(t.grid().history.len(), 1);
+    assert_eq!(t.grid().rows[1].cells[0].text, "c");
+}
+#[test]
+fn win32_paste_overrides_bracketed_mode() {
+    let mut t = Terminal::new(10, 4, 0);
+    t.feed(b"\x1b[?2004h\x1b[?9001h");
+    assert_eq!(t.paste("a\nb").concat(), b"a\x1b\rb");
+}

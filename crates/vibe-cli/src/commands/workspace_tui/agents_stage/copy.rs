@@ -72,7 +72,7 @@ pub fn paste(t: &Terminal, s: &str, forced: bool) -> Result<Vec<Vec<u8>>, &'stat
     } else {
         s.replace('\n', "\r")
     };
-    if t.modes().bracketed_paste {
+    if t.modes().bracketed_paste && !t.modes().win32_input_mode {
         payload = format!("\x1b[200~{payload}\x1b[201~")
     }
     if payload.len() <= 65536 {
@@ -163,5 +163,16 @@ fn no_indent_on_continuation() {
             .text(t.grid(), false, false)
             .unwrap(),
         "abcdefgh\nkl"
+    );
+}
+
+#[test]
+fn win32_paste_requires_explicit_force_for_brackets() {
+    let mut t = Terminal::new(10, 4, 0);
+    t.feed(b"\x1b[?2004h\x1b[?9001h");
+    assert_eq!(paste(&t, "a\nb", false).unwrap().concat(), b"a\x1b\rb");
+    assert_eq!(
+        paste(&t, "a\nb", true).unwrap().concat(),
+        b"\x1b[200~a\nb\x1b[201~"
     );
 }
