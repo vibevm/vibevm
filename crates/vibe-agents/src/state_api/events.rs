@@ -196,6 +196,7 @@ pub struct Channels {
     pub dropped: u64,
 }
 impl Channels {
+    const MAX_PAYLOAD: usize = 8_388_518;
     pub fn open(&mut self, id: &Value, capabilities: &BTreeSet<String>) -> Result<bool, Code> {
         if !capabilities.contains("rpc.binary-channels.v1") {
             return Err("bad_request");
@@ -220,29 +221,34 @@ impl Channels {
         backlog: usize,
         lossy: bool,
     ) -> Result<Vec<u8>, Code> {
-        if payload.len() > 8388518 || !self.active.contains(&id) {
+        if payload.len() > Self::MAX_PAYLOAD || !self.active.contains(&id) {
             return Err("bad_request");
         }
         if lossy && backlog > 524288 {
             self.dropped += 1;
             return Err("backlogged");
         }
-        let mut v = vec![0x6d, 1, 1, 0];
-        v.extend(id.to_le_bytes());
+        let mut v = b"VC".to_vec();
+        v.extend(id.to_be_bytes());
+        v.extend([0x10, 1, 0, 0]);
         v.extend(payload);
         Ok(v)
     }
     pub fn route<'a>(&mut self, bytes: &'a [u8]) -> Option<(Option<u32>, &'a [u8])> {
-        if !self.ever || bytes.first() != Some(&0x6d) {
+        if !self.ever || !bytes.starts_with(b"VC") {
             return Some((None, bytes));
         }
-        let id = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?);
-        if bytes[1] != 1 || bytes[3] != 0 || !self.active.contains(&id) {
+        let payload = bytes.get(10..)?;
+        let id = u32::from_be_bytes(bytes[2..6].try_into().ok()?);
+        if payload.len() > Self::MAX_PAYLOAD
+            || bytes[7..10] != [1, 0, 0]
+            || !self.active.contains(&id)
+        {
             return None;
         }
-        match bytes[2] {
-            1 => Some((Some(id), &bytes[8..])),
-            2 => {
+        match bytes[6] {
+            0x10 => Some((Some(id), payload)),
+            0x20 => {
                 self.active.remove(&id);
                 None
             }
@@ -265,4 +271,29 @@ fn isolation() {
     let mut views = Views::default();
     views.view("a", "w").select("t", "grid");
     assert!(views.view("b", "w").active.is_none());
+}
+
+#[test]
+fn channel_wire() {
+    let mut c = Channels::default();
+    let id = 0x01020304;
+    c.open(
+        &json!(id),
+        &BTreeSet::from(["rpc.binary-channels.v1".into()]),
+    )
+    .unwrap();
+    let mut b = c.send(id, b"x", 0, false).unwrap();
+    assert_eq!(b, [86, 67, 1, 2, 3, 4, 0x10, 1, 0, 0, b'x']);
+    assert_eq!(c.route(b"raw"), Some((None, &b"raw"[..])));
+    assert!(c.route(&b[..9]).is_none());
+    for i in [5, 6, 7, 8, 9] {
+        b[i] ^= 1;
+        assert!(c.route(&b).is_none());
+        b[i] ^= 1;
+    }
+    assert_eq!(c.route(&b), Some((Some(id), &b"x"[..])));
+    b[6] = 0x20;
+    assert!(c.route(&b[..10]).is_none());
+    b[6] = 0x10;
+    assert!(c.route(&b).is_none());
 }

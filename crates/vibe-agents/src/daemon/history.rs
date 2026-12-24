@@ -20,78 +20,67 @@ pub enum Frame {
 pub struct Replay {
     pub generation: u32,
     pub frames: Vec<Frame>,
-    pub truncated_tail: bool,
 }
 fn header(generation: u32) -> Vec<u8> {
-    let mut b = b"VBHL\x01".to_vec();
-    b.extend(generation.to_le_bytes());
+    let mut b = b"VIBEHLOG\x00\x01\x00\x00".to_vec();
+    b.extend(generation.to_be_bytes());
     b
 }
 fn encode(seq: u32, frame: &Frame) -> io::Result<Vec<u8>> {
     let mut b = Vec::new();
     let dims;
     let (kind, data): (u8, &[u8]) = match frame {
-        Frame::Output(d) => (1, d),
+        Frame::Output(d) => (b'O', d),
         Frame::Resize(c, r) if *c >= 2 && *r > 0 => {
-            dims = [c.to_le_bytes(), r.to_le_bytes()].concat();
-            (2, &dims)
+            dims = [r.to_be_bytes(), c.to_be_bytes()].concat();
+            (b'R', &dims)
         }
-        Frame::Clear => (3, &[]),
-        Frame::Checkpoint(hash) => (4, hash),
+        Frame::Clear => (b'C', &[]),
+        Frame::Checkpoint(hash) if seq == 0 => (b'K', hash),
         _ => return Err(BAD.into()),
     };
-    if data.len() > CAP - 18 {
+    if data.len() > CAP - 28 {
         return Err(BAD.into());
     }
-    b.push(kind);
-    b.extend((data.len() as u32).to_le_bytes());
-    b.extend(seq.to_le_bytes());
+    b.extend(seq.to_be_bytes());
+    b.extend((data.len() as u32).to_be_bytes());
+    b.extend([kind, 0, 0, 0]);
     b.extend(data);
     Ok(b)
 }
 pub fn decode(bytes: &[u8]) -> io::Result<Replay> {
-    if bytes.len() > CAP || bytes.len() < 9 || &bytes[..5] != b"VBHL\x01" {
+    if bytes.len() > CAP || bytes.len() < 16 || &bytes[..12] != b"VIBEHLOG\x00\x01\x00\x00" {
         return Err(BAD.into());
     }
     let mut replay = Replay {
-        generation: u32::from_le_bytes(bytes[5..9].try_into().unwrap()),
+        generation: u32::from_be_bytes(bytes[12..16].try_into().unwrap()),
         frames: vec![],
-        truncated_tail: false,
     };
-    let mut rest = &bytes[9..];
+    let mut rest = &bytes[16..];
     while !rest.is_empty() {
-        if rest.len() < 9 {
-            replay.truncated_tail = true;
-            break;
-        }
-        let len = u32::from_le_bytes(rest[1..5].try_into().unwrap()) as usize;
-        let seq = u32::from_le_bytes(rest[5..9].try_into().unwrap());
-        if seq as usize != replay.frames.len()
-            || !matches!((rest[0], len), (1, _) | (2, 4) | (3, 0) | (4, 32))
-            || len > CAP - 18
-        {
+        let (record, body) = rest.split_at_checked(12).ok_or(BAD)?;
+        let seq = u32::from_be_bytes(record[..4].try_into().unwrap());
+        let len = u32::from_be_bytes(record[4..8].try_into().unwrap()) as usize;
+        if seq as usize != replay.frames.len() || record[9..] != [0, 0, 0] {
             return Err(BAD.into());
         }
-        let Some(data) = rest.get(9..9 + len) else {
-            replay.truncated_tail = true;
-            break;
-        };
-        let frame = match rest[0] {
-            1 => Frame::Output(data.to_vec()),
-            2 => {
-                let c = u16::from_le_bytes([data[0], data[1]]);
-                let r = u16::from_le_bytes([data[2], data[3]]);
+        let (data, next) = body.split_at_checked(len).ok_or(BAD)?;
+        let frame = match (record[8], len) {
+            (b'O', _) => Frame::Output(data.to_vec()),
+            (b'R', 4) => {
+                let r = u16::from_be_bytes([data[0], data[1]]);
+                let c = u16::from_be_bytes([data[2], data[3]]);
                 if c < 2 || r == 0 {
                     return Err(BAD.into());
                 }
                 Frame::Resize(c, r)
             }
-            3 => Frame::Clear,
-            4 if seq == 0 => Frame::Checkpoint(data.try_into().unwrap()),
+            (b'C', 0) => Frame::Clear,
+            (b'K', 32) if seq == 0 => Frame::Checkpoint(data.try_into().unwrap()),
             _ => return Err(BAD.into()),
         };
         replay.frames.push(frame);
-        rest = &rest[9 + len..];
+        rest = next;
     }
     Ok(replay)
 }
@@ -147,7 +136,7 @@ impl Log {
             file: Some(file),
             generation: 0,
             seq: 0,
-            size: 9,
+            size: 16,
             cap: CAP,
             failed: false,
         })
@@ -174,7 +163,7 @@ impl Log {
         if self.size + b.len() > self.cap {
             let generation = self.generation.checked_add(1).ok_or(BAD)?;
             let seed = snapshot();
-            if (self.seq > 0 && seed.is_empty()) || seed.len() > MAX_SEED || b.len() + 50 > self.cap
+            if (self.seq > 0 && seed.is_empty()) || seed.len() > MAX_SEED || b.len() + 60 > self.cap
             {
                 return Err(BAD.into());
             }
@@ -241,7 +230,7 @@ fn freeze_prefix() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("session");
         let mut log = Log::create(&dir).unwrap();
-        log.cap = 100;
+        log.cap = 108;
         log.append(Frame::Output(vec![42; 80]), Vec::new).unwrap();
         let file = dir.join("output.log");
         let before = fs::read(&file).unwrap();
@@ -271,7 +260,7 @@ fn rollover() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("session");
     let mut log = Log::create(&dir).unwrap();
-    log.cap = 100;
+    log.cap = 108;
     log.append(Frame::Output(vec![42; 80]), Vec::new).unwrap();
     log.append(Frame::Resize(8, 3), || b"seed".to_vec())
         .unwrap();
@@ -279,19 +268,29 @@ fn rollover() {
     log.sync().unwrap();
     let file = dir.join("output.log");
     let mut b = fs::read(&file).unwrap();
-    assert_eq!(&b[..4], b"VBHL");
+    assert_eq!(&b[..8], b"VIBEHLOG");
     let (seed, r) = restore(&dir).unwrap();
     assert_eq!(seed, b"seed");
     assert_eq!(r.generation, 1);
     assert_eq!(r.frames[2], Frame::Clear);
-    b.pop();
-    let r = decode(&b).unwrap();
-    assert!(r.truncated_tail);
     assert_eq!(r.frames[1], Frame::Resize(8, 3));
-    b[14] = 1;
-    assert!(decode(&b).is_err());
-    b[0] = 0;
-    assert!(decode(&b).is_err());
+    assert_eq!(
+        &b[60..76],
+        &[0, 0, 0, 1, 0, 0, 0, 4, b'R', 0, 0, 0, 0, 3, 0, 8]
+    );
+    for i in [0, 9, 10, 11, 19, 25, 26, 27, 63, 68, 69, 70, 71] {
+        b[i] ^= 1;
+        assert!(decode(&b).is_err(), "byte {i}");
+        b[i] ^= 1;
+    }
+    for i in [73, 75] {
+        let mut bad = b.clone();
+        bad[i] = 0;
+        assert!(decode(&bad).is_err());
+    }
+    for end in [15, 59, 75, 87] {
+        assert!(decode(&b[..end]).is_err());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
