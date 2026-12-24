@@ -20,7 +20,7 @@ fn queries() {
     let mut t = Terminal::new(20, 5, 0);
     let q=b"\x1b[>0q\x1b[?u\x1b]7501;?\x1b\\\x1b[0c\x1b[?2026$p\x1b_Ga=q;AAA\x1b\\xx\x1b[6n\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
     let got: Vec<_> = q.iter().flat_map(|b| t.feed(&[*b])).collect();
-    assert_eq!(got,b"\x1bP>|vibe(1)\x1b\\\x1b[?0u\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b[?1;2c\x1b[?2026;2$y\x1b[1;3R\x1b]10;rgb:ffff/ffff/ffff\x1b\\\x1b]11;rgb:0000/0000/0000\x1b\\");
+    assert_eq!(got,b"\x1bP>|vibe(1)\x1b\\\x1b[?0u\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b[?1;2c\x1b[?2026;2$y\x1b[1;3R\x1b]10;rgb:dddd/eeee/ffff\x1b\\\x1b]11;rgb:1010/1818/2020\x1b\\");
     t.replay(q);
     assert!(t.feed(b"").is_empty())
 }
@@ -70,4 +70,49 @@ fn diff() {
     assert_eq!(p.tick(now, 3, 0), [(0, 2400), (1, 900)]);
     assert!(p.tick(now, 3, 0).is_empty());
     assert_eq!(p.tick(now + Duration::from_millis(33), 3, 0)[1], (2, 900))
+}
+
+#[test]
+fn theme_switch() {
+    let mut t = Terminal::new(4, 2, 0);
+    let q = b"\x1b]10;?\x07\x1b]11;?\x07";
+    t.set_light_theme(true);
+    assert_eq!(
+        t.feed(q),
+        b"\x1b]10;rgb:1818/2020/2828\x07\x1b]11;rgb:fafa/fafa/fafa\x07"
+    );
+    t.set_light_theme(false);
+    assert_eq!(
+        t.feed(q),
+        b"\x1b]10;rgb:dddd/eeee/ffff\x07\x1b]11;rgb:1010/1818/2020\x07"
+    );
+}
+#[test]
+fn notifications_are_bounded_and_not_replayed() {
+    let mut t = Terminal::new(4, 2, 0);
+    t.replay(b"\x1b]9;old\x07");
+    t.feed(b"\x1b]9;hello\x07\x1b]777;notify;title;one;two\x1b\\\x1b]99;i=1;done\x07");
+    let notes = t.take_notifications();
+    assert_eq!(
+        notes
+            .iter()
+            .map(|n| (n.protocol, n.title.as_str(), n.body.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (9, "", "hello"),
+            (777, "title", "one;two"),
+            (99, "", "done")
+        ]
+    );
+    t.feed(format!("\x1b]9;a\u{85}\u{202e}{}\x07", "界".repeat(300)).as_bytes());
+    assert_eq!(
+        t.take_notifications()[0].body,
+        format!("a{}", "界".repeat(170))
+    );
+    for i in 0..65 {
+        t.feed(format!("\x1b]9;{i}\x07").as_bytes());
+    }
+    let notes = t.take_notifications();
+    assert_eq!(notes.len(), 64);
+    assert_eq!(notes[0].body, "1");
 }

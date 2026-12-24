@@ -25,8 +25,13 @@ pub struct Modes {
 pub enum Event {
     Bell,
     ClipboardStore(String),
-    Notification(String),
     Status(Frame),
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct Notification {
+    pub protocol: u16,
+    pub title: String,
+    pub body: String,
 }
 pub struct Terminal {
     parser: Parser,
@@ -42,6 +47,7 @@ struct State {
     modes: Modes,
     title: String,
     events: VecDeque<Event>,
+    notifications: VecDeque<Notification>,
     reply: Vec<u8>,
     replay: bool,
     link: Option<Arc<str>>,
@@ -64,12 +70,13 @@ impl Terminal {
                 modes: Modes::default(),
                 title: String::new(),
                 events: VecDeque::new(),
+                notifications: VecDeque::new(),
                 reply: Vec::new(),
                 replay: false,
                 link: None,
                 links: Vec::new(),
                 sync: None,
-                colors: [[255; 3], [0; 3]],
+                colors: crate::runtime::theme::Theme::terminal_colors(false),
             },
         }
     }
@@ -116,6 +123,13 @@ impl Terminal {
     }
     pub fn events(&mut self) -> impl Iterator<Item = Event> + '_ {
         self.state.events.drain(..)
+    }
+    pub fn take_notifications(&mut self) -> VecDeque<Notification> {
+        std::mem::take(&mut self.state.notifications)
+    }
+    pub fn set_light_theme(&mut self, light: bool) {
+        let [fg, bg] = crate::runtime::theme::Theme::terminal_colors(light);
+        self.colors(fg, bg);
     }
     pub fn colors(&mut self, fg: [u8; 3], bg: [u8; 3]) {
         self.state.colors = [fg, bg]
@@ -258,6 +272,17 @@ impl Perform for State {
         let Some((code, body)) = s.split_once(';') else {
             return;
         };
+        if matches!(code, "9" | "777" | "99") {
+            if !self.replay
+                && let Some(n) = Notification::parse(code, body)
+            {
+                if self.notifications.len() == 64 {
+                    self.notifications.pop_front();
+                }
+                self.notifications.push_back(n);
+            }
+            return;
+        }
         if body.chars().any(char::is_control) {
             return;
         }
@@ -274,7 +299,7 @@ impl Perform for State {
             return;
         }
         match code{
- "0"|"2"=>self.title=osc7501::display_text(body,512),"8"=>self.hyperlink(body.split_once(';').map_or("",|x|x.1)),"52"=>if let Some((_,data))=body.split_once(';')&&data!="?"{self.emit(Event::ClipboardStore(data.into()))},"9"|"777"|"99"=>self.emit(Event::Notification(s.into())),
+ "0"|"2"=>self.title=osc7501::display_text(body,512),"8"=>self.hyperlink(body.split_once(';').map_or("",|x|x.1)),"52"=>if let Some((_,data))=body.split_once(';')&&data!="?"{self.emit(Event::ClipboardStore(data.into()))},
  "7501"=>match osc7501::parse(body){Some(Frame::Query)=>self.send("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07"),Some(f)=>self.emit(Event::Status(f)),None=>()},
  "10"|"11" if body=="?"=>{let [r,g,b]=self.colors[usize::from(code=="11")].map(|x|u16::from(x)*257);let end=if bell{"\x07"}else{"\x1b\\"};self.send(&format!("\x1b]{code};rgb:{r:04x}/{g:04x}/{b:04x}{end}"))},_=>()}
     }
@@ -402,3 +427,34 @@ pub mod input;
 pub mod pace;
 #[cfg(test)]
 mod tests;
+
+impl Notification {
+    fn parse(code: &str, data: &str) -> Option<Self> {
+        let (protocol, title, body) = match code {
+            "9" => (9, "", data),
+            "777" => {
+                let (title, body) = data.strip_prefix("notify;")?.split_once(';')?;
+                (777, title, body)
+            }
+            "99" => (99, "", data.split_once(';')?.1),
+            _ => return None,
+        };
+        let clean = |text: &str, limit: usize| {
+            let mut out = String::new();
+            for ch in text.chars().filter(|c| !c.is_control()) {
+                if out.len() + ch.len_utf8() > limit {
+                    break;
+                }
+                out.push(ch);
+            }
+            osc7501::display_text(&out, limit)
+        };
+        let title = clean(title, 256);
+        let body = clean(body, 512 - title.len());
+        (!title.is_empty() || !body.is_empty()).then_some(Self {
+            protocol,
+            title,
+            body,
+        })
+    }
+}

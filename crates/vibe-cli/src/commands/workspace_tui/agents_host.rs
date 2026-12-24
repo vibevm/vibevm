@@ -279,7 +279,7 @@ impl Host {
                 keep.insert(key.clone());
                 if let Ok(v) = request(
                     "terminal.attach",
-                    json!({"id":key,"frame":true,"client":self.client}),
+                    json!({"id":key,"frame":true,"client":self.client,"light":app.theme.is_light()}),
                 ) && let Some(frame) = v["frame"].as_str()
                 {
                     let s = st.sessions.get_mut(id).unwrap();
@@ -295,6 +295,7 @@ impl Host {
                         v["rows"].as_u64().unwrap_or(24) as usize,
                         st.settings.scrollback,
                     );
+                    term.set_light_theme(app.theme.is_light());
                     term.replay(frame.as_bytes());
                     if let Ok(rows) = serde_json::from_value(v["history"].clone()) {
                         term.restore_history(rows, st.settings.scrollback);

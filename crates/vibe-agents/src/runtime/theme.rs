@@ -43,6 +43,13 @@ fn palette(i: u8) -> Color {
     }
 }
 impl Theme {
+    pub fn terminal_colors(light: bool) -> [[u8; 3]; 2] {
+        let theme = if light { Self::Light } else { Self::Dark };
+        [false, true].map(|bg| match theme.map(Color::Default, bg, Tier::T3) {
+            Color::Rgb(r, g, b) => [r, g, b],
+            _ => unreachable!("built-in themes have truecolor defaults"),
+        })
+    }
     pub fn map(&self, c: Color, background: bool, tier: Tier) -> Color {
         let mapped = match (self, c) {
             (Self::Dark, Color::Default) => rgb(if background { 0x101820 } else { 0xddeeff }),

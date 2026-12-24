@@ -266,3 +266,35 @@ fn batch_and_restore() {
     layout.restore(serde_json::from_slice(&bytes).unwrap(), &Default::default());
     assert!(layout.current().is_none());
 }
+
+#[cfg(unix)]
+#[test]
+fn legacy_exit_tracks_binding() {
+    use crate::commands::tree::tui::keymap_bridge::event_to_key;
+    let (mut s, a, _) = stage();
+    s.place(a, s.layout.view.focus, true);
+    let km = WorkspaceActionBundle::build().keymap;
+    let ctrl = |ch| KeyEvent::new(K::Char(ch), M::CONTROL);
+    for ch in [']', '5'] {
+        s.agent = true;
+        s.key(ctrl(ch), &km, None);
+        assert!(!s.agent);
+    }
+    let b = km
+        .bindings()
+        .iter()
+        .find(|b| b.addr.name() == "agents.mode.exit")
+        .unwrap();
+    let mut custom = vibe_actions::Keymap::new();
+    custom.bind(
+        [event_to_key(&Event::Key(ctrl('e'))).unwrap()],
+        b.addr.clone(),
+        b.params.clone(),
+        b.weight,
+    );
+    s.agent = true;
+    for ch in [']', '5', 'e'] {
+        s.key(ctrl(ch), &custom, None);
+        assert_eq!(s.agent, ch != 'e');
+    }
+}

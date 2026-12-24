@@ -313,7 +313,13 @@ impl Bridge {
                         None
                     };
                     let screen = s.screen();
-                    let t = screen.lock().map_err(|_| "runtime_unavailable")?;
+                    let mut t = screen.lock().map_err(|_| "runtime_unavailable")?;
+                    if interactive
+                        && p["client"].is_string()
+                        && let Some(light) = p["light"].as_bool()
+                    {
+                        t.set_light_theme(light);
+                    }
                     let g = t.grid();
                     let lines = e.line_count.saturating_add(t.line_count());
                     if interactive {

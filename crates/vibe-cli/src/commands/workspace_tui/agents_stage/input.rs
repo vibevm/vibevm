@@ -54,6 +54,19 @@ impl Stage {
             press.code = K::Char('C');
             press.modifiers = M::SHIFT
         }
+        // Legacy Unix terminals encode Ctrl+] as 0x1d, decoded as Ctrl+5.
+        // Normalize only for lookup: a rebound exit forwards the original key.
+        #[cfg(unix)]
+        if self.agent
+            && press.code == K::Char('5')
+            && press.modifiers == M::CONTROL
+            && !km.bindings().iter().any(|b| {
+                b.addr.name() == "agents.mode.exit"
+                    && b.chord.as_slice() == event_to_key(&Event::Key(press)).as_slice()
+            })
+        {
+            press.code = K::Char(']');
+        }
         let action = event_to_key(&Event::Key(press)).and_then(|key| {
             km.scoped_stroke(key, "vibe.agents", |name| match name {
                 "agents.mode.exit" => self.agent,
