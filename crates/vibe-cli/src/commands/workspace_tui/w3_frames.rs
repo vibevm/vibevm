@@ -101,6 +101,20 @@ fn w3_replay() -> Result<()> {
             }
             let st = &mut a.roster.pult.stage;
             st.sessions.get_mut(&ids[0]).unwrap().consent = None;
+            a.roster.snapshot.rows[0].attention_state = State::Idle;
+            frame(&mut a, 120, 36);
+            direct_open(&mut a, lang);
+            save("direct-open", &mut a)?;
+            let st = &mut a.roster.pult.stage;
+            st.agent = false;
+            st.status.clear();
+            st.sessions[&ids[0]]
+                .terminal
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .feed(b"\x1b[?1000l\x1b[?1006l");
             let hits = st.hits(true);
             assert!(!hits.is_empty());
             st.hints = Some(Hints {
@@ -215,6 +229,14 @@ fn w3_replay() -> Result<()> {
                 save(name, &mut a)?;
             }
             a.roster.pult.stage.dialog = None;
+            preset_dispatch(&mut a, lang);
+            save("preset-dispatch", &mut a)?;
+            let st = &mut a.roster.pult.stage;
+            st.status.clear();
+            st.layout.focus(1);
+            provenance(st, lang);
+            save("osc52-provenance", &mut a)?;
+            a.roster.pult.stage.dialog = None;
             a.omni.search.content.clips.push(search_clip::clip(
                 None,
                 None,
@@ -259,6 +281,8 @@ fn w3_replay() -> Result<()> {
             }
             a.edit_event(&Event::Key(KeyEvent::new(KeyCode::Left, M::ALT)), false);
             save("return", &mut a)?;
+            context_copy(&mut a, lang)?;
+            save("context-copy", &mut a)?;
             let doc = home.path().join("guide.md");
             std::fs::write(
                 &doc,
@@ -314,6 +338,222 @@ fn w3_replay() -> Result<()> {
                 save("reading-quote", &mut md)?;
             }
         }
+    }
+    Ok(())
+}
+
+use crate::commands::workspace_tui::agents_stage::{Request, Stage, links, menu::Item};
+fn direct_open(a: &mut WorkspaceApp, lang: UiLang) {
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let st = &mut a.roster.pult.stage;
+    st.agent = true;
+    let hit = st.hits(false).into_iter().find(|h| h.web()).unwrap();
+    st.sessions[&hit.target.0]
+        .terminal
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .feed(b"\x1b[?1000h\x1b[?1006h");
+    let click = |modifiers| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: hit.x,
+        row: hit.y,
+        modifiers,
+    };
+    st.requests.clear();
+    assert!(st.mouse(click(M::NONE)));
+    assert!(
+        matches!(st.requests.pop_front(),Some(Request::Write(t,b)) if t==hit.target && b.concat().starts_with(b"\x1b[<"))
+    );
+    assert!(st.mouse(click(M::CONTROL)));
+    let Some(Request::Navigate(links::Target::Browser(url))) = st.requests.pop_front() else {
+        panic!("expected direct browser request")
+    };
+    assert_eq!(url, hit.raw);
+    assert!(!st.link_popup);
+    st.status = format!(
+        "{} {url}",
+        lang.tr(
+            "Mouse capture: click -> app | Ctrl+click -> open in browser:",
+            "Захват мыши: клик -> приложение | Ctrl+клик -> открыть в браузере:"
+        )
+    );
+}
+fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
+    let st = &mut a.roster.pult.stage;
+    let mut prompt = st.slots[&'б'].clone();
+    prompt.slot = 'а';
+    st.slots.insert(prompt.slot, prompt.clone());
+    let key = if matches!(lang, UiLang::Ru) {
+        'а'
+    } else {
+        'f'
+    };
+    let km = crate::commands::workspace_tui::actions_catalog::WorkspaceActionBundle::build().keymap;
+    for slot in [1, 2] {
+        st.layout.focus(slot);
+        let id = st.layout.current().unwrap().clone();
+        st.sessions.get_mut(&id).unwrap().shell = slot == 2;
+        st.requests.clear();
+        for c in ['"', key] {
+            assert!(st.key(KeyEvent::new(KeyCode::Char(c), M::NONE), &km, None));
+        }
+        if slot == 1 {
+            assert!(
+                matches!(st.requests.pop_front(),Some(Request::Delivery(t,"delivery.send",p)) if t.0==id && p["text"]==prompt.text && p["submit"]==false)
+            );
+        } else {
+            assert!(st.requests.is_empty() && st.message.is_none());
+        }
+    }
+    st.status = format!(
+        "\"{key} {}: {} | \"{key} {}",
+        lang.tr(
+            "auth-retry (prompt) -> insert",
+            "auth-retry (запрос) -> вставить"
+        ),
+        prompt.text,
+        lang.tr(
+            "search (shell) -> skipped: prompt only",
+            "search (оболочка) -> пропуск: только для запросов"
+        )
+    );
+}
+fn provenance(st: &mut Stage, lang: UiLang) {
+    use vibe_agents::{
+        runtime::osc52::{Action, Choice, Osc52Gate},
+        term::Osc52Write,
+        transfer::{Fragment, Provenance},
+    };
+    let mut gate = Osc52Gate::new("auth-retry", "main", "shell", false);
+    let mut settings = Default::default();
+    let write = |text: &str| {
+        [Osc52Write {
+            selections: "c".into(),
+            text: text.into(),
+        }]
+    };
+    gate.human_send(100);
+    let Action::Capture(personal) = gate.tick(600, Some(&mut settings), write("cargo test")) else {
+        panic!("expected silent capture")
+    };
+    assert_eq!(
+        gate.tick(2000, Some(&mut settings), write("checks passed")),
+        Action::Prompt
+    );
+    let Action::Capture(remote) = gate.choose(2100, true, &mut settings, Choice::Enter) else {
+        panic!("expected confirmed capture")
+    };
+    for (label, clip) in [
+        (
+            lang.tr(
+                "Personal copy · OSC 52 silent (500 ms)",
+                "Личная копия · OSC 52 без запроса (500 мс)",
+            ),
+            personal,
+        ),
+        (
+            lang.tr(
+                "Spontaneous OSC 52 · allowed",
+                "Спонтанная OSC 52 · разрешено",
+            ),
+            remote,
+        ),
+    ] {
+        assert!(
+            st.pocket
+                .capture(Fragment::output(
+                    &clip.text,
+                    None,
+                    Provenance {
+                        terminal_title: Some(format!("{label} · {}", clip.pty)),
+                        ..Default::default()
+                    }
+                ))
+                .unwrap()
+        );
+    }
+    st.action("pocket", None);
+}
+
+// Isolate the editor clipboard in a PTY; only the replay process sees the OSC payload.
+#[cfg(target_os = "linux")]
+#[test]
+fn editor_clipboard_fixture() -> Result<()> {
+    if std::env::var_os("VIBE_W3_COPY_CHILD").is_none() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("main.rs");
+    std::fs::write(&path, "fn main() {\n    run_checks();\n}\n")?;
+    let mut a = roster(std::path::Path::new("project"), 1);
+    agents_host::open_link(&mut a, path, 1, 1, 1);
+    frame(&mut a, 120, 36);
+    a.edit_event(
+        &Event::Key(KeyEvent::new(KeyCode::Char('a'), M::CONTROL)),
+        false,
+    );
+    a.invoke_editor_command(
+        vibe_actions::ActionAddr::new("vibe.editor.shell", "copy.with.context").unwrap(),
+    );
+    Ok(())
+}
+fn context_copy(a: &mut WorkspaceApp, lang: UiLang) -> Result<()> {
+    let snippet = format!(
+        "File: main.rs\nLines: 1-3\n\n{}",
+        clipboard::fenced("fn main() {\n    run_checks();\n}", "rust")
+    );
+    #[cfg(target_os = "linux")]
+    let snippet = {
+        use base64::Engine;
+        let output = std::process::Command::new("script")
+            .args([
+                "-qec",
+                r#"exec "$VIBE_W3_COPY_CHILD" editor_clipboard_fixture --nocapture"#,
+                "/dev/null",
+            ])
+            .env("VIBE_W3_COPY_CHILD", std::env::current_exe()?)
+            .env("SSH_TTY", "replay")
+            .env("TERM", "xterm")
+            .output()?;
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{out}");
+        let payload = out
+            .split_once("\x1b]52;c;")
+            .unwrap_or_else(|| panic!("missing clipboard: {out}"))
+            .1
+            .split_once('\x07')
+            .unwrap()
+            .0;
+        let copied = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(payload)?)?;
+        assert_eq!(copied, snippet);
+        copied
+    };
+    let st = &mut a.roster.pult.stage;
+    assert!(
+        st.pocket
+            .capture(vibe_agents::transfer::Fragment::output(
+                &snippet,
+                None,
+                vibe_agents::transfer::Provenance {
+                    terminal_title: Some("main.rs".into()),
+                    ..Default::default()
+                }
+            ))
+            .unwrap()
+    );
+    st.action("pocket", None);
+    let d = st.dialog.as_mut().unwrap();
+    d.title = lang
+        .tr(
+            "2 Code > Clipboard > Copy with context | Pocket",
+            "2 Код > Буфер обмена > Копировать с контекстом | Карман",
+        )
+        .into();
+    d.rows.clear();
+    for line in snippet.lines() {
+        d.add(line, Item::Cancel);
     }
     Ok(())
 }
