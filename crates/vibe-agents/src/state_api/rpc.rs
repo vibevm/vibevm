@@ -39,7 +39,7 @@ impl Caller {
             Self::Owner => true,
             Self::BotShare => false,
             _ if scope == Scope::PairingAdmin => false,
-            Self::Agent => true,
+            Self::Agent => scope == Scope::Workspace,
             Self::Mobile | Self::MobileDelegated => mobile_allowed,
             Self::RuntimePaired => scope != Scope::DesktopControl || desktop_grant,
         }
@@ -130,6 +130,11 @@ pub struct Request {
     pub expected_runtime_source: Option<Value>,
     pub binary_channel: Option<Value>,
 }
+impl Request {
+    pub(crate) fn matches_launch(&self, token: &str) -> bool {
+        self.auth_token == token
+    }
+}
 fn empty() -> Value {
     json!({})
 }
@@ -142,6 +147,9 @@ pub struct Dispatcher {
     methods: BTreeMap<String, Method>,
 }
 impl Dispatcher {
+    pub(crate) fn scope(&self, method: &str) -> Option<Scope> {
+        self.methods.get(method).map(|m| m.scope)
+    }
     pub fn register(&mut self, name: &str, m: Method) -> Result<(), String> {
         if self.methods.contains_key(name) {
             return Err(format!("duplicate_rpc_method:{name}"));
@@ -302,7 +310,7 @@ fn scope_matrix() {
     use Scope::*;
     for (caller, allowed) in [
         (Owner, "11111111"),
-        (Agent, "11111011"),
+        (Agent, "10000000"),
         (Mobile, "11111011"),
         (MobileDelegated, "11111011"),
         (RuntimePaired, "10111011"),

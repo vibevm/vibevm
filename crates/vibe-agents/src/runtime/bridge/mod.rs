@@ -110,10 +110,16 @@ impl Bridge {
         ] {
             let scope = match name {
                 "pairing.admin" => Scope::PairingAdmin,
-                "vibe.limit.set" => Scope::HostAdmin,
-                "pty.paste" | "pty.restart" | "power.reconcile" | "pty.image" => Scope::HostAdmin,
-                "service.shutdown" | "service.handover" | "automation.resume" => Scope::HostAdmin,
-                _ => Scope::Workspace,
+                "pty.send"
+                | "pty.snapshot"
+                | "vibe.pty.bind"
+                | "vibe.pty.label"
+                | "pty.geometry"
+                | "pty.detach"
+                | "pty.search"
+                | "pty.links"
+                | "pty.send_exit_chord" => Scope::Workspace,
+                _ => Scope::HostAdmin,
             };
             rpc.register(
                 name,
@@ -227,34 +233,24 @@ impl Bridge {
             |_| true,
             |_, _| {},
         )?;
-        if matches!(
-            r.method.as_str(),
-            "terminal.park"
-                | "pty.wake"
-                | "pty.paste"
-                | "pty.restart"
-                | "power.reconcile"
-                | "vibe.limit.set"
-                | "pty.osc52.poll"
-                | "pty.osc52.decide"
-                | "pty.ack"
-        ) && caller != Caller::Owner
+        if caller != Caller::Owner && self.rpc.scope(&r.method) != Some(Scope::Workspace) {
+            return Err("forbidden");
+        }
+        if caller == Caller::Agent
+            && !r.params["id"]
+                .as_str()
+                .and_then(|id| self.live.get(id))
+                .is_some_and(|entry| r.matches_launch(&entry.token))
         {
             return Err("forbidden");
         }
         if r.method.starts_with("delivery.") {
-            if caller != Caller::Owner {
-                return Err("forbidden");
-            }
             return self.deliver_rpc(&r.method, &r.params);
         }
         if ["artifacts.", "karman.", "presets."]
             .iter()
             .any(|prefix| r.method.starts_with(prefix))
         {
-            if caller != Caller::Owner {
-                return Err("forbidden");
-            }
             return self.transfers.call(&r.method, &r.params, &self.live);
         }
         let p = &r.params;
@@ -521,4 +517,106 @@ fn dimensions(p: &Value) -> Result<Size, Code> {
         return Err("invalid_argument");
     }
     Ok(Size(w, h))
+}
+
+#[test]
+fn launched_agent_is_confined_to_its_live_pane() {
+    use std::sync::{Arc, Mutex};
+    struct Test(Arc<Mutex<crate::term::Terminal>>);
+    impl Session for Test {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            panic!()
+        }
+        fn resize(&mut self, _: u16, _: u16) -> io::Result<()> {
+            panic!()
+        }
+        fn exited(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn screen(&self) -> Arc<Mutex<crate::term::Terminal>> {
+            self.0.clone()
+        }
+    }
+    let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();
+    b.launch_session = |_, _, _, _, _| {
+        Ok(Box::new(Test(Arc::new(Mutex::new(
+            crate::term::Terminal::new(10, 2, 10),
+        )))))
+    };
+    let open = json!({"provider":"codex","cwd":std::env::current_dir().unwrap()});
+    let own = b.launch(&open).unwrap()["id"].clone();
+    let other = b.launch(&open).unwrap()["id"].clone();
+    let token = b.live[own.as_str().unwrap()].token.clone();
+    let request = |method: &str, id: &Value| {
+        serde_json::from_value(json!({
+            "id":"test", "method":method, "authToken":token, "caller":"owner",
+            "params":{"id":id,"ids":[other],"confirmed":true,"text":"test","human":true}
+        }))
+        .unwrap()
+    };
+    for method in [
+        "service.shutdown",
+        "service.handover",
+        "automation.resume",
+        "pty.terminate",
+        "vibe.limit.set",
+        "power.reconcile",
+        "pty.paste",
+        "pty.restart",
+        "terminal.park",
+        "pty.wake",
+        "pty.ack",
+        "pty.image",
+        "pairing.admin",
+        "pty.open",
+        "pty.roster",
+        "service.health",
+        "pty.osc52.poll",
+        "pty.osc52.decide",
+        "delivery.send",
+        "delivery.observe",
+        "delivery.queue.list",
+        "delivery.queue.edit",
+        "delivery.queue.remove",
+        "delivery.queue.reorder",
+        "artifacts.grant",
+        "artifacts.read",
+        "artifacts.write",
+        "karman.list",
+        "karman.push",
+        "karman.pin",
+        "karman.delete",
+        "presets.list",
+        "presets.upsert",
+        "presets.delete",
+    ] {
+        assert_eq!(
+            b.handle(&request(method, &own)),
+            Err("forbidden"),
+            "{method}"
+        );
+    }
+    for method in [
+        "pty.terminate",
+        "pty.send",
+        "pty.snapshot",
+        "vibe.pty.bind",
+        "vibe.pty.label",
+        "pty.geometry",
+        "pty.detach",
+        "pty.search",
+        "pty.links",
+        "pty.send_exit_chord",
+    ] {
+        assert_eq!(
+            b.handle(&request(method, &other)),
+            Err("forbidden"),
+            "{method}"
+        );
+    }
+    assert!(b.handle(&request("pty.snapshot", &own)).is_ok());
+    assert!(!b.stopping && !b.declined);
+    for id in [&own, &other] {
+        assert!(b.host.session(id.as_str().unwrap()).is_some());
+    }
 }

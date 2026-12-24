@@ -265,6 +265,10 @@ fn only_manual_wake() {
     for token in ["other", "owner"] {
         for en in [true, false] {
             let r = call("pty.send", token, json!({"id":id,"text":"test","en":en}));
+            if token == "other" {
+                assert_eq!(r["error"]["code"], "forbidden");
+                continue;
+            }
             assert_eq!(r["error"]["code"], "sleeping");
             assert_eq!(r["error"]["message"], if en { "sleeping" } else { "спит" });
         }
