@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-091#FOLD-LANDING");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#FOLD-LANDING");
 use super::{FoldPlan, OperationOutcome, PayloadUnit, evaluation::section_ids};
 use std::{collections::BTreeSet, path::PathBuf};
 use vibe_dialect::{Diagnostic, Severity};
@@ -142,7 +142,7 @@ pub(super) fn reconcile(map: &mut LandingMap, items: &BTreeSet<String>) -> Vec<D
     diagnostics
 }
 
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-091#FOLD-LANDING")]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#FOLD-LANDING")]
 pub(super) fn populate(plan: &mut FoldPlan, payload: &[PayloadUnit], items: &BTreeSet<String>) {
     for row in &plan.operations {
         let address = (row.outcome != OperationOutcome::Refused)

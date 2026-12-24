@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-091#FOLD-LANDING");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#FOLD-LANDING");
 mod overlay_support;
 use overlay_support::*;
 use std::fs;
@@ -26,7 +26,7 @@ fn fixture() -> Overlay {
 }
 
 #[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#FOLD-LANDING")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#FOLD-LANDING")]
 fn report_includes_the_requirement_and_its_scenarios() {
     let o = fixture();
     let before = o.snapshot();
@@ -46,7 +46,7 @@ fn report_includes_the_requirement_and_its_scenarios() {
 }
 
 #[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#FOLD-LANDING")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#FOLD-LANDING")]
 fn unlanded_declarations_stop_preview_apply_and_close() {
     let o = fixture();
     let acceptance = o.change_dir().join("acceptance.md");
@@ -89,7 +89,7 @@ fn unlanded_declarations_stop_preview_apply_and_close() {
 }
 
 #[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
 fn gate_requires_closure_then_treats_contextual_citations_as_history() {
     let o = fixture();
     let gate = || o.vibe(&["change", "check", "--merge-gate"]);
@@ -112,7 +112,7 @@ fn gate_requires_closure_then_treats_contextual_citations_as_history() {
 
 #[cfg(unix)]
 #[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
 fn hygiene_runs_the_same_gate() {
     let o = fixture();
     let bin = std::path::Path::new(env!("CARGO_BIN_EXE_vibe"))
@@ -142,7 +142,7 @@ fn hygiene_runs_the_same_gate() {
 }
 
 #[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
 fn withdrawal_requires_a_reason_and_does_not_certify_an_apply() {
     let o = fixture();
     let abandon = |reason: &str| o.vibe(&["change", "close", ID, "--abandon", reason]);

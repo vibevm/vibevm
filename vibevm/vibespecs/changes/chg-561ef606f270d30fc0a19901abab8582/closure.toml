@@ -1,0 +1,15 @@
+schema = 1
+change = "chg-561ef606f270d30fc0a19901abab8582"
+delta_identity = "sha256:0a430c53533f6d212921c9a0aa1a448dac6dda3dc55458056a3a95e4cf5030e0"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-087#preservation"
+base = "absent"
+result = "sha256:e9364d04f8dda3dc5d2ced7fd52b116a9029f91421db396e460f4048d80c046c"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-091#preservation"
+base = "sha256:ee0270c2efc957b601f0a299f8884bbcf8f707e45ebc4033f095cfa293ce733f"
+result = "sha256:75aa5d4d96d28c6888903da4ab1212189857440f0cb1feee428746b363b401a6"

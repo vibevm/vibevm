@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE");
 use super::{
     CHANGE_CHECK_PROTOCOL, ChangeCheck, ChangeCheckRow, ModelError, plan_dialect_fold, plan_fold,
     read_change_model, read_dialect_changes, read_documents, report::list_rows,
@@ -7,7 +7,7 @@ use super::{
 use vibe_safefs::Project;
 use vibe_workspace::SelectedWorkspace;
 
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
 pub fn merge_gate(selected: &SelectedWorkspace, today: &str) -> Result<ChangeCheck, ModelError> {
     let read = read_dialect_changes(selected)?;
     let project = Project::open(&selected.selected_root)
@@ -98,7 +98,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+    #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
     fn closure_is_history_but_invalid_records_expose_all_missing_landings() {
         let root = project("schema = 1\n", &[], SESSION);
         let selected = vibe_workspace::Workspace::discover_selected(root.path()).unwrap();

@@ -169,7 +169,7 @@ pub fn close_dialect_change(
 }
 
 /// Record explicit withdrawal separately; never certify an unapplied operation.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-091#MERGE-GATE")]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#MERGE-GATE")]
 pub fn abandon_change(
     selected: &SelectedWorkspace,
     id: &str,
