@@ -203,3 +203,52 @@ pub fn doctor() -> Result<Value> {
     result["layers"] = Value::Array(layers);
     Ok(result)
 }
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("choice").required(true).args(["repair","backup","read_only"])))]
+pub struct Recover {
+    /// Repair only sections listed in the recovery plan.
+    #[arg(long)]
+    repair: bool,
+    /// Restore a retained backup by digest or timestamp.
+    #[arg(long)]
+    backup: Option<String>,
+    /// Inspect without changing the profile.
+    #[arg(long)]
+    read_only: bool,
+    #[arg(long, default_value = "local", hide_default_value = true)]
+    profile_id: String,
+}
+pub fn recover(o: Recover) -> Result<Value> {
+    use vibe_agents::state_api::{
+        Action,
+        store::{Error, Profile},
+    };
+    let dir = root()?;
+    ensure!(
+        dir.join("profile.db").exists() || dir.join("profile.db.authority").exists(),
+        "No profile to recover"
+    );
+    let plan = match Profile::open(&dir, &o.profile_id) {
+        Err(Error::Recovery(p)) => p,
+        Err(e) => return Err(e.into()),
+        Ok(_) => anyhow::bail!("Profile does not need recovery"),
+    };
+    let action = if o.read_only {
+        Action::ReadOnly
+    } else if o.repair {
+        Action::Repair
+    } else {
+        let key = o.backup.context("Missing backup")?;
+        let b = plan
+            .backups
+            .iter()
+            .find(|b| b.hash == key || b.timestamp.to_string() == key)
+            .context("Unknown backup")?;
+        Action::Rollback(b.timestamp)
+    };
+    let snapshot = plan.confirmed(action)?;
+    Ok(
+        json!({"readOnly":o.read_only,"revision":snapshot.revision,"sections":snapshot.sections.keys().collect::<Vec<_>>(),"damaged":snapshot.damaged}),
+    )
+}

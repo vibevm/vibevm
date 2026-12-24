@@ -48,6 +48,7 @@ use DispositionReason::*;
 const DISPOSITION_RULES: &[DispositionRule] = &[
     // Top-level groups and single-leaf commands
     rule("agent", DestructiveOrPrivilegedAdmin),
+    rule("agents recover", DestructiveOrPrivilegedAdmin),
     rule("agents daemon", DestructiveOrPrivilegedAdmin),
     rule("agents stop", DestructiveOrPrivilegedAdmin),
     rule("agents automation resume", DestructiveOrPrivilegedAdmin),

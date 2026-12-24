@@ -19,20 +19,27 @@ fn date(timestamp: u64) -> String {
         .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
         .map_or_else(
             || "-".into(),
-            |dt| dt.format("%Y-%m-%d %H:%M UTC").to_string(),
+            |dt| {
+                dt.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            },
         )
 }
 impl Recovery {
     pub fn new(plan: Box<RecoveryPlan>) -> Self {
         Self {
-            index: plan.backups.len() + 2,
+            index: plan.backups.len() + 1 + usize::from(!plan.repairable_sections.is_empty()),
             plan,
             error: String::new(),
         }
     }
     pub fn rows(&self) -> Vec<String> {
         let p = &self.plan;
-        let mut rows = vec!["Починить разделы".to_string()];
+        let mut rows = vec![];
+        if !p.repairable_sections.is_empty() {
+            rows.push("Починить разделы".to_string());
+        }
         for b in &p.backups {
             rows.push(format!(
                 "Вернуть копию от {} · {} Б",
@@ -41,6 +48,11 @@ impl Recovery {
             ))
         }
         rows.extend(["Открыть только для чтения".into(), "Выйти".into()]);
+        rows.push(if p.damaged.is_empty() {
+            "Повреждён файл: profile.db".into()
+        } else {
+            format!("Повреждены разделы: {}", p.damaged.join(", "))
+        });
         for section in &p.damaged {
             let backup = p
                 .repairable_sections
@@ -68,6 +80,9 @@ impl Recovery {
         rows.into_iter()
             .map(|r| {
                 r.replace("Починить разделы", "Repair sections")
+                    .replace("Повреждён файл", "Damaged file")
+                    .replace("Повреждены разделы", "Damaged sections")
+                    .replace("Восстановление не удалось.", "Recovery failed.")
                     .replace("Вернуть копию от", "Restore backup from")
                     .replace("Открыть только для чтения", "Open read-only")
                     .replace("Выйти", "Exit")
@@ -77,7 +92,8 @@ impl Recovery {
             .collect()
     }
     pub fn key(&mut self, k: K) -> Decision {
-        let last = self.plan.backups.len() + 2;
+        let repair = usize::from(!self.plan.repairable_sections.is_empty());
+        let last = self.plan.backups.len() + 1 + repair;
         match k {
             K::Esc => return Decision::Exit,
             K::Char('c' | 'C') => return Decision::Copy(self.plan.command.clone()),
@@ -85,10 +101,10 @@ impl Recovery {
             K::Down => self.index = (self.index + 1).min(last),
             K::Enter => {
                 let action = match self.index {
-                    0 => Action::Repair,
+                    0 if repair == 1 => Action::Repair,
                     i if i == last => return Decision::Exit,
                     i if i == last - 1 => Action::ReadOnly,
-                    i => Action::Rollback(self.plan.backups[i - 1].timestamp),
+                    i => Action::Rollback(self.plan.backups[i - repair].timestamp),
                 };
                 let read_only = matches!(action, Action::ReadOnly);
                 match self.plan.confirmed(action) {
@@ -98,11 +114,42 @@ impl Recovery {
                             read_only,
                         };
                     }
-                    Err(err) => self.error = err.to_string(),
+                    Err(_) => self.error = "Восстановление не удалось.".into(),
                 }
             }
             _ => (),
         }
         Decision::Stay
     }
+}
+
+#[test]
+fn database_recovery_actions() {
+    use vibe_agents::state_api::store::{Error, Profile};
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("profile");
+    let p = Profile::open(&dir, "local").unwrap();
+    p.rotate(1700000000).unwrap();
+    drop(p);
+    std::fs::write(dir.join("profile.db"), b"broken").unwrap();
+    let Err(Error::Recovery(plan)) = Profile::open(&dir, "local") else {
+        panic!()
+    };
+    let mut r = Recovery::new(plan);
+    let rows = r.localized(false).join(" ");
+    assert!(rows.contains("profile.db") && rows.contains("vibe agents recover --backup"));
+    assert!(
+        !rows.contains("Repair sections")
+            && !rows.contains("1700000000")
+            && !rows.contains("--profile-id")
+    );
+    assert!(matches!(r.key(K::Enter), Decision::Exit));
+    r.index = 0;
+    assert!(matches!(
+        r.key(K::Enter),
+        Decision::Open {
+            read_only: false,
+            ..
+        }
+    ));
 }

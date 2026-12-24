@@ -23,6 +23,8 @@ pub struct Args {
 enum Command {
     /// Serve local sessions, inspect health or request shutdown.
     Daemon(runtime::Daemon),
+    /// Recover a damaged profile after inspecting its recovery plan.
+    Recover(runtime::Recover),
     /// Start an external terminal without taking focus.
     Launch(runtime::Launch),
     /// Show a live terminal target and snapshot.
@@ -79,6 +81,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
             }
             v
         }
+        Command::Recover(o) => runtime::recover(o)?,
         Command::Daemon(o) => runtime::daemon(o)?,
         Command::Launch(o) => runtime::launch(o)?,
         Command::Attach { id } => {

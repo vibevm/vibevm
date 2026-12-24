@@ -145,7 +145,7 @@ impl RecoveryPlan {
         let flag = if !selected.is_empty() {
             "--repair".into()
         } else if let Some(b) = backups.first() {
-            format!("--backup {}", b.timestamp)
+            format!("--backup {}", b.hash)
         } else {
             "--read-only".into()
         };
@@ -161,7 +161,14 @@ impl RecoveryPlan {
             damaged,
             revision,
             repairable_sections: selected,
-            command: format!("vibe profile state rollback {flag} --profile-id {id}"),
+            command: format!(
+                "vibe agents recover {flag}{}",
+                if id == "local" {
+                    String::new()
+                } else {
+                    format!(" --profile-id {id}")
+                }
+            ),
             live_hash,
         })
     }
