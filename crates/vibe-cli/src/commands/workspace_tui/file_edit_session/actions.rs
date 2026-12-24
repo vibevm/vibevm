@@ -16,6 +16,10 @@ impl WorkspaceApp {
         let name = name
             .strip_prefix("action://vibe.editor.shell/")
             .unwrap_or(name);
+        if s.prompt.is_none() && !s.original() && s.transfer(name, self.lang) {
+            self.collect_preview_transfer();
+            return;
+        }
         if name == "blame.toggle" {
             s.blame.enabled = !s.blame.enabled;
             self.sync_blame();
@@ -154,7 +158,9 @@ impl WorkspaceApp {
             }
             Outcome::Keep => return,
             Outcome::NavigateBack => {
-                self.navigate_editor_back();
+                if !self.navigate_editor_back() && !self.return_stack.is_empty() {
+                    self.return_to_previous_frame();
+                }
                 return;
             }
             Outcome::NavigateForward => {

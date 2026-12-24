@@ -101,7 +101,15 @@ impl EditorShellContribution for SourceEditor {
         }
     }
     fn tabs(&self) -> Vec<RibbonTabSpec> {
-        sheet_tabs::source_ribbon_tabs(self.lang)
+        let mut tabs = sheet_tabs::source_ribbon_tabs(self.lang);
+        if !self.remote_link {
+            for group in tabs.iter_mut().flat_map(|t| &mut t.groups) {
+                group
+                    .commands
+                    .retain(|c| !c.action.ends_with("/gutter.copy.remote_url"));
+            }
+        }
+        tabs
     }
     fn review_groups(&self) -> Vec<RibbonGroupSpec> {
         self.changes()

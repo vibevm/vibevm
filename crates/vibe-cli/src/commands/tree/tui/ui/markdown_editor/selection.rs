@@ -20,7 +20,7 @@ impl MarkdownEditor {
         let b = (self.cursor_row, self.cursor_col);
         (a != b).then_some(a.min(b)..a.max(b))
     }
-    pub(super) fn edit_range(&self) -> Range<usize> {
+    pub(crate) fn edit_range(&self) -> Range<usize> {
         let caret = (self.cursor_row, self.cursor_col);
         let range = self.selection().unwrap_or(caret..caret);
         self.offset(range.start)..self.offset(range.end)
@@ -54,13 +54,16 @@ impl MarkdownEditor {
     }
     pub fn handle_paste(&mut self, raw: &str) -> EditorOutcome {
         if self.mode != PreviewMode::Reading && !self.search.open {
-            let raw = &raw[..raw.floor_char_boundary(256 * 1024)];
+            if raw.len() > 65536 {
+                self.paste_plain(raw);
+                return EditorOutcome::Keep;
+            }
             let mut text = raw
                 .replace("\r\n", "\n")
                 .replace('\r', "\n")
                 .replace('\t', "  ");
             text.retain(|c| c == '\n' || !c.is_control());
-            text.truncate(text.floor_char_boundary(256 * 1024));
+
             if !text.is_empty() {
                 let range = self.edit_range();
                 let label = (!range.is_empty()

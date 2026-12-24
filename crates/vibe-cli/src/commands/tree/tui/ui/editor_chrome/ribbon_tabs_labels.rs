@@ -24,6 +24,18 @@ pub(in super::super) fn short_label(lang: UiLang, name: &str) -> Option<&'static
         "review.accept.all" => ("Accept all", "Принять всё"),
         "review.reject.all" => ("Reject all", "Отклонить всё"),
         "review.move-changelist" => ("To list…", "В список…"),
+        "copy.with.context" => ("Copy with context", "Копировать с контекстом"),
+        "paste.plain" => ("Paste as plain text", "Вставить без форматирования"),
+        "gutter.copy.abs" => (
+            "Copy absolute path and line",
+            "Копировать полный путь со строкой",
+        ),
+        "gutter.copy.rel" => (
+            "Copy relative path and line",
+            "Копировать относительный путь со строкой",
+        ),
+        "gutter.copy.remote_url" => ("Copy link (Git)", "Копировать ссылку (Git)"),
+        "preview.quote_selection" => ("Quote selection", "Цитировать выделение"),
         "paste" => ("Paste", "Вставить"),
         "cut" => ("Cut", "Вырезать"),
         "copy" => ("Copy", "Копировать"),

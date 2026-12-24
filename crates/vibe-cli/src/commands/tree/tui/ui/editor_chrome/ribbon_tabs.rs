@@ -88,7 +88,7 @@ pub(crate) fn markdown_ribbon_tabs(lang: UiLang, telegram: bool, can_indent: boo
             vec![
                 group(
                     t("Clipboard", "Буфер обмена"),
-                    commands!("markdown.editor";'V':"paste",'X':"cut",'C':"copy",'Z':"undo",'Y':"redo"),
+                    commands!("markdown.editor";'V':"paste",'X':"cut",'C':"copy",'Z':"undo",'Y':"redo",'O':"copy.with.context",'P':"paste.plain",'S':"preview.quote_selection"),
                 ),
                 group(t("Font", "Начертание"), font),
                 group(t("Paragraph", "Абзац"), paragraph),
@@ -165,7 +165,7 @@ pub(crate) fn source_ribbon_tabs(lang: UiLang) -> Vec<Tab> {
         vec![
             group(
                 t("Clipboard", "Буфер обмена"),
-                commands!("editor";'V':"paste",'X':"cut",'C':"copy",'Z':"undo",'Y':"redo",'A':"select.all"),
+                commands!("editor";'V':"paste",'X':"cut",'C':"copy",'Z':"undo",'Y':"redo",'A':"select.all",'O':"copy.with.context",'P':"paste.plain",'I':"gutter.copy.abs",'H':"gutter.copy.rel",'M':"gutter.copy.remote_url"),
             ),
             group(
                 t("Lines", "Строки"),

@@ -23,6 +23,9 @@ impl MarkdownEditor {
         if let Some(outcome) = self.overlay_key(key) {
             return outcome;
         }
+        if !self.search.open && self.preview_key(key) {
+            return EditorOutcome::Keep;
+        }
         if self.search_key(key)
             || self.word_key(key)
             || self.table_scroll_key(key)

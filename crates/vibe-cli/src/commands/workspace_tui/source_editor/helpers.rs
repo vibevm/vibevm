@@ -55,6 +55,8 @@ impl SourceEditor {
             zen: false,
             live_changes: None,
             review_chrome: Default::default(),
+            primary_due: None,
+            remote_link: false,
             widget,
             title,
             lang,

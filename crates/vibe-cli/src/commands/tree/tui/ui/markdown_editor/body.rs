@@ -346,7 +346,7 @@ pub(super) fn pane(
             );
         }
         let x = area.x + gutter as u16;
-        if !reading {
+        {
             let end = lines[row.source - window_start].chars().count();
             for dx in 0..width {
                 let col = row.columns.get(dx).copied().unwrap_or(end).min(end);
@@ -361,6 +361,9 @@ pub(super) fn pane(
             for (dx, cell) in row.pixels.iter().take(width).enumerate() {
                 buf[(x + dx as u16, y)] = cell.clone();
             }
+        }
+        if reading {
+            editor.preview_button(row.source, Rect::new(x, y, width as u16, 1), buf, theme)
         }
         if focus.as_ref().is_some_and(|r| !r.contains(&row.source)) {
             crate::commands::tree::tui::theme::focus::mute(

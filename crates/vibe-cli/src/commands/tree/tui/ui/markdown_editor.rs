@@ -36,6 +36,7 @@ mod menu;
 mod search;
 mod section_ops;
 mod selection;
+mod transfer;
 #[cfg(test)]
 mod word_ops_tests;
 type Pos = (usize, usize);
@@ -151,6 +152,8 @@ pub struct MarkdownEditor {
     mouse_scrolled: bool,
     page: page::Page,
     desired_visual_x: Option<usize>,
+    pub(crate) preview_path: String,
+    transfer: transfer::Transfer,
     selection_anchor: Option<Pos>,
     clicks: mouse::Clicks,
     host_request: Option<MarkdownRequest>,
@@ -223,6 +226,8 @@ impl MarkdownEditor {
             mouse_scrolled: false,
             page: Default::default(),
             desired_visual_x: None,
+            preview_path: String::new(),
+            transfer: Default::default(),
             selection_anchor: None,
             clicks: Default::default(),
             host_request: None,

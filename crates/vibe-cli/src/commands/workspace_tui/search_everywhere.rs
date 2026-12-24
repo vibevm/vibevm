@@ -440,7 +440,8 @@ impl SearchState {
             .iter()
             .filter(|item| {
                 !item.catalog().is_some_and(|e| {
-                    e.addr.name() == "gutter.copy.remote_url"
+                    self.editor_context
+                        && e.addr.name() == "gutter.copy.remote_url"
                         && e.editor
                             .as_ref()
                             .is_none_or(|cmd| cmd.ribbon_path.is_empty())

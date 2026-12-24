@@ -38,6 +38,7 @@ mod git_changes;
 mod git_changes_tests;
 pub(super) mod history;
 mod markdown_keys;
+pub(super) mod transfer;
 mod word;
 use crate::commands::tree::tui::ui::editor_chrome::shell::{EditorShell, FileEditAction as A};
 mod zen;
@@ -83,6 +84,7 @@ pub(super) struct FileEditSession {
     prompt: Option<usize>,
     buttons: [Rect; 3],
     zen: Option<zen::EditorZenState>,
+    gutter_menu: Option<(usize, bool)>,
     shell: EditorShell,
     cached_stats: Option<(u64, DocumentStats)>,
     #[cfg(test)]
@@ -117,7 +119,24 @@ impl FileEditSession {
                 _ => Keep,
             };
         }
-        self.editor.input(e, theme, map)
+        let before = if let Source(editor) = &self.editor {
+            Some(editor.widget.selections().clone())
+        } else {
+            None
+        };
+        let result = self.editor.input(e, theme, map);
+        if let Source(editor) = &mut self.editor
+            && before.as_ref() != Some(editor.widget.selections())
+        {
+            editor.primary_due = Some(Instant::now() + std::time::Duration::from_millis(100));
+        }
+        if matches!(e, Event::FocusLost) {
+            match &mut self.editor {
+                Source(e) => e.primary_due = None,
+                Markdown(e) => e.cancel_paste(),
+            }
+        }
+        result
     }
     fn location(&self) -> NavLocation {
         NavLocation {
@@ -136,8 +155,8 @@ impl WorkspaceApp {
             .as_ref()
             .map(|s| s.review_view.original_editor.as_ref().unwrap_or(&s.editor))
         {
-            Some(Source(e)) => e.has_pending_syntax(),
-            Some(Markdown(e)) => e.has_pending_syntax(),
+            Some(Source(e)) => e.primary_due.is_some() || e.has_pending_syntax(),
+            Some(Markdown(e)) => e.transfer_pending() || e.has_pending_syntax(),
             None => false,
         }
     }
@@ -151,10 +170,14 @@ impl WorkspaceApp {
                     .as_mut()
                     .unwrap_or(&mut s.editor)
             }) {
-                Some(Source(e)) => e.poll_syntax(),
+                Some(Source(e)) => {
+                    e.publish_primary();
+                    e.poll_syntax()
+                }
                 Some(Markdown(e)) => {
                     use std::time::{Duration, Instant};
-                    e.poll_syntax()
+                    e.poll_transfer()
+                        | e.poll_syntax()
                         | e.revalidate_images_due(Instant::now(), Duration::from_secs(2))
                 }
                 None => false,
@@ -338,6 +361,10 @@ impl WorkspaceApp {
             }
             return;
         }
+        if s.prompt.is_none() && !s.original() && !s.editor.inner() && s.gutter_event(e, self.lang)
+        {
+            return;
+        }
         if s.picker_event(e, self.lang)
             || (!s.original() && s.review_event(e, busy, self.history_sink.as_ref(), self.lang))
         {
@@ -356,6 +383,7 @@ impl WorkspaceApp {
             A::Pass
         };
         self.apply_edit_action(action, Some(e), busy);
+        self.collect_preview_transfer();
     }
     pub(super) fn invoke_editor_command(&mut self, addr: vibe_actions::ActionAddr) {
         if addr.name() == "all.commands" {

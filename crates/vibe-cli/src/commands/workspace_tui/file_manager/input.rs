@@ -43,6 +43,16 @@ impl FileManagerWidget {
         } else {
             event
         };
+        if let Event::Key(k) = event
+            && k.kind == KeyEventKind::Press
+            && !self.captures()
+            && !self.cmdline_active
+            && matches!(k.code, K::Char('c' | 'C'))
+            && (k.modifiers == M::ALT | M::SHIFT || k.modifiers == M::ALT | M::SHIFT | M::CONTROL)
+        {
+            self.copy_path(k.modifiers.contains(M::CONTROL));
+            return None;
+        }
         let action = self.handle_inner(event, cache);
         self.sync_slots();
         action

@@ -4,6 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 mod compare_nodes;
 #[cfg(test)]
 mod comparison_tests;
+mod copy_path;
 mod dialog;
 mod history_ux;
 mod hotlist;
