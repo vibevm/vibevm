@@ -242,6 +242,34 @@ fn awake(v: Option<&V>) -> usize {
         _ => usize::from(v.and_then(V::as_bool) == Some(true)),
     }
 }
+
+#[test]
+fn power_survives_layer_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        LayerFile::open(
+            dir.path().join("settings.toml"),
+            dir.path().join("pending.toml"),
+        )
+    };
+    let mut settings = Settings::default();
+    let mut prefs = Preferences {
+        layers: vec![open()?],
+        before: values(&settings),
+        grants: settings.grants.clone(),
+        delivery: delivery(&settings),
+    };
+    settings.awake = 2;
+    settings.screen = true;
+    prefs.save(&settings)?;
+    drop(prefs);
+    let table = LayerFile::resolve(&[&open()?]);
+    assert_eq!(table["keepAwake"].as_str(), Some("always"));
+    assert_eq!(awake(table.get("keepAwake")), 2);
+    assert_eq!(table["keepDisplayOn"].as_bool(), Some(true));
+    Ok(())
+}
+
 #[test]
 fn power_roundtrip() {
     for i in 0..3 {

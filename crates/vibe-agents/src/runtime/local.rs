@@ -109,12 +109,11 @@ pub fn serve(root: &Path, socket: Option<&Path>) -> io::Result<()> {
         endpoint: socket.unwrap_or(&listener.endpoint).into(),
         token: nonce()?,
     };
-    let bridge = std::sync::Arc::new(std::sync::Mutex::new(Bridge::new_with_state(
-        root.parent().ok_or(io::ErrorKind::InvalidInput)?,
-        &d.token,
-        Limit::environment()?,
-    )?));
-    bridge.lock().map_err(|_| io::ErrorKind::Other)?.receipts = Some(root.into());
+    let state_dir = root.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut b = Bridge::new_with_state(state_dir, &d.token, Limit::environment()?)?;
+    b.receipts = Some(root.into());
+    b.configure_transfer_store(state_dir)?;
+    let bridge = std::sync::Arc::new(std::sync::Mutex::new(b));
     // Blocking accept must not keep an exited session's files or power lease alive.
     let weak = std::sync::Arc::downgrade(&bridge);
     std::thread::Builder::new()
