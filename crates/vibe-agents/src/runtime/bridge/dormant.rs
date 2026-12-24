@@ -122,12 +122,22 @@ impl Bridge {
         let cwd = Path::new(saved.row["cwd"].as_str().ok_or("invalid_directory")?);
         let token = nonce().map_err(|_| "entropy_unavailable")?;
         self.rpc.tokens.launched(&token)?;
+        let service = self.host.service_identity.clone();
         if saved
             .sleep
             .enter(|provider, _| {
                 self.host
                     .attach_or_spawn(id, Intent::Interactive, true, || {
-                        (self.launch_session)(provider.slug(), cwd, &token, saved.args.clone())
+                        (self.launch_session)(
+                            provider.slug(),
+                            cwd,
+                            &token,
+                            saved.args.clone(),
+                            PaneContext {
+                                service: &service,
+                                pane: id,
+                            },
+                        )
                     })
                     .map_err(|_| io::Error::other("resume failed"))?;
                 Ok(())
@@ -176,7 +186,7 @@ fn only_manual_wake() {
     }
     let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();
     b.rpc.tokens.launched("other").unwrap();
-    b.launch_session = |_, _, _, args| {
+    b.launch_session = |_, _, _, args, _| {
         let mut t = crate::term::Terminal::new(10, 2, 10);
         if args.is_empty() {
             t.feed(b"old\r\nrow\r\nlast");
@@ -296,4 +306,41 @@ fn only_manual_wake() {
         call("pty.restart", "owner", json!({"id":next,"confirmed":true}))["result"]["id"]
             .is_string()
     );
+}
+
+pub(super) fn guard(host: &Daemon, id: &str, p: &Value) -> Result<(), Code> {
+    if let (Some(parent), Some(pane)) = (p["parent_id"].as_str(), p["pane"].as_str()) {
+        host.check_attach(id, parent, pane)?;
+    }
+    Ok(())
+}
+pub(super) fn set_meta(host: &mut Daemon, id: &str, shell: bool, p: &Value) {
+    use crate::daemon::SessionOrigin;
+    if let Some(meta) = host.meta_mut(id) {
+        meta.kind = if shell { "shell" } else { "agent" }.into();
+        meta.unacknowledged = p["client"].is_null();
+        meta.origin = if meta.unacknowledged {
+            SessionOrigin::Cli
+        } else {
+            SessionOrigin::Tui
+        };
+    }
+}
+
+pub(super) fn exited(n: usize, en: bool) -> String {
+    let tail = if en {
+        if n == 1 {
+            "agent already exited"
+        } else {
+            "agents already exited"
+        }
+    } else {
+        match (n % 10, n % 100) {
+            (_, 11..=14) => "агентов уже завершились",
+            (1, _) => "агент уже завершился",
+            (2..=4, _) => "агента уже завершились",
+            _ => "агентов уже завершились",
+        }
+    };
+    format!("{n} {tail}")
 }

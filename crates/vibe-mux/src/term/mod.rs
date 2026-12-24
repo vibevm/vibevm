@@ -77,6 +77,8 @@ pub struct Notification {
     pub body: String,
 }
 pub struct Terminal {
+    pub(crate) output_seq: u64,
+    pub(crate) last_output_at: Option<Instant>,
     parser: Parser,
     state: State,
 }
@@ -106,6 +108,8 @@ impl Terminal {
     pub fn configured(cols: usize, rows: usize, scrollback: usize, config: TerminalConfig) -> Self {
         let (w, h) = (cols.clamp(2, 4096), rows.clamp(1, 4096));
         Self {
+            output_seq: 0,
+            last_output_at: None,
             parser: Parser::new(),
             state: State {
                 config,
@@ -196,6 +200,10 @@ impl Terminal {
         self.state.line_count
     }
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if !bytes.is_empty() && !self.state.replay {
+            self.output_seq = self.output_seq.saturating_add(1);
+            self.last_output_at = Some(Instant::now());
+        }
         for chunk in bytes.chunks(4096) {
             self.parser.advance(&mut self.state, chunk);
             if let Some((_, n)) = &mut self.state.sync {
@@ -420,6 +428,16 @@ impl Perform for State {
                 }
             }
             (b" ", 'q') => self.modes.cursor_shape = n,
+            (b"=", 'u') => {
+                if let Some(flags) = g.keyboard.last_mut() {
+                    *flags = match col {
+                        1 => n,
+                        2 => *flags | n,
+                        3 => *flags & !n,
+                        _ => *flags,
+                    }
+                }
+            }
             (b">", 'u') => {
                 if g.keyboard.len() == 32 {
                     g.keyboard.remove(1);

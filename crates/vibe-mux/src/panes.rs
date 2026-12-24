@@ -6,8 +6,8 @@ pub struct Size(pub u16, pub u16);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
     Preview,
-    Local,
-    Remote,
+    Interactive,
+    Constrained,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -19,7 +19,7 @@ pub enum Action {
 }
 #[derive(Default, Clone)]
 pub struct Ownership {
-    recent: VecDeque<(String, Surface, Size)>,
+    recent: VecDeque<(String, Surface, Size, String)>,
     last: Option<Size>,
 }
 impl Ownership {
@@ -29,6 +29,16 @@ impl Ownership {
         surface: Surface,
         action: Action,
         size: Size,
+    ) -> Option<Size> {
+        self.update_labeled(id, surface, action, size, id.to_owned())
+    }
+    pub fn update_labeled(
+        &mut self,
+        id: &str,
+        surface: Surface,
+        action: Action,
+        size: Size,
+        client_label: String,
     ) -> Option<Size> {
         if surface == Surface::Preview
             || id.is_empty()
@@ -40,7 +50,8 @@ impl Ownership {
         }
         let owner = self.recent.front().map(|r| r.0.as_str());
         if owner != Some(id)
-            && (action == Action::Layout || (surface == Surface::Remote && action != Action::Take))
+            && (action == Action::Layout
+                || (surface == Surface::Constrained && action != Action::Take))
         {
             if let Some(row) = self.recent.iter_mut().find(|r| r.0 == id) {
                 row.2 = size
@@ -48,7 +59,8 @@ impl Ownership {
             return None;
         }
         self.recent.retain(|r| r.0 != id);
-        self.recent.push_front((id.into(), surface, size));
+        self.recent
+            .push_front((id.into(), surface, size, client_label));
         self.changed()
     }
     fn changed(&mut self) -> Option<Size> {
@@ -63,13 +75,13 @@ impl Ownership {
         self.changed()
     }
     pub fn banner(&self, id: &str, en: bool) -> Option<String> {
-        let (other, kind, _) = self.recent.front()?;
+        let (other, kind, _, client_label) = self.recent.front()?;
         if id == other {
             return None;
         }
-        Some(match (*kind == Surface::Remote, en) {
-            (true, true) => format!("Size owned by {other} · reclaim"),
-            (true, false) => format!("Размер задаёт {other} · вернуть"),
+        Some(match (*kind == Surface::Constrained, en) {
+            (true, true) => format!("Size owned by {client_label} · reclaim"),
+            (true, false) => format!("Размер задаёт {client_label} · вернуть"),
             (false, true) => "Size owned by another window · take".into(),
             _ => "Размер задаёт другое окно · взять".into(),
         })
@@ -111,10 +123,12 @@ fn transfers() {
     let mut s = Ownership::default();
     let a = Size(120, 40);
     let b = Size(60, 20);
-    assert_eq!(s.update("a", Local, Place, a), Some(a));
+    assert_eq!(s.update("a", Interactive, Place, a), Some(a));
+    assert_eq!(s.update("other", Interactive, Key, b), Some(b));
+    assert_eq!(s.detach("other"), Some(a));
     assert_eq!(s.update("b", Preview, Take, b), None);
-    assert_eq!(s.update("b", Remote, Key, b), None);
-    assert_eq!(s.update("b", Remote, Take, b), Some(b));
+    assert_eq!(s.update("b", Constrained, Key, b), None);
+    assert_eq!(s.update("b", Constrained, Take, b), Some(b));
     assert!(s.banner("a", false).unwrap().contains("вернуть"));
     assert_eq!(s.detach("b"), Some(a));
     assert_eq!(s.detach("a"), None);

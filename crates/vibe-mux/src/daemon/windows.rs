@@ -44,6 +44,7 @@ impl Drop for Console {
     }
 }
 pub struct Pty {
+    last_size: (u16, u16),
     process: OwnedHandle,
     job: Option<OwnedHandle>,
     console: Option<Console>,
@@ -64,7 +65,7 @@ impl Pty {
         limit: usize,
         cwd: Option<&Path>,
     ) -> io::Result<Self> {
-        Self::configured(exe, line, cols, rows, limit, cwd, Default::default())
+        Self::configured(exe, line, cols, rows, limit, cwd, Default::default(), None)
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
@@ -79,6 +80,7 @@ impl Pty {
         limit: usize,
         cwd: Option<&Path>,
         config: crate::term::TerminalConfig,
+        context: Option<super::spawn::PaneContext>,
     ) -> io::Result<Self> {
         if !exe.is_absolute()
             || !exe
@@ -98,6 +100,23 @@ impl Pty {
         if cwd.as_ref().is_some_and(|s| s[..s.len() - 1].contains(&0)) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let environment = context.map(|ctx| {
+            let vars = ctx.environment();
+            let mut entries: Vec<_> = std::env::vars_os()
+                .filter(|(k, _)| !vars.keys().any(|name| k.eq_ignore_ascii_case(name)))
+                .chain(vars.iter().map(|(k, v)| (k.into(), v.into())))
+                .collect();
+            entries.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
+            let mut block = Vec::new();
+            for (k, v) in entries {
+                block.extend(k.encode_wide());
+                block.push(61);
+                block.extend(v.encode_wide());
+                block.push(0);
+            }
+            block.push(0);
+            block
+        });
         let app: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
         let mut command: Vec<_> = line.encode_utf16().chain([0]).collect();
         let (read, input) = io::pipe()?;
@@ -183,8 +202,8 @@ impl Pty {
                     null(),
                     null(),
                     0,
-                    EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
-                    null(),
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                    environment.as_ref().map_or(null(), |b| b.as_ptr().cast()),
                     cwd.as_ref().map_or(null(), |s| s.as_ptr()),
                     &startup.StartupInfo,
                     &mut pi,
@@ -202,6 +221,7 @@ impl Pty {
                 return Err(e);
             }
             Ok(Self {
+                last_size: (cols, rows),
                 process,
                 job: Some(job),
                 console: Some(console),
@@ -265,6 +285,9 @@ impl Session for Pty {
     )]
     #[allow(unsafe_code)]
     fn resize(&mut self, c: u16, r: u16) -> io::Result<()> {
+        if self.last_size == (c, r) {
+            return Ok(());
+        }
         let console = self.console.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
         let hr = unsafe { ResizePseudoConsole(console.0, dims(c, r)?) };
         if hr < 0 {
@@ -274,6 +297,7 @@ impl Session for Pty {
             .lock()
             .map_err(|_| io::ErrorKind::Other)?
             .resize(c.into(), r.into(), true);
+        self.last_size = (c, r);
         Ok(())
     }
 }

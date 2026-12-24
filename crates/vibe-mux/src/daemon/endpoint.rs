@@ -33,6 +33,7 @@ fn socket_dir(root: &Path) -> io::Result<PathBuf> {
 }
 use crate::{MuxPaths, nonce};
 pub struct Endpoint {
+    pub service_identity: String,
     listener: UnixListener,
     path: PathBuf,
     root: PathBuf,
@@ -49,6 +50,7 @@ impl Endpoint {
     pub fn bind_with(root: &Path, paths: MuxPaths<'_>) -> io::Result<Self> {
         let dir = socket_dir(root)?;
         let path = dir.join(paths.socket_filename);
+        let service_identity = nonce()?;
         let token = nonce()?;
         let tmp = dir.join(&token[..12]);
         let listener = UnixListener::bind(&tmp)?;
@@ -64,6 +66,7 @@ impl Endpoint {
             path,
             root: root.into(),
             inode: result?,
+            service_identity,
             token,
         };
         publish(root, "pid", std::process::id().to_string().as_bytes())?;
@@ -85,7 +88,7 @@ impl Endpoint {
         let result = hello(&msg, &self.token, known);
         let response = match result {
             Ok((_, _, binary)) => {
-                json!({"type":"hello","ok":true,"service_identity":self.inode,"frame_mode":if binary{"vibe-frames-v1"}else{"ndjson"}})
+                json!({"type":"hello","ok":true,"service_identity":self.service_identity,"frame_mode":if binary{"vibe-frames-v1"}else{"ndjson"}})
             }
             Err(e) => json!({"type":"hello","ok":false,"error":e}),
         };

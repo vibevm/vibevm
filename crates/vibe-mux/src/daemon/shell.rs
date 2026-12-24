@@ -118,8 +118,8 @@ pub fn prepare(
             cmd.env("ZDOTDIR", &shim).env("VIBE_SHIM", &shim).arg("-i");
         }
         Shell::Fish => {
-            cmd.env("XDG_DATA_HOME", root)
-                .args(["-i", "-C", "set -g fish_history vibe"]);
+            cmd.env("fish_history", format!("vibe_{}", &key[..16]))
+                .arg("-i");
         }
         Shell::Pwsh => {
             cmd.args(["-NoExit","-Command","[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Set-PSReadLineOption -HistorySavePath $env:VIBE_HISTORY"]);
@@ -191,4 +191,24 @@ fn rc_preserved() {
         }
         assert_eq!(std::fs::read(p).unwrap(), body)
     }
+}
+
+#[test]
+fn fish_scope() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let cmd = prepare(
+        Shell::Fish,
+        &home.join("fish"),
+        home,
+        &home.join("state"),
+        "tree",
+        None,
+    )
+    .unwrap();
+    assert!(!cmd.get_envs().any(|(k, _)| k == "XDG_DATA_HOME"));
+    assert!(
+        cmd.get_envs()
+            .any(|(k, v)| k == "fish_history" && v.unwrap().to_string_lossy().starts_with("vibe_"))
+    );
 }

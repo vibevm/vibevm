@@ -30,7 +30,12 @@ pub fn recovery(root: &Path) -> String {
         Err(e) => format!("recovery required: {e}"),
     }
 }
-pub fn call(root: &Path, socket: Option<&Path>, method: &str, params: Value) -> io::Result<Value> {
+pub fn call(
+    root: &Path,
+    socket: Option<&Path>,
+    method: &str,
+    mut params: Value,
+) -> io::Result<Value> {
     private(root)?;
     let path = root.join("runtime.json");
     if !path.symlink_metadata()?.is_file() {
@@ -41,6 +46,16 @@ pub fn call(root: &Path, socket: Option<&Path>, method: &str, params: Value) -> 
         return Err(io::ErrorKind::NotFound.into());
     }
     let mut stream = Listener::connect(&d.endpoint)?;
+    if method == "vibe.pty.bind"
+        && let Some(map) = params.as_object_mut()
+        && let (Ok(parent), Ok(pane)) = (
+            std::env::var("VIBE_MUX_PARENT_ID"),
+            std::env::var("VIBE_MUX_PANE"),
+        )
+    {
+        map.insert("parent_id".into(), parent.into());
+        map.insert("pane".into(), pane.into());
+    }
     let id = nonce()?;
     let token = std::env::var("VIBE_AGENT_LAUNCH_TOKEN").unwrap_or(d.token);
     WIRE.send(

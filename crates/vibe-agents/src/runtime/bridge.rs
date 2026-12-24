@@ -10,6 +10,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::Path, sync::atomic::AtomicBool, time::Instant};
+use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
 mod dormant;
 use super::lifecycle::{Awake, Mode, Power};
@@ -31,7 +32,7 @@ pub struct Bridge {
     host: Daemon,
     live: BTreeMap<String, Entry>,
     sleeping: BTreeMap<String, dormant::Saved>,
-    launch_session: fn(&str, &Path, &str, Vec<String>) -> io::Result<Box<dyn Session>>,
+    launch_session: fn(&str, &Path, &str, Vec<String>, PaneContext) -> io::Result<Box<dyn Session>>,
     pub(super) stopping: bool,
 }
 impl Bridge {
@@ -253,12 +254,15 @@ impl Bridge {
                 }
                 self.reap();
                 Ok(
-                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{exited(skipped,p["en"]==true)}else{String::new()}}),
+                    json!({"stopped":stopped,"skipped":skipped,"notice":if skipped>0{dormant::exited(skipped,p["en"]==true)}else{String::new()}}),
                 )
             }
             "pairing.admin" => Err("method_not_supported"),
             method => {
                 let id = p["id"].as_str().ok_or("invalid_argument")?;
+                if method == "vibe.pty.bind" {
+                    dormant::guard(&self.host, id, p)?;
+                }
                 if method == "pty.restart" {
                     if p["confirmed"] != true {
                         return Err("needs_confirmation");
@@ -285,9 +289,10 @@ impl Bridge {
                     return saved.read(method, p);
                 }
                 let e = self.live.get_mut(id).ok_or("pty_missing")?;
-                let s = self.host.session(id).ok_or("pty_missing")?;
+                let (s, meta) = self.host.session_with_meta(id).ok_or("pty_missing")?;
                 if method == "pty.ack" {
                     e.announced = true;
+                    meta.unacknowledged = false;
                     return Ok(json!({"acknowledged":true}));
                 }
                 if method == "pty.paste" {
@@ -335,6 +340,7 @@ impl Bridge {
                     if interactive {
                         let client = p["client"].as_str().ok_or("invalid_argument")?;
                         e.announced = true;
+                        meta.unacknowledged = false;
                         let frame = t.frame();
                         let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
                         let history = t.recent_history(1_000_000usize.saturating_sub(used));
@@ -372,7 +378,7 @@ impl Bridge {
                             _ => Action::Layout,
                         }
                     };
-                    next.update(client, Surface::Local, action, dimensions(p)?)
+                    next.update(client, Surface::Interactive, action, dimensions(p)?)
                 };
                 if let Some(Size(w, h)) = resize {
                     s.resize(w, h).map_err(|_| "resize_failed")?
@@ -380,6 +386,7 @@ impl Bridge {
                 e.size = next;
                 if method == "pty.send" || p["action"] == "place" {
                     e.announced = true;
+                    meta.unacknowledged = false;
                 }
                 if method == "pty.send" {
                     let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
@@ -414,8 +421,18 @@ impl Bridge {
             return Err("invalid_name");
         }
         self.rpc.tokens.launched(&token)?;
+        let service = self.host.service_identity.clone();
         if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
-            (self.launch_session)(provider, cwd, &token, vec![])
+            (self.launch_session)(
+                provider,
+                cwd,
+                &token,
+                vec![],
+                PaneContext {
+                    service: &service,
+                    pane: &id,
+                },
+            )
         }) {
             self.rpc.tokens.revoke(&token);
             return match err {
@@ -428,6 +445,7 @@ impl Bridge {
                 _ => Err("launch_failed"),
             };
         }
+        dormant::set_meta(&mut self.host, &id, shell, p);
         let started_at = std::time::UNIX_EPOCH
             .elapsed()
             .unwrap_or_default()
@@ -461,6 +479,7 @@ fn spawn(
     cwd: &Path,
     token: &str,
     args: Vec<String>,
+    context: PaneContext,
 ) -> io::Result<Box<dyn Session>> {
     let name = if provider == "shell" {
         if cfg!(windows) { "cmd" } else { "sh" }
@@ -501,7 +520,7 @@ fn spawn(
         let spec = LaunchSpec {
             program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
             args,
-            env: Default::default(),
+            env: context.environment(),
             policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
             cwd: cwd.into(),
             launch_token: token.into(),
@@ -537,27 +556,11 @@ fn spawn(
             2000,
             Some(cwd),
             crate::osc7501::terminal_config(),
+            Some(context),
         )?))
     }
 }
 
-fn exited(n: usize, en: bool) -> String {
-    let tail = if en {
-        if n == 1 {
-            "agent already exited"
-        } else {
-            "agents already exited"
-        }
-    } else {
-        match (n % 10, n % 100) {
-            (_, 11..=14) => "агентов уже завершились",
-            (1, _) => "агент уже завершился",
-            (2..=4, _) => "агента уже завершились",
-            _ => "агентов уже завершились",
-        }
-    };
-    format!("{n} {tail}")
-}
 #[test]
 fn authorization_and_stale_stop() {
     let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();

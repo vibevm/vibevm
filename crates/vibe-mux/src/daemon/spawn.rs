@@ -23,11 +23,45 @@ impl PtyCommandSpec {
         }
         cmd.env("TERM", "xterm-256color")
             .env("LANG", "en_US.UTF-8")
-            .envs(&self.env)
             .env("COLORTERM", "truecolor")
+            .envs(&self.env)
             .env("TERM_PROGRAM", "vibe")
             .env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))
             .env("FORCE_HYPERLINK", "1");
         cmd
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct PaneContext<'a> {
+    pub service: &'a str,
+    pub pane: &'a str,
+}
+impl PaneContext<'_> {
+    pub fn environment(self) -> BTreeMap<String, String> {
+        self.variables(
+            std::env::var("VIBE_MUX_DEPTH")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_default(),
+        )
+    }
+    fn variables(self, depth: u32) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("VIBE_MUX_DEPTH".into(), depth.saturating_add(1).to_string()),
+            ("VIBE_MUX_PARENT_ID".into(), self.service.into()),
+            ("VIBE_MUX_PANE".into(), self.pane.into()),
+            ("TERM".into(), "xterm-256color".into()),
+            ("COLORTERM".into(), "truecolor".into()),
+        ])
+    }
+}
+#[test]
+fn nested_depth() {
+    let p = PaneContext {
+        service: "outer",
+        pane: "one",
+    };
+    assert_eq!(p.variables(2)["VIBE_MUX_DEPTH"], "3");
+    assert_eq!(p.variables(0)["VIBE_MUX_PARENT_ID"], "outer");
 }

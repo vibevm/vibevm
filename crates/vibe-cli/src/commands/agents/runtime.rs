@@ -274,6 +274,10 @@ pub fn recover(o: Recover) -> Result<Value> {
 use super::super::tg_i18n::{UiLang, current_lang};
 pub(crate) fn refusal(code: &str, lang: UiLang) -> &'static str {
     match code {
+        "cyclic_attach" => lang.tr(
+            "Cannot attach to an enclosing terminal.",
+            "Нельзя подключиться к родительскому терминалу.",
+        ),
         "pty_missing" => lang.tr("Terminal not found.", "Терминал не найден."),
         "stop_live_sessions_first" => lang.tr(
             "Stop active sessions first.",
@@ -287,7 +291,7 @@ pub(crate) fn refusal(code: &str, lang: UiLang) -> &'static str {
 }
 fn local_error(e: io::Error) -> anyhow::Error {
     match e.to_string().as_str() {
-        code @ ("pty_missing" | "stop_live_sessions_first") => {
+        code @ ("cyclic_attach" | "pty_missing" | "stop_live_sessions_first") => {
             anyhow::anyhow!(refusal(code, current_lang()))
         }
         _ => e.into(),

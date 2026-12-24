@@ -47,6 +47,9 @@ fn dispatch(d: &mut Daemon, m: &Value, spawn: &Factory) -> io::Result<Value> {
             .ok_or(BAD)
     };
     if kind == "open_or_attach" {
+        if let (Some(parent), Some(pane)) = (p["parent_id"].as_str(), p["pane"].as_str()) {
+            d.check_attach(id, parent, pane).map_err(io::Error::other)?;
+        }
         let c = dimension("cols")?;
         let r = dimension("rows")?;
         let intent = match p["intent"].as_str() {
@@ -88,10 +91,9 @@ fn dispatch(d: &mut Daemon, m: &Value, spawn: &Factory) -> io::Result<Value> {
 pub fn serve(root: &Path, spawn: Arc<Factory>) -> io::Result<()> {
     let endpoint = Endpoint::bind(root)?;
     endpoint.nonblocking()?;
-    let host = Arc::new(Mutex::new(Daemon::new(
-        Instant::now(),
-        Limit::environment()?,
-    )));
+    let mut daemon = Daemon::new(Instant::now(), Limit::environment()?);
+    daemon.service_identity = endpoint.service_identity.clone();
+    let host = Arc::new(Mutex::new(daemon));
     let mut lost = 0;
     let mut check = Instant::now();
     loop {

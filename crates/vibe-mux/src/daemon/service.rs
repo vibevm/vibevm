@@ -43,11 +43,13 @@ impl Default for DaemonConfig {
     }
 }
 struct Entry {
+    meta: super::SessionMeta,
     session: Box<dyn Session>,
     intent: Intent,
     owned: bool,
 }
 pub struct Daemon {
+    pub service_identity: String,
     pub config: DaemonConfig,
     born: Instant,
     adopted: bool,
@@ -79,6 +81,7 @@ impl Daemon {
     }
     pub fn configured(now: Instant, limit: Limit, config: DaemonConfig) -> Self {
         Self {
+            service_identity: crate::nonce().expect("daemon identity requires entropy"),
             config,
             born: now,
             adopted: false,
@@ -116,6 +119,39 @@ impl Daemon {
         self.sessions
             .retain(|_, e| !matches!(e.session.exited(), Ok(true)))
     }
+    pub fn meta_mut(&mut self, id: &str) -> Option<&mut super::SessionMeta> {
+        self.sessions.get_mut(id).map(|e| &mut e.meta)
+    }
+    pub fn check_attach(
+        &self,
+        target: &str,
+        parent_id: &str,
+        pane: &str,
+    ) -> Result<(), &'static str> {
+        if parent_id != self.service_identity {
+            return Ok(());
+        }
+        let mut current = Some(pane);
+        for _ in 0..=self.sessions.len() + 1 {
+            let Some(id) = current else { return Ok(()) };
+            if id == target {
+                return Err("cyclic_attach");
+            }
+            current = self
+                .sessions
+                .get(id)
+                .and_then(|e| e.meta.parent_id.as_deref());
+        }
+        Err("cyclic_attach")
+    }
+    pub fn session_with_meta(
+        &mut self,
+        id: &str,
+    ) -> Option<(&mut (dyn Session + 'static), &mut super::SessionMeta)> {
+        self.sessions
+            .get_mut(id)
+            .map(|e| (e.session.as_mut(), &mut e.meta))
+    }
     pub fn session(&mut self, id: &str) -> Option<&mut (dyn Session + 'static)> {
         self.sessions.get_mut(id).map(|e| e.session.as_mut())
     }
@@ -144,6 +180,7 @@ impl Daemon {
         self.sessions.insert(
             id.to_string(),
             Entry {
+                meta: Default::default(),
                 session,
                 intent,
                 owned,
@@ -204,6 +241,7 @@ impl Daemon {
             self.notice(self.config.profile.declined.into());
             return Err(self.config.profile.declined);
         }
+        next.service_identity.clone_from(&self.service_identity);
         next.sessions = std::mem::take(&mut self.sessions);
         std::mem::swap(&mut self.admission, &mut next.admission);
         self.retired = true;
@@ -296,4 +334,15 @@ fn transfer() {
     }
     assert!(new.close("a", false).is_err());
     new.close("a", true).unwrap()
+}
+
+#[test]
+fn cyclic_attach() {
+    let d = Daemon::new(Instant::now(), Limit::resolve(None).unwrap());
+    assert_eq!(
+        d.check_attach("a", &d.service_identity, "a"),
+        Err("cyclic_attach")
+    );
+    assert!(d.check_attach("b", &d.service_identity, "a").is_ok());
+    assert!(d.check_attach("a", "other", "a").is_ok());
 }

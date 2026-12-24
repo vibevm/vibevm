@@ -59,10 +59,23 @@ fn resize(file: &File, w: Winsize) -> io::Result<()> {
     }
     Ok(())
 }
+pub enum ChildHandle {
+    Direct(Child),
+    Adopted { pid: u32, started_ticks: u64 },
+}
+impl ChildHandle {
+    fn direct(&mut self) -> io::Result<&mut Child> {
+        match self {
+            Self::Direct(c) => Ok(c),
+            Self::Adopted { .. } => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+}
 pub struct Pty {
+    last_size: (u16, u16),
     master: File,
     sink: Option<super::record::Sink>,
-    child: Child,
+    child: ChildHandle,
     pub terminal: Arc<Mutex<Terminal>>,
     done: Arc<AtomicBool>,
     reader: Option<JoinHandle<io::Result<()>>>,
@@ -169,7 +182,8 @@ impl Pty {
             Ok(reader) => Ok(Self {
                 master,
                 sink,
-                child,
+                last_size: (cols, rows),
+                child: ChildHandle::Direct(child),
                 terminal,
                 done,
                 reader: Some(reader),
@@ -182,10 +196,13 @@ impl Pty {
         }
     }
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        match &self.child {
+            ChildHandle::Direct(c) => c.id(),
+            ChildHandle::Adopted { pid, .. } => *pid,
+        }
     }
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
-        let status = self.child.wait()?;
+        let status = self.child.direct()?.wait()?;
         self.done.store(true, Ordering::Release);
         if let Some(reader) = self.reader.take() {
             reader.join().map_err(|_| io::ErrorKind::Other)??
@@ -207,11 +224,11 @@ impl Pty {
         }
     }
     pub fn stop(&mut self) -> io::Result<ExitStatus> {
-        if self.child.try_wait()?.is_none() {
+        if self.child.direct()?.try_wait()?.is_none() {
             let group = Pid::from_raw(self.pid() as i32);
             let _ = killpg(group, Signal::SIGHUP);
             let start = Instant::now();
-            while self.child.try_wait()?.is_none() {
+            while self.child.direct()?.try_wait()?.is_none() {
                 if start.elapsed() >= Duration::from_millis(300) {
                     killpg(group, Signal::SIGKILL)?;
                     break;
@@ -223,6 +240,14 @@ impl Pty {
     }
 }
 impl Session for Pty {
+    fn echo_enabled(&self) -> io::Result<Option<bool>> {
+        use nix::sys::termios::{LocalFlags, tcgetattr};
+        Ok(Some(
+            tcgetattr(&self.master)?
+                .local_flags
+                .contains(LocalFlags::ECHO),
+        ))
+    }
     fn foreground(&self) -> io::Result<Option<String>> {
         Pty::foreground(self)
     }
@@ -230,8 +255,12 @@ impl Session for Pty {
         self.master.write(data)
     }
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+        if self.last_size == (cols, rows) {
+            return Ok(());
+        }
         let mut grid = self.terminal.lock().map_err(|_| io::ErrorKind::Other)?;
         resize(&self.master, size(cols, rows)?)?;
+        self.last_size = (cols, rows);
         grid.resize(cols.into(), rows.into(), false);
         if let Some(log) = &self.sink {
             log.submit(super::history::Frame::Resize(cols, rows))
@@ -239,7 +268,7 @@ impl Session for Pty {
         Ok(())
     }
     fn exited(&mut self) -> io::Result<bool> {
-        Ok(self.child.try_wait()?.is_some())
+        Ok(self.child.direct()?.try_wait()?.is_some())
     }
     fn screen(&self) -> Arc<Mutex<Terminal>> {
         self.terminal.clone()
@@ -265,4 +294,23 @@ fn live_pty() {
             .clean_copy()
             .contains("31 99")
     )
+}
+
+#[test]
+fn echo_and_duplicate_resize() {
+    let mut p = Pty::spawn(Command::new("/bin/cat"), 80, 24, 100).unwrap();
+    use nix::sys::termios::*;
+    let mut attr = tcgetattr(&p.master).unwrap();
+    for value in [true, false] {
+        attr.local_flags.set(LocalFlags::ECHO, value);
+        tcsetattr(&p.master, SetArg::TCSANOW, &attr).unwrap();
+        assert_eq!(p.echo_enabled().unwrap(), Some(value));
+    }
+    // A duplicate must not even reacquire the grid lock or reflow the grid.
+    let screen = p.screen();
+    screen.lock().unwrap().resize(90, 25, false);
+    p.resize(80, 24).unwrap();
+    assert_eq!(screen.lock().unwrap().grid().rows.len(), 25);
+    p.resize(81, 24).unwrap();
+    assert_eq!(screen.lock().unwrap().grid().rows.len(), 24);
 }

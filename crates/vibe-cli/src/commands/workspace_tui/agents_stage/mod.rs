@@ -386,6 +386,10 @@ pub(super) fn sentence(error: &str, ru: bool) -> String {
             "Не удалось запустить терминал.",
             "The terminal could not start.",
         ),
+        "cyclic_attach" => (
+            "Нельзя подключиться к родительскому терминалу.",
+            "Cannot attach to an enclosing terminal.",
+        ),
         "pty_missing" | "Terminal unavailable" => (
             "Терминал больше не доступен.",
             "The terminal is no longer available.",

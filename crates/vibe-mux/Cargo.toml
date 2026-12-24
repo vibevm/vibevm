@@ -17,11 +17,9 @@ getrandom.workspace = true
 sha2.workspace = true
 subtle = "2.6.1"
 base64.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 specmark.workspace = true
 tempfile.workspace = true
-thiserror.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.30.1", features = ["signal", "process", "term", "fs", "user"] }

@@ -107,3 +107,41 @@ fn notifications_are_bounded_and_not_replayed() {
     assert_eq!(notes.len(), 64);
     assert_eq!(notes[0].body, "1");
 }
+
+#[test]
+fn extension_and_flags() {
+    struct Echo;
+    impl OscExtension for Echo {
+        fn handle(&mut self, code: u16, body: &str, bell: bool) -> OscAction {
+            assert!(bell);
+            OscAction::ReplyAndEvent(
+                vec![255],
+                Event::CustomOsc {
+                    code,
+                    body: body.into(),
+                },
+            )
+        }
+    }
+    let mut t = Terminal::configured(
+        20,
+        5,
+        0,
+        TerminalConfig {
+            extension: Some(Box::new(Echo)),
+            xtversion: "demo".into(),
+        },
+    );
+    assert_eq!(t.feed(b"\x1b]900;abc\x07"), [255]);
+    assert_eq!(
+        t.events().next(),
+        Some(Event::CustomOsc {
+            code: 900,
+            body: "abc".into()
+        })
+    );
+    assert_eq!(
+        t.feed(b"\x1b[=3u\x1b[>1u\x1b[=6;2u\x1b[?u\x1b[=2;3u\x1b[?u\x1b[<u\x1b[?u"),
+        b"\x1b[?7u\x1b[?5u\x1b[?3u"
+    );
+}
