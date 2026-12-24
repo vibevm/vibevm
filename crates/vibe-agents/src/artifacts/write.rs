@@ -29,10 +29,11 @@ impl Grants {
         let _held = lock.lock().map_err(|_| Io)?;
         let mut source = prior.reopen()?;
         prior.verify(&mut source)?;
+        let perms = source.metadata()?.permissions();
+        drop(source);
         let mut tmp = tempfile::NamedTempFile::new_in(p.parent().ok_or(Mismatch)?)?;
         tmp.write_all(text.as_bytes())?;
-        tmp.as_file()
-            .set_permissions(source.metadata()?.permissions())?;
+        tmp.as_file().set_permissions(perms)?;
         tmp.as_file().sync_all()?;
         let mut map = self.entries.lock().map_err(|_| Io)?;
         let current = map
@@ -42,7 +43,10 @@ impl Grants {
         if prior.stamp != current.stamp {
             return Err(Stale);
         }
-        prior.verify(&mut prior.reopen()?)?;
+        {
+            let mut check = prior.reopen()?;
+            prior.verify(&mut check)?;
+        }
         let committed = tmp.persist(p).map_err(|_| Io)?;
         let updated = Grant::capture(s.clone(), p.into(), id)?;
         updated.fresh(&committed)?;

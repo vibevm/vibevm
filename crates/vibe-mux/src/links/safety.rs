@@ -12,8 +12,13 @@ pub enum Action {
 }
 use Action::*;
 fn resolve(path: &Path, root: &Path) -> Option<PathBuf> {
-    let root = root.canonicalize().ok()?;
-    let mut pending = path.strip_prefix(&root).ok()?.to_owned();
+    let canon_root = root.canonicalize().ok()?;
+    let mut pending = path
+        .strip_prefix(&canon_root)
+        .or_else(|_| path.strip_prefix(root))
+        .ok()?
+        .to_owned();
+    let root = canon_root;
     for _ in 0..=32 {
         let mut p = root.clone();
         let mut parts = pending.components();
@@ -139,5 +144,26 @@ fn fixtures() {
         assert_eq!(inspect(&p, &root), Reveal);
         symlink("../outside", root.join("out")).unwrap();
         assert_eq!(inspect(&root.join("out"), &root), Reveal)
+    }
+}
+
+#[test]
+fn noncanonical_root_keeps_resolution_confined() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    let sibling = dir.path().join("sibling");
+    fs::create_dir(&sibling).unwrap();
+    let root = sibling.join("..").join("repo");
+    let file = root.join("test.rs");
+    fs::write(&file, "").unwrap();
+    assert_eq!(resolve(&file, &root), Some(file.canonicalize().unwrap()));
+    fs::write(dir.path().join("outside"), "").unwrap();
+    assert_eq!(resolve(&root.join("../outside"), &root), None);
+    #[cfg(unix)]
+    {
+        let link = root.join("link");
+        std::os::unix::fs::symlink("../outside", &link).unwrap();
+        assert_eq!(resolve(&link, &root), None);
     }
 }

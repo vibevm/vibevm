@@ -376,7 +376,7 @@ fn spawn(
     args: Vec<String>,
     context: PaneContext,
 ) -> io::Result<Box<dyn Session>> {
-    spawn_agent(
+    launch_planned_agent(
         provider,
         cwd,
         token,
@@ -386,7 +386,7 @@ fn spawn(
         Default::default(),
     )
 }
-fn spawn_agent(
+fn launch_planned_agent(
     provider: &str,
     cwd: &Path,
     token: &str,

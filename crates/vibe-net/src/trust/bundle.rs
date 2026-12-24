@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The CA bundle a child `git` reads, and the system certificates that go
 //! into it (`PROP-068#proxy`).
 //!
@@ -175,11 +176,11 @@ pub(crate) const UNTRUSTED_HELP: &str = if cfg!(windows) {
      '-----BEGIN CERTIFICATE-----'; \
      [Convert]::ToBase64String($_.RawData, 'InsertLineBreaks'); \
      '-----END CERTIFICATE-----' } | \
-     Set-Content -Encoding ascii $HOME\\.vibe\\corp-ca.pem"
+     Set-Content -Encoding ascii $HOME\\.vibe\\extra-ca.pem"
 } else if cfg!(target_vendor = "apple") {
     "export the issuer and every certificate above it, then name the file with \
      `[tls] extra_ca`. From the system keychain: \
-     `security find-certificate -a -p /Library/Keychains/System.keychain > ~/.vibe/corp-ca.pem` \
+     `security find-certificate -a -p /Library/Keychains/System.keychain > ~/.vibe/extra-ca.pem` \
      (add `-a -p ~/Library/Keychains/login.keychain-db` for your own), or export the \
      certificate from Keychain Access as PEM"
 } else {

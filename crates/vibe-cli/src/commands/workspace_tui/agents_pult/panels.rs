@@ -542,28 +542,6 @@ fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, index: usize)
 }
 
 fn panel(p: &mut Paint, area: Rect) -> Rect {
-    use ratatui_core::{symbols::border, widgets::Widget};
-    use ratatui_widgets::{
-        block::{Block, Padding},
-        clear::Clear,
-    };
-    let mut block = Block::bordered()
-        .style(p.theme.panel())
-        .padding(Padding::horizontal(1));
-    if p.ascii {
-        block = block.border_set(border::Set {
-            top_left: "+",
-            top_right: "+",
-            bottom_left: "+",
-            bottom_right: "+",
-            vertical_left: "|",
-            vertical_right: "|",
-            horizontal_top: "-",
-            horizontal_bottom: "-",
-        });
-    }
-    let inner = block.inner(area);
-    Clear.render(area, p.buf);
-    block.render(area, p.buf);
-    inner
+    use crate::commands::tree::tui::ui::system::panel::Panel;
+    Panel::paint_plain(area, p.ascii, p.theme, p.buf)
 }

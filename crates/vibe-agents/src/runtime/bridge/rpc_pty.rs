@@ -296,7 +296,7 @@ impl Bridge {
                 if !live.update(|e, now| e.register(owner, now))? {
                     return Err(io::ErrorKind::AlreadyExists.into());
                 }
-                return super::spawn_agent(
+                return super::launch_planned_agent(
                     provider,
                     cwd,
                     &token,
