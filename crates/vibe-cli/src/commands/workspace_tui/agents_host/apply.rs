@@ -41,6 +41,7 @@ impl Host {
 
                 let result = request(method, data)?;
                 let s = st.sessions.get_mut(&t.0).unwrap();
+                s.delivery_pending = result["pendingTurn"] == true;
                 s.queue = result["queue"]
                     .as_array()
                     .into_iter()

@@ -223,6 +223,8 @@ impl Bridge {
             .iter()
             .map(|r| json!({"id":r.id,"text":r.text,"submit":r.mode==DeliveryMode::SubmitNow}))
             .collect();
-        Ok(json!({"queue":queue,"receipt":mailbox.receipt}))
+        Ok(
+            json!({"queue":queue,"receipt":mailbox.receipt,"pendingTurn":!mailbox.staged.is_empty()}),
+        )
     }
 }

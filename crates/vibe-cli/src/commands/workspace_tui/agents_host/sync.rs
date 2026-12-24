@@ -141,6 +141,29 @@ impl Host {
                 && s.hosted
                 && !live.contains(&id)
             {
+                if !s.queue.is_empty() {
+                    use vibe_agents::transfer::{Fragment, Provenance};
+                    for text in s.queue.drain(..) {
+                        let source = Provenance {
+                            agent_id: Some(id.key().id.clone()),
+                            terminal_title: Some(s.title.clone()),
+                            ..Default::default()
+                        };
+                        let _ = st.pocket.capture(Fragment::output(&text, None, source));
+                        app.omni
+                            .search
+                            .content
+                            .clips
+                            .insert(0, super::super::search_clip::clip(None, None, text));
+                    }
+                    app.omni.search.content.clips.truncate(100);
+                    st.status = if self.en {
+                        "Agent exited. Queue moved to Pocket"
+                    } else {
+                        "Агент завершился. Очередь перенесена в Карман"
+                    }
+                    .into();
+                }
                 s.ended = true;
                 mark_ended(row);
             }
@@ -229,9 +252,9 @@ impl Host {
                             };
                         }
                     }
-                    if !s.queue.is_empty()
-                        && s.attention == Some(AttentionState::Idle)
+                    if s.last_delivery_state.is_some()
                         && s.last_delivery_state != s.attention
+                        && (!s.queue.is_empty() || s.delivery_pending)
                     {
                         st.requests.push_back(Request::Delivery(
                             Target(id.clone(), s.generation.clone()),

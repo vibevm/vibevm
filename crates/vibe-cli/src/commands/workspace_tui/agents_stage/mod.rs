@@ -40,6 +40,7 @@ pub struct Session {
     pub last_delivery_state: Option<vibe_agents::AttentionState>,
     pub queue: Vec<String>,
     pub delivery_notice: String,
+    pub delivery_pending: bool,
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
     pub consent: Option<(u64, String, String)>,
