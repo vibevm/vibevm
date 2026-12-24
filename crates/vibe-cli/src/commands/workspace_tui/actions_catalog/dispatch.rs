@@ -81,6 +81,14 @@ impl WorkspaceApp {
         match self.user_keymap.effective_keymap().resolve(&[key], |a| {
             a.group() == "core"
                 && match a.name() {
+                    "return"
+                        if key.code == KeyCode::Left
+                            && key.mods == KeyModifiers::ALT
+                            && (matches!(self.active, Screen::Agents | Screen::Worktrees)
+                                || self.file_edit.is_some()) =>
+                    {
+                        false
+                    }
                     "subtab.worktrees" | "screen.branches"
                         if key.mods == KeyModifiers::SHIFT
                             && matches!(key.code, KeyCode::Char('1'..='3')) =>

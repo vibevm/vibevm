@@ -133,6 +133,11 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         );
     }
     rows! {b,SCOPE_SOURCE_EDITOR,"vibe.editor";
+        "copy.with.context","Copy with context","Копировать с контекстом","",Safe;
+        "paste.plain","Paste as plain text","Вставить без форматирования","",Safe;
+        "gutter.copy.abs","Copy absolute path and line","Копировать полный путь со строкой","",Safe;
+        "gutter.copy.rel","Copy relative path and line","Копировать относительный путь со строкой","",Safe;
+        "gutter.copy.remote_url","Copy link (Git)","Копировать ссылку (Git)","",Safe;
         "toggle.zen","Toggle Editor Zen","Переключить дзен-режим редактора","F12",Safe;
         "tab.code", "Code tab", "Вкладка «Код»", "Alt+K", Safe;
         "toggle.line.numbers", "Line numbers", "Номера строк", "", Safe;

@@ -83,7 +83,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         );
     }
     rows! {b,SCOPE_EVERYWHERE,"core";
-    "return","Return to previous screen","Вернуться на предыдущий экран","Alt+Backspace",Safe;
+    "return","Return to previous screen","Вернуться на предыдущий экран","Alt+Backspace,Alt+Left",Safe;
     "next","Next screen","Следующий экран","F4",Safe;
     "containing","Jump to containing worktree","Перейти к содержащему рабочему дереву","Alt+W",Safe;
     "screen.projects","Open Projects","Открыть проекты","Shift+1",Safe;

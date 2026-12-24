@@ -27,6 +27,7 @@ scopes! {
     SCOPE_SOURCE_EDITOR, text_input, "editor.source", "Source Editor", "Редактор кода";
     SCOPE_MARKDOWN_EDITOR, text_input, "editor.markdown", "Markdown Editor", "Редактор Markdown";
     SCOPE_MODALS, screen, "modals", "Dialogs & Modals", "Окна и диалоги";
+    SCOPE_PANE_FIND, text_input, "agents.find", "Pane search", "Поиск в панели";
     SCOPE_AGENTS, screen, "agents", "Agents", "Агенты";
     SCOPE_PROJECTS, screen, "projects", "Projects", "Проекты";
     SCOPE_BOOKMARKS, screen, "bookmarks", "Bookmarks", "Закладки";

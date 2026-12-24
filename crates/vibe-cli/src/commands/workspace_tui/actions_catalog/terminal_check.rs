@@ -91,6 +91,10 @@ pub(in crate::commands::workspace_tui) fn check_terminal_deliverability(
             "Ctrl+[ may arrive as Esc.",
             "Вместо Ctrl+[ может прийти Esc.",
         ),
+        (K::Char(c), M::CTRL) if c.is_ascii_punctuation() => (
+            "The terminal may not distinguish Ctrl with punctuation.",
+            "Терминал может не различать Ctrl со знаком пунктуации.",
+        ),
         (K::Char('h' | 'H'), M::CTRL) => (
             "Ctrl+H may arrive as Backspace.",
             "Вместо Ctrl+H может прийти Backspace.",
@@ -143,6 +147,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn punctuation_warning() {
+        for c in [';', ',', '.', '\''] {
+            assert_warning(
+                check_terminal_deliverability(
+                    Key {
+                        code: K::Char(c),
+                        mods: M::CTRL,
+                    },
+                    None,
+                ),
+                None,
+            );
+        }
+    }
     #[test]
     fn ordinary_keys_need_no_probe() {
         for name in ["Ctrl+K", "Alt+Y", "F2", "Shift+F4", "q", "!"] {

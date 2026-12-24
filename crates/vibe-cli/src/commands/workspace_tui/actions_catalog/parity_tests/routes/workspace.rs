@@ -1,7 +1,18 @@
 #![deny(unsafe_code)]
 
 pub(super) const ROUTES: &str = r#"
+[agents.find vibe.pane.find]
+next Enter
+prev Shift+Enter
 [agents vibe.agents]
+pane.hints ;
+pane.find F7,Ctrl+F
+pane.find.next F3,Ctrl+G
+pane.find.prev Shift+F3,Ctrl+Shift+G
+stage.pass_all F12
+agents.composer.open unbound
+agents.karman.open unbound
+agents.presets.open unbound
 stage.layout.cycle Ctrl+E
 stage.layout.choose v
 stage.focus.left Alt+Left

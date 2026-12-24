@@ -1,7 +1,20 @@
 #![deny(unsafe_code)]
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
+    // Enter belongs to the find input only; the stage uses it to enter a pane.
+    rows! {b,SCOPE_PANE_FIND,"vibe.pane.find";
+        "next","Next match","Следующее совпадение","Enter",Safe;
+        "prev","Previous match","Предыдущее совпадение","Shift+Enter",Safe;
+    }
     rows! {b,SCOPE_AGENTS,"vibe.agents";
+    "pane.hints","Hint mode","Режим подсказок",";",Safe;
+    "pane.find","Find in pane","Найти в панели","F7,Ctrl+F",Safe;
+    "pane.find.next","Next match","Следующее совпадение","F3,Ctrl+G",Safe;
+    "pane.find.prev","Previous match","Предыдущее совпадение","Shift+F3,Ctrl+Shift+G",Safe;
+    "stage.pass_all","Toggle pass-through","Проброс","F12",Safe;
+    "agents.composer.open","Message","Сообщение","",Safe;
+    "agents.karman.open","Pocket","Карман","",Safe;
+    "agents.presets.open","Presets","Заготовки","",Safe;
     "stage.layout.cycle","Cycle layout","Сменить раскладку","Ctrl+E",Safe;
     "stage.layout.choose","Choose layout","Выбрать раскладку","v",Safe;
     "stage.focus.left","Focus left","Фокус влево","Alt+Left",Safe;
@@ -39,6 +52,12 @@ fn stage_scopes() {
                 b.keymap
                     .conflicts_for(&b.registry, &SCOPE_AGENTS, &binding.chord, Some(a))
             {
+                if a.name() == "stage.focus.left"
+                    && conflict.incumbent.group() == "core"
+                    && conflict.incumbent.name() == "return"
+                {
+                    continue;
+                }
                 assert_eq!(
                     (a.name(), conflict.incumbent.name()),
                     ("stage.pane.remove", "back")

@@ -20,7 +20,7 @@ agents.launch.hermes unbound
 agents.launch.pi unbound
 agents.launch.agy unbound
 cycle 9,Alt+9
-return Alt+Backspace
+return Alt+Backspace,Alt+Left
 next F4
 containing Alt+W
 screen.projects Shift+1
@@ -49,6 +49,8 @@ screen.branches Shift+2
 [everywhere.project core]
 picker Ctrl+O
 [files vibe.files]
+copy.path Alt+Shift+C
+copy.rel.path Ctrl+Alt+Shift+C
 compare.branch Alt+B
 compare.revision Alt+R
 up Up,k
