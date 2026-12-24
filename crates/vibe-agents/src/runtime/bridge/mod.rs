@@ -550,7 +550,7 @@ fn launched_agent_is_confined_to_its_live_pane() {
     let request = |method: &str, id: &Value| {
         serde_json::from_value(json!({
             "id":"test", "method":method, "authToken":token, "caller":"owner",
-            "params":{"id":id,"ids":[other],"confirmed":true,"text":"test","human":true}
+            "params":{"id":id,"ids":[other],"confirmed":true,"text":"test","human":true,"cols":10,"rows":2}
         }))
         .unwrap()
     };
