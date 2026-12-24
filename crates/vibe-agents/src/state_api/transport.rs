@@ -2,6 +2,23 @@
 use serde_json::Value;
 use std::io::{self, BufRead, Read, Write};
 pub const MAX: usize = 1048576;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct MuxPaths<'a> {
+    pub state_socket_prefix: &'a str,
+}
+impl<'a> MuxPaths<'a> {
+    pub const DEFAULT: Self = Self {
+        state_socket_prefix: "vibe-state-",
+    };
+    pub fn state_socket_name(self, pid: u32, tag: &str) -> String {
+        format!("{}{pid}-{tag}.sock", self.state_socket_prefix)
+    }
+    pub fn parse_state_socket_name<'b>(self, name: &'b str) -> Option<(&'b str, &'b str)> {
+        name.strip_prefix(self.state_socket_prefix)?
+            .strip_suffix(".sock")?
+            .split_once('-')
+    }
+}
 #[derive(Copy, Clone)]
 pub enum Framing {
     Length,
@@ -123,7 +140,10 @@ mod unix {
     }
     impl Listener {
         pub fn bind(root: &Path, id: &str) -> io::Result<Self> {
-            let name = format!("o-{}-{}.sock", std::process::id(), suffix(id));
+            Self::bind_with(root, id, super::MuxPaths::DEFAULT)
+        }
+        pub fn bind_with(root: &Path, id: &str, paths: super::MuxPaths<'_>) -> io::Result<Self> {
+            let name = paths.state_socket_name(std::process::id(), &suffix(id));
             let uid = nix::unistd::geteuid().as_raw();
             let dir = if root.join(&name).as_os_str().len() >= 103 {
                 PathBuf::from(format!("/tmp/vibe-{uid}"))
@@ -134,9 +154,7 @@ mod unix {
             for e in fs::read_dir(&dir)? {
                 let e = e?;
                 let n = e.file_name();
-                let Some((pid, tag)) = n
-                    .to_str()
-                    .and_then(|s| s.strip_prefix("o-")?.strip_suffix(".sock")?.split_once('-'))
+                let Some((pid, tag)) = n.to_str().and_then(|s| paths.parse_state_socket_name(s))
                 else {
                     continue;
                 };
@@ -250,4 +268,18 @@ impl Limits {
         }
         Ok(Permit(self, i))
     }
+}
+#[test]
+fn mux_paths_state_socket_uses_vibevm_prefix() {
+    let name = MuxPaths::DEFAULT.state_socket_name(42, "local");
+    assert_eq!(name, "vibe-state-42-local.sock");
+    assert_eq!(
+        MuxPaths::DEFAULT.parse_state_socket_name(&name),
+        Some(("42", "local"))
+    );
+    assert!(
+        MuxPaths::DEFAULT
+            .parse_state_socket_name("o-42-local.sock")
+            .is_none()
+    );
 }
