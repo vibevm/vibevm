@@ -42,7 +42,7 @@ impl Selection {
             if !join {
                 out.push('\n')
             }
-            out.push_str(if screen && trim {
+            out.push_str(if !screen || trim {
                 &s[gutter.min(s.len())..]
             } else {
                 &s
@@ -113,7 +113,7 @@ fn clipboard() {
     t.feed(b"  abcdef  gh\r\n  kl\x1b[?2004h");
     let s = Selection((0, 0), (2, 7));
     assert_eq!(s.text(t.grid(), true, true).unwrap(), "abcdef\ngh\nkl");
-    assert_eq!(s.text(t.grid(), false, true).unwrap(), "  abcdef  gh\n  kl");
+    assert_eq!(s.text(t.grid(), false, true).unwrap(), "abcdefgh\nkl");
     let p = paste(&t, "a\r\nb\x1b[201~", false).unwrap();
     assert_eq!(p.concat(), "\x1b[200~a\rb␛[201~\x1b[201~".as_bytes());
     assert!(
@@ -123,4 +123,27 @@ fn clipboard() {
             .all(|c| c.len() <= 16384 && std::str::from_utf8(c).is_ok())
     );
     assert_eq!(quote(r"C:\dir a\b", true).unwrap(), "'/mnt/c/dir a/b' ")
+}
+
+#[test]
+fn viewport_copy_and_link() {
+    let mut t = Terminal::new(32, 2, 20);
+    t.feed(b"  src/main.rs:88:3\r\n  second\r\nnow\r\nlive");
+    let g = t.grid().viewport(2);
+    let sel = Selection((0, 0), (1, 31));
+    for trim in [true, false] {
+        assert_eq!(
+            sel.text(&g, false, trim).unwrap(),
+            "src/main.rs:88:3\nsecond"
+        );
+    }
+    assert_eq!(
+        sel.text(&g, true, true).unwrap(),
+        "src/main.rs:88:3\nsecond"
+    );
+    assert_eq!(
+        sel.text(&g, true, false).unwrap(),
+        "  src/main.rs:88:3\n  second"
+    );
+    assert_eq!(super::links::at(&g, 3, 0).unwrap(), "src/main.rs:88:3");
 }

@@ -224,7 +224,7 @@ impl Stage {
                                     self.sessions.get_mut(&id).unwrap().display.selection.take()
                                 {
                                     if let Some(text) = sel.text(
-                                        t.grid(),
+                                        &t.grid().viewport(self.sessions[&id].display.scroll),
                                         name == "pane.copy.screen",
                                         self.settings.trim,
                                     ) {

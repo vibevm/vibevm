@@ -155,7 +155,9 @@ impl Display {
             }
         }
         for &(x, y, w, h) in &self.images {
-            if x < r.width && y < r.height {
+            let y = usize::from(y) + self.scroll.min(g.history.len());
+            if x < r.width && y < usize::from(r.height) {
+                let y = y as u16;
                 let label = if ru && ascii {
                     format!("[изображение {w}x{h} - открыть]")
                 } else if ascii {

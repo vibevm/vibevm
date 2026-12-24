@@ -208,7 +208,7 @@ impl WorkspaceApp {
         }
     }
     pub(super) fn navigate_editor_back(&mut self) -> bool {
-        self.jump_editor(Outcome::NavigateBack)
+        self.back_to_pane() || self.jump_editor(Outcome::NavigateBack)
     }
     pub(super) fn navigate_editor_forward(&mut self) -> bool {
         self.jump_editor(Outcome::NavigateForward)

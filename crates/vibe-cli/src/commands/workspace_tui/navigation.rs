@@ -65,6 +65,10 @@ impl WorkspaceApp {
             ));
             return false;
         }
+        if let return_stack::NavReturnReason::Pane(slot) = frame.reason {
+            self.roster.pult.stage.layout.focus(slot);
+            self.roster.inbox_active = false;
+        }
         match frame.screen {
             Screen::Log => self.log.restore(
                 frame

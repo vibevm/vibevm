@@ -167,14 +167,16 @@ impl Stage {
             return true;
         };
         let Ok(t) = term.lock() else { return true };
+        let scroll = s.display.scroll.min(t.grid().history.len());
         let y = y.saturating_sub(
             1 + u16::from(s.display.cropped || !matches!(s.display.notice, pane::Notice::None)),
         );
         if m.kind == Mouse::Down(B::Left)
-            && let Some((left, top, _, _)) =
-                s.display.images.iter().find(|(left, top, _, _)| {
-                    *top == y && x >= *left && x < left.saturating_add(32)
-                })
+            && let Some((left, top, _, _)) = s.display.images.iter().find(|(left, top, _, _)| {
+                usize::from(*top) + scroll == usize::from(y)
+                    && x >= *left
+                    && x < left.saturating_add(32)
+            })
         {
             self.requests
                 .push_back(Request::OpenImage(self.target(&id), *left, *top));
@@ -182,10 +184,20 @@ impl Stage {
         }
         if m.kind == Mouse::Down(B::Left)
             && (ctrl || self.settings.plain_links)
-            && let Some(raw) = links::at(t.grid(), x as usize, y as usize)
-            && let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot)
+            && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
         {
-            self.requests.push_back(Request::Navigate(link));
+            if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
+                self.requests.push_back(Request::Navigate(link));
+            } else if links::is_mail(&raw) {
+                self.status = if self.ru {
+                    "Ссылка mailto не открыта: недопустимый адрес"
+                } else {
+                    "Cannot open mail link: invalid address"
+                }
+                .into();
+            } else {
+                return false;
+            }
             return true;
         }
         if m.modifiers.is_empty()
@@ -248,7 +260,7 @@ impl Stage {
                 if let Some(sel) = &mut self.sessions.get_mut(&id).unwrap().display.selection {
                     sel.1 = (y as usize, x as usize);
                     if m.kind == Mouse::Up(B::Left)
-                        && let Some(text) = sel.text(t.grid(), false, false)
+                        && let Some(text) = sel.text(&t.grid().viewport(scroll), false, false)
                     {
                         if text.chars().count() <= 65536 {
                             self.last_selection = text.clone()

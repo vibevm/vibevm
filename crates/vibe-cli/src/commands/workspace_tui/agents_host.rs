@@ -371,26 +371,18 @@ impl Host {
             }
             Request::SaveSettings => self.prefs.save(&st.settings)?,
             Request::Navigate(links::Target::Editor {
-                path, line, column, ..
+                path,
+                line,
+                column,
+                return_slot,
             }) => {
-                st.agent = false;
-                if app.navigate(Screen::Files, NavIntent::SingleFiles(path.clone())) {
-                    let line = line.saturating_sub(1);
-                    let _ = app.open_at(
-                        files_bridge::Origin::Files,
-                        path,
-                        Some(EditorPosition {
-                            line,
-                            col: column.saturating_sub(1),
-                            scroll_top: line.saturating_sub(5),
-                            ..Default::default()
-                        }),
-                    );
-                }
+                open_link(app, path, line, column, return_slot);
             }
             Request::Navigate(links::Target::Browser(url)) => {
                 ensure!(
-                    url.starts_with("https://") || url.starts_with("http://"),
+                    url.starts_with("https://")
+                        || url.starts_with("http://")
+                        || links::valid_mail(&url),
                     "Invalid URL"
                 );
                 let opener = if cfg!(windows) {
@@ -443,5 +435,32 @@ impl Host {
             Request::Recovery(_) => anyhow::bail!("Profile already open"),
         }
         Ok(())
+    }
+}
+
+pub(super) fn open_link(
+    app: &mut WorkspaceApp,
+    path: std::path::PathBuf,
+    line: usize,
+    column: usize,
+    slot: u32,
+) {
+    let frame = app.capture_current_return_frame(super::return_stack::NavReturnReason::Pane(slot));
+    app.roster.pult.stage.agent = false;
+    if app.navigate(Screen::Files, NavIntent::SingleFiles(path.clone())) {
+        let line = line.saturating_sub(1);
+        let _ = app.open_at(
+            files_bridge::Origin::Files,
+            path,
+            Some(EditorPosition {
+                line,
+                col: column.saturating_sub(1),
+                scroll_top: line.saturating_sub(5),
+                ..Default::default()
+            }),
+        );
+        if app.file_edit_open() {
+            app.push_return_frame(frame);
+        }
     }
 }

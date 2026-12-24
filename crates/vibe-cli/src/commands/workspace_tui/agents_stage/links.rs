@@ -43,6 +43,9 @@ pub fn at(g: &Grid, x: usize, y: usize) -> Option<String> {
 }
 pub fn resolve(raw: &str, cwd: &Path, root: &Path, slot: u32) -> Option<Target> {
     let s = raw.trim_matches(['"', '\'', '(', ')', '<', '>', ',', ';']);
+    if is_mail(s) {
+        return valid_mail(s).then(|| Target::Browser(format!("mailto:{}", &s[7..])));
+    }
     if s.is_empty() || s.chars().any(char::is_control) {
         return None;
     }
@@ -103,4 +106,52 @@ fn navigation() {
         })
     );
     assert!(resolve("javascript://bad", Path::new("/"), Path::new("/"), 1).is_none())
+}
+
+pub fn is_mail(raw: &str) -> bool {
+    raw.get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))
+}
+pub fn valid_mail(raw: &str) -> bool {
+    if !is_mail(raw) || raw.len() > 2048 {
+        return false;
+    }
+    let Some((user, domain)) = raw[7..].split_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !user.starts_with('.')
+        && !user.ends_with('.')
+        && !user.contains("..")
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+        && domain.split('.').all(|l| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+#[test]
+fn mail() {
+    let p = Path::new(".");
+    assert!(matches!(
+        resolve("mailto:x+y@example.org", p, p, 1),
+        Some(Target::Browser(_))
+    ));
+    for addr in [
+        "mailto:bad",
+        "mailto:a@b,c@d",
+        "mailto:a@b?cc=x@y",
+        "mailto:a%0a@b",
+        "mailto:x@b\r",
+        "mailto:x@@y",
+    ] {
+        assert!(resolve(addr, p, p, 1).is_none());
+    }
+    assert!(!valid_mail(&format!(
+        "mailto:{}@test.org",
+        "x".repeat(2048)
+    )));
 }

@@ -109,6 +109,21 @@ impl Grid {
             style: Style::default(),
         }
     }
+    pub fn viewport(&self, scroll: usize) -> std::borrow::Cow<'_, Self> {
+        if scroll == 0 {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut view = Self::new(self.cols, self.rows.len(), 0);
+        view.rows = self
+            .history
+            .iter()
+            .chain(&self.rows)
+            .skip(self.history.len().saturating_sub(scroll))
+            .take(self.rows.len())
+            .cloned()
+            .collect();
+        std::borrow::Cow::Owned(view)
+    }
     pub fn flags(&self) -> u16 {
         *self.keyboard.last().unwrap_or(&0)
     }

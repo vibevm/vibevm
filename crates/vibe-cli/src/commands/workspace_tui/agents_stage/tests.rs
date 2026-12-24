@@ -201,3 +201,45 @@ fn shell_guard_requires_explicit_stop() {
     s.modal(KeyEvent::new(K::Char('1'), M::NONE), false);
     assert!(matches!(s.requests.pop_front(), Some(Request::Stop(_))));
 }
+
+#[test]
+fn control_click_returns_to_pane() {
+    use super::super::{Screen, WorkspaceApp, agents_host};
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("test.rs"), "fn main() {}\n").unwrap();
+    let mut app = WorkspaceApp::new(Screen::Agents, None, d.path().into(), None, true);
+    let (mut st, id, _) = stage();
+    st.place(id.clone(), 1, false);
+    let s = st.sessions.get_mut(&id).unwrap();
+    s.cwd = d.path().into();
+    s.terminal
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .feed(b"\rtest.rs:1:2");
+    let (slot, r) = st.layout.geometry()[0];
+    assert!(st.mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: r.x + 2,
+        row: r.y + 1,
+        modifiers: M::CONTROL
+    }));
+    let Some(Request::Navigate(links::Target::Editor {
+        path,
+        line,
+        column,
+        return_slot,
+    })) = st.requests.pop_back()
+    else {
+        panic!()
+    };
+    assert_eq!(slot, return_slot);
+    app.roster.pult.stage = st;
+    agents_host::open_link(&mut app, path, line, column, return_slot);
+    assert!(app.file_edit_open());
+    app.edit_event(&Event::Key(KeyEvent::new(K::Left, M::ALT)), false);
+    assert_eq!(app.active, Screen::Agents);
+    assert_eq!(app.roster.pult.stage.layout.current(), Some(&id));
+}

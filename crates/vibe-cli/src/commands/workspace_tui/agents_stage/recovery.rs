@@ -14,17 +14,21 @@ pub enum Decision {
     Open { snapshot: Snapshot, read_only: bool },
 }
 fn date(timestamp: u64) -> String {
-    i64::try_from(timestamp)
-        .ok()
-        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
-        .map_or_else(
-            || "-".into(),
-            |dt| {
-                dt.with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M")
-                    .to_string()
-            },
-        )
+    i64::try_from(if timestamp > 100_000_000_000 {
+        timestamp / 1000
+    } else {
+        timestamp
+    })
+    .ok()
+    .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+    .map_or_else(
+        || "-".into(),
+        |dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        },
+    )
 }
 impl Recovery {
     pub fn new(plan: Box<RecoveryPlan>) -> Self {
@@ -128,7 +132,9 @@ fn database_recovery_actions() {
     use vibe_agents::state_api::store::{Error, Profile};
     let d = tempfile::tempdir().unwrap();
     let dir = d.path().join("profile");
-    let p = Profile::open(&dir, "local").unwrap();
+    let mut p = Profile::open(&dir, "local").unwrap();
+    p.commit(0, [("ui".into(), Some("1".into()))].into())
+        .unwrap();
     p.rotate(1700000000).unwrap();
     drop(p);
     std::fs::write(dir.join("profile.db"), b"broken").unwrap();
