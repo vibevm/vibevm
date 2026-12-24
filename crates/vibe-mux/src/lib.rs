@@ -2,6 +2,7 @@
 pub mod clipboard;
 pub mod daemon;
 pub mod ipc;
+pub mod layout;
 pub mod panes;
 pub mod term;
 pub use ipc::MuxPaths;
