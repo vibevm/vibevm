@@ -1,6 +1,10 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#launch");
 use super::*;
+use vibe_agents::catalog::{
+    options::Catalog,
+    preflight::{Check, Verdict},
+};
 const MODES: [&str; 5] = ["ask", "accept-edits", "auto", "full-access", "default"];
 const SOURCES: [&str; 5] = ["New branch", "Branch", "PR/MR", "From task", "This tree"];
 const RU: [&str; 5] = ["Новая ветка", "Ветка", "PR/MR", "Из задачи", "Это дерево"];
@@ -31,8 +35,22 @@ impl NewDialog {
     fn check(&self) -> Option<&Preflight> {
         self.preflight.get(&self.agent())
     }
+    fn catalog(&self) -> Catalog {
+        // The dialog keeps only the capability bit from preflight.
+        Catalog::new(
+            &Check {
+                agent: self.agent(),
+                executable: None,
+                status: Verdict::Unknown,
+                version: None,
+                minimum_version: None,
+                model_flag: self.check().is_some_and(|c| c.model_flag),
+            },
+            Default::default(),
+        )
+    }
     fn model_enabled(&self) -> bool {
-        self.agent() != Tier1Agent::Hermes || self.check().is_some_and(|c| c.model_flag)
+        self.catalog().model_input
     }
     fn branch(&self) -> String {
         if self.source == 0 && self.branch.is_empty() {
@@ -225,14 +243,7 @@ impl NewDialog {
                 if self.source == 4 { "." } else { &self.tree },
             ),
             (p.tr("Agent", "Агент"), self.agent().display_name()),
-            (
-                p.tr("Model", "Модель"),
-                if self.model_enabled() {
-                    &self.model
-                } else {
-                    p.tr("in Hermes settings", "в настройках Hermes")
-                },
-            ),
+            (p.tr("Model", "Модель"), &self.model),
             (p.tr("Effort", "Усилие"), &self.effort),
             (p.tr("Mode", "Режим"), mode),
         ]
@@ -243,10 +254,14 @@ impl NewDialog {
             let r = Rect::new(a.x + if right { w } else { 0 }, a.y, w, a.height);
             let y = if wide { 2 + i % 5 * 2 } else { 2 + i };
             let marker = if i == self.field { ">" } else { " " };
+            let line = (i == 6)
+                .then(|| self.catalog().settings_line(p.lang == UiLang::Ru))
+                .flatten()
+                .unwrap_or_else(|| format!("{title}: {value}"));
             p.line(
                 r,
                 y,
-                format!("{marker} {title}: {value}"),
+                format!("{marker} {line}"),
                 if i == self.field {
                     iris
                 } else {
@@ -315,5 +330,36 @@ impl NewDialog {
             ),
             p.theme.text(),
         )
+    }
+}
+
+#[test]
+fn provider_settings_follow_preflight() {
+    for agent in [Tier1Agent::Hermes, Tier1Agent::Qwen] {
+        let mut d = NewDialog {
+            provider: Tier1Agent::ALL.iter().position(|a| *a == agent).unwrap(),
+            ..Default::default()
+        };
+        d.preflight.insert(
+            agent,
+            Preflight {
+                model_flag: false,
+                ready: true,
+                detail: String::new(),
+            },
+        );
+        let name = agent.display_name();
+        assert!(!d.model_enabled());
+        assert_eq!(
+            d.catalog().settings_line(false),
+            Some(format!("Model: in {name} settings"))
+        );
+        assert_eq!(
+            d.catalog().settings_line(true),
+            Some(format!("Модель: в настройках {name}"))
+        );
+        d.preflight.get_mut(&agent).unwrap().model_flag = true;
+        assert!(d.model_enabled());
+        assert_eq!(d.catalog().settings_line(true), None);
     }
 }

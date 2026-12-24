@@ -185,15 +185,7 @@ impl Display {
             };
             if x < r.width && y < usize::from(r.height) {
                 let y = y as u16;
-                let label = if ru && ascii {
-                    format!("[изображение {w}x{h} - открыть]")
-                } else if ascii {
-                    format!("[image {w}x{h} - open]")
-                } else if ru {
-                    format!("[изображение {w}x{h} · открыть]")
-                } else {
-                    format!("[image {w}×{h} · open]")
-                };
+                let label = image_label(w, h, ru, ascii);
                 buf.set_stringn(
                     r.x + x,
                     r.y + y,
@@ -293,4 +285,23 @@ fn render_and_encode() {
     assert!(b[(3, 2)].modifier.contains(TERMINAL_DIM));
     assert_eq!(encode(&t, KeyEvent::new(K::Left, M::ALT)), "\x1b[1;3D");
     assert_eq!(encode(&t, KeyEvent::new(K::F(8), M::NONE)), "\x1b[19~")
+}
+
+fn image_label(w: u32, h: u32, ru: bool, ascii: bool) -> String {
+    let (times, sep) = if ascii { ("x", "-") } else { ("×", "·") };
+    if ru {
+        format!("[изображение {w}{times}{h} {sep} открыть]")
+    } else {
+        format!("[image {w}{times}{h} {sep} open]")
+    }
+}
+#[test]
+fn image_labels() {
+    assert_eq!(
+        image_label(2, 3, true, false),
+        "[изображение 2×3 · открыть]"
+    );
+    assert_eq!(image_label(2, 3, false, false), "[image 2×3 · open]");
+    assert_eq!(image_label(2, 3, true, true), "[изображение 2x3 - открыть]");
+    assert_eq!(image_label(2, 3, false, true), "[image 2x3 - open]");
 }

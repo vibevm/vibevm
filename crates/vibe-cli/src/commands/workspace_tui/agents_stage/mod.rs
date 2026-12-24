@@ -348,15 +348,13 @@ impl Stage {
         ids.retain(|i| self.live(i));
         let mut seen = std::collections::BTreeSet::new();
         ids.retain(|i| seen.insert(i.clone()));
-        if !self.settings.sequential {
-            ids.sort_by_key(|i| {
-                self.layout
-                    .recent
-                    .iter()
-                    .position(|m| m == i)
-                    .unwrap_or(usize::MAX)
-            })
-        }
+        ids.sort_by_key(|i| {
+            self.layout
+                .recent
+                .iter()
+                .position(|m| m == i)
+                .unwrap_or(usize::MAX)
+        });
         if ids.is_empty() {
             return;
         }

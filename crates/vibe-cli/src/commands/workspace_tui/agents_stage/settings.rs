@@ -35,7 +35,6 @@ pub struct Settings {
     #[serde(skip)]
     pub effective: Option<Limit>,
     pub launch: Vec<(String, bool)>,
-    pub sequential: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -72,7 +71,6 @@ impl Default for Settings {
                 .map(|a| (a.slug().into(), true))
                 .chain([("shell".into(), true)])
                 .collect(),
-            sequential: false,
         }
     }
 }
