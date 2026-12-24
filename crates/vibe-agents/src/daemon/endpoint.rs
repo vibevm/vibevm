@@ -115,6 +115,7 @@ impl Endpoint {
 }
 fn bounded(stream: UnixStream) -> io::Result<BufReader<UnixStream>> {
     let timeout = Some(Duration::from_secs(3));
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
     Ok(BufReader::new(stream))

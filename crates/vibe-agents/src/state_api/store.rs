@@ -45,7 +45,7 @@ pub struct Profile {
     pub(super) id: String,
     pub reclaimed: bool,
     events: Vec<mpsc::Sender<Dirty>>,
-    _lease: File,
+    _lease: Lease,
 }
 pub(super) fn regular(path: &Path) -> Result<bool> {
     match path.symlink_metadata() {
@@ -76,7 +76,14 @@ pub(super) fn create(path: &Path) -> Result<File> {
     }
     Ok(f)
 }
-pub(super) fn lease(dir: &Path, id: &str) -> Result<(File, bool)> {
+pub(super) struct Lease(File);
+impl Drop for Lease {
+    fn drop(&mut self) {
+        // A forked child may still hold the descriptor until exec.
+        let _ = self.0.unlock();
+    }
+}
+pub(super) fn lease(dir: &Path, id: &str) -> Result<(Lease, bool)> {
     if id.len() > 128
         || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
         || !id
@@ -86,18 +93,20 @@ pub(super) fn lease(dir: &Path, id: &str) -> Result<(File, bool)> {
         return Err(Error::Denied("invalid-profile-id"));
     }
     private(dir)?;
-    let mut file = create(&dir.join("profile.lock"))?;
+    let file = create(&dir.join("profile.lock"))?;
     file.try_lock()
         .map_err(|_| Error::Denied("Profile state is in use or its owner is unverifiable"))?;
+    let mut lease = Lease(file);
+    let file = &mut lease.0;
     let stale = file.metadata()?.len() != 0;
     file.set_len(0)?;
     writeln!(file, "{} {}", std::process::id(), now())?;
     file.sync_all()?;
-    Ok((file, stale))
+    Ok((lease, stale))
 }
 impl Drop for Profile {
     fn drop(&mut self) {
-        let _ = self._lease.set_len(0);
+        let _ = self._lease.0.set_len(0);
     }
 }
 pub(super) fn inspect(path: &Path, id: &str) -> Result<(Snapshot, i64)> {

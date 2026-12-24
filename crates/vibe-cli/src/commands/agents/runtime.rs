@@ -179,7 +179,7 @@ pub fn doctor() -> Result<Value> {
         let scratch = tempfile::tempdir()?;
         let mut status = match vibe_settings::portable::LayerFile::open(
             path.clone(),
-            scratch.path().join("empty.toml"),
+            scratch.path().canonicalize()?.join("empty.toml"),
         ) {
             Ok(l) => json!(l.status()),
             Err(e) => json!({"path":path,"readError":e.to_string()}),
