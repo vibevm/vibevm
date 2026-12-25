@@ -5,6 +5,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pul
 pub mod consent_modal;
 mod filter;
 pub mod new_dialog;
+mod overlays;
 mod panels;
 mod rail;
 mod sets_ui;
@@ -44,6 +45,7 @@ pub struct Pult {
     search: bool,
     finished: bool,
     unknown_collapsed: bool,
+    pub depth: u32,
     selection: Option<SetMember>,
     cursor: usize,
     pub new_dialog: Option<new_dialog::NewDialog>,
@@ -207,35 +209,32 @@ impl Pult {
             a.width.min(if wide { 35 } else { 30 })
         };
         let mut left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
-        if w > 0 {
-            for y in a.y..a.bottom() {
-                p.buf.set_string(
-                    left.right(),
-                    y,
-                    p.glyph("|", "│"),
-                    p.style(if self.stage.agent {
-                        Role::Gold
-                    } else {
-                        Role::Iris
-                    }),
-                );
-            }
-        }
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
-        let overlay = self.stage.message.is_some()
-            || self.stage.dialog.is_some()
-            || self.stage.page.is_some()
-            || self.stage.recovery.is_some();
-        if overlay {
-            rail::draw(self, &mut p, left, rows, wide);
-        }
+        let full_overlay = self.stage.page.is_some()
+            || self.stage.recovery.is_some()
+            || self
+                .stage
+                .dialog
+                .as_ref()
+                .is_some_and(|d| d.guard.is_none());
         panels::draw(self, &mut p, right, a, rows);
-        if !overlay {
+        if !full_overlay {
             left.height = self.stage.rail_height;
+            if w > 0 {
+                let divider = p.style(if self.stage.agent {
+                    Role::Gold
+                } else {
+                    Role::Iris
+                });
+                for y in a.y..a.y + left.height {
+                    p.buf
+                        .set_string(left.right(), y, p.glyph("|", "│"), divider);
+                }
+            }
             let full_footer = left.width < 34
                 && a.width >= 34
                 && self.view == View::All
-                && self.stage.activated
+                && (self.stage.activated || self.stage.message.is_some())
                 && left.height > 2;
 
             rail::draw(self, &mut p, left, rows, wide);
@@ -454,3 +453,5 @@ pub(super) fn session_runs_vibe(session: &super::agents_stage::Session) -> bool 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_chrome;

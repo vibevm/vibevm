@@ -135,6 +135,9 @@ impl Stage {
         self.message = Some(m);
     }
     pub fn message_rows(&self, m: &Message) -> Vec<String> {
+        self.message_rows_for(m, false)
+    }
+    pub fn message_rows_for(&self, m: &Message, ascii: bool) -> Vec<String> {
         let tr = |en: &'static str, ru: &'static str| if self.ru { ru } else { en };
         let Some(target) = &m.recipient else {
             return vec![];
@@ -151,32 +154,28 @@ impl Stage {
                 "Состояние неизвестно · спросить",
             ),
         };
-        let mut rows = vec![
-            format!(
-                "{} [{}] · {}",
-                tr("To:", "Кому:"),
-                self.title(&target.0),
-                plan
-            ),
-            String::new(),
-        ];
+        let mut rows = vec![format!(
+            "{} [{}] · {}",
+            tr("To:", "Кому:"),
+            self.title(&target.0),
+            plan
+        )];
+        if !session.delivery_notice.is_empty() {
+            rows.push(session.delivery_notice.clone());
+        }
+        rows.push(String::new());
         if let Some((source, text)) = &m.quote {
-            if !source.is_empty() {
-                rows.push(format!("> {source}"));
-            }
-            rows.extend(
-                text.lines()
-                    .take(3)
-                    .map(|s| format!("> {}", s.chars().take(62).collect::<String>())),
-            );
+            rows.extend(format_quote_preview(source, text, self.ru, ascii));
         }
         rows.extend(
             m.draft
                 .lines()
                 .take(6)
-                .map(|s| s.chars().take(60).collect::<String>()),
+                .map(|s| s.chars().take(68).collect::<String>()),
         );
-        rows.resize(11, String::new());
+        if rows.len() < 11 {
+            rows.resize(11, String::new());
+        }
         let mut modes = tr("How:", "Как:").to_owned();
         for (i, label) in [
             tr("Insert", "Вставить в ввод"),
@@ -192,15 +191,13 @@ impl Stage {
             ));
         }
         rows.push(modes);
+        let bytes = m.body().len();
         rows.push(format!(
-            "{} {:.1} {} {} {}",
+            "{} {}",
             tr("Size:", "Размер:"),
-            m.body().len() as f64 / 1024.,
-            tr("KB of", "КБ из"),
-            self.settings.threshold / 1024,
-            tr("KB", "КБ")
+            format_message_size(bytes, self.settings.threshold, self.ru)
         ));
-        if m.mode == 2 || m.body().len() > self.settings.threshold {
+        if m.mode == 2 || bytes > self.settings.threshold {
             rows.push(tr("File · one-line link", "Файл · ссылка в одну строку").into());
         }
         rows.push(
@@ -228,10 +225,15 @@ impl Stage {
         );
         if !session.queue.is_empty() {
             rows.push(
-                tr(
-                    "F4 queue · Enter edit · Delete · Shift+Up/Down move",
-                    "F4 очередь · Enter изменить · Delete · Shift+↑↓ переместить",
-                )
+                match (self.ru, ascii) {
+                    (false, _) => "F4 queue · Enter edit · Delete remove · Shift+Up/Down move",
+                    (true, true) => {
+                        "F4 очередь · Enter изменить · Delete — убрать · Shift+Вверх/Вниз переместить"
+                    }
+                    (true, false) => {
+                        "F4 очередь · Enter изменить · Delete — убрать · Shift+↑/↓ переместить"
+                    }
+                }
                 .into(),
             );
         }
@@ -243,5 +245,194 @@ impl Stage {
             ));
         }
         rows
+    }
+}
+
+pub(crate) fn format_message_size(bytes: usize, threshold_bytes: usize, ru: bool) -> String {
+    let limit_kb = threshold_bytes / 1024;
+    if bytes < 1024 {
+        if ru {
+            format!("{bytes} Б из {limit_kb} КБ")
+        } else {
+            format!("{bytes} B of {limit_kb} KB")
+        }
+    } else {
+        let kb = format!("{:.1}", bytes as f64 / 1024.0);
+        if ru {
+            format!("{} КБ из {limit_kb} КБ", kb.replace('.', ","))
+        } else {
+            format!("{kb} KB of {limit_kb} KB")
+        }
+    }
+}
+
+pub(crate) fn format_quote_preview(source: &str, text: &str, ru: bool, ascii: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    if !source.is_empty() {
+        out.push(format!("> {source}"));
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= 6 {
+        for s in lines {
+            out.push(format!("> {}", s.chars().take(68).collect::<String>()));
+        }
+        return out;
+    }
+    let mut open_fence: Option<&str> = None;
+    for s in &lines[..5] {
+        let trimmed = s.trim_start();
+        for fence in ["````", "```", "~~~"] {
+            if let Some(rest) = trimmed.strip_prefix(fence) {
+                if let Some(cur) = open_fence {
+                    if trimmed.starts_with(cur) && rest.trim().is_empty() {
+                        open_fence = None;
+                    }
+                } else {
+                    open_fence = Some(fence);
+                }
+                break;
+            }
+        }
+        out.push(format!("> {}", s.chars().take(68).collect::<String>()));
+    }
+    if let Some(fence) = open_fence {
+        out.push(format!("> {fence}"));
+    }
+    let remaining = lines.len() - 5;
+    let ellipsis = if ascii { "..." } else { "…" };
+    let more = if ru {
+        let unit = crate::commands::tg_i18n::ru_plural(remaining, "строка", "строки", "строк");
+        format!("> {ellipsis}ещё {remaining} {unit}")
+    } else if remaining == 1 {
+        format!("> {ellipsis}1 more line")
+    } else {
+        format!("> {ellipsis}{remaining} more lines")
+    };
+    out.push(more);
+    out
+}
+
+#[cfg(test)]
+mod compose_tests {
+    use super::*;
+    use vibe_agents::sets::HostQualifiedId;
+
+    fn demo_stage(ru: bool) -> (Stage, Id) {
+        let mut s = Stage {
+            ru,
+            ..Default::default()
+        };
+        let id = Id::Agent(HostQualifiedId {
+            host: "local".into(),
+            id: "one".into(),
+        });
+        s.sessions.insert(
+            id.clone(),
+            Session {
+                title: "auth-retry".into(),
+                generation: "g1".into(),
+                attention: Some(A::Idle),
+                ..Default::default()
+            },
+        );
+        s.order.push(id.clone());
+        s.layout.place(1, id.clone());
+        s.activated = true;
+        (s, id)
+    }
+
+    #[test]
+    fn compose_formats_bytes_and_localized_kb_decimals() {
+        assert_eq!(format_message_size(0, 32 * 1024, true), "0 Б из 32 КБ");
+        assert_eq!(format_message_size(0, 32 * 1024, false), "0 B of 32 KB");
+        assert_eq!(format_message_size(60, 32 * 1024, true), "60 Б из 32 КБ");
+        assert_eq!(format_message_size(60, 32 * 1024, false), "60 B of 32 KB");
+        assert_eq!(
+            format_message_size(1229, 32 * 1024, true),
+            "1,2 КБ из 32 КБ"
+        );
+        assert_eq!(
+            format_message_size(1229, 32 * 1024, false),
+            "1.2 KB of 32 KB"
+        );
+        assert_eq!(
+            format_message_size(40 * 1024, 32 * 1024, true),
+            "40,0 КБ из 32 КБ"
+        );
+        assert_eq!(
+            format_message_size(40 * 1024, 32 * 1024, false),
+            "40.0 KB of 32 KB"
+        );
+    }
+
+    #[test]
+    fn compose_queue_keys_and_delivery_notice() {
+        for (ru, ascii, notice, expected_keys) in [
+            (
+                true,
+                true,
+                "вставлено, не отправлено",
+                "F4 очередь · Enter изменить · Delete — убрать · Shift+Вверх/Вниз переместить",
+            ),
+            (
+                true,
+                false,
+                "вставлено, не отправлено",
+                "F4 очередь · Enter изменить · Delete — убрать · Shift+↑/↓ переместить",
+            ),
+            (
+                false,
+                true,
+                "inserted, not sent",
+                "F4 queue · Enter edit · Delete remove · Shift+Up/Down move",
+            ),
+        ] {
+            let (mut st, id) = demo_stage(ru);
+            let sess = st.sessions.get_mut(&id).unwrap();
+            sess.delivery_notice = notice.into();
+            sess.queue = vec!["src/main.rs".into(), "src/lib.rs".into()];
+            st.compose(None);
+            st.message.as_mut().unwrap().draft = "x".repeat(60);
+            let rows = st.message_rows_for(st.message.as_ref().unwrap(), ascii);
+            assert!(rows.iter().any(|r| r == notice), "{rows:?}");
+            assert!(rows.iter().any(|r| r == expected_keys), "{rows:?}");
+            assert!(!rows.iter().any(|r| r.contains("0.0")), "{rows:?}");
+        }
+    }
+
+    #[test]
+    fn compose_quote_preview_preserves_closing_fence_and_truncates_cleanly() {
+        let short = "guide.md:3\n```md\nCheck the retry path.\n```";
+        let rows = format_quote_preview("", short, true, false);
+        assert_eq!(
+            rows,
+            vec![
+                "> guide.md:3",
+                "> ```md",
+                "> Check the retry path.",
+                "> ```",
+            ]
+        );
+
+        let long = "main.rs:1-8\n```rust\nlet a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\nlet e = 5;\nlet f = 6;\nlet g = 7;\n```";
+        let ru_t3 = format_quote_preview("", long, true, false);
+        assert_eq!(
+            ru_t3,
+            vec![
+                "> main.rs:1-8",
+                "> ```rust",
+                "> let a = 1;",
+                "> let b = 2;",
+                "> let c = 3;",
+                "> ```",
+                "> …ещё 5 строк",
+            ]
+        );
+        let ru_t0 = format_quote_preview("", long, true, true);
+        assert_eq!(ru_t0.last().unwrap(), "> ...ещё 5 строк");
+        let en_t0 = format_quote_preview("", long, false, true);
+        assert_eq!(en_t0.last().unwrap(), "> ...5 more lines");
+        let en_t3 = format_quote_preview("", long, false, false);
+        assert_eq!(en_t3.last().unwrap(), "> …5 more lines");
     }
 }
