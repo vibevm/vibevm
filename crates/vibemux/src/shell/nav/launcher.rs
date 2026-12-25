@@ -217,20 +217,22 @@ impl Launcher {
         }
     }
 
+    pub(super) fn footer_row(&self, hits: &[Hit], l: UiLang) -> u16 {
+        gallery::sections(l, hits).0
+    }
     pub(super) fn gallery(&self, p: &mut Paint, hits: &[Hit], selected: usize) {
         let l = p.l;
-        let (mut next_y, sections) = gallery::sections(p, hits);
-        for (kind, group, height) in sections {
+        let (footer, sections) = gallery::sections(l, hits);
+        if !matches!(sections.first(), Some((Favorites | Recent, _, _))) {
+            gallery::empty_message(p);
+        }
+        for (kind, group, y) in sections {
             let rows: Vec<_> = hits
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| r.group == group)
                 .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            let y = next_y;
-            next_y += height;
+
             let x = p.text(3, y, &group.to_uppercase(), FAINT, CARD, true);
             if matches!(kind, Installed | System) {
                 let mut summary = format!("· {}", rows.len());
@@ -427,7 +429,7 @@ impl Launcher {
                 "Графические приложения скрыты · ",
             )
         };
-        let y = next_y.min(28);
+        let y = footer;
         let x = p.text(3, y, msg, FAINT, CARD, false);
         p.text(x, y, self.toggle_label(l), TEAL, CARD, false);
     }

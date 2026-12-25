@@ -102,6 +102,36 @@ fn fixture(floating: bool, activity: bool) -> (MuxState, Surfaces) {
     (m, surfaces)
 }
 
+fn test_views(hide_ribbon: bool) -> Views {
+    let d = DISPLAY;
+    let mut views = Views::default();
+    views.settings = Some(settings::Settings::new(
+        settings::Preview {
+            ribbon: if hide_ribbon {
+                RibbonMode::AutoHide
+            } else {
+                RibbonMode::Expanded
+            },
+            dock: settings::DockMode::Always,
+            leader: LeaderKey::CtrlB,
+            reduce_motion: false,
+            tier: d.tier,
+            mouse: true,
+            slim: true,
+            broadcast: false,
+            theme: settings::Appearance::System,
+        },
+        vibe_tui_kit::collision::Terminal {
+            macos: false,
+            konsole: false,
+        },
+    ));
+    views
+}
+
+#[path = "s2_acceptance_frames.rs"]
+mod s2;
+
 #[test]
 fn s1_acceptance_frames() {
     let Some(dir) = std::env::var_os("VIBEMUX_S1_FRAMES_DIR").map(PathBuf::from) else {
@@ -125,28 +155,7 @@ fn s1_acceptance_frames() {
         let model = state.snapshot();
         let mut host = ShellHost::default();
         let mut router = InputRouter::default().with_tips(ribbon::key_tips(d.lang));
-        let mut views = Views::default();
-        views.settings = Some(settings::Settings::new(
-            settings::Preview {
-                ribbon: if floating || activity {
-                    RibbonMode::AutoHide
-                } else {
-                    RibbonMode::Expanded
-                },
-                dock: settings::DockMode::Always,
-                leader: LeaderKey::CtrlB,
-                reduce_motion: false,
-                tier: d.tier,
-                mouse: true,
-                slim: true,
-                broadcast: false,
-                theme: settings::Appearance::System,
-            },
-            vibe_tui_kit::collision::Terminal {
-                macos: false,
-                konsole: false,
-            },
-        ));
+        let mut views = test_views(floating || activity);
         let mut render = |views: &mut Views, bytes: &[u8]| {
             let f = dispatch(
                 &mut host,

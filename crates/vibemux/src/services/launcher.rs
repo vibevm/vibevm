@@ -44,7 +44,7 @@ pub fn installed(
     catalog: &LauncherCatalog,
     project: Option<&Path>,
 ) -> Vec<Entry> {
-    vibe_app::launcher_listing_all_with_system(index, storage, catalog, project, false, None)
+    vibe_app::launcher_listing_all_with_system(index, storage, catalog, project, true, None)
         .installations
         .into_iter()
         .flat_map(|app| app.launchers)
@@ -231,7 +231,11 @@ impl LauncherService {
         if self.show_all {
             0
         } else {
-            self.current.all.len() - self.current.terminal.len()
+            self.current
+                .all
+                .iter()
+                .filter(|r| !r.terminal && !r.path_command())
+                .count()
         }
     }
     pub fn toggle_show_all(&mut self) {

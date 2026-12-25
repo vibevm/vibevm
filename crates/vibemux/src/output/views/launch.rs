@@ -283,12 +283,12 @@ mod tests {
         .unwrap();
         let mut v = open(dir);
         assert_eq!(v.search.launcher.path_commands.as_deref(), Some("1"));
-        assert_eq!(v.search.launcher.hidden_graphical, 2);
+        assert_eq!(v.search.launcher.hidden_graphical, 1);
         assert!(matches!(v.search.activate(), Some(Intent::Launch(key,_)) if key == "installed"));
         for lang in [UiLang::En, UiLang::Ru] {
             let layer = v.search.surface(120, 36, vibe_tui_kit::UiTier::T3, lang);
             let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains(lang.tr("hidden (2)", "скрыты (2)")));
+            assert!(text.contains(lang.tr("hidden (1)", "скрыты (1)")));
         }
         v.toggle_filter(&[], UiLang::En);
         assert_eq!(v.search.launcher.hidden_graphical, 0);

@@ -212,7 +212,7 @@ pub(super) fn dispatch(
         let wid = session.active_window.unwrap();
         let window = &m.windows[&wid];
         let rect = Rect::new(0, 0, d.width, d.height);
-        let mouse = super::terminal::pointer(bytes);
+        let mut mouse = super::terminal::pointer(bytes);
         let mut key =
             (!bytes.is_empty() && mouse.is_none()).then(|| super::terminal::decode(bytes));
         views.open(opening);
@@ -280,7 +280,16 @@ pub(super) fn dispatch(
         let mut fix = false;
         if state.green_menu.is_some() {
             use KeyCode::*;
-            match key.take().map(|k| k.code) {
+            let mut action_key = key.take().map(|k| k.code);
+            if let Some((0, x, y)) = mouse
+                && views.draft().mouse
+                && let Some(i) = green_menu::tile_at(d, x, y)
+            {
+                state.selected = i;
+                action_key = Some(Enter);
+                mouse = None;
+            }
+            match action_key {
                 Some(Esc) => state.green_menu = None,
                 Some(Down | Right) => {
                     if green_menu::action(state.selected + 1).is_some() {
@@ -376,13 +385,19 @@ pub(super) fn dispatch(
             f.layers.push(r.surface);
         }
         let intention = &window.intention;
+        let dock_mode = views.dock_mode();
+        if intention.minimized.is_empty() || dock_mode != dock::DockVisibility::AutoHide {
+            views.pointer.dock_revealed = false;
+        } else if let Some((_, _, y)) = mouse {
+            views.pointer.dock_revealed = y.saturating_add(1) >= d.height;
+        }
         if let Some(v) = dock::dock(
             rect,
             d.tier,
             d.lang,
             intention,
-            views.dock_mode(),
-            false,
+            dock_mode,
+            views.pointer.dock_revealed,
             |p| dock::DockItem {
                 icon: "□",
                 title: &m.panes[&vibe_mux::protocol::PaneId(p.0)].title,
@@ -455,7 +470,13 @@ pub(super) fn dispatch(
             });
         }
         let work = projection.work_area;
-        if let Some((pane, r)) = placement
+        if let Some(zone) = placement.filter(|z| *z != Z::Full) {
+            f.commands.push(BusCommand::TilePlacement {
+                window: wid,
+                pane,
+                zone,
+            });
+        } else if let Some((pane, r)) = placement
             .map(|z| (pane, z.preview(work)))
             .or_else(|| views.pointer.released.take())
         {

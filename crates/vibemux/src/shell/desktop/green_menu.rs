@@ -156,14 +156,29 @@ impl Card {
 pub fn render(d: Display, selected: usize) -> LayerSurface {
     menu(d, selected, &Target::default())
 }
-fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
+fn bounds(d: Display) -> Rect {
     let (w, h) = (d.width.min(48), d.height.min(19));
-    let mut c = Card::new(
-        d,
-        15,
-        Rect::new((d.width - w).min(4), (d.height - h).min(2), w, h),
-        CARD,
-    );
+    Rect::new((d.width - w).min(4), (d.height - h).min(2), w, h)
+}
+fn tile_row(h: u16) -> u16 {
+    if h == 19 { 4 } else { 1 }
+}
+pub(crate) fn tile_at(d: Display, x: u16, y: u16) -> Option<usize> {
+    let r = bounds(d);
+    let col = x.checked_sub(r.x + 2)?;
+    let index = usize::from(col / 4);
+    (r.height >= 3
+        && r.width >= 5
+        && x < r.right() - 1
+        && y == r.y + tile_row(r.height)
+        && col % 4 < 3
+        && index < TILES.len())
+    .then_some(index)
+}
+fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
+    let rect = bounds(d);
+    let (w, h) = (rect.width, rect.height);
+    let mut c = Card::new(d, 15, rect, CARD);
     if h < 3 || w < 5 {
         return c.finish();
     }
@@ -201,12 +216,7 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
         } else {
             c.style(TXT, CARD2, false)
         };
-        c.put(
-            2 + i as u16 * 4,
-            if full { 4 } else { 1 },
-            &format!(" {glyph} "),
-            style,
-        );
+        c.put(2 + i as u16 * 4, tile_row(h), &format!(" {glyph} "), style);
         if full && on {
             c.text(2, 5, l.tr(en, ru), DIM, false);
         }

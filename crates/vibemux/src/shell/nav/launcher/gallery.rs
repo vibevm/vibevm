@@ -9,50 +9,58 @@ pub(super) enum Section {
     System,
 }
 
-pub(super) fn sections(p: &mut Paint, hits: &[Hit]) -> (u16, [(Section, &'static str, u16); 4]) {
-    use Section::*;
+pub(super) fn empty_message(p: &mut Paint) {
     let l = p.l;
+    let y = 7;
+    p.text(
+        3,
+        y,
+        l.tr("FAVORITES & RECENT", "ИЗБРАННОЕ И НЕДАВНИЕ"),
+        FAINT,
+        CARD,
+        true,
+    );
+    p.text(
+        3,
+        y + 1,
+        l.tr(
+            "Nothing pinned or recent yet — launch an app or press Tab to pin",
+            "Пока пусто — запустите программу или закрепите через Tab",
+        ),
+        DIM,
+        CARD,
+        false,
+    );
+}
+pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static str, u16)>) {
+    use Section::*;
     let favorites = l.tr("Favorites", "Избранное");
     let recent = l.tr("Recent", "Недавние");
-    let mut y = 7;
-    if !hits
+    let mut y = if hits
         .iter()
         .any(|r| r.group == favorites || r.group == recent)
     {
-        p.text(
-            3,
-            y,
-            l.tr("FAVORITES & RECENT", "ИЗБРАННОЕ И НЕДАВНИЕ"),
-            FAINT,
-            CARD,
-            true,
-        );
-        p.text(
-            3,
-            y + 1,
-            l.tr(
-                "Nothing pinned or recent yet — launch an app or press Tab to pin",
-                "Пока пусто — запустите программу или закрепите через Tab",
-            ),
-            DIM,
-            CARD,
-            false,
-        );
-        y += 3;
+        7
+    } else {
+        10
+    };
+    let mut rows = Vec::new();
+    for (kind, group, height) in [
+        (Favorites, favorites, 7),
+        (Recent, recent, 4),
+        (
+            Installed,
+            l.tr("Installed with vibe", "Установлено через vibe"),
+            7,
+        ),
+        (System, l.tr("Found on system", "В системе"), 3),
+    ] {
+        if hits.iter().any(|r| r.group == group) {
+            rows.push((kind, group, y));
+            y += height;
+        }
     }
-    (
-        y,
-        [
-            (Favorites, favorites, 7),
-            (Recent, recent, 4),
-            (
-                Installed,
-                l.tr("Installed with vibe", "Установлено через vibe"),
-                7,
-            ),
-            (System, l.tr("Found on system", "В системе"), 3),
-        ],
-    )
+    (y.min(28), rows)
 }
 
 fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {

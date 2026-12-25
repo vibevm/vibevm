@@ -287,7 +287,8 @@ impl Actor {
         let mut changed = false;
         for command in commands {
             match command {
-                BusCommand::ToggleFloating { window, .. }
+                BusCommand::TilePlacement { window, .. }
+                | BusCommand::ToggleFloating { window, .. }
                 | BusCommand::MinimizePane { window, .. }
                 | BusCommand::RestoreLastMinimized { window }
                     if window != wid =>

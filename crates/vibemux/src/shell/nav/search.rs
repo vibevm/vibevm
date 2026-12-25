@@ -264,6 +264,15 @@ impl Search {
         }
     }
 
+    pub(crate) fn launch_footer_row(&self, a: Rect, l: UiLang) -> Option<u16> {
+        (self.query.is_empty() && a.height >= 8 && a.width >= 8).then(|| {
+            if a.height >= 33 && a.width >= 90 {
+                self.launcher.footer_row(&self.hits, l)
+            } else {
+                6
+            }
+        })
+    }
     fn paint(&self, p: &mut Paint, launch: bool) {
         let (w, h, l) = (p.w, p.h, p.l);
         let gallery = launch && self.query.is_empty();

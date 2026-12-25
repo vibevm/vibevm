@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, time::Instant};
 use vibe_mux::wm::{ProjectedTile, Rect as R, WindowPlacement, floating::SnapZone};
 #[derive(Default)]
 pub(crate) struct Pointer {
+    pub dock_revealed: bool,
     router: MouseRouter,
     pub layers: Vec<(R, LayerHit)>,
     pub ribbon: Vec<(Rect, A)>,
@@ -245,6 +246,9 @@ impl Views {
         d: Display,
     ) {
         let (kind, x, y) = event;
+        if kind == 35 {
+            return;
+        }
         if kind == 2 {
             self.pointer.router.up();
             self.pointer.border = None;
@@ -291,7 +295,7 @@ impl Views {
             if kind == 0 && self.page == "search" && self.search.scope() == search::Scope::Launch {
                 let a = self.search.surface(d.width, d.height, d.tier, d.lang).rect;
                 if a.contains((x, y).into())
-                    && (matches!(y - a.y, 6 | 28)
+                    && (self.search.launch_footer_row(a, d.lang) == Some(y - a.y)
                         || (y - a.y == 2 && x - a.x >= a.width.saturating_sub(34)))
                 {
                     self.filter_click = true;

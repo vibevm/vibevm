@@ -311,6 +311,9 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                         };
                         key = format!("\x1b[<{kind};{};{}M", mouse.column, mouse.row).into_bytes();
                     }
+                    MouseEventKind::Moved => {
+                        key = format!("\x1b[<35;{};{}M", mouse.column, mouse.row).into_bytes()
+                    }
                     MouseEventKind::ScrollUp => key = b"\x1b[<64M".to_vec(),
                     MouseEventKind::ScrollDown => key = b"\x1b[<65M".to_vec(),
                     _ => (),

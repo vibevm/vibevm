@@ -52,6 +52,11 @@ pub enum BusCommand {
         pane: PaneId,
         size: Size,
     },
+    TilePlacement {
+        window: WindowId,
+        pane: PaneId,
+        zone: crate::wm::floating::SnapZone,
+    },
     PlaceFloating {
         window: WindowId,
         pane: PaneId,

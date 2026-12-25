@@ -425,20 +425,21 @@ fn green_size_lock_and_placement() {
         (6, 0, 18),
         (7, 60, 18),
         (0, 0, 1),
-        (1, 60, 1),
+        (1, 61, 1),
         (2, 0, 1),
-        (3, 0, 18),
+        (3, 0, 19),
         (8, 0, 1),
     ] {
         green(&mut a, index);
-        a.until("floating frame at snap origin", |rows| {
-            rows[y]
-                .chars()
-                .skip(x)
-                .take(60)
-                .collect::<String>()
-                .contains("◱ floating")
-                || (matches!(index, 2 | 3 | 8) && rows[y].contains("◱ floating"))
+        a.until("tiled content at placement origin", |rows| {
+            !rows.iter().any(|row| row.contains("◱ floating"))
+                && rows[y].chars().nth(x) == Some('╭')
+                && rows[y + 1]
+                    .chars()
+                    .skip(x)
+                    .take(60)
+                    .collect::<String>()
+                    .contains("POSITIONED")
         });
     }
 }
