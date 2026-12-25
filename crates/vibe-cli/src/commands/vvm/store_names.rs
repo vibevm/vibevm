@@ -18,6 +18,13 @@ pub const APP_PROXY_BINARY_NAME: &str = if cfg!(windows) {
     "vibe-app-proxy"
 };
 
+/// Optional terminal multiplexer.
+pub const VIBEMUX_BINARY_NAME: &str = if cfg!(windows) {
+    "vibemux.exe"
+} else {
+    "vibemux"
+};
+
 /// The JSON document store executable on this platform.
 pub const JSONSLUG_BINARY_NAME: &str = if cfg!(windows) {
     "jsonslug.exe"
@@ -30,6 +37,7 @@ pub(in crate::commands::vvm) fn component_basename(
 ) -> &'static str {
     use vibe_publish::release_manifest::DistributionComponentName::*;
     match name {
+        Vibemux => VIBEMUX_BINARY_NAME,
         Jsonslug => JSONSLUG_BINARY_NAME,
         Vibe => BINARY_NAME,
         VibeIndex => INDEX_BINARY_NAME,

@@ -12,6 +12,8 @@
 //! target: the suite rewrote the developer's own profile to point PATH and
 //! `VIBEVM_HOME` at a temp directory that vanished with the test.
 
+#![deny(unsafe_code)]
+
 use std::path::Path;
 use std::process::Command as Sys;
 use std::sync::{Mutex, MutexGuard};
@@ -252,13 +254,13 @@ fn update_builds_and_activates_latest_like_install() {
 }
 
 /// Write a minimal, dependency-free vibevm-shaped source tree (a cargo
-/// workspace with tiny `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`, and `jsonslug` bins) under a git repo, so the
+/// workspace with tiny `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`, `jsonslug`, and `vibemux` bins) under a git repo, so the
 /// real `CargoBuilder` has something tiny and offline to compile.
 fn write_tiny_source(dir: &Path) {
     write_source_fixture(dir, true);
 }
 
-fn write_source_fixture(dir: &Path, with_jsonslug: bool) {
+fn write_source_fixture(dir: &Path, with_companions: bool) {
     use std::fs;
     fs::create_dir_all(dir.join("crates").join("vibe-cli").join("src")).unwrap();
     fs::create_dir_all(dir.join("crates").join("vibe-cli").join("src").join("bin")).unwrap();
@@ -314,23 +316,27 @@ fn write_source_fixture(dir: &Path, with_jsonslug: bool) {
         "fn main(){println!(\"tiny vwt\");}\n",
     )
     .unwrap();
-    if with_jsonslug {
-        let slug = dir.join("crates/jsonslug");
+    for name in ["jsonslug", "vibemux"]
+        .into_iter()
+        .filter(|_| with_companions)
+    {
+        let slug = dir.join("crates").join(name);
         fs::create_dir_all(slug.join("src")).unwrap();
         fs::write(
             slug.join("Cargo.toml"),
             r#"[package]
-name="jsonslug"
+name="NAME"
 version="0.0.0"
 edition="2021"
-"#,
+"#
+            .replace("NAME", name),
         )
         .unwrap();
         fs::write(
             slug.join("src/main.rs"),
             r#"fn main() {
     assert_eq!(std::env::args().nth(1).as_deref(), Some("--version"));
-    println!("jsonslug {}", env!("CARGO_PKG_VERSION"));
+    println!("{} {}",env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 }"#,
         )
         .unwrap();
@@ -340,7 +346,8 @@ edition="2021"
     let mut lock = String::from("version = 4\n");
     for package in ["vibe-cli", "vibe-index", "vibe-wt"]
         .into_iter()
-        .chain(with_jsonslug.then_some("jsonslug"))
+        .chain(with_companions.then_some("jsonslug"))
+        .chain(with_companions.then_some("vibemux"))
     {
         lock.push_str(&format!(
             "\n[[package]]\nname = \"{package}\"\nversion = \"0.0.0\"\n"
@@ -371,4 +378,135 @@ fn git(dir: &Path, args: &[&str]) {
         .unwrap()
         .success();
     assert!(ok, "git {args:?} failed");
+}
+
+#[test]
+#[cfg(unix)]
+fn vibemux_companion_binary() {
+    use std::fs;
+    let _guard = fixture_process_guard();
+    let base = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let src = TempDir::new().unwrap();
+    write_tiny_source(src.path());
+    source_vibe(base.path(), src.path(), home.path())
+        .args(["self", "install"])
+        .assert()
+        .success();
+    let current = base.path().join("opt/vibevm/current");
+    let installed = || std::path::PathBuf::from(fs::read_to_string(&current).unwrap().trim());
+    let source_instance = installed();
+    assert!(
+        fs::read_to_string(source_instance.join(".vvm-manifest.toml"))
+            .unwrap()
+            .contains("bin/vibemux")
+    );
+    let check_active = || {
+        let binary = installed().join("bin/vibemux");
+        assert!(binary.is_file());
+        vibe(base.path(), home.path())
+            .args(["self", "which", "--active", "vibemux"])
+            .assert()
+            .success()
+            .stdout(format!("{}\n", binary.display()));
+        Command::new(base.path().join("opt/bin/vibemux"))
+            .env_remove("VIBEVM_SHELL_HOME")
+            .env_remove("VIBEVM_HOME")
+            .arg("--version")
+            .assert()
+            .success()
+            .stdout("vibemux 0.0.0\n");
+    };
+    check_active();
+    let sibling = src.path().join("target/bootstrap/vibemux");
+    fs::copy(source_instance.join("bin/vibemux"), &sibling).unwrap();
+    source_vibe(base.path(), src.path(), home.path())
+        .args(["self", "which", "vibemux"])
+        .assert()
+        .success()
+        .stdout(format!("{}\n", sibling.canonicalize().unwrap().display()));
+    let release = TempDir::new().unwrap();
+    if write_unpacked_bundle(release.path(), &source_instance.join("bin")) {
+        vibe(base.path(), home.path())
+            .args(["self", "import"])
+            .arg(release.path().join("vibe"))
+            .args(["--tag", "1.0.0", "--use", "--no-profile"])
+            .assert()
+            .success();
+        assert_ne!(installed(), source_instance);
+        assert!(installed().join("DISTRIBUTION.json").is_file());
+        check_active();
+    }
+    fs::remove_file(installed().join("bin/vibemux")).unwrap();
+    Command::new(base.path().join("opt/bin/vibemux"))
+        .env_remove("VIBEVM_SHELL_HOME")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(
+            "active instance does not provide vibemux",
+        ));
+}
+
+#[cfg(unix)]
+fn write_unpacked_bundle(dir: &Path, bin: &Path) -> bool {
+    use sha2::{Digest, Sha256};
+    use std::{fs, io::Write};
+    use vibe_publish::release_manifest::{
+        BundleDistributionManifest, DISTRIBUTION_MANIFEST_FILENAME,
+        DISTRIBUTION_SOURCE_ARCHIVE_FILENAME, DistributionComponent, DistributionComponentName::*,
+        DistributionSourceArchive,
+    };
+    let target = match (std::env::consts::ARCH, std::env::consts::OS) {
+        ("x86_64", "linux") if cfg!(target_env = "musl") => "x86_64-unknown-linux-musl",
+        ("x86_64", "linux") => "x86_64-unknown-linux-gnu",
+        ("x86_64", "macos") => "x86_64-apple-darwin",
+        ("aarch64", "macos") => "aarch64-apple-darwin",
+        _ => return false,
+    };
+    let digest = |data: &[u8]| format!("sha256:{:x}", Sha256::digest(data));
+    let components = [Vibe, VibeIndex, VibeAppProxy, Vwt, Jsonslug, Vibemux]
+        .into_iter()
+        .map(|name| {
+            let path = name.as_str().to_owned();
+            let data = fs::read(bin.join(&path)).unwrap();
+            fs::copy(bin.join(&path), dir.join(&path)).unwrap();
+            DistributionComponent {
+                name,
+                path,
+                size: data.len() as u64,
+                digest: digest(&data),
+            }
+        })
+        .collect();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for path in ["Cargo.toml", "crates/vibe-cli/Cargo.toml"] {
+        zip.start_file(path, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"[workspace]\n").unwrap();
+    }
+    let data = zip.finish().unwrap().into_inner();
+    fs::write(dir.join(DISTRIBUTION_SOURCE_ARCHIVE_FILENAME), &data).unwrap();
+    for doc in ["LICENSE.md", "README.md"] {
+        fs::write(dir.join(doc), doc).unwrap();
+    }
+    let archive = DistributionSourceArchive {
+        path: DISTRIBUTION_SOURCE_ARCHIVE_FILENAME.into(),
+        size: data.len() as u64,
+        digest: digest(&data),
+        tree_oid: "a".repeat(40),
+    };
+    let manifest = BundleDistributionManifest::new(
+        semver::Version::new(1, 0, 0),
+        "0123456789abcdef0123456789abcdef01234567",
+        target,
+        components,
+        archive,
+    )
+    .unwrap();
+    fs::write(
+        dir.join(DISTRIBUTION_MANIFEST_FILENAME),
+        manifest.to_json_bytes().unwrap(),
+    )
+    .unwrap();
+    true
 }
