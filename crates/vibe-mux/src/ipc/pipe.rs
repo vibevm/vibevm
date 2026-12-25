@@ -211,7 +211,77 @@ impl Listener {
         {
             return Err(refused());
         }
-        File::options().read(true).write(true).open(path)
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        loop {
+            match File::options().read(true).write(true).open(path) {
+                Ok(f) => return Ok(f),
+                Err(e)
+                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+fn quote_arg(arg: &str) -> String {
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in arg.chars() {
+        if c == '\\' {
+            slashes += 1;
+            continue;
+        }
+        out.push_str(&"\\".repeat(if c == '"' { slashes * 2 + 1 } else { slashes }));
+        slashes = 0;
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
+}
+
+/// Spawn a detached background process without inheriting caller pipe handles.
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: invoke CreateProcessW with bInheritHandles=FALSE so daemon does not pin caller stdio pipes"
+)]
+#[allow(unsafe_code)]
+pub fn spawn_detached(exe: &std::path::Path, args: &[&OsStr]) -> io::Result<u32> {
+    let app = wide(exe.as_os_str())?;
+    let line = std::iter::once(exe.as_os_str())
+        .chain(args.iter().copied())
+        .map(|a| quote_arg(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut cmdline = wide(OsStr::new(&line))?;
+    let mut si = STARTUPINFOW::default();
+    si.cb = size_of_val(&si) as u32;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    let mut pi = PROCESS_INFORMATION::default();
+    // SAFETY: NUL-terminated UTF-16 buffers outlive CreateProcessW; returned handles are closed immediately.
+    unsafe {
+        if CreateProcessW(
+            app.as_ptr(),
+            cmdline.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_NO_WINDOW,
+            std::ptr::null(),
+            std::ptr::null(),
+            &si,
+            &mut pi,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        Ok(pi.dwProcessId)
     }
 }
 #[specmark::spec(

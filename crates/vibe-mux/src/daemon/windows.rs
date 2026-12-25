@@ -240,6 +240,7 @@ impl Pty {
             check(InitializeProcThreadAttributeList(attrs, 1, 0, &mut bytes))?;
             let mut startup = STARTUPINFOEXW::default();
             startup.StartupInfo.cb = size_of_val(&startup) as u32;
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
             startup.lpAttributeList = attrs;
             let mut pi = PROCESS_INFORMATION::default();
             let result = check(UpdateProcThreadAttribute(

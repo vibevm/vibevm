@@ -12,12 +12,21 @@ impl Actor {
             c.args.clone()
         };
         #[cfg(unix)]
-        let (shell, flag) = ("/bin/sh", "-c");
+        let (shell, flag) = ("/bin/sh".to_string(), "-c");
         #[cfg(windows)]
-        let (shell, flag) = ("cmd.exe", "/C");
+        let (shell, flag) = (
+            std::env::var("COMSPEC")
+                .ok()
+                .filter(|s| Path::new(s).is_absolute())
+                .unwrap_or_else(|| {
+                    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+                    format!(r"{root}\System32\cmd.exe")
+                }),
+            "/C",
+        );
         let (program, argv) = match &args[..] {
-            [] => (shell.to_string(), vec![]),
-            [line] => (shell.to_string(), vec![flag.into(), line.clone()]),
+            [] => (shell, vec![]),
+            [line] => (shell, vec![flag.into(), line.clone()]),
             [cmd, rest @ ..] => (cmd.clone(), rest.to_vec()),
         };
         let cwd = if let Some(path) = c.value('c') {

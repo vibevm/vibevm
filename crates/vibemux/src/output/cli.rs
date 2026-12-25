@@ -2,11 +2,12 @@ use super::{
     relay::{self, Link},
     terminal,
 };
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::{
     env,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -54,30 +55,39 @@ fn connect(path: &Path, start: bool, config: Option<String>) -> io::Result<Link>
         }
         _ => {}
     }
-    let mut cmd = Command::new(env::current_exe()?);
-    cmd.arg("--serve")
-        .arg(path)
-        .args(config)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
     #[cfg(unix)]
-    {
+    let mut server = {
         use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+        let mut cmd = Command::new(env::current_exe()?);
+        cmd.arg("--serve")
+            .arg(path)
+            .args(config)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+        cmd.spawn()?
+    };
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
+        let exe = env::current_exe()?;
+        let mut raw: Vec<&std::ffi::OsStr> =
+            vec![std::ffi::OsStr::new("--serve"), path.as_os_str()];
+        if let Some(ref cfg) = config {
+            raw.push(std::ffi::OsStr::new(cfg));
+        }
+        vibe_mux::ipc::spawn_detached(&exe, &raw)?;
     }
-    let mut server = cmd.spawn()?;
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(link) = Link::connect(path) {
             return Ok(link);
         }
-        if server.try_wait()?.is_some() || Instant::now() >= until {
+        #[cfg(unix)]
+        if server.try_wait()?.is_some() {
+            return Err(io::Error::other("server startup failed"));
+        }
+        if Instant::now() >= until {
             return Err(io::Error::other("server startup failed"));
         }
         thread::sleep(Duration::from_millis(10));

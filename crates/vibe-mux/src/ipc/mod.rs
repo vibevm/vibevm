@@ -255,7 +255,7 @@ pub use unix::Listener;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
-pub use pipe::Listener;
+pub use pipe::{Listener, spawn_detached};
 #[test]
 fn mux_paths_state_socket_uses_vibevm_prefix() {
     let name = MuxPaths::DEFAULT.state_socket_name(42, "local");

@@ -108,10 +108,22 @@ mod unix {
         process::Command,
         time::{Duration, Instant},
     };
-    struct Reference<'a>(&'a Root, String);
+    fn tmux_bin() -> Option<PathBuf> {
+        for candidate in ["tmux", "/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"] {
+            if Command::new(candidate)
+                .arg("-V")
+                .output()
+                .is_ok_and(|o| o.status.success())
+            {
+                return Some(PathBuf::from(candidate));
+            }
+        }
+        None
+    }
+    struct Reference<'a>(&'a Root, String, PathBuf);
     impl Reference<'_> {
         fn cmd(&self) -> Command {
-            let mut cmd = Command::new("tmux");
+            let mut cmd = Command::new(&self.2);
             cmd.env_remove("TMUX")
                 .env_remove("TMUX_PANE")
                 .env("TMUX_TMPDIR", &self.0.0)
@@ -153,8 +165,14 @@ mod unix {
     }
     #[test]
     fn live_tmux() {
+        let Some(tmux) = tmux_bin() else {
+            #[cfg(target_os = "linux")]
+            panic!("tmux is required on Linux");
+            #[cfg(not(target_os = "linux"))]
+            return;
+        };
         let mut f = Fixture::new();
-        let reference = Reference(&f._root, format!("diff-{}", std::process::id()));
+        let reference = Reference(&f._root, format!("diff-{}", std::process::id()), tmux);
         let run = |client: &mut Client, args: &[&str]| {
             let script = args
                 .iter()
