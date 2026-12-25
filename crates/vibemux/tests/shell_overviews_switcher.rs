@@ -1,6 +1,7 @@
 use ratatui_core::{
     buffer::Buffer,
-    style::{Color, Modifier},
+    layout::Rect as Area,
+    style::{Color, Modifier, Style},
     text::Line,
     widgets::Widget,
 };
@@ -13,14 +14,18 @@ use vibe_mux::{
     protocol::{SessionId, WindowId},
     wm::{Rect, work_area},
 };
-use vibe_tui_kit::{UiLang, UiTier, UiTokens};
+use vibe_tui_kit::{
+    UiLang, UiTier, UiTokens,
+    theme::{mix_color, palette::*},
+    widgets::WindowFrame,
+};
 use vibemux::{
-    compositor::{Compositor, CompositorLayer, encode_frame},
+    compositor::{Compositor, CompositorLayer, LayerSurface, encode_frame},
     input::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers},
     shell::nav::{
         desktops::{AllDesktops, Desktop, Session, View},
         switcher::Switcher,
-        windows::{AllWindows, NavIntent, WindowCard},
+        windows::{AllWindows, Info, NavIntent, WindowCard},
     },
 };
 fn key(k: K) -> KeyEvent {
@@ -79,18 +84,11 @@ fn frames_and_layout() {
             snapshot: &scene,
             windows: &items,
         });
-        let sessions = [
-            Session {
-                id: SessionId(1),
-                name: "workspace",
-                desktops: &desks,
-            },
-            Session {
-                id: SessionId(2),
-                name: "sandbox",
-                desktops: &desks,
-            },
-        ];
+        let sessions = [(1, "workspace"), (2, "sandbox")].map(|(id, name)| Session {
+            id: SessionId(id),
+            name,
+            desktops: &desks,
+        });
         let all = AllDesktops::default();
         assert!(!text(&all.render(v, &sessions[..1]).cells).contains("workspace"));
         let desktops = all.render(v, &sessions);
@@ -105,10 +103,13 @@ fn frames_and_layout() {
                 .cells
                 .content
                 .iter()
-                .any(|c| c.symbol() == "a" && c.modifier.contains(Modifier::BOLD))
+                .any(|c| c.symbol() == lang.tr("a", "а")
+                    && c.modifier.contains(Modifier::BOLD)
+                    && (tier == UiTier::T0 || (c.fg, c.bg) == (BG, ACC)))
         );
         let switcher = Switcher::new(&items, false).render(v, &scene);
         assert!(text(&switcher.cells).contains(lang.tr("[Restore]", "[Восстановить]")));
+        assert!(switcher.opacity_dim);
         let outer = Rect {
             x: 0,
             y: 0,
@@ -116,22 +117,10 @@ fn frames_and_layout() {
             height,
         };
         let mut resizes = 0;
-        for (name, title, layer) in [
-            (
-                "03-all-desktops",
-                lang.tr("All desktops", "Все столы"),
-                desktops,
-            ),
-            (
-                "04-all-windows",
-                lang.tr("All windows", "Все окна"),
-                windows,
-            ),
-            (
-                "05-switcher",
-                lang.tr("Switcher", "Переключатель"),
-                switcher,
-            ),
+        for (title, layer) in [
+            (lang.tr("All desktops", "Все столы"), desktops),
+            (lang.tr("All windows", "Все окна"), windows),
+            (lang.tr("Switcher", "Переключатель"), switcher),
         ] {
             assert_eq!(layer.layer, CompositorLayer::Overlay);
             assert_eq!(layer.exclusive_zone, Default::default());
@@ -150,13 +139,6 @@ fn frames_and_layout() {
             if tier == UiTier::T0 {
                 let output = String::from_utf8(ansi).unwrap();
                 assert!(!output.contains("38;2;") && !output.contains("48;2;"));
-            } else if lang == UiLang::Ru
-                && let Some(path) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
-            {
-                let dir = PathBuf::from(path);
-                fs::create_dir_all(&dir).unwrap();
-                let suffix = if width == 120 { "" } else { "-80x24" };
-                fs::write(dir.join(format!("{name}-ru-T3{suffix}.ansi")), ansi).unwrap();
             }
         }
         assert_eq!(resizes, 0);
@@ -234,5 +216,332 @@ fn fifty_windows() {
                 restore: false
             })
         );
+    }
+}
+
+// Coloured terminal transcripts from the design samples, before any overlay rendering.
+#[rustfmt::skip]
+const TRANSCRIPTS: &[&[&[(&str,Color)]]] = &[
+ &[
+    &[("use ", PINK), ("std::net::TcpListener;", TXT)], &[("", TXT)],
+    &[("pub fn ", PINK), ("main", BLUE), ("() -> ", TXT), ("Result", TEAL), ("<()> {", TXT)],
+    &[("    let ", PINK), ("cfg = ", TXT), ("Config", TEAL), ("::load(", TXT), ("\"app.toml\"", GREEN), (")?;", TXT)],
+    &[("    let ", PINK), ("listener = ", TXT), ("TcpListener", TEAL), ("::bind(cfg.addr)?;", TXT)],
+    &[("    ", TXT), ("// accept loop, one task per client", DIM)],
+    &[("    for ", PINK), ("stream ", TXT), ("in ", PINK), ("listener.incoming() {", TXT)],
+    &[("        ", TXT), ("spawn", BLUE), ("(handle(stream?));", TXT)], &[("    }", TXT)], &[("    ", TXT), ("Ok", TEAL), ("(())", TXT)],
+    &[("}", TXT)], &[("", TXT)],
+    &[("fn ", PINK), ("handle", BLUE), ("(s: ", TXT), ("TcpStream", TEAL), (") -> ", TXT), ("Task", TEAL), (" {", TXT)],
+    &[("    ", TXT), ("Task", TEAL), ("::new(", TXT), ("async move ", PINK), ("{", TXT)],
+    &[("        let ", PINK), ("req = ", TXT), ("read_request", BLUE), ("(&s).await?;", TXT)],
+    &[("        ", TXT), ("route", BLUE), ("(req).await", TXT)], &[("    })", TXT)], &[("}", TXT)],
+ ],
+ &[
+    &[("$ ", DIM), ("cargo test", TXT)], &[("   Compiling ", GREEN), ("app v0.4.0", TXT)],
+    &[("    Finished ", GREEN), ("test profile in 6.12s", TXT)], &[("running 124 tests", TXT)],
+    &[("test api::login ... ", TXT), ("ok", GREEN)], &[("test api::logout ... ", TXT), ("ok", GREEN)],
+    &[("test db::pool ... ", TXT), ("ok", GREEN)], &[("test db::retry ... ", TXT), ("FAILED", RED)],
+    &[("test router::match ... ", TXT), ("ok", GREEN)], &[("", TXT)], &[("failures: db::retry", RED)],
+    &[("test result: ", TXT), ("FAILED", RED), (". 123 passed; 1 failed", TXT)],
+ ],
+ &[
+    &[("14:32:01 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+    &[("14:32:02 ", DIM), ("GET  ", BLUE), ("/users       ", TXT), ("200", GREEN)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("401", RED)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("200", GREEN)],
+    &[("14:32:07 ", DIM), ("GET  ", BLUE), ("/orders?p=2  ", TXT), ("200", GREEN)],
+    &[("14:32:09 ", DIM), ("GET  ", BLUE), ("/orders?p=3  ", TXT), ("200", GREEN)],
+    &[("14:32:11 ", DIM), ("PUT  ", AMBER), ("/orders/77   ", TXT), ("204", GREEN)],
+    &[("14:32:15 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+ ],
+ &[
+    &[("[Running ", DIM), ("'cargo check'", TXT), ("]", DIM)], &[("    Checking ", GREEN), ("app v0.4.0", TXT)],
+    &[("    Finished ", GREEN), ("dev in 1.9s", TXT)], &[("[Finished running. Exit status: 0]", DIM)],
+ ],
+ &[
+    &[("test bench_route ... ", TXT), ("bench: 812 ns/iter", TEAL)], &[("test bench_pool  ... ", TXT), ("panicked", RED)],
+    &[("error: bench failed", RED)], &[("", TXT)], &[("↻ Перезапустить   ✕ Убрать", ACC)],
+ ],
+ &[
+    &[("~/src/app ", TEAL), ("main ", PINK), ("❯ ", ACC), ("git status -s", TXT)], &[(" M src/router.rs", AMBER)],
+    &[(" M src/main.rs", AMBER)], &[("~/src/app ", TEAL), ("main ", PINK), ("❯ ", ACC)],
+ ],
+];
+
+fn transcript(i: usize, start: usize, n: usize) -> Buffer {
+    let mut b = Buffer::empty(Area::new(0, 0, 64, n as u16));
+    for (y, line) in TRANSCRIPTS[i].iter().skip(start).take(n).enumerate() {
+        let mut x = 0;
+        for &(s, col) in *line {
+            b.set_string(x, y as u16, s, Style::default().fg(col));
+            x += s.chars().count() as u16;
+        }
+    }
+    b
+}
+fn live(v: View) -> LayerSurface {
+    let rect = Area::new(0, 0, v.width, v.height);
+    let mut b = Buffer::empty(rect);
+    b.set_style(rect, Style::default().fg(TXT).bg(PANEL));
+    b.set_style(
+        Area::new(0, 0, v.width, 1),
+        Style::default().fg(TXT).bg(BAR),
+    );
+    #[rustfmt::skip]
+    let bar = [
+        (1,"≡",ACC,true),(3,"Ctrl+B — меню",DIM,false), (38,"◉",ACC,false),(40,"1 editor",TXT,true),
+        (51,"○ 2 tests",DIM,false),(61,"●",AMBER,false),(65,"○ 3 logs",DIM,false),
+        (76,"○ 4 notes",DIM,false),(86,"!",RED,true),(90,"+",DIM,false),(96,"app · 2 клиента · 14:32",DIM,false),
+    ];
+    for (x, s, col, bold) in bar {
+        if x < v.width {
+            let st = Style::default().fg(col);
+            b.set_string(
+                x,
+                0,
+                s,
+                if bold {
+                    st.add_modifier(Modifier::BOLD)
+                } else {
+                    st
+                },
+            );
+        }
+    }
+    let split = v.width * 3 / 5;
+    let half = v.height / 2;
+    #[rustfmt::skip]
+    let panes=[
+        (Area::new(0,1,split,v.height-1),"◆ nvim ~/src/app/main.rs",None),
+        (Area::new(split,1,v.width-split,half),"▸ cargo test ~/src/app",Some("✕ 1")),
+        (Area::new(split,1+half,v.width-split,v.height-half-1),"≡ tail -f logs/api.log",Some("●")),
+    ];
+    for (i, (a, title, badge)) in panes.into_iter().enumerate() {
+        WindowFrame {
+            tier: v.tier,
+            active: i == 0,
+            title,
+            lock_badge: badge,
+        }
+        .render(a, &mut b);
+        let title_start = a.x + 8;
+        let path = title_start + [7, 13, 10][i];
+        if i == 0 {
+            b.set_style(a, Style::default().remove_modifier(Modifier::BOLD));
+        }
+        b.set_style(
+            Area::new(title_start, a.y, path - title_start, 1),
+            if i == 0 {
+                Style::default().fg(ACC).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(DIM)
+            },
+        );
+        b.set_style(
+            Area::new(
+                path,
+                a.y,
+                title_start + title.chars().count() as u16 + 1 - path,
+                1,
+            ),
+            Style::default().fg(if i == 0 { DIM } else { FAINT }),
+        );
+        if let Some(mark) = badge {
+            b.set_string(
+                a.right() - 3 - mark.chars().count() as u16,
+                a.y,
+                format!(" {mark} "),
+                Style::default()
+                    .fg(if i == 1 { RED } else { AMBER })
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
+        let src = transcript(i, 0, a.height as usize - 2);
+        for y in 0..a.height - 2 {
+            for x in 0..(a.width - 4).min(64) {
+                let c = &src[(x, y)];
+                if c.fg != Color::Reset {
+                    b[(a.x + 2 + x, a.y + 1 + y)]
+                        .set_symbol(c.symbol())
+                        .set_fg(if i == 0 {
+                            c.fg
+                        } else {
+                            mix_color(c.fg, PANEL, 0.25)
+                        });
+                }
+            }
+        }
+    }
+    LayerSurface {
+        id: 1,
+        layer: CompositorLayer::Top,
+        rect,
+        exclusive_zone: Default::default(),
+        cells: b,
+        opacity_dim: false,
+    }
+}
+fn miniature(i: usize) -> Buffer {
+    let w = if i == 3 { 18 } else { 23 };
+    let mut b = Buffer::empty(Area::new(0, 0, w * 3, 24));
+    let mut pane = |x: u16, y: u16, width: u16, h: u16, col| {
+        for j in y..y + h {
+            for k in x..x + width {
+                let row = j + 5;
+                let ink = ((k + 4 + i as u16 * 29) * 7 + row * 3) % 9 < 4
+                    && k + 2 * (row % 3) < x + width;
+                b[(3 * k, 3 * j)]
+                    .set_symbol(if ink { "x" } else { " " })
+                    .set_fg(col);
+            }
+        }
+    };
+    match i {
+        0 => {
+            pane(0, 0, 12, 8, BLUE);
+            pane(13, 0, 10, 4, GREEN);
+            pane(13, 5, 10, 3, AMBER);
+            for y in 0..8 {
+                b[(36, y * 3)].set_symbol("│");
+            }
+            for x in 13..23 {
+                b[(x * 3, 12)].set_symbol("─");
+            }
+        }
+        1 => {
+            for (x, c) in [(0, GREEN), (7, TEAL), (14, RED)] {
+                pane(x, 0, 6, 8, c);
+            }
+            for x in [6, 13] {
+                for y in 0..8 {
+                    b[(x * 3, y * 3)].set_symbol("│");
+                }
+            }
+        }
+        2 => pane(0, 0, w, 8, AMBER),
+        _ => {
+            pane(0, 0, w, 4, PINK);
+            pane(0, 5, w, 3, BLUE);
+            for x in 0..w {
+                b[(x * 3, 12)].set_symbol("─");
+            }
+        }
+    }
+    b
+}
+#[test]
+fn replay() {
+    for v in views().filter(|v| v.tier == UiTier::T3 && v.lang == UiLang::Ru) {
+        let sources = [
+            transcript(0, 2, 9),
+            transcript(1, 3, 9),
+            transcript(2, 0, 8),
+            transcript(5, 0, 4),
+            Buffer::empty(Area::default()),
+            transcript(3, 0, 4),
+            transcript(4, 0, 5),
+        ];
+        let titles = [
+            "nvim",
+            "cargo test",
+            "tail -f",
+            "zsh",
+            "notes.md",
+            "cargo watch",
+            "bench",
+        ];
+        let cards: [_; 7] = std::array::from_fn(|i| WindowCard {
+            id: WindowId(i as u64),
+            title: titles[i],
+            minimized: false,
+            snapshot: &sources[i],
+        });
+        let names = ["editor", "tests", "logs", "notes"];
+        let info = |id: WindowId| {
+            let i = id.0 as usize;
+            let num = [1, 2, 3, 1, 4, 2, 2][i];
+            Info {
+                icon: ["◆", "▸", "≡", "$", "✎", "▸", "✕"][i],
+                desktop: Some((num, names[num - 1])),
+                layout: Some("Три колонки"),
+                path: match i {
+                    0 => "~/src/app/main.rs",
+                    2 => "logs/api.log",
+                    _ => "~/src/app",
+                },
+                status: [
+                    "изменён",
+                    "123 из 124",
+                    "активность",
+                    "свободен",
+                    "",
+                    "ждёт изменений",
+                    "завершён, код 101",
+                ][i],
+                desktop_mark: match i {
+                    1 => Some(("●", AMBER)),
+                    4 => Some(("!", RED)),
+                    _ => None,
+                },
+                mark: match i {
+                    1 => Some(("✕ 1", RED)),
+                    2 => Some(("●", AMBER)),
+                    4 => Some(("!", RED)),
+                    6 => Some(("код 101", RED)),
+                    _ => None,
+                },
+            }
+        };
+        let snapshots: [_; 4] = std::array::from_fn(miniature);
+        let tests = [cards[1], cards[5], cards[6]];
+        let desks: [_; 4] = std::array::from_fn(|i| Desktop {
+            title: names[i],
+            snapshot: &snapshots[i],
+            windows: [&cards[..1], &tests, &cards[2..3], &cards[4..5]][i],
+        });
+        let sessions = ["app", "infra", "notes"].map(|name| Session {
+            id: SessionId(1),
+            name,
+            desktops: &desks,
+        });
+        let d = AllDesktops::new(0, 1).render_with(v, &sessions, &|id| {
+            if id == WindowId(1) {
+                Info {
+                    status: "идёт 0:41",
+                    ..info(id)
+                }
+            } else {
+                info(id)
+            }
+        });
+        let w = AllWindows::default().render_results(v, &cards[..4], &info, Some("te"));
+        let desk = live(v);
+        let m = Switcher::new(&cards[..5], false).render_with(v, &desk.cells, &|id| Info {
+            status: "1 тест упал",
+            ..info(id)
+        });
+        let comp = Compositor::new(v.tier);
+        for (name, layers) in [
+            ("03-all-desktops", vec![d]),
+            ("04-all-windows", vec![w]),
+            ("05-switcher", vec![desk, m]),
+        ] {
+            let frame = comp.compose(v.width, v.height, &[], &layers);
+            if name == "05-switcher" {
+                assert_eq!(frame[(1, 0)].symbol(), "≡");
+                assert_ne!(frame[(1, 0)].fg, ACC);
+                assert!(text(&frame).contains("1 тест упал"));
+            }
+            if let Some(path) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
+                let dir = PathBuf::from(path);
+                fs::create_dir_all(&dir).unwrap();
+                let suffix = if v.width == 120 { "" } else { "-80x24" };
+                fs::write(
+                    dir.join(format!("{name}-ru-T3{suffix}.ansi")),
+                    encode_frame(None, &frame, v.tier),
+                )
+                .unwrap();
+            }
+        }
     }
 }

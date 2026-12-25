@@ -1,13 +1,16 @@
 use super::{
     desktops::View,
-    windows::{NavIntent, WindowCard},
+    windows::{Details, Info, NavIntent, WindowCard},
 };
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
     input::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier, widgets::Widget};
-use vibe_tui_kit::widgets::{ModalFrame, Scrim};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier, text::Line};
+use vibe_tui_kit::{
+    UiTier,
+    theme::{mix_color, palette::*},
+};
 
 /// The caller supplies the frozen MRU order, current window first.
 pub struct Switcher<'a> {
@@ -45,66 +48,138 @@ impl<'a> Switcher<'a> {
         None
     }
     pub fn render(&self, v: View, background: &Buffer) -> LayerSurface {
-        let rect = Rect::new(0, 0, v.width, v.height);
-        let mut cells = if background.area == rect {
-            background.clone()
-        } else {
-            Buffer::empty(rect)
-        };
-        Scrim { tier: v.tier }.render(rect, &mut cells);
-        let rows = self
-            .mru
-            .len()
-            .clamp(1, 8)
-            .min((v.height.saturating_sub(6) / 2) as usize);
-        let w = v.width.saturating_sub(6).min(68);
-        let h = (rows as u16 * 2 + 4).min(v.height);
-        let modal = Rect::new((v.width - w) / 2, (v.height - h) / 2, w, h);
-        let inner = ModalFrame {
-            tier: v.tier,
-            title: v.lang.tr("Switcher", "Переключатель"),
-        }
-        .render_inner(modal, &mut cells);
-        let start = (self.index + 1).saturating_sub(rows);
-        for (i, item) in self.mru.iter().skip(start).take(rows).enumerate() {
-            let active = start + i == self.index;
-            let r = Rect::new(inner.x, inner.y + i as u16 * 2, inner.width, 1);
-            let style = if active {
-                v.tokens().selection.add_modifier(Modifier::BOLD)
-            } else {
-                v.tokens().overlay
-            };
-            cells.set_style(r, style);
-            let marker = if active { ">" } else { " " };
-            let badge = if item.minimized {
-                v.lang.tr("[Restore] ", "[Восстановить] ")
-            } else {
-                ""
-            };
-            v.label(
-                &mut cells,
-                r,
-                &format!(" {marker}  {badge}{}", item.title),
-                style,
-            );
-        }
-        let footer = Rect::new(inner.x, inner.bottom().saturating_sub(1), inner.width, 1);
-        v.label(
-            &mut cells,
-            footer,
-            v.lang.tr(
-                " Tab / Shift+Tab: cycle    Enter: open    Esc: cancel",
-                " Tab / Shift+Tab: выбор    Enter: открыть    Esc: отмена",
-            ),
-            v.tokens().slim_bar,
+        self.render_with(v, background, &|_| Info::default())
+    }
+    /// Compose above the live desktop. Only the shadow samples the previous frame.
+    pub fn render_with(&self, v: View, background: &Buffer, details: &Details<'_>) -> LayerSurface {
+        let w = v.width.saturating_sub(4).min(92);
+        let h = v.height.saturating_sub(2).min(17);
+        let shadow = u16::from(v.tier == UiTier::T3 && v.width > w && v.height > h);
+        let rect = Rect::new(
+            (v.width - w) / 2,
+            (v.height - h) / 2,
+            w + shadow,
+            h + shadow,
         );
-        LayerSurface {
+        let mut layer = LayerSurface {
             id: 5,
             layer: CompositorLayer::Overlay,
             rect,
             exclusive_zone: Default::default(),
-            cells,
-            opacity_dim: false,
+            cells: Buffer::empty(Rect::new(0, 0, rect.width, rect.height)),
+            opacity_dim: true,
+        };
+        let b = &mut layer.cells;
+        if shadow > 0 {
+            for (x, y) in (0..=w).map(|x| (x, h)).chain((0..h).map(|y| (w, y))) {
+                let c = &mut b[(x, y)];
+                if let Some(source) = background.cell((rect.x + x, rect.y + y)) {
+                    *c = source.clone();
+                    c.fg = mix_color(source.fg, source.bg, 0.8);
+                    c.bg = mix_color(source.bg, BG, 0.85);
+                } else {
+                    c.set_style(v.tokens().wallpaper);
+                }
+            }
         }
+        v.panel(b, Rect::new(0, 0, w, h), FAINT, CARD, false);
+        if h < 17 || w < 20 {
+            return layer;
+        }
+        let count = self.mru.len().min(((w - 3) / 15).min(5) as usize).max(1);
+        let tw = ((w - 3) / count as u16 - 1).min(16);
+        let left = (w + 1 - count as u16 * (tw + 1)) / 2;
+        let start = (self.index + 1).saturating_sub(count);
+        for (i, item) in self.mru.iter().skip(start).take(count).enumerate() {
+            let info = details(item.id);
+            let active = start + i == self.index;
+            let x = left + i as u16 * (tw + 1);
+            let bg = if active { SEL } else { CARD2 };
+            v.panel(
+                b,
+                Rect::new(x, 2, tw, 9),
+                if active { ACC } else { FAINT },
+                bg,
+                active,
+            );
+            let icon = info.symbol();
+            let col = match icon {
+                "◆" => BLUE,
+                "≡" => AMBER,
+                "$" => TEAL,
+                "✎" => PINK,
+                _ => GREEN,
+            };
+            let tile = mix_color(bg, col, if active { 0.75 } else { 0.45 });
+            let mid = x + tw / 2;
+            b.set_style(Rect::new(mid - 3, 4, 6, 3), v.paint(TXT, tile));
+            v.put(
+                b,
+                mid - 1,
+                5,
+                3,
+                &format!(" {icon}"),
+                v.paint(BG, tile).add_modifier(Modifier::BOLD),
+            );
+            let center = |s: &str| x + (tw - (Line::raw(s).width() as u16).min(tw - 2)) / 2;
+            let style = if active {
+                v.paint(TXT, bg).add_modifier(Modifier::BOLD)
+            } else {
+                v.paint(DIM, bg)
+            };
+            v.put(b, center(item.title), 8, tw - 2, item.title, style);
+            if item.minimized {
+                let dock = v.lang.tr("[Dock]", "[Док]");
+                v.put(b, center(dock), 9, tw - 2, dock, v.paint(TEAL, bg));
+            }
+            if let Some((num, name)) = info.desktop {
+                let label = format!("{num} {name}");
+                v.put(b, center(&label), 11, tw - 2, &label, v.paint(DIM, CARD));
+            }
+        }
+        if let Some(item) = self.mru.get(self.index) {
+            let info = details(item.id);
+            let x = v.put(
+                b,
+                3,
+                13,
+                w / 3,
+                item.title,
+                v.paint(TXT, CARD).add_modifier(Modifier::BOLD),
+            ) + 2;
+            let mut desc = String::new();
+            if info.desktop.is_none() {
+                v.put(
+                    b,
+                    3,
+                    1,
+                    w - 6,
+                    v.lang.tr("Switcher", "Переключатель"),
+                    v.paint(TXT, CARD).add_modifier(Modifier::BOLD),
+                );
+            }
+            if let Some((num, name)) = info.desktop {
+                desc = format!("· {} {num} · {name}", v.lang.tr("Desktop", "Стол"));
+            }
+            if item.minimized {
+                desc += v.lang.tr(" · [Restore]", " · [Восстановить]");
+            }
+            if !info.subtitle().is_empty() {
+                desc += &format!(" · {}", info.subtitle());
+            }
+            v.put(b, x, 13, w - x - 2, &desc, v.paint(DIM, CARD));
+        }
+        v.put(
+            b,
+            3,
+            15,
+            w - 5,
+            v.lang.tr(
+                "Tab — next · Shift+Tab — previous · Enter — open · Esc — cancel",
+                "Tab — дальше · Shift+Tab — назад · Enter — открыть · Esc — отмена",
+            ),
+            v.paint(DIM, CARD),
+        );
+        layer
     }
 }

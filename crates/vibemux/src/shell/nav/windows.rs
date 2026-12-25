@@ -1,12 +1,17 @@
 //! Page-local jump keys stay bound to the cards actually on screen.
 use super::desktops::View;
 use crate::{
-    compositor::{LayerSurface, SurfaceSnapshot, thumbnail_surface},
+    compositor::{LayerSurface, SurfaceSnapshot},
     input::{KeyCode as K, KeyEvent, KeyEventKind},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier},
+    text::Line,
+};
 use vibe_mux::protocol::{SessionId, WindowId};
-use vibe_tui_kit::widgets::{CellGridView, GridCell, ModalFrame, TerminalPane};
+use vibe_tui_kit::{UiLang, theme::palette::*};
 
 #[derive(Clone, Copy)]
 pub struct WindowCard<'a> {
@@ -18,6 +23,10 @@ pub struct WindowCard<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavIntent {
     Dismiss,
+    ScopeAll(bool),
+    Move(WindowId),
+    Link(WindowId),
+    Search,
     Activate { window: WindowId, restore: bool },
     Session(SessionId),
     Desktop(SessionId, usize),
@@ -31,51 +40,35 @@ impl WindowCard<'_> {
         }
     }
 }
-struct Mini(Buffer);
-impl CellGridView for Mini {
-    fn columns(&self) -> u16 {
-        self.0.area.width
+/// Display data kept separate from frozen snapshots and activation ids.
+#[derive(Default, Clone, Copy)]
+pub struct Info<'a> {
+    pub icon: &'a str,
+    pub path: &'a str,
+    pub status: &'a str,
+    pub desktop: Option<(usize, &'a str)>,
+    pub layout: Option<&'a str>,
+    pub desktop_mark: Option<(&'a str, Color)>,
+    pub mark: Option<(&'a str, Color)>,
+}
+pub type Details<'a> = dyn Fn(WindowId) -> Info<'a> + 'a;
+impl Info<'_> {
+    pub(super) fn symbol(&self) -> &str {
+        if self.icon.is_empty() {
+            "▸"
+        } else {
+            self.icon
+        }
     }
-    fn rows(&self) -> usize {
-        self.0.area.height.into()
-    }
-    fn cell(&self, column: u16, row: usize) -> Option<GridCell<'_>> {
-        let c = &self.0[(column, row as u16)];
-        Some(GridCell {
-            symbol: c.symbol(),
-            style: c.style(),
-            hyperlink: None,
-        })
+    pub(super) fn subtitle(&self) -> String {
+        [self.path, self.status]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 }
-impl View {
-    pub(super) fn card(
-        self,
-        b: &mut Buffer,
-        r: Rect,
-        title: &str,
-        selected: bool,
-        source: &Buffer,
-    ) {
-        let inner = ModalFrame {
-            tier: self.tier,
-            title,
-        }
-        .render_inner(r, b);
-        let mini = Mini(thumbnail_surface(source, inner.width, inner.height));
-        TerminalPane {
-            tier: self.tier,
-            grid: &mini,
-        }
-        .render(inner, b);
-        if selected {
-            b.set_style(
-                Rect::new(r.x, r.y, r.width, 1),
-                self.tokens().selection.add_modifier(Modifier::REVERSED),
-            );
-        }
-    }
-}
+const RU: &str = "абвгдежзийклмнопрстуфхцчшщ";
 const HINTS: &[u8] = b"asdfghjklqwertyuiopzxcvbnm";
 pub(super) struct Grid {
     area: Rect,
@@ -85,12 +78,18 @@ pub(super) struct Grid {
 impl Grid {
     pub(super) fn new(view: View, top: u16, n: usize) -> Self {
         let area = Rect::new(
-            1,
+            2,
             top,
-            view.width.saturating_sub(2),
-            view.height.saturating_sub(top + 2),
+            view.width.saturating_sub(3),
+            view.height
+                .saturating_sub(top + if top == 4 { 1 } else { 2 }),
         );
-        let cols = (view.width as usize / 26).clamp(1, 5).min(n.max(1));
+        let max_cols = (view.width as usize / 26).clamp(1, 5);
+        let cols = if n == 4 && top == 4 {
+            2
+        } else {
+            max_cols.min(n.max(1))
+        };
         let rows = n
             .div_ceil(cols)
             .clamp(1, (area.height as usize / 7).clamp(1, 5));
@@ -122,11 +121,14 @@ impl Grid {
         items: &[WindowCard<'_>],
         index: Option<usize>,
         hints: bool,
+        details: &Details<'_>,
     ) {
         let start = self.start(index.unwrap_or_default());
-        let w = self.area.width / self.cols as u16;
-        let h = self.area.height / self.rows as u16;
-        if w < 4 || h < 3 {
+        let gap = if self.area.y == 4 { 2 } else { 1 };
+        let w = ((self.area.width + gap - 1) / self.cols as u16).saturating_sub(gap);
+        let step = self.area.height / self.rows as u16;
+        let extra = self.area.height % self.rows as u16;
+        if w < 10 || step < 4 {
             return;
         }
         if items.is_empty() {
@@ -143,36 +145,91 @@ impl Grid {
             .take(self.cols * self.rows)
             .enumerate()
         {
-            let x = self.area.x + (i % self.cols) as u16 * w;
-            let y = self.area.y + (i / self.cols) as u16 * h;
-            let badge = if item.minimized {
-                v.lang.tr("[Dock] ", "[Док] ")
-            } else {
-                ""
-            };
-            let prefix = if hints { "    " } else { " " };
-            let title = format!("{prefix}{badge}{} ", item.title);
-            v.card(
+            let row = (i / self.cols) as u16;
+            let x = self.area.x + (i % self.cols) as u16 * (w + gap);
+            let y = self.area.y + row * step + row.min(extra);
+            let h = step + u16::from(row < extra) - 1;
+            let sel = index == Some(start + i);
+            let bg = if sel { SEL } else { CARD };
+            v.panel(
                 b,
-                Rect::new(x, y, w - 1, h - 1),
-                &title,
-                index == Some(start + i),
-                item.snapshot,
+                Rect::new(x, y, w, h),
+                if sel { ACC } else { FAINT },
+                bg,
+                sel,
             );
-            if hints {
-                v.label(
+            let info = details(item.id);
+            let bold = |fg| v.paint(fg, bg).add_modifier(Modifier::BOLD);
+            v.put(b, x + 2, y + 1, 1, info.symbol(), bold(ACC));
+            let mut end = x + w - 2;
+            let badge = if item.minimized {
+                Some((v.lang.tr("[Dock]", "[Док]"), TEAL))
+            } else {
+                info.mark
+            };
+            if let Some((text, color)) = badge {
+                let len = (Line::raw(text).width() as u16).min(w - 8);
+                end -= len;
+                v.put(b, end, y + 1, len, text, bold(color));
+                end -= 1;
+            }
+            v.put(b, x + 4, y + 1, end - x - 4, item.title, bold(TXT));
+            if h >= 4 {
+                v.put(b, x + 4, y + 2, w - 6, &info.subtitle(), v.paint(DIM, bg));
+            }
+            if h >= 5 {
+                v.put(
                     b,
-                    Rect::new(x + 1, y, 3, 1),
-                    &format!(" {} ", HINTS[i] as char),
+                    x + 1,
+                    y + 3,
+                    w - 2,
+                    &"─".repeat(w as usize - 2),
+                    v.paint(FAINT, bg),
+                );
+            }
+            // Preserve legibility: clip at whole glyphs instead of sampling individual letters.
+            let src = item.snapshot;
+            for dy in 0..src.area.height.min(h.saturating_sub(5)) {
+                let mut dx = 0;
+                while dx < src.area.width && dx < w - 4 {
+                    let c = &src[(src.area.x + dx, src.area.y + dy)];
+                    let ch = c.symbol();
+                    let len = Line::raw(ch).width().max(1) as u16;
+                    if dx + len > w - 4 {
+                        break;
+                    }
+                    let fg = if c.fg == Color::Reset { TXT } else { c.fg };
+                    b[(x + 2 + dx, y + 4 + dy)]
+                        .set_symbol(ch)
+                        .set_style(v.paint(fg, bg).add_modifier(c.modifier & Modifier::BOLD));
+                    dx += len;
+                }
+            }
+            if hints {
+                let key = hint(v, i);
+                v.put(
+                    b,
+                    x + 1,
+                    y,
+                    3,
+                    &format!(" {key} "),
                     v.tokens().key_tip.add_modifier(Modifier::BOLD),
                 );
             }
         }
     }
 }
+fn hint(v: View, i: usize) -> char {
+    if v.lang == UiLang::Ru {
+        RU.chars().nth(i).unwrap()
+    } else {
+        HINTS[i] as char
+    }
+}
 #[derive(Default)]
 pub struct AllWindows {
     query: String,
+    all: bool,
     editing: bool,
     index: usize,
 }
@@ -203,6 +260,11 @@ impl AllWindows {
                 self.index = 0;
             }
             K::Esc => return Some(NavIntent::Dismiss),
+            K::Tab => {
+                self.all = !self.all;
+                self.index = 0;
+                return Some(NavIntent::ScopeAll(self.all));
+            }
             K::Enter => return list.get(self.index).map(WindowCard::activate),
             K::Char('/') if !self.editing => self.editing = true,
             K::Backspace => {
@@ -211,7 +273,10 @@ impl AllWindows {
             }
             K::Char(c) if !c.is_control() => {
                 if !self.editing
-                    && let Some(i) = HINTS.iter().position(|&b| b as char == c)
+                    && let Some(i) = HINTS
+                        .iter()
+                        .position(|&b| b as char == c)
+                        .or_else(|| RU.chars().position(|r| r == c))
                     && i < grid.cols * grid.rows
                     && let Some(item) = list.get(grid.start(self.index) + i)
                 {
@@ -226,20 +291,105 @@ impl AllWindows {
         None
     }
     pub fn render(&self, v: View, items: &[WindowCard<'_>]) -> LayerSurface {
+        self.render_with(v, items, &|_| Info::default())
+    }
+    pub fn render_with(
+        &self,
+        v: View,
+        items: &[WindowCard<'_>],
+        details: &Details<'_>,
+    ) -> LayerSurface {
         let list = self.filtered(items);
+        self.render_results(
+            v,
+            &list,
+            details,
+            self.editing.then_some(self.query.as_str()),
+        )
+    }
+    /// Render a provider-supplied result page, including its current inline query.
+    pub fn render_results(
+        &self,
+        v: View,
+        list: &[WindowCard<'_>],
+        details: &Details<'_>,
+        query: Option<&str>,
+    ) -> LayerSurface {
         let index = self.index.min(list.len().saturating_sub(1));
-        let mut layer = v.frame(4, v.lang.tr("All windows", "Все окна"));
-        let b = &mut layer.cells;
-        let cursor = if self.editing { "_" } else { "" };
-        let filter = format!(
-            "/ {}: {}{cursor}    {}/{}",
-            v.lang.tr("Filter", "Фильтр"),
-            self.query,
-            usize::from(!list.is_empty()) + index,
-            list.len()
+        let tr = |en, ru| v.lang.tr(en, ru);
+        let mut layer = v.overview(
+            4,
+            tr("All windows", "Все окна"),
+            query.unwrap_or(tr("Filter", "Фильтр")),
+            query.is_some(),
         );
-        v.row(b, 2, &filter, v.tokens().search);
-        Grid::new(v, 4, list.len()).draw(v, b, &list, Some(index), !self.editing);
+        let b = &mut layer.cells;
+        if v.width < 30 || v.height < 8 {
+            return layer;
+        }
+        let limit = v.search_x() - 1;
+        let mut x = 13;
+        if v.width >= 94
+            && let Some((num, name)) = list.first().and_then(|w| details(w.id).desktop)
+        {
+            x = v.put(
+                b,
+                x,
+                1,
+                21,
+                &format!("· {} {num} · {name}", tr("Desktop", "Стол")),
+                v.paint(DIM, PANEL),
+            ) + 4;
+        }
+        for (all, label) in [
+            (false, tr(" This desktop ", " Этот стол ")),
+            (true, tr(" All desktops ", " Все столы ")),
+        ] {
+            let style = if all == self.all {
+                v.paint(BG, TEAL).add_modifier(Modifier::BOLD)
+            } else {
+                v.paint(DIM, CARD)
+            };
+            x = v.put(b, x, 1, limit.saturating_sub(x), label, style) + 1;
+        }
+        let grid = Grid::new(v, 4, list.len());
+        let size = grid.cols * grid.rows;
+        if list.len() > size {
+            v.put(
+                b,
+                x,
+                1,
+                limit.saturating_sub(x),
+                &format!("{}/{}", index + 1, list.len()),
+                v.paint(DIM, PANEL),
+            );
+        }
+        grid.draw(v, b, list, Some(index), true, details);
+        let count = list.len().saturating_sub(grid.start(index)).min(size);
+        let range = if count > 1 {
+            format!("{}–{}", hint(v, 0), hint(v, count - 1))
+        } else {
+            hint(v, 0).to_string()
+        };
+        let keys = [
+            (range.as_str(), tr("select", "выбрать")),
+            ("↑↓←→", tr("move", "двигаться")),
+            ("Enter", tr("open", "открыть")),
+            (
+                "Tab",
+                if self.all {
+                    tr("this desktop", "этот стол")
+                } else {
+                    tr("all desktops", "все столы")
+                },
+            ),
+            ("Esc", tr("back", "вернуться")),
+        ];
+        if v.width < 90 {
+            v.footer(b, &[keys[0], keys[2], keys[3], keys[4]])
+        } else {
+            v.footer(b, &keys)
+        }
         layer
     }
 }

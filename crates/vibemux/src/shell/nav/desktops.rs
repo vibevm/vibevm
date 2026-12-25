@@ -1,5 +1,5 @@
 //! Local navigation only. Desktop indices are zero-based within a session.
-use super::windows::{Grid, NavIntent, WindowCard};
+use super::windows::{Details, Grid, Info, NavIntent, WindowCard};
 use crate::{
     compositor::{CompositorLayer, LayerSurface, SurfaceSnapshot},
     input::{KeyCode as K, KeyEvent, KeyEventKind},
@@ -7,12 +7,15 @@ use crate::{
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::Line,
     widgets::Widget,
 };
 use vibe_mux::protocol::SessionId;
-use vibe_tui_kit::{UiLang, UiTier, UiTokens, widgets::ModalFrame};
+use vibe_tui_kit::{
+    UiLang, UiTier, UiTokens,
+    theme::{mix_color, palette::*},
+};
 
 #[derive(Clone, Copy)]
 pub struct View {
@@ -28,31 +31,95 @@ impl View {
     pub(super) fn label(self, b: &mut Buffer, r: Rect, text: &str, style: Style) {
         Line::styled(text, style).render(r.intersection(b.area), b);
     }
-    pub(super) fn row(self, b: &mut Buffer, y: u16, text: &str, style: Style) {
-        self.label(
-            b,
-            Rect::new(2, y, self.width.saturating_sub(4), 1),
-            text,
-            style,
-        );
+    pub(super) fn paint(self, fg: Color, bg: Color) -> Style {
+        if self.tier == UiTier::T3 {
+            Style::default().fg(fg).bg(bg)
+        } else {
+            Style::default()
+        }
     }
-    pub(super) fn frame(self, id: u64, title: &str) -> LayerSurface {
+    pub(super) fn put(
+        self,
+        b: &mut Buffer,
+        x: u16,
+        y: u16,
+        w: u16,
+        text: &str,
+        style: Style,
+    ) -> u16 {
+        let width = w.min(Line::raw(text).width() as u16);
+        self.label(b, Rect::new(x, y, width, 1), text, style);
+        x.saturating_add(width)
+    }
+    pub(super) fn panel(self, b: &mut Buffer, r: Rect, fg: Color, bg: Color, heavy: bool) {
+        if r.width < 2
+            || r.height < 2
+            || r.x < b.area.x
+            || r.y < b.area.y
+            || r.right() > b.area.right()
+            || r.bottom() > b.area.bottom()
+        {
+            return;
+        }
+        let [tl, tr, bl, br, h, v] = if heavy {
+            ["┏", "┓", "┗", "┛", "━", "┃"]
+        } else {
+            ["╭", "╮", "╰", "╯", "─", "│"]
+        };
+        let edge = self.paint(fg, bg);
+        let fill = self.paint(TXT, bg);
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let ch = match (x == r.x, x + 1 == r.right(), y == r.y, y + 1 == r.bottom()) {
+                    (true, _, true, _) => tl,
+                    (_, true, true, _) => tr,
+                    (true, _, _, true) => bl,
+                    (_, true, _, true) => br,
+                    (true, _, _, _) | (_, true, _, _) => v,
+                    (_, _, true, _) | (_, _, _, true) => h,
+                    _ => " ",
+                };
+                let cell = &mut b[(x, y)];
+                cell.reset();
+                cell.set_symbol(ch)
+                    .set_style(if ch == " " { fill } else { edge });
+            }
+        }
+    }
+    pub(super) fn overview(self, id: u64, title: &str, filter: &str, focus: bool) -> LayerSurface {
         let rect = Rect::new(0, 0, self.width, self.height);
         let mut cells = Buffer::empty(rect);
-        ModalFrame {
-            tier: self.tier,
+        let b = &mut cells;
+        b.set_style(rect, self.tokens().launcher);
+        self.put(
+            b,
+            2,
+            1,
+            14,
             title,
-        }
-        .render(rect, &mut cells);
-        self.row(
-            &mut cells,
-            self.height.saturating_sub(2),
-            self.lang.tr(
-                "Arrows: select    Enter: open    Esc: cancel",
-                "Стрелки: выбор    Enter: открыть    Esc: отмена",
-            ),
-            self.tokens().slim_bar,
+            self.tokens().launcher.add_modifier(Modifier::BOLD),
         );
+        let x = self.search_x();
+        if x > 16 && self.height >= 3 {
+            self.panel(
+                b,
+                Rect::new(x, 0, self.width - x - 2, 3),
+                if focus { ACC } else { FAINT },
+                CARD,
+                false,
+            );
+            let end = self.put(
+                b,
+                x + 2,
+                1,
+                self.width - x - 7,
+                &format!("⌕ {filter}"),
+                self.paint(if focus { TXT } else { DIM }, CARD),
+            );
+            if focus {
+                self.put(b, end, 1, 1, "▏", self.paint(ACC, CARD));
+            }
+        }
         LayerSurface {
             id,
             layer: CompositorLayer::Overlay,
@@ -60,6 +127,29 @@ impl View {
             exclusive_zone: Default::default(),
             cells,
             opacity_dim: false,
+        }
+    }
+    pub(super) fn search_x(self) -> u16 {
+        self.width.saturating_sub((self.width / 3).min(36))
+    }
+    pub(super) fn footer(self, b: &mut Buffer, items: &[(&str, &str)]) {
+        let y = self.height.saturating_sub(1);
+        b.set_style(Rect::new(0, y, self.width, 1), self.paint(TXT, BAR));
+        let mut x = 2;
+        for &(k, l) in items {
+            let w = Line::raw(k).width() + Line::raw(l).width() + 5;
+            if x as usize + w > self.width as usize {
+                break;
+            }
+            x = self.put(
+                b,
+                x,
+                y,
+                20,
+                &format!(" {k} "),
+                self.tokens().key_tip.add_modifier(Modifier::BOLD),
+            ) + 1;
+            x = self.put(b, x, y, 30, l, self.tokens().slim_bar) + 2;
         }
     }
 }
@@ -80,8 +170,8 @@ pub struct AllDesktops {
     window: Option<usize>,
     sessions_focused: bool,
 }
-fn top(v: View, multiple: bool) -> u16 {
-    2 + u16::from(multiple) * 2 + v.height / 3
+fn top(v: View) -> u16 {
+    7 + (v.height.saturating_sub(6) / 3).min(10)
 }
 impl AllDesktops {
     pub fn new(session: usize, desktop: usize) -> Self {
@@ -119,8 +209,22 @@ impl AllDesktops {
         }
         self.desktop = self.desktop.min(s.desktops.len());
         let items = s.desktops.get(self.desktop).map_or(&[][..], |d| d.windows);
+        match k {
+            K::Char('/') => return Some(NavIntent::Search),
+            K::Char('m' | 'M') => {
+                return items
+                    .get(self.window.unwrap_or(0))
+                    .map(|w| NavIntent::Move(w.id));
+            }
+            K::Char('l' | 'L') => {
+                return items
+                    .get(self.window.unwrap_or(0))
+                    .map(|w| NavIntent::Link(w.id));
+            }
+            _ => {}
+        }
         if let Some(i) = self.window {
-            let grid = Grid::new(v, top(v, multiple), items.len());
+            let grid = Grid::new(v, top(v), items.len());
             if k == K::Enter {
                 return items.get(i).map(WindowCard::activate);
             }
@@ -145,55 +249,202 @@ impl AllDesktops {
         None
     }
     pub fn render(&self, v: View, sessions: &[Session<'_>]) -> LayerSurface {
-        let mut layer = v.frame(3, v.lang.tr("All desktops", "Все столы"));
+        self.render_with(v, sessions, &|_| Info::default())
+    }
+    pub fn render_with(
+        &self,
+        v: View,
+        sessions: &[Session<'_>],
+        details: &Details<'_>,
+    ) -> LayerSurface {
+        let tr = |en, ru| v.lang.tr(en, ru);
+        let mut layer = v.overview(
+            3,
+            tr("All desktops", "Все столы"),
+            tr("Find window or desktop", "Найти окно или стол"),
+            false,
+        );
         let b = &mut layer.cells;
         let Some(s) = sessions.get(self.session) else {
             return layer;
         };
-        let multiple = sessions.len() > 1;
-        let mut y = 1;
-        if multiple {
-            let count = sessions.len().min((v.width / 18).max(1) as usize);
+        if v.width < 30 || v.height < 14 {
+            return layer;
+        }
+        if sessions.len() > 1 {
+            let mut x = 16;
+            let limit = v.search_x() - 1;
+            let count = ((limit - x) / 12).max(1) as usize;
             let start = self.session.saturating_sub(count - 1);
-            let w = v.width.saturating_sub(4) / count as u16;
-            for (i, item) in sessions.iter().skip(start).take(count).enumerate() {
-                let style = if start + i == self.session {
-                    v.tokens().selection.add_modifier(if self.sessions_focused {
+            for (i, item) in sessions.iter().enumerate().skip(start) {
+                if x + 3 > limit {
+                    break;
+                }
+                let style = if i == self.session {
+                    v.paint(BG, TEAL).add_modifier(if self.sessions_focused {
                         Modifier::REVERSED
                     } else {
                         Modifier::BOLD
                     })
                 } else {
-                    v.tokens().slim_bar
+                    v.paint(DIM, CARD)
                 };
-                v.label(b, Rect::new(2 + i as u16 * w, y, w, 1), item.name, style);
+                x = v.put(
+                    b,
+                    x,
+                    1,
+                    (limit - x).min(12),
+                    &format!(" {} ", item.name),
+                    style,
+                ) + 1;
             }
-            y += 2;
+            v.put(
+                b,
+                x + 1,
+                1,
+                limit.saturating_sub(x + 1),
+                tr("sessions", "сессии"),
+                v.paint(FAINT, PANEL),
+            );
         }
         let n = s.desktops.len();
         let selected = self.desktop.min(n);
-        let count = (v.width / 23).max(2) as usize;
+        let count = n.min(((v.width - 10) / 16).max(1) as usize);
         let start = selected
-            .saturating_sub(count - 2)
-            .min(n.saturating_sub(count - 1));
-        let w = v.width.saturating_sub(2) / (n + 1).min(count) as u16;
-        let h = v.height / 3;
-        for (i, d) in s.desktops.iter().skip(start).take(count - 1).enumerate() {
-            let r = Rect::new(1 + i as u16 * w, y, w.saturating_sub(1), h);
-            v.card(b, r, d.title, start + i == selected, d.snapshot);
+            .saturating_sub(count.saturating_sub(1))
+            .min(n - count);
+        let stride = (v.width - 4) / count.max(1) as u16;
+        let top = top(v);
+        let h = top - 7;
+        for (i, d) in s.desktops.iter().enumerate().skip(start).take(count) {
+            let x = 2 + (i - start) as u16 * stride;
+            let w = (stride - 2).min(v.width - 9 - x);
+            let on = i == selected;
+            let bg = if on { SEL } else { CARD };
+            v.panel(
+                b,
+                Rect::new(x, 4, w, h),
+                if on { ACC } else { FAINT },
+                bg,
+                on,
+            );
+            let style = if on {
+                v.paint(TXT, bg).add_modifier(Modifier::BOLD)
+            } else {
+                v.paint(DIM, bg)
+            };
+            v.put(
+                b,
+                x + 2,
+                4,
+                w - 5,
+                &format!(" {} {} ", i + 1, d.title),
+                style,
+            );
+            if let Some((badge, col)) = d
+                .windows
+                .iter()
+                .filter_map(|c| details(c.id).desktop_mark)
+                .max_by_key(|(_, col)| *col == RED)
+            {
+                v.put(
+                    b,
+                    x + w - 3,
+                    4,
+                    1,
+                    badge,
+                    v.paint(col, bg).add_modifier(Modifier::BOLD),
+                );
+            }
+            let mini = crate::compositor::thumbnail_surface(d.snapshot, w - 4, h - 2);
+            for y in 0..h - 2 {
+                for j in 0..w - 4 {
+                    let c = &mini[(j, y)];
+                    let (ch, fg) = match c.symbol() {
+                        " " if c.fg == Color::Reset => (" ", TXT),
+                        "│" | "┃" => ("│", FAINT),
+                        "─" | "━" => ("─", FAINT),
+                        s => (
+                            if s.trim().is_empty() { " " } else { "▬" },
+                            mix_color(bg, if c.fg == Color::Reset { BLUE } else { c.fg }, 0.55),
+                        ),
+                    };
+                    b[(x + 2 + j, 5 + y)]
+                        .set_symbol(ch)
+                        .set_style(v.paint(fg, bg));
+                }
+            }
         }
-        let add = Rect::new(1 + n.min(count - 1) as u16 * w, y, w.saturating_sub(1), h);
-        ModalFrame {
-            tier: v.tier,
-            title: v.lang.tr("+ New desktop", "+ Новый стол"),
-        }
-        .render(add, b);
-        if selected == n {
-            b.set_style(add, v.tokens().selection.add_modifier(Modifier::REVERSED));
-        }
+        let add = v.width - 8;
+        v.panel(
+            b,
+            Rect::new(add, 4, 6, h),
+            if selected == n { ACC } else { FAINT },
+            PANEL,
+            selected == n,
+        );
+        v.put(
+            b,
+            add + 2,
+            4 + (h - 1) / 2,
+            1,
+            "+",
+            v.paint(ACC, PANEL).add_modifier(Modifier::BOLD),
+        );
         if let Some(d) = s.desktops.get(selected) {
-            let grid = Grid::new(v, top(v, multiple), d.windows.len());
-            grid.draw(v, b, d.windows, self.window, false);
+            let x = v.put(
+                b,
+                2,
+                top - 2,
+                v.width / 2,
+                &format!("{} {} · {}", tr("Desktop", "Стол"), selected + 1, d.title),
+                v.paint(TXT, PANEL).add_modifier(Modifier::BOLD),
+            );
+            let n = d.windows.len();
+            let noun = if n % 10 == 1 && n % 100 != 11 {
+                "окно"
+            } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+                "окна"
+            } else {
+                "окон"
+            };
+            let mut desc = format!(
+                "— {n} {}",
+                tr(if n == 1 { "window" } else { "windows" }, noun)
+            );
+            if let Some(layout) = d.windows.first().and_then(|w| details(w.id).layout) {
+                desc += &format!(" · {} «{layout}»", tr("grid", "сетка"));
+            }
+            v.put(
+                b,
+                x + 1,
+                top - 2,
+                v.width - x - 2,
+                &desc,
+                v.paint(DIM, PANEL),
+            );
+            Grid::new(v, top, n).draw(
+                v,
+                b,
+                d.windows,
+                Some(self.window.unwrap_or(0)),
+                false,
+                details,
+            );
+        }
+        let keys = [
+            ("←→", tr("desktop", "стол")),
+            ("↓", tr("windows", "к окнам")),
+            ("Enter", tr("open", "открыть")),
+            ("M", tr("move", "переместить")),
+            ("L", tr("link", "связать")),
+            ("/", tr("find", "найти")),
+            ("Esc", tr("back", "назад")),
+        ];
+        if v.width < 100 {
+            v.footer(b, &[keys[0], keys[1], keys[2], keys[5], keys[6]])
+        } else {
+            v.footer(b, &keys)
         }
         layer
     }
